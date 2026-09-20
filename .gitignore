@@ -1,0 +1,59 @@
+# Local-only configuration
+.local/
+.env
+.env.*
+!.env.example
+
+# Dependencies and package-manager state
+node_modules/
+.pnpm-store/
+vendor/
+
+# Build output and caches
+dist/
+build/
+out/
+.next/
+.cache/
+coverage/
+
+# Logs and runtime data
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+runtime/
+data/
+tmp/
+
+# Databases and backups (SQL source and migrations remain trackable)
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
+*.dump
+
+# Secrets and private keys
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Model weights
+model-weights/
+*.ckpt
+*.gguf
+*.onnx
+*.pt
+*.pth
+*.safetensors
+
+# Operating-system artifacts
+.DS_Store
+Thumbs.db
