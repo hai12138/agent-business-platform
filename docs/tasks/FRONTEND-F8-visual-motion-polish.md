@@ -1,0 +1,22 @@
+# F8 — Visual & Motion Polish
+
+Authorized by the user's attached F8 request on 2026-09-21. Base e974f37cd39f622d4d0ac818569f52b0eafe7aa4; branch codex/frontend-f8-visual-motion-polish. Local commits only, no push.
+
+Scope: visual audit, shared typography/layout/components, quiet CSS motion, complex screen density, H5/accessibility and screenshot QA. No new product feature, domain semantics, navigation restructure, dependency/font installation, backend/API/schema/migration, S1-03, DSH or Flowable integration.
+
+Protected pre-existing paths: docs/PROJECT_STATUS.md, Phase 3 task docs, spikes/**. These stay outside all F8 commits.
+
+## Checkpoints
+
+| Stage | Result |
+| --- | --- |
+| F8-01 Visual Audit | 14 representative design nodes; 21 baseline viewport captures plus modal/drawer; actual Noto Sans SC confirmed |
+| F8-02 Typography / Layout | Pending |
+| F8-03 Shared Components | Pending |
+| F8-04 Motion System | Pending |
+| F8-05 Complex Screens | Pending |
+| F8-06 Responsive | Pending |
+| F8-07 Visual QA | Pending |
+| F8-08 Final Polish | Pending |
+
+Evidence: docs/frontend/F8-VISUAL-AUDIT.md and ignored .local/frontend-f8. Final QA will be recorded in docs/frontend/F8-VISUAL-QA.md. Current status: IN_PROGRESS.
