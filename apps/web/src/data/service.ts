@@ -8,7 +8,10 @@ export class PlatformService {
   apiLifecycle(module: 'users'|'organizations'|'units', id: string, status: string) { return this.http.lifecycle(module,id,status); }
   apiMemberships(userId: string) { return this.http.memberships(userId); }
   apiResolve(issuer: string, subject: string) { return this.http.resolve(issuer,subject); }
-  apiHierarchy(id: string) { return this.http.hierarchy(id,'descendants'); }
+  apiHierarchy(id: string, query: 'path'|'ancestors'|'descendants'='descendants') { return this.http.hierarchy(id,query); }
+  apiMoveUnit(id: string,parentId:string|null){return this.http.moveUnit(id,parentId);}
+  apiRemove(module:'bindings'|'units',id:string){return this.http.removeById(module,id);}
+  apiExternalBinding(source:string,externalId:string,targetId:string,unit:boolean){return this.http.externalBinding(source,externalId,targetId,unit);}
   private repository(module: Module) { return this.modeFor(module) === 'api' ? this.http : this.mock; }
   list(module: Module) { return this.repository(module).list(module); }
   get(module: Module, id: string) { return this.repository(module).get(module, id); }
@@ -19,16 +22,21 @@ export class PlatformService {
   }
   async save(record: RecordModel) {
     const previous = await this.repository(record.module).get(record.module,record.id);
+    if(record.module==='deployments' && JSON.stringify(record.fields)!==JSON.stringify(previous.fields))throw new DataError('conflict','Deployment 的版本与依赖快照不可修改');
     if (previous.status === 'Published' || record.status === 'Published') throw new DataError('conflict', '已发布版本不可修改，请先创建新的修订草稿');
     await this.validate(record.module, record, record.id);
     return this.repository(record.module).update(record);
   }
   async setStatus(record: RecordModel, status: string) {
+    if(this.modeFor(record.module)==='api'&&record.source!=='api')throw new DataError('unsupported','API-only 模式不接受预览记录，请使用真实平台 ID');
     if (record.status === 'Published') throw new DataError('conflict','已发布版本不可修改，请创建新修订');
     if (record.source === 'api') { if (record.module !== 'users' && record.module !== 'organizations' && record.module !== 'units') throw new DataError('unsupported', '该资源生命周期尚未提供 API'); return this.http.lifecycle(record.module, record.id, status); }
-    return this.mock.update({ ...record, status });
+    const previous=await this.mock.get(record.module,record.id);
+    if(previous.status==='Published'||status==='Published')throw new DataError('conflict','已发布版本不可修改，请使用发布或新修订流程');
+    return this.mock.update({ ...previous, revision:record.revision, status });
   }
   async remove(record: RecordModel) {
+    if(this.modeFor(record.module)==='api'&&record.source!=='api')throw new DataError('unsupported','API-only 模式不接受预览记录，请使用真实平台 ID');
     if (record.source === 'api') return this.http.remove(record);
     const referencedModules: Module[] = ['units','memberships','bindings','agents','businesses','capabilities','deployments','channels'];
     for (const module of referencedModules) {
@@ -37,17 +45,41 @@ export class PlatformService {
     }
     return this.mock.remove(record);
   }
-  async revise(record: RecordModel) { return this.mock.create(record.module, { name: record.name, description: record.description, status: 'Draft', fields: { ...record.fields, derived_from: record.id, version: String(record.fields.version ?? '1.0.0') + '-draft' }, links: record.links }); }
+  async revise(record: RecordModel) {
+    const version=String(record.fields.version??'1.0.0');const parts=/^(\d+)\.(\d+)\.(\d+)/.exec(version);
+    const next=parts?parts[1]+'.'+parts[2]+'.'+String(Number(parts[3])+1)+'-draft':version+'-revision-'+record.revision;
+    return this.repository(record.module).create(record.module,{name:record.name,description:record.description,status:'Draft',fields:{...record.fields,derived_from:record.id,version:next},links:record.links});
+  }
   async publish(record: RecordModel) {
     if (record.status === 'Published') throw new DataError('conflict', '版本已发布');
+    if(record.module==='knowledge'){
+      const docs=(await this.list('documents')).filter(doc=>doc.fields.knowledge===record.id);
+      if(!docs.length||docs.some(doc=>doc.status!=='已验证'))throw new DataError('conflict','全部文档必须完成解析、索引和检索验证');
+    }
+    if(record.module==='capabilities'){
+      const provider=await this.get('data-sources',String(record.fields.provider));
+      if(provider.status!=='enabled'||!record.fields.input||!record.fields.output)throw new DataError('conflict','能力契约与 Provider Binding 尚未验证');
+    }
     if (record.module === 'businesses' && record.fields.readiness !== 'Ready') throw new DataError('conflict', 'Readiness 未达到 Ready，请确认角色与必要依赖');
-    if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个 Published Business Capability'); if (selected.some(cap=>cap.status!=='Published')) throw new DataError('conflict', '只能装配已发布业务能力'); }
+    if(record.module==='businesses'){
+      const roles=await this.list('business-roles');const capabilities=await this.list('capabilities');const knowledge=await this.list('knowledge');
+      const selected=capabilities.filter(cap=>record.links.includes(cap.id));
+      if(!String(record.fields.workflow??'').trim()||!roles.some(role=>role.id===record.fields.role_ref&&role.status==='enabled')||!selected.length||selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='enterprise'))throw new DataError('conflict','业务流程与角色、Enterprise Capability 依赖尚未确认');
+      if(record.links.some(id=>!selected.some(cap=>cap.id===id)&&!knowledge.some(item=>item.id===id&&item.status==='Published')))throw new DataError('conflict','存在未发布或缺失的知识依赖');
+    }
+    if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个 Published Business Capability'); if (selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='business')) throw new DataError('conflict', '只能装配 Published Business Capability'); }
+    if(record.module==='agents'){
+      const model=await this.get('models',String(record.fields.model));
+      if(model.status!=='enabled'||model.fields.type!=='Chat')throw new DataError('conflict','请绑定启用的 Chat 模型');
+      const resources=[...await this.list('capabilities'),...await this.list('knowledge')];
+      if(record.links.some(id=>!resources.some(resource=>resource.id===id&&resource.status==='Published')))throw new DataError('conflict','Agent 存在缺失或未发布的依赖');
+    }
     return this.repository(record.module).update({ ...record, status: 'Published', fields: { ...record.fields, version: String(record.fields.version ?? '1.0.0').replace('-draft',''), published_at: new Date().toISOString() } });
   }
-  async audit(action: string, target: string) { return this.mock.create('audit', { name: action, description: '预览操作记录', status: 'success', fields: { actor: '当前预览用户', target, event: action }, links: [] }); }
+  async audit(action: string, target: string) { return this.repository('audit').create('audit', { name: action, description: '预览操作记录', status: 'success', fields: { actor: '当前预览用户', target, event: action }, links: [] }); }
   private async validate(module: Module, input: RecordInput, id?: string) {
     if (this.modeFor(module) === 'api') return;
-    if (module === 'policies') {
+    if (module === 'policies' && input.fields.scope!=='governance') {
       const models = await this.list('models');
       for (const [key,type] of [['chat','Chat'],['embedding','Embedding']]) if(!models.some(model=>model.id===input.fields[key]&&model.fields.type===type&&model.status==='enabled')) throw new DataError('validation','请选择已启用的对应类型模型');
       if(Number(input.fields.budget)<0 || !Number.isFinite(Number(input.fields.budget)) || Number(input.fields.timeout)<1 || Number(input.fields.timeout)>300) throw new DataError('validation','额度或超时无效');
@@ -71,6 +103,10 @@ export class PlatformService {
       await this.mock.get('users', String(input.fields.platform_user_id));
       const providers = await this.mock.list('providers'); if (!providers.some(row => row.fields.issuer === input.fields.issuer)) throw new DataError('validation', '请先注册对应 issuer 的 Identity Provider');
       const bindings = await this.mock.list('bindings'); if (bindings.some(row => row.id !== id && row.status === 'active' && row.fields.issuer === input.fields.issuer && row.fields.subject === input.fields.subject)) throw new DataError('conflict', '同一 issuer + subject 已绑定');
+    }
+    if(module==='channels'&&input.fields.deployment){
+      const deployment=await this.get('deployments',String(input.fields.deployment));
+      if(deployment.status!=='运行中'&&input.status==='enabled')throw new DataError('conflict','渠道必须绑定运行中的 Deployment');
     }
   }
 }

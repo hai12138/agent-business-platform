@@ -1,0 +1,234 @@
+[
+  {
+    "pattern": "/",
+    "screen": "dashboard"
+  },
+  {
+    "pattern": "/dashboard",
+    "screen": "dashboard"
+  },
+  {
+    "pattern": "/design-system",
+    "screen": "design-system"
+  },
+  {
+    "pattern": "/search",
+    "screen": "search"
+  },
+  {
+    "pattern": "/businesses",
+    "screen": "business-list"
+  },
+  {
+    "pattern": "/businesses/new",
+    "screen": "business-interview"
+  },
+  {
+    "pattern": "/businesses/:id",
+    "screen": "business-overview"
+  },
+  {
+    "pattern": "/businesses/:id/designer",
+    "screen": "business-designer"
+  },
+  {
+    "pattern": "/businesses/:id/capabilities",
+    "screen": "business-capabilities"
+  },
+  {
+    "pattern": "/businesses/:id/versions",
+    "screen": "business-versions"
+  },
+  {
+    "pattern": "/agents",
+    "screen": "agent-list"
+  },
+  {
+    "pattern": "/agents/:id",
+    "screen": "agent-overview"
+  },
+  {
+    "pattern": "/agents/:id/builder",
+    "screen": "agent-builder"
+  },
+  {
+    "pattern": "/agents/:agentId/my-work",
+    "screen": "my-work"
+  },
+  {
+    "pattern": "/resources/knowledge",
+    "screen": "knowledge-list"
+  },
+  {
+    "pattern": "/resources/knowledge/:id",
+    "screen": "knowledge-detail"
+  },
+  {
+    "pattern": "/resources/requirements",
+    "screen": "knowledge-requirements"
+  },
+  {
+    "pattern": "/resources/requirements/:id",
+    "screen": "requirement-detail"
+  },
+  {
+    "pattern": "/resources/retrieval",
+    "screen": "retrieval"
+  },
+  {
+    "pattern": "/resources/data-sources",
+    "screen": "data-sources-list"
+  },
+  {
+    "pattern": "/resources/data-sources/:id",
+    "screen": "data-sources-detail"
+  },
+  {
+    "pattern": "/resources/capabilities",
+    "screen": "capabilities-list"
+  },
+  {
+    "pattern": "/resources/capabilities/:id",
+    "screen": "capabilities-detail"
+  },
+  {
+    "pattern": "/resources/events",
+    "screen": "events-list"
+  },
+  {
+    "pattern": "/resources/events/:id",
+    "screen": "events-detail"
+  },
+  {
+    "pattern": "/resources/plugins",
+    "screen": "plugins-list"
+  },
+  {
+    "pattern": "/resources/plugins/:id",
+    "screen": "plugins-detail"
+  },
+  {
+    "pattern": "/resources/assets",
+    "screen": "assets-list"
+  },
+  {
+    "pattern": "/resources/assets/:id",
+    "screen": "assets-detail"
+  },
+  {
+    "pattern": "/resources/dependencies",
+    "screen": "dependency-impact"
+  },
+  {
+    "pattern": "/testing",
+    "screen": "testing"
+  },
+  {
+    "pattern": "/testing/regression",
+    "screen": "testing"
+  },
+  {
+    "pattern": "/releases",
+    "screen": "deployments"
+  },
+  {
+    "pattern": "/releases/versions",
+    "screen": "deployments"
+  },
+  {
+    "pattern": "/releases/channels",
+    "screen": "channels"
+  },
+  {
+    "pattern": "/runtime",
+    "screen": "instance-list"
+  },
+  {
+    "pattern": "/runtime/:id",
+    "screen": "instance-detail"
+  },
+  {
+    "pattern": "/runtime/approvals",
+    "screen": "my-work"
+  },
+  {
+    "pattern": "/runtime/traces",
+    "screen": "trace-list"
+  },
+  {
+    "pattern": "/security/users",
+    "screen": "users"
+  },
+  {
+    "pattern": "/security/organizations",
+    "screen": "organizations"
+  },
+  {
+    "pattern": "/security/platform-roles",
+    "screen": "platform-roles"
+  },
+  {
+    "pattern": "/security/business-roles",
+    "screen": "business-roles"
+  },
+  {
+    "pattern": "/security/identity-providers",
+    "screen": "identity-providers"
+  },
+  {
+    "pattern": "/security/identity-bindings",
+    "screen": "identity-bindings"
+  },
+  {
+    "pattern": "/security/audit",
+    "screen": "audit"
+  },
+  {
+    "pattern": "/security/users/:id",
+    "screen": "user-detail"
+  },
+  {
+    "pattern": "/settings/models",
+    "screen": "models"
+  },
+  {
+    "pattern": "/settings/models/:id",
+    "screen": "model-detail"
+  },
+  {
+    "pattern": "/settings/model-policy",
+    "screen": "model-policy"
+  },
+  {
+    "pattern": "/settings/policy",
+    "screen": "policy-entitlement"
+  },
+  {
+    "pattern": "/login",
+    "screen": "login"
+  },
+  {
+    "pattern": "/portal",
+    "screen": "portal"
+  },
+  {
+    "pattern": "/conversation/:agentId",
+    "screen": "conversation"
+  },
+  {
+    "pattern": "/my-work",
+    "screen": "my-work"
+  },
+  {
+    "pattern": "/my-work/instances/:id",
+    "screen": "instance-detail"
+  },
+  {
+    "pattern": "/h5",
+    "screen": "portal"
+  },
+  {
+    "pattern": "/h5/instances/:id",
+    "screen": "instance-detail"
+  }
+]

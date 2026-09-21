@@ -2,7 +2,7 @@ import { DataError, type Module, type RecordInput, type RecordModel, type Reposi
 type FetchPort = typeof fetch;
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
 export class HttpRepository implements Repository {
-  constructor(private base = '/api', private transport: FetchPort = fetch) {}
+  constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init)) {}
   async request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
     let response: Response;
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) }); }
@@ -34,7 +34,9 @@ export class HttpRepository implements Repository {
   async memberships(userId: string) { const result = await this.request('/platform-users/' + encodeURIComponent(userId) + '/organization-memberships'); if (!Array.isArray(result)) throw new DataError('validation', '服务返回的成员关系格式无效'); return result.map(row => adapt('memberships', row)); }
   async hierarchy(id: string, query: 'path' | 'ancestors' | 'descendants') { const result = await this.request('/organization-units/' + encodeURIComponent(id) + '/' + query); if (!Array.isArray(result)) throw new DataError('validation', '组织路径格式无效'); return result.map(row => adapt('units', row)); }
   async resolve(issuer: string, subject: string) { return this.request('/identity-resolutions', 'POST', { iss: issuer, sub: subject }); }
-  async remove(record: RecordModel) { if (record.module !== 'bindings' && record.module !== 'units') throw new DataError('unsupported', '该资源不支持物理删除'); await this.request((record.module === 'bindings' ? '/identity-bindings/' : '/organization-units/') + encodeURIComponent(record.id), 'DELETE'); }
+  async externalBinding(source:string,externalId:string,targetId:string,unit:boolean){return this.request('/external-organization-bindings','POST',{source,external_id:externalId,...(unit?{organization_unit_id:targetId}:{organization_id:targetId})});}
+  async removeById(module:'bindings'|'units',id:string){await this.request((module==='bindings'?'/identity-bindings/':'/organization-units/')+encodeURIComponent(id),'DELETE');}
+  async remove(record: RecordModel) { if (record.module !== 'bindings' && record.module !== 'units') throw new DataError('unsupported', '该资源不支持物理删除'); await this.removeById(record.module,record.id); }
 }
 function adapt(module: Module, value: unknown): RecordModel {
   if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string' || !('status' in value) || typeof value.status !== 'string') throw new DataError('validation', '服务返回的数据格式无效');

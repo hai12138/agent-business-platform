@@ -1,0 +1,203 @@
+// Uses an existing Playwright runtime. No browser or package installation.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const routes = ['/design-system','/dashboard','/businesses','/businesses/new','/businesses/biz1','/businesses/biz1/designer','/businesses/biz1/capabilities','/businesses/biz1/versions','/agents','/agents/agent1','/agents/agent2/builder','/resources/knowledge','/resources/knowledge/knowledge2','/resources/requirements','/resources/retrieval','/resources/data-sources','/resources/data-sources/ds1','/resources/capabilities','/resources/capabilities/cap1','/resources/events','/resources/dependencies','/resources/plugins','/resources/assets','/testing','/testing/regression','/releases','/releases/versions','/releases/channels','/runtime','/runtime/instance1','/runtime/approvals','/runtime/traces','/security/users','/security/users/u1','/security/organizations','/security/platform-roles','/security/business-roles','/security/identity-providers','/security/identity-bindings','/security/audit','/settings/models','/settings/models/model1','/settings/model-policy','/settings/policy','/login','/portal','/conversation/agent1','/my-work','/agents/agent1/my-work','/h5','/h5/instances/instance1','/search?q=采购'];
+async function main(){
+  const output=path.resolve('.local/frontend-qa');fs.mkdirSync(output,{recursive:true});
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  const errors=[];const results=[];const checks=[];
+  try {
+    const context=await browser.newContext({viewport:{width:1448,height:1086}});
+    const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
+    const goto=async route=>{await page.goto('http://127.0.0.1:5173'+route);await page.waitForLoadState('networkidle');};
+    const screenshot=async name=>page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+    for(const route of process.argv.length>2?process.argv.slice(2):routes){
+      await goto(route);assert.equal(await page.getByText('页面不存在',{exact:true}).count(),0,route);
+      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+      assert.equal(overflow,false,'document overflow '+route);
+      results.push({route,title:await page.locator('h1').first().textContent(),overflow});
+      await screenshot(route.replaceAll('/','_').replaceAll('?','_').replaceAll('=','_'));
+    }
+    console.log('Route screenshots passed: '+results.length);
+    await goto('/security/users');
+    await page.getByRole('button',{name:'新增用户',exact:true}).click();
+    await page.getByLabel('名称',{exact:false}).fill('浏览器验收用户');
+    await page.getByLabel('手机号',{exact:false}).fill('bad-phone');
+    await page.getByLabel('部门',{exact:false}).fill('产品部');
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await page.getByRole('alert').filter({hasText:'手机号'}).waitFor();
+    await screenshot('user-validation');
+    await page.getByLabel('手机号',{exact:false}).fill('13800001111');
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await page.getByRole('link',{name:'浏览器验收用户',exact:true}).waitFor();
+    await page.reload();await page.getByRole('link',{name:'浏览器验收用户',exact:true}).click();
+    await page.getByRole('heading',{name:'浏览器验收用户',exact:true}).waitFor();
+    checks.push('user validation/create/reload/detail');
+    await goto('/security/organizations');
+    await page.getByRole('button',{name:'产品部',exact:true}).click();
+    await page.getByRole('button',{name:'添加成员',exact:true}).click();
+    let dialog=page.getByRole('dialog');
+    await dialog.getByLabel('Platform User',{exact:false}).selectOption('u2');
+    await dialog.getByLabel('设为主归属（每人最多一个）').check();
+    await dialog.getByRole('button',{name:'添加成员',exact:true}).click();
+    await dialog.getByRole('alert').filter({hasText:'主归属'}).waitFor();
+    await dialog.getByLabel('设为主归属（每人最多一个）').uncheck();
+    await dialog.getByRole('button',{name:'添加成员',exact:true}).click();
+    await page.getByRole('link',{name:'李四',exact:true}).waitFor();
+    checks.push('one-primary rejection and multiple memberships');
+    await goto('/businesses/new');
+    await page.getByLabel('业务名称',{exact:false}).fill('浏览器自定义业务');
+    await page.getByLabel('业务描述',{exact:false}).fill('自定义协作流程，没有固定采购模板');
+    await page.getByRole('button',{name:'发送并保存 Active Draft'}).click();
+    await page.getByRole('button',{name:'打开业务设计器'}).click();
+    await page.getByRole('button',{name:'编辑业务定义'}).click();
+    await page.getByLabel('流程步骤（使用 → 分隔）').fill('发起 → 核对 → 完成');
+    await page.getByLabel('业务输入 Schema').fill('subject: string');
+    await page.getByLabel('Business Rule',{exact:true}).fill('由业务负责人确认');
+    await page.getByLabel('SLA',{exact:true}).fill('2 个工作日');
+    await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+    await page.getByRole('button',{name:'Resource Resolution'}).click();
+    await page.getByRole('dialog').getByLabel('Business Role',{exact:false}).selectOption('br1');
+    await page.getByLabel('Published Capability').selectOption('cap3');
+    await page.getByRole('button',{name:'确认引用与依赖'}).click();
+    await page.getByRole('button',{name:'发布业务版本',exact:true}).click();
+    await page.getByRole('button',{name:'确认发布不可变版本'}).click();
+    await page.getByRole('button',{name:'创建修订草稿'}).waitFor();
+    checks.push('business draft/schema/workflow/dependencies/publish');
+    await goto('/agents/agent2/builder');
+    await page.getByLabel('提交采购申请 / 1.0.0').check();
+    await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+    await page.getByRole('tab',{name:'Agent Version',exact:true}).click();
+    await page.getByRole('button',{name:'发布 Agent Version'}).click();
+    await page.getByRole('button',{name:'新建修订',exact:true}).waitFor();
+    checks.push('Agent assembly/save/immutable publish');
+    await goto('/testing');await page.getByRole('button',{name:'运行回归测试',exact:true}).click();
+    await page.getByText('测试执行完成',{exact:true}).waitFor();
+    await screenshot('testing-passed');
+    await page.getByLabel('模拟执行异常').check();
+    await page.getByRole('button',{name:'运行当前用例'}).click();
+    await page.getByText('模拟执行异常',{exact:true}).last().waitFor();
+    await screenshot('testing-failed');
+    await page.getByLabel('模拟执行异常').uncheck();
+    await page.getByRole('button',{name:'运行回归测试',exact:true}).click();
+    await page.getByRole('button',{name:'运行回归测试',exact:true}).waitFor({state:'visible'});
+    await goto('/releases');
+    await page.getByRole('button',{name:'晋级 PROD',exact:true}).click();
+    await page.getByRole('button',{name:'确认晋级',exact:true}).click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    checks.push('test pass/fail/retry and TEST-to-PROD promotion');
+    await goto('/resources/knowledge/knowledge2');
+    await page.getByRole('button',{name:'网页 / FAQ 来源'}).click();
+    await page.getByLabel('问题',{exact:false}).fill('如何提交协作事项？');
+    await page.getByLabel('答案',{exact:false}).fill('协作事项需要核对申请日期。');
+    await page.getByRole('button',{name:'添加来源',exact:true}).click();
+    await page.getByRole('row').filter({hasText:'如何提交协作事项？'}).getByRole('button').click();
+    await page.getByRole('button',{name:'网页 / FAQ 来源'}).click();
+    await page.getByLabel('来源类型').selectOption('web');
+    await page.getByLabel('网页标题').fill('协作资料');
+    await page.getByLabel('网页 URL').fill('https://preview.example.test/help');
+    await page.getByLabel('预览提取内容').fill('协作事项的资料由申请人核对。');
+    await page.getByRole('button',{name:'添加来源',exact:true}).click();
+    await page.getByRole('row').filter({hasText:'协作资料'}).getByRole('button').click();
+    checks.push('FAQ and web source creation/parse through shared knowledge pipeline');
+    await page.getByRole('button',{name:'上传文档',exact:true}).click();
+    await page.getByLabel('文件',{exact:false}).setInputFiles({name:'qa-knowledge.txt',mimeType:'text/plain',buffer:Buffer.from('测试材料：工作流程需要先核对协作事项与申请日期。')});
+    await page.getByRole('button',{name:'上传至当前草稿'}).click();
+    await page.getByRole('row').filter({hasText:'qa-knowledge.txt'}).getByRole('button').click();
+    await page.getByRole('button',{name:'检索验证',exact:true}).click();
+    await page.getByLabel('检索问题',{exact:false}).fill('协作事项');
+    await page.getByRole('button',{name:'运行检索'}).click();
+    await page.getByRole('heading',{name:'qa-knowledge.txt'}).waitFor();
+    await goto('/resources/knowledge/knowledge2');
+    await page.getByRole('button',{name:'发布知识版本',exact:true}).click();
+    await page.getByRole('button',{name:'确认发布',exact:true}).click();
+    await page.getByRole('button',{name:'创建知识修订'}).waitFor();
+    checks.push('knowledge upload/parse/index/retrieval/publish');
+    await goto('/conversation/agent1');
+    await page.getByLabel('响应场景').selectOption('action');
+    await page.getByLabel('消息',{exact:true}).fill('请发起协作申请');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.getByLabel('申请事项',{exact:false}).fill('浏览器协作事项');
+    await page.getByLabel('类别',{exact:false}).selectOption('协作请求');
+    await page.getByLabel('期望日期',{exact:false}).fill('2026-09-25');
+    await page.getByRole('button',{name:'确认提交申请'}).click();
+    await page.getByRole('link',{name:'查看业务实例',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('申请事项',{exact:false}).inputValue(),'浏览器协作事项','confirmed values remain visible');
+    await page.reload();
+    await page.getByRole('link',{name:'查看业务实例',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('申请事项',{exact:false}).inputValue(),'浏览器协作事项','confirmed values survive reload');
+    await screenshot('conversation-action-confirmed');
+    await page.getByLabel('响应场景').selectOption('error');
+    await page.getByLabel('消息',{exact:true}).fill('测试重试');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.getByRole('button',{name:'重试',exact:true}).click();
+    await page.getByText('重试已完成。预览适配器已恢复，可以继续补充业务信息。',{exact:true}).waitFor();
+    await goto('/my-work');
+    await page.getByRole('button',{name:'审批 浏览器协作事项',exact:true}).click();
+    await page.getByLabel('处理意见',{exact:false}).fill('请补充核对说明');
+    await page.getByRole('button',{name:'退回补录',exact:true}).click();
+    await page.getByRole('tab',{name:'待补录',exact:true}).click();
+    await page.getByRole('button',{name:'审批 浏览器协作事项',exact:true}).click();
+    await page.getByLabel('补充资料',{exact:false}).fill('已核对协作范围与日期');
+    await page.getByRole('button',{name:'提交补录',exact:true}).click();
+    await page.getByRole('tab',{name:'待处理',exact:true}).click();
+    await page.getByRole('button',{name:'审批 浏览器协作事项',exact:true}).click();
+    await page.getByLabel('处理意见',{exact:false}).fill('已核对申请信息');
+    await page.getByRole('button',{name:'确认通过',exact:true}).click();
+    await page.getByRole('tab',{name:'已完成',exact:true}).click();
+    await page.getByRole('button',{name:'审批 浏览器协作事项',exact:true}).waitFor();
+    checks.push('conversation/tool/stream/action/dynamic form/error/retry/return/supplement/approval');
+    if(process.env.QA_REAL_API==='1'){
+      await goto('/security/users');await page.getByRole('button',{name:'现有 API 操作'}).click();
+      dialog=page.getByRole('dialog');
+      async function api(operation,values={}){
+        await dialog.getByLabel('操作',{exact:true}).selectOption(operation);
+        for(const [label,value] of Object.entries(values))await dialog.getByLabel(label,{exact:false}).fill(value);
+        if(['user-disabled','unbind','delete'].includes(operation))await dialog.getByLabel('确认对上述实际平台资源执行操作').check();
+        await dialog.getByRole('button',{name:'执行 API 操作'}).click();
+        await dialog.locator('pre').waitFor();return JSON.parse(await dialog.locator('pre').textContent());
+      }
+      const user=await api('create-user');
+      const issuer='https://frontend-qa-'+Date.now()+'.example.test';
+      await api('provider',{'名称':'QA OIDC','Issuer':issuer});
+      const binding=await api('bind',{'Platform User UUID':user.id,'Issuer':issuer,'Subject':'qa-subject'});
+      const resolution=await api('resolve',{'Issuer':issuer,'Subject':'qa-subject'});assert.equal(resolution.platform_user_id,user.id);
+      const org=await api('org',{'名称':'QA Company','编码':'QA'+Date.now()});
+      const unit=await api('unit',{'Organization UUID':org.id,'名称':'QA Root','编码':'ROOT','Parent UUID（根节点留空）':''});
+      await api('membership',{'Platform User UUID':user.id,'Organization Unit UUID':unit.id,'Membership type':'employee'});
+      const memberships=await api('memberships',{'Platform User UUID':user.id});assert.equal(memberships.length,1);
+      const hierarchy=await api('path',{'目标平台 UUID':unit.id});assert.equal(hierarchy[0].id,unit.id);
+      await api('user-disabled',{'Platform User UUID':user.id});
+      await dialog.getByLabel('操作',{exact:true}).selectOption('resolve');await dialog.getByRole('button',{name:'执行 API 操作'}).click();
+      await dialog.getByRole('alert').filter({hasText:'403'}).waitFor();
+      await api('user-enabled',{'Platform User UUID':user.id});
+      await api('unbind',{'Identity Binding UUID':binding.id});
+      checks.push('real S1 API user/provider/bind/resolve/disabled403/unbind/org/unit/membership/path');
+      await screenshot('real-api-result');
+    }
+    for(const width of [1280,390]){
+      await page.setViewportSize({width,height:width===390?844:900});
+      for(const route of width===390?['/portal','/conversation/agent1','/my-work','/h5/instances/instance1']:['/dashboard','/testing','/releases']){
+        await goto(route);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'responsive overflow '+route+' '+width);
+        await screenshot(width+'-'+route.replaceAll('/','_'));
+      }
+    }
+    checks.push('laptop 1280 and mobile 390 no horizontal document overflow');
+    if(process.env.QA_API_ONLY==='1'){
+      await page.goto('http://127.0.0.1:5174/security/users');
+      await page.getByText('users 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid',{exact:true}).waitFor();
+      assert.equal(await page.getByRole('link',{name:'张三',exact:true}).count(),0);
+      checks.push('explicit API-only missing query is unsupported with no mock fallback');
+    }
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({results,checks,errors},null,2));
+    console.log(JSON.stringify({routes:results.length,checks,errors,output},null,2));
+  } catch(error) {
+    const failedPage=browser.contexts()[0]?.pages()[0];
+    if(failedPage){await failedPage.screenshot({path:path.join(output,'failure.png'),fullPage:true});console.error((await failedPage.locator('body').innerText()).slice(-5000));}
+    throw error;
+  } finally {await browser.close();}
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

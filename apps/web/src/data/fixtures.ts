@@ -21,7 +21,7 @@ export function initialRecords(): RecordModel[] {
     record('business-roles','br1','采购专员','enabled','业务办理与供应商协作',{scope:'business',members:'李四'}),
     record('business-roles','br2','部门经理','enabled','授权范围内的业务审批',{scope:'business',members:'张三'}),
     record('audit','audit1','身份绑定已创建','success','Platform User 与外部身份建立映射',{actor:'张三',target:'u1',event:'identity.bound',trace_id:'trace-demo-001'}),
-    record('businesses','biz1','采购业务','Ready','规范采购申请、审批、执行及对账全流程',{version:'1.0.0',owner:'张三',readiness:'Ready',workflow:'提交申请 → 部门审批 → 企业能力执行 → 结果回传',rules:'金额与审批条件由业务版本维护',sla:'按业务节点配置'},['cap1','knowledge1']),
+    record('businesses','biz1','采购业务','Ready','规范采购申请、审批、执行及对账全流程',{version:'1.0.0',owner:'张三',readiness:'Ready',role_ref:'br1',role_state:'Confirmed',capability_state:'Confirmed',knowledge_state:'Confirmed',workflow:'提交申请 → 部门审批 → 企业能力执行 → 结果回传',rules:'金额与审批条件由业务版本维护',sla:'按业务节点配置'},['cap3','knowledge1']),
     record('businesses','biz2','报修业务','Missing Dependency','支持报修受理、派单、处理与反馈闭环',{version:'0.8.0',owner:'张三',readiness:'Missing Dependency',workflow:'报修申请 → 受理 → 处理 → 确认',rules:'等待业务负责人确认',sla:'Needs Confirmation'},['cap2']),
     record('businesses','biz3','合同审批业务','Needs Confirmation','合同起草、审批、签署与归档流程',{version:'0.9.0',owner:'张三',readiness:'Needs Confirmation'},[]),
     record('agents','agent1','企业服务 Agent','Published','为员工提供统一的业务咨询和办理入口',{version:'1.0.0',model:'model1',strategy:'先澄清，再调用已发布业务能力',channel:'Web / H5'},['cap1','knowledge1']),
@@ -32,8 +32,9 @@ export function initialRecords(): RecordModel[] {
     record('requirements','requirement2','设备检修规程','Missing Dependency','需要补充适用设备与检修说明',{business:'biz2',knowledge:''}),
     record('data-sources','ds1','企业 ERP API','enabled','受控连接企业系统公开 API',{type:'REST API',endpoint:'https://erp.example.test/api',credential_ref:'credential://demo/erp',environment:'TEST'}),
     record('data-sources','ds2','企业数据目录','enabled','数据库能力发现与字段确认',{type:'PostgreSQL',endpoint:'catalog.example.test',credential_ref:'credential://demo/catalog',environment:'TEST'}),
-    record('capabilities','cap1','提交采购申请','Published','版本化 Business Capability · Action',{kind:'Action',version:'1.0.0',business:'biz1',provider:'ds1',input:'subject, amount, attachments',output:'instance_id, status',idempotency:'required'}),
-    record('capabilities','cap2','查询设备状态','Draft','Enterprise Capability · Query',{kind:'Query',version:'0.1.0',business:'biz2',provider:'ds2',input:'asset_id',output:'status, location',idempotency:'not applicable'}),
+    record('capabilities','cap1','提交采购申请','Published','版本化 Business Capability · Action',{scope:'business',kind:'Action',version:'1.0.0',business:'biz1',provider:'ds1',input:'subject, amount, attachments',output:'instance_id, status',idempotency:'required'}),
+    record('capabilities','cap2','查询设备状态','Draft','Enterprise Capability · Query',{scope:'enterprise',kind:'Query',version:'0.1.0',business:'biz2',provider:'ds2',input:'asset_id',output:'status, location',idempotency:'not applicable'}),
+    record('capabilities','cap3','企业申请接口','Published','Enterprise Capability · Action',{scope:'enterprise',kind:'Action',version:'1.0.0',provider:'ds1',input:'subject, amount',output:'external_reference',idempotency:'required'}),
     record('events','event1','企业系统结果回调','enabled','按事件契约关联业务实例',{source:'ds1',event_type:'business.completed',correlation:'instance_id',signature_ref:'credential://demo/events'}),
     record('plugins','plugin1','企业能力适配器','enabled','Generic Plugin · 公共契约适配',{version:'1.0.0',type:'Capability Provider',contract:'platform.capability.v1',credential_ref:'credential://demo/adapter'}),
     record('assets','asset1','企业服务资产集合','Published','业务、知识与能力的版本谱系',{version:'1.0.0',owner:'张三',lineage:'Business Version → Capability Version → Agent Version'},['biz1','cap1','agent1']),
@@ -51,5 +52,6 @@ export function initialRecords(): RecordModel[] {
     record('models','model1','企业对话模型','enabled','已注册的推理模型',{model_id:'demo-chat',type:'Chat',endpoint:'https://models.example.test/v1',credential_ref:'credential://demo/chat',context:32000}),
     record('models','model2','企业向量模型','enabled','知识索引使用的向量模型',{model_id:'demo-embedding',type:'Embedding',endpoint:'https://models.example.test/v1',credential_ref:'credential://demo/embedding',context:8000}),
     record('policies','policy1','平台默认模型策略','enabled','允许已验证模型参与业务执行',{chat:'model1',embedding:'model2',budget:1000,timeout:30,scope:'platform'}),
+    record('policies','governance1','平台治理策略预览','enabled','Policy 与 Entitlement 的版本化预览配置',{scope:'governance',data_egress:'继承平台策略',anonymous_access:'禁止',high_impact_change:'需人工复核',channel_fallback:'认证 H5',retention:'继承平台策略',license_enforcement:'严格校验',published_agent_limit:3,runtime_concurrency:1,daily_budget:10000,queue_timeout:120,workload_priority:'低',quota_exhaustion:'排队并提示'}),
   ];
 }

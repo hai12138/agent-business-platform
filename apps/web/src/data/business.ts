@@ -14,7 +14,8 @@ export async function saveBusiness(record:RecordModel,changes:string) {
 export async function confirmDependencies(record:RecordModel,roleId:string,capId:string,knowledgeId:string) {
   const roles=await platform.list('business-roles');const caps=await platform.list('capabilities');const knowledge=await platform.list('knowledge');
   if(!roles.some(row=>row.id===roleId&&row.status==='enabled'))throw new DataError('validation','请选择启用的 Business Role');
-  if(!caps.some(row=>row.id===capId&&row.status==='Published'))throw new DataError('validation','请选择已发布能力');
+  if(!caps.some(row=>row.id===capId&&row.status==='Published'&&row.fields.scope==='enterprise'))throw new DataError('validation','请选择已发布 Enterprise Capability');
+  if(!String(record.fields.workflow??'').trim())throw new DataError('validation','请先定义业务流程');
   if(knowledgeId&&!knowledge.some(row=>row.id===knowledgeId&&row.status==='Published'))throw new DataError('validation','知识依赖必须绑定已发布版本');
   return saveBusiness({...record,fields:{...record.fields,role_ref:roleId,role_state:'Confirmed',capability_state:'Confirmed',knowledge_state:knowledgeId?'Confirmed':'Not Applicable',readiness:'Ready'},links:[capId,...(knowledgeId?[knowledgeId]:[])]},'人工确认角色、能力与知识依赖');
 }
@@ -34,7 +35,7 @@ export function workflowXml(steps:string[]) {
   const tasks=steps.filter(Boolean);const ids=['start',...tasks.map((_,i)=>'task'+i),'end'];
   const nodes='<bpmn:startEvent id="start" name="开始"/>'+tasks.map((name,i)=>'<bpmn:userTask id="task'+i+'" name="'+escapeXml(name)+'"/>').join('')+'<bpmn:endEvent id="end" name="完成"/>';
   const flows=ids.slice(1).map((id,i)=>'<bpmn:sequenceFlow id="flow'+i+'" sourceRef="'+ids[i]+'" targetRef="'+id+'"/>').join('');
-  const shapes=ids.map((id,i)=>'<bpmndi:BPMNShape id="shape'+i+'" bpmnElement="'+id+'"><dc:Bounds x="'+(120+i*180)+'" y="160" width="'+(id.startsWith('task')?120:36)+'" height="'+(id.startsWith('task')?80:36)+'"/></bpmndi:BPMNShape>').join('');
-  const edges=ids.slice(1).map((id,i)=>'<bpmndi:BPMNEdge id="edge'+i+'" bpmnElement="flow'+i+'"><di:waypoint x="'+(120+i*180+(ids[i].startsWith('task')?120:36))+'" y="180"/><di:waypoint x="'+(120+(i+1)*180)+'" y="180"/></bpmndi:BPMNEdge>').join('');
+  const shapes=ids.map((id,i)=>'<bpmndi:BPMNShape id="shape'+i+'" bpmnElement="'+id+'"><dc:Bounds x="'+(id.startsWith('task')?180:232)+'" y="'+(30+i*100)+'" width="'+(id.startsWith('task')?140:36)+'" height="'+(id.startsWith('task')?60:36)+'"/></bpmndi:BPMNShape>').join('');
+  const edges=ids.slice(1).map((_,i)=>'<bpmndi:BPMNEdge id="edge'+i+'" bpmnElement="flow'+i+'"><di:waypoint x="250" y="'+(30+i*100+(ids[i].startsWith('task')?60:36))+'"/><di:waypoint x="250" y="'+(30+(i+1)*100)+'"/></bpmndi:BPMNEdge>').join('');
   return '<?xml version="1.0" encoding="UTF-8"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="definitions" targetNamespace="https://example.test/platform"><bpmn:process id="process" isExecutable="false">'+nodes+flows+'</bpmn:process><bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane id="plane" bpmnElement="process">'+shapes+edges+'</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>';
 }

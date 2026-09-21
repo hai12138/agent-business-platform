@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 
 export function Button({ variant = 'primary', busy = false, children, className = '', disabled, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; busy?: boolean }) {
   return <button type="button" {...props} className={`button button-${variant} ${className}`} disabled={disabled || busy} aria-busy={busy}>{busy && <span className="spinner" />}{children}</button>;
@@ -7,7 +7,10 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) { return <in
 export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) { return <textarea {...props} className={`input textarea ${props.className ?? ''}`} />; }
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) { return <select {...props} className={`input ${props.className ?? ''}`} />; }
 export function Field({ label, required, error, hint, children }: { label: string; required?: boolean; error?: string; hint?: string; children: ReactNode }) {
-  return <label className={`field ${error ? 'field-error' : ''}`}><span>{label}{required && <span className="required"> *</span>}</span>{children}{error ? <small role="alert">{error}</small> : hint && <small>{hint}</small>}</label>;
+  const id=useId();
+  const control=isValidElement<{id?:string;'aria-describedby'?:string}>(children)?children:null;
+  const controlId=control?.props.id??id;
+  return <div className={'field '+(error?'field-error':'')}><label htmlFor={controlId}>{label}{required&&<span className="required" aria-hidden="true"> *</span>}</label>{control?cloneElement(control,{id:controlId,'aria-describedby':error||hint?id+'-hint':control.props['aria-describedby']}):children}{error?<small id={id+'-hint'} role="alert">{error}</small>:hint&&<small id={id+'-hint'}>{hint}</small>}</div>;
 }
 export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) { return <label className="choice"><input {...props} type="checkbox" />{label}</label>; }
 export function Radio({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) { return <label className="choice"><input {...props} type="radio" />{label}</label>; }

@@ -1,4 +1,41 @@
-# Frontend Full Implementation — preflight
+# Frontend Full Implementation
+
+## Final checkpoint — 2026-09-21
+
+Status: **PASS_WITH_LIMITATIONS** for the runnable frontend preview; not pixel-equivalent certification of every Figma board.
+
+F0–F7 are implemented on the authorized local branch. No remote push, S1-03 work, backend changes, dependency additions, real credentials, DSH or Flowable connection occurred. Protected paths below were not edited or committed by this task.
+
+- Figma: 36 formal groups / 169 boards; 58 route patterns / 50 screen keys. Main product groups are reachable. Advanced board-level gaps remain explicit in the coverage record.
+- Frontend: lint, typecheck, 28 tests in 12 files, production build PASS.
+- Existing backend: Ruff PASS; mypy 29 files PASS; 25 tests PASS including 4 PostgreSQL integration/migration tests against the disposable test database.
+- Browser: 52 concrete routes, 11 interaction/viewport suites, zero page script errors. Real S1 commands and disabled-user 403 verified through the browser.
+- API-only missing user query shows unsupported, never synthetic users. Supported HTTP failures do not silently fall back.
+- Visual corrections: test/release workspaces, portal, governance, login, runtime, BPMN centering and mobile conversation/overflow.
+- User-confirmed test seams: browser-visible behavior and public frontend Service/Repository contracts; backend regressions unchanged. Final invariant tests followed failing-test → implementation → passing-test.
+- [Startup, replacement boundaries and limitations](../frontend/README.md)
+- [Coverage and unfinished states](../frontend/FIGMA_ROUTE_COVERAGE.md)
+- [Backend Contract Gaps](../frontend/BACKEND_CONTRACT_GAPS.md)
+
+### Local checkpoints
+
+| Stage | Commit |
+| --- | --- |
+| F0 design system and shell | 756f5a9 |
+| F1 security/organization | 6f169bb |
+| Source tracking correction | 226adb9 |
+| F2 Business | 0aef7c5 |
+| F3 Agent | a5b59d1 |
+| F4 Resources | aa3e38c |
+| F5 Test/Release/Operations | d8f18eb |
+| F6 System | b3bcc69 |
+| F7 End User | c77b487 |
+
+Final QA/refinement is the commit containing this record; its hash is reported in the handoff.
+
+## Historical preflight — superseded
+
+The following initial findings and FAIL outcome are retained for decision trace only. The approved continuation and final result above supersede them.
 
 ## Approved continuation (supersedes preflight decision below)
 
