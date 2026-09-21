@@ -39,7 +39,7 @@ export class PlatformService {
   async publish(record: RecordModel) {
     if (record.status === 'Published') throw new DataError('conflict', '版本已发布');
     if (record.module === 'businesses' && record.fields.readiness !== 'Ready') throw new DataError('conflict', 'Readiness 未达到 Ready，请确认角色与必要依赖');
-    if (record.module === 'agents') { if (!record.links.length) throw new DataError('conflict', '请装配至少一个 Published Business Capability'); const caps = await this.list('capabilities'); if (record.links.some(id => caps.some(cap => cap.id === id && cap.status !== 'Published'))) throw new DataError('conflict', '只能装配已发布业务能力'); }
+    if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个 Published Business Capability'); if (selected.some(cap=>cap.status!=='Published')) throw new DataError('conflict', '只能装配已发布业务能力'); }
     return this.repository(record.module).update({ ...record, status: 'Published', fields: { ...record.fields, version: String(record.fields.version ?? '1.0.0').replace('-draft',''), published_at: new Date().toISOString() } });
   }
   async audit(action: string, target: string) { return this.mock.create('audit', { name: action, description: '预览操作记录', status: 'success', fields: { actor: '当前预览用户', target, event: action }, links: [] }); }
