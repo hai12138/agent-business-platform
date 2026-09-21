@@ -47,9 +47,11 @@ async function main(){
     }
     await page.setViewportSize({width:1280,height:900});await page.goto('http://127.0.0.1:5173/design-system');
     await page.getByRole('button',{name:'打开弹窗',exact:true}).click();
-    await page.screenshot({path:path.join(output,'modal.png'),fullPage:true});
+    await page.locator('dialog[open]').evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>undefined))));
+    await page.screenshot({path:path.join(output,'modal.png')});
     await page.keyboard.press('Escape');await page.getByRole('button',{name:'打开抽屉',exact:true}).click();
-    await page.screenshot({path:path.join(output,'drawer.png'),fullPage:true});
+    await page.locator('dialog[open]').evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>undefined))));
+    await page.screenshot({path:path.join(output,'drawer.png')});
     fs.writeFileSync(path.join(output,'audit.json'),JSON.stringify(report,null,2));
     console.log(JSON.stringify({phase,screens:report.screens.length,overflow:report.screens.filter(s=>s.overflow).map(s=>s.name),errors:report.errors,fonts:report.screens[0].renderedTitleFonts,output},null,2));
   }finally{await browser.close();}

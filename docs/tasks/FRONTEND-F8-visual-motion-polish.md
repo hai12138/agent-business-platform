@@ -16,7 +16,7 @@ Protected pre-existing paths: docs/PROJECT_STATUS.md, Phase 3 task docs, spikes/
 | F8-04 Motion System | Shared 90/120/180/240ms CSS tokens; modal/drawer/menu exit lifecycle; moving Tabs indicator; keyboard, tooltip Escape and reduced-motion browser checks PASS |
 | F8-05 Complex Screens | Canvas-first workbench proportions, quiet nested surfaces, existing conversation lifecycle status, BPMN view controls and scrollable palette. Generated diagram event-label DI geometry corrected; process nodes/flows and saved diagrams unchanged |
 | F8-06 Responsive | 44px end-user controls, safe-area spacing, viewport-sized H5 conversation with separately scrolling history and non-overlapping composer, mobile dialogs and compact small-screen header |
-| F8-07 Visual QA | Pending |
+| F8-07 Visual QA | 14 design comparisons / 21 viewports reviewed; 52-route + 9-flow regression PASS; backend checks unchanged (21 PASS / 4 DB SKIP); semantic contrast findings queued for final polish |
 | F8-08 Final Polish | Pending |
 
 Evidence: docs/frontend/F8-VISUAL-AUDIT.md and ignored .local/frontend-f8. Final QA will be recorded in docs/frontend/F8-VISUAL-QA.md. Current status: IN_PROGRESS.
