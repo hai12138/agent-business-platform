@@ -1,0 +1,126 @@
+/* F8: shared Figma foundations. No font download; retain the approved font stack. */
+:root {
+  --font-ui: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --text-title: 28px;
+  --text-heading: 18px;
+  --text-subheading: 15px;
+  --text-body: 13px;
+  --text-label: 12px;
+  --text-caption: 11px;
+  --line-title: 40px;
+  --line-heading: 28px;
+  --line-subheading: 24px;
+  --line-body: 22px;
+  --line-label: 20px;
+  --line-caption: 18px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 700;
+  --page-gutter: 20px;
+  --section-gap: 16px;
+  --card-padding: 16px;
+  --form-gap: 16px;
+  --control-height: 38px;
+  --control-compact: 30px;
+  --table-header-height: 40px;
+  --table-row-height: 48px;
+  --reading-width: 820px;
+  --context-width: 370px;
+  --detail-width: calc(var(--reading-width) + var(--context-width) + var(--section-gap));
+  --page-max-width: 1480px;
+  --surface: #fff;
+  --surface-subtle: var(--canvas);
+  --shadow-menu: 0 4px 16px #16213a0f, 0 1px 3px #16213a08;
+  --shadow-dialog: 0 16px 48px #16213a1f;
+  --focus-ring: #0066cc40;
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--line-body);
+  letter-spacing: 0;
+}
+
+h1, .metric-value {
+  font-size: var(--text-title);
+  font-weight: var(--weight-bold);
+  line-height: var(--line-title);
+  letter-spacing: 0;
+}
+h2, .card-header h2 {
+  font-size: var(--text-heading);
+  font-weight: var(--weight-bold);
+  line-height: var(--line-heading);
+}
+h3 {
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-medium);
+  line-height: var(--line-subheading);
+}
+small, .breadcrumb {
+  font-size: var(--text-caption);
+  line-height: var(--line-caption);
+}
+.field {
+  font-size: var(--text-label);
+  line-height: var(--line-label);
+  gap: var(--space-2);
+}
+.field > label { font-weight: var(--weight-medium); }
+.field > small { font-weight: var(--weight-regular); }
+.field > .input, .input, .button {
+  font-size: var(--text-body);
+  line-height: var(--line-label);
+}
+.button { font-weight: var(--weight-medium); min-height: var(--control-height); }
+.badge { font-weight: var(--weight-medium); line-height: var(--line-caption); }
+.record-details dt, .message strong {
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: var(--line-label);
+}
+
+.content-layout {
+  flex: 1;
+  max-width: var(--page-max-width);
+  padding: var(--page-gutter) var(--page-gutter) var(--space-8);
+  margin-inline: auto;
+}
+.breadcrumb { margin-bottom: var(--space-2); }
+.page-header { gap: var(--section-gap); margin-bottom: var(--space-5); }
+.page-header > div:first-child { min-width: 0; }
+.page-header h1 { overflow-wrap: anywhere; }
+.page-header > .actions { flex-shrink: 0; gap: var(--space-2); }
+.card { padding: var(--card-padding); border-color: var(--line); }
+.card-header { margin-bottom: var(--space-3); gap: var(--space-3); }
+.card-header > div:first-child { min-width: 0; }
+.stack { gap: var(--section-gap); }
+.form-layout { gap: var(--form-gap); }
+.detail-layout, .conversation-grid {
+  max-width: var(--detail-width);
+  gap: var(--section-gap);
+  align-items: start;
+}
+.detail-layout { grid-template-columns: minmax(0, var(--reading-width)) minmax(240px, 1fr); }
+.narrow { max-width: var(--reading-width); }
+.spaced { margin-top: var(--section-gap); }
+.metrics { gap: var(--section-gap); margin-bottom: var(--section-gap); }
+.metric-value { font-variant-numeric: tabular-nums; }
+.metrics .card > a { font-size: var(--text-caption); color: var(--muted); }
+.metrics .card > a:hover { color: var(--blue); }
+.filter-bar { gap: var(--space-2); margin-bottom: var(--space-3); }
+.filter-bar > .input:first-child { max-width: 480px; }
+.topbar { gap: var(--space-3); }
+.global-search { height: 36px; }
+.global-search .input { min-height: 36px; padding-block: 7px; }
+.icon, .brand img, .user-avatar { display: block; }
+.enduser-content .card { --card-padding: 20px; }
+
+@media (max-width: 1150px) {
+  .detail-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  :root { --page-gutter: 16px; --text-title: 24px; --line-title: 34px; }
+  .content-layout { width: 100%; }
+  .page-header > .actions { flex-shrink: 1; }
+  .enduser-content .card { --card-padding: 16px; }
+}
