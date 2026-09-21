@@ -5,6 +5,7 @@ import { App } from "./App";
 import "./styles.css";
 import "./ui/foundation.css";
 import "./ui/motion.css";
+import "./ui/workspaces.css";
 
 const root = document.getElementById("root");
 

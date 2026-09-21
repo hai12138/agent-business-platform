@@ -14,7 +14,7 @@ Protected pre-existing paths: docs/PROJECT_STATUS.md, Phase 3 task docs, spikes/
 | F8-02 Typography / Layout | Unified Figma type scale, 20px page gutter, 16px admin Card rhythm, 820px reading width and bounded context; no font added |
 | F8-03 Shared Components | Shared PageHeader, grouped Card actions, table density, labels/focus, native controls, overlays and definition-list alignment |
 | F8-04 Motion System | Shared 90/120/180/240ms CSS tokens; modal/drawer/menu exit lifecycle; moving Tabs indicator; keyboard, tooltip Escape and reduced-motion browser checks PASS |
-| F8-05 Complex Screens | Pending |
+| F8-05 Complex Screens | Canvas-first workbench proportions, quiet nested surfaces, existing conversation lifecycle status, BPMN view controls and scrollable palette. Generated diagram event-label DI geometry corrected; process nodes/flows and saved diagrams unchanged |
 | F8-06 Responsive | Pending |
 | F8-07 Visual QA | Pending |
 | F8-08 Final Polish | Pending |

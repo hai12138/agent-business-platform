@@ -5,6 +5,7 @@ async function main() {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(5000);
     await page.goto('http://127.0.0.1:5173/design-system');
     const trigger = page.getByRole('button', { name: '打开弹窗', exact: true });
     const dialog = page.getByRole('dialog', { name: '确认操作' });
@@ -66,6 +67,16 @@ async function main() {
       await page.getByRole('menu').waitFor({ state: 'hidden' });
     }
     console.log('PASS: normal + reduced motion modal / drawer / menu / focus trap');
+    await page.goto('http://127.0.0.1:5173/businesses/biz1/designer');
+    const diagram = page.locator('.bpmn-editor .viewport');
+    await diagram.waitFor();
+    const beforeZoom = await diagram.getAttribute('transform');
+    await page.getByRole('button', { name: '放大流程图', exact: true }).click();
+    assert.notEqual(await diagram.getAttribute('transform'), beforeZoom, 'View zoom visibly changes the canvas');
+    await page.getByRole('button', { name: '适应画布', exact: true }).click();
+    assert.equal(await page.locator('.bjs-powered-by').isVisible(), true, 'Required BPMN attribution remains visible');
+    assert.equal(await page.locator('.bpmn-editor [data-element-id="start_label"] tspan').count(), 1, 'Start label renders on one line, outside its connector');
+    console.log('PASS: BPMN view controls / required attribution');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
