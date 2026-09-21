@@ -1,0 +1,31 @@
+[project]
+name = "agent-business-platform-api"
+version = "0.0.0"
+description = "Phase 4 / S0 FastAPI engineering baseline"
+requires-python = "==3.12.7"
+dependencies = [
+  "fastapi==0.141.1",
+  "uvicorn==0.53.0",
+]
+
+[dependency-groups]
+dev = [
+  "mypy==2.3.1",
+  "pytest==9.1.1",
+  "ruff==0.16.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["agent_platform_api", "tests"]

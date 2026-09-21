@@ -8,6 +8,12 @@
 node_modules/
 .pnpm-store/
 vendor/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Build output and caches
 dist/
@@ -16,6 +22,7 @@ out/
 .next/
 .cache/
 coverage/
+.vite/
 
 # Logs and runtime data
 logs/

@@ -1,0 +1,17 @@
+{
+  "name": "agent-business-platform",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": "24.13.0",
+    "pnpm": "10.28.2"
+  },
+  "scripts": {
+    "build": "pnpm --dir apps/web build",
+    "lint": "pnpm --dir apps/web lint",
+    "typecheck": "pnpm --dir apps/web typecheck",
+    "test": "pnpm --dir apps/web test",
+    "ci": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  }
+}

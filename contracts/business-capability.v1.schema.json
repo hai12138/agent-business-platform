@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-business-platform.local/contracts/business-capability.v1.schema.json",
+  "title": "Business Capability Request V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "capability_id",
+    "capability_version",
+    "mode",
+    "principal_ref",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "contract_version": { "const": "1" },
+    "capability_id": { "type": "string", "minLength": 1 },
+    "capability_version": { "type": "string", "minLength": 1 },
+    "mode": { "enum": ["query", "action"] },
+    "principal_ref": { "type": "string", "minLength": 1 },
+    "context": { "type": "object" },
+    "input": { "type": "object" },
+    "idempotency_key": { "type": "string", "minLength": 1 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "mode": { "const": "action" } } },
+      "then": { "required": ["idempotency_key"] }
+    }
+  ]
+}

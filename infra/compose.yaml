@@ -1,0 +1,94 @@
+name: agent-business-platform
+
+x-postgres-image: &postgres-image docker.io/library/postgres:16-alpine@sha256:1a66d744c1b459e13b05a8fca341da84cb63383e99ce262210efee5a319d4551
+
+services:
+  platform-db:
+    image: *postgres-image
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: ${PLATFORM_DB_NAME:?set PLATFORM_DB_NAME}
+      POSTGRES_USER: ${PLATFORM_DB_USER:?set PLATFORM_DB_USER}
+      POSTGRES_PASSWORD: ${PLATFORM_DB_PASSWORD:?set PLATFORM_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - platform-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak-db:
+    image: *postgres-image
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: ${KEYCLOAK_DB_NAME:?set KEYCLOAK_DB_NAME}
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:?set KEYCLOAK_DB_USER}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  flowable-db:
+    image: *postgres-image
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: ${FLOWABLE_DB_NAME:?set FLOWABLE_DB_NAME}
+      POSTGRES_USER: ${FLOWABLE_DB_USER:?set FLOWABLE_DB_USER}
+      POSTGRES_PASSWORD: ${FLOWABLE_DB_PASSWORD:?set FLOWABLE_DB_PASSWORD}
+    volumes:
+      - flowable-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.4@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c
+    platform: linux/amd64
+    command: ["start-dev", "--health-enabled=true"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/${KEYCLOAK_DB_NAME:?set KEYCLOAK_DB_NAME}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:?set KEYCLOAK_DB_USER}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?set KEYCLOAK_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:8080"
+
+  flowable:
+    image: docker.io/flowable/flowable-rest:8.0.0@sha256:85fdcc11ef434cd49a4e5e101054390caa740096c5f75feeeecb26bdcc2f81d6
+    platform: linux/amd64
+    environment:
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+      SPRING_DATASOURCE_URL: jdbc:postgresql://flowable-db:5432/${FLOWABLE_DB_NAME:?set FLOWABLE_DB_NAME}
+      SPRING_DATASOURCE_USERNAME: ${FLOWABLE_DB_USER:?set FLOWABLE_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${FLOWABLE_DB_PASSWORD:?set FLOWABLE_DB_PASSWORD}
+      FLOWABLE_DATABASE_SCHEMA_UPDATE: "true"
+      FLOWABLE_ASYNC_EXECUTOR_ACTIVATE: "true"
+      FLOWABLE_REST_APP_CREATE_DEMO_DEFINITIONS: "false"
+      FLOWABLE_REST_APP_ADMIN_USER_ID: ${FLOWABLE_ADMIN_USER:?set FLOWABLE_ADMIN_USER}
+      FLOWABLE_REST_APP_ADMIN_PASSWORD: ${FLOWABLE_ADMIN_PASSWORD:?set FLOWABLE_ADMIN_PASSWORD}
+      FLOWABLE_REST_APP_ADMIN_FIRST_NAME: Local
+      FLOWABLE_REST_APP_ADMIN_LAST_NAME: Administrator
+    depends_on:
+      flowable-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18090:8080"
+
+volumes:
+  platform-db-data:
+  keycloak-db-data:
+  flowable-db-data:

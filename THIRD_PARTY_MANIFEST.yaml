@@ -1,0 +1,89 @@
+schema_version: 1
+generated_at: 2026-09-21
+policy:
+  exact_versions_only: true
+  immutable_container_digests: true
+  candidates_may_not_be_consumed_by_production_code: true
+
+components:
+  - name: Flowable OSS Engine
+    status: hard_frozen
+    version: 8.0.0
+    runtime_version: 8.0.0.0
+    tag: flowable-8.0.0
+    commit: 0779d68e5a3385b74d8acb8bc37901ff54513249
+    license: Apache-2.0
+    container: docker.io/flowable/flowable-rest:8.0.0@sha256:85fdcc11ef434cd49a4e5e101054390caa740096c5f75feeeecb26bdcc2f81d6
+    evidence: spike/flowable-bpmn-js@8d1c5f6945bfb4e3da2ff2a097e31bb911a2f1bc
+    constraints:
+      - Access only through WorkflowEngineAdapter and Flowable public interfaces.
+      - Flowable owns its database; platform code must not access ACT_* tables.
+
+  - name: bpmn-js
+    status: hard_frozen
+    version: 18.28.0
+    tag: v18.28.0
+    commit: e27d06520d01ded523da484393f1180388c588e7
+    package_integrity: sha512-5xO8dBugA7UQriYAeP5FcDG+kVNlL9JlM0v1AtYCxQx3P0bXkLy19VxTnzgBSo0d826SZApTnIeYFhUG994XSQ==
+    license: bpmn.io
+    evidence: spike/flowable-bpmn-js@8d1c5f6945bfb4e3da2ff2a097e31bb911a2f1bc
+    constraints:
+      - Keep the bpmn.io watermark and link visible, unmodified, and unobscured.
+
+  - name: DeepSeek Harness
+    alias: DSH
+    status: hard_frozen
+    version: 0.1.6-alpha.2
+    tag: dsh-v0.1.6-alpha.2
+    commit: ddefc45fbc7f8e46dd73185e68295696d1297887
+    license: MIT
+    evidence: spikes/business-capability-dsh-runtime-adapter/docs/RESULTS.md
+    constraints:
+      - Do not modify DSH Core.
+      - Consume it only behind the platform-owned DSH Gateway contract.
+      - Production packaging and artifact hash remain an S1 entry gate.
+
+  - name: Keycloak
+    status: hard_frozen
+    version: 26.7.4
+    tag: 26.7.4
+    commit: aa9fe3fba0c6cd5770f19a49378c55f4378cf544
+    license: Apache-2.0
+    container: quay.io/keycloak/keycloak:26.7.4@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c
+    evidence: spikes/identity-access-keycloak-casbin/docs/RESULTS.md
+    constraints:
+      - Keycloak sub is an Identity Binding subject, not Platform User ID.
+      - Use supported OIDC and administration interfaces; do not query private tables.
+
+  - name: PyCasbin
+    package: casbin
+    status: hard_frozen
+    version: 1.43.0
+    tag: v1.43.0
+    commit: f5bee266a597f02369de176f29540252aec993a9
+    wheel_sha256: 63a3d1228870250e859ccd94133fe478821093f71dd37f05e0baa0c6fea26623
+    license: Apache-2.0
+    evidence: spikes/identity-access-keycloak-casbin/docs/RESULTS.md
+    constraints:
+      - Casbin stays behind the platform-owned authorization interface.
+      - Permission and Business Rule evaluation must never move into prompts.
+
+  - name: LiteLLM
+    status: candidate_pin
+    version: null
+    commit: null
+    artifact_hash: null
+    license: unverified_in_s0
+    evidence: none
+    constraints:
+      - Not approved for consumption until an exact pin and validation evidence exist.
+
+  - name: RAGFlow
+    status: candidate_pin
+    version: null
+    commit: null
+    artifact_hash: null
+    license: unverified_in_s0
+    evidence: none
+    constraints:
+      - Not approved for consumption until an exact pin and validation evidence exist.

@@ -1,0 +1,20 @@
+# Third-party notices
+
+This engineering baseline records direct third-party dependencies and their provenance. It is an engineering inventory, not legal advice. Distribution owners must preserve the upstream license and notice materials required by each dependency and regenerate a full transitive SBOM for every release.
+
+## Frozen architecture dependencies
+
+- **Flowable OSS Engine 8.0.0** — Apache License 2.0. Preserve license and notice obligations. The Flowable name and marks are not granted by Apache-2.0; do not imply official endorsement.
+- **bpmn-js 18.28.0** — bpmn.io license. The bpmn.io watermark and link must remain visible, unmodified, and unobscured. Full de-branding requires separate written permission or licensing.
+- **DeepSeek Harness 0.1.6-alpha.2** — MIT License. DSH Core is not modified by this repository.
+- **Keycloak 26.7.4** — Apache License 2.0. Configuration belongs to the platform deployment; no upstream core fork is created.
+- **PyCasbin 1.43.0** — Apache License 2.0. The platform owns its authorization model, policy, interface, and tests.
+- **PostgreSQL 16.15** — PostgreSQL License. The development image is locked separately in `infra/images.lock`.
+
+## Candidate dependencies
+
+LiteLLM and RAGFlow are recorded only as `candidate_pin`. No version, commit, artifact, license conclusion, or production use is approved by S0.
+
+## Release procedure
+
+Before distribution, collect the exact upstream LICENSE/NOTICE files for the promoted dependency snapshot, generate npm/Python/container SBOMs, compare them with `LICENSE_INVENTORY.md`, and attach the results to the release evidence. A mirror must copy artifacts by digest without rewriting them.

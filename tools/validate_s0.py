@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+EXACT_SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
+PYTHON_PIN = re.compile(r"^[A-Za-z0-9_.-]+(?:\[[^]]+\])?==[0-9][0-9A-Za-z.+-]*$")
+DIGEST_REFERENCE = re.compile(r"^[^\s]+:[^\s]+@sha256:[0-9a-f]{64}$")
+
+
+class Report:
+    def __init__(self) -> None:
+        self.failures: list[str] = []
+        self.limitations: list[str] = []
+
+    def check(self, condition: bool, message: str) -> None:
+        if condition:
+            print(f"PASS: {message}")
+        else:
+            self.failures.append(message)
+            print(f"FAIL: {message}")
+
+    def limitation(self, message: str) -> None:
+        self.limitations.append(message)
+        print(f"PASS_WITH_LIMITATIONS: {message}")
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def validate() -> int:
+    report = Report()
+    required_directories = [
+        "apps/web",
+        "apps/api",
+        "services/workflow-adapter",
+        "services/dsh-gateway",
+        "services/identity-adapter",
+        "modules",
+        "contracts",
+        "migrations",
+        "infra",
+        "third_party",
+        "tests",
+        "docs/adr",
+        "docs/tasks",
+    ]
+    report.check(
+        all((ROOT / directory).is_dir() for directory in required_directories),
+        "required repository structure exists",
+    )
+
+    required_files = [
+        "THIRD_PARTY_MANIFEST.yaml",
+        "THIRD_PARTY_NOTICES.md",
+        "LICENSE_INVENTORY.md",
+        "infra/images.lock",
+        "infra/mirror-manifest.yaml",
+        "pnpm-lock.yaml",
+        "apps/api/uv.lock",
+        ".env.example",
+        ".github/workflows/ci.yml",
+        "docs/tasks/S0-engineering-baseline.md",
+    ]
+    report.check(
+        all((ROOT / file_name).is_file() for file_name in required_files),
+        "required manifests, locks, CI, environment example, and task record exist",
+    )
+
+    for package_file in ["package.json", "apps/web/package.json"]:
+        package = json.loads(read(package_file))
+        dependency_values = [
+            *package.get("dependencies", {}).values(),
+            *package.get("devDependencies", {}).values(),
+        ]
+        report.check(
+            all(EXACT_SEMVER.fullmatch(value) for value in dependency_values),
+            f"{package_file} uses exact dependency versions",
+        )
+
+    root_package = json.loads(read("package.json"))
+    report.check(
+        root_package.get("packageManager") == "pnpm@10.28.2",
+        "pnpm package-manager version is exact",
+    )
+
+    pyproject = tomllib.loads(read("apps/api/pyproject.toml"))
+    python_dependencies = [
+        *pyproject["project"]["dependencies"],
+        *pyproject["dependency-groups"]["dev"],
+    ]
+    report.check(
+        all(PYTHON_PIN.fullmatch(value) for value in python_dependencies),
+        "Python direct dependencies use exact versions",
+    )
+    report.check(
+        pyproject["project"]["requires-python"] == "==3.12.7",
+        "Python runtime version is exact",
+    )
+
+    compose = read("infra/compose.yaml")
+    image_lock = read("infra/images.lock")
+    locked_references = re.findall(r"^\s+reference:\s+(\S+)$", image_lock, re.MULTILINE)
+    report.check(
+        len(locked_references) == 3
+        and all(DIGEST_REFERENCE.fullmatch(reference) for reference in locked_references),
+        "image lock contains three exact digest references",
+    )
+    report.check(
+        all(reference in compose for reference in locked_references),
+        "Compose references match the image lock",
+    )
+    report.check(":latest" not in compose.lower(), "Compose forbids latest images")
+
+    workflow = read(".github/workflows/ci.yml")
+    action_pins = re.findall(r"uses:\s+[^@\s]+@([^\s#]+)", workflow)
+    report.check(
+        bool(action_pins) and all(re.fullmatch(r"[0-9a-f]{40}", pin) for pin in action_pins),
+        "CI actions use immutable commit SHAs",
+    )
+
+    manifest = read("THIRD_PARTY_MANIFEST.yaml")
+    frozen_markers = [
+        "version: 8.0.0",
+        "version: 18.28.0",
+        "ddefc45fbc7f8e46dd73185e68295696d1297887",
+        "version: 26.7.4",
+        "version: 1.43.0",
+        "63a3d1228870250e859ccd94133fe478821093f71dd37f05e0baa0c6fea26623",
+    ]
+    report.check(
+        all(marker in manifest for marker in frozen_markers),
+        "verified Phase 3 versions and hashes are preserved",
+    )
+    report.check(
+        manifest.count("status: candidate_pin") == 2
+        and "name: LiteLLM" in manifest
+        and "name: RAGFlow" in manifest,
+        "LiteLLM and RAGFlow remain unpinned candidates",
+    )
+
+    code_roots = [ROOT / "apps", ROOT / "services", ROOT / "modules"]
+    code_suffixes = {".py", ".ts", ".tsx", ".js", ".mjs", ".java", ".sql"}
+    code_files = [
+        path
+        for code_root in code_roots
+        for path in code_root.rglob("*")
+        if path.is_file()
+        and path.suffix in code_suffixes
+        and not {".venv", "node_modules", "dist"}.intersection(path.parts)
+    ]
+    report.check(
+        all("ACT_" not in path.read_text(encoding="utf-8") for path in code_files),
+        "production code has no Flowable ACT_* table references",
+    )
+
+    report.limitation("organization mirror targets are pending")
+    report.limitation("LiteLLM and RAGFlow have no approved exact pins")
+    report.limitation("DSH production gateway artifact hash remains an S1 entry gate")
+    report.limitation("Flowable REST Compose runtime smoke awaits completion of the pinned image pull")
+
+    if report.failures:
+        print(f"RESULT: FAIL ({len(report.failures)} failed checks)")
+        return 1
+    if report.limitations:
+        print(f"RESULT: PASS_WITH_LIMITATIONS ({len(report.limitations)} recorded limitations)")
+        return 0
+    print("RESULT: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(validate())
