@@ -8,9 +8,9 @@ export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) { r
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) { return <select {...props} className={`input ${props.className ?? ''}`} />; }
 export function Field({ label, required, error, hint, children }: { label: string; required?: boolean; error?: string; hint?: string; children: ReactNode }) {
   const id=useId();
-  const control=isValidElement<{id?:string;'aria-describedby'?:string}>(children)?children:null;
+  const control=isValidElement<{id?:string;'aria-describedby'?:string;'aria-invalid'?:boolean}>(children)?children:null;
   const controlId=control?.props.id??id;
-  return <div className={'field '+(error?'field-error':'')}><label htmlFor={controlId}>{label}{required&&<span className="required" aria-hidden="true"> *</span>}</label>{control?cloneElement(control,{id:controlId,'aria-describedby':error||hint?id+'-hint':control.props['aria-describedby']}):children}{error?<small id={id+'-hint'} role="alert">{error}</small>:hint&&<small id={id+'-hint'}>{hint}</small>}</div>;
+  return <div className={'field '+(error?'field-error':'')}><label htmlFor={controlId}>{label}{required&&<span className="required" aria-hidden="true"> *</span>}</label>{control?cloneElement(control,{id:controlId,'aria-invalid':error?true:control.props['aria-invalid'],'aria-describedby':error||hint?id+'-hint':control.props['aria-describedby']}):children}{error?<small className="field-note" id={id+'-hint'} role="alert">{error}</small>:hint&&<small className="field-note" id={id+'-hint'}>{hint}</small>}</div>;
 }
 export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) { return <label className="choice"><input {...props} type="checkbox" />{label}</label>; }
 export function Radio({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) { return <label className="choice"><input {...props} type="radio" />{label}</label>; }
@@ -22,8 +22,8 @@ export function Status({ value }: { value: string }) {
   return <Badge tone={tone}>{value}</Badge>;
 }
 export function Avatar({ name }: { name: string }) { return <span className="avatar" aria-label={name}>{name.slice(0, 1)}</span>; }
-export function Card({ title, description, actions, children, className = '' }: { title?: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) { return <section className={`card ${className}`}>{(title || actions) && <header className="card-header"><div><h2>{title}</h2>{description && <p className="muted">{description}</p>}</div>{actions}</header>}{children}</section>; }
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) { return <header className="page-header"><div><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div><div className="actions">{actions}</div></header>; }
+export function Card({ title, description, actions, children, className = '' }: { title?: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) { return <section className={`card ${className}`}>{(title || actions) && <header className="card-header"><div>{title && <h2>{title}</h2>}{description && <p className="muted">{description}</p>}</div>{actions && <div className="actions card-actions">{actions}</div>}</header>}{children}</section>; }
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) { return <header className="page-header"><div className="page-heading"><span className="page-heading-icon" aria-hidden="true"><img src="/assets/grid.svg" alt=""/></span><div><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div></div><div className="actions">{actions}</div></header>; }
 export function DetailHeader({ title, status, description, actions }: { title: string; status?: string; description?: string; actions?: ReactNode }) { return <PageHeader title={title} description={description} actions={<>{status && <Status value={status} />}{actions}</>} />; }
 export function FilterBar({ children }: { children: ReactNode }) { return <div className="filter-bar">{children}</div>; }
 export function FormLayout({ children }: { children: ReactNode }) { return <div className="form-layout">{children}</div>; }

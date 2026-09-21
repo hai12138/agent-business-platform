@@ -12,7 +12,7 @@ Protected pre-existing paths: docs/PROJECT_STATUS.md, Phase 3 task docs, spikes/
 | --- | --- |
 | F8-01 Visual Audit | 14 representative design nodes; 21 baseline viewport captures plus modal/drawer; actual Noto Sans SC confirmed |
 | F8-02 Typography / Layout | Unified Figma type scale, 20px page gutter, 16px admin Card rhythm, 820px reading width and bounded context; no font added |
-| F8-03 Shared Components | Pending |
+| F8-03 Shared Components | Shared PageHeader, grouped Card actions, table density, labels/focus, native controls, overlays and definition-list alignment |
 | F8-04 Motion System | Pending |
 | F8-05 Complex Screens | Pending |
 | F8-06 Responsive | Pending |
