@@ -18,6 +18,27 @@ export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputEleme
 export function Radio({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) { return <label className="choice"><input {...props} type="radio" />{label}</label>; }
 export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) { return <label className="choice"><button type="button" className="switch" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}><span /></button>{label}</label>; }
 export type Tone = 'blue' | 'green' | 'amber' | 'red' | 'muted' | 'purple';
+export function IconButton({ label, className = '', ...props }: Omit<Parameters<typeof Button>[0], 'aria-label'> & { label: string }) {
+  return <Button {...props} aria-label={label} className={'icon-button ' + className}/>;
+}
+export function Toast({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef<Element | null>(null);
+  const cancelExit = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => { returnFocus.current = document.activeElement; return () => cancelExit.current?.(); }, []);
+  const dismiss = () => {
+    const element = ref.current; if (!element || element.dataset.motion === 'exit') return;
+    const restore = element.contains(document.activeElement);
+    cancelExit.current = afterExit(element, () => {
+      if (restore && returnFocus.current instanceof HTMLElement && returnFocus.current.isConnected) returnFocus.current.focus();
+      onClose();
+    });
+  };
+  return <div ref={ref} className="toast" onKeyDown={event => { if (event.key === 'Escape') dismiss(); }}><div role="status" aria-live="polite" aria-atomic="true">{children}</div><IconButton variant="ghost" label="关闭通知" onClick={dismiss}><span aria-hidden="true">×</span></IconButton></div>;
+}
+export function Disclosure({ title, children }: { title: string; children: ReactNode }) {
+  return <details className="disclosure"><summary>{title}<span aria-hidden="true">⌄</span></summary><div className="disclosure-content">{children}</div></details>;
+}
 export function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: Tone }) { return <span className={`badge tone-${tone}`}>{children}</span>; }
 export function Status({ value }: { value: string }) {
   const tone: Tone = /^(Ready|Confirmed|Published|enabled|active|success|通过|已发布|运行中|已完成|启用)$/.test(value) ? 'green' : /Conflict|Error|failed|失败|异常/.test(value) ? 'red' : /Missing|Needs|Draft|Pending|待|草稿/.test(value) ? 'amber' : /disabled|archived|inactive|停用/.test(value) ? 'muted' : 'blue';
@@ -79,7 +100,14 @@ export function Modal({ open, title, children, onClose, footer, drawer = false }
 export function Drawer(props: Omit<Parameters<typeof Modal>[0], 'drawer'>) { return <Modal {...props} drawer />; }
 export function Tooltip({ text, children }: { text: string; children: ReactNode }) {
   const id = useId(); const [dismissed, setDismissed] = useState(false);
-  return <span className="tooltip" tabIndex={0} aria-describedby={id} data-dismissed={dismissed || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setDismissed(true); } }} onBlur={() => setDismissed(false)} onMouseLeave={() => setDismissed(false)}>{children}<span role="tooltip" id={id}>{text}</span></span>;
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (!hovered) return;
+    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') setDismissed(true); };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [hovered]);
+  return <span className="tooltip" tabIndex={0} aria-describedby={id} data-dismissed={dismissed || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setDismissed(true); } }} onBlur={() => setDismissed(false)} onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setDismissed(false); }}>{children}<span role="tooltip" id={id}>{text}</span></span>;
 }
 export function Dropdown({ label, items }: { label: string; items: { label: string; action: () => void; disabled?: boolean }[] }) {
   const [open, setOpen] = useState(false); const id = useId();

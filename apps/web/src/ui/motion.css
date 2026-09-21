@@ -15,6 +15,16 @@
 }
 .button:active:not(:disabled) { transform: translateY(1px); }
 .button:has(> .icon:only-child) { width: var(--control-height); padding: 8px; }
+.icon-button { width: var(--control-height); padding: 8px; flex-shrink: 0; }
+.toast { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-menu); }
+.toast [role=status] { color: var(--green); }
+.toast[data-motion=exit] { animation: surface-exit var(--motion-fast) var(--motion-exit) both; pointer-events: none; }
+.disclosure { border-top: 1px solid var(--line); }
+.disclosure > summary { display: flex; align-items: center; justify-content: space-between; list-style: none; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary > span { transition: transform var(--motion-fast) var(--motion-standard); }
+.disclosure[open] > summary > span { transform: rotate(180deg); }
+.disclosure-content { padding-bottom: var(--space-3); color: var(--muted); }
 .switch span { transition: transform var(--motion-fast) var(--motion-standard); }
 .route-enter { animation: surface-enter var(--motion-fast) var(--motion-enter); }
 .field-note, .alert, .empty, .table-scroll, .message, .tool-result, .toast, details[open] > :not(summary) {
@@ -31,11 +41,12 @@
 .tooltip[data-dismissed] [role=tooltip] { opacity: 0; visibility: hidden; transform: translateY(3px); }
 .tooltip::after { content: ''; position: absolute; bottom: 100%; left: 0; width: 100%; height: 8px; }
 details > summary { cursor: pointer; min-height: var(--control-height); padding: 8px 0; font-weight: var(--weight-medium); }
-details > summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+details > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @keyframes skeleton-pulse { from { opacity: .5; } to { opacity: 1; } }
 .modal[open] { animation: dialog-enter var(--motion-normal) var(--motion-enter) both; }
 .modal[open]::backdrop { animation: fade-enter var(--motion-normal) var(--motion-enter) both; }
 .modal[open][data-motion=exit] { animation: dialog-exit var(--motion-fast) var(--motion-exit) both; }
+.modal[data-motion=exit] { pointer-events: none; }
 .modal[open][data-motion=exit]::backdrop { animation: fade-exit var(--motion-fast) var(--motion-exit) both; }
 .drawer[open] { animation-name: drawer-enter; animation-duration: var(--motion-slow); }
 .drawer[open][data-motion=exit] { animation-name: drawer-exit; animation-duration: var(--motion-normal); }

@@ -7,7 +7,7 @@
 - Main agent inspected the 14 Figma screenshot/context nodes listed below and actual before/after browser screenshots.
 - Browser: installed Microsoft Edge / Playwright, Windows. Desktop 1586×992, laptop 1280×900, H5 390×844.
 - tools/frontend-f8-qa.cjs records 21 representative viewport captures, computed styles and CDP-rendered font evidence, plus settled modal/drawer screenshots.
-- Ignored local evidence: .local/frontend-f8/before, interim, after. Screenshots and generated reports are not committed.
+- Ignored local evidence: .local/frontend-f8/before, interim, after and final. Screenshots and generated reports are not committed.
 - tools/frontend-f8-interactions.cjs checks observable keyboard, focus, motion, H5 and canvas behavior. Existing tools/frontend-qa.cjs was run unchanged.
 - Font actually rendered: installed Noto Sans SC, not a downloaded web font. Portability still depends on the existing approved fallback stack.
 - Figma recursive motion contexts 9:2 and 36:807 contained no animation nodes. Timing follows the user's explicit F8 specification, not invented Figma keyframes.
@@ -57,12 +57,43 @@ No navigation, information architecture, permission semantics, business state mo
 
 ## Final-polish findings
 
-F8-07 found small-text contrast below 4.5:1 for existing green 4.13:1, red 4.26:1 and amber 4.29:1 tones on their tinted backgrounds. F8-08 will darken those semantic foreground tokens while retaining hue and brand #0066CC, and verify actual computed colors. The translucent keyboard outline will also become a solid brand outline.
+F8-07 found small-text contrast below 4.5:1 for existing green 4.13:1, red 4.26:1 and amber 4.29:1 tones on their tinted backgrounds. F8-08 fixed these semantic foreground tokens: green #13754F → 5.15:1, red #C6283C → 5.04:1, amber #955300 → 5.53:1. Hue semantics and brand #0066CC are unchanged. Actual computed feedback/status colors pass browser assertions. Keyboard outlines are now solid 2px brand outlines; disabled controls remain recognizable.
 
 Overlay screenshots initially caught mid-entry frames. The audit runner now waits for finite dialog animations and captures the visible viewport; full-page screenshots are unsuitable for judging fixed native backdrops.
 
 ## Performance / limitations
 
-F8-06 build: main JS 386.59KB / gzip 114.69KB; shared CSS 35.21KB / gzip 7.84KB; lazy BPMN chunk 574.96KB / gzip 165.65KB. Baseline: 383.52/113.80, 17.12/4.45, 573.78/165.17KB respectively. No motion library, per-frame JS loop, or animated width/height/top/left was introduced. Tabs measure only selection/resize; overlay completion follows CSS animations.
+Final build: main JS 388.29KB / gzip 115.14KB; shared CSS 36.33KB / gzip 8.03KB; lazy BPMN chunk 574.96KB / gzip 165.65KB. Baseline: 383.52/113.80, 17.12/4.45, 573.78/165.17KB respectively. Gzip delta: main JS +1.34KB, CSS +3.58KB, lazy BPMN +0.48KB. No motion library, per-frame JS animation loop, or animated width/height/top/left was introduced. The existing mock response lifecycle is unchanged. Tabs measure only selection/resize; overlay completion follows CSS animations.
+
+tools/frontend-f8-performance.cjs sampled six 100ms modal-entry intervals using browser performance counters. All six had zero additional layouts during the sampled animation interval; main-thread task time was 1.27–3.12ms. This is a local development observation, not a baseline-controlled production or real-device benchmark.
 
 Retained limitations: no bundled production CJK font; no real iOS/Android or screen-reader device certification; no browser OIDC re-login or production API smoke in this visual task; unchanged lazy BPMN chunk warning above 500KB; existing F0–F7 composition/API gaps remain registered and out of scope.
+
+## Final result
+
+STATUS: PASS_WITH_LIMITATIONS.
+
+- Final 21-view screenshot/computed-style audit: PASS; zero overflow or page errors. Final settled modal/drawer, Designer and H5 screenshots were inspected again after the last token changes.
+- Final unchanged 52-route / 9-flow browser suite: PASS.
+- Final F8 interaction suite: PASS, including normal/reduced-motion notifications and keyboard-native disclosure, hover-only tooltip Escape, and 320/390/768px portal/conversation/My Work layouts.
+- Final lint/typecheck/28 unit-contract tests/build: PASS. Backend/contract/migration/dependency locks have no F8 diff.
+- Design System now demonstrates shared IconButton, Toast and Disclosure without adding any product workflow. Dropdown supplies the existing anchored popover/menu surface; no competing overlay framework was added.
+- Dismissal animates shared mounted overlays. Route removal or an existing parent unmount after a committed business action remains immediate, so animation never delays persistence or navigation.
+- Generated BPMN only gains event-label diagram-interchange geometry; node IDs/types and sequence flows are unchanged. A local renderer extension adds a 1px measurement gutter for the pinned diagram-js strict-width wrap behavior. No third-party source was patched, saved user diagrams rewritten, or watermark removed.
+- All eight checkpoints are local only; protected PROJECT_STATUS.md, Phase 3 task docs and spikes/** remain outside F8 commits.
+
+## Reproduce
+
+From repository root:
+
+~~~powershell
+pnpm --dir apps/web dev --host 127.0.0.1
+pnpm run ci
+# With PLAYWRIGHT_MODULE pointing to an already installed Playwright runtime:
+node tools/frontend-f8-qa.cjs final
+node tools/frontend-f8-interactions.cjs
+node tools/frontend-f8-performance.cjs
+node tools/frontend-qa.cjs
+~~~
+
+No tool above installs packages or browsers. Preview starts in the existing default mock-capable mode. Real API/domain coverage is not expanded by F8.

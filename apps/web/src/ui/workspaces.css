@@ -42,7 +42,7 @@
 .composer:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px var(--focus-ring); }
 .composer textarea { min-height: 64px; padding: var(--space-2); }
 .composer textarea:focus-visible { outline: none; box-shadow: none; }
-.attachment-button:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
+.attachment-button:focus-within { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
 .tool-result { min-height: 28px; flex-wrap: wrap; }
 @media (max-width: 1390px) {
   .builder-grid { grid-template-columns: minmax(200px, .8fr) minmax(0, 2fr); }

@@ -84,6 +84,44 @@ async function main() {
     assert.ok(sendBox.height >= 44, 'H5 send action has a 44px touch target');
     assert.ok(sendBox.y + sendBox.height <= 844, 'H5 composer is visible in the initial viewport');
     console.log('PASS: H5 touch target / visible composer');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('http://127.0.0.1:5173/businesses/biz1/designer');
+    const contrasts = await page.locator('.badge[class*="tone-"], .alert[class*="tone-"]').evaluateAll(elements => {
+      const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [.2126, .7152, .0722][i], 0);
+      return elements.map(el => { const s = getComputedStyle(el); const f = luminance(s.color), b = luminance(s.backgroundColor); return { text: el.textContent.slice(0, 30), ratio: (Math.max(f, b) + .05) / (Math.min(f, b) + .05) }; });
+    });
+    for (const item of contrasts) assert.ok(item.ratio >= 4.5, 'Small status text contrast >=4.5: ' + JSON.stringify(item));
+    console.log('PASS: actual status/feedback small-text contrast', contrasts.map(item => Number(item.ratio.toFixed(2))));
+    await page.goto('http://127.0.0.1:5173/design-system');
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+    await page.emulateMedia({ reducedMotion });
+    const feedbackTrigger = page.getByRole('button', { name: '显示成功反馈' });
+    await feedbackTrigger.click();
+    await page.getByText('示例设置已保存', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: '关闭通知', exact: true }).click();
+    await page.getByText('示例设置已保存', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal(await feedbackTrigger.evaluate(el => el === document.activeElement), true, 'Dismissed notification returns keyboard focus');
+    console.log('PASS: shared notification enter / dismiss / focus');
+    const disclosure = page.locator('summary').filter({ hasText: '查看动效与键盘说明' });
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    await page.getByText('轻量动效尊重系统的减弱动态效果设置；所有操作仍可通过键盘完成。', { exact: true }).waitFor({ state: 'visible' });
+    await page.keyboard.press('Enter');
+    await page.getByText('轻量动效尊重系统的减弱动态效果设置；所有操作仍可通过键盘完成。', { exact: true }).waitFor({ state: 'hidden' });
+    }
+    await page.getByText('提示', { exact: true }).hover();
+    await page.keyboard.press('Escape');
+    await page.getByRole('tooltip', { name: '操作说明' }).waitFor({ state: 'hidden', timeout: 1500 });
+    console.log('PASS: hover-only tooltip dismissal without moving keyboard focus');
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const route of ['/portal', '/conversation/agent1', '/my-work']) {
+        await page.goto('http://127.0.0.1:5173' + route);
+        await page.locator('h1').waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'No document overflow at ' + width + route);
+      }
+    }
+    console.log('PASS: 320 / 390 / 768 end-user layouts');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

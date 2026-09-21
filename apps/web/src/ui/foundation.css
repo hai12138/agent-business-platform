@@ -1,5 +1,8 @@
 /* F8: shared Figma foundations. No font download; retain the approved font stack. */
 :root {
+  --green: #13754f;
+  --red: #c6283c;
+  --amber: #955300;
   --font-ui: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   --text-title: 28px;
   --text-heading: 18px;
@@ -38,6 +41,10 @@
   font-weight: var(--weight-regular);
   line-height: var(--line-body);
   letter-spacing: 0;
+}
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible, details > summary:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 3px;
 }
 
 h1, .metric-value {
@@ -132,7 +139,7 @@ small, .breadcrumb {
   caret-color: var(--blue);
 }
 .input:hover:not(:disabled):not([readonly]) { border-color: #b7c5d9; }
-.input:focus-visible { border-color: var(--blue); outline: 3px solid var(--focus-ring); outline-offset: 1px; }
+.input:focus-visible { border-color: var(--blue); outline: 2px solid var(--blue); outline-offset: 1px; }
 .input[readonly] { color: var(--ink); }
 .input:disabled { opacity: 1; color: var(--muted); background: var(--surface-subtle); cursor: not-allowed; }
 select.input { padding-right: 28px; color-scheme: light; }
@@ -156,7 +163,7 @@ input[type=file]:disabled::file-selector-button { color: var(--muted); cursor: n
 .button-danger:disabled { background: #e6a5ae; }
 .button-ghost:hover:not(:disabled) { background: var(--surface-subtle); color: var(--ink); }
 .button:focus-visible, .nav-item:focus-visible, .menu button:focus-visible {
-  outline: 3px solid var(--focus-ring); outline-offset: 2px;
+  outline: 2px solid var(--blue); outline-offset: 2px;
 }
 .table-scroll { scrollbar-width: thin; scrollbar-color: #c9d5e5 transparent; }
 table { font-size: var(--text-label); line-height: var(--line-label); }

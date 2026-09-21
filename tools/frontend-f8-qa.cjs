@@ -53,6 +53,7 @@ async function main(){
     await page.locator('dialog[open]').evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished.catch(()=>undefined))));
     await page.screenshot({path:path.join(output,'drawer.png')});
     fs.writeFileSync(path.join(output,'audit.json'),JSON.stringify(report,null,2));
+    if(report.errors.length || report.screens.some(screen=>screen.overflow))throw new Error('Visual audit found browser errors or document overflow; see audit.json');
     console.log(JSON.stringify({phase,screens:report.screens.length,overflow:report.screens.filter(s=>s.overflow).map(s=>s.name),errors:report.errors,fonts:report.screens[0].renderedTitleFonts,output},null,2));
   }finally{await browser.close();}
 }
