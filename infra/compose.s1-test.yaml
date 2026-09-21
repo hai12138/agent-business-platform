@@ -1,0 +1,19 @@
+name: agent-business-platform-s1-test
+
+services:
+  platform-db:
+    image: docker.io/library/postgres:16-alpine@sha256:1a66d744c1b459e13b05a8fca341da84cb63383e99ce262210efee5a319d4551
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: s1_identity_test
+      POSTGRES_USER: s1_identity_test
+      POSTGRES_PASSWORD: s1-identity-test-only
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U s1_identity_test -d s1_identity_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

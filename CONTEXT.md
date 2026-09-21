@@ -9,8 +9,16 @@ A versioned platform contract that describes an invocable Query or Action indepe
 _Avoid_: Tool, prompt, DSH session
 
 **Platform User**:
-The platform-owned durable identity used by business history and authorization.
+The platform-owned durable identity for a Human User, used by business history and authorization independently of any login provider.
 _Avoid_: Keycloak user, OIDC subject
+
+**Human User**:
+A person represented inside the platform by a Platform User. Human Users and Service Identities are disjoint principal kinds.
+_Avoid_: Service Identity, Keycloak user
+
+**Identity Provider**:
+An external authority identified by an exact issuer that authenticates identities without owning Platform User IDs.
+_Avoid_: Platform User store, Keycloak private database
 
 **Identity Binding**:
 A mapping from provider, issuer, and subject to exactly one Platform User.
@@ -33,7 +41,7 @@ A domain condition evaluated from authoritative platform state, separate from pr
 _Avoid_: Permission, prompt guardrail
 
 **Service Identity**:
-A non-human principal for machine execution that cannot satisfy a Human Task.
+A platform-owned non-human principal for machine execution that cannot be treated as a Platform User or satisfy a Human Task.
 _Avoid_: Platform User
 
 **Human Task**:

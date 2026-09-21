@@ -68,6 +68,23 @@ components:
       - Casbin stays behind the platform-owned authorization interface.
       - Permission and Business Rule evaluation must never move into prompts.
 
+  - name: Psycopg 3
+    package: "psycopg[binary]"
+    status: hard_frozen
+    version: 3.3.6
+    license: LGPL-3.0-only
+    artifacts:
+      - file: psycopg-3.3.6-py3-none-any.whl
+        sha256: a1db9f7148b06a28606767efaca51fa6f9398c5c0a3810519be69d7000bdb631
+      - file: psycopg_binary-3.3.6-cp312-cp312-win_amd64.whl
+        sha256: e23a66a763fbe83fcc210bc77c27e5a5ea380ebf091c06f34d8561b695e5a40f
+    evidence: apps/api/uv.lock
+    constraints:
+      - Use only as the platform PostgreSQL repository and integration-test driver.
+      - Do not add psycopg2, an ORM, SQLAlchemy, Alembic, or psycopg_pool.
+      - Parameterize all application SQL values.
+      - Access only platform-owned PostgreSQL schemas.
+
   - name: LiteLLM
     status: candidate_pin
     version: null

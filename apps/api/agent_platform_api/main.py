@@ -1,6 +1,17 @@
+import os
 from typing import Literal, TypedDict
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from .identity.api import router as identity_router
+from .identity.errors import (
+    IdentityConflictError,
+    IdentityNotFoundError,
+    PrincipalDisabledError,
+)
+from .identity.service import IdentityService
+from .persistence.identity_repository import PostgresIdentityRepository
 
 
 class HealthResponse(TypedDict):
@@ -8,7 +19,45 @@ class HealthResponse(TypedDict):
     phase: Literal["S0"]
 
 
-app = FastAPI(title="Agent业务产出平台", version="0.0.0")
+def create_app(identity_service: IdentityService | None = None) -> FastAPI:
+    application = FastAPI(title="Agent业务产出平台", version="0.1.0")
+    if identity_service is None:
+        database_url = os.getenv("PLATFORM_DATABASE_URL")
+        if database_url:
+            identity_service = IdentityService(PostgresIdentityRepository(database_url))
+    if identity_service is not None:
+        application.state.identity_service = identity_service
+    application.include_router(identity_router)
+    application.add_exception_handler(IdentityNotFoundError, identity_not_found)
+    application.add_exception_handler(IdentityConflictError, identity_conflict)
+    application.add_exception_handler(PrincipalDisabledError, principal_disabled)
+    return application
+
+
+async def identity_not_found(
+    _request: Request, _error: Exception
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"code": "identity_not_found", "detail": "identity resource not found"},
+    )
+
+
+async def identity_conflict(_request: Request, _error: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={"code": "identity_conflict", "detail": "identity conflicts with existing state"},
+    )
+
+
+async def principal_disabled(_request: Request, _error: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"code": "principal_disabled", "detail": "principal is disabled"},
+    )
+
+
+app = create_app()
 
 
 @app.get("/health", response_model=HealthResponse)

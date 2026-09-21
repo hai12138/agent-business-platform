@@ -1,3 +1,7 @@
-# API baseline
+# Platform API
 
-This directory contains only the FastAPI process and health-check baseline. Business routes, persistence, workflow calls, identity resolution, and authorization decisions are intentionally absent from S0.
+The FastAPI process exposes the S0 health check and the S1-01 platform identity contract under /v1.
+
+Set PLATFORM_DATABASE_URL to the platform-owned PostgreSQL database after applying the reviewed SQL migration. The application opens Psycopg 3 connections on demand and does not access Keycloak or Flowable databases.
+
+The identity contract supports Identity Provider registration, Platform User and Service Identity creation/lifecycle, Identity Binding/unbinding, and exact OIDC (iss, sub) resolution. It never accepts passwords or refresh tokens.
