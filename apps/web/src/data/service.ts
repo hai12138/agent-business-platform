@@ -23,6 +23,7 @@ export class PlatformService {
     return this.repository(record.module).update(record);
   }
   async setStatus(record: RecordModel, status: string) {
+    if (record.status === 'Published') throw new DataError('conflict','已发布版本不可修改，请创建新修订');
     if (record.source === 'api') { if (record.module !== 'users' && record.module !== 'organizations' && record.module !== 'units') throw new DataError('unsupported', '该资源生命周期尚未提供 API'); return this.http.lifecycle(record.module, record.id, status); }
     return this.mock.update({ ...record, status });
   }
@@ -45,6 +46,11 @@ export class PlatformService {
   async audit(action: string, target: string) { return this.mock.create('audit', { name: action, description: '预览操作记录', status: 'success', fields: { actor: '当前预览用户', target, event: action }, links: [] }); }
   private async validate(module: Module, input: RecordInput, id?: string) {
     if (this.modeFor(module) === 'api') return;
+    if (module === 'policies') {
+      const models = await this.list('models');
+      for (const [key,type] of [['chat','Chat'],['embedding','Embedding']]) if(!models.some(model=>model.id===input.fields[key]&&model.fields.type===type&&model.status==='enabled')) throw new DataError('validation','请选择已启用的对应类型模型');
+      if(Number(input.fields.budget)<0 || !Number.isFinite(Number(input.fields.budget)) || Number(input.fields.timeout)<1 || Number(input.fields.timeout)>300) throw new DataError('validation','额度或超时无效');
+    }
     if (module === 'users' && input.fields.phone && !/^\d{7,15}$/.test(String(input.fields.phone))) throw new DataError('validation', '手机号必须为 7–15 位数字');
     if (module === 'models' || module === 'data-sources') { const ref = input.fields.credential_ref; if (ref && !String(ref).startsWith('credential://')) throw new DataError('validation', '仅接受 credential:// 凭据引用'); }
     if (module === 'units') {
