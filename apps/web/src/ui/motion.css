@@ -1,0 +1,60 @@
+/* Quiet, shared interaction timing. No runtime animation dependency. */
+:root {
+  --motion-instant: 90ms;
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-slow: 240ms;
+  --motion-standard: cubic-bezier(.2, 0, .2, 1);
+  --motion-enter: cubic-bezier(.16, 1, .3, 1);
+  --motion-exit: cubic-bezier(.4, 0, 1, 1);
+  --motion-progress-cycle: 800ms;
+  --motion-skeleton-cycle: 1400ms;
+}
+.button, .input, .switch, .nav-item, .subnav a, .tree-node, .tabs button, .tabs > a, .test-case {
+  transition: background-color var(--motion-fast) var(--motion-standard), color var(--motion-fast) var(--motion-standard), border-color var(--motion-fast) var(--motion-standard), box-shadow var(--motion-fast) var(--motion-standard), transform var(--motion-instant) var(--motion-standard);
+}
+.button:active:not(:disabled) { transform: translateY(1px); }
+.button:has(> .icon:only-child) { width: var(--control-height); padding: 8px; }
+.switch span { transition: transform var(--motion-fast) var(--motion-standard); }
+.route-enter { animation: surface-enter var(--motion-fast) var(--motion-enter); }
+.field-note, .alert, .empty, .table-scroll, .message, .tool-result, .toast, details[open] > :not(summary) {
+  animation: surface-enter var(--motion-normal) var(--motion-enter);
+}
+.badge { transition: background-color var(--motion-fast) var(--motion-standard), color var(--motion-fast) var(--motion-standard); }
+.skeleton > div { animation: skeleton-pulse var(--motion-skeleton-cycle) var(--motion-standard) infinite alternate; background: var(--line); }
+.spinner { animation-duration: var(--motion-progress-cycle); }
+.tooltip [role=tooltip] {
+  display: block; opacity: 0; visibility: hidden; transform: translateY(3px);
+  transition: opacity var(--motion-fast) var(--motion-standard), transform var(--motion-fast) var(--motion-standard), visibility var(--motion-fast);
+}
+.tooltip:hover [role=tooltip], .tooltip:focus-within [role=tooltip] { opacity: 1; visibility: visible; transform: none; }
+.tooltip[data-dismissed] [role=tooltip] { opacity: 0; visibility: hidden; transform: translateY(3px); }
+.tooltip::after { content: ''; position: absolute; bottom: 100%; left: 0; width: 100%; height: 8px; }
+details > summary { cursor: pointer; min-height: var(--control-height); padding: 8px 0; font-weight: var(--weight-medium); }
+details > summary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+@keyframes skeleton-pulse { from { opacity: .5; } to { opacity: 1; } }
+.modal[open] { animation: dialog-enter var(--motion-normal) var(--motion-enter) both; }
+.modal[open]::backdrop { animation: fade-enter var(--motion-normal) var(--motion-enter) both; }
+.modal[open][data-motion=exit] { animation: dialog-exit var(--motion-fast) var(--motion-exit) both; }
+.modal[open][data-motion=exit]::backdrop { animation: fade-exit var(--motion-fast) var(--motion-exit) both; }
+.drawer[open] { animation-name: drawer-enter; animation-duration: var(--motion-slow); }
+.drawer[open][data-motion=exit] { animation-name: drawer-exit; animation-duration: var(--motion-normal); }
+.menu { animation: surface-enter var(--motion-fast) var(--motion-enter) both; }
+.menu[data-motion=exit] { animation: surface-exit var(--motion-instant) var(--motion-exit) both; pointer-events: none; }
+.menu button { transition: background-color var(--motion-fast) var(--motion-standard), color var(--motion-fast) var(--motion-standard); }
+.menu button:focus-visible { background: var(--blue-soft); color: var(--blue); outline-offset: -2px; }
+.tabs[role=tablist] { position: relative; }
+.tabs[role=tablist] button[aria-selected=true] { border-color: transparent; }
+.tab-indicator { position: absolute; bottom: 0; left: 0; width: 1px; height: 2px; background: var(--blue); transform-origin: left; pointer-events: none; transition: transform var(--motion-normal) var(--motion-standard); }
+@keyframes surface-enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes surface-exit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(2px); } }
+@keyframes fade-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-exit { from { opacity: 1; } to { opacity: 0; } }
+@keyframes dialog-enter { from { opacity: 0; transform: translateY(4px) scale(.99); } to { opacity: 1; transform: none; } }
+@keyframes dialog-exit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(2px) scale(.99); } }
+@keyframes drawer-enter { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes drawer-exit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .button:active:not(:disabled), .tooltip [role=tooltip] { transform: none; }
+}
