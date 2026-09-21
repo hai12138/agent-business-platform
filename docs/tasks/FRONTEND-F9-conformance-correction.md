@@ -22,8 +22,8 @@ The user-approved D01 exception remains narrowly scoped: replace undefined Busin
 
 | Stage | Scope | State |
 | --- | --- | --- |
-| F9-01 | Complete live design/source/code audit and169-board matrix | Complete; audit checkpoint ready |
-| F9-02 | Frozen UI Rules | Next |
+| F9-01 | Complete live design/source/code audit and169-board matrix | Complete; cc9ca23 |
+| F9-02 | Frozen UI Rules | Complete; checkpoint ready |
 | F9-03 | Navigation / CTA | Pending |
 | F9-04 | Business / Agent | Pending |
 | F9-05 | Resource / Knowledge / Test | Pending |
