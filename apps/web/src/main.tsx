@@ -6,6 +6,7 @@ import "./styles.css";
 import "./ui/foundation.css";
 import "./ui/motion.css";
 import "./ui/workspaces.css";
+import "./ui/responsive.css";
 
 const root = document.getElementById("root");
 

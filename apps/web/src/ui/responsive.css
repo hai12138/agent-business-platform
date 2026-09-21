@@ -1,0 +1,47 @@
+/* End-user touch ergonomics; desktop administration keeps its compact density. */
+@media (max-width: 760px) {
+  :root { --touch-target: 44px; }
+  .enduser-content .button, .enduser-content .input, .enduser-content .link-button,
+  .enduser-content .tabs button, .enduser-content .tabs > a,
+  .enduser-content .choice, .modal .button, .modal .input,
+  .mobile-bottom a, .mobile-menu, .topbar-end > a {
+    min-height: var(--touch-target);
+  }
+  .enduser-content .input, .modal .input { font-size: 16px; }
+  .enduser-content .choice { align-items: center; }
+  .enduser-content .choice input { width: 20px; height: 20px; }
+  .enduser-content .page-header > .actions > a { display: inline-flex; min-height: var(--touch-target); align-items: center; }
+  .topbar-end > a, .mobile-bottom a { display: inline-flex; align-items: center; justify-content: center; }
+  .mobile-bottom { padding: 4px 12px max(4px, env(safe-area-inset-bottom)); gap: 8px; }
+  .mobile-bottom a { flex: 1; border-radius: var(--radius-sm); }
+  .mobile-bottom a:active { background: var(--blue-soft); }
+  .enduser-content { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .enduser-content:has(.conversation-grid) { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .conversation-grid .conversation-panel {
+    height: max(420px, calc(100dvh - 240px)); min-height: 0;
+    gap: var(--space-3); padding: 0;
+  }
+  .conversation-grid .conversation-messages { flex: 1; min-height: 0; max-height: none; overflow: auto; padding: 2px; }
+  .conversation-grid .conversation-messages > .empty { padding: var(--space-5); }
+  .conversation-grid .composer { position: static; flex-shrink: 0; box-shadow: none; }
+  .conversation-grid .composer textarea { min-height: 64px; max-height: 160px; }
+  .conversation-status { flex-shrink: 0; }
+  .composer-actions { gap: var(--space-2); }
+  .attachment-button { display: inline-flex; align-items: center; min-height: var(--touch-target); }
+  .composer-actions > small { overflow-wrap: anywhere; max-width: 100%; }
+  .enduser-content .table-scroll td { padding: var(--space-2); overflow-wrap: anywhere; }
+  .enduser-content .pagination { gap: var(--space-2); flex-wrap: wrap; }
+  .enduser-content .card-header { flex-wrap: wrap; }
+  .enduser-content .record-details > div { grid-template-columns: minmax(80px, .6fr) minmax(0, 1fr); }
+  .modal { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); padding: var(--space-4); }
+  .drawer { width: 100vw; min-height: 100dvh; max-height: 100dvh; border-radius: 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .modal-footer { flex-wrap: wrap; gap: var(--space-2); }
+  .modal-body { min-width: 0; }
+  .page-heading-icon { width: 44px; height: 44px; flex-basis: 44px; }
+}
+@media (max-width: 380px) {
+  .topbar .brand { font-size: 12px; gap: 6px; }
+  .topbar .brand img { width: 24px; height: 24px; }
+  .topbar-end { gap: 6px; }
+  .enduser-content .metrics { gap: var(--space-2); }
+}

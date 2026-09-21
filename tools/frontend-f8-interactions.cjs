@@ -77,6 +77,13 @@ async function main() {
     assert.equal(await page.locator('.bjs-powered-by').isVisible(), true, 'Required BPMN attribution remains visible');
     assert.equal(await page.locator('.bpmn-editor [data-element-id="start_label"] tspan').count(), 1, 'Start label renders on one line, outside its connector');
     console.log('PASS: BPMN view controls / required attribution');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('http://127.0.0.1:5173/conversation/agent1');
+    const send = page.getByRole('button', { name: '发送', exact: true });
+    const sendBox = await send.boundingBox();
+    assert.ok(sendBox.height >= 44, 'H5 send action has a 44px touch target');
+    assert.ok(sendBox.y + sendBox.height <= 844, 'H5 composer is visible in the initial viewport');
+    console.log('PASS: H5 touch target / visible composer');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
