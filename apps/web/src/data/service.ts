@@ -18,7 +18,8 @@ export class PlatformService {
     return this.repository(module).create(module, input);
   }
   async save(record: RecordModel) {
-    if (record.status === 'Published') throw new DataError('conflict', '已发布版本不可修改，请先创建新的修订草稿');
+    const previous = await this.repository(record.module).get(record.module,record.id);
+    if (previous.status === 'Published' || record.status === 'Published') throw new DataError('conflict', '已发布版本不可修改，请先创建新的修订草稿');
     await this.validate(record.module, record, record.id);
     return this.repository(record.module).update(record);
   }

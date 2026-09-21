@@ -17,7 +17,8 @@ export class MockRepository implements Repository {
     this.rows.push(row); this.persist(); return structuredClone(row);
   }
   async update(record: RecordModel) {
-    const previous = await this.get(record.module, record.id);
+    const previous = this.rows.find(row => row.module === record.module && row.id === record.id);
+    if (!previous) throw new DataError('not_found', '记录不存在或已被删除');
     if (previous.revision !== record.revision) throw new DataError('conflict', '记录已被修改，请刷新后重新确认');
     const row = { ...structuredClone(record), revision: record.revision + 1, updatedAt: new Date().toISOString() };
     this.rows = this.rows.map(item => item.id === row.id ? row : item); this.persist(); return structuredClone(row);

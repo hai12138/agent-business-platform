@@ -1,6 +1,9 @@
 /** Frontend v1 contracts. View models are adapted separately from S1 HTTP DTOs. */
-export type Module = 'users' | 'providers' | 'bindings' | 'organizations' | 'units' | 'memberships' | 'platform-roles' | 'business-roles' | 'audit' | 'businesses' | 'agents' | 'knowledge' | 'requirements' | 'data-sources' | 'capabilities' | 'events' | 'plugins' | 'assets' | 'tests' | 'deployments' | 'channels' | 'instances' | 'work' | 'traces' | 'models' | 'policies' | 'revisions' | 'proposals' | 'documents';
+export type Module = 'users' | 'providers' | 'bindings' | 'organizations' | 'units' | 'memberships' | 'platform-roles' | 'business-roles' | 'audit' | 'businesses' | 'agents' | 'knowledge' | 'requirements' | 'data-sources' | 'capabilities' | 'events' | 'plugins' | 'assets' | 'tests' | 'deployments' | 'channels' | 'instances' | 'work' | 'traces' | 'models' | 'policies' | 'revisions' | 'proposals' | 'documents' | 'messages' | 'interactions';
 export type DataMode = 'mock' | 'hybrid' | 'api';
+export type ConversationScenario = 'normal' | 'action' | 'approval' | 'error';
+export interface InteractionField { key: string; label: string; type: 'text'|'number'|'select'|'date'|'file'; required?: boolean; readonly?: boolean; options?: string[]; value?: Scalar }
+export interface InteractionSchema { title: string; fields: InteractionField[]; columns: string[]; rows: Scalar[][]; actionLabel: string }
 export type Scalar = string | number | boolean;
 export interface RecordModel {
   id: string; module: Module; name: string; status: string; description: string;
