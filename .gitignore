@@ -33,6 +33,8 @@ yarn-debug.log*
 yarn-error.log*
 runtime/
 data/
+!apps/web/src/data/
+!apps/web/src/data/**
 tmp/
 
 # Databases and backups (SQL source and migrations remain trackable)

@@ -1,0 +1,26 @@
+/** Frontend v1 contracts. View models are adapted separately from S1 HTTP DTOs. */
+export type Module = 'users' | 'providers' | 'bindings' | 'organizations' | 'units' | 'memberships' | 'platform-roles' | 'business-roles' | 'audit' | 'businesses' | 'agents' | 'knowledge' | 'requirements' | 'data-sources' | 'capabilities' | 'events' | 'plugins' | 'assets' | 'tests' | 'deployments' | 'channels' | 'instances' | 'work' | 'traces' | 'models' | 'policies';
+export type DataMode = 'mock' | 'hybrid' | 'api';
+export type Scalar = string | number | boolean;
+export interface RecordModel {
+  id: string; module: Module; name: string; status: string; description: string;
+  revision: number; updatedAt: string; source: 'mock' | 'api';
+  fields: Record<string, Scalar>; links: string[];
+}
+export type RecordInput = Pick<RecordModel, 'name' | 'description' | 'fields'> & { status?: string; links?: string[] };
+export interface Repository {
+  list(module: Module): Promise<RecordModel[]>;
+  get(module: Module, id: string): Promise<RecordModel>;
+  create(module: Module, input: RecordInput): Promise<RecordModel>;
+  update(record: RecordModel): Promise<RecordModel>;
+  remove(record: RecordModel): Promise<void>;
+}
+export class DataError extends Error {
+  constructor(public readonly code: 'unsupported' | 'not_found' | 'conflict' | 'validation' | 'permission' | 'network', message: string) { super(message); this.name = 'DataError'; }
+}
+export interface PlatformUserDto { id: string; status: 'enabled' | 'disabled'; principal_kind: 'human'; created_at: string; updated_at: string }
+export interface ProviderDto { id: string; name: string; issuer: string; status: string; created_at: string; updated_at: string }
+export interface BindingDto { id: string; platform_user_id: string; identity_provider_id: string; subject: string; status: string; created_at: string; unbound_at: string | null }
+export interface OrganizationDto { id: string; name: string; code: string; status: string; created_at: string; updated_at: string }
+export interface UnitDto extends OrganizationDto { organization_id: string; parent_id: string | null; sort_order: number }
+export interface MembershipDto { id: string; platform_user_id: string; organization_unit_id: string; membership_type: string; status: string; is_primary: boolean; effective_from: string; effective_to: string | null; created_at: string; updated_at: string }
