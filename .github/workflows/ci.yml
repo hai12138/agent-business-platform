@@ -59,15 +59,15 @@ jobs:
       - name: Python and guardrail unit tests
         run: uv run --project apps/api pytest apps/api/tests tests
 
-      - name: Start isolated identity test database
+      - name: Start isolated platform test database
         run: docker compose -f infra/compose.s1-test.yaml up -d --wait
 
-      - name: PostgreSQL identity integration tests
+      - name: PostgreSQL platform integration tests
         env:
           S1_TEST_DATABASE_URL: postgresql://s1_identity_test:s1-identity-test-only@127.0.0.1:55432/s1_identity_test
         run: uv run --project apps/api pytest -m integration apps/api/tests
 
-      - name: Stop isolated identity test database
+      - name: Stop isolated platform test database
         if: always()
         run: docker compose -f infra/compose.s1-test.yaml down --volumes
 

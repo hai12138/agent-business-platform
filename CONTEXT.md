@@ -24,6 +24,26 @@ _Avoid_: Platform User store, Keycloak private database
 A mapping from provider, issuer, and subject to exactly one Platform User.
 _Avoid_: Platform User ID
 
+**Organization**:
+A platform-owned enterprise identity that contains an Organization Unit hierarchy and remains stable independently of external directory records.
+_Avoid_: Keycloak Group, external tenant ID
+
+**Organization Unit**:
+A node inside one Organization hierarchy, representing a structural place to which Platform Users may belong.
+_Avoid_: Keycloak Group, Business Role
+
+**Organization Membership**:
+The dated association of one Platform User with one Organization Unit. A Platform User may hold several memberships.
+_Avoid_: Permission, role assignment
+
+**Primary Membership**:
+The single active Organization Membership designated as a Platform User's default organizational placement.
+_Avoid_: Exclusive membership
+
+**External Organization Binding**:
+A source-qualified mapping from an external organization record to a platform-owned Organization or Organization Unit.
+_Avoid_: Platform organization ID, authoritative organization record
+
 **Platform Role**:
 A role limited to control-plane administration of the platform.
 _Avoid_: Business Role, permission

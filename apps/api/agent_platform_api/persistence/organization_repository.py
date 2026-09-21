@@ -1,0 +1,511 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import NoReturn
+from uuid import UUID
+
+import psycopg
+from psycopg import errors
+
+from agent_platform_api.organization.domain import (
+    ExternalOrganizationBinding,
+    MembershipStatus,
+    Organization,
+    OrganizationMembership,
+    OrganizationStatus,
+    OrganizationUnit,
+)
+from agent_platform_api.organization.errors import (
+    OrganizationConflictError,
+    OrganizationHierarchyError,
+    OrganizationNotFoundError,
+)
+
+
+class PostgresOrganizationRepository:
+    """Psycopg adapter restricted to platform-owned organization and identity schemas."""
+
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+
+    def add_organization(self, organization: Organization) -> Organization:
+        try:
+            with psycopg.connect(self._dsn) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO platform_organization.organizations
+                        (id, name, code, status, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        organization.id,
+                        organization.name,
+                        organization.code,
+                        organization.status.value,
+                        organization.created_at,
+                        organization.updated_at,
+                    ),
+                )
+        except errors.UniqueViolation:
+            self._raise_conflict("organization code already exists")
+        return organization
+
+    def get_organization(self, organization_id: UUID) -> Organization | None:
+        with psycopg.connect(self._dsn) as connection:
+            row = connection.execute(
+                """
+                SELECT id, name, code, status, created_at, updated_at
+                FROM platform_organization.organizations
+                WHERE id = %s
+                """,
+                (organization_id,),
+            ).fetchone()
+        return None if row is None else _organization(row)
+
+    def update_organization(self, organization: Organization) -> Organization:
+        with psycopg.connect(self._dsn) as connection:
+            result = connection.execute(
+                """
+                UPDATE platform_organization.organizations
+                SET name = %s, code = %s, status = %s, updated_at = %s
+                WHERE id = %s
+                """,
+                (
+                    organization.name,
+                    organization.code,
+                    organization.status.value,
+                    organization.updated_at,
+                    organization.id,
+                ),
+            )
+            if result.rowcount != 1:
+                raise OrganizationNotFoundError("organization not found")
+        return organization
+
+    def add_unit(self, unit: OrganizationUnit) -> OrganizationUnit:
+        try:
+            with psycopg.connect(self._dsn) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO platform_organization.organization_units
+                        (
+                            id,
+                            organization_id,
+                            parent_id,
+                            name,
+                            code,
+                            status,
+                            sort_order,
+                            created_at,
+                            updated_at
+                        )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        unit.id,
+                        unit.organization_id,
+                        unit.parent_id,
+                        unit.name,
+                        unit.code,
+                        unit.status.value,
+                        unit.sort_order,
+                        unit.created_at,
+                        unit.updated_at,
+                    ),
+                )
+        except errors.UniqueViolation:
+            self._raise_conflict("organization unit code already exists")
+        except errors.ForeignKeyViolation as error:
+            raise OrganizationNotFoundError(
+                "organization or parent organization unit not found"
+            ) from error
+        except errors.CheckViolation as error:
+            raise OrganizationHierarchyError("invalid organization hierarchy") from error
+        return unit
+
+    def get_unit(self, unit_id: UUID) -> OrganizationUnit | None:
+        with psycopg.connect(self._dsn) as connection:
+            row = connection.execute(
+                """
+                SELECT
+                    id,
+                    organization_id,
+                    parent_id,
+                    name,
+                    code,
+                    status,
+                    sort_order,
+                    created_at,
+                    updated_at
+                FROM platform_organization.organization_units
+                WHERE id = %s
+                """,
+                (unit_id,),
+            ).fetchone()
+        return None if row is None else _unit(row)
+
+    def update_unit(self, unit: OrganizationUnit) -> OrganizationUnit:
+        try:
+            with psycopg.connect(self._dsn) as connection:
+                result = connection.execute(
+                    """
+                    UPDATE platform_organization.organization_units
+                    SET
+                        organization_id = %s,
+                        parent_id = %s,
+                        name = %s,
+                        code = %s,
+                        status = %s,
+                        sort_order = %s,
+                        updated_at = %s
+                    WHERE id = %s
+                    """,
+                    (
+                        unit.organization_id,
+                        unit.parent_id,
+                        unit.name,
+                        unit.code,
+                        unit.status.value,
+                        unit.sort_order,
+                        unit.updated_at,
+                        unit.id,
+                    ),
+                )
+                if result.rowcount != 1:
+                    raise OrganizationNotFoundError("organization unit not found")
+        except errors.UniqueViolation:
+            self._raise_conflict("organization unit code already exists")
+        except errors.ForeignKeyViolation as error:
+            raise OrganizationHierarchyError("invalid organization parent") from error
+        except errors.CheckViolation as error:
+            raise OrganizationHierarchyError("invalid organization hierarchy") from error
+        return unit
+
+    def delete_unit(self, unit_id: UUID) -> None:
+        try:
+            with psycopg.connect(self._dsn) as connection:
+                result = connection.execute(
+                    """
+                    DELETE FROM platform_organization.organization_units
+                    WHERE id = %s
+                    """,
+                    (unit_id,),
+                )
+                if result.rowcount != 1:
+                    raise OrganizationNotFoundError("organization unit not found")
+        except errors.ForeignKeyViolation as error:
+            raise OrganizationConflictError("organization unit is referenced") from error
+
+    def list_child_units(self, parent_id: UUID) -> tuple[OrganizationUnit, ...]:
+        with psycopg.connect(self._dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    id,
+                    organization_id,
+                    parent_id,
+                    name,
+                    code,
+                    status,
+                    sort_order,
+                    created_at,
+                    updated_at
+                FROM platform_organization.organization_units
+                WHERE parent_id = %s
+                ORDER BY sort_order, code, id
+                """,
+                (parent_id,),
+            ).fetchall()
+        return tuple(_unit(row) for row in rows)
+
+    def add_membership(
+        self, membership: OrganizationMembership
+    ) -> OrganizationMembership:
+        try:
+            with psycopg.connect(self._dsn) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO platform_organization.organization_memberships
+                        (
+                            id,
+                            platform_user_id,
+                            organization_unit_id,
+                            membership_type,
+                            status,
+                            is_primary,
+                            effective_from,
+                            effective_to,
+                            created_at,
+                            updated_at
+                        )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        membership.id,
+                        membership.platform_user_id,
+                        membership.organization_unit_id,
+                        membership.membership_type,
+                        membership.status.value,
+                        membership.is_primary,
+                        membership.effective_from,
+                        membership.effective_to,
+                        membership.created_at,
+                        membership.updated_at,
+                    ),
+                )
+        except errors.UniqueViolation:
+            self._raise_conflict("active or primary membership already exists")
+        except errors.ForeignKeyViolation as error:
+            raise OrganizationNotFoundError(
+                "platform user or organization unit not found"
+            ) from error
+        except errors.CheckViolation as error:
+            raise OrganizationConflictError(
+                "active membership requires enabled organization unit"
+            ) from error
+        return membership
+
+    def list_memberships_for_user(
+        self, platform_user_id: UUID
+    ) -> tuple[OrganizationMembership, ...]:
+        with psycopg.connect(self._dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    id,
+                    platform_user_id,
+                    organization_unit_id,
+                    membership_type,
+                    status,
+                    is_primary,
+                    effective_from,
+                    effective_to,
+                    created_at,
+                    updated_at
+                FROM platform_organization.organization_memberships
+                WHERE platform_user_id = %s
+                ORDER BY created_at, id
+                """,
+                (platform_user_id,),
+            ).fetchall()
+        return tuple(_membership(row) for row in rows)
+
+    def list_memberships_for_unit(
+        self, organization_unit_id: UUID
+    ) -> tuple[OrganizationMembership, ...]:
+        with psycopg.connect(self._dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    id,
+                    platform_user_id,
+                    organization_unit_id,
+                    membership_type,
+                    status,
+                    is_primary,
+                    effective_from,
+                    effective_to,
+                    created_at,
+                    updated_at
+                FROM platform_organization.organization_memberships
+                WHERE organization_unit_id = %s
+                ORDER BY created_at, id
+                """,
+                (organization_unit_id,),
+            ).fetchall()
+        return tuple(_membership(row) for row in rows)
+
+    def get_active_primary_membership(
+        self, platform_user_id: UUID
+    ) -> OrganizationMembership | None:
+        with psycopg.connect(self._dsn) as connection:
+            row = connection.execute(
+                """
+                SELECT
+                    id,
+                    platform_user_id,
+                    organization_unit_id,
+                    membership_type,
+                    status,
+                    is_primary,
+                    effective_from,
+                    effective_to,
+                    created_at,
+                    updated_at
+                FROM platform_organization.organization_memberships
+                WHERE platform_user_id = %s
+                  AND status = 'active'
+                  AND is_primary
+                """,
+                (platform_user_id,),
+            ).fetchone()
+        return None if row is None else _membership(row)
+
+    def add_external_binding(
+        self, binding: ExternalOrganizationBinding
+    ) -> ExternalOrganizationBinding:
+        try:
+            with psycopg.connect(self._dsn) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO platform_organization.external_organization_bindings
+                        (
+                            id,
+                            source,
+                            external_id,
+                            organization_id,
+                            organization_unit_id,
+                            created_at
+                        )
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        binding.id,
+                        binding.source,
+                        binding.external_id,
+                        binding.organization_id,
+                        binding.organization_unit_id,
+                        binding.created_at,
+                    ),
+                )
+        except errors.UniqueViolation:
+            self._raise_conflict("external organization binding already exists")
+        except errors.ForeignKeyViolation as error:
+            raise OrganizationNotFoundError("external binding target not found") from error
+        except errors.CheckViolation as error:
+            raise OrganizationConflictError("external binding target is invalid") from error
+        return binding
+
+    def get_external_binding(
+        self, source: str, external_id: str
+    ) -> ExternalOrganizationBinding | None:
+        with psycopg.connect(self._dsn) as connection:
+            row = connection.execute(
+                """
+                SELECT
+                    id,
+                    source,
+                    external_id,
+                    organization_id,
+                    organization_unit_id,
+                    created_at
+                FROM platform_organization.external_organization_bindings
+                WHERE source = %s AND external_id = %s
+                """,
+                (source, external_id),
+            ).fetchone()
+        return None if row is None else _external_binding(row)
+
+    def list_external_bindings_for_unit(
+        self, organization_unit_id: UUID
+    ) -> tuple[ExternalOrganizationBinding, ...]:
+        with psycopg.connect(self._dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    id,
+                    source,
+                    external_id,
+                    organization_id,
+                    organization_unit_id,
+                    created_at
+                FROM platform_organization.external_organization_bindings
+                WHERE organization_unit_id = %s
+                ORDER BY source, external_id, id
+                """,
+                (organization_unit_id,),
+            ).fetchall()
+        return tuple(_external_binding(row) for row in rows)
+
+    @staticmethod
+    def _raise_conflict(message: str) -> NoReturn:
+        raise OrganizationConflictError(message)
+
+
+def _organization(row: tuple[object, ...]) -> Organization:
+    return Organization(
+        id=_uuid(row[0]),
+        name=_string(row[1]),
+        code=_string(row[2]),
+        status=OrganizationStatus(_string(row[3])),
+        created_at=_datetime(row[4]),
+        updated_at=_datetime(row[5]),
+    )
+
+
+def _unit(row: tuple[object, ...]) -> OrganizationUnit:
+    return OrganizationUnit(
+        id=_uuid(row[0]),
+        organization_id=_uuid(row[1]),
+        parent_id=_optional_uuid(row[2]),
+        name=_string(row[3]),
+        code=_string(row[4]),
+        status=OrganizationStatus(_string(row[5])),
+        sort_order=_integer(row[6]),
+        created_at=_datetime(row[7]),
+        updated_at=_datetime(row[8]),
+    )
+
+
+def _membership(row: tuple[object, ...]) -> OrganizationMembership:
+    return OrganizationMembership(
+        id=_uuid(row[0]),
+        platform_user_id=_uuid(row[1]),
+        organization_unit_id=_uuid(row[2]),
+        membership_type=_string(row[3]),
+        status=MembershipStatus(_string(row[4])),
+        is_primary=_boolean(row[5]),
+        effective_from=_datetime(row[6]),
+        effective_to=_optional_datetime(row[7]),
+        created_at=_datetime(row[8]),
+        updated_at=_datetime(row[9]),
+    )
+
+
+def _external_binding(row: tuple[object, ...]) -> ExternalOrganizationBinding:
+    return ExternalOrganizationBinding(
+        id=_uuid(row[0]),
+        source=_string(row[1]),
+        external_id=_string(row[2]),
+        organization_id=_optional_uuid(row[3]),
+        organization_unit_id=_optional_uuid(row[4]),
+        created_at=_datetime(row[5]),
+    )
+
+
+def _uuid(value: object) -> UUID:
+    if isinstance(value, UUID):
+        return value
+    raise TypeError("expected UUID from PostgreSQL")
+
+
+def _optional_uuid(value: object) -> UUID | None:
+    return None if value is None else _uuid(value)
+
+
+def _string(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    raise TypeError("expected text from PostgreSQL")
+
+
+def _integer(value: object) -> int:
+    if isinstance(value, int):
+        return value
+    raise TypeError("expected integer from PostgreSQL")
+
+
+def _boolean(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    raise TypeError("expected boolean from PostgreSQL")
+
+
+def _datetime(value: object) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    raise TypeError("expected timestamp from PostgreSQL")
+
+
+def _optional_datetime(value: object) -> datetime | None:
+    return None if value is None else _datetime(value)
