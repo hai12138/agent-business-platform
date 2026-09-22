@@ -1,27 +1,30 @@
 # Backend Contract Gaps
 
-These are frontend adapter gaps, not approved backend changes. Mock/Hybrid preview remains complete. API-only reports unsupported operations explicitly. No backend schema, migration, or endpoint is added by this task.
+These are frontend adapter gaps, not blanket authorization for backend changes. Mock/Hybrid
+preview remains complete; API-only reports genuinely missing operations explicitly. The initial
+Frontend task added no backend schema. S1 Access Control Closure now closes only the bounded
+capabilities recorded below, under its separately approved task and A1+A2 rules.
 
 | ID | Module | Missing capability | Current handling |
 | --- | --- | --- | --- |
 | GAP-001 | Platform User | Profile name, phone, profile updates | Mock profile contract |
-| GAP-002 | Platform User | List/search/pagination/detail | Mock query repository |
+| GAP-002 | Platform User | Search/pagination/profile detail | S1 adds protected stable-ID/lifecycle list/detail; richer query/profile remains Mock |
 | GAP-003 | Identity Provider | List/detail/lifecycle | Mock query repository |
 | GAP-004 | Identity Binding | List/search/detail | Mock query repository |
 | GAP-005 | Organization | Organization list/detail; roots/unit list | Mock tree repository |
 | GAP-006 | Membership | List by unit, end membership, change primary | Mock membership view; future commands |
 | GAP-007 | Identity/Organization | Import/diff/batch and external-sync reads | Mock import workflows |
-| GAP-008 | Role/Audit | Platform/business roles and audit queries | Preview-only repositories; no S1-03 |
+| GAP-008 | Role/Audit | Role metadata update/import; full Audit Center queries | S1 catalogs/assignments/lifecycle and bounded Platform policy editor use Real API in explicit module API mode; remaining operations stay Mock/unsupported |
 | GAP-009 | Business/Agent | Drafts, revisions, proposals, publish, assembly | Mock versioned frontend contracts |
 | GAP-010 | Resources | Knowledge, retrieval, providers, events, plugins, lineage | Mock repositories |
 | GAP-011 | Operations | Tests, deployments, rollback, channels, instances, tasks, trace | Mock repositories |
 | GAP-012 | Model/System | Registry, validation, policies, entitlements | Mock reference-only credentials |
-| GAP-013 | End User | Session/OIDC initiation, conversation streaming, attachments, actions | Mock session and structured events; not production authentication |
+| GAP-013 | End User | Conversation streaming, attachments, runtime actions | S1 adds real PKCE/session for configured API access; End User runtime remains Mock |
 | GAP-014 | Business publication | Atomic Business + explicitly declared Capability publication, immutable version/revision provenance | Frontend Repository.commit only; no guessed HTTP transaction endpoint |
 | GAP-015 | Business analysis | Generated-only Knowledge Requirement detection, stable source-node deduplication | Mock analysis/change commands; no manual requirement creation |
 | GAP-016 | Knowledge lifecycle | Parse/index jobs, human retrieval verification evidence, scoped document retrieval | Synthetic job/index evidence through resource service; not real RAG evaluation |
-| GAP-017 | Identity/session | Current authenticated principal, session expiration and OIDC callback binding | Synthetic stable-ID PreviewSession; no credentials or tokens stored |
-| GAP-018 | Runtime authorization | Actor/task/Business Role/scope/version guards and separate control-plane entitlements | Explicit synthetic fixture facts; not S1-03/Casbin or a server authorization engine |
+| GAP-017 | Identity/session | Deployment-specific realm/client configuration and real external login acceptance | S1 real PKCE, memory-only bearer and verified current typed principal; default preview retains separate synthetic session |
+| GAP-018 | Runtime authorization | Authoritative future Business/Task runtime resource adapters | S1 real Casbin-backed current authorization/policies/data scope and Control Plane enforcement; Human Task is a typed permission primitive, not Flowable or a Business runtime |
 | GAP-019 | User confirmation | Generic schema, revision-bound draft edit and atomic idempotent Action confirmation | Mock instance/task creation under one local commit; real command API absent |
 | GAP-020 | Attachments | Context-bound upload, metadata, type/size/access validation and retry | Metadata-only mock, never uploads real file content or creates Knowledge Assets |
 | GAP-021 | Release pipeline | Preflight, exact-version promotion, channel switch, rollback and effective policy drafts | Synthetic deployment snapshots and guarded local commands; no engine/provider integration |

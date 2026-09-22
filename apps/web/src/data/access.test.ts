@@ -1,0 +1,51 @@
+import { expect,it,vi } from 'vitest';
+import { AccessService, MemoryAccessToken } from './access';
+
+const subject='e58e07e9-3097-4526-a888-1eccd6e6c406';
+it('resolves the trusted platform session using a memory-only bearer, never a preview actor',async()=>{
+  const token=new MemoryAccessToken();
+  const transport=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({subject_id:subject,subject_type:'human',policy_version:4})));
+  const access=new AccessService('/api',transport,token);
+  await expect(access.session()).rejects.toMatchObject({code:'permission'});
+  expect(transport).not.toHaveBeenCalled();
+  token.accept('synthetic-access-token',60);
+  expect(await access.session()).toEqual({subject_id:subject,subject_type:'human',policy_version:4});
+  expect(transport.mock.calls[0][0]).toBe('/api/v1/access/session');
+  expect(new Headers(transport.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer synthetic-access-token');
+  token.clear();
+  await expect(access.session()).rejects.toMatchObject({code:'permission'});
+});
+it('reads typed policies and writes only an explicit optimistic version, preserving DENY rules',async()=>{
+  const token=new MemoryAccessToken();token.accept('synthetic',60);
+  const rule={id:subject,role_id:subject,domain:'platform',action:'create',resource_type:'platform_role',effect:'deny',scope:'all',resource_ids:[],environment:'default',business_id:null,business_version_id:null};
+  const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({policy_version:2,policies:[rule]}))).mockResolvedValueOnce(new Response(null,{status:409}));
+  const access=new AccessService('/api',transport,token);const snapshot=await access.rolePolicies('platform',subject);
+  expect(snapshot.policies[0].effect).toBe('deny');
+  await expect(access.replaceRolePolicies('platform',subject,snapshot.policy_version,snapshot.policies)).rejects.toMatchObject({code:'conflict'});
+  expect(JSON.parse(String(transport.mock.calls[1][1]?.body))).toEqual({expected_version:2,policies:[{action:'create',resource_type:'platform_role',effect:'deny',scope:'all',resource_ids:[],environment:'default',business_id:null,business_version_id:null}]});
+});
+it('rechecks decisions and policy versions instead of caching an allow after revocation',async()=>{
+  const token=new MemoryAccessToken();token.accept('synthetic',60);
+  const decision={subject_id:subject,subject_type:'human',action:'create',resource_type:'platform_role',resource_id:null,decision_code:'policy_match',reason:'Allowed',trace_id:'trace-1',timestamp:'2026-09-22T00:00:00Z'};
+  const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({...decision,decision:'allow',policy_version:4}))).mockResolvedValueOnce(new Response(JSON.stringify({...decision,decision:'deny',policy_version:5})));
+  const access=new AccessService('/api',transport,token);
+  expect((await access.decide({action:'create',resource_type:'platform_role'})).decision).toBe('allow');
+  await expect(access.require({action:'create',resource_type:'platform_role'})).rejects.toMatchObject({code:'permission'});
+});
+it('expires credentials and never converts a real HTTP denial into preview authority',async()=>{
+  let now=0;const token=new MemoryAccessToken(()=>now);token.accept('synthetic',1);
+  const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null,{status:403})).mockResolvedValueOnce(new Response(null,{status:401}));
+  const access=new AccessService('/api',transport,token);
+  await expect(access.session()).rejects.toMatchObject({code:'permission'});expect(token.read()).toBe('synthetic');
+  await expect(access.session()).rejects.toMatchObject({code:'permission'});expect(token.read()).toBe('');
+  token.accept('synthetic',1);now=1001;
+  await expect(access.session()).rejects.toMatchObject({code:'permission'});expect(transport).toHaveBeenCalledTimes(2);
+});
+it('fails closed for mismatched decisions, malformed identities and unavailable permission services',async()=>{
+  const token=new MemoryAccessToken();token.accept('synthetic',60);
+  const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({subject_id:'keycloak-sub',subject_type:'human',policy_version:2})).mockResolvedValueOnce(Response.json({subject_id:subject,subject_type:'human',resource_type:'platform_role',resource_id:null,action:'delete',decision:'allow',policy_version:2})).mockRejectedValueOnce(new Error('offline'));
+  const access=new AccessService('/api',transport,token);
+  await expect(access.session()).rejects.toMatchObject({code:'validation'});
+  await expect(access.decide({action:'create',resource_type:'platform_role'})).rejects.toMatchObject({code:'validation'});
+  await expect(access.require({action:'create',resource_type:'platform_role'})).rejects.toMatchObject({code:'network'});
+});

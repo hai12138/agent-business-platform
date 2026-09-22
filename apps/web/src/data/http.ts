@@ -1,19 +1,24 @@
 import { DataError, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
+import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
+export type RoleModule='platform-roles'|'business-roles';
+export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
 export class HttpRepository implements Repository {
-  constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init)) {}
+  constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init),private token:MemoryAccessToken=accessToken) {}
   async request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
     let response: Response;
-    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) }); }
+    const bearer=this.token.read();
+    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
-    if (!response.ok) throw new DataError(response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');
+    if (!response.ok) {if(response.status===401)this.token.clear();throw new DataError(response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');}
     return response.status === 204 ? undefined : response.json();
   }
-  async list(module: Module): Promise<RecordModel[]> { throw new DataError('unsupported', module + ' 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid'); }
-  async get(module: Module, id: string): Promise<RecordModel> { throw new DataError('unsupported', module + '/' + id + ' 详情读取尚未提供 API Contract'); }
+  async list(module: Module): Promise<RecordModel[]> { if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', module + ' 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid'); }
+  async get(module: Module, id: string): Promise<RecordModel> { if(module==='platform-roles'||module==='business-roles')return adaptRole(module,await this.request('/'+module+'/'+platformId(id)));if(module==='users')return adaptUser(await this.request('/platform-users/'+platformId(id)));throw new DataError('unsupported', module + '/' + id + ' 详情读取尚未提供 API Contract'); }
   async create(module: Module, input: RecordInput): Promise<RecordModel> {
     const f = input.fields; let path: string; let body: unknown;
+    if(module==='platform-roles'||module==='business-roles')return adaptRole(module,await this.request('/'+module,'POST',{name:input.name,code:f.code,description:input.description}));
     switch (module) {
       case 'users': if (input.name || input.description || Object.keys(f).length) throw new DataError('unsupported', '用户资料保存尚未提供 API Contract'); path = '/platform-users'; break;
       case 'providers': path = '/identity-providers'; body = { name: input.name, issuer: f.issuer }; break;
@@ -39,6 +44,21 @@ export class HttpRepository implements Repository {
   async externalBinding(source:string,externalId:string,targetId:string,unit:boolean){return this.request('/external-organization-bindings','POST',{source,external_id:externalId,...(unit?{organization_unit_id:targetId}:{organization_id:targetId})});}
   async removeById(module:'bindings'|'units',id:string){await this.request((module==='bindings'?'/identity-bindings/':'/organization-units/')+encodeURIComponent(id),'DELETE');}
   async remove(record: RecordModel) { if (record.module !== 'bindings' && record.module !== 'units') throw new DataError('unsupported', '该资源不支持物理删除'); await this.removeById(record.module,record.id); }
+  async roleLifecycle(module:RoleModule,id:string,status:string){if(status!=='enabled'&&status!=='disabled')throw new DataError('validation','角色生命周期无效');return adaptRole(module,await this.request('/'+module+'/'+platformId(id)+'/lifecycle','PATCH',{status:status==='enabled'?'active':'disabled'}));}
+  async roleAssignments(module:RoleModule,id:string):Promise<RoleAssignmentDto[]>{const rows=await this.request('/'+module+'/'+platformId(id)+'/assignments');if(!Array.isArray(rows))throw new DataError('validation','角色成员响应无效');return rows.map(row=>assignment(module,id,row));}
+  async assignRole(module:RoleModule,id:string,userId:string){return assignment(module,id,await this.request('/'+module+'/'+platformId(id)+'/assignments','POST',{platform_user_id:platformId(userId)}));}
+  async revokeRole(module:RoleModule,id:string,assignmentId:string){return assignment(module,id,await this.request('/'+module+'/'+platformId(id)+'/assignments/'+platformId(assignmentId),'DELETE'));}
+}
+function adaptUser(value:unknown):RecordModel{const result=adapt('users',value);platformId(result.id);if(result.fields.principal_kind!=='human'||!['enabled','disabled'].includes(result.status))throw new DataError('validation','Human User 响应无效');return result;}
+function adaptRole(module:RoleModule,value:unknown):RecordModel{
+  const result=adapt(module,value);const kind=module==='platform-roles'?'platform':'business';platformId(result.id);
+  if(result.fields.role_kind!==kind||!['active','disabled'].includes(result.status)||typeof result.fields.name!=='string'||typeof result.fields.code!=='string'||typeof result.fields.description!=='string')throw new DataError('validation','角色目录类型或响应无效');
+  return {...result,status:result.status==='active'?'enabled':'disabled',description:result.fields.description};
+}
+function assignment(module:RoleModule,roleId:string,value:unknown):RoleAssignmentDto{
+  if(!value||typeof value!=='object')throw new DataError('validation','角色成员响应无效');
+  const row=value as Record<string,unknown>;if(row.role_kind!==(module==='platform-roles'?'platform':'business')||row.role_id!==roleId||row.status!=='active'&&row.status!=='disabled'||typeof row.created_at!=='string'||typeof row.updated_at!=='string'||row.revoked_at!==null&&typeof row.revoked_at!=='string')throw new DataError('validation','角色成员响应无效');
+  return {id:platformId(row.id),role_kind:module==='platform-roles'?'platform':'business',platform_user_id:platformId(row.platform_user_id),role_id:platformId(row.role_id),status:row.status,created_at:row.created_at,updated_at:row.updated_at,revoked_at:row.revoked_at};
 }
 function adapt(module: Module, value: unknown): RecordModel {
   if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string' || !('status' in value) || typeof value.status !== 'string') throw new DataError('validation', '服务返回的数据格式无效');

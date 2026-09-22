@@ -5,12 +5,15 @@ import { Alert,Button,Card,Field,Input,Modal } from '../ui/components';
 import { navigate } from '../ui/router';
 import { isProductRoute } from '../ui/product-routes';
 import './user-session.css';
+import { realAccessEnabled } from '../data/oidc';
+import { RealLoginView } from './RealLoginView';
 const failure='账号或会话校验失败，请重新输入或联系管理员。';
 function loginReturnPath(value:string|null){
   if(!value?.startsWith('/')||value.startsWith('//'))return '/dashboard';
   try{const target=new URL(value,window.location.origin);return target.origin===window.location.origin&&target.pathname!=='/login'&&isProductRoute(target.pathname)?target.pathname+target.search:'/dashboard';}catch{return '/dashboard';}
 }
-export function LoginView(){
+export function LoginView(){return realAccessEnabled?<RealLoginView/>:<PreviewLoginView/>;}
+function PreviewLoginView(){
   const users=useRecords('users');const providers=useRecords('providers');const state=new URLSearchParams(window.location.search).get('state');
   const [account,setAccount]=useState('');const [error,setError]=useState(state==='failed'?failure:'');const [expired,setExpired]=useState(state==='expired');const [sso,setSso]=useState(false);const [busy,setBusy]=useState(false);
   useEffect(()=>{if(expired)previewSession.signOut();},[expired]);

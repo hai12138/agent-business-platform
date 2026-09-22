@@ -1,0 +1,59 @@
+import { DataError } from './contracts';
+
+export interface AccessSession { subject_id:string;subject_type:'human'|'service';policy_version:number }
+export interface AccessRequest {action:string;resource_type:string;resource_id?:string}
+export interface AccessDecision extends AccessSession {action:string;resource_type:string;resource_id:string|null;decision:'allow'|'deny';decision_code:string;reason:string;trace_id:string;timestamp:string}
+export interface AccessAction {action:string;resource_type:string;domain:'platform'|'business'}
+export type DataScope='all'|'organization'|'organization_unit'|'organization_subtree'|'self_owned'|'explicit_resources';
+export interface PolicyInput {action:string;resource_type:string;effect:'allow'|'deny';scope:DataScope;resource_ids:string[];environment:string;business_id:string|null;business_version_id:string|null}
+export interface AccessPolicy extends PolicyInput {id:string;role_id:string;domain:'platform'|'business'}
+export interface RolePolicies {policy_version:number;policies:AccessPolicy[]}
+export type RoleKind='platform'|'business';
+
+/** Bearers live only in memory; never in a record, URL, browser storage or preview actor. */
+export class MemoryAccessToken {
+  private token='';private expiresAt=0;private generation=0;private listeners=new Set<()=>void>();
+  constructor(private now:()=>number=Date.now){}
+  read=()=>this.expiresAt>this.now()?this.token:'';
+  snapshot=()=>this.generation;
+  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
+  accept(token:string,expiresIn:number){
+    if(!token||/\s/.test(token)||!Number.isFinite(expiresIn)||expiresIn<=0)throw new DataError('permission','认证响应无效，请重新登录');
+    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.changed();
+  }
+  clear(){this.token='';this.expiresAt=0;this.changed();}
+  recheck(){this.changed();}
+  private changed(){this.generation++;this.listeners.forEach(listener=>listener());}
+}
+export const accessToken=new MemoryAccessToken();
+function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new DataError('validation','权限服务响应无效');return value as Record<string,unknown>;}
+function text(value:unknown):string{if(typeof value!=='string')throw new DataError('validation','权限服务响应无效');return value;}
+function version(value:unknown):number{if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)throw new DataError('validation','策略版本无效');return value;}
+export function platformId(value:unknown):string{if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))throw new DataError('validation','需要稳定平台 ID，不能使用预览或外部身份');return value;}
+function session(value:unknown):AccessSession{const row=object(value);if(row.subject_type!=='human'&&row.subject_type!=='service')throw new DataError('validation','主体类型无效');return {subject_id:platformId(row.subject_id),subject_type:row.subject_type,policy_version:version(row.policy_version)};}
+function policyInput(value:unknown):PolicyInput{const row=object(value);if(row.effect!=='allow'&&row.effect!=='deny'||!['all','organization','organization_unit','organization_subtree','self_owned','explicit_resources'].includes(String(row.scope))||!Array.isArray(row.resource_ids))throw new DataError('validation','权限策略响应无效');return {action:text(row.action),resource_type:text(row.resource_type),effect:row.effect,scope:row.scope as DataScope,resource_ids:row.resource_ids.map(platformId),environment:text(row.environment),business_id:row.business_id===null?null:platformId(row.business_id),business_version_id:row.business_version_id===null?null:platformId(row.business_version_id)};}
+function policies(value:unknown,kind:RoleKind,roleId:string):RolePolicies{const row=object(value);if(!Array.isArray(row.policies))throw new DataError('validation','权限策略响应无效');return {policy_version:version(row.policy_version),policies:row.policies.map(value=>{const rule=object(value);if(rule.domain!==kind||rule.role_id!==roleId)throw new DataError('validation','策略目录不匹配');return {...policyInput(rule),id:platformId(rule.id),role_id:roleId,domain:kind};})};}
+
+/** Typed public HTTP seam. A denied or expired real request can never become Mock success. */
+export class AccessService {
+  constructor(private base='/api',private transport:typeof fetch=(input,init)=>fetch(input,init),readonly token:MemoryAccessToken=accessToken){}
+  async request(path:string,method='GET',body?:unknown):Promise<unknown>{
+    const bearer=this.token.read();if(!bearer)throw new DataError('permission','会话已过期，请重新登录');
+    let response:Response;
+    try{response=await this.transport(this.base+'/v1/access'+path,{method,credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});}catch{throw new DataError('network','权限服务连接失败，请稍后重试');}
+    if(!response.ok){if(response.status===401)this.token.clear();throw new DataError(response.status===401||response.status===403?'permission':response.status===409?'conflict':response.status===404?'not_found':'validation',response.status===401?'会话已过期，请重新登录':response.status===403?'当前主体无权执行此操作':'权限服务请求失败（'+response.status+'）');}
+    try{return await response.json();}catch{throw new DataError('validation','权限服务响应无效');}
+  }
+  async session():Promise<AccessSession>{return session(await this.request('/session'));}
+  async decide(input:AccessRequest):Promise<AccessDecision>{
+    if(input.resource_id)platformId(input.resource_id);
+    const row=object(await this.request('/decisions','POST',input));
+    if(row.decision!=='allow'&&row.decision!=='deny'||row.action!==input.action||row.resource_type!==input.resource_type||(row.resource_id??null)!==(input.resource_id??null))throw new DataError('validation','权限判定响应不匹配');
+    return {...session(row),action:input.action,resource_type:input.resource_type,resource_id:row.resource_id===null?null:platformId(row.resource_id),decision:row.decision,decision_code:text(row.decision_code),reason:text(row.reason),trace_id:text(row.trace_id),timestamp:text(row.timestamp)};
+  }
+  async require(input:AccessRequest):Promise<AccessDecision>{const decision=await this.decide(input);if(decision.decision!=='allow')throw new DataError('permission','当前主体无权执行此操作');return decision;}
+  async catalog():Promise<AccessAction[]>{const row=object(await this.request('/catalog'));if(!Array.isArray(row.actions))throw new DataError('validation','权限动作目录无效');return row.actions.map(value=>{const action=object(value);if(action.domain!=='platform'&&action.domain!=='business')throw new DataError('validation','权限域无效');return {domain:action.domain,action:text(action.action),resource_type:text(action.resource_type)};});}
+  async rolePolicies(kind:RoleKind,roleId:string):Promise<RolePolicies>{return policies(await this.request('/role-policies/'+kind+'/'+platformId(roleId)),kind,roleId);}
+  async replaceRolePolicies(kind:RoleKind,roleId:string,expectedVersion:number,rules:PolicyInput[]):Promise<RolePolicies>{return policies(await this.request('/role-policies/'+kind+'/'+platformId(roleId),'PUT',{expected_version:version(expectedVersion),policies:rules.map(policyInput)}),kind,roleId);}
+}
+export const access=new AccessService(import.meta.env.VITE_API_BASE_URL??'/api');
