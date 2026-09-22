@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="urn:platform:workflow-gate">
+  <process id="gateTimer" name="Gate real timer" isExecutable="true">
+    <startEvent id="start"/>
+    <sequenceFlow id="toTimer" sourceRef="start" targetRef="wait"/>
+    <intermediateCatchEvent id="wait">
+      <timerEventDefinition><timeDuration xsi:type="tFormalExpression">PT8S</timeDuration></timerEventDefinition>
+    </intermediateCatchEvent>
+    <sequenceFlow id="toTask" sourceRef="wait" targetRef="afterTimer"/>
+    <userTask id="afterTimer" name="After real timer"/>
+    <sequenceFlow id="toEnd" sourceRef="afterTimer" targetRef="end"/>
+    <endEvent id="end"/>
+  </process>
+</definitions>

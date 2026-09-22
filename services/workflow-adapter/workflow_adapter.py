@@ -1,0 +1,274 @@
+"""Platform-owned REST boundary. Not wired to Business Runtime or public product routes."""
+
+from __future__ import annotations
+
+import base64
+import json
+from dataclasses import dataclass
+from http.client import HTTPException
+from typing import Any, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import uuid4
+
+
+@dataclass(frozen=True)
+class EngineError:
+    code: str
+    outcome_unknown: bool = False
+
+
+@dataclass(frozen=True)
+class EngineRecord:
+    id: str
+    definition_id: str | None = None
+    deployment_id: str | None = None
+    instance_id: str | None = None
+    name: str | None = None
+    key: str | None = None
+    version: int | None = None
+    ended: bool | None = None
+
+
+@dataclass(frozen=True)
+class EngineResult:
+    trace_id: str
+    engine_version: str | None = None
+    error: EngineError | None = None
+    records: tuple[EngineRecord, ...] = ()
+
+
+class WorkflowEnginePort(Protocol):
+    def health(self, trace_id: str) -> EngineResult: ...
+    def deploy(self, xml: str, trace_id: str) -> EngineResult: ...
+    def deployment(self, deployment_id: str, trace_id: str) -> EngineResult: ...
+    def definitions(self, deployment_id: str, trace_id: str) -> EngineResult: ...
+    def start(self, definition_id: str, business_key: str, trace_id: str) -> EngineResult: ...
+    def instance(
+        self, instance_id: str, trace_id: str, *, history: bool = False
+    ) -> EngineResult: ...
+    def tasks(self, instance_id: str, trace_id: str) -> EngineResult: ...
+    def complete(self, task_id: str, trace_id: str) -> EngineResult: ...
+    def timers(self, instance_id: str, trace_id: str) -> EngineResult: ...
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+class WorkflowEngineAdapter:
+    """Explicit credentials, bounded HTTP, no redirects/proxies or provider exception leakage."""
+
+    def __init__(
+        self, base_url: str, username: str, password: str, *, timeout: float = 5.0
+    ) -> None:
+        url = urlsplit(base_url)
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or not 0 < timeout <= 60
+        ):
+            raise ValueError("Invalid workflow endpoint configuration")
+        self._url = base_url.rstrip("/")
+        self._authorization = "Basic " + base64.b64encode(
+            (username + ":" + password).encode("utf-8")
+        ).decode("ascii")
+        self._timeout = timeout
+        self._http = build_opener(ProxyHandler({}), _NoRedirect())
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        trace_id: str,
+        data: bytes | None = None,
+        content_type: str = "application/json",
+        *,
+        allow_empty: bool = False,
+    ) -> tuple[Any, EngineError | None]:
+        uncertain = method != "GET"
+        if not trace_id or len(trace_id) > 128 or any(ord(c) < 32 for c in trace_id):
+            return None, EngineError("invalid_request")
+        request = Request(
+            self._url + path,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": self._authorization,
+                "Accept": "application/json",
+                "X-Correlation-ID": trace_id,
+                "Content-Type": content_type,
+            },
+        )
+        try:
+            with self._http.open(request, timeout=self._timeout) as response:
+                if response.status == 204:
+                    return {}, None
+                raw = response.read(1048577)
+                if not raw and allow_empty:
+                    return {}, None
+                if len(raw) > 1048576:
+                    return None, EngineError("invalid_engine_response", uncertain)
+                payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                return None, EngineError("invalid_engine_response", uncertain)
+            return payload, None
+        except HTTPError as error:
+            error.close()
+            code = {
+                400: "invalid_request",
+                401: "engine_denied",
+                403: "engine_denied",
+                404: "not_found",
+                409: "conflict",
+                415: "invalid_request",
+            }.get(error.code, "engine_http_error")
+            return None, EngineError(code, uncertain and error.code >= 500)
+        except TimeoutError:
+            return None, EngineError("engine_timeout", uncertain)
+        except URLError as error:
+            code = (
+                "engine_timeout" if isinstance(error.reason, TimeoutError) else "engine_unavailable"
+            )
+            return None, EngineError(code, uncertain)
+        except (OSError, ValueError, HTTPException):
+            return None, EngineError("invalid_engine_response", uncertain)
+
+    def health(self, trace_id: str) -> EngineResult:
+        body, error = self._request("GET", "/management/engine", trace_id)
+        if error:
+            return EngineResult(trace_id, error=error)
+        if not isinstance(body.get("version"), str):
+            return EngineResult(trace_id, error=EngineError("invalid_engine_response"))
+        return EngineResult(trace_id, engine_version=body["version"])
+
+    def _operation(
+        self,
+        method: str,
+        path: str,
+        trace_id: str,
+        data: bytes | None = None,
+        content_type: str = "application/json",
+        *,
+        collection: bool = False,
+        history: bool = False,
+        empty: bool = False,
+    ) -> EngineResult:
+        body, error = self._request(method, path, trace_id, data, content_type, allow_empty=empty)
+        if error:
+            return EngineResult(trace_id, error=error)
+        try:
+            rows = body["data"] if collection else ([] if empty else [body])
+            if not isinstance(rows, list):
+                raise ValueError("invalid collection")
+            records = []
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                    raise ValueError("invalid identity")
+                mapped = {}
+                for external, internal in (
+                    ("processDefinitionId", "definition_id"),
+                    ("deploymentId", "deployment_id"),
+                    ("processInstanceId", "instance_id"),
+                    ("name", "name"),
+                    ("key", "key"),
+                ):
+                    value = row.get(external)
+                    if value is not None and not isinstance(value, str):
+                        raise ValueError("invalid field")
+                    mapped[internal] = value
+                version = row.get("version")
+                if version is not None and type(version) is not int:
+                    raise ValueError("invalid version")
+                ended = row.get("ended")
+                if history:
+                    ended = row.get("endTime") is not None
+                if ended is not None and type(ended) is not bool:
+                    raise ValueError("invalid lifecycle")
+                records.append(EngineRecord(row["id"], **mapped, version=version, ended=ended))
+            return EngineResult(trace_id, records=tuple(records))
+        except (KeyError, TypeError, ValueError):
+            return EngineResult(
+                trace_id, error=EngineError("invalid_engine_response", method != "GET")
+            )
+
+    def deploy(self, xml: str, trace_id: str) -> EngineResult:
+        boundary = "workflow-" + uuid4().hex
+        data = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+            'filename="gate.bpmn20.xml"\r\nContent-Type: application/xml\r\n\r\n'
+            + xml
+            + f"\r\n--{boundary}--\r\n"
+        ).encode("utf-8")
+        return self._operation(
+            "POST",
+            "/repository/deployments",
+            trace_id,
+            data,
+            "multipart/form-data; boundary=" + boundary,
+        )
+
+    def deployment(self, deployment_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET", "/repository/deployments/" + quote(deployment_id, safe=""), trace_id
+        )
+
+    def definitions(self, deployment_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/repository/process-definitions?"
+            + urlencode({"deploymentId": deployment_id, "size": 100, "start": 0}),
+            trace_id,
+            collection=True,
+        )
+
+    def start(self, definition_id: str, business_key: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "POST",
+            "/runtime/process-instances",
+            trace_id,
+            json.dumps(
+                {"processDefinitionId": definition_id, "businessKey": business_key}
+            ).encode(),
+        )
+
+    def instance(self, instance_id: str, trace_id: str, *, history: bool = False) -> EngineResult:
+        prefix = (
+            "/history/historic-process-instances/" if history else "/runtime/process-instances/"
+        )
+        return self._operation(
+            "GET", prefix + quote(instance_id, safe=""), trace_id, history=history
+        )
+
+    def tasks(self, instance_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/runtime/tasks?"
+            + urlencode({"processInstanceId": instance_id, "size": 100, "start": 0}),
+            trace_id,
+            collection=True,
+        )
+
+    def complete(self, task_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "POST",
+            "/runtime/tasks/" + quote(task_id, safe=""),
+            trace_id,
+            b'{"action":"complete"}',
+            empty=True,
+        )
+
+    def timers(self, instance_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/management/timer-jobs?"
+            + urlencode({"processInstanceId": instance_id, "size": 100, "start": 0}),
+            trace_id,
+            collection=True,
+        )

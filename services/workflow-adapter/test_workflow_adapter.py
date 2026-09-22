@@ -1,0 +1,158 @@
+"""Public adapter contract; real engine integration is a separate explicit gate."""
+
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from uuid import uuid4
+
+import pytest
+from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
+
+
+def test_deploy_failure_preserves_trace_and_does_not_blindly_retry() -> None:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        adapter = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{listener.getsockname()[1]}/service",
+            "fixture",
+            "fixture",
+        )
+        trace = str(uuid4())
+        result = adapter.deploy("<definitions/>", trace)
+    assert result.trace_id == trace
+    assert result.error is not None and result.error.code == "engine_unavailable"
+    assert result.error.outcome_unknown is True
+
+
+def test_unavailable_engine_returns_safe_correlated_failure() -> None:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        # Bound but not listening: deterministic connection refusal without an external service.
+        adapter: WorkflowEnginePort = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{port}/flowable-rest/service",
+            "fixture-user",
+            "fixture-secret",
+            timeout=5.0,
+        )
+        trace = str(uuid4())
+        result = adapter.health(trace)
+    assert result.error is not None
+    assert result.error.code == "engine_unavailable"
+    assert result.trace_id == trace
+    assert result.error.outcome_unknown is False
+    assert "fixture-secret" not in repr(result)
+    assert "Traceback" not in repr(result)
+
+
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [
+        (200, b'{"version":"8.0.0.0"}', None),
+        (401, b"private-engine-stack fixture-secret", "engine_denied"),
+        (500, b"private-engine-stack fixture-secret", "engine_http_error"),
+        (200, b'{"version":null}', "invalid_engine_response"),
+        (200, b"not-json", "invalid_engine_response"),
+        (0, b"malformed-http\r\n", "invalid_engine_response"),
+    ],
+)
+def test_health_maps_external_http_without_leaking_provider_errors(
+    status: int, body: bytes, expected: str | None
+) -> None:
+    traces: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            traces.append(self.headers.get("X-Correlation-ID"))
+            if status == 0:
+                self.connection.sendall(body)
+                self.close_connection = True
+                return
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        adapter = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}/service",
+            "fixture-user",
+            "fixture-secret",
+        )
+        trace = str(uuid4())
+        result = adapter.health(trace)
+        assert result.trace_id == trace and traces == [trace]
+        if expected is None:
+            assert result.error is None and result.engine_version == "8.0.0.0"
+        else:
+            assert result.error is not None and result.error.code == expected
+        assert "private-engine-stack" not in repr(result)
+        assert "fixture-secret" not in repr(result)
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
+
+
+def test_stalled_http_response_returns_correlated_timeout() -> None:
+    release = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            release.wait(2)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        adapter = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}/service",
+            "fixture",
+            "fixture",
+            timeout=0.1,
+        )
+        trace = str(uuid4())
+        result = adapter.health(trace)
+        assert result.trace_id == trace
+        assert result.error is not None and result.error.code == "engine_timeout"
+        assert result.error.outcome_unknown is False
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
+
+
+def test_successful_task_completion_accepts_empty_200_response() -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        adapter = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}/service", "fixture", "fixture"
+        )
+        trace = str(uuid4())
+        result = adapter.complete("existing-task", trace)
+        assert result.error is None
+        assert result.trace_id == trace
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
