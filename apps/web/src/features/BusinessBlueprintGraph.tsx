@@ -1,0 +1,10 @@
+import type {Blueprint,BlueprintGraph} from '../data/business-workspace';
+
+/** Code-native diagram lines express graph relationships; no substituted icon assets. */
+export function BusinessBlueprintGraph({graph,blueprint,view,selected,onSelect}:{graph:BlueprintGraph;blueprint:Blueprint;view:'roles'|'capability'|'data';selected?:string;onSelect?:(id:string)=>void}){
+  return <div className={'blueprint-graph blueprint-graph-'+view} aria-label={view==='roles'?'业务角色泳道':view==='capability'?'业务能力关系图':'业务数据流图'}>
+    {graph.lanes?.map(lane=><div className="blueprint-lane" key={lane.id} style={{top:lane.top+'%',height:lane.height+'%'}}><span>{lane.label}</span></div>)}
+    {graph.edges.map(edge=><div className={'blueprint-edge '+(edge.tone?'edge-'+edge.tone:'')+(edge.dashed?' edge-dashed':'')} key={edge.id} aria-hidden="true">{edge.points.slice(1).map(([x,y],index)=>{const [previousX,previousY]=edge.points[index],vertical=previousX===x;return <span key={index} className={'blueprint-segment '+(vertical?'vertical':'horizontal')} style={{left:Math.min(previousX,x)+'%',top:Math.min(previousY,y)+'%',width:Math.abs(x-previousX)+'%',height:Math.abs(y-previousY)+'%'}}/>;})}{edge.points.length>1&&(()=>{const [x,y]=edge.points.at(-1)!,[px,py]=edge.points.at(-2)!;return <span className="blueprint-arrow" style={{left:x+'%',top:y+'%',transform:'translate(-50%,-50%) rotate('+(x>px?0:x<px?180:y>py?90:-90)+'deg)'}}/>;})()}{edge.label&&edge.labelAt&&<small className="blueprint-edge-label" style={{left:edge.labelAt[0]+'%',top:edge.labelAt[1]+'%'}}>{edge.label}</small>}</div>)}
+    {graph.nodes.map(node=>{const bound=blueprint.nodes.find(item=>item.id===node.nodeId),label=view==='roles'&&bound?bound.name:node.label;return <button type="button" key={node.id} className={'blueprint-node graph-'+node.kind+' tone-'+node.tone+(node.nodeId===selected?' selected':'')} style={{left:node.x+'%',top:node.y+'%',width:node.w+'%',height:node.h+'%'}} disabled={!node.nodeId||!onSelect} onClick={()=>node.nodeId&&onSelect?.(node.nodeId)}>{label}</button>;})}
+  </div>;
+}

@@ -1,8 +1,9 @@
-/* F8: shared Figma foundations. No font download; retain the approved font stack. */
+/* F9: formal Figma foundations; approved primary-blue override. No font download. */
 :root {
-  --green: #13754f;
-  --red: #c6283c;
-  --amber: #955300;
+  --green: #16865c;
+  --red: #d93045;
+  --amber: #ad6200;
+  --purple: #7257cc;
   --font-ui: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   --text-title: 28px;
   --text-heading: 18px;
@@ -144,7 +145,7 @@ small, .breadcrumb {
 .input:disabled { opacity: 1; color: var(--muted); background: var(--surface-subtle); cursor: not-allowed; }
 select.input { padding-right: 28px; color-scheme: light; }
 input[type=date].input { color-scheme: light; }
-input[type=number].input { font-variant-numeric: tabular-nums; }
+input[type=number].input { font-variant-numeric: tabular-nums; min-height:40px; }
 input[type=file].input { padding: 5px 8px; font-size: var(--text-label); }
 input[type=file]::file-selector-button {
   color: var(--blue); background: var(--blue-soft); border: 0; border-radius: 5px;
@@ -158,15 +159,15 @@ input[type=file]:disabled::file-selector-button { color: var(--muted); cursor: n
 .field-note { min-height: var(--line-caption); }
 .required { margin-left: 3px; }
 .button:disabled { opacity: 1; }
-.button-primary:disabled { background: #8fb6df; color: white; }
+.button-primary:disabled { background: var(--surface-subtle); color: var(--muted); border-color:var(--line); }
 .button-secondary:disabled, .button-ghost:disabled { background: var(--surface-subtle); color: var(--muted); }
-.button-danger:disabled { background: #e6a5ae; }
+.button-danger:disabled { background: var(--surface-subtle); color:var(--muted); border-color:var(--line); }
 .button-ghost:hover:not(:disabled) { background: var(--surface-subtle); color: var(--ink); }
 .button:focus-visible, .nav-item:focus-visible, .menu button:focus-visible {
   outline: 2px solid var(--blue); outline-offset: 2px;
 }
 .table-scroll { scrollbar-width: thin; scrollbar-color: #c9d5e5 transparent; }
-table { font-size: var(--text-label); line-height: var(--line-label); }
+table { font-size: var(--text-body); line-height: var(--line-body); }
 th { height: var(--table-header-height); padding: 9px 12px; font-weight: var(--weight-medium); }
 td { height: var(--table-row-height); padding: 10px 12px; vertical-align: middle; }
 tbody tr:last-child td { border-bottom-color: transparent; }
@@ -187,12 +188,13 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .empty-mark { border: 0; font-size: 20px; }
 .table-scroll > .empty { padding-block: 40px; }
 .modal {
-  padding: 24px; border-color: var(--line); border-radius: var(--radius-lg);
+  padding: 28px; border-color: var(--line); border-radius: var(--radius-lg);
   box-shadow: var(--shadow-dialog); max-height: calc(100dvh - 48px);
   overscroll-behavior: contain;
 }
 .modal::backdrop { background: #16213a38; backdrop-filter: none; }
-.modal > .card-header { padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+.modal > .card-header { padding-bottom:0; border-bottom:0; margin-bottom:16px; min-height:38px; align-items:flex-start; }
+.modal > .card-header > .button { min-width:90px; border:1px solid var(--line); color:var(--ink); background:var(--surface); }
 .modal-body { gap: var(--section-gap); }
 .modal-footer { margin-top: var(--space-4); }
 .drawer { padding: 24px; min-height: 100dvh; max-height: 100dvh; border-radius: 16px 0 0 16px; }
@@ -203,6 +205,7 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .record-details { gap: var(--space-3); margin-block: var(--section-gap); }
 .record-details > div { display: grid; grid-template-columns: minmax(90px, .7fr) minmax(0, 1fr); gap: var(--space-3); }
 .record-details dd { min-width: 0; overflow-wrap: anywhere; }
+.shared-feedback-detailed{min-height:284px;justify-content:space-between}.shared-feedback>.actions{justify-content:flex-end}.shared-feedback-detailed>.actions{justify-content:flex-start}.shared-feedback-detailed>.actions>.button{width:224px;max-width:100%}.shared-feedback .table-scroll{max-height:280px}.shared-feedback td{white-space:normal;max-width:230px;overflow-wrap:anywhere}
 
 @media (max-width: 1150px) {
   .detail-layout { grid-template-columns: minmax(0, 1fr); }

@@ -1,5 +1,7 @@
 # Figma Implementation Map — F9
 
+Implementation corrections after the original source audit are tracked in [F9 correction progress](F9-CORRECTION-PROGRESS.md), including current React/public-service locations, concrete browser evidence and remaining unverified states. Rows below intentionally preserve the original169-board baseline; their original findings are not overwritten by a blanket PASS.
+
 Date:2026-09-22. 36 formal groups /169 boards. Live source inspected; correction and browser visual QA pending. This map is repository documentation, NOT a verified Code Connect map. Modal/state boards reuse routes; no169-route requirement.
 
 Existing React references below describe the pre-correction location, including generic substitutes. Proposed routes are explicitly labeled in the audit. Mock/Hybrid covers approved missing Backend capabilities through public Contract/Repository/Service; explicit API-only may degrade. No Backend contract changes.
@@ -352,4 +354,3 @@ Existing React references below describe the pre-correction location, including 
 | [G04 通用空态与局部加载失败 · 151:979](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=151-979) | shared empty/loading/error states (no route) | apps/web/src/features/ui.components Empty/Skeleton/ErrorState | Card; Button; Field; Table; Modal; Status; Timeline; Empty; ErrorState | caller public Service/Repository result contract | Mock/Hybrid preview; API-only unsupported capabilities explicit; no Backend change | FOUND_NOT_FIXED / BROWSER_QA_NOT_RUN |
 | [G05 搜索筛选与分页示例 · 152:1032](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=152-1032) | contextual search/filter overlay (no route) | apps/web/src/features/ui.Table / Catalog | Card; Button; Field; Table; Modal; Status; Timeline; Empty; ErrorState | caller public Service/Repository result contract | Mock/Hybrid preview; API-only unsupported capabilities explicit; no Backend change | FOUND_NOT_FIXED / BROWSER_QA_NOT_RUN |
 | [G06 Dynamic Interaction Schema · 366:90](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=366-90) | Interaction Schema patterns (no route) | apps/web/src/features/EndUser.DynamicInteraction / RuntimeDetail | Card; Button; Field; Table; Modal; Status; Timeline; Empty; ErrorState | caller public Service/Repository result contract | Mock/Hybrid preview; API-only unsupported capabilities explicit; no Backend change | FOUND_NOT_FIXED / BROWSER_QA_NOT_RUN |
-

@@ -1,5 +1,7 @@
 # F9 — Frozen Product Spec + Figma Conformance Audit
 
+Post-audit corrections and current verification are recorded in [F9 correction progress](F9-CORRECTION-PROGRESS.md). This file preserves the original live-source findings and decision evidence; pre-correction statuses below are historical, not a claim that the later code remains unchanged.
+
 Date: 2026-09-22
 
 ## Outcome and scope

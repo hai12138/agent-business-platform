@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { SharedFeedbackHost } from "./ui/SharedFeedback";
 import "./styles.css";
 import "./ui/foundation.css";
 import "./ui/motion.css";
@@ -17,5 +18,6 @@ if (root === null) {
 createRoot(root).render(
   <StrictMode>
     <App />
+    <SharedFeedbackHost />
   </StrictMode>,
 );

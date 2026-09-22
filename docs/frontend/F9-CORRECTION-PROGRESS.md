@@ -1,0 +1,48 @@
+# F9 correction checkpoint — 2026-09-22
+
+Overall **FAIL / IN PROGRESS**. This is implementation evidence, not a full169-board conformance certificate. The original [source audit](F9-CONFORMANCE-AUDIT.md) and [169-board map](FIGMA_IMPLEMENTATION_MAP.md) remain the pre-correction record; this document tracks corrections after that baseline.
+
+## Stable regression observation
+
+At 11:14 local, the frozen integrated frontend snapshot passed lint, typecheck, **43 files /152 tests**, and production build. Main797.03 KB and BPMN575.08 KB chunks retain the >500 KB warning. Production Anti-Drift29/29 PASS and its negative-fixture self-test PASS; no page errors. Latest shared/import/resource/model/shell/user browser runners all passed after shared modal corrections. Changes after this checkpoint need a new full gate. Existing Backend S1 regression was run unchanged earlier: Ruff/mypy PASS,21 non-database tests PASS,4 PostgreSQL integration tests PASS against the cached pinned test image. No backend files, schema, migrations, lockfiles or package manifests changed.
+
+## Corrected public behavior and mapping
+
+| Boards / area | Current code and public seam | Evidence / remaining |
+| --- | --- | --- |
+| D01 | Dashboard + DashboardService repository-derived metrics | Approved percentage exception uses evidence states, not a fabricated percentage; shell/browser checks passed |
+| B01 / G05 | BusinessWorkspace, business-list.css; queryRecords + RecordListQuery |10 browser checks,2 query tests PASS; combined filters/count/pagination/reset and late-response discard; not a40-board signoff |
+| B02–B19 / C01–C02 | BusinessWorkspace, BusinessDetailWorkspace, BusinessBlueprintGraph, CapabilityEditor, BusinessVersionComparison; business-workspace/publication services | Explicit Capability Draft provenance, shared Blueprint proposals, source-node generated Knowledge Requirements and atomic publication;40 Business/Agent entry-state coverage exists, exact per-board visual closure still pending |
+| A01–A19 | AgentWorkspace, AgentModelWorkspace; agent-workspace services | Assembly-only, published Business Capability selection, exact versions and required/extra knowledge; no workflow/rule/permission editing |
+| Resource/Test36 boards | IntegrationWorkspace, KnowledgeWorkspace, TestingWorkspace, resource-registry/testing-workspace |36 visible state inventory plus9 public browser flows; latest I05/I09/I15/T04 four-board refresh4/4 PASS,15 owned tests PASS; general pixel equality not asserted |
+| U01–U19 (18 formal U boards) | EndUser, PortalWorkspace, user-side.css; interaction/conversation/user-workspace/session | Four complete desktop/H5 browser chains, additional validation/completed-history states,0 page errors. U06 persisted retry and dedicated history state remain open; U12 uses formal login, not an automatic actor switch |
+| G01/G02/G03 | SharedFeedback; repository atomic commit + preview model admission |4 browser checks PASS after actual success, cross-tab conflict, queue timeout; latest/unsaved input preserved, no queued Action. Formal titles/CTA labels corrected |
+| O03/O16 | UserImport, OrganizationImport, ImportMapping; admin/import-workspace/organization-import |7 import browser checks PASS including full-path/source update, self-parent rejection, explicit user/unit source removal→Disabled without erasing history; mapping screens individually inspected. Bounded XLSX reader13 public tests +22 browser assertions PASS |
+| O19 | RoleImport + role-import/security-config | Explicit CSV columns/status, duplicate preservation, no members or Business Binding; public and browser regression PASS. This remains preview configuration, not S1-03 |
+| P02/P03/P09 | ReleaseWorkspace/Candidate/Results, ReleasePreflightChecks, DeploymentPolicyEditor; release-snapshot/release | Exact immutable classified snapshots, legacy opaque fail-closed and inherited policy corrections;13 public tests +3 browser scenarios/7 screenshots PASS. Scroll-contained evidence differs from illustrative sample; new TEST without recorded release approval remains blocked |
+| R10/R13 | RuntimeTracePanel + callback verification | Recorded-only evidence and isolated callbacks already guarded; independent isolation result and explicit synthetic stage receipts still being closed |
+| M01/M02/M05/M09 | System, ModelGatewayStatus, ModelDraftVerification; system-admin | Public draft-only connection preview + gateway-status tab;5 browser groups PASS. Saving still creates unverified Draft; old model/production references unchanged |
+| M18 | ModelCredentialPicker + credential-references + system-admin | Independent synthetic reference metadata; fresh actor/provider/environment/lifecycle recheck on selection/save/test;7 model/credential public tests PASS and6 model browser groups PASS including revocation after dialog open. No revoke/rotate management UI added |
+
+## Source corrections, not new scope
+
+- Live I05 requires a textual metadata relationship card, not a complex ER graph. I09 requires an input/request display, not a separate input-schema editor. I15 requires registry and dependency summaries, not a graph database/canvas. Earlier speculative demands are withdrawn.
+- Live M18 provides a reference-selection action, not a revoke/rotate management workflow. The required revoked/unauthorized candidate states are independent metadata, not inferred from a source model. No credential revoke operation is added.
+- Exact fixture row counts and example strings are not production defaults. Synthetic business completion, admission failure and release evidence are independent records, never created by mutating current historical facts just to show a state.
+- Repository deletion now uses the same revision lock as updates. A public concurrency regression demonstrated both commands previously succeeded on one revision; now exactly one succeeds and the winning facts remain observable.
+
+## Integrity and limitations
+
+- Mock/Hybrid routes use public Contract/Repository/Service. API-only fails explicitly for missing capability; supported HTTP failures do not become mock success.
+- Test seams remain browser-visible actions and public frontend Service/Repository contracts. No assertions removed to hide failures. Synthetic fixtures contain no real credentials/customer data.
+- Figma remains unchanged. No new project dependency, backend endpoint, S1-03, DSH, Flowable or graph database. Code Connect remains unavailable because of plan/seat restrictions, not verified absent.
+- Existing docs/PROJECT_STATUS.md, Phase3 task documents and spikes/** stay unmodified and excluded from checkpoint commits. .local evidence and generated artifacts stay ignored.
+- A prior npx ESLint invocation used a temporary npm entry without separate installation approval; project manifests/locks did not change. Cache reuse versus download was not established. It is recorded in the task log and was not repeated or hidden.
+- Visual correction is still open. Functional green and169 live source reads do not establish169 browser visual passes. No overall PASS is claimed.
+- XLSX is a bounded import subset: one visible UTF-8 Transitional worksheet, plain cells,1 MiB archive,50 columns/500 data rows,2 MiB expanded part/8 MiB total. Formula/macro/external-link/encrypted/ZIP64/hidden/merged/ambiguous-number data is rejected; no legacy .xls or general Excel editor claim. The native parser performs no extraction, external request or formula execution.
+
+## Evidence locations
+
+Reusable browser guards are tracked under tools/frontend-f9-*.cjs and frontend-f9-antidrift.mjs. Runtime-provided Playwright is used only for local QA, not added to project dependencies. Anti-Drift uses Node/browser CDP and has production-build29 checks plus a failing-fixture self-test; missing browser fails instead of skipping. Remote CI execution has not been observed.
+
+Ignored current evidence: .local/frontend-f9/audit/{business-g05-result,resources-final-qa,user-side-qa,system-model-draft-result}.md; imports/,shared/,resource-final/,user/,model-drafts/ screenshots; .local/frontend-f9-antidrift/ production reports. These paths are local evidence, not committed artifacts or externally published results.

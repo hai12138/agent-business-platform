@@ -21,7 +21,7 @@ describe('preview operations contracts',()=>{
   it('requires an approval comment and cannot process completed work twice',async()=>{
     const s=setup();const work=await s.get('work','work1');
     await expect(decideWork(work,'approved','',s)).rejects.toThrow('意见');
-    const done=await decideWork(work,'approved','已核对',s);
+    const done=await decideWork(work,'approved','已核对',s,'u2');
     await expect(decideWork(done,'rejected','重复',s)).rejects.toThrow('已处理');
     expect((await s.get('instances','instance1')).id).toBe('instance1');
   });

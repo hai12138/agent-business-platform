@@ -2,8 +2,8 @@
 export type Module = 'users' | 'providers' | 'bindings' | 'organizations' | 'units' | 'memberships' | 'platform-roles' | 'business-roles' | 'audit' | 'businesses' | 'agents' | 'knowledge' | 'requirements' | 'data-sources' | 'capabilities' | 'events' | 'plugins' | 'assets' | 'tests' | 'deployments' | 'channels' | 'instances' | 'work' | 'traces' | 'models' | 'policies' | 'revisions' | 'proposals' | 'documents' | 'messages' | 'interactions';
 export type DataMode = 'mock' | 'hybrid' | 'api';
 export type ConversationScenario = 'normal' | 'action' | 'approval' | 'error';
-export interface InteractionField { key: string; label: string; type: 'text'|'number'|'select'|'date'|'file'; required?: boolean; readonly?: boolean; options?: string[]; value?: Scalar }
-export interface InteractionSchema { title: string; fields: InteractionField[]; columns: string[]; rows: Scalar[][]; actionLabel: string }
+export interface InteractionField { key: string; label: string; type: 'text'|'number'|'select'|'date'|'file'; required?: boolean; readonly?: boolean; options?: string[]; value?: Scalar; min?:number; max?:number; integer?:boolean; precision?:number; pattern?:string; compute?:{operation:'multiply';fields:string[]} }
+export interface InteractionSchema { title: string; fields: InteractionField[]; summaryFields?:string[]; columns: string[]; rows: Scalar[][]; actionLabel: string }
 export type Scalar = string | number | boolean;
 export interface RecordModel {
   id: string; module: Module; name: string; status: string; description: string;
@@ -11,11 +11,15 @@ export interface RecordModel {
   fields: Record<string, Scalar>; links: string[];
 }
 export type RecordInput = Pick<RecordModel, 'name' | 'description' | 'fields'> & { status?: string; links?: string[] };
+export interface RepositoryMutation { updates: readonly RecordModel[]; creates: readonly {module:Module;id:string;input:RecordInput}[] }
+export interface MutationResult {updated:RecordModel[];created:RecordModel[]}
 export interface Repository {
   list(module: Module): Promise<RecordModel[]>;
   get(module: Module, id: string): Promise<RecordModel>;
   create(module: Module, input: RecordInput): Promise<RecordModel>;
   update(record: RecordModel): Promise<RecordModel>;
+  updateMany(records: readonly RecordModel[]): Promise<RecordModel[]>;
+  commit(mutation:RepositoryMutation):Promise<MutationResult>;
   remove(record: RecordModel): Promise<void>;
 }
 export class DataError extends Error {

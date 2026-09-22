@@ -17,13 +17,15 @@ class LabelBoundsPadding {
     };
   }
 }
-export default function BpmnEditor({xml,readonly=false,onSave}:{xml:string;readonly?:boolean;onSave:(xml:string)=>Promise<void>}) {
+export default function BpmnEditor({xml,readonly=false,onSave,onSelect}:{xml:string;readonly?:boolean;onSave:(xml:string)=>Promise<void>;onSelect?:(id:string)=>void}) {
   const container=useRef<HTMLDivElement>(null);const instance=useRef<Modeler|NavigatedViewer|null>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
   const [ready, setReady] = useState(false);
+  const selectRef=useRef(onSelect);selectRef.current=onSelect;
   useEffect(() => {
     if (!container.current) return;
     const config = { container: container.current, additionalModules: [{ __init__: ['labelBoundsPadding'], labelBoundsPadding: ['type', LabelBoundsPadding] }], textRenderer: { defaultStyle: { fontFamily: getComputedStyle(container.current).fontFamily, fontSize: 12 }, externalStyle: { fontSize: 12 } } };
     const model = readonly ? new NavigatedViewer(config) : new Modeler(config);
+    model.get<{on:(event:string,callback:(event:{element?:{id?:string}})=>void)=>void}>('eventBus').on('element.click',event=>{if(event.element?.id)selectRef.current?.(event.element.id);});
     instance.current = model; let active = true; let resize: ResizeObserver | undefined;
     const load = async () => {
       await document.fonts.ready;

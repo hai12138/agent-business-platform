@@ -1,0 +1,49 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+async function main(){
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ const page=await browser.newPage({viewport:{width:1448,height:1086},reducedMotion:'reduce'});page.setDefaultTimeout(10000);
+ const folder=path.resolve('.local/frontend-f9/user');fs.mkdirSync(folder,{recursive:true});const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ try{
+  await page.goto('http://127.0.0.1:5173/conversation/agent1');await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByLabel('响应场景').count(),0,'普通用户不能看到响应场景开发控制');
+  await page.getByRole('textbox',{name:'消息',exact:true}).fill('我想申请采购笔记本电脑');await page.getByRole('button',{name:'发送',exact:true}).click();
+  await page.getByRole('button',{name:'修改申请信息',exact:true}).waitFor();await page.screenshot({path:path.join(folder,'desktop-summary.png'),fullPage:true});
+  assert.equal(await page.getByRole('textbox',{name:'采购物品',exact:true}).count(),0,'提交前先展示摘要而不是可编辑表单');
+  await page.getByRole('button',{name:'修改申请信息',exact:true}).click();const edit=page.getByRole('dialog',{name:'修改申请信息',exact:true});await page.screenshot({path:path.join(folder,'desktop-edit.png'),fullPage:true});
+  await edit.getByRole('spinbutton',{name:'数量',exact:true}).fill('0');await edit.getByLabel('联系人手机号').fill('123');await edit.getByRole('button',{name:'保存并返回确认'}).click();
+  assert.equal(await edit.getByLabel('总金额（自动）').inputValue(),'');assert.equal(await edit.getByRole('spinbutton',{name:'数量',exact:true}).getAttribute('aria-invalid'),'true');await page.screenshot({path:path.join(folder,'desktop-validation.png'),fullPage:true});
+  await edit.getByRole('spinbutton',{name:'数量',exact:true}).fill('4');await edit.getByLabel('联系人手机号').fill('13800000001');await edit.getByRole('button',{name:'保存并返回确认'}).click();await edit.waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('button',{name:'确认提交申请',exact:true}).count(),1);assert.match(await page.getByRole('main').innerText(),/32,000|32000/);
+  await page.getByRole('button',{name:'确认提交申请',exact:true}).click();await page.getByRole('link',{name:'查看申请进度',exact:true}).waitFor();await page.screenshot({path:path.join(folder,'desktop-confirmed.png'),fullPage:true});
+  assert.equal(await page.getByRole('button',{name:'确认提交申请',exact:true}).count(),0);await page.getByRole('link',{name:'查看申请进度',exact:true}).click();await page.getByText('等待审批',{exact:true}).first().waitFor();
+  assert.equal(await page.getByRole('button',{name:'审批通过',exact:true}).count(),0,'申请人不得自审');await page.screenshot({path:path.join(folder,'desktop-submitted.png'),fullPage:true});
+  const instanceUrl=page.url();const reference=await page.locator('.user-summary-fields').first().innerText();
+  await page.goto('http://127.0.0.1:5173/portal');await page.getByRole('heading',{name:'Agent Portal',exact:true}).first().waitFor();assert.match(await page.getByRole('main').innerText(),new RegExp(reference.match(/DEMO-[a-z0-9]+/)[0]));await page.screenshot({path:path.join(folder,'portal.png'),fullPage:true});
+  await page.goto('http://127.0.0.1:5173/agents/agent1/my-work');await page.getByRole('heading',{name:'我的业务与进度',exact:true}).waitFor();await page.getByRole('button',{name:'笔记本电脑',exact:true}).click();await page.locator('a[href='+JSON.stringify(new URL(instanceUrl).pathname)+']').waitFor();assert.equal(await page.locator('a[href="'+new URL(instanceUrl).pathname+'"]').count(),1);await page.screenshot({path:path.join(folder,'agent-my-work.png'),fullPage:true});
+  await page.goto('http://127.0.0.1:5173/my-work');await page.getByRole('button',{name:'笔记本电脑',exact:true}).waitFor();await page.screenshot({path:path.join(folder,'global-my-work.png'),fullPage:true});
+  assert.deepEqual(errors,[]);console.log('PASS desktop summary → validation → save → confirm → scoped instance / Portal / MyWork same facts');
+  for(const decision of ['approved','returned','rejected']){
+   const mobile=await browser.newPage({viewport:{width:430,height:932},reducedMotion:'reduce'});mobile.setDefaultTimeout(10000);mobile.on('pageerror',error=>errors.push(error.message));
+   async function capture(name){await mobile.evaluate(()=>window.scrollTo({top:0}));await mobile.screenshot({path:path.join(folder,name+'.png'),fullPage:true});}
+   async function login(account){await mobile.goto('http://127.0.0.1:5173/login');await mobile.getByRole('textbox',{name:'账号',exact:true}).fill(account);await mobile.getByRole('button',{name:'登录并进入工作台'}).click();await mobile.waitForURL('**/dashboard');}
+   await mobile.goto('http://127.0.0.1:5173/h5');await mobile.getByRole('textbox',{name:'消息',exact:true}).fill('我要申请采购设备');await mobile.getByRole('button',{name:'发送',exact:true}).click();await mobile.getByRole('button',{name:'修改申请信息',exact:true}).waitFor();
+   assert.equal(await mobile.getByLabel('用户导航').isVisible(),false);assert.equal(await mobile.locator('.mobile-bottom').count(),0);assert.equal(await mobile.getByLabel('响应场景').count(),0);await mobile.getByRole('button',{name:'发送',exact:true}).waitFor();await capture('h5-summary-'+decision);
+   if(decision==='approved'){
+    await mobile.getByRole('button',{name:'修改申请信息',exact:true}).click();const dialog=mobile.getByRole('dialog');await dialog.getByRole('spinbutton',{name:'数量',exact:true}).fill('0');await dialog.getByRole('textbox',{name:'联系人手机号',exact:true}).fill('123');await dialog.getByRole('button',{name:'保存并返回确认'}).click();assert.equal(await dialog.getByRole('spinbutton',{name:'数量',exact:true}).getAttribute('aria-invalid'),'true');assert.equal(await dialog.getByLabel('总金额（自动）').inputValue(),'');await capture('h5-validation');await dialog.getByRole('spinbutton',{name:'数量',exact:true}).fill('2');await dialog.getByRole('textbox',{name:'联系人手机号',exact:true}).fill('13800000001');await capture('h5-edit');await dialog.getByRole('button',{name:'保存并返回确认'}).click();await dialog.waitFor({state:'hidden'});
+    await mobile.getByRole('button',{name:'添加附件',exact:true}).click();const attachments=mobile.getByRole('dialog');await attachments.getByLabel('选择附件').setInputFiles({name:'synthetic-quote.pdf',mimeType:'application/pdf',buffer:Buffer.from('Synthetic test file, no customer data')});await attachments.getByRole('textbox',{name:'附件用途',exact:true}).fill('合成报价凭证');await attachments.getByRole('button',{name:'保存附件'}).click();await attachments.getByText('已附加',{exact:true}).waitFor();await capture('h5-attachment');await attachments.getByRole('button',{name:'返回申请'}).click();
+   }
+   await mobile.getByRole('button',{name:'确认提交申请',exact:true}).click();await mobile.waitForURL('**/h5/instances/*');const mobileInstanceUrl=mobile.url();await mobile.getByText('等待审批',{exact:true}).first().waitFor();assert.equal(await mobile.getByRole('button',{name:'审批通过',exact:true}).count(),0);await capture('h5-waiting-'+decision);
+   if(decision==='approved'){await mobile.getByRole('link',{name:'查看独立完成结果示例',exact:true}).click();await mobile.getByRole('heading',{name:'业务办理完成',exact:true}).waitFor();await capture('h5-completed');await mobile.getByRole('button',{name:'查看完成时间线',exact:true}).click();await mobile.getByRole('heading',{name:'完成时间线',exact:true}).first().waitFor();await capture('h5-completed-timeline');await mobile.goto(mobileInstanceUrl);await mobile.getByText('等待审批',{exact:true}).first().waitFor();}
+   await login('lisi');await mobile.goto(mobileInstanceUrl);await mobile.getByRole('textbox',{name:'审批意见',exact:true}).fill(decision==='returned'?'请补充用途证明':decision==='rejected'?'本次申请条件不符':'已核对合成申请信息');await capture('h5-approval');await mobile.getByRole('button',{name:decision==='approved'?'审批通过':decision==='returned'?'退回补录':'驳回',exact:true}).click();const confirm=mobile.getByRole('dialog');assert.equal(await confirm.getByRole('button',{name:'确认提交',exact:true}).isDisabled(),true);await confirm.getByRole('checkbox').check();await capture('h5-confirm-'+decision);await confirm.getByRole('button',{name:'确认提交',exact:true}).click();await mobile.getByRole('dialog',{name:'操作已完成'}).waitFor();await capture('h5-success-'+decision);await mobile.getByRole('button',{name:'查看相关页面',exact:true}).click();
+   if(decision==='approved'){await mobile.getByText('等待外部结果',{exact:true}).first().waitFor();assert.equal(await mobile.getByText('业务办理完成',{exact:true}).count(),0);}
+   if(decision==='returned'){await login('zhangsan');await mobile.goto(mobileInstanceUrl);await mobile.getByRole('textbox',{name:'补充资料',exact:true}).fill('合成补充用途说明');assert.equal(await mobile.getByRole('spinbutton').count(),0);await capture('h5-supplement');await mobile.getByRole('button',{name:'确认补录并重提',exact:true}).click();await mobile.getByRole('dialog',{name:'操作已完成'}).waitFor();await mobile.getByRole('button',{name:'查看相关页面',exact:true}).click();await mobile.getByText('等待审批',{exact:true}).first().waitFor();assert.equal(mobile.url(),mobileInstanceUrl);}
+   if(decision==='rejected'){await login('zhangsan');await mobile.goto(mobileInstanceUrl);await mobile.getByText('当前申请已驳回',{exact:true}).waitFor();await capture('h5-rejected');await mobile.getByRole('button',{name:'重新填写申请',exact:true}).click();await mobile.getByRole('button',{name:'确认提交申请',exact:true}).waitFor();assert.notEqual(mobile.url(),mobileInstanceUrl);}
+   assert.equal(await mobile.locator('body').evaluate(element=>element.scrollWidth<=window.innerWidth),true,'H5 不应横向溢出');await mobile.close();console.log('PASS H5 '+decision+' / actor login / explicit second confirmation / preserved instance semantics');
+  }
+  assert.deepEqual(errors,[]);console.log('PASS page errors: 0');
+ }catch(error){await page.screenshot({path:path.join(folder,'failure.png'),fullPage:true});throw error;}finally{await browser.close();}
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

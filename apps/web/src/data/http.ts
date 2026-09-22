@@ -26,6 +26,8 @@ export class HttpRepository implements Repository {
     return adapt(module, await this.request(path, 'POST', body));
   }
   async update(record: RecordModel): Promise<RecordModel> { throw new DataError('unsupported', record.module + ' 通用编辑不属于现有 API Contract，请使用明确的生命周期操作'); }
+  async updateMany(records: readonly RecordModel[]): Promise<RecordModel[]> { throw new DataError('unsupported',records.length+' 项多资源发布尚无 API Contract'); }
+  async commit():Promise<{updated:RecordModel[];created:RecordModel[]}>{throw new DataError('unsupported','原子业务提交尚无 API Contract');}
   async lifecycle(module: 'users' | 'organizations' | 'units', id: string, status: string) {
     const path = module === 'users' ? '/platform-users/' : module === 'organizations' ? '/organizations/' : '/organization-units/';
     return adapt(module, await this.request(path + encodeURIComponent(id) + (module === 'units' ? '/lifecycle' : ''), 'PATCH', { status }));

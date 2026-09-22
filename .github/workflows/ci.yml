@@ -39,6 +39,19 @@ jobs:
       - name: Web build
         run: pnpm build
 
+      - name: Browser-visible frozen product anti-drift
+        shell: bash
+        run: |
+          pnpm --dir apps/web exec vite preview --host 127.0.0.1 --port 4173 &
+          f9_preview_pid=$!
+          trap 'kill "$f9_preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node tools/frontend-f9-antidrift.mjs --self-test
+          node tools/frontend-f9-antidrift.mjs --base-url http://127.0.0.1:4173
+
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:

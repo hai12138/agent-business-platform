@@ -1,8 +1,14 @@
 import type { Module, RecordModel, Scalar } from './contracts';
+import { enrichBusinessAgentFixtures } from './business-agent-fixtures';
+import { enrichResourceFixtures } from './resource-fixtures';
+import { enrichRuntimeFixtures } from './runtime-fixtures';
+import { enrichUserFixtures } from './user-fixtures';
+import { enrichSharedFixtures } from './shared-fixtures';
+import { enrichUserWorkspaceFixtures } from './user-workspace-fixtures';
 /** Synthetic Figma examples only; not production defaults or fixed platform semantics. */
 const record = (module: Module, id: string, name: string, status: string, description: string, fields: Record<string, Scalar> = {}, links: string[] = []): RecordModel => ({ module, id, name, status, description, fields, links, revision: 1, updatedAt: '2026-09-21T08:00:00Z', source: 'mock' });
 export function initialRecords(): RecordModel[] {
-  return [
+  const records: RecordModel[] = [
     record('users','u1','张三','enabled','产品经理',{phone:'13800005678',department:'产品部',principal_kind:'human'}),
     record('users','u2','李四','enabled','采购部门员工',{phone:'13900008821',department:'采购部',principal_kind:'human'}),
     record('users','u3','王五','enabled','财务部门员工',{phone:'13700003566',department:'财务部',principal_kind:'human'}),
@@ -54,4 +60,5 @@ export function initialRecords(): RecordModel[] {
     record('policies','policy1','平台默认模型策略','enabled','允许已验证模型参与业务执行',{chat:'model1',embedding:'model2',budget:1000,timeout:30,scope:'platform'}),
     record('policies','governance1','平台治理策略预览','enabled','Policy 与 Entitlement 的版本化预览配置',{scope:'governance',data_egress:'继承平台策略',anonymous_access:'禁止',high_impact_change:'需人工复核',channel_fallback:'认证 H5',retention:'继承平台策略',license_enforcement:'严格校验',published_agent_limit:3,runtime_concurrency:1,daily_budget:10000,queue_timeout:120,workload_priority:'低',quota_exhaustion:'排队并提示'}),
   ];
+  return enrichSharedFixtures(enrichUserWorkspaceFixtures(enrichUserFixtures(enrichRuntimeFixtures(enrichResourceFixtures(enrichBusinessAgentFixtures(records))))));
 }

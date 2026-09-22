@@ -1,0 +1,3 @@
+.formal-list-layout .business-list-filters { align-items: flex-end; }
+.business-list-filters > .field { min-width: 180px; }
+.business-list-filters .field > select.input { flex: none; }

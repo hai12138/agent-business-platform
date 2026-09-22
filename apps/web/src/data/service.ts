@@ -2,6 +2,7 @@ import { DataError, type DataMode, type Module, type RecordInput, type RecordMod
 import { HttpRepository } from './http';
 import { MockRepository } from './mock';
 export class PlatformService {
+  private generationQueue: Promise<void> = Promise.resolve();
   constructor(readonly mock: Repository, readonly http: HttpRepository, readonly mode: DataMode = 'mock', readonly overrides: Partial<Record<Module, DataMode>> = {}) {}
   modeFor(module: Module) { return this.overrides[module] ?? this.mode; }
   apiCreate(module: Module, input: RecordInput) { return this.http.create(module,input); }
@@ -15,7 +16,27 @@ export class PlatformService {
   private repository(module: Module) { return this.modeFor(module) === 'api' ? this.http : this.mock; }
   list(module: Module) { return this.repository(module).list(module); }
   get(module: Module, id: string) { return this.repository(module).get(module, id); }
+  detectRequirements(businessId: string, expectedRevision: number, items: readonly {name: string; description?: string; sourceNode: string; required: boolean}[]): Promise<RecordModel[]> {
+    const operation = this.generationQueue.then(async () => {
+      if(this.modeFor('businesses')==='api'||this.modeFor('requirements')==='api') throw new DataError('unsupported','业务知识分析尚无 API Contract');
+      const business=await this.get('businesses',businessId);
+      if(business.revision!==expectedRevision) throw new DataError('conflict','业务基础修订已变化，请重新分析');
+      if(business.status!=='Draft') throw new DataError('conflict','知识分析仅对当前业务草稿执行');
+      if(items.some(item=>!item.name.trim()||!item.sourceNode.trim())||new Set(items.map(item=>item.sourceNode)).size!==items.length) throw new DataError('validation','分析需求名称和唯一来源节点必填');
+      const existing=await this.list('requirements');const result: RecordModel[]=[];
+      for(const item of items){
+        const found=existing.find(row=>row.fields.business===businessId&&row.fields.source_node===item.sourceNode);
+        if(found){result.push(found);continue;}
+        result.push(await this.repository('requirements').create('requirements',{name:item.name.trim(),description:item.description??'',status:'Missing Dependency',fields:{business:businessId,source_node:item.sourceNode,required:item.required,origin:'business-analysis',source_revision:expectedRevision,knowledge:'',version:'',generated_at:new Date().toISOString()},links:[businessId]}));
+      }
+      return result;
+    });
+    this.generationQueue=operation.then(()=>undefined,()=>undefined);
+    return operation;
+  }
   async create(module: Module, input: RecordInput) {
+    if (module === 'requirements') throw new DataError('permission', '知识需求只能由业务分析或业务变更产生');
+    if (input.status === 'Published') throw new DataError('conflict','新记录不能绕过发布校验直接成为已发布版本');
     if (!input.name.trim()) throw new DataError('validation', '请填写名称');
     await this.validate(module, input);
     return this.repository(module).create(module, input);
@@ -48,24 +69,23 @@ export class PlatformService {
   async revise(record: RecordModel) {
     const version=String(record.fields.version??'1.0.0');const parts=/^(\d+)\.(\d+)\.(\d+)/.exec(version);
     const next=parts?parts[1]+'.'+parts[2]+'.'+String(Number(parts[3])+1)+'-draft':version+'-revision-'+record.revision;
-    return this.repository(record.module).create(record.module,{name:record.name,description:record.description,status:'Draft',fields:{...record.fields,derived_from:record.id,version:next},links:record.links});
+    return this.repository(record.module).create(record.module,{name:record.name,description:record.description,status:'Draft',fields:{...record.fields,derived_from:record.id,version:next,...(['businesses','agents'].includes(record.module)?{tests_passed:false,production_approved:false,readiness:'Needs Confirmation'}:{})},links:record.links});
   }
   async publish(record: RecordModel) {
+    const current=await this.get(record.module,record.id);
+    if(current.revision!==record.revision)throw new DataError('conflict','发布基础修订已变化，请刷新后确认');
+    record=current;
     if (record.status === 'Published') throw new DataError('conflict', '版本已发布');
+    if(record.module==='businesses')return (await import('./publication')).publishBusiness(record,this);
     if(record.module==='knowledge'){
+      if(!record.fields.index_id || record.fields.verification_confirmed!==true || record.fields.verification_index!==record.fields.index_id) throw new DataError('conflict','当前索引验证尚未人工确认');
       const docs=(await this.list('documents')).filter(doc=>doc.fields.knowledge===record.id);
       if(!docs.length||docs.some(doc=>doc.status!=='已验证'))throw new DataError('conflict','全部文档必须完成解析、索引和检索验证');
     }
     if(record.module==='capabilities'){
+      if(record.fields.scope==='business')throw new DataError('conflict','Business Capability 只能随所属 Business 明确发布');
       const provider=await this.get('data-sources',String(record.fields.provider));
       if(provider.status!=='enabled'||!record.fields.input||!record.fields.output)throw new DataError('conflict','能力契约与 Provider Binding 尚未验证');
-    }
-    if (record.module === 'businesses' && record.fields.readiness !== 'Ready') throw new DataError('conflict', 'Readiness 未达到 Ready，请确认角色与必要依赖');
-    if(record.module==='businesses'){
-      const roles=await this.list('business-roles');const capabilities=await this.list('capabilities');const knowledge=await this.list('knowledge');
-      const selected=capabilities.filter(cap=>record.links.includes(cap.id));
-      if(!String(record.fields.workflow??'').trim()||!roles.some(role=>role.id===record.fields.role_ref&&role.status==='enabled')||!selected.length||selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='enterprise'))throw new DataError('conflict','业务流程与角色、Enterprise Capability 依赖尚未确认');
-      if(record.links.some(id=>!selected.some(cap=>cap.id===id)&&!knowledge.some(item=>item.id===id&&item.status==='Published')))throw new DataError('conflict','存在未发布或缺失的知识依赖');
     }
     if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个 Published Business Capability'); if (selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='business')) throw new DataError('conflict', '只能装配 Published Business Capability'); }
     if(record.module==='agents'){

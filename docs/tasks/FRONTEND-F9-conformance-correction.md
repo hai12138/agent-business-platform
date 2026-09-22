@@ -23,17 +23,17 @@ The user-approved D01 exception remains narrowly scoped: replace undefined Busin
 | Stage | Scope | State |
 | --- | --- | --- |
 | F9-01 | Complete live design/source/code audit and169-board matrix | Complete; cc9ca23 |
-| F9-02 | Frozen UI Rules | Complete; checkpoint ready |
-| F9-03 | Navigation / CTA | Pending |
-| F9-04 | Business / Agent | Pending |
-| F9-05 | Resource / Knowledge / Test | Pending |
-| F9-06 | Runtime / Security / System | Pending |
-| F9-07 | User side / H5 | Pending |
-| F9-08 | Visual and interaction QA | Pending |
-| F9-09 | Anti-drift checks | Pending |
+| F9-02 | Frozen UI Rules | Complete; e7e9e24 |
+| F9-03 | Navigation / CTA | Implemented first pass; 9 browser guard checks PASS; integration pending |
+| F9-04 | Business / Agent | Correction and board-by-board QA in progress |
+| F9-05 | Resource / Knowledge / Test | 36 visible states exercised; visual differences still open |
+| F9-06 | Runtime / Security / System | Correction and result-state QA in progress |
+| F9-07 | User side / H5 | Schema/session/atomic confirmation service implemented; UI correction in progress |
+| F9-08 | Visual and interaction QA | In progress; source audit is NOT browser conformance |
+| F9-09 | Anti-drift checks | Implemented;29 production-browser checks and negative-fixture self-test PASS; final rerun pending |
 | F9-10 | Final regression / handoff | Pending |
 
-Implementation has not started at this audit checkpoint. Every stage requires current lint/typecheck/test/build and scoped local commits. Do not stage .local or protected dirty paths.
+Implementation is now in progress. First-pass modules share fixture, service and routing integration; do not commit a partial dependency graph or claim a completed stage from smoke coverage. Every checkpoint requires current lint/typecheck/test/build and scoped local commits. Do not stage .local or protected dirty paths.
 
 ## Audit deliverables
 
@@ -44,8 +44,12 @@ Implementation has not started at this audit checkpoint. Every stage requires cu
 
 ## Validation
 
+Latest correction detail: [F9 correction progress](../frontend/F9-CORRECTION-PROGRESS.md). 11:14 local frozen snapshot: lint/typecheck PASS,43 files /152 tests PASS,production build PASS,production Anti-Drift29 checks +negative fixture PASS. Import/source authority7 browser checks, bounded XLSX13 tests/22 browser assertions, Release13 tests/3 browser scenarios, model/credential6 browser groups PASS. This is a local implementation checkpoint, not final acceptance. Runtime result states, dedicated conversation history/failed-attachment retry and remaining per-board visual differences still need closure.
+
 2026-09-22 baseline pnpm run ci: lint PASS; typecheck PASS;12 test files /28 tests PASS; build PASS. Known bpmn-js >500KB chunk warning remains. Green baseline is not product acceptance.
-Backend regression and F9 browser QA have not run at this checkpoint. Do not relabel prior F8 results.
+2026-09-22 09:09 local integrated frontend snapshot: lint PASS, typecheck PASS, 30 files / 98 tests PASS, production build PASS. Further test-first corrections are still in progress; this is a checkpoint observation, not the final count or completion claim. Main and BPMN bundles exceed 500 KB before compression.
+
+Backend unchanged regression: Ruff PASS; mypy 29 source files PASS; pytest 21 PASS / 4 integration tests skipped without a database. Then the existing digest-pinned PostgreSQL test image (already cached, --pull never) was started through the existing isolated Compose file: 4 integration tests PASS, 20 deselected. The dedicated tmpfs container/network were removed afterwards; only reproducible test data was discarded. validate_s0 PASS_WITH_LIMITATIONS with the same four pre-existing limitations.
 
 Tests remain bounded by the user-confirmed public frontend Service/Repository contract and browser-visible operations; existing Backend S1 regressions run unchanged.
 
@@ -55,7 +59,18 @@ Generated-only Knowledge Requirements; explicit version/coverage/access knowledg
 
 Ordinary missing Backend capability goes to BACKEND_CONTRACT_GAPS.md and approved Mock Repository, not new Backend work or a stopping condition. Newly material product/permission/state architecture conflicts still stop for user decision.
 
-## Required report at this checkpoint
+## Integration notes — 2026-09-22
+
+- A new F9 local preview namespace, abp.preview.f9.v2, starts from the formal synthetic fixture. Prior abp.preview.v1 data is left intact, not overwritten/deleted or claimed migrated. Old preview edits are not automatically merged into the new F9 schema.
+- Repository commit atomically validates all revisions and persists related updates/creates; failed persistence does not mutate in-memory state. Business publication exposes only explicitly declared Capability Draft contracts, with exact source Business version/revision, never every internal workflow node.
+- Generated Knowledge Requirements have a public analysis/change entry point; generic create is denied. Index retrieval alone is not human validation. Business/Agent revision drafts clear obsolete verification facts.
+- Preview Session uses a stable Platform User ID, rechecks enabled/human on commands, stores no password/token, and preserves business drafts on exit. The independent synthetic role.manage grant is not inferred from a Business Role and is not a production permission engine.
+- Generic Interaction Schema drives draft editing, field validation, read-only calculated amounts and explicit confirmation. Confirming writes one instance and its task atomically; repeat/stale/other-actor submissions fail closed. The procurement schema remains synthetic data, not a per-business frontend page.
+- Existing conversation regression assertions were strengthened for stable applicant ID and recomputed read-only amount, while preserving duplicate-submission and instance-count assertions; fixture inputs now come from the public schema projection.
+- No manifest/lockfile or Backend schema/API changes. One verification command accidentally invoked npx from repository root; it executed ESLint 10.11.0 via a temporary npm entry and then failed on the wrong file path. Whether npm reused or downloaded cache content was not established. Project dependency files stayed unchanged; no cache deletion or further npx invocation was performed. Subsequent checks use the existing project toolchain only.
+- User/H5, exact visual comparisons, shared error states and final anti-drift acceptance remain open. No overall PASS or full169-board conformance is claimed.
+
+## Archived audit-only report (F9-01; not current implementation status)
 
 | Field | Result |
 | --- | --- |

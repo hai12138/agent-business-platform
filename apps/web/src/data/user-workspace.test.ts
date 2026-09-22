@@ -1,0 +1,22 @@
+import { expect,it } from 'vitest';
+import { PlatformService } from './service';
+import { MockRepository } from './mock';
+import { HttpRepository } from './http';
+import { userWorkspace,userInstanceView } from './user-workspace';
+it('shares stable instance/task facts between applicant and assigned human but denies unrelated or disabled subjects',async()=>{
+ const service=new PlatformService(new MockRepository(),new HttpRepository());
+ const applicant=await userWorkspace('u1',service);const approver=await userWorkspace('u2',service);
+ expect(applicant.instances.map(row=>row.id)).toEqual(['instance1','user-completed-example']);expect(approver.instances.map(row=>row.id)).toEqual(['instance1','user-completed-example']);
+ expect((await userInstanceView('instance1','u1',service)).tasks[0].access.approve).toBe(false);
+ expect((await userInstanceView('instance1','u2',service)).tasks[0].access.approve).toBe(true);
+ const submitted=await service.create('interactions',{name:'已提交摘要',status:'已提交',fields:{actor:'u1',instance:'instance1'},description:'合成提交事实'});
+ const draft=await service.create('interactions',{name:'未提交私有草稿',status:'待确认',fields:{actor:'u1'},description:'合成草稿'});
+ const approverDetail=await userInstanceView('instance1','u2',service);
+ expect(approverDetail.interactions.map(row=>row.id)).toContain(submitted.id);
+ expect(approverDetail.interactions.map(row=>row.id)).not.toContain(draft.id);
+ const unrelated=await service.create('users',{name:'无关主体',description:'合成测试',status:'enabled',fields:{principal_kind:'human'}});
+ expect((await userWorkspace(unrelated.id,service)).instances).toEqual([]);
+ await expect(userInstanceView('instance1',unrelated.id,service)).rejects.toThrow('访问');
+ const user=await service.get('users','u1');await service.save({...user,status:'disabled'});
+ await expect(userWorkspace('u1',service)).rejects.toThrow('会话');
+});
