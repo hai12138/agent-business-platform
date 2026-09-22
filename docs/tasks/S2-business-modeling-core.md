@@ -3,7 +3,9 @@
 ## TASK / STATUS
 
 Phase 4 / S2 — Business Modeling Core. CR-S2-001 **A1+A2 approved** by the user on
-2026-09-22. Work resumed; implementation and acceptance are in progress, not yet PASS.
+2026-09-22. Final S2 verdict: **PASS_WITH_LIMITATIONS**. Implementation, scoped automated
+acceptance and local checkpoints are complete. See [final acceptance](S2-business-modeling-acceptance.md)
+for evidence boundaries, remaining external gates and the full handoff. S3 is not started.
 The original stop/report below is retained as decision history; its pending language and
 archived handoff are superseded by this approval.
 
@@ -13,23 +15,32 @@ archived handoff are superseded by this approval.
 - CP1 completed: `47ba1cf`, approved baseline and scoped Designer action recorded; validator PASS.
 - CP2 completed: `c62631a`, typed Business foundation, immutable snapshots and secured API;
   full backend checkpoint 458 tests PASS, ruff PASS, mypy 105 files PASS.
-- CP3/CP4 closure: typed proposal sections, rejected lifecycle, no-op saves, exact resource
+- CP3/CP4 completed: `1bdf8e8`, typed proposal sections, rejected lifecycle, no-op saves, exact resource
   resolution, negative readiness/security checks, field/UI and node metadata, stable workflow
   artifact revisions and immutable dependency guards. First expanded full regression: 483 PASS;
   complete checkpoint regression: **490 PASS**, ruff PASS, mypy **107 files PASS**;
   baseline validator PASS. One preceding run had 489 passes plus a Windows socket-connect
   setup error; the affected unchanged S1 test and then the full suite passed on rerun. No test
   assertion, production pool, OS setting or existing S1 fixture was changed to obtain a pass.
-- CP5 in progress: opt-in real Business API while other modules remain Mock/Hybrid; first visible
+- CP5 completed: `e2f2c9a`, opt-in real Business API while other modules remain Mock/Hybrid; first visible
   browser create/propose/confirm/role/field/freeze flow PASS with authoritative platform resource
   evidence. Frontend first full regression: 254 tests plus lint/typecheck/build PASS.
-  This is not final visual or dynamic acceptance; A/B/C are still pending.
+  Updated frontend gate: 256 tests PASS, lint/typecheck/build PASS. Final evidence is recorded in
+  [S2 acceptance](S2-business-modeling-acceptance.md).
+- CP6 dynamic A/B/C: after Core checkpoint `1bdf8e8`, randomly selected C = 社区种子交换登记.
+  A采购/B工单/C all pass the secured HTTP + PostgreSQL definition-to-Frozen flow. Only a generic
+  parameterized acceptance fixture was added; Core/migrations/React business templates were not
+  changed for C. External registry evidence remains explicitly synthetic, not live integration.
+- CP6 completed in the enclosing acceptance commit: final full backend **493 PASS**, including
+  unchanged S1 and PostgreSQL tests; ruff PASS; mypy **108 files PASS**. Frontend **256 PASS**
+  with lint/typecheck/production build PASS. Real browser 5 checks PASS; existing F9 anti-drift
+  29 checks PASS; business conformance/filter checks PASS. No new dependency or remote write.
 - Backend slices implement typed definitions, revisions/proposals, explicit binding, readiness,
   immutable Frozen snapshots, PostgreSQL audit/Outbox/dependency edges and S1-secured API.
   Initial full backend regression: 452 PASS (including unchanged S1 tests). Subsequent focused S2
   matrix: 18 PASS, including concurrent stale writes, immutable storage, Outbox failure, rollback
   RESTRICT, untrusted proposal binding rejection and freeze idempotency. Full typecheck: 105 files
-  PASS. This is checkpoint evidence, not completed S2/frontend/dynamic acceptance.
+  PASS. These earlier checkpoint counts are superseded by final CP6 evidence above.
 - CP1: apply the exact approved Frozen/Published semantics and bounded UI exception; no S1
   administrator grant expansion, runtime, new dependency or protected-path change.
 - Public test seams: typed Blueprint/Modeling Service and Repository; secured HTTP API;
@@ -49,7 +60,8 @@ archived handoff are superseded by this approval.
   `docs/tasks/PHASE3-SPIKE3-keycloak-platform-user-casbin.md`, and `spikes/**`.
   All 32 non-ignored protected files were SHA-256 recorded before this report; no protected
   content is staged or changed by S2. The index was empty at the start gate.
-- No push, PR, dependency installation, database operation or runtime integration.
+- At CP0 there was no database operation. Later S2 validation used the guarded disposable
+  PostgreSQL test database only. No push, PR, dependency installation or runtime integration.
 
 ## Scope and source audit
 
