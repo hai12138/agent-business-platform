@@ -1,0 +1,123 @@
+# Architecture Baseline
+
+## System shape
+
+V1 is an independently deployed customer installation. The architecture separates a platform
+Control Plane from a Runtime Plane and keeps external engines behind platform-owned adapters.
+
+### Control Plane
+
+The Control Plane owns Platform Users and Identity Bindings, organizations, Platform Roles,
+Business Roles, Business Permission Policies, Business Definitions and versions, capability and
+knowledge registries, Agent assembly, policies, dependency snapshots, release gates and audit.
+
+The generic Business Operations Center is the administration surface for these capabilities. It
+does not create per-Business administrative applications.
+
+### Runtime Plane
+
+The Runtime Plane executes immutable Business/Agent dependency snapshots, evaluates current
+authorization and rules, coordinates workflow and capabilities, persists Business Facts and Tasks,
+and emits business, technical and audit evidence. It exposes channel-neutral Conversation and
+Business Capability interfaces.
+
+## Business Modeling Engine
+
+Business AI operates through a platform-owned Business Modeling Engine. Its output is structured
+facts, unresolved questions, requirements, candidates, binding proposals and revisions. Human
+confirmation is explicit where required. The engine cannot create enterprise-global roles,
+capabilities, data sources, plugins, models, credentials, service identities, Knowledge Assets or
+channels.
+
+Dynamic modeling must work for a Business that was unknown before development. Procurement and
+work-order examples are fixtures and acceptance evidence, not branching architecture.
+
+## Adapter boundaries
+
+- `WorkflowEngineAdapter` owns interaction with Flowable public interfaces. Flowable owns its
+  database; platform code never reads or writes `ACT_*` tables.
+- `BusinessCapabilityRuntime` and the DSH Gateway own DSH mapping, structured results, lifecycle,
+  timeout and cancellation. Product modules never import DSH session/database/private types.
+- `AuthenticationVerifier` and identity adapters use supported Keycloak OIDC/Admin interfaces.
+  Keycloak private tables never become a platform integration seam.
+- `AuthorizationService` owns platform policy inputs and decisions; Casbin is an adapter, not the
+  domain model or source of role/business truth.
+- LiteLLM and RAGFlow remain candidate adapters until their integration, version and dependency
+  gates pass.
+
+Adapters translate external behavior to versioned platform contracts. They must not leak provider
+credentials, private DTOs, engine persistence types, policy text or prompts across the domain seam.
+
+## Persistence and consistency
+
+- PostgreSQL is the V1 platform store. Platform, Keycloak and Flowable have isolated databases,
+  credentials, migration ownership, backup and restore responsibility.
+- State-changing platform transactions persist domain changes and a Transactional Outbox record in
+  the same database transaction. Dispatch is asynchronous, idempotent and observable.
+- Cross-system operations are not represented as a distributed database transaction. Use
+  idempotent commands/events, receipts, reconciliation and explicit unknown/pending-verification
+  states.
+- Business Version and Agent Version are immutable. A publication records an exact dependency
+  snapshot. Existing instances retain creation-time version association.
+- TEST to PROD promotes one immutable version. Rollback changes routing to a prior approved version
+  and never rewrites Business Facts or claims compensation for external effects.
+
+## Events and evidence
+
+- Business Facts and domain events drive Business Timeline.
+- Execution spans, adapter lifecycle, callbacks and integration diagnostics drive Technical Trace.
+- identity, authorization, policy, export and administration actions drive Audit Log.
+- Correlation IDs may connect all three, but visibility and export are independently authorized.
+- External callbacks require trusted source/signature evidence, event identity, version and instance
+  association, deduplication and out-of-order isolation.
+
+## Runtime authorization
+
+Authorization is checked before capability dispatch and again on public command execution using
+current platform state. Platform Role and Business Role are separate. Business Permission Policy,
+data scope, task relationship and Business Rules contribute separately. Unknown state denies.
+
+Security revocation affects the next request even for an existing immutable Business Version.
+Revocation does not delete prior business or audit history. Service Identity cannot satisfy Human
+Task invariants.
+
+## Capabilities, plugins and orchestration
+
+The capability chain is:
+
+`Enterprise Capability -> Business Definition binding -> Published Business Capability -> Agent`
+
+Agent Builder references exact published contracts. Workflow, rules, permissions, schemas, SLA,
+triggers and enterprise bindings remain owned by the Business Definition. Generic Plugin provides
+mechanism only; SLA, Calendar, Notification and Trigger behavior is expressed by typed generic
+configuration and Business bindings.
+
+## Knowledge and content
+
+File storage, context-bound Attachment and governed Knowledge Asset are separate layers.
+Knowledge ingestion has explicit parsing, segmentation/indexing, retrieval verification and
+publication evidence. New asset versions never silently migrate existing dependencies.
+
+Conversation Context is non-authoritative. A user confirmation becomes a Business Fact only through
+the versioned command boundary, current authorization, validation and an atomic receipt.
+
+## Models and data egress
+
+Platform AI/modeling and Agent Runtime use separately governed model pools. Cloud models are the V1
+default. Local models enter only after independent compatibility, capacity, security, observability
+and operations validation.
+
+Data Egress Policy combines platform, Business/Agent and deployment constraints. Lower scopes may
+tighten but cannot loosen mandatory classification, locality, provider or destination restrictions.
+
+## Registries and governance
+
+Asset Registry owns resource identity and lifecycle; Dependency Graph owns exact versioned edges;
+Policy Center owns platform policy revisions; Entitlement controls access to control-plane/product
+surfaces. None substitutes for Business Permission Policy or Business Facts.
+
+## V1 excluded startup dependencies
+
+OPA, Apache Camel, SeaweedFS, OpenBao, Kafka, Neo4j and APISIX are not required to start V1. Do not
+add them speculatively; a future addition requires a demonstrated gap, approved Change Request,
+owned adapter/boundary and dependency/operations evidence.

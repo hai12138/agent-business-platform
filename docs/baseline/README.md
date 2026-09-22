@@ -1,0 +1,57 @@
+# Canonical Baseline
+
+This directory is the repository's canonical product and engineering baseline. It exists so
+design and implementation work can proceed from repository evidence without relying on chat
+history.
+
+## Authority
+
+When sources disagree, stop and apply this order:
+
+1. **P0 — Frozen Baseline and accepted ADRs**: this directory and `docs/adr/`.
+2. **P1 — Figma Formal Boards**: file `P3nNWP4bZcvk4AezStR52E`, formal groups 10–85.
+3. **P2 — Contracts and schemas**: versioned public contracts, OpenAPI and migrations.
+4. **P3 — Current production code**: implemented behavior that is not contradicted above.
+5. **P4 — Mock and test data**: examples and fixtures, never product definition.
+6. **P5 — Model assumptions**: lowest authority and never a basis for product expansion.
+
+An explicit approved exception is part of P0. The current exception is D01: use actual
+fact/readiness states instead of undefined Business percentage progress while preserving the
+formal surrounding layout.
+
+## Baseline documents
+
+- [Product baseline](PRODUCT_BASELINE.md)
+- [Domain model](DOMAIN_MODEL.md)
+- [Architecture baseline](ARCHITECTURE_BASELINE.md)
+- [UI and Figma baseline](UI_BASELINE.md)
+- [Frozen UI rules](FROZEN_UI_RULES.md)
+- [Technology stack](TECH_STACK.md)
+- [Dependency baseline](DEPENDENCY_BASELINE.md)
+- [V1 definition of done](V1_DOD.md)
+- [Execution protocol](EXECUTION_PROTOCOL.md)
+- [Accepted ADR index](../adr/README.md)
+
+## Change control
+
+These files record decisions; they do not create new ones. A material change requires an
+approved Change Request that identifies the rule, reason, affected contracts/UI/code/tests,
+migration or compatibility impact, validation plan and rollback plan. Update the owning
+baseline, related ADRs and acceptance evidence in the same approved change.
+
+If P0, Figma, a contract or existing implementation materially conflicts, create a `CONFLICT
+REPORT` containing exact source references, affected behavior, risk and available options, then
+stop before choosing an interpretation or changing product behavior.
+
+## Evidence used for this consolidation
+
+- `AGENTS.md`, `CONTEXT.md` and `docs/PROJECT_STATUS.md`
+- `docs/tasks/` foundation, S1 and Phase 3 spike records
+- `docs/frontend/F9-*`, `docs/frontend/FROZEN-UI-RULES.md`, the current Figma mapping and route
+  coverage
+- Phase 3 Spike 2 and Spike 3 boundaries, results and immutable pin records under `spikes/`
+- `THIRD_PARTY_MANIFEST.yaml`, `LICENSE_INVENTORY.md`, `THIRD_PARTY_NOTICES.md`, lockfiles and
+  `infra/images.lock`
+- accepted ADRs 0001–0007
+
+Run `python tools/validate_baseline.py` after changing this directory or `AGENTS.md`.

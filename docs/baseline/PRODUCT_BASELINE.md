@@ -1,0 +1,100 @@
+# Product Baseline
+
+## Product identity
+
+Agent业务产出平台 is a general platform for discovering, modeling, publishing and operating
+businesses through AI-assisted configuration and versioned Business Capabilities. It is not a
+procurement product, ticketing product, contract product, template marketplace or collection of
+fixed vertical applications.
+
+Procurement and work-order scenarios are acceptance cases. They must not become hard-coded core
+modules, privileged templates or the assumptions used to shape every future Business.
+
+## Dynamic Business creation
+
+- A user describes a real business goal and evidence; Business AI builds a Business Definition
+  dynamically. No fixed Business list or Business Template is the creation source.
+- Business AI elicits facts, identifies missing or conflicting facts, proposes workflow, rules,
+  roles, permissions, data, knowledge, capabilities, SLA, calendar, notification and trigger
+  requirements, and records confirmations.
+- Business AI may create Business-owned drafts and proposals. It does not create or mutate
+  enterprise-global resources.
+- For global resources it produces a requirement, candidate or binding proposal and waits for an
+  authorized human to confirm an existing prepared resource.
+- A dynamic Business cannot create a new Business Role. It searches existing Business Roles and
+  may recommend a binding; role creation remains a separately authorized enterprise operation.
+- Readiness is derived from confirmed facts, missing dependencies and conflicts. Undefined
+  completion percentages are not product truth.
+
+## Roles, permissions and capabilities
+
+- Platform Role controls platform control-plane administration. Business Role participates in
+  business authorization. One never implies the other.
+- Business Role is an enterprise resource. Business Permission Policy is Business-scoped and
+  binds roles to allowed actions, scope and current business conditions.
+- Enterprise Capability is a reusable enterprise integration/resource contract. A Business binds
+  it inside a Business Definition and publishes a versioned Published Business Capability.
+- Agent Builder composes exact versions of Published Business Capabilities. It cannot edit the
+  Business Workflow, Business Rule, Business Permission Policy, schema, SLA, trigger or enterprise
+  binding.
+- Generic Plugin is infrastructure with no business meaning. Business meaning lives in the
+  Business Definition, Published Business Capability and bindings.
+- SLA, Calendar, Notification and Trigger are generic plugin/configuration surfaces whose
+  Business-specific values are bound by a Business rather than embedded in plugin code.
+
+## Knowledge and information objects
+
+- Knowledge Requirement is detected by Business modeling or Business change analysis. Knowledge
+  Center has no manual “新增知识需求” action.
+- Knowledge Assets are independently governed enterprise resources. Uploading or finding a
+  document, matching a name, indexing content or returning a retrieval hit does not prove that a
+  Knowledge Requirement is satisfied.
+- File, Attachment and Knowledge Asset are different objects. A File is stored content; an
+  Attachment is a context-bound reference supplied in an interaction; a Knowledge Asset is a
+  governed, processed and versioned resource. Conversion between them is explicit and authorized.
+- Conversation Context helps interaction and model reasoning but is not a Business Fact. Only an
+  accepted command/event through the authoritative business boundary can create a Business Fact.
+
+## Version and runtime truth
+
+- A published Business Version is immutable. Editing creates a new draft/version.
+- TEST to PROD promotion routes the same immutable version; promotion never rebuilds or silently
+  changes its content or dependencies.
+- Rollback changes routing to an approved immutable version. It does not erase or reverse Business
+  Facts, completed external effects, audit evidence or existing-instance version association.
+- Business Status, Workflow State, Human Task Status and Integration Status are separate typed
+  facts. A generic enabled/disabled flag cannot replace them.
+- Business Rule, Business Status, Human Task and Service Identity are first-class domain concepts,
+  not prompt text or implementation annotations.
+
+## Identity, security and data movement
+
+- Platform User is the durable human subject used by business history. Keycloak authenticates and
+  supplies external identity; `(provider, issuer, subject)` is an Identity Binding, not the user ID.
+- Human User and Service Identity are disjoint principal kinds. Service Identity cannot satisfy a
+  Human Task.
+- Data Egress Policy constrains what data can leave a boundary, which model/provider/capability may
+  receive it and under what deployment rules. Agent or deployment configuration may tighten but
+  never loosen mandatory platform policy.
+- Unknown identity, authorization, policy, result or callback state fails closed. Security
+  revocation affects the next action without deleting historical facts.
+
+## Product surfaces
+
+- User side: Agent Portal, Conversation, Global My Work and Agent-scoped My Work over shared
+  Runtime Task and Business Instance facts.
+- Web and H5 are complete reference clients of the same interaction semantics and Conversation
+  API. WeCom and Feishu are channel adapters; they do not define separate business behavior.
+- At least one of WeCom or Feishu must be proven by a real V1 end-to-end integration.
+- Administration uses one generic Business Operations Center. It does not generate a bespoke
+  frontend application for each Business.
+- V1 is deployed independently per customer. Cross-customer shared-tenancy behavior is not a V1
+  assumption.
+- Cloud models are the preferred V1 path. Local models require separate compatibility, capacity,
+  security and operations validation before they are admitted.
+
+## Product non-goals for V1 startup
+
+V1 startup does not depend on OPA, Apache Camel, SeaweedFS, OpenBao, Kafka, Neo4j or APISIX. A
+future approved Change Request may add one only for a demonstrated requirement and after its
+architecture, dependency and operational gates are defined.

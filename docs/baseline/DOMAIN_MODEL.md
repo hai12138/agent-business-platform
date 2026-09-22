@@ -1,0 +1,181 @@
+# Domain Model
+
+This document defines canonical domain boundaries and invariants. The compact glossary used for
+day-to-day terminology is `CONTEXT.md`.
+
+## Identity and organization
+
+### Platform User and Human User
+
+Platform User is the platform-owned durable identity. Human User is the human principal represented
+by it. Business history stores the stable Platform User identifier rather than an IdP subject,
+phone, email, display name or provider-private identifier.
+
+### Identity Provider and Identity Binding
+
+An Identity Provider authenticates an external subject. Identity Binding maps the unique tuple
+`(provider, issuer, subject)` to one Platform User. One Platform User may have several controlled
+bindings; matching email alone never silently merges identities.
+
+### Service Identity
+
+Service Identity is a separately typed non-human principal for machine execution. It may receive
+explicit machine permissions but cannot act as a Human User or complete a Human Task.
+
+### Organization, Unit and Membership
+
+Organization and Organization Unit are platform-owned structural identities. Organization
+Membership is a dated association of a Platform User with a Unit; it is not a role or permission.
+External organization identifiers are source-qualified bindings, not platform primary keys.
+
+## Authorization
+
+### Platform Role
+
+Platform Role authorizes control-plane administration such as policy administration, publication
+or operations support. It grants no Business action by implication.
+
+### Business Role
+
+Business Role is an enterprise-global classification that may be assigned to an eligible Human
+User or Service Identity. A dynamic Business may bind an existing role but cannot create one.
+
+### Business Permission Policy
+
+Business Permission Policy is Business-scoped authorization behavior that relates Business Roles,
+resources, actions, data scope and current authoritative conditions. It is versioned separately
+from Business Role and is never encoded in prompts.
+
+### Runtime Permission and Business Rule
+
+Runtime Permission is the current decision for principal, resource, action and context. Business
+Rule is a domain condition over authoritative Business Facts. Permission and rule evaluation stay
+separate even when both affect an available action.
+
+## Business design
+
+### Business Definition
+
+Business Definition is the modeled specification of one dynamic Business: confirmed facts,
+workflow, rules, roles and policies, data/interaction schemas, resource bindings and operating
+configuration. It has revisions while drafting and immutable versions after publication.
+
+### Business AI proposal types
+
+- **Requirement** states a missing need discovered during modeling.
+- **Candidate** identifies an existing enterprise resource that may satisfy a requirement.
+- **Binding Proposal** recommends a versioned relationship between the Business and an existing
+  resource.
+
+These are proposals until authorized confirmation. They do not create global resources.
+
+### Business Fact and Conversation Context
+
+Business Fact is accepted, durable domain truth produced through a defined command/event boundary.
+Conversation Context is transient interaction context and model input; it never becomes a Business
+Fact merely because it appears in a message or summary.
+
+### Business Status, Workflow State and Task Status
+
+Business Status describes the Business lifecycle. Workflow State describes an instance's workflow
+position. Human Task Status describes a task lifecycle. Integration Status describes an external
+exchange. They remain separately typed and visible.
+
+## Capabilities and agents
+
+### Enterprise Capability
+
+Enterprise Capability is a governed enterprise resource contract that describes an available
+integration or operation independently of one Business.
+
+### Published Business Capability
+
+Published Business Capability is an immutable, invocable Query or Action contract derived from a
+specific Business Version and its explicit Enterprise Capability bindings. Its provenance,
+permissions, input/output and dependencies remain visible.
+
+### Agent and Agent Version
+
+Agent composes Published Business Capabilities with interaction instructions, Extra Knowledge,
+model policy and channel/access configuration. An immutable Agent Version references exact
+capability and dependency versions; it does not own or redefine the underlying Business.
+
+### Generic Plugin
+
+Generic Plugin is reusable infrastructure without Business semantics. SLA, Calendar, Notification
+and Trigger are generic plugin/configuration categories whose meaning comes from explicit Business
+bindings and values.
+
+## Knowledge and interaction
+
+### Knowledge Requirement
+
+Knowledge Requirement is a generated Business modeling result that identifies information needed
+for a Business to operate. It is supplemented, matched, bound and verified; it is not manually
+created in Knowledge Center.
+
+### Knowledge Asset and Knowledge Binding
+
+Knowledge Asset is an enterprise-governed processed resource. Knowledge Binding connects an exact
+asset version to a Business or Agent with coverage, validity and access evidence.
+
+### File and Attachment
+
+File is stored binary/text content with storage metadata. Attachment is a context-bound reference
+used in an interaction or Business Instance. Neither is a Knowledge Asset unless an explicit
+governed ingestion process creates one.
+
+### Conversation and Interaction Schema
+
+Conversation is the channel-neutral interaction stream. Interaction Schema defines structured
+summary, fields, attachments, confirmations, actions, tasks, result and error states used by Web,
+H5 and channel adapters.
+
+## Versioning and operations
+
+### Business Version
+
+Business Version is an immutable publication snapshot containing the dependency snapshot needed to
+interpret and execute it. Existing instances keep the version recorded at creation.
+
+### Deployment, Promotion and Rollback
+
+Deployment makes an immutable Agent/Business dependency set available in an environment. Promotion
+moves the same validated immutable version from TEST to PROD. Rollback changes routing; it does not
+rewrite history or compensate external facts.
+
+### Runtime Task and Business Instance
+
+Business Instance is one execution of a Business Version. Runtime Task is an actionable unit within
+that instance. Global My Work and Agent-scoped My Work are projections over the same tasks, not
+independent task stores.
+
+### Human Task
+
+Human Task requires an authorized Human User and current permission/rule checks. Assignment,
+ownership, approval constraints and self-approval restrictions are authoritative facts.
+
+## Governance and evidence
+
+### Asset Registry and Dependency Graph
+
+Asset Registry records governed resources and immutable identities. Dependency Graph records exact
+versioned relationships among Businesses, capabilities, Agents, knowledge, plugins and deployment
+artifacts, supporting impact analysis without redefining those resources.
+
+### Policy Center and Entitlement
+
+Policy Center governs versioned platform policies including model/data-egress constraints.
+Entitlement grants access to a control-plane or product surface and remains distinct from Business
+Permission Policy.
+
+### Business Timeline, Technical Trace and Audit Log
+
+Business Timeline presents domain-relevant facts for a Business Instance. Technical Trace presents
+execution and integration diagnostics. Audit Log records security/governance actions and evidence.
+They may correlate by IDs but have different audiences, retention and authorization.
+
+### Data Egress Policy
+
+Data Egress Policy is the mandatory boundary governing which classified data may reach a model,
+provider, plugin, capability or external destination. Lower-level policies can only narrow it.

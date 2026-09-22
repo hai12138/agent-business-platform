@@ -1,0 +1,98 @@
+# Frozen UI Rules
+
+These rules are the canonical P0 UI guardrails consolidated from F9. The detailed evidence and
+per-board residuals remain in `docs/frontend/`.
+
+## Product invariants
+
+1. **Generated Knowledge Requirements.** Business analysis/change generates Knowledge Requirement.
+   Knowledge Center supports viewing, supplementing, matching, binding and verification; it has no
+   manual “新增知识需求” or generic create-requirement path.
+2. **No Business Template.** Business creation and derivation produce an independent Business
+   Draft with provenance. There is no Business Template, template marketplace, import-template or
+   create-from-template flow.
+3. **Evidence-based readiness.** Use Confirmed, Needs Confirmation, Missing Dependency, Conflict,
+   Not Applicable, Ready and Design/Test/Production Ready based on facts. Test PASS alone is not
+   Production Ready. Do not invent Business completion percentages.
+4. **Business AI proposes global-resource use.** It may emit requirement, candidate and binding
+   proposal. It cannot create global roles, data sources, Enterprise Capabilities, models,
+   credentials, Service Identities, Knowledge Assets, plugins or channels.
+5. **Role and policy separation.** Dynamic Business cannot create a Business Role. Business Role is
+   enterprise-global; Business Permission Policy is Business-scoped. Similar names do not imply
+   assignment or permission, and batch binding is additive with per-item results.
+6. **Capability provenance.** The visible chain is Enterprise Capability -> Business binding ->
+   Published Business Capability -> Agent. Exact Business/version/dependency provenance is visible.
+7. **Agent assembly boundary.** Agent Builder assembles Published Business Capability plus
+   interaction Instructions, Extra Knowledge, Model Policy, channel/access/version. It cannot edit
+   Business Workflow, Rule, Permission, Data/UI Schema, SLA, Trigger, enterprise binding or
+   Business Status.
+8. **Shared user facts.** Agent Portal, Conversation, Global My Work and Agent-scoped My Work are
+   projections over shared Runtime Task and Business Instance facts. Interaction Schema drives
+   summary, fields, attachments, confirmations, actions, timeline and result/error states.
+9. **Typed states.** Business Status, Workflow State, Task Status and Integration Status remain
+   distinct. Conversation summaries do not become Business Facts.
+10. **Stable identity.** Platform User remains the durable subject. Phone, name, IdP `sub` and
+    external directory identifiers are bindings/attributes. Conflict fails closed. Service
+    Identity cannot replace the actor of a Human Task.
+11. **Authorization boundaries.** Platform Role controls the Control Plane; Business Role and
+    Business Permission Policy control runtime actions. An administrator is not automatically an
+    approver. Public commands recheck current authorization; a hidden button is not authorization.
+12. **Conversation API separation.** Conversation API and Business Capability API are different
+    contracts. Web, H5, WeCom and Feishu consume shared interaction semantics with trusted identity.
+13. **Immutable release chain.** Immutable Agent Version -> Deployment -> Channel Binding. TEST to
+    PROD promotes the same exact version. Rollback changes routing only; existing facts and
+    instance Business Version remain.
+14. **Examples are not product modules.** Procurement, work order/ticket and contract data are
+    fixtures and acceptance scenarios. They are not core modules, Business Templates or implicit
+    joins across unrelated example records.
+
+## Command and evidence rules
+
+- A sent request is not success. Success includes affected object ID, revision/version and applied
+  changes; batch results are itemized.
+- Formal changes bind an object and revision. Conflict preserves the draft and exposes base/latest
+  differences; there is no silent last-write-wins.
+- External unknown/timeout becomes Pending Verification. Query/reconcile before retrying a write.
+- Callbacks require source/signature evidence, event ID, version and instance association,
+  deduplication and out-of-order isolation.
+- Upload, parsing, indexing or retrieval hit does not verify a Knowledge Requirement. Binding an
+  exact published Knowledge Asset version requires coverage, validity and access evidence.
+- Claimed model capability and verified model capability are visibly distinct. Platform, Agent and
+  Deployment policy combine by tightening; Data Egress Policy cannot be loosened below platform
+  requirements.
+- Imported user/organization data displays source authority, mapping and conflicts before apply.
+  External deletion disables rather than erases historical actors/facts.
+- Audit viewing and export are separately authorized. Export is scoped, reasoned and audited;
+  masked data stays masked.
+
+## Forbidden drift
+
+- No manual “新增知识需求”.
+- No old Business Template vocabulary or template entry.
+- No arbitrary raw provider/capability in Agent Builder.
+- No edit controls for Workflow/Rule/Permission/Schema/SLA/Trigger inside Agent Builder.
+- No generic enabled/disabled switch standing in for typed lifecycle states.
+- No unsupported user/organization API console or developer scenario selector in formal product
+  navigation.
+- No invented global Plugin Registry, Asset Registry or Policy Center sidebar entry when the formal
+  design places that view in context.
+- No unconditional approve/reject/return/retry in read-only or terminal Runtime states.
+- No generic catch-all route claimed as Figma coverage.
+- No desktop shell shrunk into H5 and no invented mobile navigation.
+
+## Formal action discipline
+
+Every primary CTA, tab, menu and submenu must have a formal board/spec or P0 rule. A generic editor
+does not authorize create, publish or delete controls across modules. Knowledge library/document,
+FAQ or web-source creation remains available where formally designed; the generated-only rule
+applies specifically to Knowledge Requirement.
+
+## Approved exception and F9 evidence
+
+D01 may replace undefined Business percentage progress with actual fact/readiness states while
+preserving the formal layout. It cannot convert example percentages into invented statuses and
+does not authorize changes to other boards.
+
+Maintain `tools/frontend-f9-antidrift.mjs` and its negative fixture as supporting production UI
+drift evidence. UI changes run the focused public-contract/browser guard plus the repository's
+normal frontend validation. A source scan alone is not acceptance.

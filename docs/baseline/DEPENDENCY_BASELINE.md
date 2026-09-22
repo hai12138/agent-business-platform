@@ -1,0 +1,53 @@
+# Dependency Baseline
+
+## Authoritative records
+
+`THIRD_PARTY_MANIFEST.yaml` is the hand-maintained direct architecture-dependency register.
+`pnpm-lock.yaml`, `apps/api/uv.lock` and immutable container/image records are authoritative for
+resolved artifacts. `LICENSE_INVENTORY.md` and `THIRD_PARTY_NOTICES.md` define current licensing and
+release obligations. Do not copy a version into this file unless it is already verified there.
+
+## Frozen architecture dependencies
+
+| Component | Frozen identity | Status and boundary |
+| --- | --- | --- |
+| Flowable OSS Engine | 8.0.0, commit `0779d68e5a3385b74d8acb8bc37901ff54513249`, immutable REST image digest in manifest | Hard frozen; adapter/public interface only |
+| bpmn-js | 18.28.0, commit `e27d06520d01ded523da484393f1180388c588e7`, recorded npm integrity | Hard frozen; keep watermark/link visible |
+| DeepSeek Harness | 0.1.6-alpha.2, commit `ddefc45fbc7f8e46dd73185e68295696d1297887` | Hard frozen source; production gateway artifact SHA still gated |
+| Keycloak | 26.7.4, commit `aa9fe3fba0c6cd5770f19a49378c55f4378cf544`, immutable image digest in manifest | Hard frozen; supported interfaces only |
+| PyCasbin | 1.43.0, commit `f5bee266a597f02369de176f29540252aec993a9`, wheel SHA-256 in manifest | Hard frozen behind platform authorization interface |
+| Psycopg 3 | 3.3.6, exact wheel hashes in manifest/lock | Platform PostgreSQL repository and test driver only |
+
+PostgreSQL, React, TypeScript, Vite, FastAPI and engineering-tool versions remain authoritative in
+`infra/images.lock`, package manifests and lockfiles. This baseline intentionally does not restate
+their full resolved dependency trees.
+
+## Candidate dependencies
+
+LiteLLM and RAGFlow remain `candidate_pin`. Their version, commit, artifact hash and final license
+conclusion are intentionally unset. Production code, release images and formal integration work
+cannot consume them until `GATE-DEP-01` passes and the manifest is updated with verified evidence.
+
+## Promotion gates
+
+- `GATE-WF-01`: pinned Flowable REST Compose smoke before S3 integration.
+- `GATE-DSH-01`: reproducible DSH Gateway artifact SHA before S5 integration.
+- `GATE-DEP-01`: LiteLLM/RAGFlow exact pin and integration validation before consumption.
+- Internal mirror gate: immutable organization-controlled artifact retention before first private
+  delivery.
+
+Passing one gate never fabricates or waives another.
+
+## Change and release policy
+
+1. Propose an exact candidate with official provenance, full commit where applicable, artifact hash
+   or image digest, license/NOTICE and supported platform.
+2. Build only from lockfiles, immutable digests or reproducible source-build inputs.
+3. Run the owning adapter/Spike contract plus security, compatibility, migration/recovery,
+   performance and operations checks appropriate to the component.
+4. Generate a transitive SBOM and license/vulnerability evidence.
+5. Review and promote one dependency snapshot. Roll back by a previously promoted snapshot, never
+   by reconstructing versions from memory.
+
+Upstream code is not modified for V1. Any unavoidable fork needs separate approval, repository,
+owner, patch queue, upstream-diff evidence and retirement plan.

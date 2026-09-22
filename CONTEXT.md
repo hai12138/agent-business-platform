@@ -1,69 +1,148 @@
 # Agent业务产出平台
 
-The platform publishes versioned Business Capabilities and coordinates their execution while keeping workflow, runtime, identity, and authorization technology behind platform-owned interfaces.
+The platform dynamically models, publishes and operates versioned Businesses through governed
+capabilities while keeping external engines and identity providers behind platform-owned boundaries.
 
 ## Language
 
-**Business Capability**:
-A versioned platform contract that describes an invocable Query or Action independently of its runtime implementation.
-_Avoid_: Tool, prompt, DSH session
+### Identity and authorization
 
 **Platform User**:
-The platform-owned durable identity for a Human User, used by business history and authorization independently of any login provider.
-_Avoid_: Keycloak user, OIDC subject
+The platform-owned durable identity for a Human User and business history.
+_Avoid_: Keycloak user, OIDC subject, phone number
 
 **Human User**:
-A person represented inside the platform by a Platform User. Human Users and Service Identities are disjoint principal kinds.
-_Avoid_: Service Identity, Keycloak user
-
-**Identity Provider**:
-An external authority identified by an exact issuer that authenticates identities without owning Platform User IDs.
-_Avoid_: Platform User store, Keycloak private database
+A person represented by one Platform User; disjoint from Service Identity.
+_Avoid_: Service Identity, login account
 
 **Identity Binding**:
-A mapping from provider, issuer, and subject to exactly one Platform User.
-_Avoid_: Platform User ID
-
-**Organization**:
-A platform-owned enterprise identity that contains an Organization Unit hierarchy and remains stable independently of external directory records.
-_Avoid_: Keycloak Group, external tenant ID
-
-**Organization Unit**:
-A node inside one Organization hierarchy, representing a structural place to which Platform Users may belong.
-_Avoid_: Keycloak Group, Business Role
-
-**Organization Membership**:
-The dated association of one Platform User with one Organization Unit. A Platform User may hold several memberships.
-_Avoid_: Permission, role assignment
-
-**Primary Membership**:
-The single active Organization Membership designated as a Platform User's default organizational placement.
-_Avoid_: Exclusive membership
-
-**External Organization Binding**:
-A source-qualified mapping from an external organization record to a platform-owned Organization or Organization Unit.
-_Avoid_: Platform organization ID, authoritative organization record
-
-**Platform Role**:
-A role limited to control-plane administration of the platform.
-_Avoid_: Business Role, permission
-
-**Business Role**:
-A role used by platform authorization when deciding access to business resources and actions.
-_Avoid_: Keycloak role, Platform Role
-
-**Runtime Permission**:
-An authorization decision made by the platform before dispatching a Business Capability.
-_Avoid_: Prompt instruction
-
-**Business Rule**:
-A domain condition evaluated from authoritative platform state, separate from prompts and runtime configuration.
-_Avoid_: Permission, prompt guardrail
+A source-qualified `(provider, issuer, subject)` mapping to exactly one Platform User.
+_Avoid_: Platform User ID, email match
 
 **Service Identity**:
-A platform-owned non-human principal for machine execution that cannot be treated as a Platform User or satisfy a Human Task.
-_Avoid_: Platform User
+A platform-owned non-human principal that cannot satisfy a Human Task.
+_Avoid_: Platform User, bot user
+
+**Platform Role**:
+A role limited to Control Plane administration.
+_Avoid_: Business Role, approver
+
+**Business Role**:
+An enterprise-global role used as input to Business authorization.
+_Avoid_: Platform Role, Keycloak role, permission policy
+
+**Business Permission Policy**:
+A Business-scoped policy that relates Business Roles, resources, actions, scope and current facts.
+_Avoid_: Business Role, prompt guardrail
+
+**Runtime Permission**:
+The current authorization decision for a principal, resource, action and context.
+_Avoid_: Hidden button, prompt instruction
+
+### Business modeling
+
+**Business Definition**:
+The modeled facts, workflow, rules, policies, schemas, bindings and operating configuration of one
+dynamic Business.
+_Avoid_: Business Template, fixed business module
+
+**Business Fact**:
+Accepted durable domain truth created through an authoritative command or event boundary.
+_Avoid_: Conversation summary, model assumption
+
+**Business Rule**:
+A domain condition evaluated from authoritative Business Facts, separate from permission.
+_Avoid_: Permission, prompt guardrail
+
+**Business Status**:
+The lifecycle state of a Business, distinct from workflow, task and integration state.
+_Avoid_: Generic enabled flag, Workflow State
+
+**Business Version**:
+An immutable published snapshot of a Business Definition and exact dependencies.
+_Avoid_: Editable release, deployment
+
+**Requirement**:
+A missing need discovered by Business modeling.
+_Avoid_: Created global resource
+
+**Candidate**:
+An existing enterprise resource proposed as a possible match for a Requirement.
+_Avoid_: Confirmed binding
+
+**Binding Proposal**:
+A proposed versioned relationship between a Business and an existing resource.
+_Avoid_: Applied binding, created resource
+
+### Capability and Agent
+
+**Enterprise Capability**:
+A governed enterprise integration/resource contract independent of one Business.
+_Avoid_: Published Business Capability, raw tool
+
+**Published Business Capability**:
+An immutable Query or Action contract derived from a specific Business Version and explicit
+enterprise bindings.
+_Avoid_: Enterprise Capability, DSH tool, prompt
+
+**Agent**:
+A governed composition of Published Business Capabilities, interaction settings, knowledge and
+model policy.
+_Avoid_: Business Definition, workflow editor
+
+**Generic Plugin**:
+Reusable infrastructure with no embedded Business semantics.
+_Avoid_: Business module, Business Capability
+
+### Knowledge and interaction
+
+**Knowledge Requirement**:
+A Business modeling result identifying information needed by a Business.
+_Avoid_: Manually created Knowledge Center record
+
+**Knowledge Asset**:
+A governed, processed and versioned enterprise knowledge resource.
+_Avoid_: File, Attachment, retrieval hit
+
+**File**:
+Stored content with storage metadata, before any governed knowledge meaning is assigned.
+_Avoid_: Knowledge Asset, Attachment
+
+**Attachment**:
+A context-bound reference to a File used in an interaction or Business Instance.
+_Avoid_: Knowledge Asset, global file
+
+**Conversation Context**:
+Transient interaction context used for continuity and reasoning but not authoritative Business truth.
+_Avoid_: Business Fact, audit record
 
 **Human Task**:
-A workflow task that must be completed by an authorized Platform User, never a Service Identity.
-_Avoid_: Automated action
+A workflow task that requires an authorized Human User.
+_Avoid_: Automated Action, Service Identity task
+
+### Operations and evidence
+
+**Business Instance**:
+One execution of an immutable Business Version.
+_Avoid_: Conversation, Agent Version
+
+**Runtime Task**:
+An actionable unit within a Business Instance shared by My Work projections.
+_Avoid_: Separate channel task, notification
+
+**Business Timeline**:
+A domain-facing chronology of Business Facts for a Business Instance.
+_Avoid_: Technical Trace, Audit Log
+
+**Technical Trace**:
+Execution and integration diagnostics for operators and engineers.
+_Avoid_: Business Timeline, Audit Log
+
+**Audit Log**:
+Security and governance evidence of identity, policy, export and administration actions.
+_Avoid_: Technical Trace, Business Timeline
+
+**Data Egress Policy**:
+The mandatory policy governing which classified data may reach a model, provider, capability or
+external destination.
+_Avoid_: Model preference, prompt instruction
