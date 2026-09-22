@@ -220,7 +220,10 @@ class ModelingService:
         for revision in self.history(business_id):
             previous = revision.blueprint.workflow
             if previous and (previous.id, previous.revision) == (workflow.id, workflow.revision):
-                if previous != workflow:
+                if (
+                    previous != workflow
+                    or revision.blueprint.runtime_definition != blueprint.runtime_definition
+                ):
                     raise ModelingError("workflow_revision_reused")
 
     def bind(

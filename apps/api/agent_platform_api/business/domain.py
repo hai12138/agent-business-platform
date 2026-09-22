@@ -285,8 +285,76 @@ class CapabilityDeclaration(Definition):
     capability_requirement_ids: tuple[UUID, ...] = ()
 
 
+class TaskAssignment(Definition):
+    mode: Literal["designated"]
+    user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=1)
+
+
+class TaskActionDefinition(Definition):
+    action: Literal[
+        "complete",
+        "submit",
+        "approve",
+        "reject",
+        "return",
+        "claim",
+        "release",
+        "transfer",
+        "delegate",
+        "add_participant",
+        "withdraw",
+        "cancel",
+    ]
+    actor: Literal["assignee", "applicant", "candidate", "delegate", "participant"]
+    outcome: str | None = Field(default=None, min_length=1, max_length=100)
+    target_node_id: str | None = Field(default=None, min_length=1, max_length=160)
+    confirmation: Literal[True] = True
+
+    @model_validator(mode="after")
+    def explicit_outcome(self) -> Self:
+        if self.action in ("complete", "submit", "approve", "reject", "return"):
+            if not self.outcome:
+                raise ValueError("task completion requires an explicit outcome")
+        return self
+
+
+class HumanTaskDefinition(Definition):
+    node_id: str = Field(min_length=1, max_length=160)
+    assignment: TaskAssignment
+    actions: tuple[TaskActionDefinition, ...] = Field(min_length=1, max_length=12)
+    forbid_self_approval: bool
+    editable_field_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
+
+    @model_validator(mode="after")
+    def unique_actions(self) -> Self:
+        if len({action.action for action in self.actions}) != len(self.actions):
+            raise ValueError("duplicate task action")
+        return self
+
+
+class RuntimeStatusMapping(StatusTransition):
+    event: Literal[
+        "instance.started",
+        "task.created",
+        "task.assigned",
+        "task.claimed",
+        "task.action_executed",
+        "task.completed",
+        "timer.fired",
+        "instance.completed",
+        "instance.failed",
+        "intervention.required",
+    ]
+    outcome: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class RuntimeDefinition(Definition):
+    human_tasks: tuple[HumanTaskDefinition, ...] = Field(default=(), max_length=300)
+    status_mappings: tuple[RuntimeStatusMapping, ...] = Field(default=(), max_length=300)
+
+
 class Blueprint(Definition):
-    schema_version: str = Field(default="1", pattern="^1$")
+    schema_version: str = Field(default="1", pattern="^[12]$")
     metadata: Metadata
     requirements: tuple[Requirement, ...] = Field(default=(), max_length=300)
     bindings: tuple[ResourceBinding, ...] = Field(default=(), max_length=300)
@@ -299,9 +367,16 @@ class Blueprint(Definition):
     configuration: OperatingConfiguration = Field(default_factory=OperatingConfiguration)
     capabilities: tuple[CapabilityDeclaration, ...] = Field(default=(), max_length=100)
     permission_policies: tuple[ResourceReference, ...] = Field(default=(), max_length=100)
+    runtime_definition: RuntimeDefinition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def references_are_explicit(self) -> Self:
+        if self.schema_version == "1" and "runtime_definition" in self.model_fields_set:
+            raise ValueError("runtime definition requires schema version 2")
+        if self.schema_version == "2" and self.runtime_definition is None:
+            raise ValueError("schema version 2 requires a runtime definition")
         requirements = {r.id for r in self.requirements}
         if len(requirements) != len(self.requirements):
             raise ValueError("duplicate requirement")
@@ -328,6 +403,21 @@ class Blueprint(Definition):
             raise ValueError("exactly one initial Business Status required")
         statuses, rules = {s.id for s in self.statuses}, {r.id for r in self.rules}
         nodes = {n.id for n in self.workflow.nodes} if self.workflow else set()
+        if self.runtime_definition:
+            configured = [task.node_id for task in self.runtime_definition.human_tasks]
+            human_nodes = (
+                {n.id for n in self.workflow.nodes if n.kind == "human_task"}
+                if self.workflow
+                else set()
+            )
+            if set(configured) != human_nodes or len(configured) != len(set(configured)):
+                raise ValueError("runtime configuration must match each human node exactly once")
+            for task in self.runtime_definition.human_tasks:
+                if not set(task.editable_field_ids) <= fields:
+                    raise ValueError("unknown runtime editable field")
+                for action in task.actions:
+                    if action.target_node_id is not None and action.target_node_id not in nodes:
+                        raise ValueError("unknown runtime action target")
         if self.workflow and any(
             n.precondition_rule_id is not None and n.precondition_rule_id not in rules
             for n in self.workflow.nodes
@@ -335,7 +425,8 @@ class Blueprint(Definition):
             raise ValueError("unknown node rule reference")
         if any(not set(ui.node_ids) <= nodes for ui in self.ui_fields):
             raise ValueError("unknown UI node reference")
-        for transition in self.transitions:
+        status_mappings = self.runtime_definition.status_mappings if self.runtime_definition else ()
+        for transition in (*self.transitions, *status_mappings):
             if transition.from_id not in statuses or transition.to_id not in statuses:
                 raise ValueError("unknown Business Status reference")
             if transition.rule_id is not None and transition.rule_id not in rules:

@@ -29,6 +29,11 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S3-001 A1+A2 was explicitly approved on 2026-09-23: a versioned typed runtime-definition
+extension preserves Blueprint v1 and immutable snapshots; the Human Task action catalog adds
+explicit independently granted actions without expanding existing grants or bootstrap authority.
+See `docs/tasks/S3-workflow-runtime.md`. S3 is TEST-only; PROD and S4 remain excluded.
+
 - [Product baseline](PRODUCT_BASELINE.md)
 - [Domain model](DOMAIN_MODEL.md)
 - [Architecture baseline](ARCHITECTURE_BASELINE.md)

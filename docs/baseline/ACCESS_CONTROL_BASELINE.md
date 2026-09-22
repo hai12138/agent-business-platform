@@ -80,6 +80,13 @@ synthetic data, not nominating a real person or executing production initializat
 
 ## Compatibility and rollout
 
+CR-S3-001 A2, approved on 2026-09-23, extends the finite Business-domain Human Task action
+catalog with submit, release, transfer, delegate, add_participant, withdraw and cancel. They
+are not aliases of complete or execute. Each needs its own explicit Business/Version-scoped
+grant plus current task/actor/state checks. Catalog membership alone grants nothing, and
+ADMIN_ACTIONS/bootstrap, Platform-to-Business isolation and Service-as-Human denial are unchanged.
+Lifecycle effects are a separate versioned runtime contract, not inferred from action names.
+
 Existing stable identity, organization, role and historical facts remain intact. Add typed
 contracts and isolated platform authorization objects without rewriting old migrations or
 using provider-private tables. Policy changes and their events commit together; asynchronous

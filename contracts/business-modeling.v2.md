@@ -1,0 +1,63 @@
+# Business Modeling v2 — S3 contract foundation
+
+Authority: approved CR-S3-001 A1+A2, 2026-09-23. This is a definition contract checkpoint,
+not an executable Workflow Runtime or S3 acceptance claim. Shared fields/rules remain those
+of [v1](business-modeling.v1.md); no existing Identity/Organization/Role DTO changes.
+
+## Version and compatibility
+
+- Explicit schema_version `2` requires a typed runtime_definition. Schema 1 rejects that
+  field, even null, and continues serializing exactly as before; unknown fields still reject.
+- Stored Draft/Revision/Frozen models and generated OpenAPI recognize both versions. v1
+  serialized content and snapshot hashes remain unchanged. No mass data rewrite or migration.
+- Write v2 through the existing authorized Draft save with expected_revision. A new runtime
+  definition or change to it requires a new workflow artifact revision. Freeze creates a new
+  immutable snapshot and retains earlier versions. This is not publication or deployment.
+- Existing frontend S2 decoding deliberately recognizes v1 only. It fails explicitly on v2
+  instead of silently dropping new fields; v2 UI integration remains CP5 work. Mock is not a
+  fallback for real v2 records. The definition can be authored through the typed HTTP contract.
+
+## Implemented definition subset
+
+runtime_definition contains human_tasks and status_mappings, with bounded collections. Human
+node configuration must match every semantic human_task exactly once. References are stable
+platform IDs and exact workflow node IDs; unknown nodes, editable fields or targets reject.
+
+Human Task Definition:
+
+- node_id; assignment; actions; required explicit forbid_self_approval; editable_field_ids.
+- The current assignment shape is `mode: designated`, exactly one user_ids entry. This declares
+  an ID, not proof the user is currently eligible. Runtime must resolve current identity/role/
+  policy facts before assignment and before actions. Other modes are not yet implemented and
+  reject validation; this checkpoint does not silently substitute designated for them.
+- Actions have an exact action name, actor relationship, optional outcome/target_node_id,
+  and mandatory confirmation (true only). Completion-family actions require an explicit outcome.
+  A node cannot duplicate an action. Actor declarations are not authorization or caller claims.
+- Exact names: complete, submit, approve, reject, return, claim, release, transfer, delegate,
+  add_participant, withdraw, cancel. The corresponding S1 permissions are independent grants.
+  Some action lifecycle effects remain pending the separately identified CR-S3-002; accepting
+  their declaration does not execute them or establish that those effects are decided.
+
+Runtime Status Mapping:
+
+- explicit event, from_id/to_id, optional workflow_node_id, rule_id and outcome;
+- allowed events: instance.started, task.created, task.assigned, task.claimed,
+  task.action_executed, task.completed, timer.fired, instance.completed, instance.failed,
+  intervention.required;
+- status/node/rule references must exist in the same Blueprint. Runtime mapping application,
+  ambiguity detection and event correlation remain subsequent implementation, not this
+  serializer's acceptance claim. Business Status never aliases workflow/task/integration state.
+
+## Security and rollout
+
+Freeze still applies S2 Test Ready and explicit S1 modeling authority. An incomplete runtime
+definition is not automatically executable because S2 modeling readiness passes. TEST deployment
+must independently validate executable semantics and authorization; no deployment endpoint is
+introduced in this checkpoint. Public lifecycle commands and live actor facts remain S3 work.
+
+No external engine/private types, SQL, credentials, scripts, new package or middleware appear
+in this contract. Retain old definitions and evidence on rollback; a v1-only reader must reject
+v2 instead of coercing it to v1. Runtime shutdown/rollback must never erase completed facts.
+
+Evidence: public typed-definition tests, exact pre-S3 v1 serialization hash, PostgreSQL
+ModelingService save/freeze/read/history compatibility and the unchanged S1/S2 regressions.

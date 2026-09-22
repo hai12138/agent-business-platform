@@ -4,6 +4,11 @@ Authority: canonical baseline and approved CR-S2-001 A1+A2. OpenAPI 3.1 is gener
 typed FastAPI routes and closed models; no existing S1 DTO is changed. Every operation
 requires the verified S1 bearer boundary and current policy evaluation.
 
+Approved CR-S3-001 adds an opt-in [Blueprint v2 runtime definition](business-modeling.v2.md)
+through the same typed modeling boundary. This v1 document still specifies schema version 1;
+v1 omits and rejects runtime_definition, and its serialization/hash is preserved. No existing
+Frozen snapshot is upgraded in place. A version change is not runtime deployment authority.
+
 ## Domain and mutation rules
 
 - Business has a stable platform UUID and one stable active Draft UUID.

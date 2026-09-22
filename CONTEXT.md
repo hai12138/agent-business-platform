@@ -147,6 +147,16 @@ _Avoid_: Conversation, Agent Version
 An actionable unit within a Business Instance shared by My Work projections.
 _Avoid_: Separate channel task, notification
 
+**Workflow Deployment**:
+A controlled environment-specific mapping from an immutable Business Version to an exact executable
+workflow definition; it is neither the Business Version nor a Business Instance.
+_Avoid_: Latest process key, production publication
+
+**Task Action Definition**:
+A versioned node declaration of a possible Human Task operation, distinct from the current
+permission and state checks that decide whether a person may perform it.
+_Avoid_: Permission grant, visible button, completed action
+
 **Business Timeline**:
 A domain-facing chronology of Business Facts for a Business Instance.
 _Avoid_: Technical Trace, Audit Log

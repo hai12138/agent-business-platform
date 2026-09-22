@@ -3,9 +3,85 @@
 ## TASK / STATUS
 
 Phase 4 / S3 — Workflow Runtime Epic, start gate on 2026-09-23.
-**STATUS: FAIL** — implementation is blocked by the user's explicit stop condition 2
-(requires an S1/S2 core Domain Contract change), not by a failed Flowable gate or runtime test.
-**CR-S3-001 is proposed, not approved.** No S3 product implementation has begun.
+CR-S3-001 **A1+A2 approved** by the user on 2026-09-23. Implementation has resumed on
+the same branch. The pre-approval conflict report and handoff below are retained as history;
+their pending/FAIL language is superseded by this approval, not a current acceptance verdict.
+S3 final acceptance remains pending.
+
+**Current STATUS: FAIL** — S3 is incomplete and stopped at unresolved lifecycle decision
+[CR-S3-002](CR-S3-002-human-task-lifecycle.md), under original stop condition 6. The approved
+CR-S3-001 contract foundation below passes its scoped tests; this is not an S1/S2 regression
+or Flowable gate failure. No CR-S3-002 option has been applied.
+
+## Approved execution
+
+- CP0: `67ecf63`, report-only checkpoint.
+- CP1 foundation checkpoint: A2's seven independently granted task actions; opt-in typed v2
+  declarations, designated-user shape, event/status references and unchanged v1 hash/serialization.
+  PostgreSQL save/freeze/history proves old Frozen content survives an explicit new revision.
+  This is a partial A1 implementation: other assignment modes and runtime behavior await the
+  lifecycle decision. No checkpoint is labelled complete for the whole Epic.
+- Confirmed test seams are the approved plan's public Domain/Service/Repository, HTTP, migration,
+  WorkflowEnginePort and browser-visible behavior. Existing S1/S2 assertions remain unchanged.
+- The remaining stop conditions remain in force, including undefined major cross-module state
+  decisions. A1/A2 permits contract extension, not arbitrary lifecycle semantics.
+
+### Current verification — 2026-09-23
+
+- TDD: the seven new permission cases first failed as unknown/invalid actions; they now pass
+  only with independent grants. No matching complete grant, disabled actor, revoked role,
+  Service principal or Platform-only role can authorize them.
+- Definition negatives first exposed accepted dangling/duplicate configuration; validation now
+  rejects unknown/missing/duplicate task nodes, fields/targets, duplicate actions, non-singleton
+  designated assignment, absent completion outcomes and unknown status/event/rule references.
+- PostgreSQL test first exposed reuse of a workflow revision with a different runtime definition;
+  the public ModelingService now rejects it. Explicit revision 2 freezes separately, preserving
+  revision 1's full serialized snapshot and hash. No old test was edited or weakened.
+- Full backend: **514 passed in 101.01 seconds**, no skips/failures, dedicated disposable PostgreSQL
+  enabled. Includes unchanged S1/S2, migration/rollback and target-safety regressions; 21 new cases.
+  The earlier run passed 513 cases; final review added a failing public test proving mandatory
+  action confirmation cannot be disabled, then enforced true-only confirmation and reran all tests.
+- Ruff: PASS. Mypy: **111 source files PASS**. Frontend CI: lint/typecheck/build PASS,
+  **58 files / 256 tests PASS**. Existing Vite chunk warnings remain (main 915.87 kB, BPMN 575.08 kB).
+- Adapter public tests: **10 PASS**. Workflow boundary scanner: **319 files PASS**, negative
+  self-test PASS. Baseline validator PASS. `uv lock --project apps/api --check --offline`: PASS,
+  31 packages; no dependency or lock change. The first attempt via the API Python environment
+  found no uv module; the existing installed uv command completed the check, without installation.
+- Read-only live Figma R03/H10/H12/H17 checked current action/state specifications. No Figma write,
+  frontend code change, browser visual QA, anti-drift browser rerun or new Compose smoke in CP1.
+  Prior GATE-WF-01 remains evidence for the unchanged adapter, not proof of S3 execution.
+
+### Current handoff
+
+| Required field | Result |
+| --- | --- |
+| TASK / STATUS | S3 Workflow Runtime Epic / FAIL: CR-S3-002 decision blocks full implementation. |
+| BRANCH | codex/phase4-s3-workflow-runtime |
+| COMMITS / CHECKPOINTS | CP0 67ecf63; partial CP1 foundation and decision report in this enclosing local commit. CP2–CP6 not implemented. |
+| WORKFLOW DEPLOYMENT / BUSINESS INSTANCE | Not implemented; no TEST execution or stable instance store yet. |
+| RUNTIME STATE MODEL / HUMAN TASK | Typed definition foundation only; persisted runtime state machine pending. |
+| TASK ASSIGNMENT | Designated-user declaration only; eligibility resolution and other modes pending. |
+| TASK ACTIONS / AUTHORIZATION | Seven new finite S1 actions with independent-grant regression evidence; no runtime command endpoint. |
+| CONCURRENCY / IDEMPOTENCY | Existing modeling revision guards preserved/extended; runtime concurrency pending. |
+| TIMER / RUNTIME EVENTS | Typed event/status mapping declaration only; S3 timer integration/Outbox pending. |
+| FAILURE / RECOVERY / TRIGGER CONTRACT / TIMELINE | No S3 implementation or acceptance yet. |
+| DYNAMIC INTERACTION / FRONTEND INTEGRATION | Unchanged; S2 frontend is intentionally v1-only and explicitly rejects v2. CP5 still required. |
+| MIGRATIONS | None added or modified; existing rollback tests passed in the full regression. |
+| API / CONTRACTS | Existing modeling routes recognize opt-in schema 2 via generated OpenAPI; v1 preserved. New v2 contract documents implemented subset/limitations. |
+| TEST RESULT | Backend 514, adapter 10, frontend 256 PASS; lint/typecheck/build/baseline/lock/boundary checks PASS. |
+| DYNAMIC WORKFLOW ACCEPTANCE / S3 FINAL ACCEPTANCE | Not run; not complete. |
+| BASELINE VALIDATION | PASS. Only approved A1/A2 additions recorded; no lifecycle proposal adopted. |
+| SECURITY FINDINGS | No new action inferred from old grants; unknown relationships/state remain deny. No runtime security or penetration-test claim. |
+| FILES | Three backend production files, three new public tests, contracts/index/v1/v2, CONTEXT, three baseline records, this task and CR-S3-002. |
+| ARCHITECTURE DECISIONS | A1/A2 approval recorded; old immutable facts and finite grants retained. CR-S3-002 remains proposed. |
+| LIMITATIONS | A1 is partial; all runtime behavior and final acceptance pending. Automated regression is not live integration or human visual approval. |
+| DEFERRED ITEMS | Original S4/S5/S6/S7/PROD boundaries unchanged; no new dependency, push or PR. |
+| NEXT READY | Decide CR-S3-002, then finish the definition contract and proceed through CP2–CP6 in S3 only. |
+
+All 32 protected files were rehashed and match the CP0 snapshot; they remain outside the commit.
+Domain-modeling separated declaration, grant
+and lifecycle effects; TDD validated compatibility/public seams; Figma design-to-code guidance
+required inspecting live formal specifications rather than promoting Mock examples to rules.
 
 ## Start gate and sources
 
@@ -141,7 +217,7 @@ Do not weaken existing tests or substitute Mock behavior for real integration ac
 checkpoint stages explicit owned paths, reviews the complete staged diff, verifies protected hashes
 and creates a local commit. Stop at S3 handoff; do not begin S4.
 
-## Current handoff
+## Archived pre-approval handoff (superseded)
 
 | Required field | Current result |
 | --- | --- |

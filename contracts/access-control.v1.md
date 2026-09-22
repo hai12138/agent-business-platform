@@ -76,6 +76,13 @@ not a production server. No request parameter or environment switch disables enf
 
 ## Writes, version and rollback
 
+Approved CR-S3-001 A2 adds Business-domain `human_task` actions `submit`, `release`, `transfer`,
+`delegate`, `add_participant`, `withdraw`, `cancel` alongside read/claim/complete/approve/reject/
+return. An old complete/execute grant authorizes none of these new actions. They are independently
+administered scoped permissions, not new bootstrap grants. S3 must supply authoritative task
+relationships/state and enforce the node's versioned action configuration before effects; catalog
+availability is not proof that a runtime endpoint or lifecycle transition is implemented.
+
 Policy replacement is atomic with version change and Outbox. Every request checks current
 PostgreSQL version and subject/role/membership facts; cached policy material is reusable only
 for that exact version. No cached ALLOW decision survives a request. Bootstrap is local-only,

@@ -168,6 +168,14 @@ independent task stores.
 Human Task requires an authorized Human User and current permission/rule checks. Assignment,
 ownership, approval constraints and self-approval restrictions are authoritative facts.
 
+Approved CR-S3-001 A1+A2 (2026-09-23) permits a versioned typed Business Definition extension
+for node assignment, applicable actions and explicit outcome/status mapping. Existing Blueprint
+v1 remains readable with unchanged immutable content and hashes. New executable configuration
+requires an explicit Draft revision and Frozen version; absent or ambiguous configuration cannot
+be inferred from UI fixtures, prompts, generic settings or engine-private state. Freezing alone
+does not grant TEST deployment or action authority. Major undefined lifecycle decisions still
+require explicit approval before implementation.
+
 ## Governance and evidence
 
 ### Asset Registry and Dependency Graph

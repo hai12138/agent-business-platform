@@ -24,3 +24,8 @@ administrative lookup, never authentication or proof that the caller owns that i
 The additive S2 [Business Modeling v1 contract](business-modeling.v1.md) introduces typed Business
 Draft/Revision, proposals, resource binding, readiness and immutable Frozen candidates. Frozen is
 not Published; no Runtime endpoint or implicit administrator grant is added.
+
+Approved CR-S3-001 adds the opt-in [Business Modeling v2 contract foundation](business-modeling.v2.md)
+and independently granted Human Task action catalog entries. This checkpoint preserves v1 and
+introduces no runtime endpoint. The S3 task record separates implemented definitions from pending
+lifecycle decisions, deployment, execution and acceptance.
