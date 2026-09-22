@@ -3,6 +3,31 @@
 Authority: S3 Epic and approved CR-S3-001 A1+A2 / CR-S3-002 A. TEST only. This document
 is updated with implementation checkpoints; it is not a full Epic acceptance claim.
 
+## Durable Human action commands (CP3, incremental implementation)
+
+Actions use a confirmed expected task revision and actor-scoped idempotency key. The current
+stored task, pinned instance/version, typed request and exact proposed participant plan are
+persisted before any engine write. Reserving a task increments its revision without claiming
+the action succeeded. One unresolved action per instance prevents conflicting field/cancellation
+effects. The independent worker must recheck current authorization before a single dispatch.
+Uncertain effects retain the reservation and require read-only evidence; they are never replayed.
+Terminal success atomically records task/participant facts, receipt, events and Outbox; definite
+failure releases the reservation without fabricating completion. New participant IDs are saved
+once, not regenerated during recovery. Operational rollback retains all intents and evidence;
+destructive migration rollback is only the guarded disposable Runtime bundle.
+
+`POST /v1/human-tasks/{task_id}/actions` accepts `TaskActionRequest` and returns 202 with
+`CommandReceipt` (`kind=task`). `GET /v1/human-tasks/{task_id}` requires separate current
+Business `human_task/read` permission and authoritative participant/candidate/applicant relation.
+The existing command-receipt route requires the original Human actor and current action authority;
+Platform administration and Business instance read do not imply task actions. Unknown paths remain
+denied by the authentication boundary. OpenAPI is generated from these typed routes.
+
+At this incremental checkpoint, the worker executes `complete` engine effects (including declared
+Submit/Approve/Reject/Return outcomes where the currently supported graph is ready) and local
+participant aggregation. Claim/Release/Transfer/Delegate/Resolve/Cancel effects are not yet enabled;
+they fail explicitly without an engine write. The full S3 matrix and expanded graph remain pending.
+
 ## Deployment command boundary (CP2)
 
 - The trusted Runtime Service accepts an exact stored Business ID and immutable Version ID.

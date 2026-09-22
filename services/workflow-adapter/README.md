@@ -9,6 +9,13 @@ Flowable alone owns its database, credentials, schema migrations, and `ACT_*` ta
 
 ## Contract and failure boundary
 
+S3 task completion sends its declared outcome and a task-specific platform command marker in
+the same public complete request. Recovery requires an exact ended historic task association and
+that command marker in the same process's historic variables. The worker never treats absence
+from a runtime task page as completion and never replays an uncertain completion. The public
+[Flowable REST task actions and history reference](https://www.flowable.com/open-source/docs/bpmn/ch14-REST)
+defines the transport; pinned 8.0.0 Compose evidence validates this implementation separately.
+
 Operations: health, deploy BPMN, read deployment/definitions, start by exact definition ID,
 read runtime/history instance, list tasks, complete task, inspect Timer jobs. Timer inspection is
 read-only; there is no execute-job shortcut. Task reads expose bounded 100-record pages and total;

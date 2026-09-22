@@ -1,5 +1,6 @@
 """Public adapter contract; real engine integration is a separate explicit gate."""
 
+import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -7,6 +8,47 @@ from uuid import uuid4
 
 import pytest
 from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
+
+
+def test_complete_task_writes_outcome_and_unique_command_marker_atomically() -> None:
+    writes: list[tuple[str, object]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            writes.append(
+                (self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            )
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        result = engine.complete_task(
+            "task:1", "accepted", "platform_command_task1", "command1", str(uuid4())
+        )
+        assert result.error is None
+        assert writes == [
+            (
+                "/runtime/tasks/task%3A1",
+                {
+                    "action": "complete",
+                    "variables": [
+                        {"name": "platform_outcome", "type": "string", "value": "accepted"},
+                        {"name": "platform_command_task1", "type": "string", "value": "command1"},
+                    ],
+                },
+            )
+        ]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
 
 
 def test_task_observation_maps_only_identifiers_and_exposes_bounded_paging() -> None:

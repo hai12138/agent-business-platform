@@ -31,6 +31,7 @@ class EngineRecord:
     ended: bool | None = None
     business_key: str | None = None
     node_id: str | None = None
+    command_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -293,6 +294,71 @@ class WorkflowEngineAdapter:
             b'{"action":"complete"}',
             empty=True,
         )
+
+    def read_task(self, task_id: str, trace_id: str, *, history: bool = False) -> EngineResult:
+        prefix = "/history/historic-task-instances/" if history else "/runtime/tasks/"
+        return self._operation("GET", prefix + quote(task_id, safe=""), trace_id, history=history)
+
+    def complete_task(
+        self, task_id: str, outcome: str, marker: str, command_id: str, trace_id: str
+    ) -> EngineResult:
+        return self._operation(
+            "POST",
+            "/runtime/tasks/" + quote(task_id, safe=""),
+            trace_id,
+            json.dumps(
+                {
+                    "action": "complete",
+                    "variables": [
+                        {"name": "platform_outcome", "type": "string", "value": outcome},
+                        {"name": marker, "type": "string", "value": command_id},
+                    ],
+                }
+            ).encode(),
+            empty=True,
+        )
+
+    def completion_marker(self, instance_id: str, marker: str, trace_id: str) -> EngineResult:
+        body, error = self._request(
+            "GET",
+            "/history/historic-variable-instances?"
+            + urlencode(
+                {
+                    "processInstanceId": instance_id,
+                    "variableName": marker,
+                    "excludeTaskVariables": "true",
+                    "size": 2,
+                    "start": 0,
+                }
+            ),
+            trace_id,
+        )
+        if error:
+            return EngineResult(trace_id, error=error)
+        try:
+            rows = body["data"]
+            if type(body.get("total")) is not int or body["total"] != 1 or len(rows) != 1:
+                return EngineResult(trace_id)
+            row, variable = rows[0], rows[0]["variable"]
+            if (
+                row["processInstanceId"] != instance_id
+                or variable["name"] != marker
+                or not isinstance(variable["value"], str)
+            ):
+                raise ValueError("invalid marker")
+            return EngineResult(
+                trace_id,
+                records=(
+                    EngineRecord(
+                        str(row["id"]),
+                        instance_id=instance_id,
+                        name=marker,
+                        command_id=variable["value"],
+                    ),
+                ),
+            )
+        except (KeyError, IndexError, TypeError, ValueError):
+            return EngineResult(trace_id, error=EngineError("invalid_engine_response"))
 
     def timers(self, instance_id: str, trace_id: str) -> EngineResult:
         return self._operation(

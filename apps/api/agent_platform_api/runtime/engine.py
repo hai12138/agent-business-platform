@@ -64,3 +64,29 @@ class EngineTaskResult(Protocol):
 
 class TaskEnginePort(Protocol):
     def tasks(self, instance_id: str, trace_id: str, *, offset: int = 0) -> EngineTaskResult: ...
+
+
+class EngineActionRecord(EngineTaskRecord, Protocol):
+    @property
+    def ended(self) -> bool | None: ...
+    @property
+    def command_id(self) -> str | None: ...
+
+
+class EngineActionResult(Protocol):
+    @property
+    def records(self) -> tuple[EngineActionRecord, ...]: ...
+    @property
+    def error(self) -> EngineError | None: ...
+
+
+class TaskActionEnginePort(Protocol):
+    def read_task(
+        self, task_id: str, trace_id: str, *, history: bool = False
+    ) -> EngineActionResult: ...
+    def complete_task(
+        self, task_id: str, outcome: str, marker: str, command_id: str, trace_id: str
+    ) -> EngineActionResult: ...
+    def completion_marker(
+        self, instance_id: str, marker: str, trace_id: str
+    ) -> EngineActionResult: ...

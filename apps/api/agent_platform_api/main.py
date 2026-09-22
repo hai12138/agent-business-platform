@@ -36,14 +36,20 @@ from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
     PostgresPlatformRoleRepository,
 )
+from .persistence.runtime_people import PostgresRuntimePeople
 from .persistence.runtime_repository import PostgresRuntimeRepository
+from .persistence.task_command_repository import PostgresTaskCommandRepository
+from .persistence.task_repository import PostgresTaskRepository
 from .role.api import role_error
 from .role.api import router as role_router
 from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
 from .role.service import BusinessRoleService, PlatformRoleService
 from .runtime.api import RUNTIME_ERRORS, runtime_error
 from .runtime.api import router as runtime_router
+from .runtime.authorization import RuntimeAuthorization
 from .runtime.service import RuntimeService
+from .runtime.task_action_service import TaskActionService
+from .runtime.task_service import HumanTaskService
 
 
 class HealthResponse(TypedDict):
@@ -103,6 +109,21 @@ def create_app(
         application.add_exception_handler(runtime_error_type, runtime_error)
     if access_application is not None:
         application.state.access_application = access_application
+        if database_url:
+            application.state.task_action_service = TaskActionService(
+                HumanTaskService(
+                    PostgresTaskRepository(database_url),
+                    application.state.runtime_service.repository,
+                    PostgresBusinessRepository(database_url),
+                    PostgresRuntimePeople(database_url),
+                    RuntimeAuthorization(
+                        access_application.repository,
+                        access_application.directory,
+                        access_application.authorization,
+                    ),
+                ),
+                PostgresTaskCommandRepository(database_url),
+            )
         application.add_middleware(AccessMiddleware, access=access_application)
         if machine_administration is None and database_url:
             machine_administration = MachineAdministration(

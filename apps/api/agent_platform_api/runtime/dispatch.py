@@ -29,7 +29,7 @@ class RuntimeDispatcher:
         self.repository.require_dispatch_boundary()
         with self.repository.transaction():
             receipt = self.repository.receipt(command_id)
-            if receipt.state != "pending":
+            if receipt.kind == "task" or receipt.state != "pending":
                 return receipt
             try:
                 self._authorize(receipt)
@@ -96,7 +96,7 @@ class RuntimeDispatcher:
         self.repository.require_dispatch_boundary()
         with self.repository.transaction():
             receipt = self.repository.receipt(command_id)
-            if receipt.state not in ("dispatching", "outcome_unknown"):
+            if receipt.kind == "task" or receipt.state not in ("dispatching", "outcome_unknown"):
                 return receipt
             if receipt.kind == "start":
                 instance = self.repository.instance(receipt.target_id)

@@ -23,9 +23,14 @@ from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople 
 from agent_platform_api.persistence.runtime_repository import (  # noqa: E402
     PostgresRuntimeRepository,
 )
+from agent_platform_api.persistence.task_command_repository import (  # noqa: E402
+    PostgresTaskCommandRepository,
+)
 from agent_platform_api.persistence.task_repository import PostgresTaskRepository  # noqa: E402
 from agent_platform_api.runtime.authorization import RuntimeAuthorization  # noqa: E402
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher  # noqa: E402
+from agent_platform_api.runtime.task_action_service import TaskActionService  # noqa: E402
+from agent_platform_api.runtime.task_dispatch import TaskDispatcher  # noqa: E402
 from agent_platform_api.runtime.task_observer import TaskObserver  # noqa: E402
 from agent_platform_api.runtime.task_service import HumanTaskService  # noqa: E402
 from workflow_adapter import WorkflowEngineAdapter  # noqa: E402
@@ -55,19 +60,20 @@ def main() -> int:
             AuthorizationService(CasbinAuthorizationEngine()),
         )
         dispatcher = RuntimeDispatcher(runtime, engine, authorization)
-        observer = TaskObserver(
-            HumanTaskService(
-                PostgresTaskRepository(dsn),
-                runtime,
-                PostgresBusinessRepository(dsn),
-                PostgresRuntimePeople(dsn),
-                authorization,
-            ),
-            engine,
+        human = HumanTaskService(
+            PostgresTaskRepository(dsn),
+            runtime,
+            PostgresBusinessRepository(dsn),
+            PostgresRuntimePeople(dsn),
+            authorization,
         )
+        observer = TaskObserver(human, engine)
+        tasks = TaskDispatcher(TaskActionService(human, PostgresTaskCommandRepository(dsn)), engine)
         instance_cursor = None
         while True:
             for receipt in dispatcher.run_once():
+                print(f"{receipt.id} {receipt.kind} {receipt.state}", flush=True)
+            for receipt in tasks.run_once():
                 print(f"{receipt.id} {receipt.kind} {receipt.state}", flush=True)
             instances = runtime.active_instances(after_id=instance_cursor)
             for instance in instances:

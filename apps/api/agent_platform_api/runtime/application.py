@@ -1,18 +1,26 @@
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.domain import SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .authorization import RuntimeAuthorization
 from .domain import BusinessInstance, BusinessStart, CommandReceipt, WorkflowDeployment
 from .service import RuntimeService
+from .task_action_service import TaskActionService
 
 
 class RuntimeApplication:
     """HTTP receives only server-verified actors and commits intents, never engine writes."""
 
-    def __init__(self, access: AccessApplication, service: RuntimeService) -> None:
+    def __init__(
+        self,
+        access: AccessApplication,
+        service: RuntimeService,
+        tasks: TaskActionService | None = None,
+    ) -> None:
         self.access, self.service = access, service
+        self.tasks = tasks
         self.authorization = RuntimeAuthorization(
             access.repository, access.directory, access.authorization
         )
@@ -27,8 +35,12 @@ class RuntimeApplication:
     def receipt(self, command_id: UUID) -> CommandReceipt:
         receipt = self.service.repository.receipt(command_id)
         subject = self.access.current_subject()
-        if subject.id != receipt.actor_id:
+        if subject.kind is not SubjectKind.HUMAN or subject.id != receipt.actor_id:
             raise AccessDeniedError()
+        if receipt.kind == "task":
+            if self.tasks is None:
+                raise AccessDeniedError()
+            return self.tasks.receipt(command_id, subject=subject, trace_id=uuid4())
         if receipt.kind == "deploy":
             self.authorization.require_deployment(subject, receipt.business_id, uuid4())
         else:

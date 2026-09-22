@@ -16,6 +16,35 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP3 continuation — durable completion commands
+
+- Task foundation saved in local `cd1f015`; this continuation remains within CR-S3-002 A.
+- Additive 0011 stores immutable typed action plans and guards command identity/state/revision.
+  Enqueue atomically reserves a task revision with an action-requested event and Outbox. One
+  unresolved action per instance serializes field/cancellation effects. Exact participant IDs
+  survive restart; success/failure persistence rolls back atomically and preserves completed facts.
+- Public Human Task action/read routes and task command receipts use verified Human actors,
+  distinct current S1 grants, Frozen configuration, actor relations, typed fields/rules and
+  current target eligibility. The worker checks current authority again before its single write.
+  Concurrent HTTP requests for one revision yield one 202 and one 409, with one durable request.
+- The completion adapter writes a unique task/command marker atomically with the outcome.
+  Unknown completion remains reserved; exact historic task and matching process marker restore
+  success without another external write. No engine-private DB, provider types or dependency added.
+- Real Compose `.local/workflow-gate/wf-gate-4a77438af70e/result.json` PASS: original gate, prior
+  deployment/start/observation and now real task completion with deliberately lost response,
+  recovered by the actual standalone worker. Red run `wf-gate-768d582acd79` first demonstrated
+  the missing worker dispatch integration; wiring it enabled the unchanged acceptance assertion.
+- This is not full CP3/S3: Claim/Release/Transfer/Delegate/Resolve/Cancel engine effects, advanced
+  graph/Timer/status integration, intervention recovery, list/dynamic interaction projections,
+  Figma/frontend/browser and final A/B/C acceptance remain to implement. Non-enabled task effects
+  fail explicitly without an engine write. No full action-matrix or final runtime acceptance claim.
+- Checkpoint validation: full backend **574 PASS in 113.75s**, including unchanged S1/S2,
+  PostgreSQL concurrent HTTP and composite 0011 rollback; adapter **13 PASS**; Ruff PASS;
+  mypy **150 files PASS**; baseline/boundary (**368 files**, negative self-test)/offline uv
+  consistency PASS. Frontend remains unchanged since 256 tests/lint/typecheck/build PASS earlier
+  this turn; Runtime browser/visual acceptance is still pending. All 32 protected-file hashes
+  match the start snapshot. Full staged diff reviewed; no local evidence or protected path staged.
+
 #### CP3 foundation — task observation and Human work semantics
 
 - CP2 continuation saved in local commit `ea1358bf9c015d12ed82b085872fa4a6f9bde03f`; no push.

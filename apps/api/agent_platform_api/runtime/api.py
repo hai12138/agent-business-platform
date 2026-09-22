@@ -1,5 +1,5 @@
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -20,6 +20,8 @@ from .domain import (
     WorkflowDeployment,
 )
 from .service import RuntimeService
+from .task_action_service import TaskActionService
+from .tasks import HumanTask, TaskActionRequest
 
 router = APIRouter(prefix="/v1", tags=["workflow-runtime"])
 
@@ -51,10 +53,27 @@ def get_runtime(request: Request) -> RuntimeApplication:
     service = getattr(request.app.state, "runtime_service", None)
     if not isinstance(service, RuntimeService):
         raise HTTPException(503, "runtime service is not configured")
-    return RuntimeApplication(access, service)
+    tasks = getattr(request.app.state, "task_action_service", None)
+    return RuntimeApplication(
+        access, service, tasks if isinstance(tasks, TaskActionService) else None
+    )
 
 
 RuntimeDependency = Annotated[RuntimeApplication, Depends(get_runtime)]
+
+
+@router.post("/human-tasks/{task_id}/actions", status_code=202, response_model=CommandReceipt)
+def task_action(task_id: UUID, body: TaskActionRequest, app: RuntimeDependency) -> CommandReceipt:
+    if app.tasks is None:
+        raise HTTPException(503, "task service is not configured")
+    return app.tasks.submit(task_id, body, subject=app.access.current_subject(), trace_id=uuid4())
+
+
+@router.get("/human-tasks/{task_id}", response_model=HumanTask)
+def human_task(task_id: UUID, app: RuntimeDependency) -> HumanTask:
+    if app.tasks is None:
+        raise HTTPException(503, "task service is not configured")
+    return app.tasks.read(task_id, subject=app.access.current_subject(), trace_id=uuid4())
 
 
 @router.post("/workflow-deployments", status_code=202, response_model=CommandReceipt)

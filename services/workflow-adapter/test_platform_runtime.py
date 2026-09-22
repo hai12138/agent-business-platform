@@ -305,3 +305,67 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert task is not None and task.state == "assigned" and task.instance_id == human_instance.id
     assert task.participants[0].user_id == reviewer.id
     assert any(event.event_type == "task.created" for event in repo.events(human_instance.id))
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
+    from agent_platform_api.persistence.task_command_repository import PostgresTaskCommandRepository
+    from agent_platform_api.runtime.task_action_service import TaskActionService
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+    from agent_platform_api.runtime.task_service import HumanTaskService
+    from agent_platform_api.runtime.tasks import TaskActionRequest
+
+    task_actions = TaskActionService(
+        HumanTaskService(
+            PostgresTaskRepository(runtime_database),
+            repo,
+            versions,
+            PostgresRuntimePeople(runtime_database),
+            authorizer,
+        ),
+        PostgresTaskCommandRepository(runtime_database),
+    )
+    action = task_actions.submit(
+        task.id,
+        TaskActionRequest(
+            action="complete",
+            expected_revision=task.revision,
+            idempotency_key="real-complete",
+            confirmed=True,
+        ),
+        subject=Subject(reviewer.id, SubjectKind.HUMAN),
+        trace_id=uuid4(),
+    )
+
+    class LostTaskResponse:
+        def read_task(self, task_id: str, trace_id: str, *, history: bool = False) -> EngineResult:
+            return engine.read_task(task_id, trace_id, history=history)
+
+        def complete_task(
+            self, task_id: str, outcome: str, marker: str, command_id: str, trace_id: str
+        ) -> EngineResult:
+            actual = engine.complete_task(task_id, outcome, marker, command_id, trace_id)
+            assert actual.error is None, actual
+            return EngineResult(trace_id, error=EngineError("injected_response_loss", True))
+
+        def completion_marker(self, instance_id: str, marker: str, trace_id: str) -> EngineResult:
+            return engine.completion_marker(instance_id, marker, trace_id)
+
+    uncertain_action = TaskDispatcher(task_actions, LostTaskResponse()).dispatch(action.id)
+    assert uncertain_action.state == "outcome_unknown", uncertain_action
+    assert PostgresTaskRepository(runtime_database).task(task.id).state == "assigned"
+    reconcile_worker = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("worker.py"))],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert reconcile_worker.returncode == 0, (
+        "task recovery worker failed (provider output withheld)"
+    )
+    assert repo.receipt(action.id).state == "succeeded"
+    completed = PostgresTaskRepository(runtime_database).task(task.id)
+    assert completed.state == "completed" and completed.participants[0].outcome == "accepted"
+    assert completed.id == task.id and completed.instance_id == human_instance.id
+    assert repo.instance(human_instance.id).business_status_id == human_instance.business_status_id
+    assert any(event.event_type == "task.completed" for event in repo.events(human_instance.id))
