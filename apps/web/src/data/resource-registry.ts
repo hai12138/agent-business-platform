@@ -1,7 +1,8 @@
 import { DataError, type Module, type RecordModel, type Scalar } from './contracts';
 import { platform, type PlatformService } from './service';
 import { previewDatabaseFields, previewDatabaseSample } from './resource-fixtures';
-export interface Candidate {name:string;kind:'Query'|'Action'|'Event';input:string;output:string;mapping?:FieldMapping[];sample?:Record<string,unknown>}
+import { API_DOCUMENT_MAX_BYTES, readOpenApiDocument } from './openapi-document';
+export interface Candidate {name:string;kind:'Query'|'Action'|'Event';input:string;output:string;mapping?:FieldMapping[];sample?:Record<string,unknown>;requestSample?:Record<string,unknown>;endpoint?:string;requestSchema?:Record<string,unknown>;responseSchema?:Record<string,unknown>;authentication?:string[]}
 export interface FieldMapping {source:string;target:string;required:boolean;transform:string;type?:string;enum?:Scalar[]}
 export interface SchemaTable {name:string;fields:{name:string;type:string;required:boolean;sensitivity:string}[];relations?:{from:string;to:string;kind:'declared'|'candidate';description:string}[]}
 export function readJson<T>(value:Scalar|undefined,fallback:T):T { try{return JSON.parse(String(value??'')) as T;}catch{return fallback;} }
@@ -29,7 +30,7 @@ export async function discoverCandidates(source:RecordModel,service:PlatformServ
  if(selectedNames?.some(name=>!candidates.some(row=>row.name===name)))throw new DataError('validation','候选已改变，请重新发现');
  const existing=await service.list('capabilities');const result:RecordModel[]=[];
  for(const candidate of candidates.filter(row=>!selectedNames||selectedNames.includes(row.name))){const found=existing.find(row=>row.fields.provider===source.id&&row.name===candidate.name&&row.fields.scope==='enterprise');if(found){result.push(found);continue;}
- result.push(await service.create('capabilities',{name:candidate.name,description:'由数据源发现，等待人工 Review 与测试；未授权生产执行',status:'Draft',fields:{scope:'enterprise',kind:candidate.kind,provider:source.id,input:candidate.input,output:candidate.output,version:'0.1.0-draft',candidate_state:'Needs Confirmation',contract_validation:'待验证',mapping:JSON.stringify(candidate.mapping??[]),sample:JSON.stringify(candidate.sample??{})},links:[source.id]}));}
+ result.push(await service.create('capabilities',{name:candidate.name,description:'由数据源发现，等待人工 Review 与测试；未授权生产执行',status:'Draft',fields:{scope:'enterprise',kind:candidate.kind,provider:source.id,input:candidate.input,output:candidate.output,version:'0.1.0-draft',candidate_state:'Needs Confirmation',contract_validation:'待验证',mapping:JSON.stringify(candidate.mapping??[]),sample:JSON.stringify(candidate.sample??{}),request_sample:JSON.stringify(candidate.requestSample??{}),endpoint:candidate.endpoint??'',request_schema:JSON.stringify(candidate.requestSchema??{}),response_schema:JSON.stringify(candidate.responseSchema??{}),authentication:JSON.stringify(candidate.authentication??[])},links:[source.id]}));}
  return result;
 }
 export async function inspectSourceSchema(source:RecordModel,service:PlatformService=platform) {
@@ -94,19 +95,59 @@ export async function saveEventConfiguration(input:Record<string,string>,service
 }
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 export function inspectApiDocument(apiDocument:string):Candidate[] {
- let schema:Record<string,unknown>;try{schema=object(JSON.parse(apiDocument));}catch{throw new DataError('validation','请选择有效的 OpenAPI JSON 文档');}
- const paths=object(schema.paths);if(!Object.keys(paths).length)throw new DataError('validation','API 文档缺少 paths');
+ const schema=readOpenApiDocument(apiDocument);
+ if(!/^3\.(0|1)\.\d+$/.test(String(schema.openapi)))throw new DataError('validation','OpenAPI 文档：只支持 3.0.x / 3.1.x');
  const candidates:Candidate[]=[];
- for(const [path,methods] of Object.entries(paths))for(const [method,operation] of Object.entries(object(methods))){
-  if(!['get','post','put','patch','delete'].includes(method))continue;
-  const details=object(operation);const responses=object(details.responses);const response=object(Object.entries(responses).find(([code])=>/^2\d\d$/.test(code))?.[1]);
-  const outputSchema=object(object(object(response.content)['application/json']).schema);const properties=object(outputSchema.properties);const required=Array.isArray(outputSchema.required)?outputSchema.required:[];
-  const sample=Object.fromEntries(Object.entries(properties).map(([name,value])=>{const field=object(value);return [name,field.example??(field.type==='number'||field.type==='integer'?0:field.type==='boolean'?false:field.type==='array'?[]:'preview')];}));
-  const parameters=Array.isArray(details.parameters)?details.parameters:[];
-  candidates.push({name:String(details.summary||method.toUpperCase()+' '+path),kind:method==='get'?'Query':'Action',input:parameters.map(value=>String(object(value).name||'')).filter(Boolean).join(', ')||'按请求 Schema 人工确认',output:Object.keys(properties).join(', ')||'按响应 Schema 人工确认',mapping:Object.keys(properties).map(name=>({source:name,target:name,required:required.includes(name),transform:'保持原值'})),sample});
+ const securitySchemes=object(object(schema.components).securitySchemes);
+ function sampleFor(value:unknown):unknown {
+  const field=object(value);if(Object.hasOwn(field,'example'))return field.example;
+  if(Array.isArray(field.enum)&&field.enum.length)return field.enum[0];
+  if(field.type==='object'||field.properties)return Object.fromEntries(Object.entries(object(field.properties)).map(([name,child])=>[name,sampleFor(child)]));
+  return field.type==='number'||field.type==='integer'?0:field.type==='boolean'?false:field.type==='array'?[]:'preview';
  }
- if(!candidates.length)throw new DataError('validation','文档没有支持的操作定义');
+ function mediaExample(media:Record<string,unknown>,contract:Record<string,unknown>) {
+  if(Object.hasOwn(media,'example'))return media.example;
+  const examples=Object.values(object(media.examples));if(examples.length&&Object.hasOwn(object(examples[0]),'value'))return object(examples[0]).value;
+  return sampleFor(contract);
+ }
+ function readOperations(paths:Record<string,unknown>,event=false) {
+  for(const [path,methods]of Object.entries(paths))for(const [method,operation]of Object.entries(object(methods))){
+   if(!['get','post','put','patch','delete','head','options'].includes(method))continue;
+   if(candidates.length>=200)throw new DataError('validation','OpenAPI 文档：候选操作超过 200 项');
+   const details=object(operation);
+   if(Object.keys(object(details.callbacks)).length)throw new DataError('validation','OpenAPI 文档：当前子集不解析 callbacks，请转为独立 3.1 webhooks 定义');
+   const responses=object(details.responses);const response=object(Object.entries(responses).find(([code])=>/^2\d\d$/.test(code))?.[1]);
+   const outputMedia=object(object(response.content)['application/json']);const outputSchema=object(outputMedia.schema);
+   const properties=object(outputSchema.properties);const required=Array.isArray(outputSchema.required)?outputSchema.required:[];
+   const parameterMap=new Map<string,Record<string,unknown>>();
+   for(const value of [...(Array.isArray(object(methods).parameters)?object(methods).parameters as unknown[]:[]),...(Array.isArray(details.parameters)?details.parameters:[])]){const parameter=object(value);if(!parameter.name)throw new DataError('validation','OpenAPI 文档：参数缺少名称');parameterMap.set(String(parameter.in)+':'+String(parameter.name),parameter);}
+   const parameters=[...parameterMap.values()];
+   const inputMedia=object(object(object(details.requestBody).content)['application/json']);const inputSchema=object(inputMedia.schema);
+   const requestSample=Object.fromEntries(parameters.map(parameter=>[String(parameter.name),parameter.example??sampleFor(parameter.schema)]));
+   if(Object.keys(inputSchema).length)requestSample.body=mediaExample(inputMedia,inputSchema);
+   const authentication:string[]=[];const security=details.security??schema.security??[];
+   if(!Array.isArray(security))throw new DataError('validation','OpenAPI 文档：security 声明必须为序列');
+   for(const requirement of security)for(const name of Object.keys(object(requirement))){const declaration=object(securitySchemes[name]);if(!declaration.type)throw new DataError('validation','OpenAPI 文档：认证声明没有对应 securityScheme');authentication.push(name+' ('+String(declaration.type)+(declaration.scheme?'/'+String(declaration.scheme):'')+')');}
+   const inputParts=parameters.map(parameter=>String(parameter.name)+': '+String(object(parameter.schema).type||'待确认'));
+   if(Object.keys(inputSchema).length)inputParts.push('body: '+JSON.stringify(inputSchema));
+   const name=String(details.summary||method.toUpperCase()+' '+path);
+   if(candidates.some(candidate=>candidate.name===name))throw new DataError('validation','OpenAPI 文档：候选名称重复，请区分 summary：'+name);
+   candidates.push({name,kind:event?'Event':['get','head','options'].includes(method)?'Query':'Action',endpoint:event?'Webhook '+path:method.toUpperCase()+' '+path,
+    input:inputParts.join(', ')||'按请求 Schema 人工确认',output:Object.keys(properties).join(', ')||'按响应 Schema 人工确认',
+    mapping:Object.keys(properties).map(name=>{const field=object(properties[name]);return {source:name,target:name,required:required.includes(name),transform:'保持原值',...(typeof field.type==='string'?{type:field.type}:{}),...(Array.isArray(field.enum)?{enum:field.enum as Scalar[]}:{} )};}),
+    sample:object(mediaExample(outputMedia,outputSchema)),requestSample,requestSchema:inputSchema,responseSchema:outputSchema,authentication:[...new Set(authentication)],
+   });
+  }
+ }
+ readOperations(object(schema.paths));readOperations(object(schema.webhooks),true);
+ if(!candidates.length)throw new DataError('validation','OpenAPI 文档没有支持的操作定义');
  return candidates;
+}
+export async function readApiDocumentFile(file:File):Promise<{text:string;candidates:Candidate[]}> {
+ if(!/\.(json|ya?ml)$/i.test(file.name))throw new DataError('validation','请选择 OpenAPI JSON / YAML 文档');
+ if(file.size>API_DOCUMENT_MAX_BYTES)throw new DataError('validation','OpenAPI 文档大小超过 1 MB');
+ let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{throw new DataError('validation','OpenAPI 文档必须为有效 UTF-8');}
+ return {text,candidates:inspectApiDocument(text)};
 }
 export async function registerDataSource(input:Record<string,string>,apiDocument:string,service:PlatformService=platform) {
  if(!input.name?.trim()||!input.endpoint?.trim()||!input.credential_ref?.startsWith('credential://'))throw new DataError('validation','请填写名称、连接地址与 credential:// 凭据引用');

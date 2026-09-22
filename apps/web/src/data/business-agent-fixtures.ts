@@ -67,8 +67,18 @@ export function enrichBusinessAgentFixtures(input: RecordModel[]): RecordModel[]
   }
   const demonstrationDraft=rows.find(row=>row.id==='agent1-draft');if(demonstrationDraft){demonstrationDraft.fields.business_ids=JSON.stringify(['biz1','biz2-published','biz3-published']);demonstrationDraft.links=[...rows.filter(row=>row.module==='capabilities'&&row.fields.scope==='business'&&['biz1','biz2-published','biz3-published'].includes(String(row.fields.business))).map(row=>row.id),'knowledge1'];demonstrationDraft.fields.integration_pending=true;}
   const frozenPolicy=JSON.stringify({fast:'model1',reasoning:'model1',vision:'model-vision',reranker:'model-reranker',fallback:'model1',concurrency:8,rpm:300,tpm:2000000,timeout:45,output:4096,context:65536,retries:1,dailyTokens:3000000,monthlyBudget:3000,dataLocation:'local',cloudFallback:false});
-  for(const agent of rows.filter(row=>row.module==='agents'&&['agent1','agent1-draft'].includes(row.id)))agent.fields.model_policy??=frozenPolicy;
+  for(const agent of rows.filter(row=>row.module==='agents'&&['agent1','agent1-draft'].includes(row.id))){agent.fields.model_policy??=frozenPolicy;agent.fields.priority_display??='标准';agent.fields.priority_display_source??='formal-f9-A02-synthetic-display-only';}
   // Synthetic immutable deployment evidence; never rewrites a persisted deployment.
   for(const deployment of rows.filter(row=>row.module==='deployments'&&['deploy1','deploy2'].includes(row.id))){deployment.fields.model_policy_snapshot??=frozenPolicy;deployment.fields.model_policy_override??=JSON.stringify({concurrency:4,timeout:20});}
+  const orderContract=rows.find(row=>row.id==='cap-purchase-order');
+  if(orderContract){
+    const contractInput='requestId, supplierId, items, amount';
+    orderContract.fields={...orderContract.fields,input:contractInput,input_schema_source:contractInput,input_schema:JSON.stringify([
+      {code:'requestId',type:'string',required:true,meaning:'审批完成的申请编号'},
+      {code:'supplierId',type:'string',required:true,meaning:'已通过准入校验的供应商'},
+      {code:'items',type:'array',required:true,meaning:'采购物品、数量、单价'},
+      {code:'amount',type:'number',required:true,meaning:'采购总金额，不能由模型任意改写'},
+    ]),output:'orderId, status, createdAt, externalReference',execution_binding:'cap3',code:'Purchase.CreateOrder',permission:'Resource: PurchaseOrder\nAction: Create\nScope: 当前业务授权范围\nCondition: 关联申请已审批',precondition:'申请状态必须为已审批；金额与审批记录一致；重试使用同一幂等键。',runtime_entry:'采购审批完成后的创建订单节点',success_condition:'ERP 确认创建且返回可追踪订单编号',contract_events:JSON.stringify(['PurchaseOrderCreated','CreateFailed']),exception_policy:'超时先查询状态，不盲目重复写入；超限转人工',synthetic:true,evidence_source:'formal-f9-c01-synthetic-contract'};
+  }
   return rows;
 }

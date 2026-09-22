@@ -23,12 +23,16 @@ export class MockRepository implements Repository {
   async updateMany(records: readonly RecordModel[]): Promise<RecordModel[]> {
     return (await this.commit({updates:records,creates:[]})).updated;
   }
-  async commit({updates:records,creates}:RepositoryMutation){
-    if(this.storage&&typeof navigator!=='undefined'&&navigator.locks)return navigator.locks.request(KEY,()=>this.commitLocked({updates:records,creates}));
-    return this.commitLocked({updates:records,creates});
+  async commit(mutation:RepositoryMutation){
+    if(this.storage&&typeof navigator!=='undefined'&&navigator.locks)return navigator.locks.request(KEY,()=>this.commitLocked(mutation));
+    return this.commitLocked(mutation);
   }
-  private commitLocked({updates:records,creates}:RepositoryMutation){
+  private commitLocked({updates:records,creates,checks=[]}:RepositoryMutation){
     this.refresh();
+    for(const check of checks){
+      const current=this.rows.find(row=>row.module===check.module&&row.id===check.id);
+      if(!current||current.revision!==check.revision)throw new DataError('conflict','提交前置对象的修订已变化或不存在，请重新检查并确认');
+    }
     const keys=new Set<string>();
     for(const record of records){
       const key=record.module+':'+record.id;

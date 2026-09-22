@@ -11,7 +11,9 @@ The F9 request authorizes frontend corrections against frozen product rules and 
 
 ## Current result — 2026-09-22
 
-**Overall STATUS: FAIL — correction and browser acceptance not yet complete.**
+**Overall STATUS: PASS_WITH_LIMITATIONS — authorized frontend correction and acceptance complete.**
+
+Final result: [F9 final acceptance](../frontend/F9-FINAL-ACCEPTANCE.md). Current map contains169 unique boards /36 groups; required17 representatives all PASS_WITH_MINOR_DIFFERENCE, with no remaining HIGH/MEDIUM finding. Frontend lint/typecheck/build PASS,52 files /222 tests PASS, production Anti-Drift29/29 and negative fixture1/1 PASS, all19 tracked browser runners PASS. Backend unchanged25 tests including4 PostgreSQL integrations PASS. No new dependencies, Backend change, S1-03, Figma write or remote push. Known preview/format/font/layout/size limits are explicit; no production authorization or169-pixel-equality claim.
 F9-01 full source/code audit completed:36 formal Page groups /169 boards, live metadata plus Design Context and screenshots. Supporting H01–H18 and14 shared component variant sets read; no full-conformance claim.
 
 The earlier tool quota blocker was cleared by a successful read check and the user's “继续 F9”. One transient transport interruption was paused and then recovered through an ordinary read check. No quota workaround or cached substitute was used.
@@ -24,16 +26,16 @@ The user-approved D01 exception remains narrowly scoped: replace undefined Busin
 | --- | --- | --- |
 | F9-01 | Complete live design/source/code audit and169-board matrix | Complete; cc9ca23 |
 | F9-02 | Frozen UI Rules | Complete; e7e9e24 |
-| F9-03 | Navigation / CTA | Implemented first pass; 9 browser guard checks PASS; integration pending |
-| F9-04 | Business / Agent | Correction and board-by-board QA in progress |
-| F9-05 | Resource / Knowledge / Test | 36 visible states exercised; visual differences still open |
-| F9-06 | Runtime / Security / System | Correction and result-state QA in progress |
-| F9-07 | User side / H5 | Schema/session/atomic confirmation service implemented; UI correction in progress |
-| F9-08 | Visual and interaction QA | In progress; source audit is NOT browser conformance |
-| F9-09 | Anti-drift checks | Implemented;29 production-browser checks and negative-fixture self-test PASS; final rerun pending |
-| F9-10 | Final regression / handoff | Pending |
+| F9-03 | Navigation / CTA | Complete; visible route/CTA and production anti-drift PASS |
+| F9-04 | Business / Agent | Complete with recorded LOW differences;40 current rows and5 representative comparisons |
+| F9-05 | Resource / Knowledge / Test | Complete;36 states, bounded imports and public contracts PASS |
+| F9-06 | Runtime / Security / System | Complete with preview limits; release concurrency, state evidence and overview QA PASS |
+| F9-07 | User side / H5 | Complete; stable histories, atomic confirmation, persisted retry and H5 branches PASS |
+| F9-08 | Visual and interaction QA | Complete;17 required representatives PASS_WITH_MINOR_DIFFERENCE |
+| F9-09 | Anti-drift checks | Complete; final production29/29 and negative fixture1/1 PASS |
+| F9-10 | Final regression / handoff | Complete with explicit limitations; local final checkpoint, no push |
 
-Implementation is now in progress. First-pass modules share fixture, service and routing integration; do not commit a partial dependency graph or claim a completed stage from smoke coverage. Every checkpoint requires current lint/typecheck/test/build and scoped local commits. Do not stage .local or protected dirty paths.
+Implementation is frozen after final integration. Completed stages use the recorded public-contract, browser and visual evidence, not smoke coverage alone. Every implementation checkpoint passed lint/typecheck/test/build. Do not stage .local or protected dirty paths, and do not start the next phase automatically.
 
 ## Audit deliverables
 
@@ -43,6 +45,10 @@ Implementation is now in progress. First-pass modules share fixture, service and
 - Code Connect queries are seat/plan restricted; mapping existence is UNKNOWN. The repository mapping is not Code Connect verification.
 
 ## Validation
+
+Final validation supersedes the chronological checkpoints below: frontend52 files/222 tests, lint/typecheck/build,19 browser runners, production guard29 plus negative1 PASS. Backend Ruff/mypy29 files and pytest25 including4 database tests PASS. Final report records exact evidence and limitations. Only local commits; user acceptance is next.
+
+Post-checkpoint d5de307ba7dccc917754187158084788cb800c7a: L01–L04 seven browser groups PASS; bounded I02 YAML/local-reference import34 public resource tests and3 actual-upload browser groups PASS. Read-only Repository revision preconditions reject stale or removed dependencies atomically. Shared F8 interaction regression, including original editor/contrast/focus assertions, PASS after formal-route updates and real touch/contrast fixes. O01/O05/P01/P02 and Business/Agent current-map corrections remain underway; full current CI and final17 representative QA are not yet declared. No push or Backend/dependency changes.
 
 11:44 follow-up: lint/typecheck/build PASS;45 files /163 tests PASS; production Anti-Drift29/29 +negative fixture1/1 PASS. D01/header, M01, U01/U06, R10/R13 corrections are locally validated. No Backend/dependency/protected-path edits. Overall remains FAIL because I02 YAML, P02 new-candidate completion, L01 precise layout and final current-map/representative QA closure are still pending. Earlier implementation checkpoint is ad0423fd31dcb0539522e767ca6d75a1d68d480d; no remote push.
 

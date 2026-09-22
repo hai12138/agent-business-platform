@@ -1,5 +1,6 @@
 import { DataError, type RecordModel } from './contracts';
 import { PlatformService, platform } from './service';
+import { readReleaseSnapshot } from './release-snapshot';
 export function stringList(value: unknown): string[] { try { const data:unknown=JSON.parse(String(value??'[]')); return Array.isArray(data)?data.filter((item):item is string=>typeof item==='string'):[]; } catch { return []; } }
 export interface AgentModelPolicy { fast:string; reasoning:string; vision:string; reranker:string; fallback:string; concurrency:number; rpm:number; tpm:number; timeout:number; output:number; context:number; retries:number; dailyTokens:number; monthlyBudget:number; dataLocation:'local'|'cloud'; cloudFallback:boolean }
 export class AgentWorkspaceService {
@@ -29,7 +30,7 @@ export class AgentWorkspaceService {
     if(platformPolicy?.fields.cloud_fallback===false&&policy.cloudFallback)errors.dataLocation='平台禁止云端回退，不能通过下级策略放宽';
     return errors;
   }
-  effectiveModelPolicy(record:RecordModel,platformPolicy?:RecordModel,deployment?:RecordModel):{base:AgentModelPolicy;override:Partial<AgentModelPolicy>;effective?:AgentModelPolicy;errors:Record<string,string>;source:'agent-policy'|'deployment-snapshot'} {
+  effectiveModelPolicy(record:RecordModel,platformPolicy?:RecordModel,deployment?:RecordModel):{base:AgentModelPolicy;override:Partial<AgentModelPolicy>;effective?:AgentModelPolicy;errors:Record<string,string>;source:'agent-policy'|'deployment-snapshot';sourceSummary:string} {
     let base=this.modelPolicy(record);const errors:Record<string,string>={};let override:Partial<AgentModelPolicy>={};
     if(deployment){
       if(deployment.fields.agent!==record.id||deployment.fields.version!==record.fields.version)errors.deployment='部署必须引用当前固定 Agent Version';
@@ -47,7 +48,9 @@ export class AgentWorkspaceService {
     for(const key of ['concurrency','rpm','tpm','timeout','output','context','retries','dailyTokens','monthlyBudget'] as const)if(override[key]!==undefined&&effective[key]>base[key])errors[key]='部署覆盖只能收紧 Agent 约束';
     if(base.dataLocation==='local'&&effective.dataLocation!=='local'||!base.cloudFallback&&effective.cloudFallback)errors.dataLocation='部署覆盖不能放宽 Agent 数据出口边界';
     Object.assign(errors,this.policyErrors(effective,platformPolicy));
-    return {base,override,effective:Object.keys(errors).length?undefined:effective,errors,source:deployment?'deployment-snapshot':'agent-policy'};
+    const fixed=deployment?readReleaseSnapshot(deployment)?.agent:{id:record.id,version:String(record.fields.version??''),revision:record.revision};
+    const sourceSummary=fixed?'Agent '+fixed.id+' / v'+fixed.version+' / Revision '+fixed.revision:'部署来源快照待验证';
+    return {base,override,effective:Object.keys(errors).length?undefined:effective,errors,source:deployment?'deployment-snapshot':'agent-policy',sourceSummary};
   }
   async saveModelPolicy(record:RecordModel,policy:AgentModelPolicy) {
     await this.editable(record);

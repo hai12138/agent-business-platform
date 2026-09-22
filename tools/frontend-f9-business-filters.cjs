@@ -8,6 +8,8 @@ async function main(){
  const pass=message=>{checks.push(message);console.log('PASS '+message);};
  try{
   await page.goto('http://127.0.0.1:5173/businesses');await page.waitForLoadState('networkidle');
+  assert.deepEqual(await page.getByRole('columnheader').allTextContents(),['业务名称','当前版本','建模事实','准备状态','能力','知识','集成','关联 Agent','最近更新']);
+  assert.equal(await page.locator('.table-scroll').evaluate(element=>element.scrollWidth>element.clientWidth+1),false);pass('all nine formal columns visible without horizontal clipping');
   await page.getByRole('button',{name:'筛选',exact:true}).click();
   const owner=page.getByRole('combobox',{name:'业务负责人',exact:true}),sort=page.getByRole('combobox',{name:'业务排序',exact:true}),keyword=page.getByRole('textbox',{name:'搜索业务',exact:true}),pagination=page.getByRole('navigation',{name:'分页',exact:true});
   await owner.selectOption('合成预览审核人');await sort.selectOption('name');

@@ -131,5 +131,6 @@
 .user-attachment-retry .modal-footer { flex-wrap:wrap; }
 .user-attachment-retry .modal-footer > small { flex:1; }
 .user-mobile .user-attachment-details .field { grid-template-columns:1fr; gap:6px; }
+@media(max-width:760px) { .user-root .button,.user-root .input { min-height:44px; } }
 @media(max-width:1050px) { .user-global-search { margin-left:0; } .user-content-grid { grid-template-columns:minmax(0,1fr); } .user-context { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); } .user-heading > div:last-child { min-width:140px; } }
 @media(max-width:650px) { .user-root:not(.user-mobile) .user-sidebar,.user-root:not(.user-mobile) .user-global-search { display:none; } .user-root:not(.user-mobile) .user-main.content-layout { width:100%; padding:16px; } .user-topbar .brand { font-size:14px; } .user-topbar-account div { display:none; } .user-heading { flex-direction:column; } .user-context { grid-template-columns:1fr; } .user-summary-fields > div { grid-template-columns:110px minmax(0,1fr); } .user-portal-metrics { grid-template-columns:1fr 1fr; } .user-form > .field { display:flex; align-items:stretch; gap:8px; } }

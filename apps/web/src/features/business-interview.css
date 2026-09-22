@@ -1,0 +1,35 @@
+.business-interview-page .formal-three { grid-template-columns:minmax(0,350fr) minmax(0,496fr) minmax(0,340fr); gap:14px; }
+.business-interview-page .formal-three > .card { height:716px; padding:16px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.business-interview-page .formal-three .card-header { margin-bottom:12px; }
+.business-interview-page .formal-three .card-header p { font-size:11px; line-height:18px; }
+.business-interview-page .formal-chat { min-height:0; flex:1; gap:12px; }
+.business-interview-messages { min-height:0; flex:1; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+.business-interview-page .formal-chat-bubble { font-size:12px; line-height:20px; padding:12px; }
+.business-interview-page .formal-chat .form-layout { flex-shrink:0; gap:8px; }
+.business-interview-page .formal-chat textarea { min-height:64px; }
+.business-interview-page .formal-three > .card:nth-child(2) > .spaced { margin-top:12px; }
+.business-interview-page .formal-three > .card:nth-child(2) > .muted { font-size:11px; line-height:18px; }
+.business-interview-page .formal-flow { min-height:0; height:430px; padding:12px; }
+.business-interview-page .flow-terminal { padding:6px; font-size:11px; }
+.business-interview-page .flow-node { min-height:28px; padding:4px; font-size:11px; line-height:18px; }
+.business-interview-page .flow-lane > small { font-size:10px; line-height:14px; }
+.business-interview-page .flow-arrow { line-height:16px; font-size:16px; }
+.business-interview-page .formal-readiness { font-size:11px; padding:10px; gap:8px; margin-top:12px; }
+.business-interview-page .blueprint-graph { height:430px; }
+.business-role-matches { max-height:232px; min-height:0; overflow:auto; flex-shrink:0; gap:8px; }
+.business-role-matches .formal-choice { padding:8px; font-size:11px; line-height:18px; }
+.business-role-matches .button { margin-top:4px; padding:3px 10px; min-height:26px; font-size:11px; }
+.business-capability-matches { max-height:116px; min-height:0; overflow:auto; flex-shrink:0; font-size:11px; line-height:18px; }
+.business-capability-matches .spaced { margin-top:6px; }
+.business-knowledge-matches { max-height:96px; min-height:0; overflow:auto; flex-shrink:0; font-size:11px; line-height:18px; }
+.business-knowledge-matches .formal-choice { margin-top:6px; padding:8px; }
+.business-interview-page .formal-three > .card:last-child > h3 { font-size:13px; margin-top:14px; }
+.business-interview-page .formal-three > .card:last-child > h3:first-of-type { margin-top:0; }
+.business-interview-page .formal-three > .card:last-child > .muted { font-size:11px; line-height:18px; }
+.business-interview-page .formal-three > .card:last-child > .button:last-child { margin-top:auto; align-self:flex-start; }
+.business-interview-page > .card { padding:16px; }
+.business-interview-page > .card .card-header { margin-bottom:10px; }
+.business-interview-page > .card .formal-overview { gap:14px; }
+.business-interview-page > .card .alert { padding:10px; font-size:11px; line-height:18px; }
+.business-interview-page > .card .alert .button { float:right; min-height:30px; padding:4px 12px; font-size:11px; }
+@media(max-width:1050px){.business-interview-page .formal-three { grid-template-columns:1fr; }.business-interview-page .formal-three > .card { height:auto; min-height:420px; }.business-interview-messages { max-height:420px; }.business-interview-page .formal-overview { grid-template-columns:1fr; }}

@@ -7,6 +7,13 @@ import { enrichBusinessAgentFixtures } from './business-agent-fixtures';
 import { AgentWorkspaceService } from './agent-workspace';
 const setup=()=>{const platform=new PlatformService(new MockRepository(undefined,enrichBusinessAgentFixtures(initialRecords())),new HttpRepository());return {platform,agent:new AgentWorkspaceService(platform)};};
 describe('Agent workspace public commands',()=>{
+  it('projects a compact frozen source summary instead of rendering structured Deployment snapshot JSON',async()=>{
+    const {platform,agent}=setup(),published=await platform.get('agents','agent1'),upper=await platform.get('policies','policy1'),deployment=await platform.get('deployments','deploy1');
+    const projected=agent.effectiveModelPolicy(published,upper,deployment);
+    expect(projected.sourceSummary).toBe('Agent agent1 / v1.0.0 / Revision 1');
+    expect(agent.effectiveModelPolicy(published,upper,{...deployment,fields:{...deployment.fields,snapshot:'legacy-evidence'}}).sourceSummary).toBe('部署来源快照待验证');
+    expect(await platform.get('deployments',deployment.id)).toEqual(deployment);
+  });
   it('projects a frozen deployment policy and rejects overrides that loosen its Agent boundary',async()=>{
     const {platform,agent}=setup(),published=await platform.get('agents','agent1'),upper=await platform.get('policies','policy1'),deployment=await platform.get('deployments','deploy1');
     const snapshot={...agent.modelPolicy(published),concurrency:8,timeout:45,dailyTokens:3000000};

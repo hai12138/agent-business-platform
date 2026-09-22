@@ -1,3 +1,25 @@
 .formal-list-layout .business-list-filters { align-items: flex-end; }
 .business-list-filters > .field { min-width: 180px; }
 .business-list-filters .field > select.input { flex: none; }
+.business-list-page .formal-list-layout { grid-template-columns:minmax(0,1010fr) minmax(260px,328fr); }
+.business-list-page .formal-list-layout > .card { padding:16px; }
+.business-list-page .table-scroll { width:100%; max-height:calc(100vh - 392px); overflow:auto; }
+.business-list-page .table-scroll table { table-layout:fixed; width:100%; min-width:0; font-size:11px; }
+.business-list-page .table-scroll th,.business-list-page .table-scroll td { padding:10px 8px; white-space:normal; overflow-wrap:anywhere; }
+.business-list-page .table-scroll td { height:92px; }
+.business-list-page .table-scroll th:nth-child(1) { width:25%; }
+.business-list-page .table-scroll th:nth-child(2) { width:10%; }
+.business-list-page .table-scroll th:nth-child(3) { width:10%; }
+.business-list-page .table-scroll th:nth-child(4) { width:12%; }
+.business-list-page .table-scroll th:nth-child(5),.business-list-page .table-scroll th:nth-child(6),.business-list-page .table-scroll th:nth-child(7) { width:5%; }
+.business-list-page .table-scroll th:nth-child(8) { width:11%; }
+.business-list-page .table-scroll th:nth-child(9) { width:17%; }
+.business-list-page .table-scroll td .badge { white-space:normal; }
+.business-list-page .table-scroll td:first-child small { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.business-list-page .table-scroll tr:has([data-selected=true]) { background:var(--blue-soft); }
+.business-list-page .formal-list-layout > aside > .card { padding:16px; }
+.business-list-page .formal-metrics > div { padding:12px; }
+.business-list-page .formal-metrics > div:nth-child(2) { background:#f2eeff; }
+.business-list-page .formal-metrics > div:nth-child(3) { background:#e8f7ef; }
+.business-list-page .formal-metrics > div:nth-child(4) { background:#fff0f3; }
+@media(max-width:1050px){.business-list-page .formal-list-layout { grid-template-columns:1fr; }.business-list-page .table-scroll table { min-width:780px; }}

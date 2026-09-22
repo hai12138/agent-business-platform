@@ -7,9 +7,10 @@ const setup=()=>new PlatformService(new MockRepository(),new HttpRepository('/ap
 describe('preview operations contracts',()=>{
   it('compares actual output and blocks promotion until all regression cases pass',async()=>{
     const s=setup();const deployment=await deployAgent('agent1',s);
-    await expect(promoteDeployment(deployment,s)).rejects.toThrow('回归');
+    const confirmation={actorId:'u1',reason:'已核对同版本候选和影响',confirmed:true};
+    await expect(promoteDeployment(deployment,s,confirmation)).rejects.toThrow('回归');
     for(const test of await s.list('tests'))expect((await runTest(test,false,s)).status).toBe('通过');
-    const prod=await promoteDeployment(deployment,s);
+    const prod=await promoteDeployment(deployment,s,confirmation);
     expect(prod.fields.version).toBe(deployment.fields.version);expect(prod.fields.snapshot).toBe(deployment.fields.snapshot);
     const channel=await s.get('channels','channel1');const changed=await bindChannel(channel,prod,s);expect(changed.fields.deployment).toBe(prod.id);
     const rollback=await bindChannel(changed,deployment,s);expect(rollback.fields.deployment).toBe(deployment.id);

@@ -1,8 +1,24 @@
 # F9 correction checkpoint — 2026-09-22
 
-Overall **FAIL / IN PROGRESS**. This is implementation evidence, not a full169-board conformance certificate. The original [source audit](F9-CONFORMANCE-AUDIT.md) and [169-board map](FIGMA_IMPLEMENTATION_MAP.md) remain the pre-correction record; this document tracks corrections after that baseline.
+Overall **PASS_WITH_LIMITATIONS** for the authorized Mock/Hybrid frontend scope. The [final acceptance report](F9-FINAL-ACCEPTANCE.md) contains all required handoff fields,17 explicit representative visual verdicts and remaining limits. The original [source audit](F9-CONFORMANCE-AUDIT.md) preserves pre-correction findings; the [169-board map](FIGMA_IMPLEMENTATION_MAP.md) now describes current code, public seams and specific residuals, not the old baseline.
+
+## Final integrated gate
+
+2026-09-22 12:49 frozen application snapshot: lint/typecheck PASS;52 files /222 tests PASS; production build PASS (main862.79 KB/gzip247.48 KB, BPMN575.08 KB/gzip165.69 KB). Fresh production Anti-Drift29/29 plus negative fixture1/1 PASS. All19 tracked F9 browser runners PASS, including36 resource states, Login7, security overview4, imports7, XLSX22, desktop/H5 user chains and history. Existing F8 interactions PASS. Backend Ruff/mypy and25 unchanged tests including4 PostgreSQL integration tests PASS. No HIGH/MEDIUM residual in the current169-node matrix; all17 required representatives PASS_WITH_MINOR_DIFFERENCE.
+
+Final corrections close L01–L04, I02 YAML/local refs, P01 honest multi-source aggregates, P02 explicit authorized confirmation with atomic read-set checks, O01/O05 fact-based overview, B01/B02/C01 structure, M13 shared feedback and safe snapshot summary. A02 read-only synthetic priority, bounded import syntax, source/sample/font differences, unavailable real integrations and bundle warning are disclosed limits. Earlier sections below are chronological checkpoint evidence, not current blockers.
 
 ## Stable regression observation
+
+### Post-d5de307 correction slice (closed by final gate above)
+
+Backend unchanged final rerun: Ruff PASS; mypy29 files PASS; root pytest25 PASS including4 PostgreSQL integration/migration tests. Used only the existing digest-pinned cached image with `--pull never` and the repository's dedicated tmpfs test database. The temporary test container/network were removed afterwards; only reproducible synthetic test data was discarded. validate_s0 remains PASS_WITH_LIMITATIONS with the same4 recorded S0 limitations.
+
+- L01–L04: formal 704:744 columns and 440×720 login card; failure return no longer accidentally submits; two-action expired/SSO dialogs; expiry clears the preview actor immediately and an explicitly supplied registered internal return route resumes only after login. External return URLs are ignored. Seven browser groups PASS; passwords remain empty/read-only and no real OIDC is claimed.
+- I02: bounded YAML + local-reference import, declarative request/response/auth/webhook candidate metadata, actual file-upload validation and G01 persistence receipt. Public resource tests34 PASS, YAML browser3 groups and original resource9 flows PASS. See bounded-subset notes in BACKEND_CONTRACT_GAPS.md; no new parser dependency.
+- Repository: optional read-only revision preconditions are checked inside the same Mock commit lock as writes. Public RED→GREEN demonstrates a second workspace disabling the actor rejects the entire command without a receipt or channel mutation; success does not revise read-only dependencies; removed dependencies fail closed.
+- Shared regression: existing F8 interaction checks now enter the formal flow tab before retaining all BPMN assertions and use the formal H5 route for H5 assertions. A new narrow-desktop touch assertion exposed and fixed a real sub-44px button. Amber/red/green small-text tints were minimally deepened to retain the existing4.5:1 contrast check (current minimum4.66); brand #0066CC unchanged. Keyboard, focus, reduced motion, notification, editor and320/390/768 user layout checks PASS.
+- Latest root rerun: D01 browser3, Login7 and shared feedback4 groups PASS, zero reported page errors. Business/Agent, P01/P02 and O01/O05 corrections plus final current-map/representative QA and full integrated gate are still in progress. These scoped results do not supersede the full-suite count below until the next frozen run.
 
 11:44 local follow-up snapshot: lint/typecheck/build PASS, **45 files /163 tests PASS**, production Anti-Drift29/29 and negative-fixture1/1 PASS. Main826.18 KB / gzip235.16 KB; BPMN575.08 KB / gzip165.69 KB. Latest import7, shared feedback4, navigation9, resource-final4, shell6 and dashboard3 browser groups PASS, with no reported page errors. Application changes are frozen for the next local checkpoint; this is not final conformance.
 

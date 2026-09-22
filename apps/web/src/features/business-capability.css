@@ -1,0 +1,27 @@
+.business-capability-detail { display:grid; grid-template-columns:minmax(0,780fr) minmax(280px,420fr); gap:16px; align-items:start; }
+.business-capability-detail .card { padding:16px; }
+.business-capability-detail { font-size:12px; line-height:20px; }
+.business-capability-detail .muted { font-size:11px; line-height:18px; }
+.business-capability-detail .stack { gap:14px; }
+.business-contract-heading { display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
+.business-contract-heading h2 { font-size:18px; line-height:28px; }
+.business-contract-heading .badge { min-width:140px; text-align:center; }
+.business-contract-heading .badge:last-child { min-width:0; }
+.business-contract-selector.input { max-width:240px; width:auto; height:28px; padding:0 22px 0 0; border:0; font-size:18px; font-weight:700; }
+.business-contract-facts { display:grid; gap:10px; margin-block:10px; }
+.business-contract-facts > div { display:grid; grid-template-columns:106px minmax(0,1fr); gap:12px; }
+.business-contract-facts dt { color:var(--muted); font-size:12px; }
+.business-contract-facts dd { margin:0; }
+.business-capability-detail table { width:100%; table-layout:fixed; min-width:0; }
+.business-capability-detail th,.business-capability-detail td { white-space:normal; overflow-wrap:anywhere; font-size:12px; }
+.business-capability-detail th:nth-child(1) { width:30%; }.business-capability-detail th:nth-child(2) { width:32%; }
+.business-capability-detail td { height:46px; font-size:11px; line-height:18px; }
+.business-capability-detail .spaced { margin-top:10px; }
+.business-contract-output { color:var(--blue); margin-bottom:12px; }
+.business-contract-context h3 { margin-top:16px; margin-bottom:8px; }
+.business-contract-permission { white-space:pre-wrap; overflow-wrap:anywhere; }
+.business-contract-binding { padding:12px; border-radius:8px; background:var(--blue-soft); color:var(--blue); }
+.business-contract-binding strong { font-size:12px; font-weight:500; }
+.business-contract-binding small { display:block; color:var(--muted); margin-top:6px; }
+.business-contract-source { display:block; margin-top:16px; }
+@media(max-width:1000px){.business-capability-detail{grid-template-columns:1fr;}}

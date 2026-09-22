@@ -3,7 +3,7 @@ import { captureReleaseSnapshot } from './release-snapshot';
 /** Synthetic stable-ID facts. Never infer identity or authorization from a name. */
 export function enrichRuntimeFixtures(records: RecordModel[]): RecordModel[] {
   const evidence: Record<string, Record<string, Scalar>> = {
-    u1: { username: 'zhangsan', email: 'zhangsan@example.test', external_id: 'EMP-001', source_system: 'demo-directory', audit_export: false, control_plane_permissions: '["role.manage"]' },
+    u1: { username: 'zhangsan', email: 'zhangsan@example.test', external_id: 'EMP-001', source_system: 'demo-directory', audit_export: false, control_plane_permissions: '["role.manage","release.publish"]' },
     u2: { username: 'lisi', email: 'lisi@example.test', external_id: 'EMP-002', source_system: 'demo-directory', audit_export: true, control_plane_permissions: '[]' },
     u3: { username: 'wangwu', external_id: 'EMP-003', source_system: 'demo-directory' },
     pr1: { code: 'business_designer', member_ids: '["u1"]', menu_permissions: '{"businesses.view":true,"businesses.edit":true,"businesses.designer.view":true,"businesses.designer.edit":true,"businesses.designer.nodes.view":true,"businesses.designer.nodes.edit":true,"businesses.designer.roles.view":true,"businesses.designer.roles.edit":true,"businesses.versions.view":true,"businesses.versions.edit":true,"businesses.versions.publish":false}' },

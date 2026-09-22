@@ -73,3 +73,9 @@
  .resource-metrics-six { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .resource-layout .card-header { display:block; }
 }
+.api-connection-details summary{cursor:pointer;color:var(--muted);font-size:12px;padding-bottom:8px}
+.api-discovery-table table{table-layout:fixed}
+.api-discovery-table th:first-child{width:28%}
+.api-discovery-table th:nth-child(2){width:45%}
+.api-discovery-table td{overflow-wrap:anywhere}
+.api-candidate-state{color:var(--amber)}

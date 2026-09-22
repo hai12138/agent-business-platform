@@ -1,8 +1,9 @@
 /* F9: formal Figma foundations; approved primary-blue override. No font download. */
 :root {
-  --green: #16865c;
-  --red: #d93045;
-  --amber: #ad6200;
+  --green: #147c54;
+  --red: #cb2d42;
+  /* Small warning copy retains the formal amber hue while meeting 4.5:1 on its tint. */
+  --amber: #a55d00;
   --purple: #7257cc;
   --font-ui: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
   --text-title: 28px;

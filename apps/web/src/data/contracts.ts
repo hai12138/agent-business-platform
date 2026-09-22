@@ -11,7 +11,7 @@ export interface RecordModel {
   fields: Record<string, Scalar>; links: string[];
 }
 export type RecordInput = Pick<RecordModel, 'name' | 'description' | 'fields'> & { status?: string; links?: string[] };
-export interface RepositoryMutation { updates: readonly RecordModel[]; creates: readonly {module:Module;id:string;input:RecordInput}[] }
+export interface RepositoryMutation { updates: readonly RecordModel[]; creates: readonly {module:Module;id:string;input:RecordInput}[]; checks?: readonly Pick<RecordModel,'module'|'id'|'revision'>[] }
 export interface MutationResult {updated:RecordModel[];created:RecordModel[]}
 export interface Repository {
   list(module: Module): Promise<RecordModel[]>;

@@ -2,6 +2,7 @@ import { DataError, type RecordModel } from './contracts';
 import { platform, type PlatformService } from './service';
 import { checkedTask } from './runtime';
 import { captureReleaseSnapshot } from './release-snapshot';
+import { confirmPromotion,type ReleaseConfirmation } from './release';
 /** Deterministic preview adapter, not a model evaluation or authorization engine. */
 export async function runTest(test: RecordModel, fail = false, service: PlatformService = platform) {
   const agent = await service.get('agents', String(test.fields.agent));
@@ -22,11 +23,9 @@ export async function deployAgent(agentId: string, service: PlatformService = pl
   const snapshot=captureReleaseSnapshot(agent,dependencies);
   return service.create('deployments',{name:agent.name+' · TEST',description:'Agent Version 部署快照',status:'运行中',fields:{agent:agent.id,version:agent.fields.version,environment:'TEST',snapshot:JSON.stringify(snapshot),model_policy_snapshot:JSON.stringify(snapshot.modelPolicy),model_policy_override:'{}',health:'verified',runtime_binding:'verified',candidate_channel:options.channelId??'',audience_ids:JSON.stringify(audienceIds)},links:[agent.id]});
 }
-export async function promoteDeployment(record: RecordModel, service: PlatformService = platform) {
-  if (record.fields.environment!=='TEST' || record.status!=='运行中') throw new DataError('conflict','仅运行中的 TEST Deployment 可以晋级');
-  const tests=await service.list('tests');
-  if (!tests.some(test=>test.fields.agent===record.fields.agent && test.status==='通过' && test.fields.version===record.fields.version) || tests.some(test=>test.fields.agent===record.fields.agent && (test.status!=='通过'||test.fields.version!==record.fields.version))) throw new DataError('conflict','请先完成该 Agent 当前版本的全部回归测试');
-  return service.create('deployments',{name:record.name.replace('TEST','PROD'),description:'从 TEST 晋级的同一不可变版本',status:'运行中',fields:{...record.fields,environment:'PROD',promoted_from:record.id},links:[record.id]});
+export async function promoteDeployment(record: RecordModel, service: PlatformService = platform, confirmation?:ReleaseConfirmation) {
+  if(!confirmation)throw new DataError('permission','晋级必须提供独立发布授权与明确确认');
+  return confirmPromotion(record,confirmation,service);
 }
 export async function bindChannel(channel: RecordModel, deployment: RecordModel, service: PlatformService = platform) {
   if(deployment.status!=='运行中') throw new DataError('conflict','渠道只能绑定运行中的部署');

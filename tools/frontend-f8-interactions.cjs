@@ -68,6 +68,8 @@ async function main() {
     }
     console.log('PASS: normal + reduced motion modal / drawer / menu / focus trap');
     await page.goto('http://127.0.0.1:5173/businesses/biz1/designer');
+    // F9 formal B03 opens role lanes first; the retained BPMN editor is on the flow tab.
+    await page.getByRole('tab', { name: '流程图', exact: true }).click();
     const diagram = page.locator('.bpmn-editor .viewport');
     await diagram.waitFor();
     const beforeZoom = await diagram.getAttribute('transform');
@@ -79,6 +81,10 @@ async function main() {
     console.log('PASS: BPMN view controls / required attribution');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('http://127.0.0.1:5173/conversation/agent1');
+    const desktopSend = await page.getByRole('button', { name: '发送', exact: true }).boundingBox();
+    assert.ok(desktopSend.height >= 44, 'Narrow desktop conversation retains a 44px touch target');
+    // F9 has the separately composed formal mobile route, not a scaled desktop screen.
+    await page.goto('http://127.0.0.1:5173/h5?agent=agent1');
     const send = page.getByRole('button', { name: '发送', exact: true });
     const sendBox = await send.boundingBox();
     assert.ok(sendBox.height >= 44, 'H5 send action has a 44px touch target');
@@ -117,7 +123,7 @@ async function main() {
       await page.setViewportSize({ width, height: 844 });
       for (const route of ['/portal', '/conversation/agent1', '/my-work']) {
         await page.goto('http://127.0.0.1:5173' + route);
-        await page.locator('h1').waitFor();
+        await page.getByRole('heading', { level: 1 }).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'No document overflow at ' + width + route);
       }
     }

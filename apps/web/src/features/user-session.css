@@ -1,1 +1,29 @@
-.f9-login .auth-form{max-width:540px;width:100%;justify-self:center}.f9-login .auth-form>.card{padding:36px}.f9-login .auth-form .form-layout{gap:18px}.session-expired,.session-sso{min-height:220px;justify-content:space-between}.session-expired .actions,.session-sso .actions{justify-content:flex-end}.f9-login .auth-brand h2{font-size:32px;line-height:1.6}.f9-login .auth-brand .brand{margin-bottom:84px}@media(max-width:700px){.f9-login .auth-form>.card{padding:24px}.f9-login .auth-brand .brand{margin-bottom:24px}}
+.f9-login.auth-layout{grid-template-columns:minmax(0,704fr) minmax(0,744fr)}
+.f9-login .auth-brand{padding:88px;gap:20px;background:var(--sidebar);border-radius:12px}
+.f9-login .auth-brand .brand{gap:20px;height:56px;margin:0;font-size:18px;line-height:28px}
+.f9-login .auth-brand .brand img{width:40px;height:40px}
+.f9-login .auth-brand h2{font-size:28px;line-height:40px}
+.f9-login .auth-brand>p.muted{font-size:15px;line-height:24px;font-weight:500}
+.f9-login .auth-points{font-size:13px;line-height:22px}
+.f9-login .auth-form{display:flex;align-items:center;justify-content:center;max-width:none;width:100%;padding:40px;min-width:0;border-radius:12px}
+.f9-login .auth-form>.card{width:440px;max-width:100%;height:720px;min-height:720px;padding:32px;display:flex;flex-direction:column;gap:16px}
+.f9-login .auth-form h1{font-size:28px;line-height:40px}
+.f9-login .auth-form .form-layout{gap:16px}
+.f9-login .auth-form .field{gap:16px}
+.f9-login .auth-form .field>label{color:var(--ink)}
+.f9-login .auth-form .input,.f9-login .auth-form .button{height:42px;min-height:42px}
+.f9-login .auth-form .input[readonly]{background:var(--surface)}
+.f9-login .auth-form .field-error{gap:8px}
+.session-expired,.session-sso{display:grid;gap:16px}
+.session-expired .actions,.session-sso .actions{justify-content:flex-start;gap:12px}
+.session-expired .actions>.button,.session-sso .actions>.button{width:224px}
+.session-expired .alert,.session-sso .alert{border-radius:10px}
+.session-expired .alert strong,.session-sso .alert strong{font-size:15px;line-height:24px;font-weight:500;margin-bottom:8px}
+.session-expired .alert>div,.session-sso .alert>div{color:var(--muted)}
+.modal:has(.session-expired),.modal:has(.session-sso){border-radius:12px}
+.modal:has(.session-expired){min-height:374px}
+.modal:has(.session-sso){min-height:352px}
+.modal:has(.session-expired)>.card-header,.modal:has(.session-sso)>.card-header{min-height:28px}
+@media(max-width:560px){.session-expired .actions,.session-sso .actions{display:grid;grid-template-columns:1fr;width:100%}.session-expired .actions>.button,.session-sso .actions>.button{width:100%;min-height:44px}}
+@media(max-width:1150px){.f9-login .auth-brand{padding:40px}.f9-login .auth-form{padding:24px}}
+@media(max-width:760px){.f9-login.auth-layout{grid-template-columns:1fr}.f9-login .auth-brand{padding:28px;gap:16px}.f9-login .auth-brand .brand{height:auto;gap:12px;font-size:16px}.f9-login .auth-brand h2{font-size:24px;line-height:34px}.f9-login .auth-brand>p.muted{font-size:13px;line-height:22px}.f9-login .auth-form{padding:20px}.f9-login .auth-form>.card{padding:24px;min-height:0;height:auto}.f9-login .auth-form .input,.f9-login .auth-form .button{min-height:44px;height:auto}}

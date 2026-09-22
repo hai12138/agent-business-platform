@@ -80,7 +80,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: str
 export type Column<T> = { key: string; title: string; render: (row: T) => ReactNode };
 export function Table<T>({ columns, rows, rowKey, caption }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; caption?: string }) { return <div className="table-scroll"><table>{caption && <caption className="sr-only">{caption}</caption>}<thead><tr>{columns.map(column => <th key={column.key} scope="col">{column.title}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={rowKey(row)}>{columns.map(column => <td key={column.key}>{column.render(row)}</td>)}</tr>)}</tbody></table>{rows.length === 0 && <Empty />}</div>; }
 export function Pagination({ page, count, pageSize = 8, onChange }: { page: number; count: number; pageSize?: number; onChange: (page: number) => void }) { const pages = Math.max(1, Math.ceil(count / pageSize)); return <nav className="pagination" aria-label="分页"><span className="muted">共 {count} 条</span><Button variant="secondary" disabled={page <= 1} onClick={() => onChange(page - 1)}>上一页</Button><span>{page} / {pages}</span><Button variant="secondary" disabled={page >= pages} onClick={() => onChange(page + 1)}>下一页</Button></nav>; }
-export function Modal({ open, title, children, onClose, footer, drawer = false,width }: { open: boolean; title: string; children: ReactNode; onClose: () => void; footer?: ReactNode; drawer?: boolean;width?:number }) {
+export function Modal({ open, title, children, onClose, footer, drawer = false,width,dismissible = true }: { open: boolean; title: string; children: ReactNode; onClose: () => void; footer?: ReactNode; drawer?: boolean;width?:number;dismissible?:boolean }) {
   const ref = useRef<HTMLDialogElement>(null); const id = useId();
   const cancelExit = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
@@ -92,10 +92,10 @@ export function Modal({ open, title, children, onClose, footer, drawer = false,w
   }, [open]);
   const dismiss = () => {
     const dialog = ref.current;
-    if (!dialog || dialog.dataset.motion === 'exit') return;
+    if (!dialog || !dismissible || dialog.dataset.motion === 'exit') return;
     cancelExit.current = afterExit(dialog, () => { dialog.close(); onClose(); });
   };
-  return <dialog ref={ref} aria-labelledby={id} style={width?{width:'min('+width+'px, calc(100vw - 32px))'}:undefined} className={drawer ? 'modal drawer' : 'modal'} onCancel={event => { event.preventDefault(); dismiss(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss(); } }}><header className="card-header"><h2 id={id}>{title}</h2><Button variant="ghost" onClick={dismiss}>关闭</Button></header><div className="modal-body">{children}</div>{footer && <footer className="modal-footer">{footer}</footer>}</dialog>;
+  return <dialog ref={ref} aria-labelledby={id} style={width?{width:'min('+width+'px, calc(100vw - 32px))'}:undefined} className={drawer ? 'modal drawer' : 'modal'} onCancel={event => { event.preventDefault(); dismiss(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss(); } }}><header className="card-header"><h2 id={id}>{title}</h2>{dismissible&&<Button variant="ghost" onClick={dismiss}>关闭</Button>}</header><div className="modal-body">{children}</div>{footer && <footer className="modal-footer">{footer}</footer>}</dialog>;
 }
 export function Drawer(props: Omit<Parameters<typeof Modal>[0], 'drawer'>) { return <Modal {...props} drawer />; }
 export function Tooltip({ text, children }: { text: string; children: ReactNode }) {
