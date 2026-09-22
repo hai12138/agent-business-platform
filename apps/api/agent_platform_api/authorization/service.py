@@ -1,0 +1,178 @@
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from .catalog import is_known_action
+from .domain import (
+    AuthorizationContext,
+    AuthorizationDecision,
+    DataScope,
+    DecisionEffect,
+    EngineVerdict,
+    PermissionDomain,
+    PermissionPolicy,
+    SubjectKind,
+    TaskActorRelation,
+)
+from .engine import AuthorizationEnginePort, policy_boundaries_match, scope_matches
+
+
+class AuthorizationService:
+    """Consumes current authoritative facts and returns a safe audit-ready decision."""
+
+    def __init__(
+        self, engine: AuthorizationEnginePort, *, clock: Callable[[], datetime] | None = None
+    ) -> None:
+        self._engine = engine
+        self._clock = clock or (lambda: datetime.now(UTC))
+
+    def authorize(
+        self,
+        context: AuthorizationContext,
+        policies: tuple[PermissionPolicy, ...],
+        *,
+        policy_version: int,
+        trace_id: str | None = None,
+    ) -> AuthorizationDecision:
+        evaluated_at = self._clock()
+        context = replace(context, evaluated_at=evaluated_at)
+        denial = _invariant_denial(context, policy_version)
+        if denial is None:
+            try:
+                for policy in policies:
+                    validate_policy(policy)
+            except ValueError:
+                denial = "invalid_policy"
+        if denial is None and any(
+            policy_boundaries_match(context, policy) and scope_matches(context, policy) is None
+            for policy in policies
+        ):
+            denial = "facts_unavailable"
+        verdict = (
+            EngineVerdict(DecisionEffect.DENY, denial)
+            if denial
+            else self._engine.evaluate(context, policies)
+        )
+        return AuthorizationDecision(
+            subject_id=context.principal.subject.id,
+            subject_type=context.principal.subject.kind,
+            action=context.action,
+            resource_type=context.resource.resource_type,
+            resource_id=context.resource.id,
+            decision=verdict.decision,
+            decision_code=verdict.decision_code,
+            reason="Access allowed." if verdict.decision.value == "allow" else "Access denied.",
+            policy_version=policy_version,
+            trace_id=trace_id or str(uuid4()),
+            timestamp=evaluated_at,
+        )
+
+
+def _invariant_denial(context: AuthorizationContext, policy_version: int) -> str | None:
+    principal, resource = context.principal, context.resource
+    if context.evaluated_at is None or context.evaluated_at.tzinfo is None:
+        return "invalid_context"
+    if not principal.facts_complete or not resource.facts_complete:
+        return "facts_unavailable"
+    if not principal.enabled:
+        return "principal_disabled"
+    if not isinstance(principal.subject.kind, SubjectKind) or policy_version < 0:
+        return "invalid_context"
+    if not isinstance(resource.domain, PermissionDomain) or not resource.environment.strip():
+        return "invalid_context"
+    if not is_known_action(resource.domain, resource.resource_type, context.action):
+        return "unknown_action"
+    if resource.domain is PermissionDomain.PLATFORM:
+        if resource.business_id is not None or resource.business_version_id is not None:
+            return "invalid_context"
+    elif resource.business_id is None or resource.business_version_id is None:
+        return "invalid_context"
+    if resource.organization_id is not None or resource.unit_id is not None:
+        if resource.organization_enabled is None:
+            return "organization_unavailable"
+        administrative_inspection = (
+            resource.domain is PermissionDomain.PLATFORM
+            and resource.administrative_lifecycle
+            and context.action in ("read", "update")
+        )
+        if resource.organization_enabled is not True and not administrative_inspection:
+            return "organization_unavailable"
+        if resource.unit_id is not None and (
+            resource.organization_id is None
+            or not resource.ancestor_ids
+            or resource.ancestor_ids[-1] != resource.unit_id
+            or len(set(resource.ancestor_ids)) != len(resource.ancestor_ids)
+        ):
+            return "facts_unavailable"
+    if context.organization_id is not None and resource.organization_id != context.organization_id:
+        return "organization_context_mismatch"
+    if resource.resource_type == "human_task":
+        return _human_task_denial(context)
+    return None
+
+
+def _human_task_denial(context: AuthorizationContext) -> str | None:
+    principal, resource = context.principal, context.resource
+    if principal.subject.kind is not SubjectKind.HUMAN:
+        return "human_required"
+    task = resource.human_task
+    if task is None or not task.facts_complete:
+        return "facts_unavailable"
+    if context.action == "approve":
+        if task.forbid_self_approval is None:
+            return "facts_unavailable"
+        if task.forbid_self_approval:
+            if task.applicant is None:
+                return "facts_unavailable"
+            if task.applicant == principal.subject:
+                return "self_approval_denied"
+    related = (
+        (
+            TaskActorRelation.ASSIGNEE in task.allowed_relations
+            and task.assignee == principal.subject
+        )
+        or (
+            TaskActorRelation.OWNER in task.allowed_relations
+            and resource.owner == principal.subject
+        )
+        or (
+            TaskActorRelation.CANDIDATE_ROLE in task.allowed_relations
+            and bool(set(task.candidate_role_ids) & set(principal.business_roles))
+        )
+    )
+    return None if related else "task_relationship_denied"
+
+
+def validate_policy(policy: PermissionPolicy) -> None:
+    """Validate the finite platform policy contract before persistence or evaluation."""
+    if (
+        not isinstance(policy.id, UUID)
+        or not isinstance(policy.role_id, UUID)
+        or not isinstance(policy.domain, PermissionDomain)
+        or not isinstance(policy.effect, DecisionEffect)
+        or not isinstance(policy.scope, DataScope)
+        or not isinstance(policy.enabled, bool)
+        or not is_known_action(policy.domain, policy.resource_type, policy.action)
+        or not policy.environment.strip()
+        or policy.environment != policy.environment.strip()
+        or len(policy.environment) > 64
+        or "\x00" in policy.environment
+    ):
+        raise ValueError("invalid permission policy")
+    if policy.domain is PermissionDomain.PLATFORM:
+        if policy.business_id is not None or policy.business_version_id is not None:
+            raise ValueError("platform policy cannot carry business context")
+    elif not isinstance(policy.business_id, UUID) or not isinstance(
+        policy.business_version_id, UUID
+    ):
+        raise ValueError("business policy requires exact business and version")
+    if policy.scope is DataScope.EXPLICIT_RESOURCES:
+        if (
+            not policy.resource_ids
+            or any(not isinstance(value, UUID) for value in policy.resource_ids)
+            or len(set(policy.resource_ids)) != len(policy.resource_ids)
+        ):
+            raise ValueError("explicit resources require unique stable IDs")
+    elif policy.resource_ids:
+        raise ValueError("resource IDs require explicit resource scope")

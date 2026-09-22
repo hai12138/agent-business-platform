@@ -1,0 +1,92 @@
+from typing import Protocol
+
+from .domain import (
+    AuthorizationContext,
+    DataScope,
+    EngineVerdict,
+    PermissionDomain,
+    PermissionPolicy,
+    SubjectKind,
+)
+
+
+class AuthorizationEnginePort(Protocol):
+    def evaluate(
+        self, context: AuthorizationContext, policies: tuple[PermissionPolicy, ...]
+    ) -> EngineVerdict: ...
+
+
+def policy_matches(context: AuthorizationContext, policy: PermissionPolicy) -> bool:
+    return policy_boundaries_match(context, policy) and scope_matches(context, policy) is True
+
+
+def policy_boundaries_match(context: AuthorizationContext, policy: PermissionPolicy) -> bool:
+    resource = context.resource
+    roles = (
+        context.principal.platform_roles
+        if resource.domain is PermissionDomain.PLATFORM
+        else context.principal.business_roles
+    )
+    return (
+        policy.enabled
+        and policy.role_id in roles
+        and policy.domain is resource.domain
+        and policy.resource_type == resource.resource_type
+        and policy.action == context.action
+        and policy.environment == resource.environment
+        and policy.business_id == resource.business_id
+        and policy.business_version_id == resource.business_version_id
+    )
+
+
+def scope_matches(context: AuthorizationContext, policy: PermissionPolicy) -> bool | None:
+    """None means required facts are unknown, never a nonmatching deny to ignore."""
+    resource, principal = context.resource, context.principal
+    if policy.scope is DataScope.ALL:
+        return True
+    if policy.scope is DataScope.SELF_OWNED:
+        return None if resource.owner is None else resource.owner == principal.subject
+    if policy.scope is DataScope.EXPLICIT_RESOURCES:
+        return None if resource.id is None else resource.id in policy.resource_ids
+    if policy.scope in (
+        DataScope.ORGANIZATION,
+        DataScope.ORGANIZATION_UNIT,
+        DataScope.ORGANIZATION_SUBTREE,
+    ):
+        if principal.subject.kind is SubjectKind.SERVICE:
+            return False
+        if resource.organization_id is None:
+            return None
+        if policy.scope is not DataScope.ORGANIZATION and resource.unit_id is None:
+            return None
+        now = context.evaluated_at
+        if now is None or now.tzinfo is None:
+            return None
+        memberships = tuple(
+            membership
+            for membership in principal.memberships
+            if membership.active
+            and membership.enabled
+            and (
+                membership.effective_from is None
+                or (
+                    membership.effective_from.tzinfo is not None
+                    and membership.effective_from <= now
+                )
+            )
+            and (
+                membership.effective_to is None
+                or (membership.effective_to.tzinfo is not None and now < membership.effective_to)
+            )
+            and membership.organization_id == resource.organization_id
+            and (
+                context.organization_id is None
+                or membership.organization_id == context.organization_id
+            )
+        )
+        if policy.scope is DataScope.ORGANIZATION:
+            return bool(memberships)
+        if policy.scope is DataScope.ORGANIZATION_UNIT:
+            return any(m.unit_id == resource.unit_id for m in memberships)
+        return any(m.unit_id in resource.ancestor_ids for m in memberships)
+    return None

@@ -1,0 +1,48 @@
+from dataclasses import dataclass
+
+from .domain import PermissionDomain
+
+
+@dataclass(frozen=True, slots=True)
+class ActionDefinition:
+    domain: PermissionDomain
+    resource_type: str
+    action: str
+
+
+_PLATFORM_ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("platform_user", ("read", "create", "update")),
+    ("identity_provider", ("read", "create", "update")),
+    ("identity_binding", ("read", "create", "delete")),
+    ("service_identity", ("read", "create", "update")),
+    ("service_identity_binding", ("read", "create", "delete")),
+    ("organization", ("read", "create", "update")),
+    ("organization_unit", ("read", "create", "update", "delete")),
+    ("organization_membership", ("read", "create", "update")),
+    ("external_organization_binding", ("read", "create")),
+    ("platform_role", ("read", "create", "update", "delete")),
+    ("business_role", ("read", "create", "update", "delete")),
+    ("platform_role_assignment", ("read", "assign", "revoke")),
+    ("business_role_assignment", ("read", "assign", "revoke")),
+    ("service_role_assignment", ("read", "assign", "revoke")),
+    ("permission_policy", ("read", "update")),
+)
+
+ADMIN_ACTIONS: tuple[ActionDefinition, ...] = tuple(
+    ActionDefinition(PermissionDomain.PLATFORM, resource_type, action)
+    for resource_type, actions in _PLATFORM_ACTIONS
+    for action in actions
+)
+
+ACTION_CATALOG: tuple[ActionDefinition, ...] = ADMIN_ACTIONS + tuple(
+    ActionDefinition(PermissionDomain.BUSINESS, resource_type, action)
+    for resource_type, actions in (
+        ("business_resource", ("read", "execute")),
+        ("human_task", ("read", "claim", "complete", "approve", "reject", "return")),
+    )
+    for action in actions
+)
+
+
+def is_known_action(domain: PermissionDomain, resource_type: str, action: str) -> bool:
+    return ActionDefinition(domain, resource_type, action) in ACTION_CATALOG
