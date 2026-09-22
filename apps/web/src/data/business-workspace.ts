@@ -1,4 +1,7 @@
-import { DataError, type RecordModel } from './contracts';
+import { DataError, type Module, type RecordModel } from './contracts';
+import { realBlueprint } from './business-api';
+import type { ResourceKind } from './business-modeling-contract';
+import { RealBusinessWorkspace } from './business-workspace-real';
 import { PlatformService, platform } from './service';
 import {appendReminderXml,projectBpmnXml,workflowXml} from './business';
 
@@ -13,6 +16,26 @@ export interface BusinessCapabilityDeclaration {name:string;code:string;version:
 /** Frontend-only Business workspace commands; no Backend domain contract changes. */
 export class BusinessWorkspaceService {
   constructor(private readonly data: PlatformService) {}
+  async related(module:Module,businessId?:string):Promise<RecordModel[]> {
+    if(this.data.modeFor('businesses')!=='api')return this.data.list(module);
+    if(!businessId)return [];
+    const repository=this.data.http.businesses;
+    if(module==='proposals')return repository.proposals(businessId);
+    if(module==='revisions')return repository.history(businessId);
+    if(module==='requirements'){
+      const record=await repository.get(businessId),ready=await repository.readiness(businessId);
+      return realBlueprint(record).requirements.filter(r=>r.kind==='knowledge_asset').map(r=>({
+        id:r.id,module:'requirements',source:'api',name:r.description,description:r.description,
+        revision:record.revision,updatedAt:record.updatedAt,links:[businessId],
+        status:ready.facts.find(f=>f.label==='requirement/'+r.id)?.state??'Needs Confirmation',
+        fields:{business:businessId,source_node:r.source_node_id??'business-interview',source_revision:record.revision,origin:r.origin,required:r.mandatory},
+      }));
+    }
+    const kinds:Partial<Record<Module,ResourceKind>>={'business-roles':'business_role',capabilities:'enterprise_capability',knowledge:'knowledge_asset','data-sources':'data_source'};
+    const kind=kinds[module];
+    if(!kind)throw new DataError('unsupported','该业务上下文尚无真实查询契约');
+    return repository.resources(businessId,kind);
+  }
   blueprint(record: RecordModel): Blueprint {
     if (typeof record.fields.blueprint === 'string') {
       try { const parsed = JSON.parse(record.fields.blueprint) as Blueprint; if (Array.isArray(parsed.nodes) && Array.isArray(parsed.fields)) return structuredClone(parsed); } catch { /* Legacy drafts keep their user-entered workflow projection. */ }
@@ -62,6 +85,7 @@ export class BusinessWorkspaceService {
     return result.created[1];
   }
   async confirmRole(record: RecordModel, nodeId: string, roleId: string) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).bindNode(record,nodeId,roleId,'business_role');
     await this.editable(record);
     const role = await this.data.get('business-roles', roleId);
     if (role.status !== 'enabled') throw new DataError('validation', '请选择已启用的全局业务角色');
@@ -75,6 +99,7 @@ export class BusinessWorkspaceService {
     return this.data.create('businesses', { name, description: source.description, status: 'Draft', fields: { ...source.fields,blueprint:JSON.stringify(blueprint), version: '0.1.0', derived_from: source.id, source_revision: source.revision, readiness: 'Needs Confirmation', role_state: 'Needs Confirmation', tests_passed: false, production_approved: false }, links: [...source.links] });
   }
   async bindCapability(record: RecordModel, nodeId: string, capabilityId: string) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).bindNode(record,nodeId,capabilityId,'enterprise_capability');
     await this.editable(record);
     const capability = await this.data.get('capabilities', capabilityId);
     if (capability.status !== 'Published' || capability.fields.scope !== 'enterprise') throw new DataError('validation', '只能绑定 Published Enterprise Capability');
@@ -87,6 +112,7 @@ export class BusinessWorkspaceService {
     return this.data.save({ ...record, links: [...new Set([...record.links, capability.id])], fields: { ...record.fields, blueprint: JSON.stringify(blueprint), readiness: 'Needs Confirmation', tests_passed: false } });
   }
   async saveField(record: RecordModel, field: BusinessField) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).saveField(record,field);
     await this.editable(record);
     const blueprint = this.blueprint(record);
     if (!field.name.trim() || !/^[A-Za-z][A-Za-z0-9_]*$/.test(field.code) || blueprint.fields.some(item => item.id !== field.id && item.code === field.code)) throw new DataError('validation', '字段名称必填，编码须有效且唯一');
@@ -94,6 +120,7 @@ export class BusinessWorkspaceService {
     return this.data.save({ ...record, fields: { ...record.fields, blueprint: JSON.stringify(blueprint), schema: JSON.stringify(blueprint.fields), readiness: 'Needs Confirmation', tests_passed: false } });
   }
   async readiness(record: RecordModel): Promise<BusinessReadiness> {
+    if(record.source==='api')return this.data.http.businesses.readiness(record.id);
     const blueprint = this.blueprint(record);
     const [roles, caps, knowledge, requirements] = await Promise.all([this.data.list('business-roles'), this.data.list('capabilities'), this.data.list('knowledge'), this.data.list('requirements')]);
     const roleReady = blueprint.nodes.length > 0 && blueprint.nodes.every(node => node.roleConfirmed===true&&roles.some(role => role.id === node.roleRef && role.status === 'enabled'));
@@ -115,6 +142,7 @@ export class BusinessWorkspaceService {
     return {facts,confirmed:facts.filter(fact=>fact.state==='Confirmed'||fact.state==='Not Applicable').length,total:facts.length,design,test,production:test&&record.fields.tests_passed===true&&record.fields.production_approved===true};
   }
   async saveNode(record:RecordModel,node:BusinessNode) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).saveNode(record,node);
     await this.editable(record);const blueprint=this.blueprint(record);
     if(!node.name.trim()||!blueprint.nodes.some(item=>item.id===node.id))throw new DataError('validation','有效节点名称必填');
     blueprint.nodes=blueprint.nodes.map(item=>item.id===node.id?{...item,name:node.name,mode:node.mode,precondition:node.precondition}:item);
@@ -127,6 +155,7 @@ export class BusinessWorkspaceService {
     await this.analyzeKnowledge(saved);return saved;
   }
   async saveWorkflow(record:RecordModel,xml:string) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).saveWorkflow(record,xml);
     await this.editable(record);
     const blueprint=this.blueprint(record);
     // BPMN remains the complete graph. This projection indexes only the task labels and stable task IDs.
@@ -146,6 +175,7 @@ export class BusinessWorkspaceService {
     return this.data.save({...record,fields:{...record.fields,blueprint:JSON.stringify(blueprint),rules:blueprint.rules,sla:blueprint.sla,readiness:'Needs Confirmation',tests_passed:false,production_approved:false}});
   }
   async start(name:string,description:string) {
+    if(this.data.modeFor('businesses')==='api')return new RealBusinessWorkspace(this.data.http.businesses).start(name,description);
     if(!name.trim()||!description.trim())throw new DataError('validation','请填写业务名称和业务目标');
     const names=description.split(/→|；|;|\n/).map(item=>item.trim()).filter(Boolean);
     const blueprint:Blueprint={nodes:names.map((label,index)=>({id:'node-'+index,name:label,kind:'human',roleRef:'',capabilityRef:'',mode:'internal',precondition:''})),fields:[],requiredKnowledge:[],extraDependencies:[],permission:'',rules:'',sla:''};
@@ -154,6 +184,7 @@ export class BusinessWorkspaceService {
     return draft;
   }
   async supplement(record:RecordModel,description:string) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).supplement(record,description);
     await this.editable(record);if(!description.trim())throw new DataError('validation','补充说明不能为空');
     const notes=this.analysisNotes(record);if(!notes.includes(description.trim()))notes.push(description.trim());
     const saved=await this.data.save({...record,description:record.description+'\n'+description.trim(),fields:{...record.fields,interview:String(record.fields.interview??'')+'\n'+description.trim(),analysis_notes:JSON.stringify(notes),readiness:'Needs Confirmation',tests_passed:false,production_approved:false}});
@@ -166,11 +197,13 @@ export class BusinessWorkspaceService {
     return this.data.detectRequirements(record.id,record.revision,candidates.map(node=>({name:node.name+' · 知识依据',description:'业务分析识别：'+node.name+(node.precondition?'；'+node.precondition:''),sourceNode:node.id,required:!/可选|非必需/.test(node.name+' '+node.precondition)})));
   }
   async proposeReminder(record: RecordModel, nodeId: string, hours: number, description: string) {
+    if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).proposeReminder(record,nodeId,hours,description);
     await this.editable(record);
     if (!this.blueprint(record).nodes.some(node => node.id === nodeId) || !Number.isInteger(hours) || hours < 1 || !description.trim()) throw new DataError('validation', '请选择节点并填写正整数提醒时限与说明');
     return this.data.create('proposals', { name: '业务变更提案', description, status: 'Needs Confirmation', fields: { target: record.id, base_revision: record.revision, node_id: nodeId, hours, change_kind: 'reminder' }, links: [] });
   }
   async accept(record: RecordModel, proposal: RecordModel) {
+    if(record.source==='api')return this.data.http.businesses.confirm(record,proposal);
     await this.editable(record);
     const pending = await this.data.get('proposals', proposal.id);
     if (pending.status !== 'Needs Confirmation' || pending.fields.target !== record.id || pending.fields.base_revision !== record.revision) throw new DataError('conflict', '提案基础修订已变化，请重新确认');

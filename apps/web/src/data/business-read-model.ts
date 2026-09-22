@@ -2,14 +2,20 @@ import { DataError,type RecordModel } from './contracts';
 import { platform,type PlatformService } from './service';
 import { BusinessWorkspaceService } from './business-workspace';
 import { stringList } from './runtime';
+import { realBlueprint } from './business-api';
 
-export interface BusinessListSummary {capabilityCount:number;knowledgeCount:number;integrationCount:number;agentCount:number}
+export interface BusinessListSummary {capabilityCount:number;knowledgeCount:number;integrationCount:number|null;agentCount:number|null}
 export interface CapabilityInput {code:string;type:string;required:boolean|null;meaning:string}
 export interface BusinessCapabilityDetail {capability:RecordModel;business:RecordModel;inputs:CapabilityInput[];roles:RecordModel[];bindings:RecordModel[];knowledge:RecordModel[];runtimeEntry:string;successCondition:string;events:string[];exceptionPolicy:string;agentCount:number;deploymentCount:number;evidenceSource:string}
 /** Read-only frontend projection. Counts describe explicit references, not resource readiness. */
 export class BusinessReadModel {
  constructor(private readonly data:PlatformService){}
  async summary(record:RecordModel):Promise<BusinessListSummary>{
+  if(record.source==='api'){
+   const blueprint=realBlueprint(record),bound=(kind:string)=>blueprint.bindings.filter(b=>blueprint.requirements.some(r=>r.id===b.requirement_id&&r.kind===kind));
+   const sources=new Set([...bound('data_source').map(b=>b.reference.resource_id),...blueprint.fields.flatMap(f=>f.source.source?[f.source.source.resource_id]:[])]);
+   return {capabilityCount:blueprint.capabilities.length,knowledgeCount:new Set(bound('knowledge_asset').map(b=>b.reference.resource_id)).size,integrationCount:bound('enterprise_capability').length?null:sources.size,agentCount:null};
+  }
   const [caps,agents]=await Promise.all([this.data.list('capabilities'),this.data.list('agents')]);
   const blueprint=new BusinessWorkspaceService(this.data).blueprint(record),owned=caps.filter(cap=>cap.fields.scope==='business'&&cap.fields.business===record.id);
   const referenced=new Set([...record.links,...blueprint.nodes.map(node=>node.capabilityRef),...owned.map(cap=>String(cap.fields.execution_binding??''))]);

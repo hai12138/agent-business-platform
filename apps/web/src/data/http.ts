@@ -1,3 +1,4 @@
+import { BusinessModelingRepository } from './business-api';
 import { DataError, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
 import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
@@ -5,6 +6,7 @@ export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
 export class HttpRepository implements Repository {
+  readonly businesses=new BusinessModelingRepository(this);
   constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init),private token:MemoryAccessToken=accessToken) {}
   async request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
     let response: Response;
@@ -14,9 +16,10 @@ export class HttpRepository implements Repository {
     if (!response.ok) {if(response.status===401)this.token.clear();throw new DataError(response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');}
     return response.status === 204 ? undefined : response.json();
   }
-  async list(module: Module): Promise<RecordModel[]> { if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', module + ' 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid'); }
-  async get(module: Module, id: string): Promise<RecordModel> { if(module==='platform-roles'||module==='business-roles')return adaptRole(module,await this.request('/'+module+'/'+platformId(id)));if(module==='users')return adaptUser(await this.request('/platform-users/'+platformId(id)));throw new DataError('unsupported', module + '/' + id + ' 详情读取尚未提供 API Contract'); }
+  async list(module: Module): Promise<RecordModel[]> { if(module==='businesses')return this.businesses.list(); if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', module + ' 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid'); }
+  async get(module: Module, id: string): Promise<RecordModel> { if(module==='businesses')return this.businesses.get(id); if(module==='platform-roles'||module==='business-roles')return adaptRole(module,await this.request('/'+module+'/'+platformId(id)));if(module==='users')return adaptUser(await this.request('/platform-users/'+platformId(id)));throw new DataError('unsupported', module + '/' + id + ' 详情读取尚未提供 API Contract'); }
   async create(module: Module, input: RecordInput): Promise<RecordModel> {
+    if(module==='businesses')return this.businesses.create(input);
     const f = input.fields; let path: string; let body: unknown;
     if(module==='platform-roles'||module==='business-roles')return adaptRole(module,await this.request('/'+module,'POST',{name:input.name,code:f.code,description:input.description}));
     switch (module) {
@@ -30,7 +33,7 @@ export class HttpRepository implements Repository {
     }
     return adapt(module, await this.request(path, 'POST', body));
   }
-  async update(record: RecordModel): Promise<RecordModel> { throw new DataError('unsupported', record.module + ' 通用编辑不属于现有 API Contract，请使用明确的生命周期操作'); }
+  async update(record: RecordModel): Promise<RecordModel> { if(record.module==='businesses')return this.businesses.update(record);throw new DataError('unsupported', record.module + ' 通用编辑不属于现有 API Contract，请使用明确的生命周期操作'); }
   async updateMany(records: readonly RecordModel[]): Promise<RecordModel[]> { throw new DataError('unsupported',records.length+' 项多资源发布尚无 API Contract'); }
   async commit():Promise<{updated:RecordModel[];created:RecordModel[]}>{throw new DataError('unsupported','原子业务提交尚无 API Contract');}
   async lifecycle(module: 'users' | 'organizations' | 'units', id: string, status: string) {

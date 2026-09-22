@@ -15,13 +15,13 @@ capabilities recorded below, under its separately approved task and A1+A2 rules.
 | GAP-006 | Membership | List by unit, end membership, change primary | Mock membership view; future commands |
 | GAP-007 | Identity/Organization | Import/diff/batch and external-sync reads | Mock import workflows |
 | GAP-008 | Role/Audit | Role metadata update/import; full Audit Center queries | S1 catalogs/assignments/lifecycle and bounded Platform policy editor use Real API in explicit module API mode; remaining operations stay Mock/unsupported |
-| GAP-009 | Business/Agent | Drafts, revisions, proposals, publish, assembly | Mock versioned frontend contracts |
+| GAP-009 | Business/Agent | Drafts, revisions, proposals, publish, assembly | S2 closes Business create/read/edit, one Draft, typed proposals/confirmation/rejection, revisions, readiness and Frozen candidates through opt-in Real API. Agent assembly and publication remain Mock/unsupported in API-only mode |
 | GAP-010 | Resources | Knowledge, retrieval, providers, events, plugins, lineage | Mock repositories |
 | GAP-011 | Operations | Tests, deployments, rollback, channels, instances, tasks, trace | Mock repositories |
 | GAP-012 | Model/System | Registry, validation, policies, entitlements | Mock reference-only credentials |
 | GAP-013 | End User | Conversation streaming, attachments, runtime actions | S1 adds real PKCE/session for configured API access; End User runtime remains Mock |
 | GAP-014 | Business publication | Atomic Business + explicitly declared Capability publication, immutable version/revision provenance | Frontend Repository.commit only; no guessed HTTP transaction endpoint |
-| GAP-015 | Business analysis | Generated-only Knowledge Requirement detection, stable source-node deduplication | Mock analysis/change commands; no manual requirement creation |
+| GAP-015 | Business analysis | Generated-only Knowledge Requirement detection, stable source-node deduplication | S2 real structured interview/Blueprint analysis generates requirements; explicit Human confirmation and exact-version binding. Real external Knowledge registry/verification remains unavailable; no manual requirement creation |
 | GAP-016 | Knowledge lifecycle | Parse/index jobs, human retrieval verification evidence, scoped document retrieval | Synthetic job/index evidence through resource service; not real RAG evaluation |
 | GAP-017 | Identity/session | Deployment-specific realm/client configuration and real external login acceptance | S1 real PKCE, memory-only bearer and verified current typed principal; default preview retains separate synthetic session |
 | GAP-018 | Runtime authorization | Authoritative future Business/Task runtime resource adapters | S1 real Casbin-backed current authorization/policies/data scope and Control Plane enforcement; Human Task is a typed permission primitive, not Flowable or a Business runtime |
@@ -42,3 +42,21 @@ capabilities recorded below, under its separately approved task and A1+A2 rules.
 OpenAPI discovery under GAP-010 now accepts a deliberately bounded JSON/YAML subset and document-local references. Limits: 1 MiB, 40 nesting levels, 30,000 parsed nodes, 1,000 reference expansions / 50,000 expanded nodes, 200 operations. External/cyclic references, YAML aliases/tags/multiline scalars, duplicate keys and unsupported OpenAPI callbacks fail explicitly. This is not a general YAML/JSON Schema validator, provider caller or event receiver. Imported candidates remain unbound Drafts until explicit public commands; no dependencies were added.
 
 Existing real operations live exclusively in HttpRepository. No guessed future HTTP URL is called. A failed supported HTTP request remains an error, never an automatic mock success. Hybrid keeps mock-origin entities in the preview workspace; explicit real operations use real platform identifiers and return API-origin responses.
+
+## S2 real Business boundary
+
+Set `VITE_MODE_BUSINESSES=api` with the existing configured S1 API/SSO to opt in. Default
+Mock/Hybrid product preview is unchanged. `HttpRepository.businesses` reuses the same authorized
+transport; `RealBusinessWorkspace` adapts structured definitions, never writes Mock proposals or
+uses a Mock resource to satisfy a real readiness gate. Business-scoped roles, capabilities,
+knowledge, requirements, revisions and versions read the S2 context even if the corresponding
+standalone resource module remains preview.
+
+Remaining API-mode limits: authoritative catalogs currently resolve platform-global Business
+Roles and Service Identities only; other registries fail closed. Business derivation, legacy
+free-text rule editing, publication, published-capability version creation and runtime actions
+are not silently mapped to a guessed contract. Typed rule/status/configuration/capability
+definitions are available in S2 Blueprint APIs; the existing UI is not redesigned into a full
+structured editor for every definition. Real Agent usage and unsupported integration aggregates
+remain unknown (`—`), not synthetic zero/success. Lists load the first bounded server page;
+enterprise-scale server-side filtering/pagination remains GAP-027.

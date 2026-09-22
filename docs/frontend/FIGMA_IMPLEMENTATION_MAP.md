@@ -5,6 +5,13 @@ result in the existing Business Designer version/readiness context. B12/B15 rema
 checks/results, not freeze success. No Figma file, page or navigation change is authorized.
 Implementation and visual evidence for this extension are tracked in `../tasks/S2-business-modeling-core.md`.
 
+S2 opt-in Real Business wiring reuses B01/B02/B03/B05/B18 and the existing shared components;
+live context/screenshots for B02 `9:9`, B03 `9:10`, B05 `52:248` and B12 `147:996` informed the
+implementation. The A2 receipt is explicitly Frozen, not a reproduction or reinterpretation of
+B15 publication success. No Figma writes, navigation change or new product page. See
+`../tasks/S2-business-modeling-acceptance.md` for scoped browser/visual evidence and limitations;
+F9's historical per-board evidence below is not relabelled as a fresh whole-product visual audit.
+
 This is the current implementation map. The immutable pre-correction findings remain in [F9 source audit](F9-CONFORMANCE-AUDIT.md); correction checkpoints and measured regression results are recorded in [F9 correction progress](F9-CORRECTION-PROGRESS.md). Per-row evidence and residuals distinguish actual browser state coverage from individually inspected representative visual comparisons.
 
 Date:2026-09-22. 36 formal groups /169 unique boards. Page headings identify the feature; rows identify the board, node, route, React page, shared components, public data seam, mode and current verification. This is repository documentation, NOT a verified Code Connect map. Modal/state boards reuse routes; no169-route requirement. Local screenshot paths are ignored evidence, not published artifacts.

@@ -1,0 +1,145 @@
+import { DataError,type Module,type RecordInput,type RecordModel } from './contracts';
+import { platformId } from './access';
+import type { BusinessBlueprint,BusinessDto,BusinessVersion,Interview,Proposal,Readiness,RegistryResource,ResourceKind } from './business-modeling-contract';
+import type { Blueprint,BusinessReadiness } from './business-workspace';
+
+interface ModelingTransport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
+function object(value:unknown):Record<string,unknown>{
+ if(!value||typeof value!=='object'||Array.isArray(value))throw new DataError('validation','业务响应格式无效');
+ return value as Record<string,unknown>;
+}
+export function decodeBlueprint(value:unknown):BusinessBlueprint{
+ const row=object(value),metadata=object(row.metadata);
+ if(row.schema_version!=='1'||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
+ for(const key of ['requirements','bindings','fields','ui_fields','rules','statuses','transitions','capabilities','permission_policies'])if(!Array.isArray(row[key]))throw new DataError('validation','业务蓝图缺少结构化定义');
+ object(row.configuration);
+ if(row.workflow!==null){const workflow=object(row.workflow);if(typeof workflow.bpmn_xml!=='string'||!Array.isArray(workflow.nodes))throw new DataError('validation','流程定义无效');}
+ return row as unknown as BusinessBlueprint;
+}
+function decodeBusiness(value:unknown):BusinessDto{
+ const row=object(value);platformId(String(row.id));platformId(String(row.draft_id));platformId(String(row.owner_id));
+ if(!Number.isInteger(row.revision)||Number(row.revision)<1||typeof row.created_at!=='string'||typeof row.updated_at!=='string')throw new DataError('validation','业务修订回执无效');
+ return {...row,blueprint:decodeBlueprint(row.blueprint)} as unknown as BusinessDto;
+}
+function adaptProposal(value:unknown,businessId:string):RecordModel{
+ const row=object(value);platformId(String(row.id));
+ if(row.business_id!==businessId||!Number.isInteger(row.base_revision)||!['pending','confirmed','rejected'].includes(String(row.status))||!Array.isArray(row.diff)||typeof row.created_at!=='string')throw new DataError('validation','变更提案回执无效');
+ decodeBlueprint(row.proposed);const interview=object(row.interview);
+ if(typeof interview.statement!=='string'||!Array.isArray(interview.operations))throw new DataError('validation','访谈回执无效');
+ const proposal=row as unknown as Proposal;
+ return {id:proposal.id,module:'proposals',source:'api',name:'业务变更提案',description:proposal.interview.statement,status:proposal.status==='pending'?'Needs Confirmation':proposal.status==='confirmed'?'Confirmed':'Rejected',revision:proposal.base_revision,updatedAt:proposal.created_at,links:[businessId],fields:{target:businessId,base_revision:proposal.base_revision,s2_proposal:JSON.stringify(proposal),change_kind:'structured'}};
+}
+export function proposalDefinition(record:RecordModel):Proposal{
+ if(record.source!=='api'||record.module!=='proposals')throw new DataError('validation','需要真实变更提案');
+ const value:unknown=JSON.parse(String(record.fields.s2_proposal));
+ adaptProposal(value,String(record.fields.target));return value as Proposal;
+}
+export function realBlueprint(record:RecordModel):BusinessBlueprint{
+ if(record.source!=='api'||record.module!=='businesses')throw new DataError('validation','需要真实 Business');
+ try{return decodeBlueprint(JSON.parse(String(record.fields.s2_blueprint)));}catch{throw new DataError('validation','真实业务蓝图无效，请重新读取');}
+}
+function project(blueprint:BusinessBlueprint):Blueprint{
+ const binding=(node:string,kind:string)=>{const need=blueprint.requirements.find(r=>r.source_node_id===node&&r.kind===kind);return blueprint.bindings.find(b=>b.requirement_id===need?.id);};
+ return {
+  nodes:(blueprint.workflow?.nodes??[]).filter(n=>n.kind==='human_task'||n.kind==='capability').map(n=>({
+   id:n.id,name:n.name,kind:n.kind==='human_task'?'human':'action',roleRef:binding(n.id,'business_role')?.reference.resource_id??'',
+   roleConfirmed:!!binding(n.id,'business_role'),capabilityRef:binding(n.id,'enterprise_capability')?.reference.resource_id??'',mode:n.execution_mode??'internal',precondition:n.precondition_rule_id??'',
+  })),
+  fields:blueprint.fields.map(f=>({id:f.id,name:f.name,code:f.code??'field_'+f.id.replaceAll('-',''),type:f.field_type==='text'?'string':f.field_type,required:f.required,sensitive:['Sensitive','Restricted'].includes(f.classification),nodes:blueprint.ui_fields.find(ui=>ui.field_id===f.id)?.node_ids??[],validation:Object.values(f.validation).some(v=>Array.isArray(v)?v.length:v!==null)?JSON.stringify(f.validation):''})),
+  requiredKnowledge:blueprint.bindings.filter(b=>blueprint.requirements.some(r=>r.id===b.requirement_id&&r.kind==='knowledge_asset')).map(b=>b.reference.resource_id),
+  extraDependencies:blueprint.requirements.filter(r=>r.mandatory&&!blueprint.bindings.some(b=>b.requirement_id===r.id)).map(r=>r.description),
+  permission:blueprint.permission_policies.map(p=>p.resource_id+'@'+p.version).join('、'),rules:blueprint.rules.map(r=>r.name+' → '+r.decision).join('；'),
+  sla:blueprint.configuration.sla.map(s=>s.node_id+': '+s.deadline_minutes+' 分钟').join('；'),
+ };
+}
+export function adaptBusiness(value:unknown):RecordModel{
+ const business=decodeBusiness(value),blueprint=business.blueprint;
+ return {id:business.id,module:'businesses',name:blueprint.metadata.name,description:blueprint.metadata.purpose,status:'Draft',revision:business.revision,updatedAt:business.updated_at,source:'api',
+  fields:{s2_blueprint:JSON.stringify(blueprint),draft_id:business.draft_id,owner:business.owner_id,version:'Draft · r'+business.revision,
+   blueprint:JSON.stringify(project(blueprint)),workflow:blueprint.workflow?.nodes.filter(n=>n.kind==='human_task'||n.kind==='capability').map(n=>n.name).join(' → ')??'',
+   bpmn_xml:blueprint.workflow?.bpmn_xml??'',readiness:'Needs Confirmation',tests_passed:false,production_approved:false},
+  links:blueprint.bindings.map(b=>b.reference.resource_id)};
+}
+
+/** Real S2 API only. No preview fallback, resource creation, publication or execution. */
+export class BusinessModelingRepository {
+ constructor(private readonly transport:ModelingTransport){}
+ async create(input:RecordInput):Promise<RecordModel>{
+  if(Object.keys(input.fields).length)throw new DataError('validation','真实创建只接受明确的业务名称与目标');
+  return adaptBusiness(await this.transport.request('/businesses','POST',{blueprint:{metadata:{name:input.name,purpose:input.description}}}));
+ }
+ async get(id:string){return adaptBusiness(await this.transport.request('/businesses/'+platformId(id)));}
+ async list(){const rows=await this.transport.request('/businesses');if(!Array.isArray(rows))throw new DataError('validation','业务目录响应无效');return rows.map(adaptBusiness);}
+ async save(record:RecordModel,blueprint:BusinessBlueprint){
+  if(record.source!=='api'||record.status!=='Draft')throw new DataError('validation','只允许修改真实 Active Draft');
+  return adaptBusiness(await this.transport.request('/businesses/'+platformId(record.id)+'/draft','PUT',{expected_revision:record.revision,blueprint}));
+ }
+ async update(record:RecordModel){
+  const blueprint=realBlueprint(record);
+  if(JSON.stringify(project(blueprint))!==record.fields.blueprint)throw new DataError('validation','请使用类型化 Blueprint 编辑命令');
+  return this.save(record,{...blueprint,metadata:{name:record.name,purpose:record.description}});
+ }
+ async propose(record:RecordModel,interview:Interview){
+  return adaptProposal(await this.transport.request('/businesses/'+platformId(record.id)+'/proposals','POST',{expected_revision:record.revision,interview}),record.id);
+ }
+ async proposals(id:string){
+  const rows=await this.transport.request('/businesses/'+platformId(id)+'/proposals');
+  if(!Array.isArray(rows))throw new DataError('validation','提案目录无效');return rows.map(row=>adaptProposal(row,id));
+ }
+ async confirm(record:RecordModel,proposal:RecordModel){
+  if(proposal.fields.target!==record.id||proposal.fields.base_revision!==record.revision||proposal.status!=='Needs Confirmation')throw new DataError('conflict','提案基础修订已变化或已关闭');
+  return adaptBusiness(await this.transport.request('/businesses/'+platformId(record.id)+'/proposals/'+platformId(proposal.id)+'/confirm','POST',{expected_revision:record.revision}));
+ }
+ async readiness(id:string):Promise<BusinessReadiness>{
+  const row=object(await this.transport.request('/businesses/'+platformId(id)+'/readiness'));
+  if(!Array.isArray(row.facts)||typeof row.design_ready!=='boolean'||typeof row.test_ready!=='boolean'||row.production_ready!==false)throw new DataError('validation','准备状态回执无效');
+  const ready=row as unknown as Readiness;
+  const states:Record<string,string>={NeedsConfirmation:'Needs Confirmation',MissingDependency:'Missing Dependency',NotApplicable:'Not Applicable'};
+  const facts=ready.facts.map(f=>({label:f.key,state:states[f.state]??f.state,detail:f.detail}));
+  return {facts,confirmed:facts.filter(f=>['Confirmed','Ready','Not Applicable'].includes(f.state)).length,total:facts.length,design:ready.design_ready,test:ready.test_ready,production:false};
+ }
+ async reject(record:RecordModel,proposal:RecordModel){
+  if(proposal.fields.target!==record.id||proposal.status!=='Needs Confirmation')throw new DataError('conflict','提案已关闭或不属于当前业务');
+  return adaptProposal(await this.transport.request('/businesses/'+platformId(record.id)+'/proposals/'+platformId(proposal.id)+'/reject','POST'),record.id);
+ }
+ async bind(record:RecordModel,requirementId:string,resourceId:string,version:string){
+  if(!realBlueprint(record).requirements.some(r=>r.id===requirementId&&r.confirmed))throw new DataError('conflict','先确认业务分析提案，再绑定已有资源');
+  return adaptBusiness(await this.transport.request('/businesses/'+platformId(record.id)+'/bindings','POST',{expected_revision:record.revision,requirement_id:platformId(requirementId),resource_id:platformId(resourceId),version}));
+ }
+ async resources(id:string,kind:ResourceKind,query=''):Promise<RecordModel[]>{
+  const row=object(await this.transport.request('/businesses/'+platformId(id)+'/resources/'+kind+'?query='+encodeURIComponent(query)));
+  if(!Array.isArray(row.candidates))throw new DataError('validation','资源解析响应无效');
+  const modules:Record<ResourceKind,Module>={business_role:'business-roles',data_source:'data-sources',enterprise_capability:'capabilities',model:'models',credential:'assets',service_identity:'users',knowledge_asset:'knowledge',plugin:'plugins',channel:'channels',business_permission_policy:'policies',data_egress_policy:'policies'};
+  return row.candidates.map(value=>{
+   const item=object(value);platformId(String(item.id));
+   if(item.kind!==kind||typeof item.name!=='string'||typeof item.version!=='string'||typeof item.usable!=='boolean')throw new DataError('validation','候选资源无效');
+   const resource=item as unknown as RegistryResource;
+   return {id:resource.id,module:modules[kind],name:resource.name,description:'已有企业资源 · '+resource.version,status:resource.published?'Published':resource.usable?'enabled':'disabled',revision:1,updatedAt:'',source:'api',fields:{version:resource.version,scope:kind==='enterprise_capability'?'enterprise':'',evidence_origin:resource.evidence_origin},links:[]};
+  });
+ }
+ async history(id:string):Promise<RecordModel[]>{
+  const rows=await this.transport.request('/businesses/'+platformId(id)+'/revisions');
+  if(!Array.isArray(rows))throw new DataError('validation','修订历史响应无效');
+  return rows.map(value=>{
+   const row=object(value),blueprint=decodeBlueprint(row.blueprint);
+   if(row.business_id!==id||!Number.isInteger(row.number)||typeof row.created_at!=='string')throw new DataError('validation','修订历史引用无效');
+   return {id:id+':'+row.number,module:'revisions',source:'api',name:'Revision '+row.number,description:blueprint.metadata.purpose,status:'Confirmed',revision:Number(row.number),updatedAt:row.created_at,fields:{target:id,revision:Number(row.number),s2_blueprint:JSON.stringify(blueprint)},links:[id]};
+  });
+ }
+ async versions(id:string):Promise<BusinessVersion[]>{
+  const rows=await this.transport.request('/businesses/'+platformId(id)+'/versions');
+  if(!Array.isArray(rows))throw new DataError('validation','版本目录响应无效');
+  return rows.map(value=>{
+   const row=object(value);platformId(String(row.id));decodeBlueprint(row.blueprint);
+   if(row.business_id!==id||row.status!=='Frozen'||!Number.isInteger(row.revision)||typeof row.integrity_hash!=='string'||! /^[0-9a-f]{64}$/.test(row.integrity_hash))throw new DataError('validation','不可变版本回执无效');
+   return row as unknown as BusinessVersion;
+  });
+ }
+ async freeze(record:RecordModel):Promise<BusinessVersion>{
+  const response=object(await this.transport.request('/businesses/'+platformId(record.id)+'/versions','POST',{expected_revision:record.revision}));
+  const readiness=object(response.readiness);
+  if(response.status!=='Frozen'||response.business_id!==record.id||response.revision!==record.revision||readiness.test_ready!==true||readiness.production_ready!==false||typeof response.integrity_hash!=='string'||! /^[0-9a-f]{64}$/.test(response.integrity_hash))throw new DataError('validation','冻结回执无效');
+  platformId(String(response.id));decodeBlueprint(response.blueprint);
+  return response as unknown as BusinessVersion;
+ }
+}
