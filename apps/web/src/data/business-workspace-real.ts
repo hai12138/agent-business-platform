@@ -12,11 +12,12 @@ function semanticNode(id:string,name:string,kind:WorkflowNode['kind']):WorkflowN
 }
 export function workflowDefinition(xml:string,previous:Workflow|null):Workflow{
  const decode=(value:string)=>value.replaceAll('&quot;','"').replaceAll('&apos;',"'").replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
- const kinds:Record<string,WorkflowNode['kind']>={startEvent:'start',endEvent:'end',userTask:'human_task',manualTask:'human_task',serviceTask:'capability',sendTask:'capability',receiveTask:'capability',exclusiveGateway:'gateway',parallelGateway:'gateway',inclusiveGateway:'gateway'};
- const nodes=[...xml.matchAll(/<(?:[\w.-]+:)?(startEvent|endEvent|userTask|manualTask|serviceTask|sendTask|receiveTask|exclusiveGateway|parallelGateway|inclusiveGateway)\b([^>]*)>/g)].map(match=>{
+ const kinds:Record<string,WorkflowNode['kind']>={startEvent:'start',endEvent:'end',userTask:'human_task',manualTask:'human_task',serviceTask:'capability',sendTask:'capability',receiveTask:'capability',intermediateCatchEvent:'timer',exclusiveGateway:'gateway',parallelGateway:'gateway',inclusiveGateway:'gateway'};
+ const nodes=[...xml.matchAll(/<(?:[\w.-]+:)?(startEvent|endEvent|userTask|manualTask|serviceTask|sendTask|receiveTask|intermediateCatchEvent|exclusiveGateway|parallelGateway|inclusiveGateway)\b([^>]*)>/g)].map(match=>{
   const attrs=Object.fromEntries([...match[2].matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/g)].map(item=>[item[1],decode(item[3])]));
   if(!attrs.id)throw new DataError('validation','流程节点缺少稳定 ID');
   const prior=previous?.nodes.find(n=>n.id===attrs.id),name=attrs.name??prior?.name??(kinds[match[1]]==='start'?'开始':kinds[match[1]]==='end'?'完成':attrs.id);
+  if(kinds[match[1]]==='timer'&&(!prior||prior.kind!=='timer'||!prior.timer_duration_seconds))throw new DataError('unsupported','新增 Timer 需要显式的结构化时长配置；当前编辑仅保留已有配置');
   return {...(prior??semanticNode(attrs.id,name,kinds[match[1]])),name,kind:kinds[match[1]]};
  });
  return {id:previous?.id??crypto.randomUUID(),revision:(previous?.revision??0)+1,bpmn_xml:xml,nodes};

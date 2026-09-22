@@ -17,15 +17,15 @@ capabilities recorded below, under its separately approved task and A1+A2 rules.
 | GAP-008 | Role/Audit | Role metadata update/import; full Audit Center queries | S1 catalogs/assignments/lifecycle and bounded Platform policy editor use Real API in explicit module API mode; remaining operations stay Mock/unsupported |
 | GAP-009 | Business/Agent | Drafts, revisions, proposals, publish, assembly | S2 closes Business create/read/edit, one Draft, typed proposals/confirmation/rejection, revisions, readiness and Frozen candidates through opt-in Real API. Agent assembly and publication remain Mock/unsupported in API-only mode |
 | GAP-010 | Resources | Knowledge, retrieval, providers, events, plugins, lineage | Mock repositories |
-| GAP-011 | Operations | Tests, deployments, rollback, channels, instances, tasks, trace | Mock repositories |
+| GAP-011 | Operations | Tests, deployments, rollback, channels, instances, tasks, trace | S3 closes controlled TEST workflow deployment/start, real instances/tasks/commands and bounded timelines; release, channels, generic test execution and full Trace remain Mock/unsupported |
 | GAP-012 | Model/System | Registry, validation, policies, entitlements | Mock reference-only credentials |
-| GAP-013 | End User | Conversation streaming, attachments, runtime actions | S1 adds real PKCE/session for configured API access; End User runtime remains Mock |
+| GAP-013 | End User | Conversation streaming, attachments, runtime actions | S3 adds opt-in real My Work/detail/Human actions using S1 PKCE/session; Conversation, attachments and authoritative Agent assembly remain Mock/unsupported |
 | GAP-014 | Business publication | Atomic Business + explicitly declared Capability publication, immutable version/revision provenance | Frontend Repository.commit only; no guessed HTTP transaction endpoint |
 | GAP-015 | Business analysis | Generated-only Knowledge Requirement detection, stable source-node deduplication | S2 real structured interview/Blueprint analysis generates requirements; explicit Human confirmation and exact-version binding. Real external Knowledge registry/verification remains unavailable; no manual requirement creation |
 | GAP-016 | Knowledge lifecycle | Parse/index jobs, human retrieval verification evidence, scoped document retrieval | Synthetic job/index evidence through resource service; not real RAG evaluation |
 | GAP-017 | Identity/session | Deployment-specific realm/client configuration and real external login acceptance | S1 real PKCE, memory-only bearer and verified current typed principal; default preview retains separate synthetic session |
-| GAP-018 | Runtime authorization | Authoritative future Business/Task runtime resource adapters | S1 real Casbin-backed current authorization/policies/data scope and Control Plane enforcement; Human Task is a typed permission primitive, not Flowable or a Business runtime |
-| GAP-019 | User confirmation | Generic schema, revision-bound draft edit and atomic idempotent Action confirmation | Mock instance/task creation under one local commit; real command API absent |
+| GAP-018 | Runtime authorization | Authoritative Business/Task runtime resource adapters | S3 closes current S1 checks against persisted instance/task relationships, exact versions and node configuration; every command rechecks, no implicit Platform grant |
+| GAP-019 | User confirmation | Generic schema, revision-bound draft edit and atomic idempotent Action confirmation | S3 real Interaction projection, confirmed revision/key-bound Human commands and TEST start; unknown responses never replay or become Mock success |
 | GAP-020 | Attachments | Context-bound upload, metadata, type/size/access validation and retry | Metadata-only mock, never uploads real file content or creates Knowledge Assets |
 | GAP-021 | Release pipeline | Preflight, exact-version promotion, channel switch, rollback and effective policy drafts | Synthetic deployment snapshots and guarded local commands; no engine/provider integration |
 | GAP-022 | Callback/trace | Trusted event verification, correlation, sequence, deduplication and reconciliation | Synthetic adapter evidence; never treats a browser flag as real signature proof |
@@ -60,3 +60,26 @@ definitions are available in S2 Blueprint APIs; the existing UI is not redesigne
 structured editor for every definition. Real Agent usage and unsupported integration aggregates
 remain unknown (`—`), not synthetic zero/success. Lists load the first bounded server page;
 enterprise-scale server-side filtering/pagination remains GAP-027.
+
+## S3 real Runtime boundary
+
+Explicit `VITE_MODE_WORK=api` or `VITE_MODE_INSTANCES=api` activates the shared real Runtime
+surface on existing My Work, approvals, instance detail, H5 and TEST Playground routes. Configure
+the existing S1 API/SSO; default Mock/Hybrid remains the complete preview. Typed RuntimeRepository
+and RuntimeService use HttpRepository's authenticated transport, read all authorized keyset pages,
+validate associations and separate read errors from empty results. No real request falls back to Mock.
+
+Start uses the exact ready TEST deployment and `admin_test` source. Fields and available actions
+come from current server projections; confirmation captures the task revision and one idempotency
+key. Duplicate clicks share one write; receipt refresh is GET only. Explicit validation failures
+preserve input for correction. Unknown write outcomes require verification, never blind replay.
+Existing v1 Blueprints remain readable; v2 runtime definitions and existing Timer metadata survive
+editing proposals. Creating/configuring runtime declarations remains through the public typed
+Modeling API, not a new fixed template or an inferred UI rule.
+
+Agent-context My Work accepts an explicit `business_id` filter and uses the same real task IDs as
+Global My Work. This is a shared projection, **not** proof of Agent assembly or an Agent-derived
+grant. Absent authoritative assembly context shows a bounded API-mode state; S5 is not implemented.
+Profile names, broader identity/org queries (GAP-001–007), attachments, full Technical Trace/Audit,
+Conversation/Event/Schedule adapters and PROD release are still gaps. Stable user IDs and unknown
+aggregates are shown honestly; task completion is never presented as Business success.

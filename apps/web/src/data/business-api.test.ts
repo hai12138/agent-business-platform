@@ -3,7 +3,7 @@ import { HttpRepository } from './http';
 import { MockRepository } from './mock';
 import { PlatformService } from './service';
 import { BusinessWorkspaceService } from './business-workspace';
-import { realBlueprint } from './business-api';
+import { decodeBlueprint,realBlueprint } from './business-api';
 import { workflowXml } from './business';
 import { BusinessReadModel } from './business-read-model';
 
@@ -46,6 +46,17 @@ const blueprint={schema_version:'1',metadata:{name:'Independent business',purpos
   configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},capabilities:[],permission_policies:[]};
 const receipt={id,draft_id:'a1100000-0000-4000-8000-000000000002',owner_id:'a1100000-0000-4000-8000-000000000003',
   revision:1,blueprint,created_at:'2026-09-22T00:00:00Z',updated_at:'2026-09-22T00:00:00Z'};
+
+it('reads v2 runtime declarations without reinterpreting v1 or discarding timer metadata',async()=>{
+ const v2={...blueprint,schema_version:'2',runtime_definition:{human_tasks:[],status_mappings:[]},workflow:{id,revision:1,bpmn_xml:'<definitions/>',nodes:[{id:'wait',name:'Wait',kind:'timer',timer_duration_seconds:3}]}};
+ expect(decodeBlueprint(v2)).toEqual(v2);expect(decodeBlueprint(blueprint)).toEqual(blueprint);
+ expect(()=>decodeBlueprint({...v2,schema_version:'3'})).toThrow();
+ expect(()=>decodeBlueprint({...v2,schema_version:2})).toThrow();
+ expect(()=>decodeBlueprint({...v2,runtime_definition:null})).toThrow();
+ expect(()=>decodeBlueprint({...blueprint,runtime_definition:{human_tasks:[],status_mappings:[]}})).toThrow();
+ const http=new HttpRepository('/api',async()=>Response.json({...receipt,blueprint:v2}));
+ expect(realBlueprint(await http.get('businesses',id))).toEqual(v2);
+});
 
 it('creates and retrieves a real Business without writing the preview repository',async()=>{
   const calls:{url:string;method:string;body:unknown}[]=[];
@@ -185,6 +196,20 @@ it('saves an edited BPMN as a reviewable proposal instead of silently confirming
   const result=await workspace.saveWorkflow(draft,xml);
   expect(result.revision).toBe(1);
   expect(submitted).toMatchObject({expected_revision:1,interview:{operations:[{kind:'set_workflow',value:{bpmn_xml:xml,revision:1}}]}});
+});
+
+it('preserves explicit Timer configuration in a v2 BPMN editing proposal',async()=>{
+  let submitted:unknown;
+  const xml='<definitions><process id="custom"><startEvent id="start"/><intermediateCatchEvent id="wait"><timerEventDefinition><timeDuration>PT2S</timeDuration></timerEventDefinition></intermediateCatchEvent><endEvent id="end"/></process></definitions>';
+  const timer={id:'wait',name:'等待核对',kind:'timer',timer_duration_seconds:2,role_requirement_id:null,capability_requirement_id:null,permission_policy:null,knowledge_needs:[],role_need:null,capability_need:null};
+  const body={...receipt,blueprint:{...blueprint,schema_version:'2',runtime_definition:{human_tasks:[],status_mappings:[]},workflow:{id,revision:1,bpmn_xml:xml,nodes:[timer]}}};
+  const http=new HttpRepository('/api',async(input,init)=>{
+    if(String(input).endsWith('/proposals')){const request=JSON.parse(String(init?.body));submitted=request;return Response.json({id:'a1100000-0000-4000-8000-000000000005',business_id:id,base_revision:1,interview:request.interview,proposed:body.blueprint,diff:[],actor_id:receipt.owner_id,created_at:receipt.created_at,trace_id:receipt.id,status:'pending',provider:'deterministic'});}
+    return Response.json(body);
+  });
+  const workspace=new BusinessWorkspaceService(new PlatformService(new MockRepository(),http,'mock',{businesses:'api'}));
+  await workspace.saveWorkflow(await http.get('businesses',id),xml);
+  expect(submitted).toMatchObject({interview:{operations:[{kind:'set_workflow',value:{revision:2,nodes:expect.arrayContaining([timer])}}]}});
 });
 
 it('confirms the selected existing role through the real workspace using its exact version',async()=>{

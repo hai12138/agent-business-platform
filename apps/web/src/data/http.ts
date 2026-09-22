@@ -1,5 +1,5 @@
 import { BusinessModelingRepository } from './business-api';
-import { DataError, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
+import { DataError, HttpResponseError, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
 import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
 export type RoleModule='platform-roles'|'business-roles';
@@ -13,7 +13,7 @@ export class HttpRepository implements Repository {
     const bearer=this.token.read();
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
-    if (!response.ok) {if(response.status===401)this.token.clear();throw new DataError(response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');}
+    if (!response.ok) {if(response.status===401)this.token.clear();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');}
     return response.status === 204 ? undefined : response.json();
   }
   async list(module: Module): Promise<RecordModel[]> { if(module==='businesses')return this.businesses.list(); if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', module + ' 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid'); }

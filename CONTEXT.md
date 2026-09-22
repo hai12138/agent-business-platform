@@ -157,6 +157,11 @@ A versioned node declaration of a possible Human Task operation, distinct from t
 permission and state checks that decide whether a person may perform it.
 _Avoid_: Permission grant, visible button, completed action
 
+**Runtime Interaction**:
+A current, person-specific projection of a pinned Business Instance, declared fields and Human
+Task actions; it describes available interaction without granting permission or creating a task.
+_Avoid_: Frontend policy, copied Agent task, action execution receipt
+
 **Task Participant**:
 A durable Human work record within one Human Task occurrence, retaining its identity and result
 when assignment, delegation or the enclosing task changes.

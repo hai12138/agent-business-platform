@@ -16,6 +16,30 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP5 frontend — real shared Runtime and visible browser journey
+
+- Based on `78e8075`, existing Runtime/My Work/H5/TEST pages opt into a typed authenticated
+  Runtime Repository/Service. Default preview stays unchanged; no business-specific page, new
+  navigation, dependency or backend domain change. Server Interaction controls fields/actions.
+- One confirmed intent captures immutable task/version/revision and issues one write even after
+  duplicate clicks or a lost response. Read-only receipt refresh never replays. TDD reproduced
+  mutable target capture, locked inputs after 422 and missing existing Timer metadata in an editing
+  proposal, then verified fixes. Unknown outcomes remain blocked for verification.
+- Frontend lint/typecheck/build and **265 tests / 59 files PASS**. Existing Vite >500 kB chunk
+  warning remains. Real browser evidence `2026-09-22T23-29-01-772Z` PASS: TEST start, invalid-input
+  correction, reason guard, return/applicant supplement/new review, approval, actual Flowable Timer,
+  explicit status mapping, completed timeline, scoped/global identity and unauthorized empty work.
+  Desktop and 390px H5 have no page errors or horizontal overflow. The initial mobile test wrongly
+  hard-reloaded a memory-only bearer; using the real visible SSO path fixed the test without changing
+  authentication storage. Earlier valid-path browser evidence is retained, not substituted.
+- Figma formal U08/R01/T01/R09/R11/R12/H10/H12/H17 inspected; existing tokens/layouts/components
+  reused. Screenshots inspected, not human-approved/pixel-identical. Real stable IDs/event density
+  differ from illustrative text; separate runtime metrics do not invent SLA or successful Business facts.
+- Agent-context view requires explicit Business filter and shares real task IDs. No authoritative
+  Agent assembly/Conversation Runtime is claimed; API-mode absence is explicit. Backend gaps and
+  implementation mapping updated; domain glossary distinguishes Runtime Interaction from permission
+  and execution. No protected path touched. Continue CP6 A/B/C and final regression; S3 not complete.
+
 #### CP5 query foundation — shared facts and server Interaction projection
 
 - Previous recovery checkpoint: `bd429e5` (local only). Shared task/instance/deployment keyset

@@ -10,7 +10,7 @@ export interface Condition {field_id:string;operator:'eq'|'ne'|'gt'|'gte'|'lt'|'
 export interface Rule {id:string;name:string;group:string;revision:number;match:'all'|'any';conditions:Condition[];decision:string}
 export interface BusinessStatus {id:string;code:string;label:string;initial:boolean;terminal:boolean;display_tone:'neutral'|'info'|'success'|'warning'|'danger'}
 export interface Transition {from_id:string;to_id:string;workflow_node_id:string|null;rule_id:string|null}
-export interface WorkflowNode {id:string;name:string;kind:'start'|'end'|'human_task'|'capability'|'gateway';role_requirement_id:string|null;capability_requirement_id:string|null;permission_policy:ResourceReference|null;knowledge_needs:string[];role_need:string|null;capability_need:string|null;execution_mode?:'internal'|'external'|'hybrid';precondition_rule_id?:string|null}
+export interface WorkflowNode {id:string;name:string;kind:'start'|'end'|'human_task'|'capability'|'gateway'|'timer';role_requirement_id:string|null;capability_requirement_id:string|null;permission_policy:ResourceReference|null;knowledge_needs:string[];role_need:string|null;capability_need:string|null;execution_mode?:'internal'|'external'|'hybrid';precondition_rule_id?:string|null;timer_duration_seconds?:number}
 export interface Workflow {id:string;revision:number;bpmn_xml:string;nodes:WorkflowNode[]}
 export interface Configuration {
  plugins:{plugin:ResourceReference;settings:{name:string;value:string|number|boolean}[];credential:ResourceReference|null}[];
@@ -21,7 +21,13 @@ export interface Configuration {
  views:{id:string;name:string;field_ids:string[];status_ids:string[]}[];
 }
 export interface CapabilityDeclaration {id:string;version:string;name:string;kind:'Query'|'Action';input_fields:string[];output_fields:string[];semantics:string;side_effects:string;authorization:ResourceReference;intent:'sync'|'async';capability_requirement_ids:string[]}
-export interface BusinessBlueprint {schema_version:'1';metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;capabilities:CapabilityDeclaration[];permission_policies:ResourceReference[]}
+export interface HumanScope {role_ids:string[];organization_unit_ids:string[]}
+export type TaskActor='assignee'|'applicant'|'candidate'|'delegate'|'participant';
+export interface RuntimeDefinition {
+ human_tasks:{node_id:string;assignment:{mode:'designated'|'rule_based'|'pool'|'multi_person'|'any_one';user_ids:string[];applicant?:true;scope?:HumanScope;selections?:{rule_id:string;user_id:string}[]};actions:{action:import('./workflow-runtime-contract').RuntimeActionName;actor:TaskActor;outcome:string|null;target_node_id:string|null;confirmation:true;additional_actors?:TaskActor[];target_scope?:HumanScope;placement?:'before'|'after'|'parallel';rule_id?:string}[];forbid_self_approval:boolean;editable_field_ids:string[]}[];
+ status_mappings:(Transition&{event:'instance.started'|'task.created'|'task.assigned'|'task.claimed'|'task.action_executed'|'task.completed'|'timer.fired'|'instance.completed'|'instance.failed'|'intervention.required';outcome:string|null})[];
+}
+export interface BusinessBlueprint {schema_version:'1'|'2';metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;capabilities:CapabilityDeclaration[];permission_policies:ResourceReference[];runtime_definition?:RuntimeDefinition}
 export interface BusinessDto {id:string;draft_id:string;owner_id:string;revision:number;blueprint:BusinessBlueprint;created_at:string;updated_at:string}
 export type ModelingOperation =
  | {kind:'set_metadata';value:Metadata}

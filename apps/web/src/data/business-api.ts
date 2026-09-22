@@ -10,7 +10,9 @@ function object(value:unknown):Record<string,unknown>{
 }
 export function decodeBlueprint(value:unknown):BusinessBlueprint{
  const row=object(value),metadata=object(row.metadata);
- if(row.schema_version!=='1'||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
+ if((row.schema_version!=='1'&&row.schema_version!=='2')||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
+ if(row.schema_version==='1'&&Object.hasOwn(row,'runtime_definition'))throw new DataError('validation','v1 不接受未声明的 Runtime 扩展');
+ if(row.schema_version==='2'){const runtime=object(row.runtime_definition);if(!Array.isArray(runtime.human_tasks)||!Array.isArray(runtime.status_mappings))throw new DataError('validation','Runtime 定义无效');}
  for(const key of ['requirements','bindings','fields','ui_fields','rules','statuses','transitions','capabilities','permission_policies'])if(!Array.isArray(row[key]))throw new DataError('validation','业务蓝图缺少结构化定义');
  object(row.configuration);
  if(row.workflow!==null){const workflow=object(row.workflow);if(typeof workflow.bpmn_xml!=='string'||!Array.isArray(workflow.nodes))throw new DataError('validation','流程定义无效');}
