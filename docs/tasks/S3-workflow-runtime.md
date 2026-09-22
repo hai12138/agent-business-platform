@@ -16,6 +16,40 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP4 graph continuation — declared outcomes, applicant supplement and Timer
+
+- Prior required-work checkpoint: `27e74bf` (local only). Under the approved typed v2 extension,
+  optional original-applicant selection and literal-duration Timer declarations preserve absent-field
+  serialization for older v1/v2 snapshots. No existing Frozen record or running instance is rewritten.
+- The controlled compiler validates BPMN connectivity, exclusive outcome paths and Human return
+  targets, then emits only owned digest-based conditions and Timer XML. Harmless connectivity
+  references are checked; ambiguous outcomes, undeclared paths, invalid durations and source
+  expressions reject. Flowable, not platform code, traverses the graph and schedules the Timer.
+- Original-applicant supplement uses the stored applicant and current explicit S1 grants, not the
+  caller or conversation user. Role needs/bindings are authored through public Modeling/Role seams.
+- Real Compose `wf-gate-915810aecb8e` PASS: **14 platform cases, 0 failures/errors/skips**. New
+  journey returns to applicant-only supplement, rejects a different Human, resubmits to a new review
+  occurrence in the same instance/version, approves to a real Timer job, and observes historic
+  engine completion. Earlier review facts and the independent initial Business Status remain.
+- Red real gate `wf-gate-665a0ab827e2` exposed an unqualified generated `tFormalExpression` XML
+  type; bounded engine logs identified the namespace failure. Namespace-qualified output and an
+  explicit regression assertion fixed it. The REST completion test first exposed the missing atomic
+  route digest; adding that owned variable restored the exact request assertion. No assertion removed.
+- Checkpoint validation: full backend **609 PASS in 152.96s** (unchanged S1/S2, PostgreSQL and
+  migration regression); adapter **19 PASS**; Ruff/mypy (**156 files**) PASS; baseline/boundary
+  (**374 files**, negative self-test)/offline uv consistency PASS. Frontend freshly rerun:
+  **58 files / 256 tests**, lint/typecheck/build PASS; existing >500 kB chunk warning remains.
+  A prior full run had 608 PASS plus one fixture-setup Windows 10048 connection error, and an
+  adapter empty-response test failed transiently. The isolated adapter test and unchanged suites
+  subsequently passed. TIME_WAIT count fell from 6151 to 1110 before the full rerun; no OS setting,
+  dependency, pool, retry or assertion was changed. This is correlation, not a proven root cause.
+- All 32 protected-file hashes match the initial snapshot; full staged diff reviewed. Live Figma
+  H10/H12/H17 and R11/R12 were read for shared-task, confirmation, return and independent-state
+  constraints; no Figma/UI source was edited and this is not browser/visual acceptance.
+- This is partial CP4, not S3 acceptance: platform Timer events/instance completion synchronization,
+  status mapping, intervention/recovery, shared query/interaction APIs, frontend/Figma/browser and
+  final dynamic A/B/C acceptance remain pending. No new dependency or migration in this slice.
+
 #### CP3 continuation — required work and current eligibility
 
 - Prior management checkpoint: `378c898` (local only). No migration, dependency or S1/S2 contract

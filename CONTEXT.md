@@ -162,6 +162,16 @@ A durable Human work record within one Human Task occurrence, retaining its iden
 when assignment, delegation or the enclosing task changes.
 _Avoid_: Permission grant, engine task ID, replaceable history
 
+**Applicant Selection**:
+An explicit versioned assignment selector for the original Human who started the Business Instance;
+it does not grant permission or replace current eligibility checks.
+_Avoid_: Current viewer, current conversation user, fixed external identity
+
+**Workflow Timer**:
+A declared workflow wait scheduled and executed by the workflow engine. The bounded S3 duration
+is not a Business Status, application sleep, Calendar policy or Generic SLA Plugin.
+_Avoid_: Frontend countdown, polling delay, automatic Business completion
+
 **Business Timeline**:
 A domain-facing chronology of Business Facts for a Business Instance.
 _Avoid_: Technical Trace, Audit Log

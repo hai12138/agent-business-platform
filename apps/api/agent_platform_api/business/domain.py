@@ -160,7 +160,10 @@ class StatusTransition(Definition):
 class WorkflowNode(Definition):
     id: str = Field(min_length=1, max_length=160)
     name: str = Field(min_length=1, max_length=160)
-    kind: Literal["start", "end", "human_task", "capability", "gateway"]
+    kind: Literal["start", "end", "human_task", "capability", "gateway", "timer"]
+    timer_duration_seconds: int | None = Field(
+        default=None, gt=0, le=315360000, strict=True, exclude_if=lambda value: value is None
+    )
     role_requirement_id: UUID | None = None
     capability_requirement_id: UUID | None = None
     permission_policy: ResourceReference | None = None
@@ -305,6 +308,7 @@ class AssignmentSelection(Definition):
 class TaskAssignment(Definition):
     mode: Literal["designated", "rule_based", "pool", "multi_person", "any_one"]
     user_ids: tuple[UUID, ...] = Field(max_length=100)
+    applicant: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     scope: HumanScope | None = Field(default=None, exclude_if=lambda value: value is None)
     selections: tuple[AssignmentSelection, ...] | None = Field(
         default=None, min_length=1, max_length=100, exclude_if=lambda value: value is None
@@ -314,7 +318,9 @@ class TaskAssignment(Definition):
     def explicit_selection(self) -> Self:
         if len(self.user_ids) != len(set(self.user_ids)):
             raise ValueError("duplicate assignment user")
-        if self.mode == "designated" and len(self.user_ids) != 1:
+        if self.applicant and (self.mode != "designated" or self.user_ids):
+            raise ValueError("applicant selection requires designated mode without fixed users")
+        if self.mode == "designated" and not self.applicant and len(self.user_ids) != 1:
             raise ValueError("designated assignment requires exactly one Human")
         if self.mode in ("multi_person", "any_one") and not self.user_ids:
             raise ValueError("participant assignment requires explicit Humans")
@@ -430,6 +436,13 @@ class Blueprint(Definition):
 
     @model_validator(mode="after")
     def references_are_explicit(self) -> Self:
+        for node in self.workflow.nodes if self.workflow else ():
+            if node.kind == "timer" and (
+                self.schema_version != "2" or node.timer_duration_seconds is None
+            ):
+                raise ValueError("timer requires explicit v2 duration")
+            if node.kind != "timer" and node.timer_duration_seconds is not None:
+                raise ValueError("duration belongs only to a Timer node")
         if self.schema_version == "1" and "runtime_definition" in self.model_fields_set:
             raise ValueError("runtime definition requires schema version 2")
         if self.schema_version == "2" and self.runtime_definition is None:

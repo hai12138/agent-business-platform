@@ -118,6 +118,7 @@ def _connected_workflow(workflow: Workflow | None) -> bool:
         "exclusiveGateway": "gateway",
         "parallelGateway": "gateway",
         "inclusiveGateway": "gateway",
+        "intermediateCatchEvent": "timer",
     }
     nodes = {
         e.attrib.get("id"): types[e.tag.removeprefix(namespace)]

@@ -92,7 +92,16 @@ This is injected response loss, not a claim of a real network timeout during tho
 original gate separately checks actual health timeout using a controlled container pause.
 The platform fixture now also freezes a Human workflow through public authoring and real Role
 binding, starts it, and verifies the actual worker persists its real task with a stable platform ID
-and currently authorized participant. This does not yet claim platform task-action execution.
+and currently authorized participant. The evolving S3 gate additionally verifies durable task
+completion/reconciliation, task management, required-work aggregation and a declared applicant
+return/supplement loop followed by a real engine Timer. It records actual test counts and rejects
+skipped/empty acceptance. Full S3 UI/status/recovery acceptance remains separately tracked.
+
+Owned conditional paths consume `platform_route`, the lowercase SHA-256 digest of the UTF-8
+completion outcome, written atomically with the original outcome and unique completion marker.
+Source XML cannot supply executable expressions. The compiler generates namespace-qualified BPMN
+formal expressions and literal duration Timers; no application scheduler or graph traversal is added.
+Public semantics: [Flowable BPMN constructs](https://www.flowable.com/open-source/docs/bpmn/ch07b-BPMN-Constructs).
 
 ## Explicit TEST Runtime worker
 

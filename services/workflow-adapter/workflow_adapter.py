@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -388,6 +389,11 @@ class WorkflowEngineAdapter:
                     "action": "complete",
                     "variables": [
                         {"name": "platform_outcome", "type": "string", "value": outcome},
+                        {
+                            "name": "platform_route",
+                            "type": "string",
+                            "value": hashlib.sha256(outcome.encode()).hexdigest(),
+                        },
                         {"name": marker, "type": "string", "value": command_id},
                     ],
                 }

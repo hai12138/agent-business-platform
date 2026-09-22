@@ -7,7 +7,12 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
     TaskActorRelation,
 )
-from agent_platform_api.business.domain import Blueprint, HumanTaskDefinition, ResourceKind
+from agent_platform_api.business.domain import (
+    Blueprint,
+    HumanTaskDefinition,
+    ResourceKind,
+    TaskAssignment,
+)
 from agent_platform_api.business.repository import BusinessRepository
 
 from .assignment import resolve_assignment
@@ -64,7 +69,12 @@ class HumanTaskService:
             if definition is None:
                 raise RuntimeConflict("task_node_not_configured")
             identifier, now = uuid4(), datetime.now(UTC)
-            principals = self.people.principals(definition.assignment)
+            assignment = (
+                TaskAssignment(mode="designated", user_ids=(instance.applicant_id,))
+                if definition.assignment.applicant
+                else definition.assignment
+            )
+            principals = self.people.principals(assignment)
             role = _node_role(blueprint, definition.node_id)
             authorized = frozenset(
                 principal.subject.id
@@ -74,7 +84,7 @@ class HumanTaskService:
                 and self._can_handle(principal.subject, instance, identifier, definition, trace_id)
             )
             resolution = resolve_assignment(
-                definition.assignment,
+                assignment,
                 blueprint.rules,
                 instance.fields,
                 principals,
@@ -114,8 +124,14 @@ class HumanTaskService:
         trace_id: UUID,
     ) -> bool:
         multi = definition.assignment.mode in ("multi_person", "any_one")
-        actor = "participant" if multi else "assignee"
-        relation = TaskActorRelation.PARTICIPANT if multi else TaskActorRelation.ASSIGNEE
+        actor = (
+            "applicant"
+            if definition.assignment.applicant
+            else "participant"
+            if multi
+            else "assignee"
+        )
+        relation = TaskActorRelation(actor)
         facts = HumanTaskFacts(
             (relation,),
             assignee=subject if not multi else None,

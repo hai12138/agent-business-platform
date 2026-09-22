@@ -37,6 +37,31 @@ The full S3 matrix, advanced graph, Timer/status and frontend acceptance remain 
 
 ## Deployment command boundary (CP2)
 
+### Bounded graph continuation (S3 implementation in progress)
+
+The approved versioned definition extension keeps prior v1/v2 serialization unchanged when new
+optional fields are absent. A v2 `timer` Workflow Node declares `timer_duration_seconds` (positive
+integer, at most 315360000); its BPMN intermediate catch Timer must match that literal duration.
+Only Flowable schedules and fires it. No application sleep, Calendar interpretation, repeating
+schedule, boundary interruption or external-wait policy is inferred from this bounded Timer.
+
+Human outcomes use existing explicit `target_node_id` declarations. Multiple outgoing paths,
+whether directly from a Human node or its immediately following exclusive gateway, require every
+completion outcome to select exactly one declared outgoing target. No default or expression is
+inferred. The compiler emits platform-owned conditions against a digest of the declared outcome;
+arbitrary source expressions remain prohibited. `platform_route` is the lowercase SHA-256 hex digest
+of the UTF-8 outcome, written atomically with `platform_outcome` and the completion command marker.
+One-outgoing merge gateways require no selection.
+Flowable alone traverses the graph, including a declared return/supplement cycle.
+
+A designated assignment may explicitly select the original instance applicant with
+`applicant: true` and empty `user_ids`, instead of a fixed user. This selector grants no role or
+action permission. Applicant-only supplement actions still require current explicit authority,
+the original applicant relationship, declared editable fields and the same pinned instance/version.
+Return targets must be configured Human nodes on the declared outgoing path, never arbitrary jumps
+or an End node disguised as a supplement. Harmless incoming/outgoing BPMN references are validated
+against graph edges and not forwarded as executable configuration.
+
 - The trusted Runtime Service accepts an exact stored Business ID and immutable Version ID.
   The application must authorize current Human actor before enqueue and again before dispatch.
 - Explicit `platform / workflow_deployment / deploy` policy in environment `TEST` authorizes

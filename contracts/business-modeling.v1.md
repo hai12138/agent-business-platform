@@ -88,6 +88,14 @@ removes only the owned S2 schema, with RESTRICT protection against unknown futur
 
 ## Compatibility and bounded limitations
 
+Approved S3 continuation adds only optional v2 execution declarations: a `timer` Workflow Node
+with positive literal `timer_duration_seconds`, and designated `applicant: true` selection with
+no fixed `user_ids`. Absent optional fields are excluded from serialization, retaining prior
+v1/v2 immutable payloads and hashes. V1 cannot carry a Timer declaration. Existing explicit
+action outcomes/targets supply controlled branch/return routes; source expressions are not
+execution authority. Details and readiness limits are owned by `workflow-runtime.v1.md`.
+This changes neither S2 freezing/publication authority nor existing S1 policies.
+
 The deterministic provider accepts structured interview facts; it does not claim natural-language
 reasoning or DSH integration. Existing S1 behavior/contracts stay unchanged. Lists are bounded
 offset pages filtered by current authorization; pages may be sparse and never expose hidden totals.

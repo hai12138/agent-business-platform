@@ -1,5 +1,6 @@
 """Public adapter contract; real engine integration is a separate explicit gate."""
 
+import hashlib
 import json
 import socket
 import threading
@@ -120,6 +121,11 @@ def test_complete_task_writes_outcome_and_unique_command_marker_atomically() -> 
                     "action": "complete",
                     "variables": [
                         {"name": "platform_outcome", "type": "string", "value": "accepted"},
+                        {
+                            "name": "platform_route",
+                            "type": "string",
+                            "value": hashlib.sha256(b"accepted").hexdigest(),
+                        },
                         {"name": "platform_command_task1", "type": "string", "value": "command1"},
                     ],
                 },

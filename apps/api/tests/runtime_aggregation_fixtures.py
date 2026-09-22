@@ -67,7 +67,7 @@ class AggregationScenario:
                 target_user_id=target,
                 idempotency_key=str(uuid4()),
                 confirmed=True,
-                comment="Explicit synthetic outcome" if action == "reject" else "",
+                comment="Explicit synthetic outcome" if action in ("reject", "return") else "",
             ),
             subject=Subject(actor, SubjectKind.HUMAN),
             trace_id=uuid4(),
@@ -124,6 +124,9 @@ def aggregation_scenario(
     roles = BusinessRoleService(PostgresBusinessRoleRepository(dsn))
     for human in humans:
         roles.assign_user(reviewer, human)
+    assert version.blueprint.runtime_definition is not None
+    if any(t.assignment.applicant for t in version.blueprint.runtime_definition.human_tasks):
+        roles.assign_user(reviewer, applicant)
     starter = roles.create_role(code="starter", name="Synthetic starter")
     roles.assign_user(starter.id, applicant)
     platform_roles = PlatformRoleService(PostgresPlatformRoleRepository(dsn))
@@ -134,7 +137,17 @@ def aggregation_scenario(
             PermissionDomain.BUSINESS,
             reviewer,
             "human_task",
-            ("complete", "reject", "add_participant", "claim", "transfer", "delegate"),
+            (
+                "complete",
+                "reject",
+                "add_participant",
+                "claim",
+                "transfer",
+                "delegate",
+                "approve",
+                "return",
+                "submit",
+            ),
         ),
         (PermissionDomain.BUSINESS, starter.id, "business_resource", ("execute",)),
         (PermissionDomain.PLATFORM, deployer.id, "workflow_deployment", ("deploy",)),

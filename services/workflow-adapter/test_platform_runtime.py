@@ -75,6 +75,92 @@ class LostResponseEngine:
         return self.engine.find_instances(definition_id, business_key, trace_id)
 
 
+def test_real_return_supplement_loop_then_engine_timer(runtime_database: str) -> None:
+    import time
+    from typing import Any
+    from uuid import UUID
+
+    from agent_platform_api.authorization.errors import AccessDeniedError
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+    from agent_platform_api.runtime.task_observer import TaskObserver
+    from runtime_aggregation_fixtures import aggregation_scenario
+    from runtime_graph_fixtures import return_timer_blueprint
+
+    def configure(data: dict[str, Any], role: UUID) -> None:
+        graph = return_timer_blueprint()
+        reviewer = data["runtime_definition"]["human_tasks"][0]["assignment"]
+        editable = data["runtime_definition"]["human_tasks"][0]["editable_field_ids"]
+        data["workflow"] = graph["workflow"]
+        data["runtime_definition"] = graph["runtime_definition"]
+        data["runtime_definition"]["human_tasks"][0]["assignment"] = reviewer
+        for task in data["runtime_definition"]["human_tasks"]:
+            task["editable_field_ids"] = editable
+        for node in data["workflow"]["nodes"]:
+            if node["kind"] == "human_task":
+                node["role_need"] = "Existing reviewer"
+            if node["kind"] == "timer":
+                node["timer_duration_seconds"] = 10
+        data["workflow"]["bpmn_xml"] = data["workflow"]["bpmn_xml"].replace("PT2S", "PT10S")
+
+    scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
+    engine = WorkflowEngineAdapter(
+        os.environ["S3_FLOWABLE_URL"],
+        os.environ["S3_FLOWABLE_USER"],
+        os.environ["S3_FLOWABLE_PASSWORD"],
+    )
+    repo = scenario.actions.human.runtime
+    dispatcher = RuntimeDispatcher(repo, engine, scenario.authorization)
+    deployment = scenario.runtime.deploy(
+        scenario.version.business_id,
+        scenario.version.id,
+        actor_id=scenario.applicant,
+        key="deploy-loop",
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(deployment.id).state == "succeeded"
+    start = scenario.runtime.start(
+        BusinessStart(deployment_id=deployment.target_id, source="api", idempotency_key="loop"),
+        actor_id=scenario.applicant,
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(start.id).state == "succeeded"
+    observer = TaskObserver(scenario.actions.human, engine)
+    worker = TaskDispatcher(scenario.actions, engine)
+    (review,) = observer.synchronize(start.target_id)
+    assert review.node_id == "review" and review.state == "assigned"
+    returned = scenario.submit(review.id, scenario.humans[0], "return")
+    assert worker.dispatch(returned.id).state == "succeeded"
+    (supplement,) = observer.synchronize(start.target_id)
+    assert supplement.node_id == "supplement" and supplement.state == "assigned"
+    assert supplement.participants[0].user_id == scenario.applicant
+    assert supplement.instance_id == review.instance_id
+    with pytest.raises(AccessDeniedError):
+        scenario.submit(supplement.id, scenario.humans[0], "submit")
+    submitted = scenario.submit(supplement.id, scenario.applicant, "submit")
+    assert worker.dispatch(submitted.id).state == "succeeded"
+    (again,) = observer.synchronize(start.target_id)
+    assert again.node_id == "review" and again.id != review.id
+    assert again.instance_id == review.instance_id
+    assert scenario.actions.human.tasks.task(review.id).state == "completed"
+    accepted = scenario.submit(again.id, scenario.humans[0], "approve")
+    assert worker.dispatch(accepted.id).state == "succeeded"
+    instance = repo.instance(start.target_id)
+    assert instance.version_id == scenario.version.id and instance.process_instance_id
+    timers = engine.timers(instance.process_instance_id, str(uuid4()))
+    assert timers.error is None and len(timers.records) == 1
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        history = engine.instance(instance.process_instance_id, str(uuid4()), history=True)
+        assert history.error is None
+        if history.records[0].ended:
+            break
+        time.sleep(0.2)  # Test observation only; the real engine owns Timer scheduling.
+    assert history.records[0].ended
+    assert (
+        repo.instance(instance.id).business_status_id == scenario.version.blueprint.statuses[0].id
+    )
+
+
 @pytest.mark.parametrize("mode", ["designated", "multi_person", "any_one"])
 @pytest.mark.parametrize("placement", [None, "before", "after", "parallel"])
 def test_real_required_work_aggregation(

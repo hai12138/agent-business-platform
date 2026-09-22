@@ -2,15 +2,10 @@
 
 import re
 from dataclasses import dataclass
-from xml.etree import ElementTree as ET
 
 from agent_platform_api.business.domain import Blueprint
 
-NS = "{http://www.omg.org/spec/BPMN/20100524/MODEL}"
-
-
-class DeploymentNotReady(ValueError):
-    """Immutable definition lacks an unambiguous, supported TEST execution contract."""
+from .graph import ControlledGraph, DeploymentNotReady
 
 
 @dataclass(frozen=True)
@@ -25,56 +20,20 @@ def compile_workflow(blueprint: Blueprint, process_key: str) -> CompiledWorkflow
         raise DeploymentNotReady("explicit runtime definition required")
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,159}", process_key):
         raise DeploymentNotReady("invalid platform process key")
-    source = ET.fromstring(workflow.bpmn_xml)
-    processes = source.findall(NS + "process")
-    if len(processes) != 1:
-        raise DeploymentNotReady("exactly one workflow process required")
-    supported = {"startEvent": "start", "endEvent": "end", "userTask": "human_task"}
-    nodes: dict[str, str] = {}
-    edges: list[tuple[str, str, str]] = []
-    for element in processes[0]:
-        tag = element.tag.removeprefix(NS)
-        if tag not in (*supported, "sequenceFlow"):
-            raise DeploymentNotReady("unsupported executable node")
-        allowed = {"id", "name"} | ({"sourceRef", "targetRef"} if tag == "sequenceFlow" else set())
-        if list(element) or set(element.attrib) - allowed:
-            raise DeploymentNotReady("unowned execution configuration")
-        if any("${" in value or "#{" in value for value in element.attrib.values()):
-            raise DeploymentNotReady("arbitrary expressions prohibited")
-        identifier = element.get("id", "")
-        if not identifier:
-            raise DeploymentNotReady("missing node or flow identity")
-        if tag == "sequenceFlow":
-            edges.append((identifier, element.get("sourceRef", ""), element.get("targetRef", "")))
-        else:
-            nodes[identifier] = supported[tag]
-    if nodes != {node.id: node.kind for node in workflow.nodes}:
-        raise DeploymentNotReady("semantic nodes must match executable graph")
-    starts = {key for key, kind in nodes.items() if kind == "start"}
-    ends = {key for key, kind in nodes.items() if kind == "end"}
-    if len(starts) != 1 or not ends:
-        raise DeploymentNotReady("one start and at least one end required")
-    if any(a not in nodes or b not in nodes for _, a, b in edges):
-        raise DeploymentNotReady("dangling sequence flow")
-    for key, kind in nodes.items():
-        outgoing = [b for _, a, b in edges if a == key]
-        if (kind == "end" and outgoing) or (kind != "end" and len(outgoing) != 1):
-            raise DeploymentNotReady("ambiguous workflow path")
-    reachable = set(starts)
-    for _ in nodes:
-        reachable.update(b for _, a, b in edges if a in reachable)
-    ending = set(ends)
-    for _ in nodes:
-        ending.update(a for _, a, b in edges if b in ending)
-    if set(nodes) != reachable or set(nodes) != ending:
-        raise DeploymentNotReady("unreachable or non-terminating workflow")
+    graph = ControlledGraph(blueprint)
     for task in config.human_tasks:
         completion = [
             action
             for action in task.actions
             if action.action in ("complete", "submit", "approve", "reject", "return")
         ]
-        actor = "participant" if task.assignment.mode in ("multi_person", "any_one") else "assignee"
+        actor = (
+            "applicant"
+            if task.assignment.applicant
+            else "participant"
+            if task.assignment.mode in ("multi_person", "any_one")
+            else "assignee"
+        )
         if not any(actor in action.actors for action in completion):
             raise DeploymentNotReady("explicit handling completion required")
         if task.assignment.mode == "pool" and not any(
@@ -105,13 +64,13 @@ def compile_workflow(blueprint: Blueprint, process_key: str) -> CompiledWorkflow
                 raise DeploymentNotReady("explicit delegated result action required")
             if action.action == "return" and not action.target_node_id:
                 raise DeploymentNotReady("declared return path required")
-            if action.target_node_id and not any(
-                source == task.node_id and target == action.target_node_id
-                for _, source, target in edges
+            if (
+                action.action == "return"
+                and graph.nodes.get(action.target_node_id or "") != "human_task"
+            ):
+                raise DeploymentNotReady("return requires a declared Human supplement node")
+            if action.target_node_id and action.target_node_id not in graph.action_targets(
+                task.node_id
             ):
                 raise DeploymentNotReady("action target must match declared workflow path")
-    root = ET.Element(NS + "definitions", {"targetNamespace": "urn:platform:runtime"})
-    process = ET.SubElement(root, NS + "process", {"id": process_key, "isExecutable": "true"})
-    for element in processes[0]:
-        ET.SubElement(process, element.tag, dict(element.attrib))
-    return CompiledWorkflow(ET.tostring(root, encoding="unicode"), process_key)
+    return CompiledWorkflow(graph.compile(process_key), process_key)

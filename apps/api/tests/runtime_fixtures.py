@@ -51,15 +51,18 @@ def freeze_human_workflow(
     )
     role_resource = catalog.get(ResourceKind.ROLE, role.id)
     assert role_resource is not None
-    bound = modeling.bind(
-        business.id,
-        confirmed.revision,
-        confirmed.blueprint.requirements[0].id,
-        role.id,
-        role_resource.version,
-        actor_id=applicant_id,
-        trace_id=uuid4(),
-    )
+    bound = confirmed
+    for requirement in confirmed.blueprint.requirements:
+        assert requirement.kind is ResourceKind.ROLE
+        bound = modeling.bind(
+            business.id,
+            bound.revision,
+            requirement.id,
+            role.id,
+            role_resource.version,
+            actor_id=applicant_id,
+            trace_id=uuid4(),
+        )
     return modeling.freeze(
         business.id, bound.revision, actor_id=applicant_id, trace_id=uuid4()
     ), role.id
