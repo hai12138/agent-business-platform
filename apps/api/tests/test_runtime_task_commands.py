@@ -264,6 +264,11 @@ def test_task_intent_reserves_revision_and_preserves_plan_across_restart(
         node_id: str = "review"
         ended: bool = False
         command_id: str | None = None
+        assignee: str | None = None
+        owner: str | None = None
+        delegation_state: str | None = None
+        delete_reason: str | None = None
+        business_key: str | None = None
 
     @dataclass(frozen=True)
     class Result:
@@ -273,6 +278,18 @@ def test_task_intent_reserves_revision_and_preserves_plan_across_restart(
     class LostCompletion:
         writes = 0
         completed: str | None = None
+
+        def claim_task(self, *args: object) -> Result:
+            raise AssertionError("unexpected management effect during completion")
+
+        release_task = claim_task
+        assign_task = claim_task
+        delegate_task = claim_task
+        resolve_task = claim_task
+        cancel_instance = claim_task
+
+        def instance(self, instance_id: str, trace_id: str, *, history: bool = False) -> Result:
+            raise AssertionError("unexpected process operation during completion")
 
         def read_task(self, task_id: str, trace_id: str, *, history: bool = False) -> Result:
             assert task_id == "second-task"

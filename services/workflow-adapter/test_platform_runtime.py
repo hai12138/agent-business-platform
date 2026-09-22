@@ -369,3 +369,214 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert completed.id == task.id and completed.instance_id == human_instance.id
     assert repo.instance(human_instance.id).business_status_id == human_instance.business_status_id
     assert any(event.event_type == "task.completed" for event in repo.events(human_instance.id))
+
+    from typing import Any
+    from uuid import UUID
+
+    from agent_platform_api.business.domain import TaskActionName
+    from agent_platform_api.runtime.task_observer import TaskObserver
+
+    handlers = [reviewer, identities.create_platform_user(), identities.create_platform_user()]
+
+    def pool_definition(data: dict[str, Any], role_id: UUID) -> None:
+        node = data["runtime_definition"]["human_tasks"][0]
+        scope = {"role_ids": [str(role_id)]}
+        node["assignment"] = {"mode": "pool", "user_ids": [], "scope": scope}
+        node["actions"] = [
+            {"action": "claim", "actor": "candidate"},
+            {"action": "release", "actor": "assignee"},
+            {"action": "transfer", "actor": "assignee", "target_scope": scope},
+            {"action": "delegate", "actor": "assignee", "target_scope": scope},
+            {"action": "cancel", "actor": "assignee"},
+            {"action": "withdraw", "actor": "applicant"},
+            {
+                "action": "complete",
+                "actor": "assignee",
+                "additional_actors": ["delegate"],
+                "outcome": "accepted",
+            },
+        ]
+
+    pool_version, pool_role = freeze_human_workflow(
+        runtime_database, actor.id, reviewer.id, configure=pool_definition
+    )
+    for handler in handlers:
+        roles.assign_user(pool_role, handler.id)
+    access.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        pool_role,
+        tuple(
+            PermissionPolicy(
+                uuid4(),
+                pool_role,
+                PermissionDomain.BUSINESS,
+                effect,
+                "human_task",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=pool_version.business_id,
+                business_version_id=pool_version.id,
+            )
+            for effect in ("read", "claim", "release", "transfer", "delegate", "complete", "cancel")
+        ),
+        expected_version=access.policy_state()[0],
+        actor_id=administrator.id,
+    )
+    prior = tuple(
+        replace(policy, id=uuid4())
+        for policy in access.policy_snapshot().policies
+        if policy.role_id == starter.id
+    )
+    access.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        starter.id,
+        (
+            *prior,
+            PermissionPolicy(
+                uuid4(),
+                starter.id,
+                PermissionDomain.BUSINESS,
+                "execute",
+                "business_resource",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=pool_version.business_id,
+                business_version_id=pool_version.id,
+            ),
+        ),
+        expected_version=access.policy_state()[0],
+        actor_id=administrator.id,
+    )
+    pool_deploy = runtime.deploy(
+        pool_version.business_id,
+        pool_version.id,
+        actor_id=actor.id,
+        key="pool-deploy",
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(pool_deploy.id).state == "succeeded"
+    pool_start = runtime.start(
+        BusinessStart(
+            deployment_id=pool_deploy.target_id, source="api", idempotency_key="pool-start"
+        ),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(pool_start.id).state == "succeeded"
+    (pool_task,) = TaskObserver(task_actions.human, engine).synchronize(pool_start.target_id)
+    assert pool_task.state == "unclaimed"
+    real_tasks = TaskDispatcher(task_actions, engine)
+
+    def apply_action(effect: TaskActionName, human: UUID, target: UUID | None = None) -> None:
+        current = task_actions.human.tasks.task(pool_task.id)
+        queued = task_actions.submit(
+            pool_task.id,
+            TaskActionRequest(
+                action=effect,
+                expected_revision=current.revision,
+                idempotency_key=str(uuid4()),
+                confirmed=True,
+                target_user_id=target,
+            ),
+            subject=Subject(human, SubjectKind.HUMAN),
+            trace_id=uuid4(),
+        )
+        result = real_tasks.dispatch(queued.id)
+        assert result.state == "succeeded", result
+
+    apply_action("claim", handlers[0].id)
+    apply_action("release", handlers[0].id)
+    apply_action("claim", handlers[0].id)
+    apply_action("transfer", handlers[0].id, handlers[1].id)
+    apply_action("delegate", handlers[1].id, handlers[2].id)
+    delegated = engine.read_task(pool_task.engine_task_id, str(uuid4()))
+    assert delegated.error is None and len(delegated.records) == 1
+    assert delegated.records[0].owner == str(handlers[1].id)
+    assert delegated.records[0].assignee == str(handlers[2].id)
+    assert delegated.records[0].delegation_state == "pending"
+    apply_action("complete", handlers[2].id)
+    resolved = engine.read_task(pool_task.engine_task_id, str(uuid4()))
+    assert resolved.error is None and resolved.records[0].delegation_state == "resolved"
+    assert resolved.records[0].assignee == str(handlers[1].id)
+    assert task_actions.human.tasks.task(pool_task.id).state == "in_progress"
+    apply_action("complete", handlers[1].id)
+    finished_task = engine.read_task(pool_task.engine_task_id, str(uuid4()), history=True)
+    assert finished_task.error is None and finished_task.records[0].ended
+    assert task_actions.human.tasks.task(pool_task.id).state == "completed"
+    prior = tuple(
+        replace(policy, id=uuid4())
+        for policy in access.policy_snapshot().policies
+        if policy.role_id == starter.id
+    )
+    access.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        starter.id,
+        (
+            *prior,
+            PermissionPolicy(
+                uuid4(),
+                starter.id,
+                PermissionDomain.BUSINESS,
+                "withdraw",
+                "human_task",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=pool_version.business_id,
+                business_version_id=pool_version.id,
+            ),
+        ),
+        expected_version=access.policy_state()[0],
+        actor_id=administrator.id,
+    )
+    completed_pool = task_actions.human.tasks.task(pool_task.id)
+    for terminal_action in ("cancel", "withdraw"):
+        terminal_start = runtime.start(
+            BusinessStart(
+                deployment_id=pool_deploy.target_id,
+                source="api",
+                idempotency_key=terminal_action + "-start",
+            ),
+            actor_id=actor.id,
+            trace_id=uuid4(),
+        )
+        assert dispatcher.dispatch(terminal_start.id).state == "succeeded"
+        (terminal_task,) = TaskObserver(task_actions.human, engine).synchronize(
+            terminal_start.target_id
+        )
+        terminating_actor = actor.id
+        if terminal_action == "cancel":
+            claim = task_actions.submit(
+                terminal_task.id,
+                TaskActionRequest(
+                    action="claim",
+                    expected_revision=terminal_task.revision,
+                    idempotency_key="cancel-claim",
+                    confirmed=True,
+                ),
+                subject=Subject(handlers[0].id, SubjectKind.HUMAN),
+                trace_id=uuid4(),
+            )
+            assert real_tasks.dispatch(claim.id).state == "succeeded"
+            terminating_actor = handlers[0].id
+        current = task_actions.human.tasks.task(terminal_task.id)
+        terminate = task_actions.submit(
+            current.id,
+            TaskActionRequest(
+                action=terminal_action,
+                expected_revision=current.revision,
+                idempotency_key=terminal_action + "-command",
+                confirmed=True,
+            ),
+            subject=Subject(terminating_actor, SubjectKind.HUMAN),
+            trace_id=uuid4(),
+        )
+        assert real_tasks.dispatch(terminate.id).state == "succeeded"
+        terminated = repo.instance(terminal_start.target_id)
+        assert (
+            terminated.workflow_state == "cancelled" and terminated.process_instance_id is not None
+        )
+        assert task_actions.human.tasks.task(current.id).state == "cancelled"
+        history = engine.instance(terminated.process_instance_id, str(uuid4()), history=True)
+        assert history.error is None and history.records[0].ended
+        assert history.records[0].delete_reason == "platform-command:" + str(terminate.id)
+        assert task_actions.human.tasks.task(completed_pool.id) == completed_pool

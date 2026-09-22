@@ -3,7 +3,7 @@ from uuid import UUID
 from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .domain import CommandReceipt, RuntimeConflict, RuntimeValidationError
-from .engine import EngineActionRecord, TaskActionEnginePort
+from .engine import EngineActionRecord, EngineActionResult, TaskActionEnginePort
 from .task_action_service import TaskActionService
 from .task_commands import TaskCommand
 
@@ -46,15 +46,40 @@ class TaskDispatcher:
                 return self.commands.advance(receipt, "failed", error_code="task_already_ended")
             if command.engine_action == "none":
                 return self.commands.advance(receipt, "succeeded")
-            if command.engine_action != "complete" or command.outcome is None:
+            record = observed.records[0]
+            if command.engine_action == "claim" and (
+                record.assignee is not None or record.owner is not None
+            ):
+                return self.commands.advance(
+                    receipt, "failed", error_code="engine_task_already_claimed"
+                )
+            if command.engine_action == "resolve":
+                owner = next(
+                    (
+                        p.user_id
+                        for p in command.before.participants
+                        if p.state == "delegated" and p.delegate_id == receipt.actor_id
+                    ),
+                    None,
+                )
+                if (
+                    record.delegation_state != "pending"
+                    or record.assignee != str(receipt.actor_id)
+                    or record.owner != str(owner)
+                ):
+                    return self.commands.advance(
+                        receipt, "failed", error_code="engine_delegation_mismatch"
+                    )
+            if record.delegation_state == "pending" and command.engine_action not in (
+                "resolve",
+                "cancel",
+            ):
+                return self.commands.advance(
+                    receipt, "failed", error_code="engine_delegation_pending"
+                )
+            result = self.execute(command, receipt)
+            if result is None:
                 return self.commands.advance(receipt, "failed", error_code="task_effect_not_ready")
-            result = self.engine.complete_task(
-                command.before.engine_task_id,
-                command.outcome,
-                "platform_command_" + command.before.id.hex,
-                str(receipt.id),
-                str(receipt.trace_id),
-            )
             if result.error:
                 return self.commands.advance(
                     receipt,
@@ -63,6 +88,37 @@ class TaskDispatcher:
                 )
             return self.commands.advance(receipt, "succeeded")
 
+    def execute(self, command: TaskCommand, receipt: CommandReceipt) -> EngineActionResult | None:
+        task, trace, identifier = (
+            command.before.engine_task_id,
+            str(receipt.trace_id),
+            str(receipt.id),
+        )
+        target = str(command.engine_user_id) if command.engine_user_id is not None else None
+        if command.engine_action == "complete" and command.outcome is not None:
+            return self.engine.complete_task(
+                task,
+                command.outcome,
+                "platform_command_" + command.before.id.hex,
+                identifier,
+                trace,
+            )
+        if command.engine_action == "claim" and target:
+            return self.engine.claim_task(task, target, trace)
+        if command.engine_action == "release":
+            return self.engine.release_task(task, identifier, trace)
+        if command.engine_action == "assign" and target:
+            return self.engine.assign_task(task, target, identifier, trace)
+        if command.engine_action == "delegate" and target:
+            return self.engine.delegate_task(task, str(receipt.actor_id), target, identifier, trace)
+        if command.engine_action == "resolve":
+            return self.engine.resolve_task(task, trace)
+        if command.engine_action == "cancel":
+            instance = self.runtime.instance(command.instance_id)
+            if instance.process_instance_id is not None:
+                return self.engine.cancel_instance(instance.process_instance_id, identifier, trace)
+        return None
+
     def reconcile(self, command_id: UUID) -> CommandReceipt:
         self.runtime.require_dispatch_boundary()
         with self.commands.transaction():
@@ -70,8 +126,27 @@ class TaskDispatcher:
             if receipt.kind != "task" or receipt.state not in ("dispatching", "outcome_unknown"):
                 return receipt
             command = self.commands.command(receipt.id)
+            if command.engine_action == "cancel":
+                instance = self.runtime.instance(command.instance_id)
+                if instance.process_instance_id is None:
+                    return receipt
+                observed = self.engine.instance(
+                    instance.process_instance_id, str(receipt.trace_id), history=True
+                )
+                if observed.error or len(observed.records) != 1:
+                    return receipt
+                record = observed.records[0]
+                if (
+                    record.id != instance.process_instance_id
+                    or record.definition_id != instance.definition_id
+                    or record.business_key != str(instance.id)
+                    or record.ended is not True
+                    or record.delete_reason != "platform-command:" + str(receipt.id)
+                ):
+                    return receipt
+                return self.commands.advance(receipt, "succeeded")
             if command.engine_action != "complete":
-                return receipt
+                return self.reconcile_management(receipt, command)
             history = self.engine.read_task(
                 command.before.engine_task_id, str(receipt.trace_id), history=True
             )
@@ -98,6 +173,73 @@ class TaskDispatcher:
             ):
                 return receipt
             return self.commands.advance(receipt, "succeeded")
+
+    def reconcile_management(self, receipt: CommandReceipt, command: TaskCommand) -> CommandReceipt:
+        observed = self.engine.read_task(command.before.engine_task_id, str(receipt.trace_id))
+        if observed.error or len(observed.records) != 1:
+            return receipt
+        record = observed.records[0]
+        if not self.matches(command, record) or record.ended is True:
+            return receipt
+        target = str(command.engine_user_id) if command.engine_user_id is not None else None
+        marker = record.command_id == str(receipt.id)
+        verified = False
+        if command.engine_action == "claim":
+            verified = (
+                target is not None
+                and record.assignee == target
+                and record.owner is None
+                and record.delegation_state is None
+            )
+        elif command.engine_action == "release":
+            verified = (
+                marker
+                and record.assignee is None
+                and record.owner is None
+                and record.delegation_state is None
+            )
+        elif command.engine_action == "assign":
+            verified = (
+                marker
+                and target is not None
+                and record.assignee == target
+                and record.owner is None
+                and record.delegation_state is None
+            )
+        elif command.engine_action == "delegate":
+            verified = (
+                marker
+                and target is not None
+                and record.assignee == target
+                and record.owner == str(receipt.actor_id)
+                and record.delegation_state == "pending"
+            )
+        elif command.engine_action == "resolve":
+            owner = next(
+                (
+                    p.user_id
+                    for p in command.before.participants
+                    if p.state == "delegated" and p.delegate_id == receipt.actor_id
+                ),
+                None,
+            )
+            verified = (
+                owner is not None
+                and record.owner == str(owner)
+                and record.assignee == str(owner)
+                and record.delegation_state == "resolved"
+            )
+        elif command.engine_action == "none":
+            try:
+                self.service.revalidate(receipt)
+            except (AccessDeniedError, RuntimeConflict, RuntimeValidationError):
+                return (
+                    self.commands.advance(receipt, "failed", error_code="current_action_denied")
+                    if receipt.state == "dispatching"
+                    else receipt
+                )
+            verified = True
+        return self.commands.advance(receipt, "succeeded") if verified else receipt
 
     def matches(self, command: TaskCommand, record: EngineActionRecord) -> bool:
         instance = self.runtime.instance(command.instance_id)

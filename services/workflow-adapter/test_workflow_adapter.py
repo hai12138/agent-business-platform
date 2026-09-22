@@ -10,6 +10,86 @@ import pytest
 from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
 
 
+@pytest.mark.parametrize("action", ["claim", "release", "assign", "delegate", "resolve", "cancel"])
+def test_management_effect_uses_one_public_request_and_retains_history(action: str) -> None:
+    writes: list[tuple[str, str, object]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def record(self) -> None:
+            data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            writes.append((self.command, self.path, json.loads(data) if data else None))
+            self.send_response(204)
+            self.end_headers()
+
+        do_POST = record
+        do_PUT = record
+        do_DELETE = record
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        trace = str(uuid4())
+        if action == "claim":
+            result = engine.claim_task("task:1", "human", trace)
+            expected = ("POST", "/runtime/tasks/task%3A1", {"action": "claim", "assignee": "human"})
+        elif action == "release":
+            result = engine.release_task("task:1", "command", trace)
+            expected = (
+                "PUT",
+                "/runtime/tasks/task%3A1",
+                {
+                    "assignee": None,
+                    "owner": None,
+                    "delegationState": None,
+                    "description": "platform-command:command",
+                },
+            )
+        elif action == "assign":
+            result = engine.assign_task("task:1", "human", "command", trace)
+            expected = (
+                "PUT",
+                "/runtime/tasks/task%3A1",
+                {
+                    "assignee": "human",
+                    "owner": None,
+                    "delegationState": None,
+                    "description": "platform-command:command",
+                },
+            )
+        elif action == "delegate":
+            result = engine.delegate_task("task:1", "owner", "delegate", "command", trace)
+            expected = (
+                "PUT",
+                "/runtime/tasks/task%3A1",
+                {
+                    "assignee": "delegate",
+                    "owner": "owner",
+                    "delegationState": "pending",
+                    "description": "platform-command:command",
+                },
+            )
+        elif action == "resolve":
+            result = engine.resolve_task("task:1", trace)
+            expected = ("POST", "/runtime/tasks/task%3A1", {"action": "resolve"})
+        else:
+            result = engine.cancel_instance("process:1", "command", trace)
+            expected = (
+                "DELETE",
+                "/runtime/process-instances/process%3A1?deleteReason=platform-command%3Acommand",
+                None,
+            )
+        assert result.error is None and writes == [expected]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_complete_task_writes_outcome_and_unique_command_marker_atomically() -> None:
     writes: list[tuple[str, object]] = []
 

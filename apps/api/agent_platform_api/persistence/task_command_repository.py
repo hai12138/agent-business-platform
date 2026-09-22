@@ -7,6 +7,7 @@ from psycopg.types.json import Jsonb
 
 from agent_platform_api.runtime.domain import CommandReceipt, RuntimeConflict, RuntimeNotFound
 from agent_platform_api.runtime.task_commands import TaskCommand
+from agent_platform_api.runtime.task_lifecycle import OPEN
 from agent_platform_api.runtime.tasks import HumanTask
 
 from .connection import platform_connection
@@ -128,12 +129,39 @@ class PostgresTaskCommandRepository:
                 }
             )
             self.save_task(task, final)
-            if state == "succeeded" and command.fields != instance.fields:
-                connection.execute(
+            cancelled = state == "succeeded" and command.engine_action == "cancel"
+            if state == "succeeded" and (command.fields != instance.fields or cancelled):
+                changed = connection.execute(
                     """UPDATE platform_runtime.instances SET fields = %s, revision = revision + 1,
+                       workflow_state = CASE WHEN %s THEN 'cancelled' ELSE workflow_state END,
                        updated_at = clock_timestamp() WHERE id = %s AND revision = %s""",
-                    (Jsonb(command.fields), instance.id, instance.revision),
+                    (Jsonb(command.fields), cancelled, instance.id, instance.revision),
                 )
+                if changed.rowcount != 1:
+                    raise RuntimeConflict("instance_revision_conflict")
+            if cancelled:
+                remaining = connection.execute(
+                    """SELECT id FROM platform_runtime.human_tasks WHERE instance_id = %s
+                       AND state NOT IN ('completed', 'cancelled') ORDER BY id""",
+                    (instance.id,),
+                ).fetchall()
+                for row in remaining:
+                    before = self.tasks.task(row[0])
+                    after = before.model_copy(
+                        update={
+                            "state": "cancelled",
+                            "revision": before.revision + 1,
+                            "pending_command_id": None,
+                            "updated_at": final.updated_at,
+                            "participants": tuple(
+                                p.model_copy(update={"state": "closed"}) if p.state in OPEN else p
+                                for p in before.participants
+                            ),
+                        }
+                    )
+                    self.save_task(before, after)
+                    self.record_cancellation(updated, after.id, instance.id, after.revision)
+                self.record_cancellation(updated, instance.id, instance.id, instance.revision + 1)
             event_id = uuid4()
             connection.execute(
                 """INSERT INTO platform_runtime.events
@@ -158,6 +186,33 @@ class PostgresTaskCommandRepository:
                 "INSERT INTO platform_runtime.outbox (event_id) VALUES (%s)", (event_id,)
             )
             return updated
+
+    def record_cancellation(
+        self, receipt: CommandReceipt, aggregate: UUID, instance_id: UUID, revision: int
+    ) -> None:
+        with platform_connection(self._dsn) as connection:
+            event_id = uuid4()
+            connection.execute(
+                """INSERT INTO platform_runtime.events
+                   (id, aggregate_id, instance_id, business_id, version_id, actor_id, event_type,
+                    revision, command_id, trace_id, occurred_at, source)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, clock_timestamp(), 'human')""",
+                (
+                    event_id,
+                    aggregate,
+                    instance_id,
+                    receipt.business_id,
+                    receipt.version_id,
+                    receipt.actor_id,
+                    "instance.cancelled" if aggregate == instance_id else "task.cancelled",
+                    revision,
+                    receipt.id,
+                    receipt.trace_id,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO platform_runtime.outbox (event_id) VALUES (%s)", (event_id,)
+            )
 
     def save_task(self, before: HumanTask, after: HumanTask) -> None:
         """Save an exact trusted transition without deleting closed/completed participant facts."""

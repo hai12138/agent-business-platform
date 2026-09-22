@@ -16,6 +16,37 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP3 continuation — management effects and owning-instance termination
+
+- Prior completion checkpoint: `78c6694` (local only). No new migration or dependency in this slice.
+- One public REST operation per Claim/Release/Transfer/Delegate/Resolve/Cancel effect. Delegation
+  retains the original owner and returns its result without advancing. Owning-instance cancellation
+  (including authorized original-applicant Withdraw) closes open work atomically while retaining
+  completed task/participant history, explicit events and Outbox. Business Status is independent.
+- Unknown effects never replay. Assignment markers and exact current delegation/assignee facts are
+  used for read-only management reconciliation; cancellation requires exact historic process,
+  definition, platform business key and unique delete reason. Wrong-definition observations remain
+  unknown. Claim/resolve evidence is state observation, not a fabricated engine callback.
+- Public S1/Service/Repository tests run the pool -> claim/release -> transfer -> delegate -> result
+  -> owner confirmation journey, with both normal and deliberately lost external responses; cancel
+  and withdraw also preserve earlier completed facts and close parallel open platform occurrences.
+  The additional occurrences in the engine-port test are synthetic observations, not real BPMN
+  parallel/loop execution evidence. A non-applicant cannot withdraw.
+- Real Compose `wf-gate-737f862af25b` PASS added the full pool/transfer/delegate/owner-confirmation
+  journey; latest `.local/workflow-gate/wf-gate-622a6d1691f0/result.json` PASS additionally verifies
+  actual owning-instance Cancel and original-applicant Withdraw with historic reason retention.
+  Real response-loss injection remains the completed-task scenario; management loss cases above
+  use the explicit external engine port, not a claim of real network fault injection.
+- Checkpoint validation: full backend **578 PASS in 123.62s**, including unchanged S1/S2 and
+  PostgreSQL; adapter **19 PASS**; Ruff PASS; mypy **151 files PASS**; baseline/boundary
+  (**369 files**, negative self-test)/offline uv consistency PASS. Frontend is unchanged since
+  256 tests/lint/typecheck/build PASS earlier this turn; Runtime browser/visual acceptance remains
+  pending. All 32 protected-file hashes match the start snapshot. Complete staged diff reviewed;
+  no protected path or generated local evidence is included.
+- S3 remains in progress: full multi-person/any-one/added-work persistence and real matrix, advanced
+  graph/return/supplement, runtime Timer/status/events, controlled intervention/recovery,
+  frontend/Figma/browser and final dynamic A/B/C acceptance remain pending. No S4/PROD, push or PR.
+
 #### CP3 continuation — durable completion commands
 
 - Task foundation saved in local `cd1f015`; this continuation remains within CR-S3-002 A.

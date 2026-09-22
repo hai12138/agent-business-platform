@@ -23,10 +23,17 @@ The existing command-receipt route requires the original Human actor and current
 Platform administration and Business instance read do not imply task actions. Unknown paths remain
 denied by the authentication boundary. OpenAPI is generated from these typed routes.
 
-At this incremental checkpoint, the worker executes `complete` engine effects (including declared
-Submit/Approve/Reject/Return outcomes where the currently supported graph is ready) and local
-participant aggregation. Claim/Release/Transfer/Delegate/Resolve/Cancel effects are not yet enabled;
-they fail explicitly without an engine write. The full S3 matrix and expanded graph remain pending.
+The worker maps the approved engine effects to public task completion, claim, assignment update,
+delegation resolution and owning-process cancellation. Delegate completion records a result and
+returns handling to the original owner; only the owner's later completion advances the node.
+Transfer/release/delegate assignment updates carry a platform command marker in the engine task
+description. Claim recovery verifies the exact assigned Human and clean delegation state; resolve
+recovery verifies the original owner and resolved delegation. These are observed state reconciliations,
+not provider callback delivery evidence. Engine write credentials remain exclusive to the adapter.
+Cancellation recovery requires exact process/definition/business-key history and its command-specific
+delete reason. Platform cancellation atomically closes only open tasks/participants of that instance,
+retaining all completed facts and leaving Business Status unchanged without an explicit mapping.
+The full S3 matrix, advanced graph, Timer/status and frontend acceptance remain pending.
 
 ## Deployment command boundary (CP2)
 

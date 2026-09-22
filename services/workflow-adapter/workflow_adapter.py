@@ -32,6 +32,10 @@ class EngineRecord:
     business_key: str | None = None
     node_id: str | None = None
     command_id: str | None = None
+    assignee: str | None = None
+    owner: str | None = None
+    delegation_state: str | None = None
+    delete_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -188,11 +192,18 @@ class WorkflowEngineAdapter:
                     ("key", "key"),
                     ("businessKey", "business_key"),
                     ("taskDefinitionKey", "node_id"),
+                    ("assignee", "assignee"),
+                    ("owner", "owner"),
+                    ("delegationState", "delegation_state"),
+                    ("deleteReason", "delete_reason"),
                 ):
                     value = row.get(external)
                     if value is not None and not isinstance(value, str):
                         raise ValueError("invalid field")
                     mapped[internal] = value
+                description = row.get("description")
+                if isinstance(description, str) and description.startswith("platform-command:"):
+                    mapped["command_id"] = description.removeprefix("platform-command:")
                 # Older REST shapes expose association links. Extract IDs, never follow URLs.
                 for external, internal, segment in (
                     ("processDefinitionUrl", "definition_id", "/repository/process-definitions/"),
@@ -298,6 +309,72 @@ class WorkflowEngineAdapter:
     def read_task(self, task_id: str, trace_id: str, *, history: bool = False) -> EngineResult:
         prefix = "/history/historic-task-instances/" if history else "/runtime/tasks/"
         return self._operation("GET", prefix + quote(task_id, safe=""), trace_id, history=history)
+
+    def claim_task(self, task_id: str, assignee: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "POST",
+            "/runtime/tasks/" + quote(task_id, safe=""),
+            trace_id,
+            json.dumps({"action": "claim", "assignee": assignee}).encode(),
+            empty=True,
+        )
+
+    def release_task(self, task_id: str, command_id: str, trace_id: str) -> EngineResult:
+        return self._assignment(task_id, None, None, None, command_id, trace_id)
+
+    def assign_task(
+        self, task_id: str, assignee: str, command_id: str, trace_id: str
+    ) -> EngineResult:
+        return self._assignment(task_id, assignee, None, None, command_id, trace_id)
+
+    def delegate_task(
+        self, task_id: str, owner: str, delegate: str, command_id: str, trace_id: str
+    ) -> EngineResult:
+        return self._assignment(task_id, delegate, owner, "pending", command_id, trace_id)
+
+    def _assignment(
+        self,
+        task_id: str,
+        assignee: str | None,
+        owner: str | None,
+        delegation: str | None,
+        command_id: str,
+        trace_id: str,
+    ) -> EngineResult:
+        return self._operation(
+            "PUT",
+            "/runtime/tasks/" + quote(task_id, safe=""),
+            trace_id,
+            json.dumps(
+                {
+                    "assignee": assignee,
+                    "owner": owner,
+                    "delegationState": delegation,
+                    "description": "platform-command:" + command_id,
+                }
+            ).encode(),
+            empty=True,
+        )
+
+    def resolve_task(self, task_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "POST",
+            "/runtime/tasks/" + quote(task_id, safe=""),
+            trace_id,
+            b'{"action":"resolve"}',
+            empty=True,
+        )
+
+    def cancel_instance(self, instance_id: str, command_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "DELETE",
+            "/runtime/process-instances/"
+            + quote(instance_id, safe="")
+            + "?"
+            + urlencode({"deleteReason": "platform-command:" + command_id}),
+            trace_id,
+            empty=True,
+        )
 
     def complete_task(
         self, task_id: str, outcome: str, marker: str, command_id: str, trace_id: str

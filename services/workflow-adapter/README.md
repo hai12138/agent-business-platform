@@ -17,11 +17,17 @@ from a runtime task page as completion and never replays an uncertain completion
 defines the transport; pinned 8.0.0 Compose evidence validates this implementation separately.
 
 Operations: health, deploy BPMN, read deployment/definitions, start by exact definition ID,
-read runtime/history instance, list tasks, complete task, inspect Timer jobs. Timer inspection is
+read runtime/history instance, list/read tasks, complete/claim/release/transfer/delegate/resolve,
+cancel an owning process while retaining history, and inspect Timer jobs. Timer inspection is
 read-only; there is no execute-job shortcut. Task reads expose bounded 100-record pages and total;
 the worker validates associations and observes all pages before persisting new occurrences. Other
 gate collection operations remain bounded to 100 records. Missing task observations never imply
 completion. Association URLs in older REST response shapes are parsed for IDs only, never followed.
+
+Delegation uses one public task update to set original owner, delegate assignee and pending state;
+the public resolve action returns it to the owner. It never completes the workflow node itself.
+Assignment markers occupy the adapter-owned engine task description, not a product business field.
+Cancellation uses a unique platform command delete reason and never cascade-deletes history.
 
 Every result carries the caller's trace ID, also sent as `X-Correlation-ID`. HTTP authentication is
 server-side Basic authentication; HTTPS/internal isolation is required outside local loopback tests.
