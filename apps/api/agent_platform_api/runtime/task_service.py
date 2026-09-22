@@ -15,10 +15,11 @@ from agent_platform_api.business.domain import (
 )
 from agent_platform_api.business.repository import BusinessRepository
 
-from .assignment import resolve_assignment
+from .assignment import AssignmentResolution, resolve_assignment
 from .authorization import RuntimeAuthorization
 from .domain import BusinessInstance, RuntimeConflict
 from .repository import RuntimeRepository
+from .rules import evaluate_rule
 from .task_repository import RuntimePeople, TaskRepository
 from .tasks import HumanTask, TaskObservation, TaskParticipant
 
@@ -50,7 +51,8 @@ class HumanTaskService:
             if previous:
                 if previous.instance_id != instance_id or previous.node_id != observation.node_id:
                     raise RuntimeConflict("task_engine_association_mismatch")
-                return previous
+                if previous.state != "intervention_required" or previous.participants:
+                    return previous
             if self.runtime.has_pending_instance_command(instance_id):
                 raise RuntimeConflict("instance_command_pending")
             if instance.workflow_state not in ("running", "intervention_required"):
@@ -70,7 +72,7 @@ class HumanTaskService:
             )
             if definition is None:
                 raise RuntimeConflict("task_node_not_configured")
-            identifier, now = uuid4(), datetime.now(UTC)
+            identifier, now = previous.id if previous else uuid4(), datetime.now(UTC)
             assignment = (
                 TaskAssignment(mode="designated", user_ids=(instance.applicant_id,))
                 if definition.assignment.applicant
@@ -93,6 +95,32 @@ class HumanTaskService:
                 authorized,
                 evaluated_at=now,
             )
+            node = (
+                next(
+                    (node for node in blueprint.workflow.nodes if node.id == observation.node_id),
+                    None,
+                )
+                if blueprint.workflow
+                else None
+            )
+            if node is None:
+                raise RuntimeConflict("task_node_not_configured")
+            if node.precondition_rule_id is not None:
+                rule = next(
+                    (rule for rule in blueprint.rules if rule.id == node.precondition_rule_id), None
+                )
+                decision = evaluate_rule(rule, instance.fields) if rule else None
+                if decision is not True:
+                    resolution = AssignmentResolution(
+                        "intervention_required",
+                        reason=(
+                            "node_precondition_unresolved"
+                            if decision is None
+                            else "node_precondition_not_satisfied"
+                        ),
+                    )
+            if previous and resolution.state == "intervention_required":
+                return previous
             participants = (
                 ()
                 if definition.assignment.mode == "pool"
@@ -109,12 +137,15 @@ class HumanTaskService:
                 state=resolution.state,
                 participants=participants,
                 candidate_ids=resolution.user_ids if definition.assignment.mode == "pool" else (),
-                revision=1,
+                revision=previous.revision + 1 if previous else 1,
                 error_code=resolution.reason,
-                created_at=now,
+                created_at=previous.created_at if previous else now,
                 updated_at=now,
             )
-            self.tasks.store_task(task, trace_id=trace_id)
+            if previous:
+                self.tasks.resolve_assignment(previous, task, trace_id=trace_id)
+            else:
+                self.tasks.store_task(task, trace_id=trace_id)
             return task
 
     def _can_handle(

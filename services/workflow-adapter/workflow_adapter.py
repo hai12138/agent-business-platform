@@ -484,6 +484,24 @@ class WorkflowEngineAdapter:
             history=True,
         )
 
+    def deadletter_timers(
+        self, instance_id: str, trace_id: str, *, offset: int = 0
+    ) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/management/deadletter-jobs?"
+            + urlencode(
+                {
+                    "processInstanceId": instance_id,
+                    "timersOnly": "true",
+                    "size": 100,
+                    "start": offset,
+                }
+            ),
+            trace_id,
+            collection=True,
+        )
+
     def find_definitions(self, process_key: str, trace_id: str) -> EngineResult:
         return self._operation(
             "GET",

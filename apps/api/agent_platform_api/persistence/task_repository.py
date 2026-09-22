@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from psycopg.rows import dict_row
 
-from agent_platform_api.runtime.domain import RuntimeEvent, RuntimeNotFound
+from agent_platform_api.runtime.domain import RuntimeConflict, RuntimeEvent, RuntimeNotFound
 from agent_platform_api.runtime.tasks import HumanTask, TaskParticipant
 
 from .connection import platform_connection
@@ -88,6 +88,7 @@ class PostgresTaskRepository:
                         participant.order,
                     ),
                 )
+
             instance = PostgresRuntimeRepository(self._dsn).instance(task.instance_id)
             event = RuntimeEvent(
                 id=uuid4(),
@@ -120,3 +121,93 @@ class PostgresTaskRepository:
                         }
                     )
                 )
+
+    def resolve_assignment(self, before: HumanTask, after: HumanTask, *, trace_id: UUID) -> None:
+        with platform_connection(self._dsn) as connection:
+            immutable = ("id", "instance_id", "engine_task_id", "node_id", "created_at")
+            runtime = PostgresRuntimeRepository(self._dsn)
+            instance = runtime.instance(before.instance_id)
+            if (
+                self.task(before.id) != before
+                or before.state != "intervention_required"
+                or before.participants
+                or before.candidate_ids
+                or before.pending_command_id
+                or after.pending_command_id
+                or after.error_code
+                or after.revision != before.revision + 1
+                or instance.workflow_state not in ("running", "intervention_required")
+                or runtime.has_pending_instance_command(instance.id)
+                or any(getattr(before, key) != getattr(after, key) for key in immutable)
+                or not (
+                    after.state == "assigned"
+                    and after.participants
+                    and not after.candidate_ids
+                    or after.state == "unclaimed"
+                    and after.candidate_ids
+                    and not after.participants
+                )
+            ):
+                raise RuntimeConflict("assignment_recovery_conflict")
+            cause = connection.execute(
+                """SELECT id FROM platform_runtime.events WHERE aggregate_id = %s
+                   AND event_type = 'intervention.required'
+                   ORDER BY occurred_at DESC, id DESC LIMIT 1""",
+                (before.id,),
+            ).fetchone()
+            if cause is None:
+                raise RuntimeConflict("assignment_intervention_evidence_missing")
+            connection.execute(
+                """UPDATE platform_runtime.human_tasks SET state = %s, candidate_ids = %s,
+                   revision = %s, error_code = NULL, updated_at = %s WHERE id = %s""",
+                (
+                    after.state,
+                    list(after.candidate_ids),
+                    after.revision,
+                    after.updated_at,
+                    after.id,
+                ),
+            )
+            for work in after.participants:
+                if (
+                    work.state != "active"
+                    or work.placement != "original"
+                    or work.delegate_id
+                    or work.outcome
+                ):
+                    raise RuntimeConflict("assignment_recovery_participant_conflict")
+                connection.execute(
+                    """INSERT INTO platform_runtime.task_participants
+                       (id, task_id, user_id, placement, state, "order")
+                       VALUES (%s, %s, %s, %s, %s, %s)""",
+                    (work.id, after.id, work.user_id, work.placement, work.state, work.order),
+                )
+            resolved = RuntimeEvent(
+                id=uuid4(),
+                aggregate_id=after.id,
+                instance_id=instance.id,
+                business_id=instance.business_id,
+                version_id=instance.version_id,
+                actor_id=None,
+                event_type="intervention.resolved",
+                revision=after.revision,
+                command_id=None,
+                trace_id=trace_id,
+                occurred_at=after.updated_at,
+                source="system",
+                node_id=after.node_id,
+                cause_event_id=cause[0],
+            )
+            events = PostgresRuntimeEvents(self._dsn)
+            events.append(resolved)
+            events.append(
+                resolved.model_copy(
+                    update={
+                        "id": uuid4(),
+                        "event_type": "task.assigned"
+                        if after.participants
+                        else "task.candidates_resolved",
+                        "cause_event_id": resolved.id,
+                    }
+                )
+            )

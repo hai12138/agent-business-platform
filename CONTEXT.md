@@ -190,6 +190,11 @@ _Avoid_: Platform Instance ID, node definition ID, permission grant
 Execution and integration diagnostics for operators and engineers.
 _Avoid_: Business Timeline, Audit Log
 
+**Runtime Diagnostic**:
+Retained, scope-specific evidence of an observation or execution problem and its verified recovery;
+it does not change Business Status or grant authority to retry an engine write.
+_Avoid_: Business failure, automatic compensation, missing job means repaired
+
 **Audit Log**:
 Security and governance evidence of identity, policy, export and administration actions.
 _Avoid_: Technical Trace, Business Timeline

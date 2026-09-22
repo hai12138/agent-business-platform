@@ -16,12 +16,14 @@ class RuntimeMigrationRunner:
             "0010_human_task_facts.up.sql",
             "0011_task_commands.up.sql",
             "0012_runtime_event_context.up.sql",
+            "0013_runtime_diagnostics.up.sql",
         )
 
     def down(self) -> None:
         """Disposable isolated tests only; operational rollback retains Runtime facts."""
         if self.is_applied():
             self._execute(
+                "0013_runtime_diagnostics.down.sql",
                 "0012_runtime_event_context.down.sql",
                 "0011_task_commands.down.sql",
                 "0010_human_task_facts.down.sql",

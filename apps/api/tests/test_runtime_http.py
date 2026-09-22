@@ -153,3 +153,26 @@ def test_http_deployment_is_test_only_authorized_intent_not_inline_engine_execut
         )[0]
         == 422
     )
+    status, invalid = access_request(
+        secured.app,
+        "POST",
+        "/v1/business-instances",
+        {**start_body, "source": "conversation"},
+        headers,
+    )
+    assert status == 422 and isinstance(invalid, dict)
+    assert invalid["failure"]["category"] == "non_retryable"
+    assert invalid["failure"]["automatic_write_retry"] is False
+    dispatching_start = repo.advance(repo.receipt(UUID(started["id"])), "dispatching")
+    repo.advance(dispatching_start, "outcome_unknown", error_code="engine_timeout")
+    status, uncertain = access_request(
+        secured.app, "GET", "/v1/runtime-commands/" + started["id"], headers=headers
+    )
+    assert status == 200 and isinstance(uncertain, dict)
+    assert uncertain["state"] == "outcome_unknown"
+    assert uncertain["failure"] == {
+        "code": "engine_timeout",
+        "category": "reconciliation_needed",
+        "recovery": "reconcile",
+        "automatic_write_retry": False,
+    }

@@ -71,6 +71,9 @@ class HistoryEnginePort(Protocol):
     def finished_activities(
         self, instance_id: str, trace_id: str, *, offset: int = 0
     ) -> HistoryResult: ...
+    def deadletter_timers(
+        self, instance_id: str, trace_id: str, *, offset: int = 0
+    ) -> HistoryResult: ...
 
 
 @dataclass(frozen=True)
@@ -95,7 +98,7 @@ class RuntimeObserver:
             engine,
         )
 
-    def synchronize(self, instance_id: UUID) -> ObservationSummary:
+    def synchronize(self, instance_id: UUID, *, allow_effects: bool = True) -> ObservationSummary:
         self.runtime.require_dispatch_boundary()
         instance = self.runtime.instance(instance_id)
         if not instance.process_instance_id or instance.workflow_state not in (
@@ -120,6 +123,23 @@ class RuntimeObserver:
             return ObservationSummary(instance_id, error_code="engine_history_association_mismatch")
         if record.delete_reason is not None:
             return ObservationSummary(instance_id, error_code="unreconciled_engine_cancellation")
+        jobs = self.engine.deadletter_timers(instance.process_instance_id, str(trace))
+        if jobs.error or jobs.total is None:
+            return ObservationSummary(
+                instance_id, error_code="engine_timer_observation_unavailable"
+            )
+        if any(
+            job.instance_id != instance.process_instance_id
+            or job.definition_id != instance.definition_id
+            for job in jobs.records
+        ):
+            return ObservationSummary(instance_id, error_code="engine_timer_association_mismatch")
+        if jobs.records:
+            return ObservationSummary(instance_id, error_code="timer_execution_failed")
+        if jobs.total:
+            return ObservationSummary(
+                instance_id, error_code="engine_timer_observation_unavailable"
+            )
         blueprint = self.versions.version(instance.business_id, instance.version_id).blueprint
         if blueprint.workflow is None:
             return ObservationSummary(instance_id, error_code="workflow_definition_unavailable")
@@ -170,6 +190,8 @@ class RuntimeObserver:
                     instance_id, error_code="engine_activity_history_incomplete"
                 )
         timers.sort(key=lambda item: (item.ended_at, item.id))
+        if not allow_effects:
+            return ObservationSummary(instance_id)
         return ObservationSummary(
             instance_id,
             applied=self.observations.observe(

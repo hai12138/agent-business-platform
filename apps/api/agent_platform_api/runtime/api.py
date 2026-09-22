@@ -19,6 +19,7 @@ from .domain import (
     RuntimeValidationError,
     WorkflowDeployment,
 )
+from .failures import RuntimeFailure, classify_failure
 from .service import RuntimeService
 from .task_action_service import TaskActionService
 from .tasks import HumanTask, TaskActionRequest
@@ -31,6 +32,20 @@ class DeployRequest(Definition):
     version_id: UUID
     environment: Literal["TEST"]
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
+
+
+class CommandView(CommandReceipt):
+    failure: RuntimeFailure | None = None
+
+    @classmethod
+    def from_receipt(cls, value: CommandReceipt) -> "CommandView":
+        failure = None
+        if value.state in ("failed", "outcome_unknown", "dispatching"):
+            failure = classify_failure(
+                value.error_code or "command_pending_verification",
+                uncertain_write=value.state != "failed",
+            )
+        return cls(**value.model_dump(), failure=failure)
 
 
 class DeploymentView(Definition):
@@ -62,11 +77,13 @@ def get_runtime(request: Request) -> RuntimeApplication:
 RuntimeDependency = Annotated[RuntimeApplication, Depends(get_runtime)]
 
 
-@router.post("/human-tasks/{task_id}/actions", status_code=202, response_model=CommandReceipt)
-def task_action(task_id: UUID, body: TaskActionRequest, app: RuntimeDependency) -> CommandReceipt:
+@router.post("/human-tasks/{task_id}/actions", status_code=202, response_model=CommandView)
+def task_action(task_id: UUID, body: TaskActionRequest, app: RuntimeDependency) -> CommandView:
     if app.tasks is None:
         raise HTTPException(503, "task service is not configured")
-    return app.tasks.submit(task_id, body, subject=app.access.current_subject(), trace_id=uuid4())
+    return CommandView.from_receipt(
+        app.tasks.submit(task_id, body, subject=app.access.current_subject(), trace_id=uuid4())
+    )
 
 
 @router.get("/human-tasks/{task_id}", response_model=HumanTask)
@@ -76,9 +93,11 @@ def human_task(task_id: UUID, app: RuntimeDependency) -> HumanTask:
     return app.tasks.read(task_id, subject=app.access.current_subject(), trace_id=uuid4())
 
 
-@router.post("/workflow-deployments", status_code=202, response_model=CommandReceipt)
-def deploy(body: DeployRequest, app: RuntimeDependency) -> CommandReceipt:
-    return app.deploy(body.business_id, body.version_id, body.idempotency_key)
+@router.post("/workflow-deployments", status_code=202, response_model=CommandView)
+def deploy(body: DeployRequest, app: RuntimeDependency) -> CommandView:
+    return CommandView.from_receipt(
+        app.deploy(body.business_id, body.version_id, body.idempotency_key)
+    )
 
 
 @router.get("/workflow-deployments/{deployment_id}", response_model=DeploymentView)
@@ -86,14 +105,14 @@ def deployment(deployment_id: UUID, app: RuntimeDependency) -> DeploymentView:
     return DeploymentView.from_deployment(app.deployment(deployment_id))
 
 
-@router.get("/runtime-commands/{command_id}", response_model=CommandReceipt)
-def receipt(command_id: UUID, app: RuntimeDependency) -> CommandReceipt:
-    return app.receipt(command_id)
+@router.get("/runtime-commands/{command_id}", response_model=CommandView)
+def receipt(command_id: UUID, app: RuntimeDependency) -> CommandView:
+    return CommandView.from_receipt(app.receipt(command_id))
 
 
-@router.post("/business-instances", status_code=202, response_model=CommandReceipt)
-def start(body: BusinessStart, app: RuntimeDependency) -> CommandReceipt:
-    return app.start(body)
+@router.post("/business-instances", status_code=202, response_model=CommandView)
+def start(body: BusinessStart, app: RuntimeDependency) -> CommandView:
+    return CommandView.from_receipt(app.start(body))
 
 
 @router.get("/business-instances/{instance_id}", response_model=BusinessInstance)
@@ -116,7 +135,11 @@ async def runtime_error(_request: Request, error: Exception) -> JSONResponse:
             )
         )
     )
-    return JSONResponse(status_code=status, content={"code": code, "detail": str(error)})
+    failure = classify_failure(code if isinstance(error, DeploymentNotReady) else str(error))
+    return JSONResponse(
+        status_code=status,
+        content={"code": code, "detail": str(error), "failure": failure.model_dump(mode="json")},
+    )
 
 
 RUNTIME_ERRORS = (RuntimeConflict, RuntimeNotFound, DeploymentNotReady, RuntimeValidationError)

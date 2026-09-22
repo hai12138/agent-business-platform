@@ -163,6 +163,35 @@ disposable test database and uses RESTRICT, never cross-schema CASCADE.
 
 ## Recovery worker and retained facts
 
+Runtime failure descriptions distinguish `retryable`, `non_retryable`, `conflict`,
+`intervention_required` and `reconciliation_needed`. A retryable observation permits another read,
+never automatic replay of a workflow write. An uncertain write always requires read-only exact
+reconciliation regardless of transport error code. Stale/duplicate-conflicting commands require
+refresh and reconfirmation; invalid declarations/inputs require correction. Unresolved assignment,
+rule/engine mismatch or verified Timer execution failure requires an explained intervention.
+These classifications neither grant recovery authority nor change Business Status. HTTP Runtime
+error responses and command views expose only controlled codes and safe next-step categories.
+
+Read-observation diagnostics are append-only technical evidence, separate from Business conclusions.
+Each instance/observation-scope revision retains a controlled failure classification or an explicit
+recovered fact and atomic Outbox. Unchanged observations deduplicate. A healthy read can resolve a
+transport observation issue; a Timer execution intervention remains open until independently verified
+workflow completion. Missing dead-letter jobs alone are not proof of repair. Diagnostic writes never
+invoke Business Status mappings or authorize engine management. Runtime views may show a sanitized
+warning under the owning instance's existing read authority; this is not a general Technical Trace or
+Audit Center grant, and raw engine exceptions/payloads are not stored or exposed.
+
+Additive `0013_runtime_diagnostics` separates `task_observation`, `workflow_observation` and
+`timer_execution` so a later transport failure cannot hide an unresolved Timer intervention. The
+worker reads bounded public `management/deadletter-jobs` filtered by process and timers only;
+each result still requires exact stored process and definition association. Job exception bodies
+are discarded. One-shot observation returns failure if a current diagnostic remains open; polling
+may continue reads without replaying writes. Migration down is disposable-only and RESTRICT.
+
+Command HTTP views retain the original receipt fields and add nullable `failure` classification.
+`dispatching` and `outcome_unknown` require reconciliation even if the underlying error is normally
+read-retryable. The persisted receipt contract is unchanged; classification is a read projection.
+
 The standalone adapter worker processes at most 100 commands per pass with stable-ID keyset paging.
 Continuous mode cycles pages so unresolved first-page commands cannot starve later work. The cursor
 is not a permission cache; current S1 facts are checked for every new engine write. A restarted worker
@@ -190,6 +219,13 @@ Task ID. Repeated observations identify the same task; another engine task on a 
 a new occurrence and retains earlier facts. Participants receive stable work-record IDs, distinct
 from the task and engine identifiers. Initial selection intersects declared selectors, current Human
 facts and independently evaluated action grants. Unresolved selection is intervention, never skip.
+
+An unresolved, still-open task with no participant work may be re-observed after current S1 facts
+are repaired. The same immutable selector, node precondition, role binding and distinct action grants
+are evaluated again. Successful resolution retains the task/engine occurrence and earlier intervention
+evidence, advances its revision and records the new assignment with Outbox. Repeated unresolved reads
+do not churn revisions. This performs no engine write, arbitrary reassignment, implicit grant, node
+skip or version rewrite. It does not reopen completed/cancelled work or replace existing participants.
 
 Engine-origin events have no fabricated Human actor or command; those fields may be null with an
 explicit engine source. Human commands retain actor/receipt association. Task events carry their

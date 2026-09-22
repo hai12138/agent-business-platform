@@ -16,7 +16,7 @@ from agent_platform_api.business.domain import TaskActionName
 from agent_platform_api.organization.domain import OrganizationStatus
 from agent_platform_api.organization.service import OrganizationService
 from agent_platform_api.persistence.organization_repository import PostgresOrganizationRepository
-from agent_platform_api.runtime.domain import BusinessStart, RuntimeConflict
+from agent_platform_api.runtime.domain import BusinessStart, FieldValue, RuntimeConflict
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
 from agent_platform_api.runtime.tasks import HumanTask, TaskObservation
 
@@ -26,7 +26,11 @@ pytestmark = [
 ]
 
 
-def observe_synthetic_engine(scenario: AggregationScenario) -> HumanTask:
+def observe_synthetic_engine(
+    scenario: AggregationScenario,
+    *,
+    fields: dict[str, FieldValue] | None = None,
+) -> HumanTask:
     runtime = scenario.actions.human.runtime
     version = scenario.version
     deploy = scenario.runtime.deploy(
@@ -43,7 +47,12 @@ def observe_synthetic_engine(scenario: AggregationScenario) -> HumanTask:
         definition_id="definition",
     )
     start = scenario.runtime.start(
-        BusinessStart(deployment_id=deploy.target_id, source="api", idempotency_key="start"),
+        BusinessStart(
+            deployment_id=deploy.target_id,
+            source="api",
+            idempotency_key="start",
+            fields=fields or {},
+        ),
         actor_id=scenario.applicant,
         trace_id=uuid4(),
     )

@@ -16,6 +16,36 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP4 recovery continuation — retained intervention and classified failures
+
+- Previous event checkpoint: `f092d80` (local only). Re-observation can resolve an unassigned
+  intervention using the same Frozen selector and current Human/role/scope/precondition facts.
+  The stable task occurrence, earlier intervention and participant history are preserved. No
+  administrator fallback, engine reassignment, grant or version rewrite is introduced.
+- Additive `0013_runtime_diagnostics` retains independent task-read, workflow-read and Timer
+  execution evidence with deduplication, causal recovery and atomic Outbox. Technical diagnostics
+  do not run Business Status mappings. A missing Timer dead-letter job is not proof of repair;
+  Timer intervention remains until independently verified Workflow completion.
+- Safe HTTP command/error projections distinguish reread, correction, conflict, intervention and
+  unknown/reconciliation. Dispatching/unknown writes cannot be automatically replayed. The worker
+  records controlled observation errors without leaking engine exception bodies or credentials.
+- A public-monitor regression reproduced completion despite failed task observation, then passed
+  after preventing observation effects until task reads succeed. Lifecycle reads can still diagnose
+  engine problems; they cannot fabricate completion while task facts are unverified.
+- Full backend **657 PASS in 190.49s**, including unchanged S1/S2, PostgreSQL and migration rollback.
+  The final task-read barrier was added afterward: its full diagnostic suite **3 PASS**, plus the
+  real gate below. Adapter **21 PASS**; Ruff/mypy (**170 files**), baseline, REST-only boundary
+  (**392 files**, negative self-test), offline uv consistency and whitespace checks PASS.
+- Real Compose `wf-gate-44af5beb0493` **PASS**, **15 platform cases, 0 failures/errors/skips**.
+  Exact public dead-letter Timer reads work against the approved engine; real return, Timer,
+  status mapping, completion, restart and prior task management/aggregation gates remain green.
+  Actual Timer execution fault injection is not claimed; failure/foreign-association cases use
+  the public external-engine seam with real platform persistence. Owned services stopped.
+- No frontend change: prior **256 tests**, lint/typecheck/build remain the latest frontend evidence.
+  No new browser/visual claim. All 32 protected hashes match. Full S3 remains in progress: shared
+  queries, server Interaction projection, frontend/Figma/browser and final dynamic A/B/C acceptance
+  are next. No S4/PROD, dependency, push or PR.
+
 #### CP4 event continuation — explicit status effects and verified engine observations
 
 - Prior graph checkpoint: `1104767` (local only). Additive `0012_runtime_event_context` retains

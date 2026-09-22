@@ -19,6 +19,9 @@ from agent_platform_api.persistence.access_repository import PostgresAccessRepos
 from agent_platform_api.persistence.business_repository import (  # noqa: E402
     PostgresBusinessRepository,
 )
+from agent_platform_api.persistence.runtime_diagnostics import (  # noqa: E402
+    PostgresRuntimeDiagnostics,
+)
 from agent_platform_api.persistence.runtime_observations import (  # noqa: E402
     PostgresRuntimeObservations,
 )
@@ -32,6 +35,7 @@ from agent_platform_api.persistence.task_command_repository import (  # noqa: E4
 from agent_platform_api.persistence.task_repository import PostgresTaskRepository  # noqa: E402
 from agent_platform_api.runtime.authorization import RuntimeAuthorization  # noqa: E402
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher  # noqa: E402
+from agent_platform_api.runtime.monitor import RuntimeMonitor  # noqa: E402
 from agent_platform_api.runtime.observation import RuntimeObserver  # noqa: E402
 from agent_platform_api.runtime.task_action_service import TaskActionService  # noqa: E402
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher  # noqa: E402
@@ -76,6 +80,7 @@ def main() -> int:
             runtime, human.versions, PostgresRuntimeObservations(dsn), engine
         )
         tasks = TaskDispatcher(TaskActionService(human, PostgresTaskCommandRepository(dsn)), engine)
+        monitor = RuntimeMonitor(observer, lifecycle, PostgresRuntimeDiagnostics(dsn))
         instance_cursor = None
         while True:
             for receipt in dispatcher.run_once():
@@ -83,14 +88,18 @@ def main() -> int:
             for receipt in tasks.run_once():
                 print(f"{receipt.id} {receipt.kind} {receipt.state}", flush=True)
             instances = runtime.active_instances(after_id=instance_cursor)
+            failed_observation = False
             for instance in instances:
-                observer.synchronize(instance.id)
-                summary = lifecycle.synchronize(instance.id)
-                if summary.error_code:
-                    print(f"{instance.id} observation {summary.error_code}", flush=True)
+                for diagnostic in monitor.synchronize(instance.id):
+                    if diagnostic.failure:
+                        failed_observation = True
+                        print(
+                            f"{instance.id} {diagnostic.scope} {diagnostic.failure.code}",
+                            flush=True,
+                        )
             instance_cursor = instances[-1].id if len(instances) == 100 else None
             if not args.poll:
-                return 0
+                return 1 if failed_observation else 0
             time.sleep(1)  # Queue observation only; workflow Timers are executed by the engine.
     except KeyboardInterrupt:
         return 0

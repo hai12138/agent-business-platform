@@ -11,6 +11,62 @@ import pytest
 from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
 
 
+def test_deadletter_timer_query_is_read_only_exact_and_sanitized() -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    requests: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            payload = json.dumps(
+                {
+                    "data": [
+                        {
+                            "id": "job",
+                            "processInstanceId": "process:1",
+                            "processDefinitionId": "definition:1",
+                            "exceptionMessage": "private-engine-secret",
+                        }
+                    ],
+                    "total": 1,
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        result = engine.deadletter_timers("process:1", str(uuid4()), offset=100)
+        assert result.error is None and result.total == 1
+        (record,) = result.records
+        assert record.id == "job" and record.instance_id == "process:1"
+        assert record.definition_id == "definition:1" and "private-engine-secret" not in repr(
+            result
+        )
+        assert len(requests) == 1
+        query = urlsplit(requests[0])
+        assert query.path == "/management/deadletter-jobs"
+        assert parse_qs(query.query) == {
+            "processInstanceId": ["process:1"],
+            "timersOnly": ["true"],
+            "size": ["100"],
+            "start": ["100"],
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_finished_activity_query_preserves_exact_identity_time_and_pagination() -> None:
     requests: list[str] = []
 

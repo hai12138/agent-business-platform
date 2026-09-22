@@ -44,6 +44,12 @@ class ObservationResult:
 class HistoryEngine:
     history = ObservationResult()
     activities = ObservationResult()
+    deadletters = ObservationResult()
+
+    def deadletter_timers(
+        self, instance_id: str, trace_id: str, *, offset: int = 0
+    ) -> ObservationResult:
+        return self.deadletters
 
     def instance(
         self, instance_id: str, trace_id: str, *, history: bool = False
@@ -71,6 +77,9 @@ class HistoryEngine:
         "unfinished_activity",
         "duplicate_occurrence",
         "incomplete_page",
+        "foreign_timer",
+        "wrong_timer_definition",
+        "unavailable_timer_read",
     ],
 )
 def test_untrusted_or_incomplete_history_has_no_runtime_effect(
@@ -114,6 +123,14 @@ def test_untrusted_or_incomplete_history_has_no_runtime_effect(
         engine.activities = ObservationResult((activity, activity), total=2)
     elif problem == "incomplete_page":
         engine.activities = ObservationResult(total=1)
+    elif problem == "foreign_timer":
+        engine.deadletters = ObservationResult((replace(activity, instance_id="foreign"),), total=1)
+    elif problem == "wrong_timer_definition":
+        engine.deadletters = ObservationResult(
+            (replace(activity, definition_id="foreign"),), total=1
+        )
+    elif problem == "unavailable_timer_read":
+        engine.deadletters = ObservationResult(error=Error())
     result = RuntimeObserver(
         runtime,
         scenario.actions.human.versions,
@@ -234,3 +251,23 @@ def test_timer_occurrence_is_mapped_once_before_verified_process_completion(
     timers = [e for e in events if e.event_type == "timer.fired"]
     assert len(timers) == 1 and timers[0].engine_occurrence_id == "timer-occurrence"
     assert timers[0].node_id == "wait" and timers[0].version_id == scenario.version.id
+
+
+def test_verified_timer_failure_is_intervention_not_business_failure(runtime_database: str) -> None:
+    scenario = aggregation_scenario(runtime_database, "designated")
+    task = observe_synthetic_engine(scenario)
+    runtime = scenario.actions.human.runtime
+    instance = runtime.instance(task.instance_id)
+    engine = HistoryEngine()
+    engine.history = ObservationResult(
+        (ObservationRecord(business_key=str(instance.id), ended=False),)
+    )
+    engine.deadletters = ObservationResult((ObservationRecord(id="failed-timer"),), total=1)
+    result = RuntimeObserver(
+        runtime,
+        scenario.actions.human.versions,
+        PostgresRuntimeObservations(runtime_database),
+        engine,
+    ).synchronize(instance.id)
+    assert result.error_code == "timer_execution_failed" and not result.applied
+    assert runtime.instance(instance.id) == instance
