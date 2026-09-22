@@ -1,6 +1,9 @@
 """Explicit real REST gate; not collected by the ordinary API test suite."""
 
 import os
+import subprocess
+import sys
+from pathlib import Path
 from uuid import uuid4
 
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
@@ -35,7 +38,39 @@ from business_fixtures import structurally_ready_blueprint
 from test_access_postgres import database as database
 from test_business_postgres import modeling_database as modeling_database
 from test_runtime_postgres import runtime_database as runtime_database
-from workflow_adapter import WorkflowEngineAdapter
+from workflow_adapter import EngineError, EngineResult, WorkflowEngineAdapter
+
+
+class LostResponseEngine:
+    """Fault injection drops successful responses, not real engine execution."""
+
+    def __init__(self, engine: WorkflowEngineAdapter) -> None:
+        self.engine = engine
+
+    def deploy(self, xml: str, trace_id: str) -> EngineResult:
+        result = self.engine.deploy(xml, trace_id)
+        return (
+            result
+            if result.error
+            else EngineResult(trace_id, error=EngineError("engine_timeout", True))
+        )
+
+    def definitions(self, deployment_id: str, trace_id: str) -> EngineResult:
+        return self.engine.definitions(deployment_id, trace_id)
+
+    def start(self, definition_id: str, business_key: str, trace_id: str) -> EngineResult:
+        result = self.engine.start(definition_id, business_key, trace_id)
+        return (
+            result
+            if result.error
+            else EngineResult(trace_id, error=EngineError("engine_timeout", True))
+        )
+
+    def find_definitions(self, process_key: str, trace_id: str) -> EngineResult:
+        return self.engine.find_definitions(process_key, trace_id)
+
+    def find_instances(self, definition_id: str, business_key: str, trace_id: str) -> EngineResult:
+        return self.engine.find_instances(definition_id, business_key, trace_id)
 
 
 def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
@@ -141,3 +176,48 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert instance.workflow_state == "completed"
     assert instance.business_status_id == version.blueprint.statuses[0].id
     assert versions.version(business.id, version.id) == version
+    lossy = RuntimeDispatcher(repo, LostResponseEngine(engine), authorizer)
+    uncertain = runtime.deploy(
+        business.id, version.id, actor_id=actor.id, key="lost-deploy", trace_id=uuid4()
+    )
+    assert lossy.dispatch(uncertain.id).state == "outcome_unknown"
+    recovered = lossy.reconcile(uncertain.id)
+    assert recovered.state == "succeeded", recovered
+    deployment = repo.deployment(uncertain.target_id)
+    definitions = engine.find_definitions(deployment.process_key, str(uuid4()))
+    assert definitions.error is None and len(definitions.records) == 1
+    pending = runtime.start(
+        BusinessStart(deployment_id=deployment.id, source="api", idempotency_key="lost-start"),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    assert lossy.dispatch(pending.id).state == "outcome_unknown"
+    restored = lossy.reconcile(pending.id)
+    assert restored.state == "succeeded", restored
+    restored_instance = repo.instance(pending.target_id)
+    assert restored_instance.process_instance_id and restored_instance.workflow_state == "completed"
+    matches = engine.find_instances(
+        restored_instance.definition_id, str(restored_instance.id), str(uuid4())
+    )
+    assert matches.error is None and len(matches.records) == 1
+    queued = runtime.deploy(
+        business.id, version.id, actor_id=actor.id, key="worker-cli", trace_id=uuid4()
+    )
+    environment = os.environ.copy()
+    environment.update(
+        PLATFORM_DATABASE_URL=runtime_database,
+        FLOWABLE_REST_URL=os.environ["S3_FLOWABLE_URL"],
+        FLOWABLE_ADMIN_USER=os.environ["S3_FLOWABLE_USER"],
+        FLOWABLE_ADMIN_PASSWORD=os.environ["S3_FLOWABLE_PASSWORD"],
+    )
+    worker = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("worker.py"))],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert worker.returncode == 0, "bounded worker failed (provider output withheld)"
+    assert repo.receipt(queued.id).state == "succeeded"
+    assert str(queued.id) in worker.stdout

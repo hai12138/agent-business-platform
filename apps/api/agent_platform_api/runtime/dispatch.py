@@ -23,6 +23,7 @@ class RuntimeDispatcher:
         authorization: RuntimeAuthorization,
     ) -> None:
         self.repository, self.engine, self.authorization = repository, engine, authorization
+        self._after_id: UUID | None = None
 
     def dispatch(self, command_id: UUID) -> CommandReceipt:
         self.repository.require_dispatch_boundary()
@@ -70,6 +71,16 @@ class RuntimeDispatcher:
                 receipt, "succeeded", deployment_id=external_id, definition_id=definition.id
             )
 
+    def run_once(self) -> tuple[CommandReceipt, ...]:
+        self.repository.require_dispatch_boundary()
+        commands = self.repository.pending_commands(after_id=self._after_id)
+        result = tuple(
+            self.dispatch(command.id) if command.state == "pending" else self.reconcile(command.id)
+            for command in commands
+        )
+        self._after_id = commands[-1].id if len(commands) == 100 else None
+        return result
+
     def _authorize(self, receipt: CommandReceipt) -> None:
         subject = Subject(receipt.actor_id, SubjectKind.HUMAN)
         if receipt.kind == "deploy":
@@ -78,6 +89,42 @@ class RuntimeDispatcher:
             instance = self.repository.instance(receipt.target_id)
             self.authorization.require_start(
                 subject, self.repository.deployment(instance.deployment_id), receipt.trace_id
+            )
+
+    def reconcile(self, command_id: UUID) -> CommandReceipt:
+        """Worker-only fact observation. No external writes or replay of revoked actions."""
+        self.repository.require_dispatch_boundary()
+        with self.repository.transaction():
+            receipt = self.repository.receipt(command_id)
+            if receipt.state not in ("dispatching", "outcome_unknown"):
+                return receipt
+            if receipt.kind == "start":
+                instance = self.repository.instance(receipt.target_id)
+                observed = self.engine.find_instances(
+                    instance.definition_id, str(instance.id), str(receipt.trace_id)
+                )
+                if observed.error or len(observed.records) != 1:
+                    return receipt
+                match = observed.records[0]
+                if (
+                    not match.id
+                    or match.definition_id != instance.definition_id
+                    or match.business_key != str(instance.id)
+                    or match.ended is None
+                ):
+                    return receipt
+                return self.repository.advance(
+                    receipt, "succeeded", process_instance_id=match.id, ended=match.ended
+                )
+            deployment = self.repository.deployment(receipt.target_id)
+            observed = self.engine.find_definitions(deployment.process_key, str(receipt.trace_id))
+            if observed.error or len(observed.records) != 1:
+                return receipt
+            record = observed.records[0]
+            if record.key != deployment.process_key or not record.deployment_id:
+                return receipt
+            return self.repository.advance(
+                receipt, "succeeded", deployment_id=record.deployment_id, definition_id=record.id
             )
 
     def _start(self, receipt: CommandReceipt) -> CommandReceipt:

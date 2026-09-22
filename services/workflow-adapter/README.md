@@ -1,7 +1,7 @@
 # Workflow Engine Adapter
 
 This module contains the minimal platform-owned `WorkflowEnginePort` / `WorkflowEngineAdapter`
-REST boundary validated by GATE-WF-01. It is not wired to Business Runtime or public product routes.
+REST boundary validated by GATE-WF-01 and the explicit S3 Runtime worker integration.
 Only this adapter calls Flowable; callers receive immutable platform records and controlled errors,
 not Flowable DTOs, Java types, credentials or exception stacks.
 
@@ -70,6 +70,24 @@ guarded `S1_TEST_DATABASE_URL` fixture configured, it additionally exercises pla
 version -> durable deployment -> exact process instance through RuntimeDispatcher and the
 public adapter. It resets only the dedicated disposable platform test schemas through their
 existing guarded fixtures. This tracer bullet does not replace full S3 Human Task/UI acceptance.
+
+The optional test also discards successful write responses at the adapter boundary, then verifies
+read-only exact correlation recovers the real deployment/start without duplicate engine records.
+This is injected response loss, not a claim of a real network timeout during those writes; the
+original gate separately checks actual health timeout using a controlled container pause.
+
+## Explicit TEST Runtime worker
+
+Configure `PLATFORM_DATABASE_URL`, `FLOWABLE_REST_URL`, `FLOWABLE_ADMIN_USER` and
+`FLOWABLE_ADMIN_PASSWORD` in the server environment; never check credentials into source. Apply
+platform migrations through the existing controlled deployment process before starting the worker.
+Using the existing API environment, run `python services/workflow-adapter/worker.py` for one bounded
+pass, or add `--poll` for continuous queue observation. Each pass processes at most 100 durable
+commands. The continuous worker pages through unresolved commands fairly and performs no blind
+write retries. Its one-second polling observes commands; Flowable alone executes workflow Timers.
+Stopping the worker preserves command receipts and running engine instances. No migration, schema
+bootstrap, implicit grant, dependency installation or engine database access occurs in this entrypoint.
+Logs contain only receipt IDs, kinds and states; failures withhold credentials/provider payloads.
 
 See [GATE-WF-01 record](../../docs/tasks/GATE-WF-01-flowable-rest-smoke.md). Unit HTTP fixtures
 verify error mapping only; they never count as real Flowable acceptance. Actual Compose smoke

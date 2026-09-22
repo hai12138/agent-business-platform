@@ -11,7 +11,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
 from agent_platform_api.authorization.service import AuthorizationService
 
-from .domain import WorkflowDeployment
+from .domain import BusinessInstance, WorkflowDeployment
 
 
 class RuntimeAuthorization:
@@ -65,6 +65,33 @@ class RuntimeAuthorization:
                     business_id=deployment.business_id,
                     business_version_id=deployment.version_id,
                     owner=subject,
+                ),
+            )
+            decision = self.authorization.authorize(
+                context, snapshot.policies, policy_version=snapshot.version, trace_id=str(trace_id)
+            )
+            self.repository.append_audit(decision)
+            if not decision.allowed:
+                raise AccessDeniedError(decision)
+
+    def require_instance_read(
+        self, subject: Subject, instance: BusinessInstance, trace_id: UUID
+    ) -> None:
+        with self.repository.transaction():
+            snapshot = self.repository.policy_snapshot()
+            if not snapshot.initialized:
+                raise AccessDeniedError()
+            context = AuthorizationContext(
+                self.directory.principal(subject),
+                "read",
+                ResourceFacts(
+                    "business_resource",
+                    PermissionDomain.BUSINESS,
+                    instance.id,
+                    environment="TEST",
+                    business_id=instance.business_id,
+                    business_version_id=instance.version_id,
+                    owner=Subject(instance.applicant_id, SubjectKind.HUMAN),
                 ),
             )
             decision = self.authorization.authorize(

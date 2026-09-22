@@ -9,6 +9,56 @@ import pytest
 from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
 
 
+def test_reconciliation_uses_exact_keys_and_preserves_provider_business_key() -> None:
+    import json
+    from urllib.parse import parse_qs, urlsplit
+
+    queries: list[tuple[str, dict[str, list[str]]]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            parsed = urlsplit(self.path)
+            queries.append((parsed.path, parse_qs(parsed.query)))
+            row = {
+                "id": "process-1",
+                "processDefinitionId": "definition:1:2",
+                "businessKey": "platform-instance",
+                "endTime": "2026-09-23T00:00:00Z",
+            }
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"data": [row], "total": 1}).encode())
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        adapter = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}", "fixture", "fixture"
+        )
+        result = adapter.find_instances("definition:1:2", "platform-instance", str(uuid4()))
+        assert result.error is None and result.records[0].business_key == "platform-instance"
+        assert result.records[0].ended is True
+        assert queries == [
+            (
+                "/history/historic-process-instances",
+                {
+                    "processDefinitionId": ["definition:1:2"],
+                    "businessKey": ["platform-instance"],
+                    "size": ["2"],
+                    "start": ["0"],
+                },
+            )
+        ]
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
+
+
 def test_deploy_failure_preserves_trace_and_does_not_blindly_retry() -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))

@@ -46,6 +46,17 @@ class PostgresRuntimeRepository:
             raise RuntimeNotFound("command_not_found")
         return CommandReceipt.model_validate(row)
 
+    def pending_commands(self, *, after_id: UUID | None = None) -> tuple[CommandReceipt, ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT * FROM platform_runtime.commands
+                   WHERE state IN ('pending', 'dispatching', 'outcome_unknown')
+                   AND (%s::uuid IS NULL OR id > %s)
+                   ORDER BY id LIMIT %s""",
+                (after_id, after_id, 100),
+            ).fetchall()
+        return tuple(CommandReceipt.model_validate(row) for row in rows)
+
     def deployment(self, deployment_id: UUID) -> WorkflowDeployment:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             row = connection.execute(
@@ -196,10 +207,13 @@ class PostgresRuntimeRepository:
         allowed = {
             "pending": {"dispatching", "failed"},
             "dispatching": {"succeeded", "failed", "outcome_unknown"},
+            "outcome_unknown": {"succeeded"},
         }
         if state not in allowed.get(receipt.state, set()):
             raise RuntimeConflict("invalid_command_transition")
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            if self.receipt(receipt.id) != receipt:
+                raise RuntimeConflict("command_revision_conflict")
             row = connection.execute(
                 """UPDATE platform_runtime.commands SET state = %s, error_code = %s,
                    revision = revision + 1, updated_at = clock_timestamp()
@@ -212,16 +226,18 @@ class PostgresRuntimeRepository:
             if state == "succeeded" and receipt.kind == "deploy":
                 if not deployment_id or not definition_id:
                     raise ValueError("exact deployment and definition required")
-                connection.execute(
+                binding = connection.execute(
                     """UPDATE platform_runtime.deployments
                        SET engine_deployment_id = %s, definition_id = %s
                        WHERE id = %s AND engine_deployment_id IS NULL AND definition_id IS NULL""",
                     (deployment_id, definition_id, receipt.target_id),
                 )
+                if binding.rowcount != 1:
+                    raise RuntimeConflict("deployment_binding_conflict")
             if receipt.kind == "start" and state != "dispatching":
                 if state == "succeeded" and not process_instance_id:
                     raise ValueError("exact process instance required")
-                connection.execute(
+                binding = connection.execute(
                     """UPDATE platform_runtime.instances SET integration_status = %s,
                        process_instance_id = COALESCE(%s, process_instance_id),
                        workflow_state = CASE WHEN %s = 'succeeded' THEN %s ELSE workflow_state END,
@@ -235,6 +251,8 @@ class PostgresRuntimeRepository:
                         receipt.target_id,
                     ),
                 )
+                if binding.rowcount != 1:
+                    raise RuntimeConflict("instance_binding_conflict")
             event = (
                 "instance.started"
                 if receipt.kind == "start" and state == "succeeded"

@@ -29,6 +29,7 @@ class EngineRecord:
     key: str | None = None
     version: int | None = None
     ended: bool | None = None
+    business_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,10 @@ class WorkflowEnginePort(Protocol):
     def tasks(self, instance_id: str, trace_id: str) -> EngineResult: ...
     def complete(self, task_id: str, trace_id: str) -> EngineResult: ...
     def timers(self, instance_id: str, trace_id: str) -> EngineResult: ...
+    def find_definitions(self, process_key: str, trace_id: str) -> EngineResult: ...
+    def find_instances(
+        self, definition_id: str, business_key: str, trace_id: str
+    ) -> EngineResult: ...
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -178,6 +183,7 @@ class WorkflowEngineAdapter:
                     ("processInstanceId", "instance_id"),
                     ("name", "name"),
                     ("key", "key"),
+                    ("businessKey", "business_key"),
                 ):
                     value = row.get(external)
                     if value is not None and not isinstance(value, str):
@@ -271,4 +277,30 @@ class WorkflowEngineAdapter:
             + urlencode({"processInstanceId": instance_id, "size": 100, "start": 0}),
             trace_id,
             collection=True,
+        )
+
+    def find_definitions(self, process_key: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/repository/process-definitions?"
+            + urlencode({"key": process_key, "size": 2, "start": 0}),
+            trace_id,
+            collection=True,
+        )
+
+    def find_instances(self, definition_id: str, business_key: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/history/historic-process-instances?"
+            + urlencode(
+                {
+                    "processDefinitionId": definition_id,
+                    "businessKey": business_key,
+                    "size": 2,
+                    "start": 0,
+                }
+            ),
+            trace_id,
+            collection=True,
+            history=True,
         )

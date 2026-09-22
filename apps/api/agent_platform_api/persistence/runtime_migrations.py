@@ -10,11 +10,12 @@ class RuntimeMigrationRunner:
         self._dsn, self._root = dsn, migration_root
 
     def up(self) -> None:
-        self._execute("0008_workflow_runtime.up.sql")
+        self._execute("0008_workflow_runtime.up.sql", "0009_runtime_fact_guards.up.sql")
 
     def down(self) -> None:
         """Disposable isolated tests only; operational rollback retains Runtime facts."""
-        self._execute("0008_workflow_runtime.down.sql")
+        if self.is_applied():
+            self._execute("0009_runtime_fact_guards.down.sql", "0008_workflow_runtime.down.sql")
 
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
@@ -23,6 +24,7 @@ class RuntimeMigrationRunner:
             ).fetchone()
         return bool(row and row[0])
 
-    def _execute(self, name: str) -> None:
+    def _execute(self, *names: str) -> None:
         with psycopg.connect(self._dsn) as connection:
-            connection.execute((self._root / name).read_text(encoding="utf-8"))
+            for name in names:
+                connection.execute((self._root / name).read_text(encoding="utf-8"))

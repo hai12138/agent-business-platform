@@ -53,6 +53,10 @@ def test_deployment_intent_is_durable_idempotent_and_has_atomic_outbox(
     )
     assert receipt == duplicate
     assert receipt.state == "pending"
+    forged = receipt.model_copy(update={"target_id": uuid4()})
+    with pytest.raises(RuntimeConflict, match="command_revision_conflict"):
+        repo.advance(forged, "dispatching")
+    assert repo.receipt(receipt.id) == receipt
     restarted = PostgresRuntimeRepository(runtime_database)
     deployment = restarted.deployment(receipt.target_id)
     assert deployment.version_id == version.id
@@ -64,6 +68,17 @@ def test_deployment_intent_is_durable_idempotent_and_has_atomic_outbox(
     with pytest.raises(RuntimeConflict):
         service.deploy(business.id, uuid4(), actor_id=actor.id, key="deploy-1", trace_id=uuid4())
     assert versions.version(business.id, version.id) == version
+    # Unresolved commands cannot permanently hide later work behind a fixed first page.
+    with repo.transaction():
+        for index in range(101):
+            service.deploy(
+                business.id, version.id, actor_id=actor.id, key=f"queued-{index}", trace_id=uuid4()
+            )
+    first = repo.pending_commands()
+    second = repo.pending_commands(after_id=first[-1].id)
+    assert len(first) == 100 and len(second) == 2
+    assert len({command.id for command in (*first, *second)}) == 102
+    assert repo.pending_commands(after_id=second[-1].id) == ()
 
 
 def test_runtime_rollback_preserves_identity_and_frozen_business(runtime_database: str) -> None:
@@ -137,3 +152,12 @@ def test_start_pins_platform_instance_to_verified_deployment_and_preserves_busin
     assert instance.workflow_state == "starting" and instance.integration_status == "pending"
     assert instance.applicant_id == actor.id
     assert [e.event_type for e in repo.events(instance.id)] == ["instance.start_requested"]
+    import psycopg
+
+    forged = instance.model_copy(update={"id": uuid4(), "definition_id": "another-version"})
+    forged_receipt = receipt.model_copy(
+        update={"id": uuid4(), "target_id": forged.id, "key": "forged"}
+    )
+    with pytest.raises(psycopg.DatabaseError):
+        repo.store_instance(forged, forged_receipt)
+    assert repo.instance(instance.id) == instance

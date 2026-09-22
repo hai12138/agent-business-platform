@@ -16,6 +16,30 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP2 continuation — controlled start, recovery and worker
+
+- Local foundation commit `4e0167558d6e598cd50e828dcc053b7b9e17146d` preserved the first tracer bullet.
+- Added public start/instance query, current Business read/execute checks, typed Frozen-field input
+  validation and 0009 immutable instance association guards. No Platform grant implies Business access.
+- Added read-only recovery for lost deploy/start responses and a bounded standalone worker. Unique
+  exact matching is required; no-match/ambiguous/unavailable results stay unresolved without replay.
+  Keyset paging continues beyond 100 unresolved commands; exact receipt/revision and binding rowcount
+  protect persistence. HTTP still only enqueues, and the worker refuses ambient request transactions.
+- Real Compose `.local/workflow-gate/wf-gate-4016e0419ce3/result.json`: PASS original gate plus platform
+  deploy/start, injected lost-successful-response recovery without duplicate engine records, and the
+  actual standalone worker entrypoint. Injection is explicit; real health timeout remains the separate
+  original gate case. Prior invocation `wf-gate-3b768fffbcd0` omitted the dedicated platform test DSN,
+  so fixture setup failed before platform assertions; corrected invocation passed without test changes.
+- Full task lifecycle, compiler expansion, Timer/status integration, frontend/browser and A/B/C final
+  acceptance remain in progress, not implied by CP2. No new dependency, push or protected-path edit.
+- Checkpoint validation: backend **548 PASS in 109.82s**, including unchanged S1/S2 and guarded
+  PostgreSQL migration tests; adapter **11 PASS**; Ruff PASS, mypy **130 files PASS**;
+  baseline/boundary (**344 files**, negative self-test)/offline uv consistency PASS. Frontend code
+  is unchanged since this turn's **58 files / 256 tests** and lint/typecheck/build PASS. No browser
+  or visual acceptance claim is made for the unfinished Runtime integration.
+
+#### Earlier CP2 tracer bullet evidence
+
 - Approval A is recorded in the owning Domain baseline; the original matrix is retained.
 - Typed pool/rule-based/multi-person/any-one declarations preserve old v1 and v2 serialized shapes.
 - Additive 0008 owns TEST deployments, stable instances, durable command receipts, events and Outbox.

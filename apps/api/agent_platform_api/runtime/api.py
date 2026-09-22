@@ -10,7 +10,15 @@ from agent_platform_api.business.domain import Definition
 
 from .application import RuntimeApplication
 from .compiler import DeploymentNotReady
-from .domain import CommandReceipt, RuntimeConflict, RuntimeNotFound, WorkflowDeployment
+from .domain import (
+    BusinessInstance,
+    BusinessStart,
+    CommandReceipt,
+    RuntimeConflict,
+    RuntimeNotFound,
+    RuntimeValidationError,
+    WorkflowDeployment,
+)
 from .service import RuntimeService
 
 router = APIRouter(prefix="/v1", tags=["workflow-runtime"])
@@ -20,7 +28,7 @@ class DeployRequest(Definition):
     business_id: UUID
     version_id: UUID
     environment: Literal["TEST"]
-    idempotency_key: str = Field(min_length=1, max_length=160)
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
 
 
 class DeploymentView(Definition):
@@ -64,6 +72,16 @@ def receipt(command_id: UUID, app: RuntimeDependency) -> CommandReceipt:
     return app.receipt(command_id)
 
 
+@router.post("/business-instances", status_code=202, response_model=CommandReceipt)
+def start(body: BusinessStart, app: RuntimeDependency) -> CommandReceipt:
+    return app.start(body)
+
+
+@router.get("/business-instances/{instance_id}", response_model=BusinessInstance)
+def instance(instance_id: UUID, app: RuntimeDependency) -> BusinessInstance:
+    return app.instance(instance_id)
+
+
 async def runtime_error(_request: Request, error: Exception) -> JSONResponse:
     status, code = (
         (409, "runtime_conflict")
@@ -71,10 +89,15 @@ async def runtime_error(_request: Request, error: Exception) -> JSONResponse:
         else (
             (404, "runtime_not_found")
             if isinstance(error, RuntimeNotFound)
-            else (422, "deployment_not_ready")
+            else (
+                422,
+                "invalid_runtime_input"
+                if isinstance(error, RuntimeValidationError)
+                else "deployment_not_ready",
+            )
         )
     )
     return JSONResponse(status_code=status, content={"code": code, "detail": str(error)})
 
 
-RUNTIME_ERRORS = (RuntimeConflict, RuntimeNotFound, DeploymentNotReady)
+RUNTIME_ERRORS = (RuntimeConflict, RuntimeNotFound, DeploymentNotReady, RuntimeValidationError)

@@ -85,3 +85,71 @@ def test_http_deployment_is_test_only_authorized_intent_not_inline_engine_execut
     assert status == 200 and isinstance(view, dict)
     assert "artifact" not in view and view["definition_id"] is None
     assert len(repo.outbox()) == 1
+
+    from uuid import UUID
+
+    from agent_platform_api.persistence.role_repository import PostgresBusinessRoleRepository
+    from agent_platform_api.role.service import BusinessRoleService
+
+    dispatching = repo.advance(repo.receipt(UUID(receipt["id"])), "dispatching")
+    repo.advance(
+        dispatching, "succeeded", deployment_id="rest-deployment", definition_id="rest-definition"
+    )
+    start_body = {
+        "deployment_id": receipt["target_id"],
+        "source": "api",
+        "idempotency_key": "start-api",
+    }
+    assert (
+        access_request(secured.app, "POST", "/v1/business-instances", start_body, headers)[0] == 403
+    )
+    business_roles = BusinessRoleService(PostgresBusinessRoleRepository(runtime_database))
+    business_role = business_roles.create_role(code="runtime-user", name="Runtime user")
+    business_roles.assign_user(business_role.id, secured.reader_id)
+    secured.store.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        business_role.id,
+        tuple(
+            PermissionPolicy(
+                uuid4(),
+                business_role.id,
+                PermissionDomain.BUSINESS,
+                action,
+                "business_resource",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=business.id,
+                business_version_id=version.id,
+            )
+            for action in ("read", "execute")
+        ),
+        expected_version=secured.store.policy_state()[0],
+        actor_id=secured.admin_id,
+    )
+    status, started = access_request(
+        secured.app, "POST", "/v1/business-instances", start_body, headers
+    )
+    assert status == 202 and isinstance(started, dict), started
+    assert started["state"] == "pending"
+    assert access_request(secured.app, "POST", "/v1/business-instances", start_body, headers) == (
+        202,
+        started,
+    )
+    status, instance = access_request(
+        secured.app, "GET", "/v1/business-instances/" + started["target_id"], headers=headers
+    )
+    assert status == 200 and isinstance(instance, dict)
+    assert instance["version_id"] == str(version.id) and instance["workflow_state"] == "starting"
+    assert access_request(
+        secured.app, "GET", "/v1/runtime-commands/" + started["id"], headers=headers
+    ) == (200, started)
+    assert (
+        access_request(
+            secured.app,
+            "POST",
+            "/v1/business-instances",
+            {**start_body, "source": "conversation"},
+            headers,
+        )[0]
+        == 422
+    )

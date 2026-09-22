@@ -49,6 +49,7 @@ class ExternalRecord:
     deployment_id: str | None = None
     key: str | None = None
     ended: bool | None = None
+    business_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -60,8 +61,11 @@ class ExternalResult:
 class ExternalEngine:
     """External system boundary only; production repositories/security are real."""
 
-    def __init__(self, process_key: str, *, uncertain: bool = False) -> None:
+    def __init__(
+        self, process_key: str, *, uncertain: bool = False, lost_start: bool = False
+    ) -> None:
         self.process_key, self.uncertain = process_key, uncertain
+        self.lost_start = lost_start
         self.deployments: list[str] = []
         self.instances: list[tuple[str, str]] = []
 
@@ -81,12 +85,33 @@ class ExternalEngine:
 
     def start(self, definition_id: str, business_key: str, trace_id: str) -> ExternalResult:
         self.instances.append((definition_id, business_key))
+        if self.lost_start:
+            return ExternalResult(error=ExternalError("engine_timeout", True))
         return ExternalResult(
             records=(ExternalRecord("process-1", definition_id=definition_id, ended=False),)
         )
 
+    def find_definitions(self, process_key: str, trace_id: str) -> ExternalResult:
+        return ExternalResult(
+            records=tuple(
+                ExternalRecord("definition-1", deployment_id=identifier, key=self.process_key)
+                for identifier in self.deployments
+            )
+        )
 
-@pytest.mark.parametrize("scenario", ["success", "unknown", "revoked", "ambient"])
+    def find_instances(
+        self, definition_id: str, business_key: str, trace_id: str
+    ) -> ExternalResult:
+        return ExternalResult(
+            records=tuple(
+                ExternalRecord("process-1", definition_id=definition, business_key=key, ended=False)
+                for definition, key in self.instances
+                if (definition, key) == (definition_id, business_key)
+            )
+        )
+
+
+@pytest.mark.parametrize("scenario", ["success", "unknown", "revoked", "ambient", "lost_start"])
 def test_dispatch_is_currently_authorized_durable_and_never_blindly_repeats(
     runtime_database: str, scenario: str
 ) -> None:
@@ -129,7 +154,9 @@ def test_dispatch_is_currently_authorized_durable_and_never_blindly_repeats(
         business.id, version.id, actor_id=actor.id, key="deploy", trace_id=uuid4()
     )
     engine = ExternalEngine(
-        repo.deployment(receipt.target_id).process_key, uncertain=scenario == "unknown"
+        repo.deployment(receipt.target_id).process_key,
+        uncertain=scenario == "unknown",
+        lost_start=scenario == "lost_start",
     )
     authorization = RuntimeAuthorization(
         access,
@@ -145,16 +172,24 @@ def test_dispatch_is_currently_authorized_durable_and_never_blindly_repeats(
         assert engine.deployments == []
         assert repo.receipt(receipt.id).state == "pending"
         return
-    result = dispatcher.dispatch(receipt.id)
+    assert [command.id for command in repo.pending_commands()] == [receipt.id]
+    (result,) = dispatcher.run_once()
     assert (
         result.state
-        == {"success": "succeeded", "unknown": "outcome_unknown", "revoked": "failed"}[scenario]
+        == {
+            "success": "succeeded",
+            "unknown": "outcome_unknown",
+            "revoked": "failed",
+            "lost_start": "succeeded",
+        }[scenario]
     )
     assert dispatcher.dispatch(receipt.id) == result
+    if result.state in ("succeeded", "failed"):
+        assert repo.pending_commands() == ()
     assert len(engine.deployments) == (0 if scenario == "revoked" else 1)
     persisted = PostgresRuntimeRepository(runtime_database)
     assert persisted.receipt(receipt.id) == result
-    if scenario == "success":
+    if scenario in ("success", "lost_start"):
         assert persisted.deployment(receipt.target_id).definition_id == "definition-1"
         from agent_platform_api.persistence.role_repository import PostgresBusinessRoleRepository
         from agent_platform_api.role.service import BusinessRoleService
@@ -188,6 +223,10 @@ def test_dispatch_is_currently_authorized_durable_and_never_blindly_repeats(
             trace_id=uuid4(),
         )
         started = dispatcher.dispatch(start.id)
+        if scenario == "lost_start":
+            assert started.state == "outcome_unknown"
+            assert dispatcher.dispatch(start.id) == started
+            started = dispatcher.reconcile(start.id)
         assert started.state == "succeeded"
         assert dispatcher.dispatch(start.id) == started
         instance = repo.instance(start.target_id)
@@ -196,6 +235,15 @@ def test_dispatch_is_currently_authorized_durable_and_never_blindly_repeats(
         assert instance.business_status_id == version.blueprint.statuses[0].id
     else:
         assert persisted.deployment(receipt.target_id).definition_id is None
+    if scenario == "unknown":
+        engine.deployments.append("duplicate")
+        assert dispatcher.reconcile(receipt.id) == result
+        engine.deployments.pop()
+        recovered = dispatcher.reconcile(receipt.id)
+        assert recovered.state == "succeeded"
+        assert repo.deployment(receipt.target_id).definition_id == "definition-1"
+        assert len(engine.deployments) == 1
+        assert dispatcher.reconcile(receipt.id) == recovered
     assert {event.id for event in persisted.events(receipt.target_id)} <= {
         event.id for event in persisted.outbox()
     }

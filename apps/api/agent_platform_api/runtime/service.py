@@ -11,8 +11,10 @@ from .domain import (
     BusinessStart,
     CommandReceipt,
     RuntimeConflict,
+    RuntimeValidationError,
     WorkflowDeployment,
 )
+from .fields import validate_fields
 from .repository import RuntimeRepository
 
 
@@ -75,7 +77,7 @@ class RuntimeService:
 
     def start(self, request: BusinessStart, *, actor_id: UUID, trace_id: UUID) -> CommandReceipt:
         if request.source not in ("api", "admin_test"):
-            raise ValueError("start_source_not_enabled")
+            raise RuntimeValidationError("start_source_not_enabled")
         request_hash = snapshot_hash({"kind": "start", "request": request.model_dump(mode="json")})
         with self.repository.transaction():
             previous = self.repository.existing(actor_id, request.idempotency_key)
@@ -90,9 +92,7 @@ class RuntimeService:
             initial = [status.id for status in version.blueprint.statuses if status.initial]
             if len(initial) != 1:
                 raise ValueError("initial_business_status_required")
-            known = {str(field.id) for field in version.blueprint.fields}
-            if not set(request.fields) <= known:
-                raise ValueError("unknown_business_field")
+            validate_fields(version.blueprint.fields, request.fields)
             now = datetime.now(UTC)
             instance = BusinessInstance(
                 id=uuid4(),

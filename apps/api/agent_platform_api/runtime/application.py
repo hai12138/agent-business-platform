@@ -4,7 +4,7 @@ from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .authorization import RuntimeAuthorization
-from .domain import CommandReceipt, WorkflowDeployment
+from .domain import BusinessInstance, BusinessStart, CommandReceipt, WorkflowDeployment
 from .service import RuntimeService
 
 
@@ -27,10 +27,26 @@ class RuntimeApplication:
     def receipt(self, command_id: UUID) -> CommandReceipt:
         receipt = self.service.repository.receipt(command_id)
         subject = self.access.current_subject()
-        self.authorization.require_deployment(subject, receipt.business_id, uuid4())
         if subject.id != receipt.actor_id:
             raise AccessDeniedError()
+        if receipt.kind == "deploy":
+            self.authorization.require_deployment(subject, receipt.business_id, uuid4())
+        else:
+            self.authorization.require_instance_read(
+                subject, self.service.repository.instance(receipt.target_id), uuid4()
+            )
         return receipt
+
+    def start(self, request: BusinessStart) -> CommandReceipt:
+        subject, trace = self.access.current_subject(), uuid4()
+        deployment = self.service.repository.deployment(request.deployment_id)
+        self.authorization.require_start(subject, deployment, trace)
+        return self.service.start(request, actor_id=subject.id, trace_id=trace)
+
+    def instance(self, instance_id: UUID) -> BusinessInstance:
+        instance = self.service.repository.instance(instance_id)
+        self.authorization.require_instance_read(self.access.current_subject(), instance, uuid4())
+        return instance
 
     def deployment(self, deployment_id: UUID) -> WorkflowDeployment:
         deployment = self.service.repository.deployment(deployment_id)

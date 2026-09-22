@@ -50,11 +50,36 @@ disposable test database and uses RESTRICT, never cross-schema CASCADE.
 - Business Start declares deployment_id, source, idempotency_key and stable-ID fields. The Domain
   service currently enables api/admin_test sources only; conversation/event/schedule adapters are
   explicitly disabled. Its stable instance ID is the engine correlation business key, not an engine ID.
+- `POST /v1/business-instances` returns 202 with the durable start receipt. Unknown fields, invalid
+  typed/required values and client-supplied external authoritative fields return controlled 422.
+  File input requires an attachment capability not yet implemented; it is not silently accepted.
+- `GET /v1/business-instances/{id}` requires current exact Business/Version `business_resource / read`
+  in TEST, using the stable instance ID as resource selector and the stored applicant as owner.
+  Start receipts require that read authority plus original actor identity. Deployment grants do not
+  imply read/execute authority. Disabled/revoked actors fail on the next request, including retries.
 - Start dispatch uses the existing exact Business/Version `business_resource / execute` grant in
   TEST, checked again on dispatch. The resource selector is the deployment ID and the prospective
   instance owner is the verified applicant. Deployment Platform authority alone cannot start it.
 - Workflow completion records workflow state only; absent explicit status mappings leaves the
-  separate Business Status unchanged. HTTP start/instance/task projections remain subsequent work.
+  separate Business Status unchanged. Task projections remain subsequent work.
+
+## Recovery worker and retained facts
+
+The standalone adapter worker processes at most 100 commands per pass with stable-ID keyset paging.
+Continuous mode cycles pages so unresolved first-page commands cannot starve later work. The cursor
+is not a permission cache; current S1 facts are checked for every new engine write. A restarted worker
+starts its scan again without repeating already-dispatching operations. HTTP never runs the worker.
+
+Read-only reconciliation searches a generated unique process key for a deployment or the exact
+definition plus platform instance correlation key in engine history for a start. Only one verified
+match changes a dispatching/unknown receipt to succeeded. No match, multiple matches or unavailable
+engine leave it unresolved. This records prior facts, not a new action or replay under old authority.
+Business failure is never inferred from HTTP failure or absence of an observation.
+
+Additive `0009_runtime_fact_guards` rejects mismatched deployment/instance version pins, mutation of
+historical identity/source/owner facts, physical deletion and reopening a terminal instance. Repository
+state changes require the exact current receipt and a successful single-row engine-binding update.
+Operational rollback retains records; guarded test down is atomic with the preceding runtime migration.
 
 Full task lifecycle, browser integration and final real acceptance are not supplied merely by this
 checkpoint; consult the S3 task for current implementation.

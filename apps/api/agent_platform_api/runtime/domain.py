@@ -15,6 +15,10 @@ class RuntimeNotFound(ValueError):
     pass
 
 
+class RuntimeValidationError(ValueError):
+    pass
+
+
 class WorkflowDeployment(Definition):
     id: UUID
     business_id: UUID
