@@ -40,14 +40,14 @@ migration/PostgreSQL and frontend-visible seams in the approved plan are the tes
   approved exact Casbin/SimpleEval lock and license/hash evidence. Baseline/lock checks PASS.
 - CP2: `de5f4d1` — provider-neutral authentication and typed replaceable authorization engine;
   83 authentication + 71 decision tests PASS. No credentials persisted or real IdP changed.
-- CP3/CP4: migration, atomic policy/Outbox/current-fact enforcement, bounded bootstrap and
+- CP3/CP4: `aef3127` — migration, atomic policy/Outbox/current-fact enforcement, bounded bootstrap and
   common HTTP boundary implemented; complete backend regression is 440 PASS, including
   unchanged S1-01/02/03, PostgreSQL, migration and disposable-target safety tests.
-- CP5: existing frontend API/PKCE/role integration passes 240 tests and Mock browser guards;
+- CP5: `6cd8550` — existing frontend API/PKCE/role integration passes 240 tests and Mock browser guards;
   real API browser acceptance is 7/7 PASS with a synthetic external IdP. No Figma redesign,
   real Keycloak browser acceptance or full Audit Center claim.
-- CP6: ongoing, not yet a final PASS. Protected-path hashes have remained identical at both
-  checkpoints. No old backend regression test has been changed; CI now starts the isolated DB
+- CP6: completed with **PASS_WITH_LIMITATIONS**, as detailed below. All 32 protected-path hashes
+  remained identical. No old backend regression test has been changed; CI now starts the isolated DB
   before the complete suite, preserving the mandatory PostgreSQL gate instead of skipping it.
 
 Security review found an internal trust mismatch: counting an enabled binding to any registered
@@ -55,6 +55,146 @@ provider could leave a last administrator outside the production verifier's sing
 The implementation now durably pins initialization's trusted issuer/environment, checks runtime
 agreement and counts only matching provider bindings. Public negative/concurrent PostgreSQL tests
 PASS. This implements A2's trusted-provider condition; it is not a new IdP trust or recovery rule.
+
+## Final acceptance and handoff — 2026-09-22
+
+**TASK:** Phase 4 / S1 — Access Control Closure (S1-04, S1-05, necessary frontend integration).
+**STATUS:** PASS_WITH_LIMITATIONS. All ten scoped acceptance scenarios pass; external production
+deployment, full Audit Center and Business/Workflow Runtime are not included in that claim.
+**BRANCH:** `codex/phase4-s1-access-control-closure`. No push or PR.
+
+### Commits and checkpoints
+
+| Checkpoint | Local commit | Evidence |
+| --- | --- | --- |
+| Decision report | `d5f0ff3` | Archived security gap report; subsequently resolved by A1+A2 approval. |
+| CP1 | `308ca8e` | Approved scope/admin rules, glossary/contracts, exact dependency/license/hash records. |
+| CP2 | `de5f4d1` | Verified provider-neutral identity and replaceable typed Casbin engine; 154 focused tests. |
+| CP3/CP4 | `aef3127` | Platform-owned migration, policy/current facts, atomic enforcement/bootstrap/guard; 440 final backend tests. |
+| CP5 | `6cd8550` | Real session/role frontend and browser harness; 240 frontend tests and 7 real-API browser checks. |
+| CP6 | This final evidence checkpoint | Full acceptance, independent review, limitations and protected-file verification. |
+
+### Architecture, rules and contracts
+
+- **S1 ARCHITECTURE / AUTHORIZATION ENGINE:** verified authentication resolves a typed stable
+  principal; Application loads current facts, calls AuthorizationService -> Engine Port ->
+  Casbin Adapter, and enforces the result before commit/response. Only the adapter imports
+  Casbin. Default DENY, explicit DENY override, exact catalog and safe decision metadata.
+- **SUBJECT MODEL / SERVICE IDENTITY:** Human Platform User and Service Identity retain
+  separate stable IDs, external bindings and role assignments. Issuer/sub is not a platform
+  primary key. Service cannot gain Human membership, Platform authority or Human Task actor
+  status. Unbind/revoke is terminal history; subsequent reassignment creates a new record.
+- **PERMISSION POLICY:** Platform and Business catalogs remain separate. Business policy is
+  explicitly bound to Business and version; the global Business Role is not owned by a Business.
+  Unknown/cross-catalog parents and forged child selectors fail before mutation. No default
+  policy, wildcard, provider role or preview flag grants authority.
+- **DATA SCOPE / ORGANIZATION INTEGRATION:** all six approved A1 scopes are enforced from
+  authoritative PostgreSQL ownership, enabled organization/path and effective memberships.
+  Direct-unit differs from subtree; primary is not a privilege; selected context only narrows.
+  Unknown required facts deny. A known-disabled Control Plane inspection/lifecycle exception
+  never restores Business access. No Keycloak Group is a platform organization SoT.
+- **ENFORCEMENT:** production `/v1` APIs fail closed, including mounted/root-path deployments.
+  Commands and scoped lists/details use Application enforcement, not router-authored policy
+  expressions or UI visibility. Body actor/role/owner claims are not accepted. HTTP success
+  is buffered until transaction commit. Real 401/403 never becomes Mock success.
+- **POLICY VERSION / ARCHITECTURE DECISIONS:** PostgreSQL version and principal facts are read
+  on each request. Only same-version policy material may be cached; decisions are not cached.
+  Two independently warm Applications observe remote replacement/revocation. V1 uses one
+  database security latch across platform operations for atomic ordering; this is deliberately
+  serialized and not a throughput claim. No new infrastructure middleware or connection pool was introduced.
+- **A2:** explicit one-time local bootstrap nominates an existing enabled bound Human; no
+  network bootstrap, first-login promotion or permanent bypass. Durable trusted issuer/env
+  must match the verifier. Deferred database guards preserve at least one effective bounded
+  administrator, including concurrent disable/revoke/policy/provider/binding changes.
+- **FRONTEND INTEGRATION:** existing login/role layouts, shared components and default complete
+  Mock/Hybrid preview are retained. Explicit API mode uses PKCE, memory-only bearer, minimal
+  real User queries, role/lifecycle/assignments and a finite Platform policy matrix. Narrower
+  or non-default-environment policies remain read-only in that simplified editor. Backend
+  gaps remain explicit in `docs/frontend/BACKEND_CONTRACT_GAPS.md`.
+- **MIGRATIONS:** `0004_access_control.up.sql` / `.down.sql` add `platform_access` state,
+  immutable policy revisions, decision audit, Outbox, machine bindings/assignments and guards.
+  Old migrations are unchanged. Up/down/up preserves existing Identity/Organization/Role
+  facts. Future references refuse down atomically. Destructive down is disposable-test-only;
+  production rollback retains history and either retains enforcement or stops protected access.
+- **API / CONTRACTS:** additive session/catalog/decision and versioned role-policy GET/PUT;
+  minimal User list/detail; six explicit machine binding/Business Role assignment endpoints.
+  Existing S1 DTOs are preserved. OpenAPI marks production `/v1` with Bearer security.
+  See `contracts/access-control.v1.md` and the API authorization configuration guide.
+- **AUDIT EVIDENCE:** subject ID/type, action/resource ID/type, effect/code, policy version,
+  trace and time are durable. Failed commands roll back success records and retain a denial;
+  admitted empty queries record the filtered-query receipt. Policy/bootstrap/machine events
+  and their facts share a transaction. No complete Audit Center or dispatcher is claimed.
+
+### S1 Final Acceptance — ten scenarios
+
+All test paths below are under `apps/api/tests/`; browser evidence uses public UI/HTTP seams.
+
+| Scenario | Result | Evidence |
+| --- | --- | --- |
+| 1. Authorized user allowed | PASS | `test_access_http.py`, actual unit creation in `test_access_final_acceptance.py`, browser-created role read back from PostgreSQL. |
+| 2. Unauthorized user denied | PASS | Unassigned Human command denial/audit, real HTTP 403 and read-only browser. |
+| 3. Revoke affects next request | PASS | Current revocation tests and warm Applications; already-open browser form refuses next submit after real revoke. |
+| 4. Disabled user denied | PASS | Current resolver/HTTP tests; no active subject or usable request after disable. |
+| 5. Organization/membership fail closed | PASS | Disabled organization/path, inactive/expired/future membership and multi-membership scope tests. Historical facts retained. |
+| 6. Platform Role does not leak to Business | PASS | `test_authorization_decision.py` plus real assignment facts in `test_access_final_acceptance.py`; no Business grant inferred. |
+| 7. Business Role does not grant Control Plane | PASS | Real Platform command rejected for Business-only role. |
+| 8. Service cannot replace Human | PASS | Typed task primitive, separate machine persistence/API negatives, browser Human-login rejection. |
+| 9. UI/backend agree | PASS | Allowed/read-only/revoked browser states and corresponding public API decisions; authority always rechecked. |
+| 10. Direct API cannot bypass | PASS | Authenticated unauthorized HTTP commands, unknown routes, forged selectors, cross-catalog policy parents and mounted-prefix negatives. |
+
+### Test result and baseline validation
+
+- `python -m pytest apps/api/tests tests -ra` with the dedicated S1 PostgreSQL target:
+  **440 passed in 80.49 seconds**, no skips/failures. Includes unchanged S1-01/02/03 tests,
+  migration/rollback, PostgreSQL, concurrency, current facts, HTTP and 23 pure target-safety tests.
+- `ruff check apps/api tests tools`: PASS. `mypy apps/api/agent_platform_api apps/api/tests`:
+  PASS, 86 source files. Browser Node syntax and Python harness static checks: PASS.
+- `pnpm run ci`: lint/typecheck/test/build PASS; **57 files / 240 tests**. Existing chunk-size
+  warning only: main 890.47 kB, BPMN 575.08 kB, before compression.
+- Real API browser: **7/7 PASS**, 4 standard one-use PKCE exchanges, 82 verifier introspections,
+  no page errors, five screenshots visually inspected. Ignored evidence:
+  `.local/access-control-browser/2026-09-22T10-03-24-074Z/report.json`.
+- Existing Mock anti-drift: **29 PASS**, negative self-test **1 PASS**; ignored evidence under
+  `.local/frontend-f9-antidrift/` at 2026-09-22 09:00–09:01 UTC. No human visual sign-off implied.
+- `tools/validate_baseline.py`: PASS. `uv lock --project apps/api --check --offline`: PASS,
+  31 packages. Compose configuration: PASS. `tools/validate_s0.py`: PASS_WITH_LIMITATIONS,
+  its four pre-existing mirror/candidate/DSH/Flowable gates remain unchanged and unwaived.
+- Actual Casbin 1.43.0 and SimpleEval 1.0.8 wheel hashes rechecked against manifest/lock;
+  no ORM, SQLAlchemy, Alembic, psycopg_pool or other unapproved dependency added.
+- Staged names/full changes reviewed before each local commit. All 32 protected files remain
+  SHA-256 identical; no `.local`, external checkout, temporary artifact or real secret committed.
+  Browser/helper processes exited; only this task's disposable PostgreSQL service was stopped.
+  Its synthetic tmpfs data is disposable and reproducible; no real environment was modified.
+
+### Security findings, limitations and deferred items
+
+Closed during implementation/review: trusted-issuer mismatch in last-admin counting; mounted
+path enforcement bypass; destructive test-target URL/ambient-parameter overrides; empty-query
+audit and all-DENY behavior; write-only/self-read-removal policy receipt behavior; machine-route
+delegation wiring; missing cross-catalog parent evidence; role-page first-render null access.
+Public regressions preserve these fixes. Final independent review found no remaining reproducible
+blocking finding; it is not a claim of comprehensive penetration testing.
+
+LIMITATIONS: external IdP browser acceptance used a synthetic provider, not a customer Keycloak
+realm. No real credentials/bootstrap, production migration, load test, disaster recovery test,
+multi-host load deployment, human visual approval or remote CI run was performed. Database
+latch throughput requires a separately scoped performance gate. Simplified policy UI intentionally
+does not edit arbitrary scoped/Business policies; missing profile/provider/organization queries
+remain registered gaps. Production realm/client/TLS/secret provisioning remains operator work.
+
+DEFERRED ITEMS: authoritative future Business/Task resource adapters, Flowable/DSH integrations,
+Outbox dispatcher and separately scoped old-S1 event retrofit, full Audit Center and remaining V1
+dependency/runtime gates. None is implemented or silently waived; unknown runtime facts deny.
+
+FILES: authentication/authorization domain, Application and adapters; platform persistence and
+migration 0004; new public API/PG/engine/browser tests; frontend Access/PKCE/Role services and views;
+contracts/configuration/task/integration/gap docs; approved baseline/glossary and dependency records;
+CI database ordering. Use the named local commits for the complete exact path inventory.
+
+CONFLICTS: CR-S1-AC-001 resolved by explicit A1+A2 approval. No remaining frozen-architecture
+conflict or new unapproved dependency. Protected Project Status/Phase 3/spikes are untouched.
+NEXT READY: S1 scoped access-control closure is ready for user review and a separately authorized
+next phase/deployment task. Stop here; do not automatically begin S2.
 
 ## Archived pre-approval result
 
