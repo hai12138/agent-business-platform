@@ -45,3 +45,24 @@
 .release-preflight-checks details { margin-top:5px; }
 .release-preflight-checks section { margin:12px 0; }
 .release-policy-editor .field { gap:6px; }
+.runtime-trace-layout { display:grid; grid-template-columns:minmax(0,830fr) minmax(0,506fr); gap:16px; align-items:stretch; }
+.runtime-trace-layout>.card { padding:16px; min-height:730px; }
+.runtime-trace-layout .card-header select { max-width:330px; }
+.runtime-trace-layout .trace-stages { gap:8px; margin:16px 0; }
+.runtime-trace-layout .trace-stage { grid-template-columns:minmax(100px,152fr) minmax(0,500fr) 64px; min-height:49px; gap:12px; padding:10px; font:inherit; text-align:left; border:1px solid transparent; color:var(--ink); cursor:pointer; }
+.runtime-trace-layout .trace-stage strong { font-size:12px; font-weight:500; }
+.runtime-trace-layout .trace-stage small { font-size:13px; color:var(--green); }
+.runtime-trace-layout .trace-stage.outcome-pending { background:var(--amber-soft,#fff5e3); }
+.runtime-trace-layout .trace-stage.outcome-pending small { color:var(--amber); }
+.runtime-trace-layout .trace-stage.outcome-failed small { color:var(--red); }
+.runtime-trace-layout .trace-stage.outcome-unknown small { color:var(--muted); }
+.runtime-trace-layout .trace-stage:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.trace-evidence-lines { display:grid; gap:4px; margin:10px 0; }
+.trace-evidence-lines>div { display:flex; gap:6px; min-width:0; }
+.trace-evidence-lines dt { flex:none; }.trace-evidence-lines dd { margin:0; overflow-wrap:anywhere; }
+.runtime-isolation { display:grid; gap:16px; }.runtime-isolation p { margin:0; }
+.runtime-isolation .actions>.button { min-width:248px; }
+.runtime-isolation .alert { padding:16px; }
+.callback-history { border:1px solid var(--line); border-radius:8px; padding:16px; }
+@media(max-width:1050px) { .runtime-trace-layout { grid-template-columns:1fr; }.runtime-trace-layout>.card { min-height:0; } }
+@media(max-width:600px) { .runtime-trace-layout .trace-stage { grid-template-columns:1fr; }.runtime-isolation .actions>.button { width:100%;min-width:0; } }

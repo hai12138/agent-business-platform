@@ -5,6 +5,7 @@ import { enrichRuntimeFixtures } from './runtime-fixtures';
 import { enrichUserFixtures } from './user-fixtures';
 import { enrichSharedFixtures } from './shared-fixtures';
 import { enrichUserWorkspaceFixtures } from './user-workspace-fixtures';
+import { enrichRuntimeTraceFixtures } from './runtime-trace-fixtures';
 /** Synthetic Figma examples only; not production defaults or fixed platform semantics. */
 const record = (module: Module, id: string, name: string, status: string, description: string, fields: Record<string, Scalar> = {}, links: string[] = []): RecordModel => ({ module, id, name, status, description, fields, links, revision: 1, updatedAt: '2026-09-21T08:00:00Z', source: 'mock' });
 export function initialRecords(): RecordModel[] {
@@ -27,9 +28,9 @@ export function initialRecords(): RecordModel[] {
     record('business-roles','br1','采购专员','enabled','业务办理与供应商协作',{scope:'business',members:'李四'}),
     record('business-roles','br2','部门经理','enabled','授权范围内的业务审批',{scope:'business',members:'张三'}),
     record('audit','audit1','身份绑定已创建','success','Platform User 与外部身份建立映射',{actor:'张三',target:'u1',event:'identity.bound',trace_id:'trace-demo-001'}),
-    record('businesses','biz1','采购业务','Ready','规范采购申请、审批、执行及对账全流程',{version:'1.0.0',owner:'张三',readiness:'Ready',role_ref:'br1',role_state:'Confirmed',capability_state:'Confirmed',knowledge_state:'Confirmed',workflow:'提交申请 → 部门审批 → 企业能力执行 → 结果回传',rules:'金额与审批条件由业务版本维护',sla:'按业务节点配置'},['cap3','knowledge1']),
-    record('businesses','biz2','报修业务','Missing Dependency','支持报修受理、派单、处理与反馈闭环',{version:'0.8.0',owner:'张三',readiness:'Missing Dependency',workflow:'报修申请 → 受理 → 处理 → 确认',rules:'等待业务负责人确认',sla:'Needs Confirmation'},['cap2']),
-    record('businesses','biz3','合同审批业务','Needs Confirmation','合同起草、审批、签署与归档流程',{version:'0.9.0',owner:'张三',readiness:'Needs Confirmation'},[]),
+    record('businesses','biz1','采购业务','Ready','规范采购申请、审批、执行及对账全流程',{dashboard_icon:'cart',version:'1.0.0',owner:'张三',readiness:'Ready',role_ref:'br1',role_state:'Confirmed',capability_state:'Confirmed',knowledge_state:'Confirmed',workflow:'提交申请 → 部门审批 → 企业能力执行 → 结果回传',rules:'金额与审批条件由业务版本维护',sla:'按业务节点配置'},['cap3','knowledge1']),
+    record('businesses','biz2','报修业务','Missing Dependency','支持报修受理、派单、处理与反馈闭环',{dashboard_icon:'wrench',version:'0.8.0',owner:'张三',readiness:'Missing Dependency',workflow:'报修申请 → 受理 → 处理 → 确认',rules:'等待业务负责人确认',sla:'Needs Confirmation'},['cap2']),
+    record('businesses','biz3','合同审批业务','Needs Confirmation','合同起草、审批、签署与归档流程',{dashboard_icon:'doc-purple',version:'0.9.0',owner:'张三',readiness:'Needs Confirmation'},[]),
     record('agents','agent1','企业服务 Agent','Published','为员工提供统一的业务咨询和办理入口',{version:'1.0.0',model:'model1',strategy:'先澄清，再调用已发布业务能力',channel:'Web / H5'},['cap1','knowledge1']),
     record('agents','agent2','业务协作助手','Draft','组合多业务能力，协助部门完成工作',{version:'0.2.0',model:'model1',strategy:'有歧义时请求用户确认'},[]),
     record('knowledge','knowledge1','采购制度知识库','Published','采购政策、供应商准入与操作说明',{version:'1.2.0',documents:12,model:'model2',access:'采购业务授权范围',index:'Ready'}),
@@ -60,5 +61,5 @@ export function initialRecords(): RecordModel[] {
     record('policies','policy1','平台默认模型策略','enabled','允许已验证模型参与业务执行',{chat:'model1',embedding:'model2',budget:1000,timeout:30,scope:'platform'}),
     record('policies','governance1','平台治理策略预览','enabled','Policy 与 Entitlement 的版本化预览配置',{scope:'governance',data_egress:'继承平台策略',anonymous_access:'禁止',high_impact_change:'需人工复核',channel_fallback:'认证 H5',retention:'继承平台策略',license_enforcement:'严格校验',published_agent_limit:3,runtime_concurrency:1,daily_budget:10000,queue_timeout:120,workload_priority:'低',quota_exhaustion:'排队并提示'}),
   ];
-  return enrichSharedFixtures(enrichUserWorkspaceFixtures(enrichUserFixtures(enrichRuntimeFixtures(enrichResourceFixtures(enrichBusinessAgentFixtures(records))))));
+  return enrichRuntimeTraceFixtures(enrichSharedFixtures(enrichUserWorkspaceFixtures(enrichUserFixtures(enrichRuntimeFixtures(enrichResourceFixtures(enrichBusinessAgentFixtures(records)))))));
 }

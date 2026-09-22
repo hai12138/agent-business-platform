@@ -45,29 +45,37 @@ export async function saveInteractionDraft(record:RecordModel,values:Record<stri
   if(Object.keys(checked.errors).length)throw new DataError('validation',Object.values(checked.errors).join('；'));
   return service.save({...current,fields:{...current.fields,values:JSON.stringify(checked.values)}});
 }
-export async function sendUserMessage(agentId:string,text:string,attachment:string,service:PlatformService=platform,actorId='u1'){
+export async function sendUserMessage(agentId:string,text:string,attachment:string,service:PlatformService=platform,actorId='u1',conversationId?:string){
   const agent=await service.get('agents',agentId);const capability=agent.fields.preview_default_capability?await service.get('capabilities',String(agent.fields.preview_default_capability)):undefined;
   let intents:string[]=[];try{intents=JSON.parse(String(capability?.fields.preview_intents??'[]'));}catch{/* No action unless the synthetic adapter has an explicit route. */}
-  const scenario=intents.some(intent=>text.includes(intent))?'action':'normal';return sendConversation(agentId,text,scenario,attachment,service,actorId);
+  const scenario=intents.some(intent=>text.includes(intent))?'action':'normal';return sendConversation(agentId,text,scenario,attachment,service,actorId,conversationId);
 }
-export async function sendConversation(agentId:string,text:string,scenario:ConversationScenario,attachment:string,service:PlatformService=platform,actorId='u1'){
+export async function sendConversation(agentId:string,text:string,scenario:ConversationScenario,attachment:string,service:PlatformService=platform,actorId='u1',conversationId?:string){
   if(!text.trim())throw new DataError('validation','请输入消息');const actor=await actorFor(service,actorId);const agent=await service.get('agents',agentId);
+  if(conversationId!==undefined){const history=(await service.list('messages')).filter(row=>row.fields.conversation===conversationId);if(!conversationId||!history.length||history.some(row=>row.fields.actor!==actorId||row.fields.agent!==agentId))throw new DataError('permission','没有继续该会话的权限');}
+  const conversation=conversationId??crypto.randomUUID();
   if(agent.status!=='Published')throw new DataError('conflict','Agent 尚未发布');
   await requirePreviewModelAdmission(agent,service);
   if(scenario==='action'&&!agent.fields.preview_default_capability)throw new DataError('unsupported','当前预览 Agent 未配置可执行动作映射，请先确认已发布能力');
   const capability=scenario==='action'?await service.get('capabilities',String(agent.fields.preview_default_capability)):undefined;
   if(capability&&(!agent.links.includes(capability.id)||capability.status!=='Published'||capability.fields.scope!=='business'))throw new DataError('permission','当前 Agent 没有该已发布业务能力');
-  await service.create('messages',{name:actor.name,description:text,status:'complete',fields:{agent:agentId,actor:actorId,role:'user',attachment},links:[agentId]});
+  await service.create('messages',{name:actor.name,description:text,status:'complete',fields:{agent:agentId,actor:actorId,conversation,role:'user',attachment},links:[agentId]});
   const description=scenario==='normal'?'已收到你的问题。可以描述要办理的事项，或在我的工作中查询已提交申请的进度。':scenario==='action'?'已整理申请信息，请核对下方摘要。需要调整时先修改申请信息，只有明确确认后才会提交。':scenario==='approval'?'请在我的待办核对当前任务与办理权限后操作。':'执行遇到异常，你的输入已保留，可以重试。';
-  const response=await service.create('messages',{name:agent.name,description,status:scenario==='error'?'failed':'streaming',fields:{agent:agentId,actor:actorId,role:'assistant',scenario,tool:scenario==='normal'?'Knowledge Retrieval':'Capability Router',tool_status:scenario==='error'?'failed':'success'},links:[agentId]});
+  const response=await service.create('messages',{name:agent.name,description,status:scenario==='error'?'failed':'streaming',fields:{agent:agentId,actor:actorId,conversation,role:'assistant',scenario,tool:scenario==='normal'?'Knowledge Retrieval':'Capability Router',tool_status:scenario==='error'?'failed':'success'},links:[agentId]});
   if(capability){
     const schema=capability.fields.interaction_schema?JSON.parse(String(capability.fields.interaction_schema)) as InteractionSchema:previewInteraction;
-    await service.create('interactions',{name:schema.title,description:'业务 Action 提交前确认',status:'待确认',fields:{agent:agentId,actor:actorId,capability:capability.id,business:capability.fields.business,agent_version:agent.fields.version,business_version:capability.fields.business_version,message:response.id,schema:JSON.stringify(schema),attachments:'[]'},links:[agentId,response.id,capability.id]});
+    await service.create('interactions',{name:schema.title,description:'业务 Action 提交前确认',status:'待确认',fields:{agent:agentId,actor:actorId,conversation,capability:capability.id,business:capability.fields.business,agent_version:agent.fields.version,business_version:capability.fields.business_version,message:response.id,schema:JSON.stringify(schema),attachments:'[]'},links:[agentId,response.id,capability.id]});
   }
   return response;
 }
-export async function completeMessage(message:RecordModel,service:PlatformService=platform){return service.save({...message,status:'complete'});}
-export async function retryMessage(message:RecordModel,service:PlatformService=platform){if(message.status!=='failed')throw new DataError('conflict','只有失败消息可重试');return service.save({...message,status:'streaming',description:'重试已完成，可以继续补充业务信息。',fields:{...message.fields,tool_status:'success',scenario:'normal'}});}
+async function checkedMessage(message:RecordModel,service:PlatformService,actorId:string){
+  await actorFor(service,actorId);const current=await service.get('messages',message.id);
+  if(current.fields.actor!==actorId||current.fields.role!=='assistant'||current.fields.agent!==message.fields.agent||current.fields.conversation!==message.fields.conversation)throw new DataError('permission','当前主体没有更新该会话消息的权限');
+  const agent=await service.get('agents',String(current.fields.agent));if(agent.status!=='Published')throw new DataError('permission','Agent 已不可用，没有继续会话的权限');
+  if(current.revision!==message.revision)throw new DataError('conflict','消息修订已变化，请重新加载');return current;
+}
+export async function completeMessage(message:RecordModel,service:PlatformService=platform,actorId='u1'){const current=await checkedMessage(message,service,actorId);if(current.status!=='streaming')throw new DataError('conflict','只有生成中的消息可完成');return service.save({...current,status:'complete'});}
+export async function retryMessage(message:RecordModel,service:PlatformService=platform,actorId='u1'){const current=await checkedMessage(message,service,actorId);if(current.status!=='failed')throw new DataError('conflict','只有失败消息可重试');return service.save({...current,status:'streaming',description:'重试已完成，可以继续补充业务信息。',fields:{...current.fields,tool_status:'success',scenario:'normal'}});}
 export interface InteractionAttachment{id:string;name:string;size:number;type:string;purpose:string;status:'failed'|'attached';access:'申请人与有权审批人'}
 export function interactionAttachments(record:RecordModel):InteractionAttachment[]{try{return JSON.parse(String(record.fields.attachments??'[]')) as InteractionAttachment[];}catch{return [];}}
 export async function saveInteractionAttachment(record:RecordModel,input:{name:string;size:number;type:string;purpose:string},service:PlatformService=platform,actorId='u1',fail=false){

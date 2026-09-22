@@ -44,6 +44,8 @@ Implementation is now in progress. First-pass modules share fixture, service and
 
 ## Validation
 
+11:44 follow-up: lint/typecheck/build PASS;45 files /163 tests PASS; production Anti-Drift29/29 +negative fixture1/1 PASS. D01/header, M01, U01/U06, R10/R13 corrections are locally validated. No Backend/dependency/protected-path edits. Overall remains FAIL because I02 YAML, P02 new-candidate completion, L01 precise layout and final current-map/representative QA closure are still pending. Earlier implementation checkpoint is ad0423fd31dcb0539522e767ca6d75a1d68d480d; no remote push.
+
 Latest correction detail: [F9 correction progress](../frontend/F9-CORRECTION-PROGRESS.md). 11:14 local frozen snapshot: lint/typecheck PASS,43 files /152 tests PASS,production build PASS,production Anti-Drift29 checks +negative fixture PASS. Import/source authority7 browser checks, bounded XLSX13 tests/22 browser assertions, Release13 tests/3 browser scenarios, model/credential6 browser groups PASS. This is a local implementation checkpoint, not final acceptance. Runtime result states, dedicated conversation history/failed-attachment retry and remaining per-board visual differences still need closure.
 
 2026-09-22 baseline pnpm run ci: lint PASS; typecheck PASS;12 test files /28 tests PASS; build PASS. Known bpmn-js >500KB chunk warning remains. Green baseline is not product acceptance.

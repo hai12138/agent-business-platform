@@ -2,7 +2,36 @@ import { expect,it } from 'vitest';
 import { PlatformService } from './service';
 import { MockRepository } from './mock';
 import { HttpRepository } from './http';
-import { userWorkspace,userInstanceView } from './user-workspace';
+import { userWorkspace,userInstanceView,userConversationView } from './user-workspace';
+import { sendUserMessage,interactionAttachments,interactionValues,retryInteractionAttachment,submitInteraction } from './conversation';
+it('retries a persisted failed attachment only in its independent owning conversation without creating an instance or knowledge asset',async()=>{
+ const values=new Map<string,string>();const storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);}};
+ const service=new PlatformService(new MockRepository(storage),new HttpRepository());
+ const beforeInstances=await service.list('instances'),beforeKnowledge=await service.list('knowledge');
+ const view=await userConversationView('synthetic-attachment-conversation','agent1','u1',service);const draft=view.interactions[0];
+ const attachment=interactionAttachments(draft)[0];expect(attachment.status).toBe('failed');
+ await expect(submitInteraction(draft,interactionValues(draft),service,'u1')).rejects.toThrow('失败附件');
+ await expect(retryInteractionAttachment(draft,attachment.id,service,'u2')).rejects.toThrow('权限');
+ const retried=await retryInteractionAttachment(draft,attachment.id,service,'u1');expect(retried.revision).toBe(draft.revision+1);expect(interactionValues(retried)).toEqual(interactionValues(draft));
+ expect(interactionAttachments(retried)).toEqual([{...attachment,status:'attached'}]);
+ const reloaded=new PlatformService(new MockRepository(storage),new HttpRepository());
+ expect((await userConversationView(view.id,'agent1','u1',reloaded)).interactions[0]).toEqual(retried);
+ await expect(retryInteractionAttachment(retried,attachment.id,reloaded,'u1')).rejects.toThrow('失败附件');
+ expect(await service.list('instances')).toEqual(beforeInstances);expect(await service.list('knowledge')).toEqual(beforeKnowledge);
+});
+it('reads only the selected persisted conversation and its confirmation, denying another actor or Agent',async()=>{
+ const service=new PlatformService(new MockRepository(),new HttpRepository());
+ const first=await sendUserMessage('agent1','申请采购甲','',service,'u1');await sendUserMessage('agent1','另一段问题乙','',service,'u1');
+ const view=await userConversationView(String(first.fields.conversation),'agent1','u1',service);
+ expect(view.messages.map(row=>row.description)).toContain('申请采购甲');expect(view.messages.map(row=>row.description)).not.toContain('另一段问题乙');
+ expect(view.interactions).toHaveLength(1);expect(view.interactions[0].fields.message).toBe(first.id);
+ await expect(userConversationView(String(first.fields.conversation),'agent1','u2',service)).rejects.toThrow('会话');
+ await expect(userConversationView(String(first.fields.conversation),'agent2','u1',service)).rejects.toThrow('会话');
+ const legacy=await service.create('messages',{name:'旧版合成消息',description:'旧版记录保留',status:'complete',fields:{agent:'agent1',actor:'u1',role:'user'}});
+ expect((await userConversationView(legacy.id,'agent1','u1',service)).legacy).toBe(true);
+ const actor=await service.get('users','u1');await service.save({...actor,status:'disabled'});
+ await expect(userConversationView(String(first.fields.conversation),'agent1','u1',service)).rejects.toThrow('会话');
+});
 it('shares stable instance/task facts between applicant and assigned human but denies unrelated or disabled subjects',async()=>{
  const service=new PlatformService(new MockRepository(),new HttpRepository());
  const applicant=await userWorkspace('u1',service);const approver=await userWorkspace('u2',service);

@@ -35,18 +35,48 @@ export async function getRuntimeView(id:string,actorId='u1',service:PlatformServ
   return {instance,tasks:tasks.map(task=>({task,access:taskAccess(task,instance,actor,roles)})),steps:frozenRuntimeSteps(instance),traces:(await service.list('traces')).filter(row=>row.fields.instance===id)};
 }
 export interface PreviewCallback { eventId:string;source:string;requestId:string;instanceId:string;version:string;sequence:number;receivedAt:string;signatureVerified:boolean;result:'succeeded'|'failed' }
+export class CallbackIsolationError extends DataError {
+  constructor(public readonly evidence:RecordModel){super('validation',evidence.description);this.name='CallbackIsolationError';}
+}
+/** Replays only an already recorded synthetic adapter event, never a production callback. */
+export async function replayStoredCallback(evidenceId:string,service:PlatformService=platform){
+  if(service.modeFor('traces')==='api')throw new DataError('unsupported','回调校验 API 尚未提供');
+  const evidence=await service.get('traces',evidenceId);let value:unknown;
+  try{value=JSON.parse(String(evidence.fields.callback_digest));}catch{throw new DataError('validation','缺少可重放的已验证合成事件');}
+  if(evidence.fields.verification!=='verified'||evidence.fields.evidence_kind!=='synthetic-preview'||!value||typeof value!=='object')throw new DataError('validation','缺少可重放的已验证合成事件');
+  const event=value as Record<string,unknown>;
+  if(['eventId','source','requestId','instanceId','version','receivedAt'].some(key=>typeof event[key]!=='string')||typeof event.sequence!=='number'||event.signatureVerified!==true||!['succeeded','failed'].includes(String(event.result))||event.eventId!==evidence.fields.callback_event_id||event.instanceId!==evidence.fields.instance)throw new DataError('validation','已存事件证据不完整');
+  return applyVerifiedCallback(event as unknown as PreviewCallback,service);
+}
+async function callbackReceipt(input:PreviewCallback,instance:RecordModel,reasons:{code:string;detail:string}[],duplicate:boolean,service:PlatformService){
+  const id=crypto.randomUUID(),status=duplicate?'ignored':'isolated',description=reasons.map(row=>row.detail).join('；');
+  const result=await service.mock.commit({updates:[],creates:[
+    {module:'traces',id,input:{name:duplicate?'重复回调已忽略':'外部回调已隔离',description,status,fields:{instance:instance.id,event_id:input.eventId,source:input.source,request_id:input.requestId,version:input.version,sequence:input.sequence,received_at:input.receivedAt,verification:duplicate?'duplicate':'rejected',reason_codes:JSON.stringify(reasons.map(row=>row.code)),business_state_unchanged:true,business_status:instance.status,workflow_state:instance.fields.workflow_state,integration_status:instance.fields.integration_status,evidence_kind:'synthetic-preview'},links:[instance.id]}},
+    {module:'audit',id:crypto.randomUUID(),input:{name:duplicate?'callback.ignored':'callback.isolated',description,status,fields:{target:instance.id,evidence:id,event_id:input.eventId,actor:'synthetic-callback-adapter',evidence_kind:'synthetic-preview'},links:[instance.id,id]}}
+  ]});return result.created[0];
+}
 /** Verification inputs are synthetic adapter evidence, not caller proof for a real API. */
 export async function applyVerifiedCallback(input:PreviewCallback,service:PlatformService=platform){
-  if(service.modeFor('instances')==='api')throw new DataError('unsupported','回调校验 API 尚未提供');
+  if(['instances','traces','audit'].some(module=>service.modeFor(module as 'instances'|'traces'|'audit')==='api'))throw new DataError('unsupported','回调校验 API 尚未提供');
   const instance=await service.get('instances',input.instanceId);const events=await service.list('traces');
   const prior=events.find(row=>row.fields.callback_event_id===input.eventId);
-  if(prior){if(prior.fields.callback_digest!==JSON.stringify(input))throw new DataError('conflict','重复事件载荷不一致，已隔离');return {duplicate:true,instance};}
+  if(prior){if(prior.fields.callback_digest!==JSON.stringify(input))throw new CallbackIsolationError(await callbackReceipt(input,instance,[{code:'duplicate_payload',detail:'重复事件载荷不一致，已隔离'}],false,service));return {duplicate:true,instance,evidence:await callbackReceipt(input,instance,[{code:'duplicate',detail:'事件已处理，忽略重复回传'}],true,service)};}
   const age=Math.abs(Date.now()-Date.parse(input.receivedAt));
-  const reasons=[!input.signatureVerified?'签名未验证':'',input.source!==instance.fields.callback_source?'来源不匹配':'',input.requestId!==instance.fields.external_request_id?'业务关联不匹配':'',input.version!==instance.fields.version?'固定版本不匹配':'',!Number.isFinite(age)||age>300000?'回调时间已过期':'',!input.eventId?'缺少事件 ID':'',input.sequence!==Number(instance.fields.external_sequence??0)+1?'回调顺序不匹配':'',instance.fields.workflow_state!=='WAITING_EXTERNAL'?'当前状态不接受回调':''].filter(Boolean);
-  if(reasons.length){await service.create('traces',{name:'外部回调已隔离',description:reasons.join('；'),status:'isolated',fields:{instance:instance.id,event_id:input.eventId,source:input.source,verification:'rejected'},links:[instance.id]});throw new DataError('validation',reasons.join('；'));}
-  const updated=await service.save({...instance,status:input.result==='succeeded'?'已完成':'外部执行失败',fields:{...instance.fields,workflow_state:input.result==='succeeded'?'COMPLETED':'WAITING_RECONCILIATION',integration_status:input.result==='succeeded'?'SUCCEEDED':'FAILED',external_sequence:input.sequence}});
-  await service.create('traces',{name:'外部回调校验完成',description:'来源 → 签名 → 时效 → 业务关联 → 固定版本 → 顺序 → 状态 → 恢复',status:'success',fields:{instance:instance.id,callback_event_id:input.eventId,callback_digest:JSON.stringify(input),source:input.source,verification:'verified'},links:[instance.id]});
-  return {duplicate:false,instance:updated};
+  const reasons=[
+    {code:'signature',detail:'签名未验证',failed:!input.signatureVerified},
+    {code:'source',detail:'来源不匹配',failed:input.source!==instance.fields.callback_source},
+    {code:'correlation',detail:'业务关联不匹配',failed:input.requestId!==instance.fields.external_request_id},
+    {code:'version',detail:'固定版本不匹配',failed:input.version!==instance.fields.version},
+    {code:'time',detail:'回调时间已过期',failed:!Number.isFinite(age)||age>300000},
+    {code:'event_id',detail:'缺少事件 ID',failed:!input.eventId.trim()},
+    {code:'sequence',detail:'回调顺序不匹配',failed:!Number.isSafeInteger(input.sequence)||input.sequence!==Number(instance.fields.external_sequence??0)+1},
+    {code:'state',detail:'当前状态不接受回调',failed:instance.fields.workflow_state!=='WAITING_EXTERNAL'}
+  ].filter(row=>row.failed);
+  if(reasons.length)throw new CallbackIsolationError(await callbackReceipt(input,instance,reasons,false,service));
+  const updated:RecordModel={...instance,status:input.result==='succeeded'?'已完成':'外部执行失败',fields:{...instance.fields,workflow_state:input.result==='succeeded'?'COMPLETED':'WAITING_RECONCILIATION',integration_status:input.result==='succeeded'?'SUCCEEDED':'FAILED',external_sequence:input.sequence}};
+  const evidenceId=crypto.randomUUID();
+  const committed=await service.mock.commit({updates:[updated],creates:[{module:'traces',id:evidenceId,input:{name:'外部回调校验完成',description:'来源 → 签名 → 时效 → 业务关联 → 固定版本 → 顺序 → 状态 → 恢复',status:'success',fields:{instance:instance.id,callback_event_id:input.eventId,callback_digest:JSON.stringify(input),source:input.source,verification:'verified',evidence_kind:'synthetic-preview',stage_evidence:JSON.stringify(['来源','签名','时效','业务关联','固定版本','顺序','状态'].map((label,index)=>({id:'callback-check-'+index,label,detail:'本次合成 Adapter 证据校验已记录',outcome:'passed'}))),recovery_evidence:JSON.stringify({eventId:input.eventId,requestId:input.requestId,result:input.result})},links:[instance.id]}},{module:'audit',id:crypto.randomUUID(),input:{name:'callback.applied',description:'合成回调验证与同实例恢复原子保存',status:'success',fields:{target:instance.id,evidence:evidenceId,actor:'synthetic-callback-adapter',event_id:input.eventId},links:[instance.id,evidenceId]}}]});
+  return {duplicate:false,instance:committed.updated[0],evidence:committed.created[0]};
 }
 export async function remindTask(instance:RecordModel,actorId='u1',service:PlatformService=platform){
   const actor=await service.get('users',actorId);

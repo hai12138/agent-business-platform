@@ -55,7 +55,13 @@ export function readModelEvidence(model:RecordModel):ModelEvidence[]{
   try{const rows:unknown=JSON.parse(String(model.fields.verification_evidence??'[]'));return Array.isArray(rows)?rows.filter((row):row is ModelEvidence=>!!row&&typeof row==='object'&&'stage'in row&&typeof row.stage==='string'&&'status'in row&&(row.status==='passed'||row.status==='failed')&&'detail'in row&&typeof row.detail==='string'):[];}catch{return [];}
 }
 export async function modelUsage(model:RecordModel,service:PlatformService=platform){
-  const resources=[...await service.list('agents'),...await service.list('knowledge'),...await service.list('policies')];return resources.filter(row=>Object.values(row.fields).includes(model.id)||row.links.includes(model.id));
+  const resources=[...await service.list('agents'),...await service.list('knowledge'),...await service.list('policies')];
+  return resources.filter(row=>{
+    const keys=row.module==='agents'?['model']:row.module==='knowledge'?['model','reranker']:['chat','embedding',...modelTasks.map(([key])=>key)];
+    if(keys.some(key=>row.fields[key]===model.id)||row.links.includes(model.id))return true;
+    if(row.module!=='agents')return false;
+    try{const policy:unknown=JSON.parse(String(row.fields.model_policy??'null'));return !!policy&&typeof policy==='object'&&!Array.isArray(policy)&&['fast','reasoning','vision','reranker','fallback'].some(key=>key in policy&&Reflect.get(policy,key)===model.id);}catch{return false;}
+  });
 }
 export async function disableModel(model:RecordModel,service:PlatformService=platform){
   if((await modelUsage(model,service)).length)throw new DataError('conflict','模型仍被 Agent、知识索引或生效策略引用，先完成替代与验证');

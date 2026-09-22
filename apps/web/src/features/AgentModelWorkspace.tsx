@@ -3,14 +3,16 @@ import type { RecordModel } from '../data/contracts';
 import { useRecords } from '../data/hooks';
 import { agentWorkspace, type AgentModelPolicy } from '../data/agent-workspace';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Radio, Select, Status, Table } from '../ui/components';
-import { navigate } from '../ui/router';
+import { navigate,useLocation } from '../ui/router';
 import { AgentTabs, useWorkspaceCommand } from './BusinessAgentShared';
 const slots=[['fast','Fast Model','Chat'],['reasoning','Reasoning','Reasoning'],['vision','Vision','Vision'],['reranker','Reranker','Rerank'],['fallback','Fallback','Chat']] as const;
 const limits=[['concurrency','并发限制'],['output','最大输出 Token'],['rpm','RPM'],['timeout','请求超时（秒）'],['tpm','TPM'],['retries','重试次数'],['context','最大上下文 Token']] as const;
 export function AgentModelWorkspace({record,onSaved}:{record:RecordModel;onSaved:()=>void}) {
   const models=useRecords('models'),knowledge=useRecords('knowledge'),policies=useRecords('policies'),deployments=useRecords('deployments');
   const [deploymentId,setDeploymentId]=useState(''),[projectionVerified,setProjectionVerified]=useState(false);
-  const [policy,setPolicy]=useState<AgentModelPolicy>(()=>agentWorkspace.modelPolicy(record)),[chooser,setChooser]=useState<typeof slots[number]|null>(null),[candidate,setCandidate]=useState(''),[errors,setErrors]=useState<Record<string,string>>({}),[indexOpen,setIndexOpen]=useState(false),[effective,setEffective]=useState(false),[invalidOpen,setInvalidOpen]=useState(false),[overrideOpen,setOverrideOpen]=useState(false);
+  const [policy,setPolicy]=useState<AgentModelPolicy>(()=>agentWorkspace.modelPolicy(record)),[chooser,setChooser]=useState<typeof slots[number]|null>(null),[candidate,setCandidate]=useState(''),[errors,setErrors]=useState<Record<string,string>>({}),[indexOpen,setIndexOpen]=useState(false),[invalidOpen,setInvalidOpen]=useState(false),[overrideOpen,setOverrideOpen]=useState(false);
+  const location=useLocation(),effective=new URLSearchParams(location.split('?')[1]).get('effective')==='1';
+  const setEffective=(value:boolean)=>navigate('/agents/'+record.id+'/model-policy'+(value?'?effective=1':''));
   const command=useWorkspaceCommand(onSaved),readonly=record.status==='Published';
   const currentKnowledge=knowledge.rows.find(row=>record.links.includes(row.id)),platformPolicy=policies.rows.find(row=>row.fields.scope==='platform');
   const validate=async(test=false)=>{const faults=agentWorkspace.policyErrors(policy,platformPolicy);setErrors(faults);if(Object.keys(faults).length){setInvalidOpen(true);return;}await command.run(async()=>{await agentWorkspace.saveModelPolicy(record,policy);if(test)navigate('/testing?agent='+record.id);});};

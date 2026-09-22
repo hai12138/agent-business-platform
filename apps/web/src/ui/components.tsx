@@ -46,7 +46,7 @@ export function Status({ value }: { value: string }) {
 }
 export function Avatar({ name }: { name: string }) { return <span className="avatar" aria-label={name}>{name.slice(0, 1)}</span>; }
 export function Card({ title, description, actions, children, className = '' }: { title?: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) { return <section className={`card ${className}`}>{(title || actions) && <header className="card-header"><div>{title && <h2>{title}</h2>}{description && <p className="muted">{description}</p>}</div>{actions && <div className="actions card-actions">{actions}</div>}</header>}{children}</section>; }
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) { return <header className="page-header"><div className="page-heading"><span className="page-heading-icon" aria-hidden="true"><img src="/assets/grid.svg" alt=""/></span><div><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div></div><div className="actions">{actions}</div></header>; }
+export function PageHeader({ title, description, actions, icon = "/assets/grid.svg" }: { title: string; description?: string; actions?: ReactNode; icon?: string }) { return <header className="page-header"><div className="page-heading"><span className="page-heading-icon" aria-hidden="true"><img src={icon} alt=""/></span><div><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div></div><div className="actions">{actions}</div></header>; }
 export function DetailHeader({ title, status, description, actions }: { title: string; status?: string; description?: string; actions?: ReactNode }) { return <PageHeader title={title} description={description} actions={<>{status && <Status value={status} />}{actions}</>} />; }
 export function FilterBar({ children }: { children: ReactNode }) { return <div className="filter-bar">{children}</div>; }
 export function FormLayout({ children }: { children: ReactNode }) { return <div className="form-layout">{children}</div>; }
@@ -109,7 +109,7 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
   }, [hovered]);
   return <span className="tooltip" tabIndex={0} aria-describedby={id} data-dismissed={dismissed || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setDismissed(true); } }} onBlur={() => setDismissed(false)} onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setDismissed(false); }}>{children}<span role="tooltip" id={id}>{text}</span></span>;
 }
-export function Dropdown({ label, items }: { label: string; items: { label: string; action: () => void; disabled?: boolean }[] }) {
+export function Dropdown({ label, items, trigger, className = '' }: { label: string; trigger?: ReactNode; className?: string; items: { label: string; action: () => void; disabled?: boolean }[] }) {
   const [open, setOpen] = useState(false); const id = useId();
   const root = useRef<HTMLDivElement>(null); const menu = useRef<HTMLDivElement>(null);
   const initialFocus = useRef<'first' | 'last'>('first');
@@ -128,7 +128,7 @@ export function Dropdown({ label, items }: { label: string; items: { label: stri
       action?.();
     });
   };
-  return <div ref={root} className="dropdown" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(false); }} onKeyDown={event => {
+  return <div ref={root} className={'dropdown '+className} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(false); }} onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(true); }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
@@ -137,7 +137,7 @@ export function Dropdown({ label, items }: { label: string; items: { label: stri
     const current = buttons.findIndex(button => button === document.activeElement);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next]?.focus();
-  }}><Button variant="secondary" aria-expanded={open} aria-haspopup="menu" aria-controls={open ? id : undefined} onClick={() => { if (open) close(true); else { initialFocus.current = 'first'; setOpen(true); } }}>{label} ⌄</Button>{open && <div ref={menu} id={id} className="menu" role="menu" aria-label={label}>{items.map(item => <button type="button" role="menuitem" tabIndex={-1} key={item.label} disabled={item.disabled} onClick={() => close(true, item.action)}>{item.label}</button>)}</div>}</div>;
+  }}><Button variant="secondary" aria-label={trigger?label:undefined} aria-expanded={open} aria-haspopup="menu" aria-controls={open ? id : undefined} onClick={() => { if (open) close(true); else { initialFocus.current = 'first'; setOpen(true); } }}>{trigger??label} <span aria-hidden="true">⌄</span></Button>{open && <div ref={menu} id={id} className="menu" role="menu" aria-label={label}>{items.map(item => <button type="button" role="menuitem" tabIndex={-1} key={item.label} disabled={item.disabled} onClick={() => close(true, item.action)}>{item.label}</button>)}</div>}</div>;
 }
 export function ContentLayout({ children, className = '' }: { children: ReactNode; className?: string }) {
   const location = useLocation(); const ref = useRef<HTMLElement>(null);

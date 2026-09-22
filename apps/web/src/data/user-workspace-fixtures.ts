@@ -1,12 +1,21 @@
 import type { RecordModel } from './contracts';
 /** Independent, synthetic, already-completed history; never changes a current application. */
 export function enrichUserWorkspaceFixtures(records:RecordModel[]):RecordModel[]{
- if(records.some(row=>row.id==='user-completed-example'))return records;
+ if(records.some(row=>row.id==='user-completed-example'))return enrichConversationFixtures(records);
  const original=records.find(row=>row.id==='instance1');const task=records.find(row=>row.id==='work1');if(!original||!task)return records;
  const id='user-completed-example';const taskId='user-completed-task';const time='2026-09-20T03:00:00Z';
  const instance:RecordModel={...original,id,name:'移动端独立合成完成申请',description:'已验证回调的独立合成历史示例，不是当前申请或真实执行结果',status:'已完成',revision:1,updatedAt:time,fields:{...original.fields,reference:'DEMO-H5-COMPLETED-001',amount:24000,applicant_name:'张三',synthetic:true,example_kind:'h5-completed',workflow_state:'COMPLETED',integration_status:'SUCCEEDED',external_sequence:1,external_request_id:'DEMO-H5-EXT-001',external_result_id:'DEMO-RESULT-001',completion_summary:'审批与外部执行结果均已记录，已验证合成回调',workflow_snapshot:JSON.stringify([{id:'submitted',name:'确认并提交申请',state:'completed'},{id:'approval',name:'有权主体审批',state:'completed'},{id:'external',name:'幂等外部动作记录',state:'completed'},{id:'callback',name:'回调验证与业务结果记录',state:'completed'},{id:'notify',name:'完成通知',state:'completed'}])},links:[]};
  const work:RecordModel={...task,id:taskId,status:'已完成',revision:1,updatedAt:time,fields:{...task.fields,instance:id,synthetic:true,decision:'approved',decided_by:'u2',comment:'独立合成审批证据'},links:[id]};
  const events:RecordModel[]=[['user-example-submit','申请确认提交','u1','2026-09-20T02:55:00Z'],['user-example-approve','授权范围内审批通过','u2','2026-09-20T02:56:00Z'],['user-example-write','幂等外部动作记录','synthetic-adapter','2026-09-20T02:57:00Z'],['user-example-notify','完成通知已记录','synthetic-system',time]].map(([eventId,name,actor,updatedAt])=>({id:eventId,module:'audit',name,description:'独立合成历史证据；不代表真实外部系统调用',status:'success',revision:1,updatedAt,source:'mock',fields:{instance:id,target:id,actor,version:String(original.fields.version),synthetic:true},links:[id]}));
  const callback:RecordModel={id:'user-example-callback',module:'traces',name:'已验证合成回调',description:'来源、签名、实例关联、版本与顺序已验证的固定合成证据',status:'success',revision:1,updatedAt:'2026-09-20T02:58:00Z',source:'mock',fields:{instance:id,callback_event_id:'DEMO-H5-CALLBACK-001',source:String(original.fields.callback_source),request_id:'DEMO-H5-EXT-001',version:String(original.fields.version),verification:'verified',sequence:1,synthetic:true,result:'succeeded'},links:[id]};
- return [...records,instance,work,...events,callback];
+ return enrichConversationFixtures([...records,instance,work,...events,callback]);
+}
+function enrichConversationFixtures(records:RecordModel[]):RecordModel[]{
+ if(records.some(row=>row.id==='synthetic-attachment-user-message'))return records;
+ const capability=records.find(row=>row.id==='cap1'),agent=records.find(row=>row.id==='agent1');if(!capability?.fields.interaction_schema||!agent)return records;
+ const conversation='synthetic-attachment-conversation',time='2026-09-19T08:00:00Z';const common={agent:agent.id,actor:'u1',conversation,synthetic:true};
+ const user:RecordModel={id:'synthetic-attachment-user-message',module:'messages',name:'张三',description:'采购说明附件待重试（独立合成会话）',status:'complete',revision:1,source:'mock',updatedAt:time,fields:{...common,role:'user'},links:[agent.id]};
+ const assistant:RecordModel={...user,id:'synthetic-attachment-assistant-message',name:agent.name,description:'申请草稿已保留。合成网络中断导致附件上传失败，请打开附件核对后重试；当前申请尚未提交。',fields:{...common,role:'assistant'}};
+ const draft:RecordModel={...user,id:'synthetic-attachment-draft',module:'interactions',name:'采购申请确认',description:'独立合成附件失败上下文；不更改任何既有业务实例',status:'待确认',fields:{...common,capability:capability.id,business:capability.fields.business,agent_version:agent.fields.version,business_version:capability.fields.business_version,message:assistant.id,schema:String(capability.fields.interaction_schema),attachments:JSON.stringify([{id:'synthetic-attachment-upload-task',name:'采购说明（合成）.pdf',size:1258291,type:'application/pdf',purpose:'补充采购说明（独立合成示例）',status:'failed',access:'申请人与有权审批人'}])},links:[agent.id,assistant.id,capability.id]};
+ return [...records,user,assistant,draft];
 }

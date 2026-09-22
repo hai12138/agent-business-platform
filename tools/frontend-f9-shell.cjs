@@ -7,7 +7,7 @@ async function main(){
   const goto=async route=>{await page.goto('http://127.0.0.1:5173'+route);await page.waitForLoadState('networkidle');};
   const shot=async name=>{await page.screenshot({path:path.join(folder,name+'.png'),fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false,'page overflow '+name);};
   try{
-    await goto('/dashboard');await page.getByRole('heading',{name:'业务进展',exact:true}).waitFor();await shot('D01-dashboard');
+    await goto('/dashboard');await page.getByRole('heading',{name:'业务进展',exact:true}).waitFor();await page.getByRole('button',{name:'工作空间',exact:true}).getByText('张三',{exact:true}).waitFor();await shot('D01-dashboard');
     assert.equal(await page.locator('.dashboard-main>.card').count(),2);assert.equal(await page.locator('.dashboard-main>.stack').count(),1);assert.equal(await page.getByText(/82%|64%|91%/).count(),0);console.log('PASS D01 structure and evidence-based readiness');
     await page.setViewportSize({width:1448,height:1086});await goto('/login');await page.getByLabel(/^账号/).fill('not-a-user');await page.getByRole('button',{name:'登录并进入工作台',exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByLabel(/^账号/).inputValue(),'not-a-user');await shot('L02-login-failed');console.log('PASS generic login failure retains input');
     await page.getByRole('button',{name:'返回重新登录',exact:true}).click();await page.getByLabel(/^账号/).fill('lisi');await shot('L01-login');

@@ -20,3 +20,21 @@ No new npm/Python package, font package, icon library or middleware was introduc
 | test.svg | 9534e2b281642e7f3c77b1a91801c9ea1fd8a0c14dce5e33d4279516593cafbf |
 
 Browser screenshots and QA artifacts remain local under ignored .local/frontend-qa and are not design assets shipped in the application.
+
+## F9 D01 exact icon exports — 2026-09-22
+
+Source: formal D01 node9:2 Design Context, asset batch3c07a160-fa5f-4c76-b245-a8ef784bcae2. Downloaded original SVG bytes for the dashboard, with explicit24px rendering. No authored vectors or added icon library. Colors within the original icon exports remain the design's source values; the application brand token remains the approved #0066CC.
+
+| Asset | SHA-256 |
+| --- | --- |
+| dashboard-agent.svg | 34a2369475ae915d1dc033930582ae6ff5e544b7dec6189345c677871aa9ec09 |
+| dashboard-bell.svg | 8f185d60eb8149177aee85092f092a23bf3f2102fdb8bcdbaa74d30a11801a5f |
+| dashboard-cart.svg | a02b26b8420f67e685545f749294c7177fd7d1e79e14baa2617e505a3c7ea10c |
+| dashboard-db.svg | cf168892c5962b03ee5f9fbb04b01a6c413aecbc9035246674b405dd056a64da |
+| dashboard-doc-amber.svg | 37292fe3e2754389d1d704f28c01e473b42b1a083635158802a6e4c602bcee0d |
+| dashboard-doc-purple.svg | 67bbfd210e2d726f24c7ce509612c39cc3aa9361cb754bf5a4466374450c2edf |
+| dashboard-doc.svg | 148e91c5d256041356d4d412c613f8aab0e6e43fd40862a77847e78698aafed1 |
+| dashboard-grid.svg | e7923d071727241c4ca65ef544e24c093676813e98678709726f6f7985813afd |
+| dashboard-send.svg | a0122a2e6a25fe58da565099dd24ab8e2365a24c195cfcb7796b0616718d6147 |
+| dashboard-shield.svg | 818979bd534ceab714d1cbf40b1bdefe0f13806a6954f64b0c24da4765f4c4eb |
+| dashboard-wrench.svg | 62781735624b4d421ba58607e910e5df0c9b954294fa449d828e3fd46005b8c3 |

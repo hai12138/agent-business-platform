@@ -1,0 +1,20 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+async function main(){
+ const browser=await chromium.launch({channel:'msedge',headless:true}),context=await browser.newContext({viewport:{width:1448,height:1086},reducedMotion:'reduce'}),page=await context.newPage();
+ const folder=path.resolve('.local/frontend-f9/model-registry');fs.mkdirSync(folder,{recursive:true});const errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(8000);
+ try{
+  await page.goto('http://127.0.0.1:5173/settings/models');await page.waitForLoadState('networkidle');
+  const metrics=page.getByRole('region',{name:'模型统计',exact:true});await metrics.waitFor();
+  for(const [label,value] of [['已配置模型','6'],['健康模型','5'],['本地模型','5'],['云端模型','1']])await metrics.locator('section').filter({has:page.getByText(label,{exact:true})}).getByText(value,{exact:true}).waitFor();
+  assert.deepEqual(await page.getByRole('columnheader').allTextContents(),['模型名称','类型','位置','能力标签','状态','引用']);console.log('PASS M01 four actual Registry metrics and six formal columns');
+  const detail=page.getByRole('complementary',{name:'模型详情',exact:true});await detail.getByText('demo-chat',{exact:true}).waitFor();await detail.getByRole('heading',{name:'能力验证',exact:true}).waitFor();await detail.getByRole('heading',{name:'被以下策略使用',exact:true}).waitFor();assert.equal(await detail.getByRole('tab').count(),0);await page.screenshot({path:path.join(folder,'M01-registry.png')});
+  await page.getByRole('button',{name:'企业向量模型',exact:true}).click();await detail.getByText('demo-embedding',{exact:true}).waitFor();await detail.getByText('文本向量',{exact:true}).waitFor();console.log('PASS M01 row selection updates inline configuration, evidence and references');
+  await page.getByRole('combobox',{name:'模型类型',exact:true}).selectOption('Embedding');assert.equal(await page.locator('tbody tr').count(),1);await page.getByRole('combobox',{name:'模型类型',exact:true}).selectOption('');await page.getByRole('textbox',{name:'搜索模型',exact:true}).fill('demo-unverified');await page.locator('tbody').getByText('未测试',{exact:true}).waitFor();assert.equal(await page.locator('tbody tr').count(),1);console.log('PASS type and Model ID filtering retain unverified state');
+  await page.getByRole('textbox',{name:'搜索模型',exact:true}).fill('');await page.getByRole('combobox',{name:'模型状态',exact:true}).selectOption('healthy');assert.equal(await page.locator('tbody tr').count(),5);await page.getByRole('combobox',{name:'模型状态',exact:true}).selectOption('');
+  await page.getByRole('button',{name:'测试对话模型',exact:true}).click();await detail.getByText('没有已验证能力',{exact:true}).waitFor();await page.screenshot({path:path.join(folder,'M01-unverified.png')});console.log('PASS health filtering and no invented capability evidence');
+  assert.equal(await page.getByRole('button',{name:'同步到网关',exact:true}).count(),1);await page.getByRole('navigation',{name:'分页',exact:true}).getByText('共 6 条',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);assert.deepEqual(errors,[]);console.log('PASS pagination, scoped gateway CTA and no page errors/overflow');
+  await page.getByRole('button',{name:'批量测试连接',exact:true}).click();const batch=page.getByRole('dialog',{name:'批量测试模型连接与能力',exact:true});await batch.waitFor();await batch.getByRole('button',{name:'开始检测',exact:true}).click();await batch.getByText('检测完成：2 项通过，4 项未通过',{exact:true}).waitFor();assert.equal(await batch.locator('tbody tr').count(),6);await batch.getByRole('row').filter({hasText:'测试对话模型'}).getByText('模型地址无效',{exact:false}).waitFor();await page.screenshot({path:path.join(folder,'M01-batch-result.png')});await batch.getByRole('button',{name:'完成',exact:true}).click();console.log('PASS batch reports all model outcomes after individual validation failures');
+ }finally{await context.close();await browser.close();}
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
