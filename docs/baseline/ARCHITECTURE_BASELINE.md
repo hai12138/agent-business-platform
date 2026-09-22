@@ -54,6 +54,12 @@ credentials, private DTOs, engine persistence types, policy text or prompts acro
   credentials, migration ownership, backup and restore responsibility.
 - State-changing platform transactions persist domain changes and a Transactional Outbox record in
   the same database transaction. Dispatch is asynchronous, idempotent and observable.
+- Approved staged exception **CR-S1-03-001 / option A** (2026-09-22): S1-03 adds a
+  role-owned Transactional Outbox atomically with role and user-assignment mutations. Dispatch,
+  consumer integration and the existing S1-01/S1-02 Outbox retrofit are deferred to the tracked
+  follow-up in `docs/tasks/OUTBOX-follow-up.md`. This does not waive the final V1 delivery,
+  idempotency, observability or recovery gates, authorize new dependencies, change Identity /
+  Organization contracts, or introduce Casbin/permission enforcement in S1-03.
 - Cross-system operations are not represented as a distributed database transaction. Use
   idempotent commands/events, receipts, reconciliation and explicit unknown/pending-verification
   states.

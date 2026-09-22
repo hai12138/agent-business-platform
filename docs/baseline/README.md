@@ -17,7 +17,9 @@ When sources disagree, stop and apply this order:
 
 An explicit approved exception is part of P0. The current exception is D01: use actual
 fact/readiness states instead of undefined Business percentage progress while preserving the
-formal surrounding layout.
+formal surrounding layout. CR-S1-03-001 option A is the approved staged Outbox exception recorded
+in the Architecture Baseline: role mutations persist events now; dispatch and the existing S1
+retrofit remain separately tracked and do not waive final V1 gates.
 
 ## Baseline documents
 

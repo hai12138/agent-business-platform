@@ -1,0 +1,20 @@
+# Transactional Outbox follow-up — tracked, not started
+
+CR-S1-03-001 option A was approved on 2026-09-22. This record tracks deferred work; it does not
+authorize implementation or start another phase.
+
+- S1-03 owns atomic persistence of role/assignment changes and their pending Outbox records.
+- A later explicitly scoped task must define asynchronous delivery, consumer contracts,
+  retry/idempotency, ordering, observability, recovery and retention before enabling dispatch.
+- A separate approved retrofit must address existing S1-01 Identity and S1-02 Organization writes
+  without losing durable identities, memberships or history. No retrofit is part of S1-03.
+- No destination, consumer, Casbin synchronization, production permission or broker is implied.
+- PostgreSQL remains authoritative. Pending Outbox records are not proof of delivery, Audit Log
+  completion or authorization enforcement. Outbox readback in S1-03 is diagnostic, not a committed
+  consumer protocol.
+- The V1 DoD Outbox delivery/retry/deduplication/recovery gate remains mandatory. Owner: the
+  platform persistence/integration task to be explicitly assigned before that gate.
+
+Future approval must include event compatibility, pending-record preservation/replay, idempotent
+consumer tests, operational failure/recovery evidence, rollout and rollback. It must not use a
+test-only destructive down migration as a production rollback strategy.

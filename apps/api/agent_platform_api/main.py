@@ -19,6 +19,14 @@ from .organization.errors import (
 from .organization.service import OrganizationService
 from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
+from .persistence.role_repository import (
+    PostgresBusinessRoleRepository,
+    PostgresPlatformRoleRepository,
+)
+from .role.api import role_error
+from .role.api import router as role_router
+from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
+from .role.service import BusinessRoleService, PlatformRoleService
 
 
 class HealthResponse(TypedDict):
@@ -29,6 +37,8 @@ class HealthResponse(TypedDict):
 def create_app(
     identity_service: IdentityService | None = None,
     organization_service: OrganizationService | None = None,
+    platform_role_service: PlatformRoleService | None = None,
+    business_role_service: BusinessRoleService | None = None,
 ) -> FastAPI:
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
     if identity_service is None:
@@ -45,13 +55,25 @@ def create_app(
         application.state.identity_service = identity_service
     if organization_service is not None:
         application.state.organization_service = organization_service
+    database_url = os.getenv("PLATFORM_DATABASE_URL")
+    if platform_role_service is None and database_url:
+        platform_role_service = PlatformRoleService(PostgresPlatformRoleRepository(database_url))
+    if business_role_service is None and database_url:
+        business_role_service = BusinessRoleService(PostgresBusinessRoleRepository(database_url))
+    if platform_role_service is not None:
+        application.state.platform_role_service = platform_role_service
+    if business_role_service is not None:
+        application.state.business_role_service = business_role_service
     application.include_router(identity_router)
     application.include_router(organization_router)
+    application.include_router(role_router)
     application.add_exception_handler(IdentityNotFoundError, identity_not_found)
     application.add_exception_handler(IdentityConflictError, identity_conflict)
     application.add_exception_handler(PrincipalDisabledError, principal_disabled)
     application.add_exception_handler(OrganizationNotFoundError, organization_not_found)
     application.add_exception_handler(OrganizationConflictError, organization_conflict)
+    for error_type in (RoleConflictError, RoleNotFoundError, RoleValidationError):
+        application.add_exception_handler(error_type, role_error)
     return application
 
 

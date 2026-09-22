@@ -87,5 +87,8 @@ jobs:
       - name: Dependency and floating-version policy
         run: uv run --project apps/api python tools/validate_s0.py
 
+      - name: Canonical baseline validation
+        run: uv run --project apps/api python tools/validate_baseline.py
+
       - name: Compose configuration
         run: docker compose --env-file .env.example -f infra/compose.yaml config --quiet

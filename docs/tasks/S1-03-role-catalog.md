@@ -34,11 +34,12 @@ The user confirmed these boundaries on 2026-09-22:
 3. Migration up/down interface and PostgreSQL integration.
 4. Existing S1-01, S1-02 and frontend regressions run unchanged.
 
-No new tests have been written while the conflict below remains unresolved.
+Implementation resumes using these confirmed seams after the approval recorded below.
 
 ## CONFLICT REPORT — CR-S1-03-001
 
-Status: unresolved; implementation stopped before choosing a persistence interpretation.
+Status: resolved by user approval of option A on 2026-09-22 (reply: “同意”).
+The report below retains the original evidence and alternatives; only option A is authorized.
 
 ### Exact evidence
 
@@ -91,7 +92,8 @@ resume S1-03 against that accepted interface. Any existing-feature retrofit need
 the temporary P0 exception plus the later Outbox migration/integration gate. This carries a larger
 consistency gap than A and is not the recommendation.
 
-No option has been applied. No baseline, ADR, domain model or existing contract has been changed.
+Option A is being applied to the Architecture Baseline. No frozen domain meanings, ADR,
+Identity / Organization core contract or permission semantics are changed.
 
 ### Approval scope and subsequent validation
 
@@ -102,7 +104,87 @@ rollback, preserve both existing schemas/facts, and run the complete requested r
 Up/down tests would run only against the isolated disposable PostgreSQL test database; production
 rollback or deletion is not authorized. No downstream consumer is deployed by S1-03.
 
-## Current handoff
+## Execution plan after approval
+
+1. Record the staged exception and separately tracked follow-up.
+2. Test-first role creation, explicit Platform/Business separation, lifecycle and assignments.
+3. Add static parameterized PostgreSQL persistence and atomic role-owned Outbox, up/down tests.
+4. Add HTTP contracts and public-interface tests; keep existing identity/organization contracts.
+5. Run baseline, backend, PostgreSQL and frontend regressions, then review explicit staged
+   differences and create a local implementation checkpoint. No push or next-phase work.
+
+## Implementation result — 2026-09-22
+
+Status: PASS_WITH_LIMITATIONS. Role catalog and Human Platform User assignment acceptance is
+implemented. CR-S1-03-001 is resolved by the approved staged exception; Outbox dispatch and the
+existing S1 retrofit remain explicitly deferred, not claimed delivered.
+
+### Domain and persistence
+
+- Separate `PlatformRole`, `BusinessRole`, `PlatformRoleAssignment`, `BusinessRoleAssignment` types,
+  concrete Services/Repositories, and PostgreSQL tables under `platform_role`.
+- Shared record shapes and private persistence helpers avoid duplicated mechanics without unifying
+  role aggregates, ownership, identity or permissions. Business Role has no Business owner ID.
+- UUID identifiers; exact case-sensitive code uniqueness within each catalog; active/disabled role
+  lifecycle. Metadata updates other than lifecycle are not exposed in this stage.
+- Human-user-only assignments, concurrent active uniqueness, role/user eligibility locked in the
+  transaction, terminal revoke with timestamp, new ID on reassignment, preserved histories.
+- Strong V1 physical deletion policy: deny all ordinary role/assignment deletes, including unused
+  roles. Restrictive foreign keys preserve existing Platform User subjects.
+- `0003_role_catalog` up/down, no ORM/new dependency, static parameterized Psycopg 3 SQL. Role writes
+  and minimal Outbox insert share a PostgreSQL transaction. No dispatcher or provider-private access.
+
+### API and sources
+
+`contracts/role-catalog.v1.md` documents 20 explicit HTTP operations and executable OpenAPI models.
+Each catalog supports create/list/detail/lifecycle, restrictive delete, assign/revoke/history, and
+per-user role/history queries. Target disabled users return 403; conflicts 409; unknown/cross-catalog
+targets 404; invalid/extra input 422; missing configured service 503.
+
+Queries are catalog/assignment facts, not effective permission decisions. No Business AI creation
+path, frontend integration, permission policy/data scope, Casbin, DSH or Flowable work is introduced.
+`CONTEXT.md` and frozen Domain Model already contain the correct meanings and remain unchanged.
+
+### Validation
+
+- Backend Ruff and strict mypy: PASS (41 source files).
+- Full Python suite including real PostgreSQL: 64 passed (25 existing + 39 S1-03).
+- PostgreSQL coverage: 22 tests total, including all 4 existing S1-01/S1-02 regressions.
+  New cases include up/down/up, existing user/unit/membership preservation, future-reference
+  restrictive rollback, role/assignment lifecycle, duplicate concurrent writes, SQL input safety,
+  HTTP PostgreSQL wiring, and Outbox failure rollback for all four mutation kinds in both catalogs.
+- Frontend unchanged: lint/typecheck/test/build PASS; 52 files / 222 tests.
+- Existing production browser anti-drift: 29 PASS; negative self-test: 1 PASS.
+- Canonical baseline validator: PASS. Existing S0 validator: PASS_WITH_LIMITATIONS, same four gates.
+- `uv lock --project apps/api --check --offline`: PASS; no manifests/locks/licenses changed or new
+  package installed. CI already discovers S1 tests and now also runs the canonical baseline validator.
+
+TDD used the previously confirmed public Service/Repository, HTTP and migration seams. The added
+Outbox fault injection affects only the isolated external test database; observable assertions use
+public role/history/event readback. No tests were deleted or weakened. Browser evidence remains
+ignored under `.local/`, outside commits. No human visual or production integration claim is made.
+
+### Limitations and next ready
+
+- CR-S1-03-001 option A deliberately defers dispatch/consumer integration and old S1 Outbox retrofit;
+  see `OUTBOX-follow-up.md`. Final V1 delivery/idempotency/recovery gates still apply.
+- Authentication/authorization enforcement, Service Identity assignments and Business bindings are
+  not part of this task. Administrative APIs are not ready for untrusted production exposure.
+- Lists are unpaginated, diagnostic Outbox readback is not a consumer cursor, and per-command
+  connections do not add pooling. Future requirements need their own scoped work.
+- Frontend stays Mock/Hybrid; no new role API wiring or visual redesign. Existing build chunk sizes
+  remain unchanged; this is not V1 acceptance or new human visual approval.
+- Production rollback retains role/history/Outbox data; destructive down is only tested in the
+  dedicated local tmpfs PostgreSQL database with synthetic data.
+- Next ready: user review of S1-03 and an explicitly authorized subsequent task. Do not start
+  S1-04/S1-05 or Outbox follow-up automatically. No remote push.
+
+Files: role domain/service/repository/in-memory/API module; PostgreSQL adapter and migration runner;
+main composition root; migration 0003 up/down; three role test files; role contract and README links;
+approved architecture exception, baseline index, this task and Outbox follow-up; CI baseline check.
+The protected Project Status, Phase 3 records and `spikes/**` are untouched and unstaged.
+
+## Archived pre-approval handoff (superseded by implementation result above)
 
 | Field | Result |
 | --- | --- |
