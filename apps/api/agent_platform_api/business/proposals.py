@@ -5,7 +5,20 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import Field
 
-from .domain import Blueprint, Definition, Metadata, Requirement, ResourceKind, Workflow
+from .domain import (
+    Blueprint,
+    BusinessStatus,
+    DataField,
+    Definition,
+    Metadata,
+    OperatingConfiguration,
+    Requirement,
+    ResourceKind,
+    Rule,
+    StatusTransition,
+    UiField,
+    Workflow,
+)
 
 
 class SetMetadata(Definition):
@@ -29,7 +42,38 @@ class DetectNeed(Definition):
     value: ResourceNeed
 
 
-Operation = Annotated[SetMetadata | SetWorkflow | DetectNeed, Field(discriminator="kind")]
+class SetDataSchema(Definition):
+    kind: Literal["set_data_schema"] = "set_data_schema"
+    fields: tuple[DataField, ...] = Field(max_length=200)
+    ui_fields: tuple[UiField, ...] = Field(max_length=200)
+
+
+class SetStatusModel(Definition):
+    kind: Literal["set_status_model"] = "set_status_model"
+    statuses: tuple[BusinessStatus, ...] = Field(max_length=100)
+    transitions: tuple[StatusTransition, ...] = Field(max_length=300)
+
+
+class SetRules(Definition):
+    kind: Literal["set_rules"] = "set_rules"
+    value: tuple[Rule, ...] = Field(max_length=200)
+
+
+class SetConfiguration(Definition):
+    kind: Literal["set_configuration"] = "set_configuration"
+    value: OperatingConfiguration
+
+
+Operation = Annotated[
+    SetMetadata
+    | SetWorkflow
+    | DetectNeed
+    | SetDataSchema
+    | SetStatusModel
+    | SetRules
+    | SetConfiguration,
+    Field(discriminator="kind"),
+]
 
 
 class Interview(Definition):
@@ -53,7 +97,7 @@ class Proposal(Definition):
     actor_id: UUID
     created_at: datetime
     trace_id: UUID
-    status: Literal["pending", "confirmed"] = "pending"
+    status: Literal["pending", "confirmed", "rejected"] = "pending"
     provider: Literal["deterministic"] = "deterministic"
 
 
@@ -70,6 +114,10 @@ class DeterministicProposalProvider:
         for operation in interview.operations:
             if isinstance(operation, DetectNeed):
                 interview_needs.append(operation.value)
+            elif isinstance(operation, (SetDataSchema, SetStatusModel)):
+                result.update(operation.model_dump(mode="json", exclude={"kind"}))
+            elif isinstance(operation, SetRules):
+                result["rules"] = [rule.model_dump(mode="json") for rule in operation.value]
             else:
                 result[operation.kind.removeprefix("set_")] = operation.value.model_dump(
                     mode="json"

@@ -26,3 +26,26 @@ def test_resolution_distinguishes_missing_ambiguous_candidate_and_confirmed() ->
     assert selected.resource is not None
     assert selected.resource.id == first
     assert resolver.confirm(ResourceKind.ROLE, first, "outdated").state == "missing_dependency"
+
+
+def test_existing_resource_and_binding_proposal_do_not_confirm_a_binding() -> None:
+    identifier = uuid4()
+    catalog = StaticResourceCatalog(
+        (
+            RegistryResource(
+                id=identifier,
+                kind=ResourceKind.MODEL,
+                name="Existing model",
+                version="3",
+            ),
+        )
+    )
+    resolver = ResourceResolver(catalog)
+    assert resolver.existing(ResourceKind.MODEL, identifier).state == "existing_resource"
+    proposed = resolver.propose_binding(ResourceKind.MODEL, identifier, "3")
+    assert proposed.state == "binding_proposal"
+    assert proposed.resource is not None and proposed.resource.id == identifier
+    assert (
+        resolver.propose_binding(ResourceKind.MODEL, identifier, "2").state == "missing_dependency"
+    )
+    assert len(catalog.search(ResourceKind.MODEL, "Existing")) == 1

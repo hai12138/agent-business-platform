@@ -327,7 +327,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if path == "/v1/businesses" and method in ("GET", "POST"):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/businesses/[^/]+(?:/(?:draft|revisions|readiness|dependencies|versions)"
+        r"/v1/businesses/[^/]+(?:/(?:draft|revisions|readiness|dependencies|versions|proposals)"
         r"|/versions/[^/]+|/proposals/[^/]+|/resources/[^/]+)?",
         path,
     ):
@@ -335,7 +335,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if method == "PUT" and re.fullmatch(r"/v1/businesses/[^/]+/draft", path):
         return _Route(None)
     if method == "POST" and re.fullmatch(
-        r"/v1/businesses/[^/]+/(?:proposals|bindings|versions|proposals/[^/]+/confirm)",
+        r"/v1/businesses/[^/]+/(?:proposals|bindings|versions|proposals/[^/]+/(?:confirm|reject))",
         path,
     ):
         return _Route(None)

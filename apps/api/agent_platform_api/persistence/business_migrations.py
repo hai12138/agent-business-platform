@@ -11,10 +11,16 @@ class BusinessMigrationRunner:
 
     def up(self) -> None:
         self._execute("0005_business_modeling.up.sql")
+        self._execute("0006_business_proposal_rejection.up.sql")
+        self._execute("0007_business_dependency_guard.up.sql")
 
     def down(self) -> None:
         """Destructive isolated-test reset only; production rollback retains Business facts."""
         self._execute("0005_business_modeling.down.sql")
+
+    def rollback_proposal_rejection(self) -> None:
+        """Narrow 0006 rollback; refuses to erase an already recorded rejected outcome."""
+        self._execute("0006_business_proposal_rejection.down.sql")
 
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:

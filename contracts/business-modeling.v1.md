@@ -9,6 +9,8 @@ requires the verified S1 bearer boundary and current policy evaluation.
 - Business has a stable platform UUID and one stable active Draft UUID.
 - Every accepted mutation appends a numbered Revision. Writes require a strict positive
   expected_revision; stale writes return 409 without overwriting.
+  An identical save is a no-op (no revision/event); it still validates expected_revision.
+  A workflow ID/revision cannot be reused with different artifact content within the Business.
 - Blueprint schema version 1 is closed and structured: metadata, stable Data/UI fields,
   source authority, classification/egress references, BPMN artifacts, typed rules, independent
   Business Status/transitions, requirements/bindings, policies and capability declarations.
@@ -17,6 +19,9 @@ requires the verified S1 bearer boundary and current policy evaluation.
 - Requirements originate in structured Business Interview or Blueprint analysis. Direct create/save
   cannot inject requirements or bindings. Proposals carry typed operations, base revision and diff;
   only explicit authorized Human confirmation mutates the Draft.
+  Operations cover metadata, workflow, Data/UI schema, rules, status/transitions, operating
+  configuration and detected resource needs. Rejection is a terminal audited outcome that
+  leaves the Draft unchanged; closed proposals cannot be confirmed again.
 - Resource resolution reads an injected catalog. Production currently resolves existing Business
   Roles and Service Identities from platform-owned tables; other registries remain unavailable.
   Synthetic acceptance catalogs are separate adapters and their evidence is labelled synthetic.
@@ -42,10 +47,12 @@ All paths have prefix /v1/businesses. Request schemas and field constraints are 
 | PUT /{id}/draft | expected_revision + blueprint -> next Revision |
 | GET /{id}/revisions | Retained typed revision snapshots |
 | POST /{id}/proposals | expected_revision + interview -> pending proposal/diff, 201 |
+| GET /{id}/proposals | Parent-scoped proposal history, including closed outcomes |
 | GET /{id}/proposals/{proposal} | Parent-qualified proposal |
 | POST /{id}/proposals/{proposal}/confirm | expected_revision -> confirmed next Revision |
+| POST /{id}/proposals/{proposal}/reject | Audited rejection, no Draft mutation |
 | POST /{id}/bindings | expected_revision + requirement_id + resource_id + version -> next Revision |
-| GET /{id}/resources/{kind} | query -> missing/candidate/ambiguous resolution |
+| GET /{id}/resources/{kind} | optional query (max 160) -> missing/candidate/ambiguous resolution |
 | GET /{id}/dependencies | Exact typed dependency references |
 | GET /{id}/readiness | Deterministic current facts and gates |
 | POST /{id}/versions | expected_revision -> Frozen immutable snapshot, 201 |
@@ -70,6 +77,9 @@ platform_business, referencing stable platform identity. SQL values are bound pa
 fixed internal platform-owned statement fragments are composed. DB guards reject update/delete/
 truncate of version, revision, release and audit evidence. Dependency edges are PostgreSQL
 relations with reverse impact lookup at Repository/Service seams. Event dispatch is deferred.
+Migration 0006 adds terminal rejected proposals (narrow rollback refuses existing rejected
+facts). Migration 0007 prevents dependency-edge TRUNCATE. The full disposable down/up strategy
+removes only the owned S2 schema, with RESTRICT protection against unknown future dependents.
 
 ## Compatibility and bounded limitations
 

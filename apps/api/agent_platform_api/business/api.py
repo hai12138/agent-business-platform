@@ -124,6 +124,27 @@ def proposal(business_id: UUID, proposal_id: UUID, app: ModelingDependency) -> P
     )
 
 
+@router.get("/{business_id}/proposals", response_model=tuple[Proposal, ...])
+def proposals(business_id: UUID, app: ModelingDependency) -> tuple[Proposal, ...]:
+    return app.perform(
+        "read", business_id, lambda _actor, _trace: app.service.proposals(business_id)
+    )
+
+
+@router.post("/{business_id}/proposals/{proposal_id}/reject", response_model=Proposal)
+def reject(business_id: UUID, proposal_id: UUID, app: ModelingDependency) -> Proposal:
+    return app.perform(
+        "confirm",
+        business_id,
+        lambda actor, trace: app.service.reject(
+            business_id,
+            proposal_id,
+            actor_id=actor,
+            trace_id=trace,
+        ),
+    )
+
+
 @router.post("/{business_id}/proposals/{proposal_id}/confirm", response_model=Business)
 def confirm(
     business_id: UUID,
@@ -166,7 +187,7 @@ def search_resources(
     business_id: UUID,
     kind: ResourceKind,
     app: ModelingDependency,
-    query: Annotated[str, Query(min_length=1, max_length=160)],
+    query: Annotated[str, Query(max_length=160)] = "",
 ) -> Resolution:
     return app.perform(
         "read", business_id, lambda _actor, _trace: app.service.resolver.search(kind, query)

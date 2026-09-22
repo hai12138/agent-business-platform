@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
+
 from .domain import (
     Blueprint,
     Business,
@@ -118,8 +120,12 @@ class ModelingService:
             current = self.get(business_id)
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
-            candidate = self.provider.propose(current.blueprint, interview)
-            candidate = Blueprint.model_validate(candidate.model_dump())
+            try:
+                candidate = self.provider.propose(current.blueprint, interview)
+                candidate = Blueprint.model_validate(candidate.model_dump())
+            except ValidationError as error:
+                raise ModelingError("invalid_proposal") from error
+            self._validate_artifact_revision(business_id, candidate)
             if any(binding not in current.blueprint.bindings for binding in candidate.bindings):
                 raise ModelingError("proposal_cannot_confirm_binding")
             proposal = Proposal(
@@ -141,6 +147,19 @@ class ModelingService:
     def get_proposal(self, business_id: UUID, proposal_id: UUID) -> Proposal:
         return self.repository.get_proposal(business_id, proposal_id)
 
+    def proposals(self, business_id: UUID) -> tuple[Proposal, ...]:
+        return self.repository.proposals(business_id)
+
+    def reject(
+        self, business_id: UUID, proposal_id: UUID, *, actor_id: UUID, trace_id: UUID
+    ) -> Proposal:
+        with self.repository.transaction():
+            proposal = self.get_proposal(business_id, proposal_id)
+            if proposal.status != "pending":
+                raise ModelingError("proposal_closed")
+            self.repository.reject_proposal(business_id, proposal_id, actor_id, trace_id)
+            return self.get_proposal(business_id, proposal_id)
+
     def confirm(
         self,
         business_id: UUID,
@@ -153,7 +172,7 @@ class ModelingService:
         with self.repository.transaction():
             proposal = self.get_proposal(business_id, proposal_id)
             if proposal.status != "pending":
-                raise ModelingError("proposal_already_confirmed")
+                raise ModelingError("proposal_closed")
             if expected != proposal.base_revision:
                 raise RevisionConflict(expected, proposal.base_revision)
             confirmed = proposal.proposed.model_dump()
@@ -187,7 +206,22 @@ class ModelingService:
                 or blueprint.bindings != current.blueprint.bindings
             ):
                 raise ModelingError("requirements_must_be_generated")
+            if expected != current.revision:
+                raise RevisionConflict(expected, current.revision)
+            if blueprint == current.blueprint:
+                return current
+            self._validate_artifact_revision(business_id, blueprint)
             return self.repository.save(business_id, expected, blueprint, actor_id, trace_id)
+
+    def _validate_artifact_revision(self, business_id: UUID, blueprint: Blueprint) -> None:
+        workflow = blueprint.workflow
+        if workflow is None:
+            return
+        for revision in self.history(business_id):
+            previous = revision.blueprint.workflow
+            if previous and (previous.id, previous.revision) == (workflow.id, workflow.revision):
+                if previous != workflow:
+                    raise ModelingError("workflow_revision_reused")
 
     def bind(
         self,

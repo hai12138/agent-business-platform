@@ -152,6 +152,47 @@ class PostgresBusinessRepository:
                 (business_id, proposal_id),
             )
 
+    def proposals(self, business_id: UUID) -> tuple[Proposal, ...]:
+        with platform_connection(self._dsn) as connection:
+            self.get(business_id)
+            rows = connection.execute(
+                "SELECT id FROM platform_business.proposals WHERE business_id = %s ORDER BY id",
+                (business_id,),
+            ).fetchall()
+            return tuple(self.get_proposal(business_id, row[0]) for row in rows)
+
+    def reject_proposal(
+        self, business_id: UUID, proposal_id: UUID, actor_id: UUID, trace_id: UUID
+    ) -> None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                """UPDATE platform_business.proposals SET status = 'rejected'
+                   WHERE business_id = %s AND id = %s AND status = 'pending' RETURNING id""",
+                (business_id, proposal_id),
+            ).fetchone()
+            if row is None:
+                raise ModelingError("proposal_closed")
+            current = self.get(business_id)
+            event_id = uuid4()
+            connection.execute(
+                """INSERT INTO platform_business.audit
+                   (id, business_id, actor_id, operation, revision, before_revision, trace_id)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    event_id,
+                    business_id,
+                    actor_id,
+                    "proposal.rejected",
+                    current.revision,
+                    current.revision,
+                    trace_id,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO platform_business.outbox (id, event_type) VALUES (%s, %s)",
+                (event_id, "proposal.rejected"),
+            )
+
     def create(self, blueprint: Blueprint, actor_id: UUID, trace_id: UUID) -> Business:
         business_id, draft_id, event_id = uuid4(), uuid4(), uuid4()
         payload = Jsonb(blueprint.model_dump(mode="json"))

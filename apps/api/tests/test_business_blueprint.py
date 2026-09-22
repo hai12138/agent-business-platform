@@ -133,3 +133,57 @@ def test_readiness_rejects_disconnected_workflow_and_never_infers_production() -
     assert not result.design_ready
     assert not result.test_ready
     assert not result.production_ready
+
+
+def test_field_code_is_optional_but_unique_when_explicitly_declared() -> None:
+    field = DataField.model_validate(
+        {
+            "id": uuid4(),
+            "name": "Quantity",
+            "code": "quantity",
+            "field_type": "integer",
+            "source": {"kind": "PlatformOwned"},
+        }
+    )
+    assert field.model_dump()["code"] == "quantity"
+    with pytest.raises(ValidationError, match="duplicate field code"):
+        Blueprint(
+            metadata=Metadata(name="Fields", purpose="Stable IDs and declared codes"),
+            fields=(field, field.model_copy(update={"id": uuid4()})),
+        )
+
+
+def test_ui_node_reuse_is_descriptive_and_references_known_nodes() -> None:
+    from business_fixtures import structurally_ready_blueprint
+
+    data = structurally_ready_blueprint().model_dump()
+    data["ui_fields"][0]["node_ids"] = ["start"]
+    restored = Blueprint.model_validate(data)
+    assert restored.model_dump()["ui_fields"][0]["node_ids"] == ("start",)
+    data["ui_fields"][0]["node_ids"] = ["missing"]
+    with pytest.raises(ValidationError, match="unknown UI node"):
+        Blueprint.model_validate(data)
+
+
+def test_node_execution_intent_and_rule_reference_are_definition_only() -> None:
+    from business_fixtures import structurally_ready_blueprint
+
+    data = structurally_ready_blueprint().model_dump()
+    data["workflow"]["nodes"][0]["execution_mode"] = "hybrid"
+    restored = Blueprint.model_validate(data)
+    assert restored.model_dump()["workflow"]["nodes"][0]["execution_mode"] == "hybrid"
+    data["workflow"]["nodes"][0]["precondition_rule_id"] = uuid4()
+    with pytest.raises(ValidationError, match="unknown node rule"):
+        Blueprint.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "operator,value", [("gt", None), ("in", "not a set"), ("present", 5), ("eq", None)]
+)
+def test_rule_condition_has_a_value_shape_matching_its_operator(
+    operator: str, value: object
+) -> None:
+    from agent_platform_api.business.domain import Condition
+
+    with pytest.raises(ValidationError, match="condition value"):
+        Condition.model_validate({"field_id": uuid4(), "operator": operator, "value": value})

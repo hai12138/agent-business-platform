@@ -58,6 +58,18 @@ class ResourceResolver:
             return Resolution(state="missing_dependency")
         return Resolution(state="confirmed_binding", resource=resource)
 
+    def existing(self, kind: ResourceKind, resource_id: UUID) -> Resolution:
+        resource = self.catalog.get(kind, resource_id)
+        if resource is None or not resource.usable:
+            return Resolution(state="missing_dependency")
+        return Resolution(state="existing_resource", resource=resource)
+
+    def propose_binding(self, kind: ResourceKind, resource_id: UUID, version: str) -> Resolution:
+        resolved = self.confirm(kind, resource_id, version)
+        if resolved.resource is None:
+            return resolved
+        return Resolution(state="binding_proposal", resource=resolved.resource)
+
 
 class UnavailableResourceCatalog:
     """Explicit fail-closed default, never a preview fallback."""

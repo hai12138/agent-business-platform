@@ -175,7 +175,7 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
                     any(r.kind == ResourceKind.ROLE and r.confirmed for r in needs),
                     "Human task needs an existing global Business Role requirement",
                 )
-            if node.kind == "capability":
+            if node.kind == "capability" or node.execution_mode in ("external", "hybrid"):
                 fact(
                     f"node/{node.id}/capability",
                     any(r.kind == ResourceKind.CAPABILITY and r.confirmed for r in needs),
@@ -224,6 +224,14 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
             ).resource
         )
         valid = resolved is not None
+        existing = (
+            resolver.existing(requirement.kind, binding.reference.resource_id).resource
+            if binding and resolved is None
+            else None
+        )
+        conflict = bool(existing and binding and existing.version != binding.reference.version)
+        if existing and existing.evidence_origin == "synthetic":
+            origin = "synthetic"
         if resolved:
             if resolved.evidence_origin == "synthetic":
                 origin = "synthetic"
@@ -238,7 +246,13 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
                 key=f"requirement/{requirement.id}",
                 state="Ready"
                 if valid
-                else ("MissingDependency" if resolved is None else "NeedsConfirmation"),
+                else (
+                    "Conflict"
+                    if conflict
+                    else "MissingDependency"
+                    if resolved is None
+                    else "NeedsConfirmation"
+                ),
                 detail=requirement.description,
                 mandatory=requirement.mandatory,
                 requirement_state="validated"

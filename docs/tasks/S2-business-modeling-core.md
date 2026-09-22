@@ -11,6 +11,19 @@ archived handoff are superseded by this approval.
 
 - CP0: `96c75aa`, report-only start gate.
 - CP1 completed: `47ba1cf`, approved baseline and scoped Designer action recorded; validator PASS.
+- CP2 completed: `c62631a`, typed Business foundation, immutable snapshots and secured API;
+  full backend checkpoint 458 tests PASS, ruff PASS, mypy 105 files PASS.
+- CP3/CP4 closure: typed proposal sections, rejected lifecycle, no-op saves, exact resource
+  resolution, negative readiness/security checks, field/UI and node metadata, stable workflow
+  artifact revisions and immutable dependency guards. First expanded full regression: 483 PASS;
+  complete checkpoint regression: **490 PASS**, ruff PASS, mypy **107 files PASS**;
+  baseline validator PASS. One preceding run had 489 passes plus a Windows socket-connect
+  setup error; the affected unchanged S1 test and then the full suite passed on rerun. No test
+  assertion, production pool, OS setting or existing S1 fixture was changed to obtain a pass.
+- CP5 in progress: opt-in real Business API while other modules remain Mock/Hybrid; first visible
+  browser create/propose/confirm/role/field/freeze flow PASS with authoritative platform resource
+  evidence. Frontend first full regression: 254 tests plus lint/typecheck/build PASS.
+  This is not final visual or dynamic acceptance; A/B/C are still pending.
 - Backend slices implement typed definitions, revisions/proposals, explicit binding, readiness,
   immutable Frozen snapshots, PostgreSQL audit/Outbox/dependency edges and S1-secured API.
   Initial full backend regression: 452 PASS (including unchanged S1 tests). Subsequent focused S2
@@ -166,7 +179,7 @@ freeze from publication and retain F9 prohibitions. Add PostgreSQL migration/rol
 full S1 regressions, frontend lint/typecheck/test/build and dynamic-business acceptance. No tests
 are removed or weakened. Runtime publication/promotion is not implemented merely to test S2.
 
-## Proposed checkpoints after decision (not started)
+## Authorized checkpoint plan
 
 1. CP1: record approved baseline exception and contract/test matrix; specify public seams.
 2. CP2: Business/Draft/Revision and typed Blueprint vertical slice, PostgreSQL migration,

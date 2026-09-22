@@ -90,6 +90,9 @@ class FieldValidation(Definition):
 class DataField(Definition):
     id: UUID
     name: str = Field(min_length=1, max_length=160)
+    code: str | None = Field(
+        default=None, min_length=1, max_length=100, pattern="^[A-Za-z][A-Za-z0-9_]*$"
+    )
     field_type: Literal[
         "text", "integer", "decimal", "boolean", "date", "datetime", "choice", "file"
     ]
@@ -107,12 +110,25 @@ class UiField(Definition):
     order: int = Field(default=0, ge=0)
     visible: bool = True
     editable: bool = True
+    node_ids: tuple[str, ...] = Field(default=(), max_length=300)
 
 
 class Condition(Definition):
     field_id: UUID
     operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in", "present"]
     value: str | int | float | bool | tuple[str, ...] | None = None
+
+    @model_validator(mode="after")
+    def operator_value(self) -> Self:
+        if self.operator == "present":
+            valid = self.value is None
+        elif self.operator == "in":
+            valid = isinstance(self.value, tuple) and bool(self.value)
+        else:
+            valid = self.value is not None and not isinstance(self.value, tuple)
+        if not valid:
+            raise ValueError("condition value does not match operator")
+        return self
 
 
 class Rule(Definition):
@@ -151,6 +167,8 @@ class WorkflowNode(Definition):
     knowledge_needs: tuple[str, ...] = Field(default=(), max_length=50)
     role_need: str | None = Field(default=None, min_length=1, max_length=1000)
     capability_need: str | None = Field(default=None, min_length=1, max_length=1000)
+    execution_mode: Literal["internal", "external", "hybrid"] = "internal"
+    precondition_rule_id: UUID | None = None
 
 
 class Workflow(Definition):
@@ -295,6 +313,9 @@ class Blueprint(Definition):
             if len({value.id for value in values}) != len(values):
                 raise ValueError("duplicate stable ID")
         fields = {field.id for field in self.fields}
+        codes = [field.code for field in self.fields if field.code is not None]
+        if len(codes) != len(set(codes)):
+            raise ValueError("duplicate field code")
         if any(ui.field_id not in fields for ui in self.ui_fields) or any(
             condition.field_id not in fields for rule in self.rules for condition in rule.conditions
         ):
@@ -307,6 +328,13 @@ class Blueprint(Definition):
             raise ValueError("exactly one initial Business Status required")
         statuses, rules = {s.id for s in self.statuses}, {r.id for r in self.rules}
         nodes = {n.id for n in self.workflow.nodes} if self.workflow else set()
+        if self.workflow and any(
+            n.precondition_rule_id is not None and n.precondition_rule_id not in rules
+            for n in self.workflow.nodes
+        ):
+            raise ValueError("unknown node rule reference")
+        if any(not set(ui.node_ids) <= nodes for ui in self.ui_fields):
+            raise ValueError("unknown UI node reference")
         for transition in self.transitions:
             if transition.from_id not in statuses or transition.to_id not in statuses:
                 raise ValueError("unknown Business Status reference")

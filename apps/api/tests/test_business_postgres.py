@@ -242,6 +242,38 @@ def test_freezing_same_revision_is_idempotent(modeling_database: str) -> None:
     assert len(service.events(business.id)) == 2
 
 
+def test_workflow_revision_cannot_be_reused_for_different_artifact(modeling_database: str) -> None:
+    from business_fixtures import structurally_ready_blueprint
+
+    from agent_platform_api.business.errors import ModelingError
+    from agent_platform_api.business.proposals import Interview, SetWorkflow
+
+    actor = IdentityService(PostgresIdentityRepository(modeling_database)).create_platform_user()
+    service = ModelingService(PostgresBusinessRepository(modeling_database))
+    business = service.create(structurally_ready_blueprint(), actor_id=actor.id, trace_id=uuid4())
+    data = business.blueprint.model_dump()
+    data["workflow"]["nodes"][0]["name"] = "Renamed start"
+    changed = Blueprint.model_validate(data)
+    with pytest.raises(ModelingError, match="workflow_revision_reused"):
+        service.save(business.id, 1, changed, actor_id=actor.id, trace_id=uuid4())
+    assert changed.workflow is not None
+    with pytest.raises(ModelingError, match="workflow_revision_reused"):
+        service.propose(
+            business.id,
+            1,
+            Interview(statement="Rename start", operations=(SetWorkflow(value=changed.workflow),)),
+            actor_id=actor.id,
+            trace_id=uuid4(),
+        )
+    data["workflow"]["revision"] = 2
+    saved = service.save(
+        business.id, 1, Blueprint.model_validate(data), actor_id=actor.id, trace_id=uuid4()
+    )
+    assert saved.revision == 2
+    assert len(service.history(business.id)) == 2
+    assert service.proposals(business.id) == ()
+
+
 def test_concurrent_edit_has_one_winner_and_one_explicit_conflict(modeling_database: str) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
@@ -382,6 +414,20 @@ def test_failed_outbox_insert_rolls_back_draft_and_revision(modeling_database: s
             connection.execute("DROP FUNCTION platform_business.test_outbox_failure()")
 
 
+def test_dependency_evidence_cannot_be_truncated(modeling_database: str) -> None:
+    import psycopg
+    from business_fixtures import structurally_ready_blueprint
+
+    actor = IdentityService(PostgresIdentityRepository(modeling_database)).create_platform_user()
+    service = ModelingService(PostgresBusinessRepository(modeling_database))
+    first = service.create(structurally_ready_blueprint(), actor_id=actor.id, trace_id=uuid4())
+    version = service.freeze(first.id, 1, actor_id=actor.id, trace_id=uuid4())
+    with pytest.raises(psycopg.Error, match="immutable"):
+        with psycopg.connect(modeling_database) as connection:
+            connection.execute("TRUNCATE platform_business.dependency_edges")
+    assert service.version(first.id, version.id).dependencies == version.dependencies
+
+
 def test_rollback_restrict_preserves_facts_when_future_module_references_version(
     modeling_database: str,
 ) -> None:
@@ -408,3 +454,168 @@ def test_rollback_restrict_preserves_facts_when_future_module_references_version
     finally:
         with psycopg.connect(modeling_database) as connection:
             connection.execute("DROP TABLE public.s2_rollback_reference")
+
+
+def test_rejected_proposal_is_retained_without_mutating_draft(modeling_database: str) -> None:
+    from agent_platform_api.business.errors import ModelingError
+    from agent_platform_api.business.proposals import Interview, SetMetadata
+
+    actor = IdentityService(PostgresIdentityRepository(modeling_database)).create_platform_user()
+    service = ModelingService(PostgresBusinessRepository(modeling_database))
+    business = service.create(
+        Blueprint(metadata=Metadata(name="Keep this", purpose="Reject suggestions")),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    proposal = service.propose(
+        business.id,
+        1,
+        Interview(
+            statement="Suggested rename",
+            operations=(SetMetadata(value=Metadata(name="Unaccepted", purpose="Proposed")),),
+        ),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    assert [p.id for p in service.proposals(business.id)] == [proposal.id]
+    rejected = service.reject(business.id, proposal.id, actor_id=actor.id, trace_id=uuid4())
+    assert rejected.status == "rejected"
+    import psycopg
+
+    with pytest.raises(psycopg.Error):
+        BusinessMigrationRunner(modeling_database).rollback_proposal_rejection()
+    assert service.get_proposal(business.id, proposal.id).status == "rejected"
+    assert service.get(business.id) == business
+    assert len(service.history(business.id)) == 1
+    assert [e.operation for e in service.events(business.id)] == [
+        "business.created",
+        "proposal.rejected",
+    ]
+    with pytest.raises(ModelingError, match="closed"):
+        service.confirm(business.id, proposal.id, 1, actor_id=actor.id, trace_id=uuid4())
+
+
+def test_typed_proposal_can_model_schema_rules_status_and_configuration(
+    modeling_database: str,
+) -> None:
+    from business_fixtures import structurally_ready_blueprint
+
+    from agent_platform_api.business.proposals import Interview
+
+    actor = IdentityService(PostgresIdentityRepository(modeling_database)).create_platform_user()
+    service = ModelingService(PostgresBusinessRepository(modeling_database))
+    initial = service.create(
+        Blueprint(metadata=Metadata(name="Definition", purpose="Typed interview")),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    definition = structurally_ready_blueprint().model_dump(mode="json")
+    field_id = definition["fields"][0]["id"]
+    interview = Interview.model_validate(
+        {
+            "statement": "Confirm this structured definition",
+            "operations": [
+                {"kind": "set_workflow", "value": definition["workflow"]},
+                {
+                    "kind": "set_data_schema",
+                    "fields": definition["fields"],
+                    "ui_fields": definition["ui_fields"],
+                },
+                {"kind": "set_status_model", "statuses": definition["statuses"], "transitions": []},
+                {
+                    "kind": "set_rules",
+                    "value": [
+                        {
+                            "id": str(uuid4()),
+                            "name": "Reference required",
+                            "group": "entry",
+                            "conditions": [{"field_id": field_id, "operator": "present"}],
+                            "decision": "accept",
+                        }
+                    ],
+                },
+                {
+                    "kind": "set_configuration",
+                    "value": {"triggers": [{"kind": "manual", "name": "Open"}]},
+                },
+            ],
+        }
+    )
+    proposed = service.propose(initial.id, 1, interview, actor_id=actor.id, trace_id=uuid4())
+    assert not service.get(initial.id).blueprint.fields
+    assert {d.section for d in proposed.diff} == {
+        "workflow",
+        "fields",
+        "ui_fields",
+        "statuses",
+        "rules",
+        "configuration",
+    }
+    accepted = service.confirm(initial.id, proposed.id, 1, actor_id=actor.id, trace_id=uuid4())
+    assert accepted.blueprint.fields[0].id == accepted.blueprint.ui_fields[0].field_id
+    assert accepted.blueprint.rules[0].decision == "accept"
+    assert accepted.blueprint.statuses[0].initial
+    assert accepted.blueprint.configuration.triggers[0].kind == "manual"
+    assert service.readiness(initial.id).test_ready
+
+
+def test_invalid_cross_reference_proposal_leaves_no_pending_fact(modeling_database: str) -> None:
+    from agent_platform_api.business.domain import Condition, Rule
+    from agent_platform_api.business.errors import ModelingError
+    from agent_platform_api.business.proposals import Interview, SetRules
+
+    actor = IdentityService(PostgresIdentityRepository(modeling_database)).create_platform_user()
+    service = ModelingService(PostgresBusinessRepository(modeling_database))
+    business = service.create(
+        Blueprint(metadata=Metadata(name="Invalid suggestion", purpose="Reject deterministically")),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    interview = Interview(
+        statement="Unresolved field",
+        operations=(
+            SetRules(
+                value=(
+                    Rule(
+                        id=uuid4(),
+                        name="Orphan",
+                        group="entry",
+                        conditions=(Condition(field_id=uuid4(), operator="present"),),
+                        decision="accept",
+                    ),
+                )
+            ),
+        ),
+    )
+    with pytest.raises(ModelingError, match="invalid_proposal"):
+        service.propose(business.id, 1, interview, actor_id=actor.id, trace_id=uuid4())
+    assert service.get(business.id) == business
+    assert not service.proposals(business.id)
+    assert len(service.history(business.id)) == 1
+
+
+def test_unchanged_save_preserves_pending_proposal_base_revision(modeling_database: str) -> None:
+    from agent_platform_api.business.proposals import Interview, SetMetadata
+
+    actor = IdentityService(PostgresIdentityRepository(modeling_database)).create_platform_user()
+    service = ModelingService(PostgresBusinessRepository(modeling_database))
+    business = service.create(
+        Blueprint(metadata=Metadata(name="Original", purpose="Keep pending work")),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    proposal = service.propose(
+        business.id,
+        1,
+        Interview(
+            statement="Rename",
+            operations=(SetMetadata(value=Metadata(name="After", purpose="Confirmed")),),
+        ),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    saved = service.save(business.id, 1, business.blueprint, actor_id=actor.id, trace_id=uuid4())
+    assert saved == business
+    accepted = service.confirm(business.id, proposal.id, 1, actor_id=actor.id, trace_id=uuid4())
+    assert accepted.revision == 2
+    assert len(service.events(business.id)) == 2
