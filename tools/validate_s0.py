@@ -163,7 +163,10 @@ def validate() -> int:
     report.limitation("organization mirror targets are pending")
     report.limitation("LiteLLM and RAGFlow have no approved exact pins")
     report.limitation("DSH production gateway artifact hash remains an S1 entry gate")
-    report.limitation("Flowable REST Compose runtime smoke awaits completion of the pinned image pull")
+    print(
+        "INFO: Flowable GATE-WF-01 current REST/Compose acceptance is recorded in "
+        "docs/tasks/GATE-WF-01-flowable-rest-smoke.md; this static validator does not rerun it"
+    )
 
     if report.failures:
         print(f"RESULT: FAIL ({len(report.failures)} failed checks)")
