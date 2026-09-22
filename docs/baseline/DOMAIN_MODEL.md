@@ -66,7 +66,8 @@ or an authorization bypass. Neither concept implies Business approval authority.
 
 Business Definition is the modeled specification of one dynamic Business: confirmed facts,
 workflow, rules, roles and policies, data/interaction schemas, resource bindings and operating
-configuration. It has revisions while drafting and immutable versions after publication.
+configuration. It has revisions while drafting and immutable versions upon freezing. Publication
+is a distinct release event, not a mutation of the version payload (CR-S2-001 A1).
 
 ### Business AI proposal types
 
@@ -143,8 +144,12 @@ H5 and channel adapters.
 
 ### Business Version
 
-Business Version is an immutable publication snapshot containing the dependency snapshot needed to
-interpret and execute it. Existing instances keep the version recorded at creation.
+Business Version is an immutable candidate/publication snapshot containing exact dependencies.
+CR-S2-001 A1+A2, approved on 2026-09-22, distinguishes Frozen from Published. Freeze requires
+deterministic Test Ready facts, not an already completed test. Publication evidence and lifecycle
+are recorded separately; later publication retains the same immutable ID, content and dependency
+hash. Frozen is neither Published Business Capability nor Production Ready and grants no execution
+or Agent assembly eligibility. Existing instances keep the version recorded at creation.
 
 ### Deployment, Promotion and Rollback
 

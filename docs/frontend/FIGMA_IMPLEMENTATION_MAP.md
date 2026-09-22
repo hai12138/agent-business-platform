@@ -1,5 +1,10 @@
 # Figma Implementation Map — F9
 
+Approved P0 extension: CR-S2-001 A1+A2 (2026-09-22) permits `冻结用于测试` and a Frozen
+result in the existing Business Designer version/readiness context. B12/B15 remain publication
+checks/results, not freeze success. No Figma file, page or navigation change is authorized.
+Implementation and visual evidence for this extension are tracked in `../tasks/S2-business-modeling-core.md`.
+
 This is the current implementation map. The immutable pre-correction findings remain in [F9 source audit](F9-CONFORMANCE-AUDIT.md); correction checkpoints and measured regression results are recorded in [F9 correction progress](F9-CORRECTION-PROGRESS.md). Per-row evidence and residuals distinguish actual browser state coverage from individually inspected representative visual comparisons.
 
 Date:2026-09-22. 36 formal groups /169 unique boards. Page headings identify the feature; rows identify the board, node, route, React page, shared components, public data seam, mode and current verification. This is repository documentation, NOT a verified Code Connect map. Modal/state boards reuse routes; no169-route requirement. Local screenshot paths are ignored evidence, not published artifacts.

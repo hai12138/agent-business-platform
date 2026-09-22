@@ -2,9 +2,22 @@
 
 ## TASK / STATUS
 
-Phase 4 / S2 — Business Modeling Core. **FAIL** at the start gate on 2026-09-22:
-CR-S2-001 below needs a product decision before implementation. This is not a failing
-implementation test. No S2 domain, contract, migration or UI implementation has begun.
+Phase 4 / S2 — Business Modeling Core. CR-S2-001 **A1+A2 approved** by the user on
+2026-09-22. Work resumed; implementation and acceptance are in progress, not yet PASS.
+The original stop/report below is retained as decision history; its pending language and
+archived handoff are superseded by this approval.
+
+## Approved execution record
+
+- CP0: `96c75aa`, report-only start gate.
+- CP1: apply the exact approved Frozen/Published semantics and bounded UI exception; no S1
+  administrator grant expansion, runtime, new dependency or protected-path change.
+- Public test seams: typed Blueprint/Modeling Service and Repository; secured HTTP API;
+  migration up/down and immutable-storage enforcement; frontend Service/Repository and visible
+  browser operations. No private collaborator assertions. The user-approved CR validation plan
+  and original Epic authorize this matrix without further routine confirmation.
+- Use red/green vertical slices. Existing S1 test files remain regression inputs, not rewritten
+  to accommodate S2. Record actual results per checkpoint; old PASS is not new evidence.
 
 ## Branch, baseline and protected work
 
@@ -161,7 +174,7 @@ are removed or weakened. Runtime publication/promotion is not implemented merely
 Each implementation checkpoint requires relevant tests, explicit-path staging and full staged-diff
 review before its local commit. No S3 work follows automatically.
 
-## Current handoff
+## Archived pre-approval handoff (superseded)
 
 | Required field | Current result |
 | --- | --- |

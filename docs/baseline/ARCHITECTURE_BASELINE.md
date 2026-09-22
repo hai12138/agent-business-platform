@@ -63,8 +63,10 @@ credentials, private DTOs, engine persistence types, policy text or prompts acro
 - Cross-system operations are not represented as a distributed database transaction. Use
   idempotent commands/events, receipts, reconciliation and explicit unknown/pending-verification
   states.
-- Business Version and Agent Version are immutable. A publication records an exact dependency
-  snapshot. Existing instances retain creation-time version association.
+- Business Version and Agent Version payloads are immutable. Approved CR-S2-001 A1+A2 freezes an
+  exact Business dependency snapshot before testing, with release evidence/lifecycle stored
+  separately. Later publication retains that snapshot rather than rebuilding it. Frozen does not
+  authorize execution. Existing instances retain creation-time version association.
 - TEST to PROD promotes one immutable version. Rollback changes routing to a prior approved version
   and never rewrites Business Facts or claims compensation for external effects.
 

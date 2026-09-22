@@ -96,3 +96,9 @@ does not authorize changes to other boards.
 Maintain `tools/frontend-f9-antidrift.mjs` and its negative fixture as supporting production UI
 drift evidence. UI changes run the focused public-contract/browser guard plus the repository's
 normal frontend validation. A source scan alone is not acceptance.
+
+CR-S2-001 A1+A2 (approved 2026-09-22) permits `冻结用于测试` and an explicitly Frozen result
+inside the existing Business Designer version/readiness context, using its existing layout and
+components. This is a P0 extension, not an existing Figma action. It adds no page/navigation and
+does not modify Figma. Preserve B12/B15 publication meanings and Mock publication behavior;
+real freezing cannot display publication success or create Published Business Capabilities.

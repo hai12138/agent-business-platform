@@ -22,6 +22,10 @@ in the Architecture Baseline: role mutations persist events now; dispatch and th
 retrofit remain separately tracked and do not waive final V1 gates.
 CR-S1-AC-001 A1+A2 was explicitly approved on 2026-09-22. Its exact Data Scope and administrator
 initialization/preservation rules are now in the [Access Control Baseline](ACCESS_CONTROL_BASELINE.md).
+CR-S2-001 A1+A2 was explicitly approved on 2026-09-22: Business Version distinguishes immutable
+Frozen candidates from Published releases, and the existing Designer may expose a bounded
+`冻结用于测试` action. See the Domain/Product baselines, Frozen UI Rules and
+`docs/tasks/S2-business-modeling-core.md`; no Runtime or Figma-file change is authorized.
 
 ## Baseline documents
 

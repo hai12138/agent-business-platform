@@ -67,8 +67,17 @@ The lifecycle state of a Business, distinct from workflow, task and integration 
 _Avoid_: Generic enabled flag, Workflow State
 
 **Business Version**:
-An immutable published snapshot of a Business Definition and exact dependencies.
+An immutable snapshot of a Business Definition and exact dependencies, with a separately recorded
+Frozen or Published release lifecycle; Frozen alone grants no publication or execution eligibility.
 _Avoid_: Editable release, deployment
+
+**Business Draft**:
+The single active editable definition of a Business, with an ordered history of accepted revisions.
+_Avoid_: Business Template, parallel branch
+
+**Frozen Business Version**:
+A Test Ready immutable candidate awaiting subsequent test and publication evidence.
+_Avoid_: Published Business Capability, Production Ready
 
 **Requirement**:
 A missing need discovered by Business modeling.

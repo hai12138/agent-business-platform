@@ -57,7 +57,13 @@ modules, privileged templates or the assumptions used to shape every future Busi
 
 ## Version and runtime truth
 
-- A published Business Version is immutable. Editing creates a new draft/version.
+- Frozen and Published Business Version payloads are immutable. Editing creates new draft revisions
+  and candidates. Approved CR-S2-001 A1+A2 separates pre-test freezing from later publication.
+- Freezing requires Design Ready plus all mandatory test dependencies resolved, version-pinned and
+  validated, without unresolved confirmations or conflicts. Test PASS is later evidence. Unknown
+  authoritative dependencies cannot be replaced by Mock records to claim real Test Ready.
+- S2 creates Frozen candidates only. Publication, Published Business Capability, production approval,
+  Agent assembly eligibility and runtime remain outside S2; lifecycle evidence never rewrites payload.
 - TEST to PROD promotion routes the same immutable version; promotion never rebuilds or silently
   changes its content or dependencies.
 - Rollback changes routing to an approved immutable version. It does not erase or reverse Business
