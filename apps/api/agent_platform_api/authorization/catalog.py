@@ -42,6 +42,7 @@ MODELING_ACTIONS: tuple[ActionDefinition, ...] = tuple(
 ACTION_CATALOG: tuple[ActionDefinition, ...] = (
     ADMIN_ACTIONS
     + MODELING_ACTIONS
+    + (ActionDefinition(PermissionDomain.PLATFORM, "workflow_deployment", "deploy"),)
     + tuple(
         ActionDefinition(PermissionDomain.BUSINESS, resource_type, action)
         for resource_type, actions in (

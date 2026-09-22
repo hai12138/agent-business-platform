@@ -65,6 +65,12 @@ fixtures are evidence, not production data. Repeated runs use fresh isolated vol
 
 ## Evidence and exclusions
 
+S3 adds an explicit optional `--platform-runtime` flag to the same isolated smoke. With the
+guarded `S1_TEST_DATABASE_URL` fixture configured, it additionally exercises platform Frozen
+version -> durable deployment -> exact process instance through RuntimeDispatcher and the
+public adapter. It resets only the dedicated disposable platform test schemas through their
+existing guarded fixtures. This tracer bullet does not replace full S3 Human Task/UI acceptance.
+
 See [GATE-WF-01 record](../../docs/tasks/GATE-WF-01-flowable-rest-smoke.md). Unit HTTP fixtures
 verify error mapping only; they never count as real Flowable acceptance. Actual Compose smoke
 must pass after artifact/configuration changes. No S3, UI, publication, Business authorization,

@@ -9,6 +9,7 @@ import os
 import secrets
 import socket
 import subprocess
+import sys
 import time
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -16,7 +17,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from workflow_adapter import EngineRecord, EngineResult, WorkflowEngineAdapter, WorkflowEnginePort
+from workflow_adapter import (
+    EngineRecord,
+    EngineResult,
+    WorkflowEngineAdapter,
+    WorkflowEnginePort,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -33,6 +39,7 @@ POSTGRES = (
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start-isolated-compose", action="store_true", required=True)
+    parser.add_argument("--platform-runtime", action="store_true")
     args = parser.parse_args()
     assert args.start_isolated_compose
     started = datetime.now(UTC).isoformat()
@@ -59,7 +66,12 @@ def main() -> int:
 
     def command(parts: list[str], timeout: int = 180) -> str:
         completed = subprocess.run(
-            parts, cwd=ROOT, env=environment, capture_output=True, text=True, timeout=timeout
+            parts,
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
         if completed.returncode:
             # Never print compose interpolation, environment, credentials or server stacks.
@@ -126,7 +138,8 @@ def main() -> int:
         )
         env_file = folder / "compose.env"
         env_file.write_text(
-            "\n".join(k + "=" + v for k, v in variables.items()) + "\n", encoding="utf-8"
+            "\n".join(k + "=" + v for k, v in variables.items()) + "\n",
+            encoding="utf-8",
         )
         compose = [
             "docker",
@@ -224,7 +237,10 @@ def main() -> int:
         assert command(compose + ["ps", "-q", "flowable-db"]) == db_id
         restored_db = json.loads(command(["docker", "inspect", db_id]))[0]
         assert [m["Name"] for m in restored_db["Mounts"] if m["Type"] == "volume"] == volumes
-        for deployment, definition, instance, task in ((d1, v1, a, task_a), (d2, v2, b, task_b)):
+        for deployment, definition, instance, task in (
+            (d1, v1, a, task_a),
+            (d2, v2, b, task_b),
+        ):
             assert ok(adapter.deployment(deployment.id, str(uuid4())))[0].id == deployment.id
             assert ok(adapter.instance(instance.id, str(uuid4())))[0].definition_id == definition.id
             assert ok(adapter.tasks(instance.id, str(uuid4())))[0].id == task.id
@@ -288,6 +304,38 @@ def main() -> int:
         pass_check(
             "Real invalid/unknown/duplicate, paused timeout and unavailable failures are controlled"
         )
+        if args.platform_runtime:
+            runtime_environment = dict(environment)
+            runtime_environment.update(
+                {
+                    "S3_FLOWABLE_URL": "http://127.0.0.1:18090/flowable-rest/service",
+                    "S3_FLOWABLE_USER": variables["FLOWABLE_ADMIN_USER"],
+                    "S3_FLOWABLE_PASSWORD": variables["FLOWABLE_ADMIN_PASSWORD"],
+                }
+            )
+            runtime_check = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "services/workflow-adapter/test_platform_runtime.py",
+                    "-o",
+                    "pythonpath=apps/api apps/api/tests",
+                    "--tb=short",
+                    "-q",
+                ],
+                cwd=ROOT,
+                env=runtime_environment,
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            if runtime_check.returncode:
+                print(runtime_check.stdout[-4000:], flush=True)
+                raise RuntimeError("platform_runtime_integration_failed")
+            pass_check(
+                "Platform immutable version -> durable deployment -> exact real process instance"
+            )
         evidence["fixture_sha256"] = {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in FIXTURES.glob("*.xml")
         }

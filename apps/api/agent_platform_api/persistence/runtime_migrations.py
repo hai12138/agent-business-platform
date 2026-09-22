@@ -1,0 +1,28 @@
+from pathlib import Path
+
+import psycopg
+
+from .migrations import MIGRATION_ROOT
+
+
+class RuntimeMigrationRunner:
+    def __init__(self, dsn: str, migration_root: Path = MIGRATION_ROOT) -> None:
+        self._dsn, self._root = dsn, migration_root
+
+    def up(self) -> None:
+        self._execute("0008_workflow_runtime.up.sql")
+
+    def down(self) -> None:
+        """Disposable isolated tests only; operational rollback retains Runtime facts."""
+        self._execute("0008_workflow_runtime.down.sql")
+
+    def is_applied(self) -> bool:
+        with psycopg.connect(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT to_regclass(%s) IS NOT NULL", ("platform_runtime.commands",)
+            ).fetchone()
+        return bool(row and row[0])
+
+    def _execute(self, name: str) -> None:
+        with psycopg.connect(self._dsn) as connection:
+            connection.execute((self._root / name).read_text(encoding="utf-8"))

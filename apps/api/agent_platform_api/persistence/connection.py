@@ -13,6 +13,12 @@ _active: ContextVar[tuple[str, psycopg.Connection[Any]] | None] = ContextVar(
 )
 
 
+def require_standalone_dispatch() -> None:
+    """An external write must never hide its durable intent in an ambient transaction."""
+    if _active.get() is not None:
+        raise RuntimeError("runtime dispatch requires a standalone transaction boundary")
+
+
 @contextmanager
 def platform_connection(
     dsn: str, *, row_factory: RowFactory[Any] = tuple_row

@@ -36,10 +36,14 @@ from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
     PostgresPlatformRoleRepository,
 )
+from .persistence.runtime_repository import PostgresRuntimeRepository
 from .role.api import role_error
 from .role.api import router as role_router
 from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
 from .role.service import BusinessRoleService, PlatformRoleService
+from .runtime.api import RUNTIME_ERRORS, runtime_error
+from .runtime.api import router as runtime_router
+from .runtime.service import RuntimeService
 
 
 class HealthResponse(TypedDict):
@@ -85,12 +89,18 @@ def create_app(
     application.include_router(access_router)
     application.include_router(machine_router)
     application.include_router(modeling_router)
+    application.include_router(runtime_router)
     if database_url:
+        application.state.runtime_service = RuntimeService(
+            PostgresRuntimeRepository(database_url), PostgresBusinessRepository(database_url)
+        )
         application.state.modeling_service = ModelingService(
             PostgresBusinessRepository(database_url),
             catalog=PostgresModelingResourceCatalog(database_url),
         )
     application.add_exception_handler(ModelingError, modeling_error)
+    for runtime_error_type in RUNTIME_ERRORS:
+        application.add_exception_handler(runtime_error_type, runtime_error)
     if access_application is not None:
         application.state.access_application = access_application
         application.add_middleware(AccessMiddleware, access=access_application)

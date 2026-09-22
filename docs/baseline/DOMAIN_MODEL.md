@@ -176,6 +176,19 @@ be inferred from UI fixtures, prompts, generic settings or engine-private state.
 does not grant TEST deployment or action authority. Major undefined lifecycle decisions still
 require explicit approval before implementation.
 
+Approved CR-S3-002 A (2026-09-23) fixes bounded Human Task lifecycle rules:
+designated selection is one Human; rule selection must have exactly one matching candidate;
+pool handling requires an atomic claim. Multi-person acceptance is explicitly all-required or
+any-one, with durable participant facts and serialized rejection/acceptance. Transfer replaces
+handling, while delegation retains an owner and returns the delegated result for that owner's
+confirmation without advancing the workflow. Added required participants have explicit
+before/after/parallel placement. Return follows only a declared supplement path. Withdraw by
+the original applicant and explicitly authorized Cancel terminate only still-running execution;
+neither deletes history, reopens terminal work nor compensates external effects. Every effect
+requires explicit immutable configuration and current permission, relationship and state checks.
+Missing configuration fails readiness; no eligible Human requires intervention, not fallback.
+The full approved matrix is in `docs/tasks/CR-S3-002-human-task-lifecycle.md`.
+
 ## Governance and evidence
 
 ### Asset Registry and Dependency Graph

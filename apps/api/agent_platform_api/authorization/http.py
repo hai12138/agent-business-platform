@@ -323,6 +323,13 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    # RuntimeApplication checks stored resources and current S1 policies in this transaction.
+    if method == "POST" and path == "/v1/workflow-deployments":
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/(?:workflow-deployments|runtime-commands)/[^/]+", path
+    ):
+        return _Route(None)
     # S2 commands have their own typed Application boundary, reusing this verified transaction.
     if path == "/v1/businesses" and method in ("GET", "POST"):
         return _Route(None)

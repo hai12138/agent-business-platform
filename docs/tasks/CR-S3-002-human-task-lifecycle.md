@@ -1,8 +1,8 @@
 # CONFLICT REPORT — CR-S3-002: Human Task lifecycle semantics
 
-State: **PROPOSED, NOT APPROVED**, 2026-09-23. Owner: product decision owner.
-S3 stop condition 6 applies: undefined state decisions affect multiple modules. This does not
-reopen CR-S3-001 A1+A2, which is approved and has a tested contract-foundation checkpoint.
+State: **APPROVED — Option A**, 2026-09-23, by the product decision owner in the task.
+The decision resolves the lifecycle stop; CP2–CP6 resume under the bounded rules below.
+CR-S3-001 A1+A2 remains approved. The original rationale and alternatives are retained as history.
 
 ## Why this needs a decision
 
@@ -40,13 +40,13 @@ the reason for this stop. No new dependency or failed Flowable gate is involved.
   These inspected specifications do not settle the choices below. This is not a claim that
   every Figma board was re-audited in S3. No Figma source was modified.
 
-## Option A — proposed bounded V1 state rules
+## Option A — approved bounded V1 state rules
 
 All choices must be explicit in the immutable node configuration; absence is a deployment
 readiness error, not a runtime guess. Every action still needs current S1 permission, correct
 actor relationship, state/revision and idempotency validation. No configured action grants access.
 
-| Area | Proposed rule |
+| Area | Approved rule |
 | --- | --- |
 | Designated / rule-based | Designated selects one stable Human ID. A rule-based node uses ordered typed predicates with explicit candidates; exactly one matching selection is required. Zero/multiple matches or no currently eligible Human enters intervention, never skip/admin fallback. No arbitrary executable expression. |
 | Candidate pool / claim | Resolve current eligible Humans from declared existing roles/organization constraints. Unclaimed work cannot be completed. Claim atomically gives one eligible actor ownership of handling; release by that current assignee returns it to the declared pool. |
@@ -89,8 +89,9 @@ Reducing the requested S3 modes/actions is a separate acceptance change, not an 
   Do not delete facts or route existing instances onto another definition. Disposable migration
   rollback must preserve S1/S2 and refuse unknown foreign references.
 
-## Current boundary
+## Approval and execution boundary
 
-Only the CR-S3-001 contract foundation has been implemented and regression-tested. None of this
-proposal's lifecycle effects is implemented. Approval is required before CP2–CP6 resume against
-these rules. Suggested decision: **approve CR-S3-002 A**, or supply B's alternative semantics.
+Approval authorizes implementation, not an acceptance claim. At approval, only the CR-S3-001
+contract foundation was implemented and regression-tested. Continue CP2–CP6 against Option A;
+record implementation and evidence in S3-workflow-runtime.md. Do not reopen approved choices or
+silently substitute engine defaults. All original scope, security and preservation limits remain.

@@ -87,6 +87,11 @@ grant plus current task/actor/state checks. Catalog membership alone grants noth
 ADMIN_ACTIONS/bootstrap, Platform-to-Business isolation and Service-as-Human denial are unchanged.
 Lifecycle effects are a separate versioned runtime contract, not inferred from action names.
 
+S3's TEST deployment resource mapping uses the independently granted Platform action
+`workflow_deployment / deploy`, scoped to the stored Business selector and environment `TEST`.
+It is not a modeling freeze, Business execute, Human action or automatic bootstrap grant. Both
+enqueue and external dispatch require current authorization. No existing permission broadens.
+
 Existing stable identity, organization, role and historical facts remain intact. Add typed
 contracts and isolated platform authorization objects without rewriting old migrations or
 using provider-private tables. Policy changes and their events commit together; asynchronous

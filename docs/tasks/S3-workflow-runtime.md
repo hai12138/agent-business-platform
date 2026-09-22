@@ -8,12 +8,39 @@ the same branch. The pre-approval conflict report and handoff below are retained
 their pending/FAIL language is superseded by this approval, not a current acceptance verdict.
 S3 final acceptance remains pending.
 
-**Current STATUS: FAIL** — S3 is incomplete and stopped at unresolved lifecycle decision
-[CR-S3-002](CR-S3-002-human-task-lifecycle.md), under original stop condition 6. The approved
-CR-S3-001 contract foundation below passes its scoped tests; this is not an S1/S2 regression
-or Flowable gate failure. No CR-S3-002 option has been applied.
+CR-S3-002 **A approved** by the user on 2026-09-23. Implementation has resumed; the lifecycle
+decision is no longer a blocker. S3 is in progress and has no final acceptance verdict yet.
+The CP1 verification/handoff below is historical evidence, not the current stopping state.
 
 ## Approved execution
+
+### CR-S3-002 implementation checkpoint — in progress
+
+- Approval A is recorded in the owning Domain baseline; the original matrix is retained.
+- Typed pool/rule-based/multi-person/any-one declarations preserve old v1 and v2 serialized shapes.
+- Additive 0008 owns TEST deployments, stable instances, durable command receipts, events and Outbox.
+  Immutable version/artifact and exact engine mappings are preserved. Service/Repository tests
+  verify duplicate keys, conflicts, restart reads, atomic evidence and rollback with S1/S2 retained.
+- HTTP deployment/query/receipt routes enforce current explicit TEST deployment authority. No
+  administrator bootstrap or freeze/execute alias grants deployment. Start Domain/dispatch uses
+  separate existing exact Business execution policies; no public start endpoint yet.
+- Worker commits intent before REST, checks current S1 again, rejects ambient HTTP transactions,
+  never repeats a dispatching/unknown/succeeded write. Disabled queued actors fail closed.
+- Real Compose evidence `.local/workflow-gate/wf-gate-14db4bc726f6/result.json`: PASS for original
+  GATE-WF-01 scenarios plus Frozen -> platform deployment -> exact process instance using the
+  public dispatcher, real PostgreSQL and real REST. Workflow completion leaves Business Status
+  unchanged without a mapping. Synthetic local actors/data only; no private engine SQL.
+- This is a CP2 tracer bullet, not full CP2/S3 completion: task execution, expanded compiler,
+  reconciliation, public start/instance APIs, UI, timers/status mapping and final A/B/C remain.
+  No new decision is requested; continue the approved Epic. Existing protected paths remain untouched.
+- Checkpoint verification: backend **539 PASS in 106.81s**, unchanged S1/S2 included; Ruff PASS,
+  mypy **128 files PASS**; adapter **10 PASS**; frontend **58 files / 256 tests PASS** with
+  lint/typecheck/build PASS (existing large-chunk warning unchanged); baseline/boundary/uv-lock PASS.
+  First full backend run had 538 PASS and one fixture connection error (Windows 10048, no test
+  assertion executed); dedicated DB was healthy with 4158 TIME_WAIT sockets. The unchanged failing
+  test passed alone and the entire suite then passed. No pool, dependency or test relaxation added.
+  Protected 32-file hashes match the start snapshot. Browser/Figma anti-drift is not rerun yet;
+  frontend code is unchanged. Real Compose services were stopped, their evidence/volumes retained.
 
 - CP0: `67ecf63`, report-only checkpoint.
 - CP1 foundation checkpoint: A2's seven independently granted task actions; opt-in typed v2
@@ -26,7 +53,7 @@ or Flowable gate failure. No CR-S3-002 option has been applied.
 - The remaining stop conditions remain in force, including undefined major cross-module state
   decisions. A1/A2 permits contract extension, not arbitrary lifecycle semantics.
 
-### Current verification — 2026-09-23
+### CP1 verification — 2026-09-23
 
 - TDD: the seven new permission cases first failed as unknown/invalid actions; they now pass
   only with independent grants. No matching complete grant, disabled actor, revoked role,
@@ -51,7 +78,7 @@ or Flowable gate failure. No CR-S3-002 option has been applied.
   frontend code change, browser visual QA, anti-drift browser rerun or new Compose smoke in CP1.
   Prior GATE-WF-01 remains evidence for the unchanged adapter, not proof of S3 execution.
 
-### Current handoff
+### Archived CP1 handoff (superseded by CR-S3-002 A approval)
 
 | Required field | Result |
 | --- | --- |

@@ -19,6 +19,41 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.service import AuthorizationService, validate_policy
 
 
+def test_test_deployment_requires_independent_explicit_platform_grant() -> None:
+    role = uuid4()
+    actor = Subject(uuid4(), SubjectKind.HUMAN)
+    context = AuthorizationContext(
+        PrincipalFacts(actor, True, platform_roles=(role,)),
+        "deploy",
+        ResourceFacts(
+            "workflow_deployment", PermissionDomain.PLATFORM, uuid4(), environment="TEST"
+        ),
+    )
+    grant = PermissionPolicy(
+        uuid4(),
+        role,
+        PermissionDomain.PLATFORM,
+        "deploy",
+        "workflow_deployment",
+        DecisionEffect.ALLOW,
+        environment="TEST",
+    )
+    validate_policy(grant)
+    service = AuthorizationService(CasbinAuthorizationEngine())
+    assert service.authorize(context, (grant,), policy_version=1).allowed
+    assert not service.authorize(context, (), policy_version=1).allowed
+    assert not service.authorize(
+        context,
+        (replace(grant, action="freeze", resource_type="business_definition"),),
+        policy_version=1,
+    ).allowed
+    assert not service.authorize(
+        replace(context, resource=replace(context.resource, environment="PROD")),
+        (grant,),
+        policy_version=1,
+    ).allowed
+
+
 @pytest.mark.parametrize(
     "action", ["submit", "release", "transfer", "delegate", "add_participant", "withdraw", "cancel"]
 )

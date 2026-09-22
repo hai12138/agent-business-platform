@@ -1,0 +1,75 @@
+from uuid import UUID
+
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    PermissionDomain,
+    ResourceFacts,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
+from agent_platform_api.authorization.service import AuthorizationService
+
+from .domain import WorkflowDeployment
+
+
+class RuntimeAuthorization:
+    """Current S1 facts and policies; trusted stored IDs, never client role claims."""
+
+    def __init__(
+        self,
+        repository: AccessRepository,
+        directory: PrincipalDirectory,
+        authorization: AuthorizationService,
+    ) -> None:
+        self.repository, self.directory, self.authorization = repository, directory, authorization
+
+    def require_deployment(self, subject: Subject, business_id: UUID, trace_id: UUID) -> None:
+        with self.repository.transaction():
+            snapshot = self.repository.policy_snapshot()
+            if not snapshot.initialized or subject.kind is not SubjectKind.HUMAN:
+                raise AccessDeniedError()
+            context = AuthorizationContext(
+                self.directory.principal(subject),
+                "deploy",
+                ResourceFacts(
+                    "workflow_deployment",
+                    PermissionDomain.PLATFORM,
+                    business_id,
+                    environment="TEST",
+                ),
+            )
+            decision = self.authorization.authorize(
+                context, snapshot.policies, policy_version=snapshot.version, trace_id=str(trace_id)
+            )
+            self.repository.append_audit(decision)
+            if not decision.allowed:
+                raise AccessDeniedError(decision)
+
+    def require_start(
+        self, subject: Subject, deployment: WorkflowDeployment, trace_id: UUID
+    ) -> None:
+        with self.repository.transaction():
+            snapshot = self.repository.policy_snapshot()
+            if not snapshot.initialized or subject.kind is not SubjectKind.HUMAN:
+                raise AccessDeniedError()
+            context = AuthorizationContext(
+                self.directory.principal(subject),
+                "execute",
+                ResourceFacts(
+                    "business_resource",
+                    PermissionDomain.BUSINESS,
+                    deployment.id,
+                    environment="TEST",
+                    business_id=deployment.business_id,
+                    business_version_id=deployment.version_id,
+                    owner=subject,
+                ),
+            )
+            decision = self.authorization.authorize(
+                context, snapshot.policies, policy_version=snapshot.version, trace_id=str(trace_id)
+            )
+            self.repository.append_audit(decision)
+            if not decision.allowed:
+                raise AccessDeniedError(decision)

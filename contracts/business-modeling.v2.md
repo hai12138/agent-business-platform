@@ -26,17 +26,19 @@ platform IDs and exact workflow node IDs; unknown nodes, editable fields or targ
 Human Task Definition:
 
 - node_id; assignment; actions; required explicit forbid_self_approval; editable_field_ids.
-- The current assignment shape is `mode: designated`, exactly one user_ids entry. This declares
+- The `mode: designated` shape has exactly one user_ids entry. This declares
   an ID, not proof the user is currently eligible. Runtime must resolve current identity/role/
-  policy facts before assignment and before actions. Other modes are not yet implemented and
-  reject validation; this checkpoint does not silently substitute designated for them.
+  policy facts before assignment and before actions. Approved CR-S3-002 A adds typed `pool`
+  (nonempty role scope, optional unit scope), `rule_based` (ordered rule/user selections),
+  `multi_person` (all-required) and `any_one` (first positive) declarations. Stable selectors do
+  not confer authority. Declaring a mode is not evidence its runtime lifecycle has been accepted.
 - Actions have an exact action name, actor relationship, optional outcome/target_node_id,
   and mandatory confirmation (true only). Completion-family actions require an explicit outcome.
   A node cannot duplicate an action. Actor declarations are not authorization or caller claims.
 - Exact names: complete, submit, approve, reject, return, claim, release, transfer, delegate,
   add_participant, withdraw, cancel. The corresponding S1 permissions are independent grants.
-  Some action lifecycle effects remain pending the separately identified CR-S3-002; accepting
-  their declaration does not execute them or establish that those effects are decided.
+  Lifecycle effects are now fixed by approved CR-S3-002 A; accepting a declaration does not
+  itself execute the effect or establish runtime implementation/acceptance.
 
 Runtime Status Mapping:
 

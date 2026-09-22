@@ -285,9 +285,48 @@ class CapabilityDeclaration(Definition):
     capability_requirement_ids: tuple[UUID, ...] = ()
 
 
+class HumanScope(Definition):
+    role_ids: tuple[UUID, ...] = Field(min_length=1, max_length=100)
+    organization_unit_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+
+    @model_validator(mode="after")
+    def unique_references(self) -> Self:
+        for values in (self.role_ids, self.organization_unit_ids):
+            if len(values) != len(set(values)):
+                raise ValueError("duplicate Human scope reference")
+        return self
+
+
+class AssignmentSelection(Definition):
+    rule_id: UUID
+    user_id: UUID
+
+
 class TaskAssignment(Definition):
-    mode: Literal["designated"]
-    user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=1)
+    mode: Literal["designated", "rule_based", "pool", "multi_person", "any_one"]
+    user_ids: tuple[UUID, ...] = Field(max_length=100)
+    scope: HumanScope | None = Field(default=None, exclude_if=lambda value: value is None)
+    selections: tuple[AssignmentSelection, ...] | None = Field(
+        default=None, min_length=1, max_length=100, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def explicit_selection(self) -> Self:
+        if len(self.user_ids) != len(set(self.user_ids)):
+            raise ValueError("duplicate assignment user")
+        if self.mode == "designated" and len(self.user_ids) != 1:
+            raise ValueError("designated assignment requires exactly one Human")
+        if self.mode in ("multi_person", "any_one") and not self.user_ids:
+            raise ValueError("participant assignment requires explicit Humans")
+        if self.mode in ("pool", "rule_based") and self.user_ids:
+            raise ValueError("selected assignment cannot mix fixed participants")
+        if (self.mode == "pool") != (self.scope is not None):
+            raise ValueError("pool assignment requires exactly one declared scope")
+        if (self.mode == "rule_based") != (self.selections is not None):
+            raise ValueError("rule assignment requires explicit ordered selections")
+        if self.selections and len({s.rule_id for s in self.selections}) != len(self.selections):
+            raise ValueError("duplicate assignment rule")
+        return self
 
 
 class TaskActionDefinition(Definition):
@@ -413,6 +452,8 @@ class Blueprint(Definition):
             if set(configured) != human_nodes or len(configured) != len(set(configured)):
                 raise ValueError("runtime configuration must match each human node exactly once")
             for task in self.runtime_definition.human_tasks:
+                if any(s.rule_id not in rules for s in task.assignment.selections or ()):
+                    raise ValueError("unknown assignment rule")
                 if not set(task.editable_field_ids) <= fields:
                     raise ValueError("unknown runtime editable field")
                 for action in task.actions:

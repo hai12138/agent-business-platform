@@ -32,6 +32,8 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 runtime/
+!apps/api/agent_platform_api/runtime/
+!apps/api/agent_platform_api/runtime/*.py
 data/
 !apps/web/src/data/
 !apps/web/src/data/**

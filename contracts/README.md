@@ -27,5 +27,7 @@ not Published; no Runtime endpoint or implicit administrator grant is added.
 
 Approved CR-S3-001 adds the opt-in [Business Modeling v2 contract foundation](business-modeling.v2.md)
 and independently granted Human Task action catalog entries. This checkpoint preserves v1 and
-introduces no runtime endpoint. The S3 task record separates implemented definitions from pending
-lifecycle decisions, deployment, execution and acceptance.
+introduced no runtime endpoint in CP1. Approved CR-S3-002 A fixes lifecycle semantics. The
+[Workflow Runtime v1 contract](workflow-runtime.v1.md) tracks the subsequent TEST command,
+deployment, persistence and authorization boundary. The S3 task distinguishes each checkpoint
+from full lifecycle, browser and real-runtime acceptance.

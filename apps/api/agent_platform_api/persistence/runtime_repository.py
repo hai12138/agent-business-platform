@@ -1,0 +1,246 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from uuid import UUID, uuid4
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from agent_platform_api.runtime.domain import (
+    BusinessInstance,
+    CommandReceipt,
+    RuntimeConflict,
+    RuntimeEvent,
+    RuntimeNotFound,
+    WorkflowDeployment,
+)
+
+from .connection import platform_connection, require_standalone_dispatch
+
+
+class PostgresRuntimeRepository:
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+
+    def require_dispatch_boundary(self) -> None:
+        require_standalone_dispatch()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        with platform_connection(self._dsn):
+            yield
+
+    def existing(self, actor_id: UUID, key: str) -> CommandReceipt | None:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(
+                "SELECT * FROM platform_runtime.commands WHERE actor_id = %s AND key = %s",
+                (actor_id, key),
+            ).fetchone()
+        return CommandReceipt.model_validate(row) if row else None
+
+    def receipt(self, receipt_id: UUID) -> CommandReceipt:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(
+                "SELECT * FROM platform_runtime.commands WHERE id = %s", (receipt_id,)
+            ).fetchone()
+        if row is None:
+            raise RuntimeNotFound("command_not_found")
+        return CommandReceipt.model_validate(row)
+
+    def deployment(self, deployment_id: UUID) -> WorkflowDeployment:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(
+                "SELECT * FROM platform_runtime.deployments WHERE id = %s", (deployment_id,)
+            ).fetchone()
+        if row is None:
+            raise RuntimeNotFound("deployment_not_found")
+        return WorkflowDeployment.model_validate(row)
+
+    def store_deployment(self, deployment: WorkflowDeployment, receipt: CommandReceipt) -> None:
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                """INSERT INTO platform_runtime.deployments
+                   (id, business_id, version_id, environment, snapshot_hash, artifact_hash,
+                    process_key, artifact, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    deployment.id,
+                    deployment.business_id,
+                    deployment.version_id,
+                    deployment.environment,
+                    deployment.snapshot_hash,
+                    deployment.artifact_hash,
+                    deployment.process_key,
+                    deployment.artifact,
+                    deployment.created_at,
+                ),
+            )
+            self.store_receipt(receipt)
+            self.append_event(receipt, "deployment.requested")
+
+    def store_receipt(self, receipt: CommandReceipt) -> None:
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                """INSERT INTO platform_runtime.commands
+                   (id, target_id, business_id, version_id, actor_id, kind, key, request_hash,
+                    state, revision, error_code, trace_id, created_at, updated_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    receipt.id,
+                    receipt.target_id,
+                    receipt.business_id,
+                    receipt.version_id,
+                    receipt.actor_id,
+                    receipt.kind,
+                    receipt.key,
+                    receipt.request_hash,
+                    receipt.state,
+                    receipt.revision,
+                    receipt.error_code,
+                    receipt.trace_id,
+                    receipt.created_at,
+                    receipt.updated_at,
+                ),
+            )
+
+    def instance(self, instance_id: UUID) -> BusinessInstance:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(
+                "SELECT * FROM platform_runtime.instances WHERE id = %s", (instance_id,)
+            ).fetchone()
+        if row is None:
+            raise RuntimeNotFound("instance_not_found")
+        return BusinessInstance.model_validate(row)
+
+    def store_instance(self, instance: BusinessInstance, receipt: CommandReceipt) -> None:
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                """INSERT INTO platform_runtime.instances
+                   (id, business_id, version_id, deployment_id, definition_id, applicant_id, source,
+                    fields, business_status_id, workflow_state, integration_status, revision,
+                    created_at, updated_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    instance.id,
+                    instance.business_id,
+                    instance.version_id,
+                    instance.deployment_id,
+                    instance.definition_id,
+                    instance.applicant_id,
+                    instance.source,
+                    Jsonb(instance.fields),
+                    instance.business_status_id,
+                    instance.workflow_state,
+                    instance.integration_status,
+                    instance.revision,
+                    instance.created_at,
+                    instance.updated_at,
+                ),
+            )
+            self.store_receipt(receipt)
+            self.append_event(receipt, "instance.start_requested")
+
+    def append_event(self, receipt: CommandReceipt, event_type: str) -> None:
+        with platform_connection(self._dsn) as connection:
+            identifier = uuid4()
+            connection.execute(
+                """INSERT INTO platform_runtime.events
+                   (id, aggregate_id, business_id, version_id, actor_id, event_type,
+                    revision, command_id, trace_id, occurred_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    identifier,
+                    receipt.target_id,
+                    receipt.business_id,
+                    receipt.version_id,
+                    receipt.actor_id,
+                    event_type,
+                    receipt.revision,
+                    receipt.id,
+                    receipt.trace_id,
+                    receipt.updated_at,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO platform_runtime.outbox (event_id) VALUES (%s)", (identifier,)
+            )
+
+    def events(self, aggregate_id: UUID) -> tuple[RuntimeEvent, ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT * FROM platform_runtime.events WHERE aggregate_id = %s
+                   ORDER BY occurred_at, id""",
+                (aggregate_id,),
+            ).fetchall()
+        return tuple(RuntimeEvent.model_validate(row) for row in rows)
+
+    def outbox(self) -> tuple[RuntimeEvent, ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT e.* FROM platform_runtime.outbox o
+                   JOIN platform_runtime.events e ON e.id = o.event_id
+                   ORDER BY e.occurred_at, e.id"""
+            ).fetchall()
+        return tuple(RuntimeEvent.model_validate(row) for row in rows)
+
+    def advance(
+        self,
+        receipt: CommandReceipt,
+        state: str,
+        *,
+        error_code: str | None = None,
+        deployment_id: str | None = None,
+        definition_id: str | None = None,
+        process_instance_id: str | None = None,
+        ended: bool = False,
+    ) -> CommandReceipt:
+        allowed = {
+            "pending": {"dispatching", "failed"},
+            "dispatching": {"succeeded", "failed", "outcome_unknown"},
+        }
+        if state not in allowed.get(receipt.state, set()):
+            raise RuntimeConflict("invalid_command_transition")
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(
+                """UPDATE platform_runtime.commands SET state = %s, error_code = %s,
+                   revision = revision + 1, updated_at = clock_timestamp()
+                   WHERE id = %s AND revision = %s AND state = %s RETURNING *""",
+                (state, error_code, receipt.id, receipt.revision, receipt.state),
+            ).fetchone()
+            if row is None:
+                raise RuntimeConflict("command_revision_conflict")
+            updated = CommandReceipt.model_validate(row)
+            if state == "succeeded" and receipt.kind == "deploy":
+                if not deployment_id or not definition_id:
+                    raise ValueError("exact deployment and definition required")
+                connection.execute(
+                    """UPDATE platform_runtime.deployments
+                       SET engine_deployment_id = %s, definition_id = %s
+                       WHERE id = %s AND engine_deployment_id IS NULL AND definition_id IS NULL""",
+                    (deployment_id, definition_id, receipt.target_id),
+                )
+            if receipt.kind == "start" and state != "dispatching":
+                if state == "succeeded" and not process_instance_id:
+                    raise ValueError("exact process instance required")
+                connection.execute(
+                    """UPDATE platform_runtime.instances SET integration_status = %s,
+                       process_instance_id = COALESCE(%s, process_instance_id),
+                       workflow_state = CASE WHEN %s = 'succeeded' THEN %s ELSE workflow_state END,
+                       revision = revision + 1, updated_at = clock_timestamp()
+                       WHERE id = %s AND process_instance_id IS NULL""",
+                    (
+                        state,
+                        process_instance_id,
+                        state,
+                        "completed" if ended else "running",
+                        receipt.target_id,
+                    ),
+                )
+            event = (
+                "instance.started"
+                if receipt.kind == "start" and state == "succeeded"
+                else receipt.kind + "." + state
+            )
+            self.append_event(updated, event)
+            if receipt.kind == "start" and state == "succeeded" and ended:
+                self.append_event(updated, "instance.completed")
+            return updated
