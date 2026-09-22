@@ -20,12 +20,15 @@ fact/readiness states instead of undefined Business percentage progress while pr
 formal surrounding layout. CR-S1-03-001 option A is the approved staged Outbox exception recorded
 in the Architecture Baseline: role mutations persist events now; dispatch and the existing S1
 retrofit remain separately tracked and do not waive final V1 gates.
+CR-S1-AC-001 A1+A2 was explicitly approved on 2026-09-22. Its exact Data Scope and administrator
+initialization/preservation rules are now in the [Access Control Baseline](ACCESS_CONTROL_BASELINE.md).
 
 ## Baseline documents
 
 - [Product baseline](PRODUCT_BASELINE.md)
 - [Domain model](DOMAIN_MODEL.md)
 - [Architecture baseline](ARCHITECTURE_BASELINE.md)
+- [Access Control baseline](ACCESS_CONTROL_BASELINE.md)
 - [UI and Figma baseline](UI_BASELINE.md)
 - [Frozen UI rules](FROZEN_UI_RULES.md)
 - [Technology stack](TECH_STACK.md)

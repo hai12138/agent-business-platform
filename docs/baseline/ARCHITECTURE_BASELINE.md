@@ -87,6 +87,12 @@ Security revocation affects the next request even for an existing immutable Busi
 Revocation does not delete prior business or audit history. Service Identity cannot satisfy Human
 Task invariants.
 
+Approved CR-S1-AC-001 A1+A2 (2026-09-22) adds the exact rules in
+`ACCESS_CONTROL_BASELINE.md`: typed server-side Data Scope, one-time operator-only local
+initialization and transactional last-administrator preservation. Initialization creates
+ordinary explicit Platform Role policies, not a permanent AuthorizationService bypass.
+No public bootstrap endpoint or automatic first-login administrator is permitted.
+
 ## Capabilities, plugins and orchestration
 
 The capability chain is:

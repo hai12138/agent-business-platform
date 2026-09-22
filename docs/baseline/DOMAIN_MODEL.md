@@ -52,6 +52,14 @@ Runtime Permission is the current decision for principal, resource, action and c
 Rule is a domain condition over authoritative Business Facts. Permission and rule evaluation stay
 separate even when both affect an available action.
 
+### Data Scope and Access Control Administrator
+
+Data Scope bounds an explicit permission's resources; membership itself grants no permission.
+CR-S1-AC-001 A1+A2 approved the precise V1 scope and administrator semantics in
+`ACCESS_CONTROL_BASELINE.md`. An Access Control Administrator is a Human with the complete,
+current, installation-wide bounded access-administration authority, not a special role name
+or an authorization bypass. Neither concept implies Business approval authority.
+
 ## Business design
 
 ### Business Definition

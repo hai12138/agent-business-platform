@@ -26,7 +26,15 @@ Authority: P0 Frozen Baseline/ADR > P1 formal Figma > P2 contracts/schemas > P3 
 > P4 Mock/tests > P5 assumptions. Existing Spike and Mock examples cannot fill a missing P0
 security decision by themselves.
 
-## Current result
+## Approval and active execution — 2026-09-22
+
+The user explicitly approved **A (A1+A2)**: “批准 A（A1+A2）”. CR-S1-AC-001 is resolved
+within that scope. CP1–CP6 resume on the same branch; the former report-only FAIL below is
+archived evidence, not the current implementation result. No additional production operation,
+real bootstrap, new dependency or S2 work is authorized. Public Service/Repository, HTTP,
+migration/PostgreSQL and frontend-visible seams in the approved plan are the test boundaries.
+
+## Archived pre-approval result
 
 Status: **FAIL — security-decision gate, not a failed implementation test.**
 
@@ -38,7 +46,8 @@ need for a new architecture dependency.
 
 ## CONFLICT REPORT — CR-S1-AC-001
 
-State: **PROPOSED / NOT APPROVED**. Owner: product/security decision owner (user).
+State: **APPROVED — A1+A2**, 2026-09-22. Owner: product/security decision owner (user).
+The following evidence and alternatives preserve the pre-approval report. Option B was not selected.
 
 This is a security-specification gap, not a claim that ordinary missing authorization code,
 SQL, migrations, tests or API wiring conflict with the architecture.
@@ -80,9 +89,9 @@ not naming or storage choices.
 
 ### Option A — recommended bounded clarification
 
-Approve both A1 and A2 below as new explicit security rules. After approval, record them in
-the owning canonical Domain/Architecture/Security baseline sections and versioned authorization
-contract before implementation. They are **proposals**, not existing frozen meanings.
+Both A1 and A2 below are approved explicit security rules. Record them in the owning canonical
+Domain/Architecture/Security baseline sections and versioned authorization contract before
+implementation. They were proposals in the original report and are now approved by the user.
 
 #### A1. Explicit V1 Data Scope semantics
 

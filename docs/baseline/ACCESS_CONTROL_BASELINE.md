@@ -1,0 +1,96 @@
+# Access Control Baseline
+
+Accepted on 2026-09-22 by explicit approval of CR-S1-AC-001 **A1+A2**. The originating report,
+alternatives, impact and validation plan remain in `docs/tasks/S1-access-control-closure.md`.
+These rules refine the existing identity/authorization boundary; they do not authorize S2,
+Workflow integration, new middleware or destructive production operations.
+
+## Decision ownership
+
+AuthenticationVerifier verifies external identity through supported Keycloak interfaces.
+Platform-owned bindings resolve a stable typed Human or Service subject. Current subject,
+provider, binding, role, assignment, membership and policy state must govern the next request.
+Caller-supplied roles, ownership, organization facts, UI flags or raw claims are not authority.
+
+AuthorizationService uses a replaceable Authorization Engine Port with a Casbin Adapter.
+Default and unknown states DENY. A decision allows only when a matching allow exists and no
+matching explicit deny exists. Platform and Business roles/policies never imply one another.
+Each decision carries a public reason/code, policy version, subject, resource/action, trace
+and timestamp; internal policy detail is not a public error response.
+
+## A1 — V1 Data Scope
+
+Every scope is subordinate to its exact platform/business domain, resource type, action,
+environment and, for Business Permission, Business and Business Version. No scope bypasses
+these boundaries. Organization membership alone grants no action.
+
+| Scope | Meaning |
+| --- | --- |
+| `all` | All matching resources inside those policy boundaries, not all Businesses or both role domains. |
+| `organization` | Resource's whole Organization matches an Organization containing at least one effective direct Human membership. This is broader than a single Unit. |
+| `organization_unit` | Resource's Unit is a direct effective membership Unit; no descendant expansion. |
+| `organization_subtree` | Resource's Unit is a direct membership Unit or its descendant in the same Organization, including the anchor. Every relevant hierarchy node must be enabled; disabled/archived nodes cut off traversal. |
+| `self_owned` | Authoritative owner matches both current subject ID and principal type; no implied applicant, assignee or approval permission. |
+| `explicit_resources` | Explicit stable platform resource IDs of the declared resource type inside the same boundaries; not external or implicit Unit IDs. |
+
+Effective Human membership is active and within `[effective_from, effective_to)` (open-ended
+without an end), with enabled Organization, Unit and ancestor path. All effective memberships
+contribute; primary membership is a preference, not a privilege selector. Selected organization
+context may narrow this set, never expand it. Allow scopes union per resource; matching deny
+subtracts. Missing required current facts deny, including unknown hierarchy/ownership/lifecycle.
+
+Service has no inferred Human membership. Explicit `all`, `self_owned` and
+`explicit_resources` grants are possible; membership-based scopes deny until a separately
+approved machine-organization relationship exists.
+
+Disabled/archived Organization/Unit used as an access/scope condition cannot be bypassed with
+`all` or explicit resource IDs. Separately explicit Control Plane inspection/lifecycle grants
+may inspect or re-enable a disabled target, without restoring Business access or bypassing
+disabled actors or explicit DENY. Do not fabricate organization requirements for unrelated
+resources. Queries and commands enforce scope server-side, not only as UI hints.
+
+## A2 — initial authority and last-administrator preservation
+
+The customer installation operator explicitly nominates an existing enabled Human Platform
+User with an active binding to an enabled trusted provider. Keycloak role, first login, email,
+username and frontend flags never confer this authority.
+
+One operator-only local initialization creates a bounded access-administrator Platform Role,
+explicit policies and user assignment atomically with durable audit/Outbox evidence. There is
+no public bootstrap endpoint, reusable bypass token, hard-coded person or permanent bypass.
+The action set is finite: Identity, Service Identity binding, Organization, Role/Assignment
+and Permission Policy administration. No wildcard future action, Business action, Human Task
+approval, publication or audit export is implied. New ordinary roles have no default grants.
+
+Initialization requires uninitialized access-control state and rejects existing formal policies
+or reserved-role collision, without overwriting facts. Concurrent/repeated runs cannot grant
+additional users. Completion is durable; losing access never automatically reopens initialization.
+
+At least one enabled Human with a usable platform binding and effective installation-wide
+authority for the complete bounded action set must remain. A sole recovery path cannot depend
+on expiring membership or organization-scoped grants. Count effective permission, not names
+or flags. Any platform mutation that would remove this last administrator fails atomically,
+including user/provider/binding changes, role disable/revoke and policy changes. Serialize
+concurrent removal checks. Unknown state fails closed; no exemption from DENY/current state.
+
+The guard covers platform-controlled facts, not external IdP reachability or external account
+state. Emergency external-loss recovery needs a separately authorized operator procedure,
+not a hidden bypass in S1. This approval authorizes implementing/testing the mechanism using
+synthetic data, not nominating a real person or executing production initialization.
+
+## Compatibility and rollout
+
+Existing stable identity, organization, role and historical facts remain intact. Add typed
+contracts and isolated platform authorization objects without rewriting old migrations or
+using provider-private tables. Policy changes and their events commit together; asynchronous
+Outbox delivery follows the existing tracked gate. No additional broker/cache is introduced.
+
+Current PostgreSQL facts and version checks control each process; process-local caches never
+cache permission decisions or conceal revocation. Scope and Human Task relationships are
+authoritative typed inputs, not a new Workflow or Business state machine. Service cannot
+act as Human Task actor. Business Rules remain separate.
+
+Rollback retains history and returns to a compatible still-enforcing application or disables
+protected access. Never publicly expose a pre-enforcement build as a rollback shortcut.
+Destructive down is validated only in the isolated disposable S1 test database; restrictive
+future references block and roll back the down operation.

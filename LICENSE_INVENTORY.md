@@ -9,6 +9,7 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | DeepSeek Harness | 0.1.6-alpha.2 | MIT | Agent runtime behind DSH Gateway |
 | Keycloak | 26.7.4 | Apache-2.0 | Authentication and federation |
 | PyCasbin | 1.43.0 | Apache-2.0 | Authorization engine behind platform interface |
+| SimpleEval | 1.0.8 | MIT | Exact previously verified PyCasbin transitive dependency; no user expression execution |
 | PostgreSQL | 16.15-alpine3.24 | PostgreSQL | Isolated development databases |
 | React / react-dom | 19.3.0 | MIT | Web runtime |
 | Vite | 8.3.0 | MIT | Web build tool |

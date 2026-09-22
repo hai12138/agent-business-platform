@@ -62,6 +62,13 @@ components:
     tag: v1.43.0
     commit: f5bee266a597f02369de176f29540252aec993a9
     wheel_sha256: 63a3d1228870250e859ccd94133fe478821093f71dd37f05e0baa0c6fea26623
+    consumption: apps/api/uv.lock
+    transitive_artifacts:
+      - package: simpleeval
+        version: 1.0.8
+        file: simpleeval-1.0.8-py3-none-any.whl
+        sha256: c9c4ff42879ebf0c05f6562cb81031869948916be343bcc950b81fcc081fe9ce
+        license: MIT
     license: Apache-2.0
     evidence: spikes/identity-access-keycloak-casbin/docs/RESULTS.md
     constraints:

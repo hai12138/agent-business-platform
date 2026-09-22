@@ -39,6 +39,14 @@ _Avoid_: Business Role, prompt guardrail
 The current authorization decision for a principal, resource, action and context.
 _Avoid_: Hidden button, prompt instruction
 
+**Data Scope**:
+The set of resources to which an explicit permission applies within its platform or Business boundary.
+_Avoid_: Organization membership, frontend filter, superuser
+
+**Access Control Administrator**:
+A Human User with current installation-wide authority for the bounded access-administration actions.
+_Avoid_: Keycloak administrator, Business approver, role name
+
 ### Business modeling
 
 **Business Definition**:

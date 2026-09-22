@@ -9,6 +9,7 @@ This engineering baseline records direct third-party dependencies and their prov
 - **DeepSeek Harness 0.1.6-alpha.2** — MIT License. DSH Core is not modified by this repository.
 - **Keycloak 26.7.4** — Apache License 2.0. Configuration belongs to the platform deployment; no upstream core fork is created.
 - **PyCasbin 1.43.0** — Apache License 2.0. The platform owns its authorization model, policy, interface, and tests.
+- **SimpleEval 1.0.8** — MIT License. Verified PyCasbin transitive dependency; preserve its MIT notice. Only the adapter's fixed model is evaluated, never user-supplied matcher expressions.
 - **PostgreSQL 16.15** — PostgreSQL License. The development image is locked separately in `infra/images.lock`.
 
 ## Candidate dependencies
