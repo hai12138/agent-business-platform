@@ -32,6 +32,10 @@ class TaskActorRelation(StrEnum):
     ASSIGNEE = "assignee"
     CANDIDATE_ROLE = "candidate_role"
     OWNER = "owner"
+    CANDIDATE_USER = "candidate_user"
+    PARTICIPANT = "participant"
+    DELEGATE = "delegate"
+    APPLICANT = "applicant"
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +81,9 @@ class HumanTaskFacts:
     applicant: Subject | None = None
     forbid_self_approval: bool | None = None
     facts_complete: bool = True
+    candidate_user_ids: tuple[UUID, ...] = ()
+    participant_ids: tuple[UUID, ...] = ()
+    delegate: Subject | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,11 +16,18 @@ from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationE
 from agent_platform_api.authorization.service import AuthorizationService  # noqa: E402
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory  # noqa: E402
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository  # noqa: E402
+from agent_platform_api.persistence.business_repository import (  # noqa: E402
+    PostgresBusinessRepository,
+)
+from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople  # noqa: E402
 from agent_platform_api.persistence.runtime_repository import (  # noqa: E402
     PostgresRuntimeRepository,
 )
+from agent_platform_api.persistence.task_repository import PostgresTaskRepository  # noqa: E402
 from agent_platform_api.runtime.authorization import RuntimeAuthorization  # noqa: E402
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher  # noqa: E402
+from agent_platform_api.runtime.task_observer import TaskObserver  # noqa: E402
+from agent_platform_api.runtime.task_service import HumanTaskService  # noqa: E402
 from workflow_adapter import WorkflowEngineAdapter  # noqa: E402
 
 
@@ -41,18 +48,31 @@ def main() -> int:
         if health.error or health.engine_version not in ("8.0.0", "8.0.0.0"):
             print("FAIL: approved workflow engine unavailable", flush=True)
             return 1
-        dispatcher = RuntimeDispatcher(
-            PostgresRuntimeRepository(dsn),
-            engine,
-            RuntimeAuthorization(
-                PostgresAccessRepository(dsn),
-                PostgresPrincipalDirectory(dsn),
-                AuthorizationService(CasbinAuthorizationEngine()),
-            ),
+        runtime = PostgresRuntimeRepository(dsn)
+        authorization = RuntimeAuthorization(
+            PostgresAccessRepository(dsn),
+            PostgresPrincipalDirectory(dsn),
+            AuthorizationService(CasbinAuthorizationEngine()),
         )
+        dispatcher = RuntimeDispatcher(runtime, engine, authorization)
+        observer = TaskObserver(
+            HumanTaskService(
+                PostgresTaskRepository(dsn),
+                runtime,
+                PostgresBusinessRepository(dsn),
+                PostgresRuntimePeople(dsn),
+                authorization,
+            ),
+            engine,
+        )
+        instance_cursor = None
         while True:
             for receipt in dispatcher.run_once():
                 print(f"{receipt.id} {receipt.kind} {receipt.state}", flush=True)
+            instances = runtime.active_instances(after_id=instance_cursor)
+            for instance in instances:
+                observer.synchronize(instance.id)
+            instance_cursor = instances[-1].id if len(instances) == 100 else None
             if not args.poll:
                 return 0
             time.sleep(1)  # Queue observation only; workflow Timers are executed by the engine.

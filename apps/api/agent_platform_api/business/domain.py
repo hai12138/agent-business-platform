@@ -329,28 +329,46 @@ class TaskAssignment(Definition):
         return self
 
 
+TaskActionName = Literal[
+    "complete",
+    "submit",
+    "approve",
+    "reject",
+    "return",
+    "claim",
+    "release",
+    "transfer",
+    "delegate",
+    "add_participant",
+    "withdraw",
+    "cancel",
+]
+TaskActor = Literal["assignee", "applicant", "candidate", "delegate", "participant"]
+
+
 class TaskActionDefinition(Definition):
-    action: Literal[
-        "complete",
-        "submit",
-        "approve",
-        "reject",
-        "return",
-        "claim",
-        "release",
-        "transfer",
-        "delegate",
-        "add_participant",
-        "withdraw",
-        "cancel",
-    ]
-    actor: Literal["assignee", "applicant", "candidate", "delegate", "participant"]
+    action: TaskActionName
+    actor: TaskActor
     outcome: str | None = Field(default=None, min_length=1, max_length=100)
     target_node_id: str | None = Field(default=None, min_length=1, max_length=160)
     confirmation: Literal[True] = True
+    additional_actors: tuple[TaskActor, ...] | None = Field(
+        default=None, max_length=4, exclude_if=lambda value: value is None
+    )
+    target_scope: HumanScope | None = Field(default=None, exclude_if=lambda value: value is None)
+    placement: Literal["before", "after", "parallel"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    rule_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def actors(self) -> tuple[TaskActor, ...]:
+        return (self.actor, *(self.additional_actors or ()))
 
     @model_validator(mode="after")
     def explicit_outcome(self) -> Self:
+        if len(set(self.actors)) != len(self.actors):
+            raise ValueError("duplicate task actor")
         if self.action in ("complete", "submit", "approve", "reject", "return"):
             if not self.outcome:
                 raise ValueError("task completion requires an explicit outcome")
@@ -457,6 +475,8 @@ class Blueprint(Definition):
                 if not set(task.editable_field_ids) <= fields:
                     raise ValueError("unknown runtime editable field")
                 for action in task.actions:
+                    if action.rule_id is not None and action.rule_id not in rules:
+                        raise ValueError("unknown task action rule")
                     if action.target_node_id is not None and action.target_node_id not in nodes:
                         raise ValueError("unknown runtime action target")
         if self.workflow and any(

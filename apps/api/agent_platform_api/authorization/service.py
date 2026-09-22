@@ -140,6 +140,22 @@ def _human_task_denial(context: AuthorizationContext) -> str | None:
             TaskActorRelation.CANDIDATE_ROLE in task.allowed_relations
             and bool(set(task.candidate_role_ids) & set(principal.business_roles))
         )
+        or (
+            TaskActorRelation.CANDIDATE_USER in task.allowed_relations
+            and principal.subject.id in task.candidate_user_ids
+        )
+        or (
+            TaskActorRelation.PARTICIPANT in task.allowed_relations
+            and principal.subject.id in task.participant_ids
+        )
+        or (
+            TaskActorRelation.DELEGATE in task.allowed_relations
+            and task.delegate == principal.subject
+        )
+        or (
+            TaskActorRelation.APPLICANT in task.allowed_relations
+            and task.applicant == principal.subject
+        )
     )
     return None if related else "task_relationship_denied"
 

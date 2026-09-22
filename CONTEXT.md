@@ -157,6 +157,11 @@ A versioned node declaration of a possible Human Task operation, distinct from t
 permission and state checks that decide whether a person may perform it.
 _Avoid_: Permission grant, visible button, completed action
 
+**Task Participant**:
+A durable Human work record within one Human Task occurrence, retaining its identity and result
+when assignment, delegation or the enclosing task changes.
+_Avoid_: Permission grant, engine task ID, replaceable history
+
 **Business Timeline**:
 A domain-facing chronology of Business Facts for a Business Instance.
 _Avoid_: Technical Trace, Audit Log

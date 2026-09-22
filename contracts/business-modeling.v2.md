@@ -35,6 +35,13 @@ Human Task Definition:
 - Actions have an exact action name, actor relationship, optional outcome/target_node_id,
   and mandatory confirmation (true only). Completion-family actions require an explicit outcome.
   A node cannot duplicate an action. Actor declarations are not authorization or caller claims.
+- Optional `additional_actors` explicitly permits another handling relationship for the same action,
+  such as a delegate submitting a result and the original assignee subsequently confirming. Duplicate
+  relationships reject. Optional `target_scope`, `placement` (before/after/parallel) and `rule_id`
+  encode the approved target/ordering/predicate choices. Absent extensions are omitted from serialization
+  so existing v2 snapshots retain their shape. Historical incomplete actions remain readable, but TEST
+  compilation rejects missing target scope, delegated-result action, participant order/completion or
+  declared return path. No default engine behavior fills a missing lifecycle declaration.
 - Exact names: complete, submit, approve, reject, return, claim, release, transfer, delegate,
   add_participant, withdraw, cancel. The corresponding S1 permissions are independent grants.
   Lifecycle effects are now fixed by approved CR-S3-002 A; accepting a declaration does not

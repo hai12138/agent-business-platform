@@ -68,6 +68,48 @@ def compile_workflow(blueprint: Blueprint, process_key: str) -> CompiledWorkflow
         ending.update(a for _, a, b in edges if b in ending)
     if set(nodes) != reachable or set(nodes) != ending:
         raise DeploymentNotReady("unreachable or non-terminating workflow")
+    for task in config.human_tasks:
+        completion = [
+            action
+            for action in task.actions
+            if action.action in ("complete", "submit", "approve", "reject", "return")
+        ]
+        actor = "participant" if task.assignment.mode in ("multi_person", "any_one") else "assignee"
+        if not any(actor in action.actors for action in completion):
+            raise DeploymentNotReady("explicit handling completion required")
+        if task.assignment.mode == "pool" and not any(
+            action.action == "claim" and "candidate" in action.actors for action in task.actions
+        ):
+            raise DeploymentNotReady("pool requires explicit claim")
+        if task.assignment.mode in ("multi_person", "any_one") or any(
+            action.action == "add_participant" for action in task.actions
+        ):
+            positive = {
+                action.outcome
+                for action in completion
+                if action.action in ("complete", "submit", "approve")
+            }
+            if len(positive) != 1:
+                raise DeploymentNotReady("participant positive aggregation must be unambiguous")
+        for action in task.actions:
+            if (
+                action.action in ("transfer", "delegate", "add_participant")
+                and action.target_scope is None
+            ):
+                raise DeploymentNotReady("explicit target scope required")
+            if action.action == "add_participant" and (
+                action.placement is None or not any("participant" in c.actors for c in completion)
+            ):
+                raise DeploymentNotReady("explicit participant placement and completion required")
+            if action.action == "delegate" and not any("delegate" in c.actors for c in completion):
+                raise DeploymentNotReady("explicit delegated result action required")
+            if action.action == "return" and not action.target_node_id:
+                raise DeploymentNotReady("declared return path required")
+            if action.target_node_id and not any(
+                source == task.node_id and target == action.target_node_id
+                for _, source, target in edges
+            ):
+                raise DeploymentNotReady("action target must match declared workflow path")
     root = ET.Element(NS + "definitions", {"targetNamespace": "urn:platform:runtime"})
     process = ET.SubElement(root, NS + "process", {"id": process_key, "isExecutable": "true"})
     for element in processes[0]:

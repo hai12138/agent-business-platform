@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -221,3 +222,86 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert worker.returncode == 0, "bounded worker failed (provider output withheld)"
     assert repo.receipt(queued.id).state == "succeeded"
     assert str(queued.id) in worker.stdout
+    from agent_platform_api.persistence.task_repository import PostgresTaskRepository
+    from runtime_fixtures import freeze_human_workflow
+
+    reviewer = identities.create_platform_user()
+    human_version, reviewer_role_id = freeze_human_workflow(runtime_database, actor.id, reviewer.id)
+    roles.assign_user(reviewer_role_id, reviewer.id)
+    access.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        reviewer_role_id,
+        (
+            PermissionPolicy(
+                uuid4(),
+                reviewer_role_id,
+                PermissionDomain.BUSINESS,
+                "complete",
+                "human_task",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=human_version.business_id,
+                business_version_id=human_version.id,
+            ),
+        ),
+        expected_version=access.policy_state()[0],
+        actor_id=administrator.id,
+    )
+    prior = tuple(
+        replace(policy, id=uuid4())
+        for policy in access.policy_snapshot().policies
+        if policy.role_id == starter.id
+    )
+    access.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        starter.id,
+        (
+            *prior,
+            PermissionPolicy(
+                uuid4(),
+                starter.id,
+                PermissionDomain.BUSINESS,
+                "execute",
+                "business_resource",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=human_version.business_id,
+                business_version_id=human_version.id,
+            ),
+        ),
+        expected_version=access.policy_state()[0],
+        actor_id=administrator.id,
+    )
+    human_deploy = runtime.deploy(
+        human_version.business_id,
+        human_version.id,
+        actor_id=actor.id,
+        key="human-deploy",
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(human_deploy.id).state == "succeeded"
+    human_start = runtime.start(
+        BusinessStart(
+            deployment_id=human_deploy.target_id, source="api", idempotency_key="human-start"
+        ),
+        actor_id=actor.id,
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(human_start.id).state == "succeeded"
+    human_instance = repo.instance(human_start.target_id)
+    assert human_instance.process_instance_id is not None
+    engine_tasks = engine.tasks(human_instance.process_instance_id, str(uuid4()))
+    assert engine_tasks.error is None and len(engine_tasks.records) == 1
+    observed_worker = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("worker.py"))],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert observed_worker.returncode == 0, "task observer worker failed (provider output withheld)"
+    task = PostgresTaskRepository(runtime_database).find_engine_task(engine_tasks.records[0].id)
+    assert task is not None and task.state == "assigned" and task.instance_id == human_instance.id
+    assert task.participants[0].user_id == reviewer.id
+    assert any(event.event_type == "task.created" for event in repo.events(human_instance.id))

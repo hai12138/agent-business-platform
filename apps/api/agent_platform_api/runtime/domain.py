@@ -85,9 +85,11 @@ class RuntimeEvent(Definition):
     aggregate_id: UUID
     business_id: UUID
     version_id: UUID
-    actor_id: UUID
+    actor_id: UUID | None
     event_type: str
     revision: int
-    command_id: UUID
+    command_id: UUID | None
     trace_id: UUID
     occurred_at: datetime
+    source: Literal["human", "engine", "system"] = "human"
+    instance_id: UUID | None = None

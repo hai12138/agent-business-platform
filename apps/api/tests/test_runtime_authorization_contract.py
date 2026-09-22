@@ -19,6 +19,61 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.service import AuthorizationService, validate_policy
 
 
+@pytest.mark.parametrize("relation", ["candidate_user", "participant", "delegate", "applicant"])
+def test_runtime_relationship_is_explicit_and_never_a_permission_grant(relation: str) -> None:
+    actor, role = Subject(uuid4(), SubjectKind.HUMAN), uuid4()
+    task = HumanTaskFacts(
+        (TaskActorRelation(relation),),
+        candidate_user_ids=(actor.id,),
+        participant_ids=(actor.id,),
+        delegate=actor,
+        applicant=actor,
+        forbid_self_approval=True,
+    )
+    context = AuthorizationContext(
+        PrincipalFacts(actor, True, business_roles=(role,)),
+        "complete",
+        ResourceFacts(
+            "human_task",
+            PermissionDomain.BUSINESS,
+            uuid4(),
+            business_id=uuid4(),
+            business_version_id=uuid4(),
+            human_task=task,
+        ),
+    )
+    grant = PermissionPolicy(
+        uuid4(),
+        role,
+        PermissionDomain.BUSINESS,
+        "complete",
+        "human_task",
+        DecisionEffect.ALLOW,
+        business_id=context.resource.business_id,
+        business_version_id=context.resource.business_version_id,
+    )
+    service = AuthorizationService(CasbinAuthorizationEngine())
+    assert service.authorize(context, (grant,), policy_version=1).allowed
+    assert not service.authorize(context, (), policy_version=1).allowed
+    for changed in (
+        replace(context.principal, enabled=False),
+        replace(context.principal, business_roles=()),
+        replace(context.principal, subject=Subject(actor.id, SubjectKind.SERVICE)),
+        replace(context.principal, subject=Subject(uuid4(), SubjectKind.HUMAN)),
+    ):
+        assert not service.authorize(
+            replace(context, principal=changed), (grant,), policy_version=1
+        ).allowed
+    unavailable = replace(context.resource, human_task=replace(task, allowed_relations=()))
+    assert not service.authorize(
+        replace(context, resource=unavailable), (grant,), policy_version=1
+    ).allowed
+    approval = replace(context, action="approve")
+    assert not service.authorize(
+        approval, (replace(grant, action="approve"),), policy_version=1
+    ).allowed
+
+
 def test_test_deployment_requires_independent_explicit_platform_grant() -> None:
     role = uuid4()
     actor = Subject(uuid4(), SubjectKind.HUMAN)

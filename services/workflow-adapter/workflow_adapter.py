@@ -1,4 +1,4 @@
-"""Platform-owned REST boundary. Not wired to Business Runtime or public product routes."""
+"""Platform-owned REST boundary for the explicit Runtime worker; no provider-private types."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from http.client import HTTPException
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -30,6 +30,7 @@ class EngineRecord:
     version: int | None = None
     ended: bool | None = None
     business_key: str | None = None
+    node_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class EngineResult:
     engine_version: str | None = None
     error: EngineError | None = None
     records: tuple[EngineRecord, ...] = ()
+    total: int | None = None
 
 
 class WorkflowEnginePort(Protocol):
@@ -49,7 +51,7 @@ class WorkflowEnginePort(Protocol):
     def instance(
         self, instance_id: str, trace_id: str, *, history: bool = False
     ) -> EngineResult: ...
-    def tasks(self, instance_id: str, trace_id: str) -> EngineResult: ...
+    def tasks(self, instance_id: str, trace_id: str, *, offset: int = 0) -> EngineResult: ...
     def complete(self, task_id: str, trace_id: str) -> EngineResult: ...
     def timers(self, instance_id: str, trace_id: str) -> EngineResult: ...
     def find_definitions(self, process_key: str, trace_id: str) -> EngineResult: ...
@@ -184,11 +186,28 @@ class WorkflowEngineAdapter:
                     ("name", "name"),
                     ("key", "key"),
                     ("businessKey", "business_key"),
+                    ("taskDefinitionKey", "node_id"),
                 ):
                     value = row.get(external)
                     if value is not None and not isinstance(value, str):
                         raise ValueError("invalid field")
                     mapped[internal] = value
+                # Older REST shapes expose association links. Extract IDs, never follow URLs.
+                for external, internal, segment in (
+                    ("processDefinitionUrl", "definition_id", "/repository/process-definitions/"),
+                    ("processInstanceUrl", "instance_id", "/runtime/process-instances/"),
+                ):
+                    link = row.get(external)
+                    if mapped[internal] is None and link is not None:
+                        if not isinstance(link, str):
+                            raise ValueError("invalid association")
+                        path = urlsplit(link).path
+                        if segment not in path:
+                            raise ValueError("invalid association")
+                        identifier = path.split(segment, 1)[1]
+                        if not identifier or "/" in identifier:
+                            raise ValueError("invalid association")
+                        mapped[internal] = unquote(identifier)
                 version = row.get("version")
                 if version is not None and type(version) is not int:
                     raise ValueError("invalid version")
@@ -198,7 +217,10 @@ class WorkflowEngineAdapter:
                 if ended is not None and type(ended) is not bool:
                     raise ValueError("invalid lifecycle")
                 records.append(EngineRecord(row["id"], **mapped, version=version, ended=ended))
-            return EngineResult(trace_id, records=tuple(records))
+            total = body.get("total") if collection else None
+            if total is not None and (type(total) is not int or total < len(records)):
+                raise ValueError("invalid collection total")
+            return EngineResult(trace_id, records=tuple(records), total=total)
         except (KeyError, TypeError, ValueError):
             return EngineResult(
                 trace_id, error=EngineError("invalid_engine_response", method != "GET")
@@ -252,11 +274,13 @@ class WorkflowEngineAdapter:
             "GET", prefix + quote(instance_id, safe=""), trace_id, history=history
         )
 
-    def tasks(self, instance_id: str, trace_id: str) -> EngineResult:
+    def tasks(self, instance_id: str, trace_id: str, *, offset: int = 0) -> EngineResult:
+        if type(offset) is not int or offset < 0:
+            return EngineResult(trace_id, error=EngineError("invalid_request"))
         return self._operation(
             "GET",
             "/runtime/tasks?"
-            + urlencode({"processInstanceId": instance_id, "size": 100, "start": 0}),
+            + urlencode({"processInstanceId": instance_id, "size": 100, "start": offset}),
             trace_id,
             collection=True,
         )

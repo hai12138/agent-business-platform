@@ -83,6 +83,15 @@ administered scoped permissions, not new bootstrap grants. S3 must supply author
 relationships/state and enforce the node's versioned action configuration before effects; catalog
 availability is not proof that a runtime endpoint or lifecycle transition is implemented.
 
+CR-S3-001 A1 and CR-S3-002 A additionally permit authoritative task relationship facts for
+`candidate_user`, `participant`, `delegate` and `applicant`. Their typed stable Human IDs come
+only from current Runtime assignment facts; they are not request claims or new grants. Each
+relationship must be explicitly selected by the node/action before the S1 invariant may match it.
+Existing assignee/candidate-role/owner relations and deny rules are unchanged. Service principals,
+disabled users, revoked Business roles, missing independent action grants and forbidden self-approval
+still deny. Delegation does not turn the delegate into the original owner/applicant. Runtime must
+also validate current pool/target scope, node/state/revision and versioned action configuration.
+
 Policy replacement is atomic with version change and Outbox. Every request checks current
 PostgreSQL version and subject/role/membership facts; cached policy material is reusable only
 for that exact version. No cached ALLOW decision survives a request. Bootstrap is local-only,

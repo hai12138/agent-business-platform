@@ -83,3 +83,17 @@ Operational rollback retains records; guarded test down is atomic with the prece
 
 Full task lifecycle, browser integration and final real acceptance are not supplied merely by this
 checkpoint; consult the S3 task for current implementation.
+
+## Human Task fact boundary (CP3)
+
+An engine task observation is internal worker input, not a caller-supplied task API. The platform
+validates exact stored definition/instance and configured node before materializing a stable Human
+Task ID. Repeated observations identify the same task; another engine task on a return path creates
+a new occurrence and retains earlier facts. Participants receive stable work-record IDs, distinct
+from the task and engine identifiers. Initial selection intersects declared selectors, current Human
+facts and independently evaluated action grants. Unresolved selection is intervention, never skip.
+
+Engine-origin events have no fabricated Human actor or command; those fields may be null with an
+explicit engine source. Human commands retain actor/receipt association. Task events carry their
+own aggregate revision and owning instance ID for a unified Timeline. Events and their Outbox rows
+are atomic and retained. This extends evidence typing, not permission to infer Business Status.

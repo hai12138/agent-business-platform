@@ -122,6 +122,17 @@ class PostgresRuntimeRepository:
             raise RuntimeNotFound("instance_not_found")
         return BusinessInstance.model_validate(row)
 
+    def active_instances(self, *, after_id: UUID | None = None) -> tuple[BusinessInstance, ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT * FROM platform_runtime.instances
+                   WHERE workflow_state IN ('running', 'intervention_required')
+                     AND process_instance_id IS NOT NULL
+                     AND (%s::uuid IS NULL OR id > %s) ORDER BY id LIMIT %s""",
+                (after_id, after_id, 100),
+            ).fetchall()
+        return tuple(BusinessInstance.model_validate(row) for row in rows)
+
     def store_instance(self, instance: BusinessInstance, receipt: CommandReceipt) -> None:
         with platform_connection(self._dsn) as connection:
             connection.execute(
@@ -178,9 +189,9 @@ class PostgresRuntimeRepository:
     def events(self, aggregate_id: UUID) -> tuple[RuntimeEvent, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             rows = connection.execute(
-                """SELECT * FROM platform_runtime.events WHERE aggregate_id = %s
+                """SELECT * FROM platform_runtime.events WHERE aggregate_id = %s OR instance_id = %s
                    ORDER BY occurred_at, id""",
-                (aggregate_id,),
+                (aggregate_id, aggregate_id),
             ).fetchall()
         return tuple(RuntimeEvent.model_validate(row) for row in rows)
 

@@ -41,3 +41,18 @@ def test_deployment_rejects_unowned_execution_instead_of_forwarding_xml(mutation
     data["workflow"]["bpmn_xml"] = xml
     with pytest.raises(DeploymentNotReady):
         compile_workflow(Blueprint.model_validate(data), "version_001")
+
+
+@pytest.mark.parametrize("action", ["transfer", "delegate", "add_participant", "return"])
+def test_incomplete_historical_action_is_readable_but_not_deployable(action: str) -> None:
+    data = runtime_blueprint_payload()
+    data["runtime_definition"]["human_tasks"][0]["actions"].append(
+        {
+            "action": action,
+            "actor": "assignee",
+            **({"outcome": "supplement"} if action == "return" else {}),
+        }
+    )
+    version = Blueprint.model_validate(data)
+    with pytest.raises(DeploymentNotReady):
+        compile_workflow(version, "explicit_version")

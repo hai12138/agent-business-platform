@@ -11,8 +11,10 @@ Flowable alone owns its database, credentials, schema migrations, and `ACT_*` ta
 
 Operations: health, deploy BPMN, read deployment/definitions, start by exact definition ID,
 read runtime/history instance, list tasks, complete task, inspect Timer jobs. Timer inspection is
-read-only; there is no execute-job shortcut. Collections are bounded to 100 records in this gate
-adapter; comprehensive paging/product operations remain future integration work.
+read-only; there is no execute-job shortcut. Task reads expose bounded 100-record pages and total;
+the worker validates associations and observes all pages before persisting new occurrences. Other
+gate collection operations remain bounded to 100 records. Missing task observations never imply
+completion. Association URLs in older REST response shapes are parsed for IDs only, never followed.
 
 Every result carries the caller's trace ID, also sent as `X-Correlation-ID`. HTTP authentication is
 server-side Basic authentication; HTTPS/internal isolation is required outside local loopback tests.
@@ -75,6 +77,9 @@ The optional test also discards successful write responses at the adapter bounda
 read-only exact correlation recovers the real deployment/start without duplicate engine records.
 This is injected response loss, not a claim of a real network timeout during those writes; the
 original gate separately checks actual health timeout using a controlled container pause.
+The platform fixture now also freezes a Human workflow through public authoring and real Role
+binding, starts it, and verifies the actual worker persists its real task with a stable platform ID
+and currently authorized participant. This does not yet claim platform task-action execution.
 
 ## Explicit TEST Runtime worker
 

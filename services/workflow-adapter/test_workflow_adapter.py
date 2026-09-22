@@ -9,6 +9,57 @@ import pytest
 from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
 
 
+def test_task_observation_maps_only_identifiers_and_exposes_bounded_paging() -> None:
+    import json
+    from urllib.parse import parse_qs, urlsplit
+
+    queries: list[dict[str, list[str]]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            queries.append(parse_qs(urlsplit(self.path).query))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "data": [
+                            {
+                                "id": "task-1",
+                                "taskDefinitionKey": "review",
+                                "processDefinitionUrl": "http://engine.invalid/repository/process-definitions/exact%3A1",
+                                "processInstanceUrl": "http://engine.invalid/runtime/process-instances/instance-1",
+                            }
+                        ],
+                        "total": 101,
+                        "start": 100,
+                        "size": 1,
+                    }
+                ).encode()
+            )
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        adapter = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}", "fixture", "fixture"
+        )
+        result = adapter.tasks("instance-1", str(uuid4()), offset=100)
+        assert result.error is None and result.total == 101
+        (record,) = result.records
+        assert record.node_id == "review" and record.definition_id == "exact:1"
+        assert record.instance_id == "instance-1"
+        assert queries == [{"processInstanceId": ["instance-1"], "size": ["100"], "start": ["100"]}]
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
+
+
 def test_reconciliation_uses_exact_keys_and_preserves_provider_business_key() -> None:
     import json
     from urllib.parse import parse_qs, urlsplit

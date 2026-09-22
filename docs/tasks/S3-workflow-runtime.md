@@ -16,6 +16,40 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP3 foundation — task observation and Human work semantics
+
+- CP2 continuation saved in local commit `ea1358bf9c015d12ed82b085872fa4a6f9bde03f`; no push.
+- Additive 0010 stores platform Human Tasks and participant work records, guarded retained identities,
+  exact running-instance/configured-node association and terminal facts. Engine observations use
+  explicit source with null Human actor/command rather than fabricated attribution. Task events join
+  the owning instance Timeline and atomic Outbox. Composite disposable rollback retains S1/S2.
+- A standalone worker reads bounded task pages through the REST adapter, validates exact association,
+  and materializes each engine occurrence once. Missing observations never mean completed tasks.
+  Platform assignment combines Frozen node Role binding, current Human/role/unit facts and independent
+  action permission. Typed rules require one match; no eligible person means intervention, not fallback.
+- Approved explicit candidate/participant/delegate/applicant S1 relationship facts do not expand any
+  grant or relax disabled/Service/self-approval checks. New optional action target/placement/actor/rule
+  declarations preserve old v2 serialization; incomplete historical actions remain non-deployable.
+- Public Domain transition tests cover claim/release, all-required/any-one, rejection, delegate result
+  versus owner confirmation, permanent transfer, required before/after/parallel work and withdraw/cancel.
+  This is Human work aggregation, not platform workflow traversal. The planner is not yet exposed as
+  an executable task HTTP command: durable dispatch, real effects and UI acceptance remain to implement.
+- Real Compose `.local/workflow-gate/wf-gate-e5a4efd5fbcd/result.json`: original gate and CP2 checks PASS;
+  additionally a public-authoring Frozen Human workflow starts in real Flowable and its real task becomes
+  a platform task/participant through the actual worker. Earlier `wf-gate-9aa1a674b111` failed because
+  the new test setup reused an immutable policy revision ID; new revision IDs retained the same grants
+  and the corrected run passed. No S1 constraint or assertion was weakened.
+- This remains partial CP3, not final S3: task action persistence/engine execution, extended graph and
+  Timer/status mapping, frontend/browser/Figma and final dynamic A/B/C acceptance are still pending.
+- Checkpoint validation: unchanged full backend **572 PASS in 110.27s**, including dedicated
+  PostgreSQL and S1/S2 regressions; adapter **12 PASS**; Ruff PASS; mypy **144 files PASS**;
+  baseline/boundary (**360 files**, negative self-test)/offline uv lock consistency PASS.
+  Two preceding full runs hit Windows connection error 10048 (one test connection, one fixture
+  teardown); the isolated test passed, and the final unchanged suite passed after TIME_WAIT
+  connections naturally fell from thousands to 116. No OS setting, connection pool, retry,
+  assertion or dependency was changed. This is observed environment correlation, not a proven
+  operating-system root cause. Protected 32-file hashes still match the initial snapshot.
+
 #### CP2 continuation — controlled start, recovery and worker
 
 - Local foundation commit `4e0167558d6e598cd50e828dcc053b7b9e17146d` preserved the first tracer bullet.

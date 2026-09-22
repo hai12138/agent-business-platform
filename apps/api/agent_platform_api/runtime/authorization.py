@@ -2,6 +2,8 @@ from uuid import UUID
 
 from agent_platform_api.authorization.domain import (
     AuthorizationContext,
+    AuthorizationDecision,
+    HumanTaskFacts,
     PermissionDomain,
     ResourceFacts,
     Subject,
@@ -24,6 +26,41 @@ class RuntimeAuthorization:
         authorization: AuthorizationService,
     ) -> None:
         self.repository, self.directory, self.authorization = repository, directory, authorization
+
+    def task_decision(
+        self,
+        subject: Subject,
+        instance: BusinessInstance,
+        task_id: UUID,
+        action: str,
+        facts: HumanTaskFacts,
+        *,
+        owner: Subject | None,
+        trace_id: UUID,
+    ) -> AuthorizationDecision:
+        with self.repository.transaction():
+            snapshot = self.repository.policy_snapshot()
+            if not snapshot.initialized:
+                raise AccessDeniedError()
+            context = AuthorizationContext(
+                self.directory.principal(subject),
+                action,
+                ResourceFacts(
+                    "human_task",
+                    PermissionDomain.BUSINESS,
+                    task_id,
+                    environment="TEST",
+                    business_id=instance.business_id,
+                    business_version_id=instance.version_id,
+                    owner=owner,
+                    human_task=facts,
+                ),
+            )
+            decision = self.authorization.authorize(
+                context, snapshot.policies, policy_version=snapshot.version, trace_id=str(trace_id)
+            )
+            self.repository.append_audit(decision)
+            return decision
 
     def require_deployment(self, subject: Subject, business_id: UUID, trace_id: UUID) -> None:
         with self.repository.transaction():
