@@ -44,8 +44,6 @@ class TaskDispatcher:
                 )
             if observed.records[0].ended is True:
                 return self.commands.advance(receipt, "failed", error_code="task_already_ended")
-            if command.engine_action == "none":
-                return self.commands.advance(receipt, "succeeded")
             record = observed.records[0]
             if command.engine_action == "claim" and (
                 record.assignee is not None or record.owner is not None
@@ -77,6 +75,8 @@ class TaskDispatcher:
                 return self.commands.advance(
                     receipt, "failed", error_code="engine_delegation_pending"
                 )
+            if command.engine_action == "none":
+                return self.commands.advance(receipt, "succeeded")
             result = self.execute(command, receipt)
             if result is None:
                 return self.commands.advance(receipt, "failed", error_code="task_effect_not_ready")
@@ -230,6 +230,8 @@ class TaskDispatcher:
                 and record.delegation_state == "resolved"
             )
         elif command.engine_action == "none":
+            if record.delegation_state == "pending":
+                return receipt
             try:
                 self.service.revalidate(receipt)
             except (AccessDeniedError, RuntimeConflict, RuntimeValidationError):

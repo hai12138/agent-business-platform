@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from xml.etree import ElementTree
 
 from workflow_adapter import (
     EngineRecord,
@@ -322,6 +323,7 @@ def main() -> int:
                     "-o",
                     "pythonpath=apps/api apps/api/tests",
                     "--tb=short",
+                    "--junitxml=" + str(folder / "platform-runtime.xml"),
                     "-q",
                 ],
                 cwd=ROOT,
@@ -333,8 +335,17 @@ def main() -> int:
             if runtime_check.returncode:
                 print(runtime_check.stdout[-4000:], flush=True)
                 raise RuntimeError("platform_runtime_integration_failed")
+            suites = ElementTree.parse(folder / "platform-runtime.xml").getroot()
+            totals = {
+                key: sum(int(suite.get(key, "0")) for suite in suites)
+                for key in ("tests", "failures", "errors", "skipped")
+            }
+            evidence["platform_runtime_tests"] = totals
+            if not totals["tests"] or any(totals[key] for key in ("failures", "errors", "skipped")):
+                raise RuntimeError("platform_runtime_incomplete_acceptance")
             pass_check(
-                "Platform immutable version -> durable deployment -> exact real process instance"
+                "Platform exact-version deployment/start, recovery, task management "
+                "and required-work matrix"
             )
         evidence["fixture_sha256"] = {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in FIXTURES.glob("*.xml")

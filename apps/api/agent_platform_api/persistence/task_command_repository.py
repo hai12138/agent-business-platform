@@ -34,6 +34,29 @@ class PostgresTaskCommandRepository:
                 raise RuntimeNotFound("task_command_not_found")
             return TaskCommand.model_validate(row[0])
 
+    def participant_origin(self, task_id: UUID, participant_id: UUID) -> str | None:
+        """Read immutable successful creation evidence, not a caller-supplied eligibility tag."""
+        needle = Jsonb([{"id": str(participant_id)}])
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT t.payload->'request'->>'action'
+                   FROM platform_runtime.task_commands t
+                   JOIN platform_runtime.commands c ON c.id = t.id
+                   WHERE t.task_id = %s AND c.state = 'succeeded'
+                     AND (t.payload->'after'->'participants') @> %s
+                     AND NOT ((t.payload->'before'->'participants') @> %s)
+                   LIMIT 2""",
+                (task_id, needle, needle),
+            ).fetchall()
+        if len(rows) > 1:
+            raise RuntimeConflict("ambiguous_participant_origin")
+        if not rows:
+            return None
+        origin = rows[0][0]
+        if origin not in ("claim", "transfer", "add_participant"):
+            raise RuntimeConflict("unverified_participant_origin")
+        return str(origin)
+
     def reserve(self, receipt: CommandReceipt, command: TaskCommand) -> None:
         with platform_connection(self._dsn) as connection:
             current = self.tasks.task(command.before.id)

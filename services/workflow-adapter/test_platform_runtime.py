@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
 from agent_platform_api.authorization.domain import (
     DecisionEffect,
@@ -72,6 +73,86 @@ class LostResponseEngine:
 
     def find_instances(self, definition_id: str, business_key: str, trace_id: str) -> EngineResult:
         return self.engine.find_instances(definition_id, business_key, trace_id)
+
+
+@pytest.mark.parametrize("mode", ["designated", "multi_person", "any_one"])
+@pytest.mark.parametrize("placement", [None, "before", "after", "parallel"])
+def test_real_required_work_aggregation(
+    runtime_database: str,
+    mode: str,
+    placement: str | None,
+) -> None:
+    from agent_platform_api.authorization.errors import AccessDeniedError
+    from agent_platform_api.runtime.domain import RuntimeConflict
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+    from agent_platform_api.runtime.task_observer import TaskObserver
+    from runtime_aggregation_fixtures import aggregation_scenario
+
+    scenario = aggregation_scenario(runtime_database, mode, placement)
+    repo = scenario.actions.human.runtime
+    engine = WorkflowEngineAdapter(
+        os.environ["S3_FLOWABLE_URL"],
+        os.environ["S3_FLOWABLE_USER"],
+        os.environ["S3_FLOWABLE_PASSWORD"],
+    )
+    dispatcher = RuntimeDispatcher(repo, engine, scenario.authorization)
+    deployment = scenario.runtime.deploy(
+        scenario.version.business_id,
+        scenario.version.id,
+        actor_id=scenario.applicant,
+        key="deploy",
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(deployment.id).state == "succeeded"
+    start = scenario.runtime.start(
+        BusinessStart(deployment_id=deployment.target_id, source="api", idempotency_key="start"),
+        actor_id=scenario.applicant,
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(start.id).state == "succeeded"
+    (task,) = TaskObserver(scenario.actions.human, engine).synchronize(start.target_id)
+    assert task.state == "assigned"
+    instance = repo.instance(start.target_id)
+    assert instance.process_instance_id is not None
+    first, second, added = scenario.humans
+    worker = TaskDispatcher(scenario.actions, engine)
+
+    def act(actor, action="complete", target=None):
+        receipt = scenario.submit(task.id, actor, action, target)
+        assert worker.dispatch(receipt.id).state == "succeeded"
+        current = scenario.actions.human.tasks.task(task.id)
+        observed = engine.read_task(task.engine_task_id, str(uuid4()), history=True)
+        assert observed.error is None and len(observed.records) == 1
+        assert observed.records[0].ended == (current.state == "completed")
+        return current
+
+    if placement:
+        assert act(first, "add_participant", added).state == "in_progress"
+        if placement in ("before", "after"):
+            with pytest.raises(RuntimeConflict):
+                scenario.submit(task.id, first if placement == "before" else added)
+        if placement == "before":
+            act(added)
+    current = act(first)
+    completed_first = next(p for p in current.participants if p.user_id == first)
+    if mode == "multi_person":
+        assert current.state == "in_progress"
+        current = act(second)
+    elif mode == "any_one":
+        assert next(p for p in current.participants if p.user_id == second).state == "closed"
+        with pytest.raises((RuntimeConflict, AccessDeniedError)):
+            scenario.submit(task.id, second)
+    if placement in ("after", "parallel"):
+        assert current.state == "in_progress"
+        current = act(added)
+    assert current.state == "completed"
+    assert next(p for p in current.participants if p.user_id == first) == completed_first
+    history = engine.instance(instance.process_instance_id, str(uuid4()), history=True)
+    assert history.error is None and history.records[0].ended
+    assert history.records[0].definition_id == instance.definition_id
+    assert (
+        repo.instance(instance.id).business_status_id == scenario.version.blueprint.statuses[0].id
+    )
 
 
 def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
@@ -282,7 +363,9 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert dispatcher.dispatch(human_deploy.id).state == "succeeded"
     human_start = runtime.start(
         BusinessStart(
-            deployment_id=human_deploy.target_id, source="api", idempotency_key="human-start"
+            deployment_id=human_deploy.target_id,
+            source="api",
+            idempotency_key="human-start",
         ),
         actor_id=actor.id,
         trace_id=uuid4(),
@@ -307,7 +390,9 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert any(event.event_type == "task.created" for event in repo.events(human_instance.id))
     from agent_platform_api.authorization.domain import Subject, SubjectKind
     from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
-    from agent_platform_api.persistence.task_command_repository import PostgresTaskCommandRepository
+    from agent_platform_api.persistence.task_command_repository import (
+        PostgresTaskCommandRepository,
+    )
     from agent_platform_api.runtime.task_action_service import TaskActionService
     from agent_platform_api.runtime.task_dispatch import TaskDispatcher
     from agent_platform_api.runtime.task_service import HumanTaskService
@@ -340,7 +425,12 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
             return engine.read_task(task_id, trace_id, history=history)
 
         def complete_task(
-            self, task_id: str, outcome: str, marker: str, command_id: str, trace_id: str
+            self,
+            task_id: str,
+            outcome: str,
+            marker: str,
+            command_id: str,
+            trace_id: str,
         ) -> EngineResult:
             actual = engine.complete_task(task_id, outcome, marker, command_id, trace_id)
             assert actual.error is None, actual
@@ -376,7 +466,11 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     from agent_platform_api.business.domain import TaskActionName
     from agent_platform_api.runtime.task_observer import TaskObserver
 
-    handlers = [reviewer, identities.create_platform_user(), identities.create_platform_user()]
+    handlers = [
+        reviewer,
+        identities.create_platform_user(),
+        identities.create_platform_user(),
+    ]
 
     def pool_definition(data: dict[str, Any], role_id: UUID) -> None:
         node = data["runtime_definition"]["human_tasks"][0]
@@ -417,7 +511,15 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
                 business_id=pool_version.business_id,
                 business_version_id=pool_version.id,
             )
-            for effect in ("read", "claim", "release", "transfer", "delegate", "complete", "cancel")
+            for effect in (
+                "read",
+                "claim",
+                "release",
+                "transfer",
+                "delegate",
+                "complete",
+                "cancel",
+            )
         ),
         expected_version=access.policy_state()[0],
         actor_id=administrator.id,
@@ -457,7 +559,9 @@ def test_frozen_version_deploys_and_starts_through_real_platform_dispatch(
     assert dispatcher.dispatch(pool_deploy.id).state == "succeeded"
     pool_start = runtime.start(
         BusinessStart(
-            deployment_id=pool_deploy.target_id, source="api", idempotency_key="pool-start"
+            deployment_id=pool_deploy.target_id,
+            source="api",
+            idempotency_key="pool-start",
         ),
         actor_id=actor.id,
         trace_id=uuid4(),

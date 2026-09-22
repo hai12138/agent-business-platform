@@ -218,6 +218,30 @@ class TaskActionService:
         ):
             raise AccessDeniedError()
         active = tuple(p for p in task.participants if p.state in OPEN)
+        # A recorded assignment is not a cached eligibility grant. Recover its exact creation
+        # scope from successful immutable commands and re-evaluate current organization facts.
+        if not ("applicant" in action.actors and "applicant" in relations):
+            scope = None
+            if "delegate" in action.actors and "delegate" in relations:
+                delegation = next((a for a in definition.actions if a.action == "delegate"), None)
+                if delegation is None or delegation.target_scope is None:
+                    raise AccessDeniedError()
+                scope = delegation.target_scope
+            else:
+                work = next((p for p in active if p.user_id == subject.id), None)
+                if work is not None:
+                    origin = self.commands.participant_origin(task.id, work.id)
+                    if origin in ("transfer", "add_participant"):
+                        selection = next(
+                            (a for a in definition.actions if a.action == origin), None
+                        )
+                        if selection is None or selection.target_scope is None:
+                            raise AccessDeniedError()
+                        scope = selection.target_scope
+                    elif definition.assignment.mode == "pool":
+                        scope = definition.assignment.scope
+            if scope is not None and not in_human_scope(principal, scope, datetime.now(UTC)):
+                raise AccessDeniedError()
         owner_id = next((p.user_id for p in active if p.placement == "original"), None)
         owner = Subject(owner_id, SubjectKind.HUMAN) if owner_id else None
         delegated_id = next((p.delegate_id for p in active if p.state == "delegated"), None)

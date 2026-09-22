@@ -16,6 +16,34 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP3 continuation — required work and current eligibility
+
+- Prior management checkpoint: `378c898` (local only). No migration, dependency or S1/S2 contract
+  change in this slice. Completed platform participant facts remain immutable.
+- Public Service/Repository tests cover all-required/any-one, every added-work placement, blocked
+  out-of-order handling, repeat dispatch, restart reads, retained earlier results and atomic Outbox.
+  Concurrent opposite outcomes at the same revision reserve only one command and one final result.
+- Regression tests first exposed local-only progress ignoring a pending engine delegation. Dispatch
+  and read-only recovery now refuse that progress; no external write is used to repair the mismatch.
+- Eight scope-revocation negatives first failed for already claimed/transferred/delegated/added work,
+  both at request time and after enqueue. Current eligibility now follows immutable successful
+  creation evidence and the pinned scope; disabling a unit denies the next handling/dispatch while
+  retaining participants. No role or policy grant is inferred from assignment provenance.
+- Real Compose `wf-gate-d6ada4dbfd78` PASS added 12 real designated/multi-person/any-one x
+  no-added-work/before/after/parallel cases to the prior full platform journey. Each observes the
+  real historic task after actions: only final aggregate completion ends it. The prior run
+  `wf-gate-df3a087d5532` failed test collection due to a missing pytest import; adding the test
+  import fixed collection without changing acceptance assertions. Later gate runs also record
+  structured test counts and reject empty/skipped acceptance runs.
+- Latest real Compose `wf-gate-7bbb0a884413` PASS after scope enforcement, with **13 platform
+  integration cases, 0 failures/errors/skips**. Full backend **597 PASS in 154.18s**, including
+  unchanged S1/S2 and PostgreSQL; adapter **19 PASS**; Ruff/mypy (**153 files**) PASS;
+  baseline/boundary (**371 files**, negative self-test)/offline uv consistency PASS. No frontend
+  change since its prior 256 tests/lint/typecheck/build PASS. All 32 protected-file hashes remain
+  unchanged; complete staged diff reviewed. Runtime browser/visual acceptance remains pending.
+- Full CP3/S3 remains pending: rule recovery, return/supplement graph, Timer/status/events,
+  interaction projections, frontend/browser/Figma and final dynamic A/B/C acceptance.
+
 #### CP3 continuation — management effects and owning-instance termination
 
 - Prior completion checkpoint: `78c6694` (local only). No new migration or dependency in this slice.

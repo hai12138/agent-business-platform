@@ -66,6 +66,19 @@ one matching selection and currently eligible Human. Pool scope means any declar
 and, when specified, membership in a declared organization unit; current enabled ancestry applies.
 Duplicate IDs and incompatible assignment shapes reject; missing rules/fields reject.
 
+Recorded work is not a cached scope grant. Every new action and queued dispatch re-evaluates
+the current Human and the declared role/unit scope responsible for that work. A successful
+immutable Claim/Transfer/Add-participant command supplies the creation provenance; delegated
+handling uses the pinned Delegate target scope. Disabling a unit therefore denies subsequent
+handling without deleting participants or history. The independent applicant relationship does
+not inherit a reviewer's scope. Read-only recovery may record a verified effect already executed,
+but cannot execute a new effect under revoked authority.
+
+Multi-person, any-one and required before/after/parallel work use stable platform participant
+facts. Non-final progress never completes the engine task; the one final aggregate outcome does.
+Even local progress requires exact live engine task association and no unresolved delegation.
+The platform does not implement workflow graph traversal or use this aggregation as a Timer.
+
 ## Evidence and rollback
 
 Platform-owned `platform_runtime` stores commands, deployments, events and Outbox. Every SQL
