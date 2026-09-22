@@ -324,6 +324,15 @@ def _target(
 
 def _route(method: str, path: str, body: bytes) -> _Route:
     # RuntimeApplication checks stored resources and current S1 policies in this transaction.
+    if method == "GET" and (
+        path in ("/v1/human-tasks", "/v1/business-instances", "/v1/workflow-deployments")
+        or re.fullmatch(
+            r"/v1/(?:human-tasks/[^/]+/interaction|business-instances/[^/]+/(?:detail|timeline)"
+            r"|workflow-deployments/[^/]+/start-interaction)",
+            path,
+        )
+    ):
+        return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/human-tasks/[^/]+/actions", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/human-tasks/[^/]+", path):

@@ -13,6 +13,7 @@ from agent_platform_api.runtime.domain import (
     RuntimeNotFound,
     WorkflowDeployment,
 )
+from agent_platform_api.runtime.event_order import causal_order
 
 from .connection import platform_connection, require_standalone_dispatch
 from .runtime_events import PostgresRuntimeEvents
@@ -89,6 +90,18 @@ class PostgresRuntimeRepository:
             self.store_receipt(receipt)
             self.append_event(receipt, "deployment.requested")
 
+    def list_deployments(
+        self, *, business_id: UUID | None = None, after_id: UUID | None = None
+    ) -> tuple[WorkflowDeployment, ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT * FROM platform_runtime.deployments
+                   WHERE (%s::uuid IS NULL OR business_id = %s)
+                   AND (%s::uuid IS NULL OR id > %s) ORDER BY id LIMIT %s""",
+                (business_id, business_id, after_id, after_id, 100),
+            ).fetchall()
+            return tuple(WorkflowDeployment.model_validate(row) for row in rows)
+
     def store_receipt(self, receipt: CommandReceipt) -> None:
         with platform_connection(self._dsn) as connection:
             connection.execute(
@@ -133,6 +146,18 @@ class PostgresRuntimeRepository:
                 (after_id, after_id, 100),
             ).fetchall()
         return tuple(BusinessInstance.model_validate(row) for row in rows)
+
+    def list_instances(
+        self, *, business_id: UUID | None = None, after_id: UUID | None = None
+    ) -> tuple[BusinessInstance, ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT * FROM platform_runtime.instances
+                   WHERE (%s::uuid IS NULL OR business_id = %s)
+                   AND (%s::uuid IS NULL OR id > %s) ORDER BY id LIMIT %s""",
+                (business_id, business_id, after_id, after_id, 100),
+            ).fetchall()
+            return tuple(BusinessInstance.model_validate(row) for row in rows)
 
     def has_pending_instance_command(self, instance_id: UUID) -> bool:
         with platform_connection(self._dsn) as connection:
@@ -191,14 +216,14 @@ class PostgresRuntimeRepository:
             )
         )
 
-    def events(self, aggregate_id: UUID) -> tuple[RuntimeEvent, ...]:
+    def events(self, aggregate_id: UUID, *, limit: int | None = None) -> tuple[RuntimeEvent, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             rows = connection.execute(
                 """SELECT * FROM platform_runtime.events WHERE aggregate_id = %s OR instance_id = %s
-                   ORDER BY occurred_at, id""",
-                (aggregate_id, aggregate_id),
+                   ORDER BY occurred_at, id LIMIT %s""",
+                (aggregate_id, aggregate_id, limit),
             ).fetchall()
-        return tuple(RuntimeEvent.model_validate(row) for row in rows)
+        return causal_order(RuntimeEvent.model_validate(row) for row in rows)
 
     def outbox(self) -> tuple[RuntimeEvent, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
@@ -207,7 +232,7 @@ class PostgresRuntimeRepository:
                    JOIN platform_runtime.events e ON e.id = o.event_id
                    ORDER BY e.occurred_at, e.id"""
             ).fetchall()
-        return tuple(RuntimeEvent.model_validate(row) for row in rows)
+        return causal_order(RuntimeEvent.model_validate(row) for row in rows)
 
     def advance(
         self,

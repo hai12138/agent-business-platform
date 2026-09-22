@@ -84,11 +84,15 @@ def test_real_return_supplement_loop_then_engine_timer(
     from typing import Any
     from uuid import UUID
 
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
     from agent_platform_api.authorization.errors import AccessDeniedError
+    from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+    from agent_platform_api.runtime.queries import RuntimeQueries
     from agent_platform_api.runtime.task_dispatch import TaskDispatcher
     from agent_platform_api.runtime.task_observer import TaskObserver
     from runtime_aggregation_fixtures import aggregation_scenario
     from runtime_graph_fixtures import return_timer_blueprint
+    from test_runtime_queries import grant_query_read
 
     elapsed_id, final_id = uuid4(), uuid4()
 
@@ -130,6 +134,9 @@ def test_real_return_supplement_loop_then_engine_timer(
             ]
 
     scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
+    grant_query_read(scenario)
+    grant_query_read(scenario, "business_resource")
+    queries = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
     engine = WorkflowEngineAdapter(
         os.environ["S3_FLOWABLE_URL"],
         os.environ["S3_FLOWABLE_USER"],
@@ -145,6 +152,10 @@ def test_real_return_supplement_loop_then_engine_timer(
         trace_id=uuid4(),
     )
     assert dispatcher.dispatch(deployment.id).state == "succeeded"
+    start_form = queries.start_interaction(
+        deployment.target_id, Subject(scenario.applicant, SubjectKind.HUMAN)
+    )
+    assert start_form.deployment.version_id == scenario.version.id and start_form.deployment.ready
     start = scenario.runtime.start(
         BusinessStart(deployment_id=deployment.target_id, source="api", idempotency_key="loop"),
         actor_id=scenario.applicant,
@@ -155,6 +166,15 @@ def test_real_return_supplement_loop_then_engine_timer(
     worker = TaskDispatcher(scenario.actions, engine)
     (review,) = observer.synchronize(start.target_id)
     assert review.node_id == "review" and review.state == "assigned"
+    reviewer = Subject(scenario.humans[0], SubjectKind.HUMAN)
+    global_work = queries.my_work(reviewer)
+    assert global_work == queries.my_work(reviewer, business_id=scenario.version.business_id)
+    assert global_work.items == (review,)
+    interaction = queries.interaction(review.id, reviewer)
+    assert {action.action for action in interaction.actions if action.enabled} == {
+        "approve",
+        "return",
+    }
     returned = scenario.submit(review.id, scenario.humans[0], "return")
     assert worker.dispatch(returned.id).state == "succeeded"
     (supplement,) = observer.synchronize(start.target_id)
@@ -211,6 +231,15 @@ def test_real_return_supplement_loop_then_engine_timer(
     assert {event.id for event in events} <= {event.id for event in repo.outbox()}
     lifecycle.synchronize(instance.id)
     assert repo.events(instance.id) == events
+    timeline = queries.timeline(instance.id, Subject(scenario.applicant, SubjectKind.HUMAN))
+    assert {event.id for event in timeline.events} == {event.id for event in events}
+    assert (
+        queries.instance_detail(
+            instance.id, Subject(scenario.applicant, SubjectKind.HUMAN)
+        ).summary.workflow_state
+        == "completed"
+    )
+    assert {task.id for task in queries.my_work(reviewer).items} >= {review.id, again.id}
 
 
 @pytest.mark.parametrize("mode", ["designated", "multi_person", "any_one"])

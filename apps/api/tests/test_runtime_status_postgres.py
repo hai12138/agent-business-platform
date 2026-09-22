@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,6 +19,43 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(DSN is None, reason="isolated DB required"),
 ]
+
+
+def test_event_reads_preserve_causality_when_timestamp_and_uuid_order_disagree(
+    runtime_database: str,
+) -> None:
+    from agent_platform_api.persistence.runtime_events import PostgresRuntimeEvents
+    from agent_platform_api.runtime.domain import RuntimeEvent
+
+    scenario = aggregation_scenario(runtime_database, "designated")
+    task = observe_synthetic_engine(scenario)
+    runtime = scenario.actions.human.runtime
+    cause = RuntimeEvent(
+        id=UUID(int=100),
+        aggregate_id=task.id,
+        instance_id=task.instance_id,
+        business_id=scenario.version.business_id,
+        version_id=scenario.version.id,
+        actor_id=scenario.humans[0],
+        event_type="task.action_executed",
+        revision=3,
+        command_id=None,
+        trace_id=uuid4(),
+        occurred_at=datetime.now(UTC),
+    )
+    effect = cause.model_copy(
+        update={
+            "id": UUID(int=1),
+            "event_type": "task.completed",
+            "cause_event_id": cause.id,
+        }
+    )
+    writer = PostgresRuntimeEvents(runtime_database)
+    writer.append(cause, apply_mapping=False)
+    writer.append(effect, apply_mapping=False)
+    assert runtime.events(task.instance_id)[-2:] == (cause, effect)
+    selected = tuple(e for e in runtime.outbox() if e.id in {cause.id, effect.id})
+    assert selected == (cause, effect)
 
 
 def test_completed_task_applies_pinned_mapping_and_atomic_evidence(runtime_database: str) -> None:

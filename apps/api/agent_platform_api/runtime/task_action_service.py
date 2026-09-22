@@ -8,7 +8,11 @@ from agent_platform_api.authorization.domain import (
     TaskActorRelation,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.business.domain import HumanTaskDefinition, TaskAssignment
+from agent_platform_api.business.domain import (
+    HumanTaskDefinition,
+    TaskActionDefinition,
+    TaskAssignment,
+)
 from agent_platform_api.business.version import snapshot_hash
 
 from .assignment import in_human_scope
@@ -282,7 +286,23 @@ class TaskActionService:
                 rule_id not in by_id or evaluate_rule(by_id[rule_id], values) is not True
             ):
                 raise RuntimeConflict("task_rule_not_satisfied")
-        targets: frozenset[UUID] = frozenset()
+        targets = self.eligible_targets(task, instance, definition, action, trace_id=trace_id)
+        if action.target_scope is not None and request.target_user_id not in targets:
+            raise AccessDeniedError()
+        return definition, fields, targets
+
+    def eligible_targets(
+        self,
+        task: HumanTask,
+        instance: BusinessInstance,
+        definition: HumanTaskDefinition,
+        action: TaskActionDefinition,
+        *,
+        trace_id: UUID,
+    ) -> frozenset[UUID]:
+        """Current target eligibility; caller authority and lifecycle remain separately required."""
+        blueprint = self.human.versions.version(instance.business_id, instance.version_id).blueprint
+        role = _node_role(blueprint, definition.node_id)
         if action.target_scope is not None:
             candidates = self.human.people.principals(
                 TaskAssignment(mode="pool", user_ids=(), scope=action.target_scope)
@@ -299,9 +319,9 @@ class TaskActionService:
                     continue
                 target_actor = (
                     "delegate"
-                    if request.action == "delegate"
+                    if action.action == "delegate"
                     else "participant"
-                    if request.action == "add_participant"
+                    if action.action == "add_participant"
                     or definition.assignment.mode in ("multi_person", "any_one")
                     else "assignee"
                 )
@@ -328,7 +348,5 @@ class TaskActionService:
                     and completion.action in ("complete", "submit", "approve", "reject", "return")
                 ):
                     eligible.append(candidate.subject.id)
-            targets = frozenset(eligible)
-            if request.target_user_id not in targets:
-                raise AccessDeniedError()
-        return definition, fields, targets
+            return frozenset(eligible)
+        return frozenset()

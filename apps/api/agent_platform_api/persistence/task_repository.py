@@ -122,6 +122,24 @@ class PostgresTaskRepository:
                     )
                 )
 
+    def list_tasks(
+        self,
+        *,
+        business_id: UUID | None = None,
+        instance_id: UUID | None = None,
+        after_id: UUID | None = None,
+    ) -> tuple[HumanTask, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT t.id FROM platform_runtime.human_tasks t
+                   JOIN platform_runtime.instances i ON i.id = t.instance_id
+                   WHERE (%s::uuid IS NULL OR i.business_id = %s)
+                   AND (%s::uuid IS NULL OR i.id = %s)
+                   AND (%s::uuid IS NULL OR t.id > %s) ORDER BY t.id LIMIT %s""",
+                (business_id, business_id, instance_id, instance_id, after_id, after_id, 100),
+            ).fetchall()
+            return tuple(self.task(row[0]) for row in rows)
+
     def resolve_assignment(self, before: HumanTask, after: HumanTask, *, trace_id: UUID) -> None:
         with platform_connection(self._dsn) as connection:
             immutable = ("id", "instance_id", "engine_task_id", "node_id", "created_at")

@@ -1,0 +1,318 @@
+from uuid import UUID, uuid4
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.domain import Blueprint
+
+from .diagnostics import RuntimeDiagnosticRepository
+from .domain import BusinessInstance, FieldValue, RuntimeConflict, WorkflowDeployment
+from .event_order import causal_order
+from .failures import classify_failure
+from .query_models import (
+    DeploymentOption,
+    DeploymentPage,
+    InstanceDetail,
+    InstancePage,
+    RuntimeAction,
+    RuntimeField,
+    RuntimeNode,
+    RuntimeSummary,
+    RuntimeTimeline,
+    StartInteraction,
+    TaskInteraction,
+    TaskPage,
+)
+from .rules import evaluate_rule
+from .task_action_service import TaskActionService
+from .task_lifecycle import plan_action
+from .tasks import HumanTask, TaskActionRequest
+
+
+class RuntimeQueries:
+    """Shared current-authority projections. A business filter never grants access."""
+
+    def __init__(
+        self, actions: TaskActionService, diagnostics: RuntimeDiagnosticRepository | None = None
+    ) -> None:
+        self.actions, self.human = actions, actions.human
+        self.diagnostics = diagnostics
+
+    def require_human(self, subject: Subject) -> None:
+        principal = self.human.authorization.directory.principal(subject)
+        if (
+            subject.kind is not SubjectKind.HUMAN
+            or not principal.enabled
+            or not principal.facts_complete
+        ):
+            raise AccessDeniedError()
+
+    def my_work(
+        self,
+        subject: Subject,
+        *,
+        business_id: UUID | None = None,
+        instance_id: UUID | None = None,
+        after_id: UUID | None = None,
+    ) -> TaskPage:
+        with self.human.tasks.transaction():
+            self.require_human(subject)
+            rows = self.human.tasks.list_tasks(
+                business_id=business_id, instance_id=instance_id, after_id=after_id
+            )
+            visible: list[HumanTask] = []
+            for task in rows:
+                try:
+                    visible.append(self.actions.read(task.id, subject=subject, trace_id=uuid4()))
+                except AccessDeniedError:
+                    continue
+            return TaskPage(
+                items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
+            )
+
+    def instances(
+        self, subject: Subject, *, business_id: UUID | None = None, after_id: UUID | None = None
+    ) -> InstancePage:
+        with self.human.runtime.transaction():
+            self.require_human(subject)
+            rows = self.human.runtime.list_instances(business_id=business_id, after_id=after_id)
+            visible: list[RuntimeSummary] = []
+            for instance in rows:
+                try:
+                    self.human.authorization.require_instance_read(subject, instance, uuid4())
+                except AccessDeniedError:
+                    continue
+                blueprint = self.human.versions.version(
+                    instance.business_id, instance.version_id
+                ).blueprint
+                visible.append(self.summary(instance, blueprint))
+            return InstancePage(
+                items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
+            )
+
+    def deployment_option(self, deployment: WorkflowDeployment) -> DeploymentOption:
+        version = self.human.versions.version(deployment.business_id, deployment.version_id)
+        return DeploymentOption(
+            id=deployment.id,
+            business_id=deployment.business_id,
+            version_id=deployment.version_id,
+            business_name=version.blueprint.metadata.name,
+            ready=deployment.definition_id is not None,
+        )
+
+    def deployments(
+        self, subject: Subject, *, business_id: UUID | None = None, after_id: UUID | None = None
+    ) -> DeploymentPage:
+        with self.human.runtime.transaction():
+            self.require_human(subject)
+            rows = self.human.runtime.list_deployments(business_id=business_id, after_id=after_id)
+            visible: list[DeploymentOption] = []
+            for deployment in rows:
+                try:
+                    self.human.authorization.require_start(subject, deployment, uuid4())
+                except AccessDeniedError:
+                    try:
+                        self.human.authorization.require_deployment(
+                            subject, deployment.business_id, uuid4()
+                        )
+                    except AccessDeniedError:
+                        continue
+                visible.append(self.deployment_option(deployment))
+            return DeploymentPage(
+                items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
+            )
+
+    def start_interaction(self, deployment_id: UUID, subject: Subject) -> StartInteraction:
+        with self.human.runtime.transaction():
+            self.require_human(subject)
+            deployment = self.human.runtime.deployment(deployment_id)
+            self.human.authorization.require_start(subject, deployment, uuid4())
+            if deployment.definition_id is None:
+                raise RuntimeConflict("deployment_unavailable")
+            blueprint = self.human.versions.version(
+                deployment.business_id, deployment.version_id
+            ).blueprint
+            return StartInteraction(
+                deployment=self.deployment_option(deployment),
+                fields=self.fields(
+                    blueprint, {}, editable_ids=frozenset(f.id for f in blueprint.fields)
+                ),
+            )
+
+    def instance_detail(self, instance_id: UUID, subject: Subject) -> InstanceDetail:
+        with self.human.runtime.transaction():
+            self.require_human(subject)
+            instance = self.human.runtime.instance(instance_id)
+            self.human.authorization.require_instance_read(subject, instance, uuid4())
+            blueprint = self.human.versions.version(
+                instance.business_id, instance.version_id
+            ).blueprint
+            tasks = self.my_work(subject, instance_id=instance.id)
+            return InstanceDetail(
+                summary=self.summary(instance, blueprint),
+                fields=self.fields(blueprint, instance.fields),
+                workflow_nodes=tuple(
+                    RuntimeNode(id=node.id, name=node.name, kind=node.kind)
+                    for node in blueprint.workflow.nodes
+                )
+                if blueprint.workflow
+                else (),
+                tasks=tasks.items,
+                next_task_cursor=tasks.next_cursor,
+            )
+
+    def timeline(self, instance_id: UUID, subject: Subject) -> RuntimeTimeline:
+        with self.human.runtime.transaction():
+            self.require_human(subject)
+            instance = self.human.runtime.instance(instance_id)
+            self.human.authorization.require_instance_read(subject, instance, uuid4())
+            if self.diagnostics is None:
+                raise RuntimeConflict("runtime_diagnostics_unavailable")
+            events = self.human.runtime.events(instance.id, limit=10001)
+            if len(events) > 10000:
+                raise RuntimeConflict("timeline_limit_exceeded")
+            # Technical observation diagnostics have a separate explicitly typed projection.
+            ordered = causal_order(
+                event for event in events if not event.event_type.startswith("runtime.")
+            )
+            return RuntimeTimeline(
+                instance_id=instance.id,
+                events=tuple(ordered),
+                diagnostics=self.diagnostics.current(instance.id),
+            )
+
+    def interaction(self, task_id: UUID, subject: Subject) -> TaskInteraction:
+        with self.human.tasks.transaction():
+            self.require_human(subject)
+            task = self.actions.read(task_id, subject=subject, trace_id=uuid4())
+            instance = self.human.runtime.instance(task.instance_id)
+            blueprint = self.human.versions.version(
+                instance.business_id, instance.version_id
+            ).blueprint
+            if blueprint.runtime_definition is None or blueprint.workflow is None:
+                raise RuntimeConflict("task_node_not_configured")
+            definition = next(
+                t for t in blueprint.runtime_definition.human_tasks if t.node_id == task.node_id
+            )
+            node = next(n for n in blueprint.workflow.nodes if n.id == task.node_id)
+            options: list[RuntimeAction] = []
+            rules = {rule.id: rule for rule in blueprint.rules}
+            for action in definition.actions:
+                failure = None
+                requires_input = False
+                targets: tuple[UUID, ...] = ()
+                try:
+                    if instance.workflow_state != "running":
+                        raise RuntimeConflict("instance_not_running")
+                    if self.human.runtime.has_pending_instance_command(instance.id):
+                        raise RuntimeConflict("instance_command_pending")
+                    request = TaskActionRequest(
+                        action=action.action,
+                        expected_revision=task.revision,
+                        idempotency_key="interaction-projection",
+                        confirmed=True,
+                        comment="Projection only",
+                        target_user_id=subject.id if action.target_scope is not None else None,
+                    )
+                    self.actions.validate(
+                        task, instance, request, subject, uuid4(), validate_inputs=False
+                    )
+                    if (
+                        node.precondition_rule_id is not None
+                        and evaluate_rule(rules[node.precondition_rule_id], instance.fields)
+                        is not True
+                    ):
+                        raise RuntimeConflict("task_rule_not_satisfied")
+                    if action.rule_id is not None:
+                        rule = rules[action.rule_id]
+                        requires_input = bool(
+                            {c.field_id for c in rule.conditions}
+                            & set(definition.editable_field_ids)
+                        )
+                        if not requires_input and evaluate_rule(rule, instance.fields) is not True:
+                            raise RuntimeConflict("task_rule_not_satisfied")
+                    if action.target_scope is not None:
+                        eligible = self.actions.eligible_targets(
+                            task, instance, definition, action, trace_id=uuid4()
+                        )
+                        accepted: list[UUID] = []
+                        for target in sorted(eligible):
+                            try:
+                                plan_action(
+                                    task,
+                                    definition,
+                                    request.model_copy(update={"target_user_id": target}),
+                                    subject.id,
+                                    instance.applicant_id,
+                                    eligible_targets=eligible,
+                                )
+                            except RuntimeConflict:
+                                continue
+                            accepted.append(target)
+                        targets = tuple(accepted)
+                        if not targets:
+                            raise RuntimeConflict("target_human_not_eligible")
+                    else:
+                        plan_action(task, definition, request, subject.id, instance.applicant_id)
+                except AccessDeniedError:
+                    failure = classify_failure("access_denied")
+                except RuntimeConflict as error:
+                    failure = classify_failure(str(error))
+                options.append(
+                    RuntimeAction(
+                        action=action.action,
+                        enabled=failure is None,
+                        requires_reason=action.action in ("reject", "return"),
+                        requires_input=requires_input,
+                        eligible_target_ids=targets,
+                        failure=failure,
+                    )
+                )
+            fields = self.fields(
+                blueprint,
+                instance.fields,
+                node_id=task.node_id,
+                editable_ids=frozenset(definition.editable_field_ids)
+                if any(o.enabled for o in options)
+                else frozenset(),
+            )
+            return TaskInteraction(
+                task=task,
+                summary=self.summary(instance, blueprint),
+                node_name=node.name,
+                fields=fields,
+                actions=tuple(options),
+            )
+
+    def summary(self, instance: BusinessInstance, blueprint: Blueprint) -> RuntimeSummary:
+        label = next(s.label for s in blueprint.statuses if s.id == instance.business_status_id)
+        return RuntimeSummary.from_instance(
+            instance, name=blueprint.metadata.name, status_label=label
+        )
+
+    def fields(
+        self,
+        blueprint: Blueprint,
+        values: dict[str, FieldValue],
+        *,
+        node_id: str | None = None,
+        editable_ids: frozenset[UUID] = frozenset(),
+    ) -> tuple[RuntimeField, ...]:
+        by_id = {field.id: field for field in blueprint.fields}
+        return tuple(
+            RuntimeField(
+                id=ui.field_id,
+                label=ui.label,
+                section=ui.section,
+                field_type=by_id[ui.field_id].field_type,
+                required=by_id[ui.field_id].required,
+                readonly=not (
+                    ui.editable
+                    and ui.field_id in editable_ids
+                    and by_id[ui.field_id].source.kind == "PlatformOwned"
+                ),
+                validation=by_id[ui.field_id].validation,
+                value=values.get(str(ui.field_id)),
+            )
+            for ui in sorted(blueprint.ui_fields, key=lambda ui: (ui.order, str(ui.field_id)))
+            if ui.visible and (node_id is None or not ui.node_ids or node_id in ui.node_ids)
+        )

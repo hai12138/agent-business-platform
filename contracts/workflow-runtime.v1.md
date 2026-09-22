@@ -211,6 +211,37 @@ Operational rollback retains records; guarded test down is atomic with the prece
 Full task lifecycle, browser integration and final real acceptance are not supplied merely by this
 checkpoint; consult the S3 task for current implementation.
 
+## Shared query and Interaction projections (CP5)
+
+All routes below require a currently enabled, fact-complete Human. Service identities cannot use
+these interactive views. The response is a projection, not a grant or a second task store.
+
+| GET route | Result / current authority |
+| --- | --- |
+| `/v1/human-tasks` | `TaskPage`; each row independently checks `human_task/read` and its actor relationship. Optional `business_id` and `instance_id` only narrow results. |
+| `/v1/human-tasks/{id}/interaction` | Task, pinned Business summary, visible node fields and configured action intersection. Same read requirement; each action separately checks current authority/state/rules/target eligibility. |
+| `/v1/business-instances` | `InstancePage` of summaries under exact Business/Version instance read authority; optional `business_id`. No field values in a summary. |
+| `/v1/business-instances/{id}/detail` | Pinned summary, visible UI fields, read-only node metadata and independently readable tasks. Business read does not imply task read. |
+| `/v1/business-instances/{id}/timeline` | Causally ordered retained Business events and separately typed sanitized diagnostics under the instance read authority. No general Trace/Audit access. |
+| `/v1/workflow-deployments` | `DeploymentPage`, optional `business_id`; current deployment or start authority. No executable artifact or engine credential. |
+| `/v1/workflow-deployments/{id}/start-interaction` | Exact ready TEST deployment and visible typed fields under current start authority. Only `api` and `admin_test` sources; confirmation required. |
+
+List queries scan at most 100 stable-ID rows per request. `after_id` and nullable `next_cursor`
+form the keyset contract. Permission filtering can leave a page empty while its cursor is non-null;
+consumers must not interpret that as the end or a total count. Detail includes `next_task_cursor`
+for additional independently authorized task pages. Query filters never supply principal identity.
+
+Interaction fields come only from the pinned visible UI declaration. Editing additionally requires
+the node's declared field set and PlatformOwned source. Rules needing submitted editable values
+set `requires_input`; submission still validates all fields and rules. Target choices reuse current
+server eligibility and lifecycle checks. Projection creates no command, event, assignment or grant.
+Disabled choices carry safe classified reasons. No UI condition replaces final command validation.
+
+Timeline queries reject more than 10,000 events explicitly rather than presenting a truncated
+history as complete. Recorded causal parents precede their effects, including identical timestamps
+and reverse random-ID order. Repository event and Outbox reads share this chronology; no stored
+event timestamp or historical identity is rewritten. Causal cycles fail closed.
+
 ## Human Task fact boundary (CP3)
 
 An engine task observation is internal worker input, not a caller-supplied task API. The platform

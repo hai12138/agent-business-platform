@@ -20,6 +20,16 @@ from .domain import (
     WorkflowDeployment,
 )
 from .failures import RuntimeFailure, classify_failure
+from .queries import RuntimeQueries
+from .query_models import (
+    DeploymentPage,
+    InstanceDetail,
+    InstancePage,
+    RuntimeTimeline,
+    StartInteraction,
+    TaskInteraction,
+    TaskPage,
+)
 from .service import RuntimeService
 from .task_action_service import TaskActionService
 from .tasks import HumanTask, TaskActionRequest
@@ -75,6 +85,84 @@ def get_runtime(request: Request) -> RuntimeApplication:
 
 
 RuntimeDependency = Annotated[RuntimeApplication, Depends(get_runtime)]
+
+
+def get_queries(request: Request) -> RuntimeQueries:
+    app = get_runtime(request)
+    if app.tasks is None:
+        raise HTTPException(503, "task service is not configured")
+    return RuntimeQueries(app.tasks, getattr(request.app.state, "runtime_diagnostics", None))
+
+
+QueryDependency = Annotated[RuntimeQueries, Depends(get_queries)]
+
+
+@router.get("/human-tasks", response_model=TaskPage)
+def my_work(
+    app: RuntimeDependency,
+    queries: QueryDependency,
+    business_id: UUID | None = None,
+    instance_id: UUID | None = None,
+    after_id: UUID | None = None,
+) -> TaskPage:
+    return queries.my_work(
+        app.access.current_subject(),
+        business_id=business_id,
+        instance_id=instance_id,
+        after_id=after_id,
+    )
+
+
+@router.get("/human-tasks/{task_id}/interaction", response_model=TaskInteraction)
+def interaction(task_id: UUID, app: RuntimeDependency, queries: QueryDependency) -> TaskInteraction:
+    return queries.interaction(task_id, app.access.current_subject())
+
+
+@router.get("/business-instances", response_model=InstancePage)
+def instances(
+    app: RuntimeDependency,
+    queries: QueryDependency,
+    business_id: UUID | None = None,
+    after_id: UUID | None = None,
+) -> InstancePage:
+    return queries.instances(
+        app.access.current_subject(), business_id=business_id, after_id=after_id
+    )
+
+
+@router.get("/business-instances/{instance_id}/detail", response_model=InstanceDetail)
+def instance_detail(
+    instance_id: UUID, app: RuntimeDependency, queries: QueryDependency
+) -> InstanceDetail:
+    return queries.instance_detail(instance_id, app.access.current_subject())
+
+
+@router.get("/business-instances/{instance_id}/timeline", response_model=RuntimeTimeline)
+def timeline(
+    instance_id: UUID, app: RuntimeDependency, queries: QueryDependency
+) -> RuntimeTimeline:
+    return queries.timeline(instance_id, app.access.current_subject())
+
+
+@router.get("/workflow-deployments", response_model=DeploymentPage)
+def deployments(
+    app: RuntimeDependency,
+    queries: QueryDependency,
+    business_id: UUID | None = None,
+    after_id: UUID | None = None,
+) -> DeploymentPage:
+    return queries.deployments(
+        app.access.current_subject(), business_id=business_id, after_id=after_id
+    )
+
+
+@router.get(
+    "/workflow-deployments/{deployment_id}/start-interaction", response_model=StartInteraction
+)
+def start_interaction(
+    deployment_id: UUID, app: RuntimeDependency, queries: QueryDependency
+) -> StartInteraction:
+    return queries.start_interaction(deployment_id, app.access.current_subject())
 
 
 @router.post("/human-tasks/{task_id}/actions", status_code=202, response_model=CommandView)

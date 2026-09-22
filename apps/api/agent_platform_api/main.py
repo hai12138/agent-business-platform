@@ -36,6 +36,7 @@ from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
     PostgresPlatformRoleRepository,
 )
+from .persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
 from .persistence.runtime_people import PostgresRuntimePeople
 from .persistence.runtime_repository import PostgresRuntimeRepository
 from .persistence.task_command_repository import PostgresTaskCommandRepository
@@ -97,6 +98,7 @@ def create_app(
     application.include_router(modeling_router)
     application.include_router(runtime_router)
     if database_url:
+        application.state.runtime_diagnostics = PostgresRuntimeDiagnostics(database_url)
         application.state.runtime_service = RuntimeService(
             PostgresRuntimeRepository(database_url), PostgresBusinessRepository(database_url)
         )

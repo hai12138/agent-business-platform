@@ -2,7 +2,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from runtime_fixtures import freeze_human_workflow
-from test_access_http import SecuredHttp, access_request, bearer
+from runtime_http_fixtures import runtime_request as access_request
+from test_access_http import SecuredHttp, bearer
 from test_access_http import secured as secured
 from test_access_postgres import DSN
 from test_access_postgres import database as database
@@ -104,6 +105,99 @@ def test_task_http_enqueues_only_confirmed_current_actor_and_exposes_no_hidden_e
         trace_id=uuid4(),
     )
     assert task.state == "assigned"
+    from dataclasses import replace
+
+    from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+
+    secured.app.state.runtime_diagnostics = PostgresRuntimeDiagnostics(runtime_database)
+    assert (
+        access_request(
+            secured.app,
+            "GET",
+            f"/v1/business-instances/{task.instance_id}/timeline",
+            headers=bearer("reader-token"),
+        )[0]
+        == 403
+    )
+    task_policies = tuple(
+        replace(p, id=uuid4())
+        for p in secured.store.policy_snapshot().policies
+        if p.role_id == role_id
+    )
+    secured.store.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        role_id,
+        (
+            *task_policies,
+            PermissionPolicy(
+                uuid4(),
+                role_id,
+                PermissionDomain.BUSINESS,
+                "read",
+                "business_resource",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+                business_id=version.business_id,
+                business_version_id=version.id,
+            ),
+        ),
+        expected_version=secured.store.policy_state()[0],
+        actor_id=secured.admin_id,
+    )
+    status, instances = access_request(
+        secured.app, "GET", "/v1/business-instances", headers=bearer("reader-token")
+    )
+    assert (
+        status == 200
+        and isinstance(instances, dict)
+        and instances["items"][0]["id"] == str(task.instance_id)
+    )
+    status, detail = access_request(
+        secured.app,
+        "GET",
+        f"/v1/business-instances/{task.instance_id}/detail",
+        headers=bearer("reader-token"),
+    )
+    assert (
+        status == 200
+        and isinstance(detail, dict)
+        and detail["summary"]["version_id"] == str(version.id)
+    )
+    status, timeline = access_request(
+        secured.app,
+        "GET",
+        f"/v1/business-instances/{task.instance_id}/timeline",
+        headers=bearer("reader-token"),
+    )
+    assert status == 200 and isinstance(timeline, dict)
+    assert any(event["event_type"] == "task.created" for event in timeline["events"])
+    assert timeline["diagnostics"] == []
+    status, work = access_request(
+        secured.app, "GET", "/v1/human-tasks", headers=bearer("reader-token")
+    )
+    assert status == 200 and isinstance(work, dict) and work["items"][0]["id"] == str(task.id)
+    status, scoped_work = access_request(
+        secured.app,
+        "GET",
+        f"/v1/human-tasks?business_id={version.business_id}",
+        headers=bearer("reader-token"),
+    )
+    assert status == 200 and scoped_work == work
+    status, interaction = access_request(
+        secured.app, "GET", f"/v1/human-tasks/{task.id}/interaction", headers=bearer("reader-token")
+    )
+    assert status == 200 and isinstance(interaction, dict)
+    assert interaction["summary"]["version_id"] == str(version.id)
+    assert interaction["actions"][0]["enabled"] is True
+    assert (
+        access_request(
+            secured.app,
+            "GET",
+            f"/v1/human-tasks/{task.id}/interaction",
+            headers=bearer("admin-token"),
+        )[0]
+        == 403
+    )
     url = f"/v1/human-tasks/{task.id}/actions"
     body = {
         "action": "complete",

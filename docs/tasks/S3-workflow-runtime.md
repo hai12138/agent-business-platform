@@ -16,6 +16,35 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP5 query foundation — shared facts and server Interaction projection
+
+- Previous recovery checkpoint: `bd429e5` (local only). Shared task/instance/deployment keyset
+  queries and exact-version Interaction/Start projections require current Human and S1 facts.
+  Business filters grant nothing; completion authority does not imply task read, and instance read
+  does not imply task read. Empty filtered pages retain their continuation cursor.
+- Interaction fields come only from the pinned visible UI declaration. Editable fields, action
+  state/rules and eligible targets reuse the authoritative command service. Projection creates no
+  task/event/command; final submission still rechecks every condition. Safe diagnostics are separate
+  from the Business Timeline and do not grant general Trace/Audit access. No migration/dependency.
+- Public PostgreSQL/HTTP tests cover current revocation/disabled/Service denials, exact identity
+  across global/business projections, 101-occurrence pagination, hidden fields, input-dependent
+  rules, current targets, independent instance/task read and causal timelines. The synthetic paging
+  fixture is not a claim of parallel BPMN support. OpenAPI is generated from the typed route models.
+- Full regression first exposed a pre-existing intermittent order defect: same-timestamp causal
+  events were ordered by random UUID. A fixed reverse-ID public Repository regression failed, then
+  passed when event/Outbox/timeline reads honored stored causes. No fact timestamp was rewritten and
+  no old assertion was weakened. Focused event/task/query suite: **15 PASS**.
+- Latest full backend **665 PASS in 204.48s** (unchanged S1/S2, PostgreSQL, rollback). The preceding
+  run had 662 PASS and three Windows 10048 connection-setup failures; after TIME_WAIT returned to
+  zero the unchanged suite passed. No OS setting, connection pool, dependency or retry was added.
+- Real Compose `wf-gate-b15924f0fe6f` **PASS: 15 platform cases, 0 failures/errors/skips**. Actual
+  return/Timer completion now also verifies shared task IDs, declared actions, pinned Start schema,
+  retained timeline and completed detail. Owned services stopped with evidence/volumes retained.
+- Ruff/mypy (**175 files**), baseline, REST boundary (**400 files**, negative self-test), offline
+  uv lock consistency PASS. Frontend work is underway separately and is not part of this checkpoint;
+  its new Service/Repository tests currently pass, but no S3 browser/visual or final acceptance claim.
+  Continue CP5 real frontend and CP6 dynamic A/B/C acceptance. No S4/PROD, push or PR.
+
 #### CP4 recovery continuation — retained intervention and classified failures
 
 - Previous event checkpoint: `f092d80` (local only). Re-observation can resolve an unassigned
