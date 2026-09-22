@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import NoReturn
 from uuid import UUID
 
-import psycopg
 from psycopg import errors
 
 from agent_platform_api.organization.domain import (
@@ -21,6 +20,8 @@ from agent_platform_api.organization.errors import (
     OrganizationNotFoundError,
 )
 
+from .connection import platform_connection
+
 
 class PostgresOrganizationRepository:
     """Psycopg adapter restricted to platform-owned organization and identity schemas."""
@@ -30,7 +31,7 @@ class PostgresOrganizationRepository:
 
     def add_organization(self, organization: Organization) -> Organization:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_organization.organizations
@@ -51,7 +52,7 @@ class PostgresOrganizationRepository:
         return organization
 
     def get_organization(self, organization_id: UUID) -> Organization | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT id, name, code, status, created_at, updated_at
@@ -63,7 +64,7 @@ class PostgresOrganizationRepository:
         return None if row is None else _organization(row)
 
     def update_organization(self, organization: Organization) -> Organization:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             result = connection.execute(
                 """
                 UPDATE platform_organization.organizations
@@ -84,7 +85,7 @@ class PostgresOrganizationRepository:
 
     def add_unit(self, unit: OrganizationUnit) -> OrganizationUnit:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_organization.organization_units
@@ -124,7 +125,7 @@ class PostgresOrganizationRepository:
         return unit
 
     def get_unit(self, unit_id: UUID) -> OrganizationUnit | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT
@@ -146,7 +147,7 @@ class PostgresOrganizationRepository:
 
     def update_unit(self, unit: OrganizationUnit) -> OrganizationUnit:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 result = connection.execute(
                     """
                     UPDATE platform_organization.organization_units
@@ -183,7 +184,7 @@ class PostgresOrganizationRepository:
 
     def delete_unit(self, unit_id: UUID) -> None:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 result = connection.execute(
                     """
                     DELETE FROM platform_organization.organization_units
@@ -197,7 +198,7 @@ class PostgresOrganizationRepository:
             raise OrganizationConflictError("organization unit is referenced") from error
 
     def list_child_units(self, parent_id: UUID) -> tuple[OrganizationUnit, ...]:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 """
                 SELECT
@@ -222,7 +223,7 @@ class PostgresOrganizationRepository:
         self, membership: OrganizationMembership
     ) -> OrganizationMembership:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_organization.organization_memberships
@@ -268,7 +269,7 @@ class PostgresOrganizationRepository:
     def list_memberships_for_user(
         self, platform_user_id: UUID
     ) -> tuple[OrganizationMembership, ...]:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 """
                 SELECT
@@ -293,7 +294,7 @@ class PostgresOrganizationRepository:
     def list_memberships_for_unit(
         self, organization_unit_id: UUID
     ) -> tuple[OrganizationMembership, ...]:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 """
                 SELECT
@@ -318,7 +319,7 @@ class PostgresOrganizationRepository:
     def get_active_primary_membership(
         self, platform_user_id: UUID
     ) -> OrganizationMembership | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT
@@ -345,7 +346,7 @@ class PostgresOrganizationRepository:
         self, binding: ExternalOrganizationBinding
     ) -> ExternalOrganizationBinding:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_organization.external_organization_bindings
@@ -379,7 +380,7 @@ class PostgresOrganizationRepository:
     def get_external_binding(
         self, source: str, external_id: str
     ) -> ExternalOrganizationBinding | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT
@@ -399,7 +400,7 @@ class PostgresOrganizationRepository:
     def list_external_bindings_for_unit(
         self, organization_unit_id: UUID
     ) -> tuple[ExternalOrganizationBinding, ...]:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 """
                 SELECT

@@ -4,6 +4,12 @@ from typing import Literal, TypedDict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .authorization.api import router as access_router
+from .authorization.application import AccessApplication
+from .authorization.configuration import build_access_application_from_environment
+from .authorization.http import AccessMiddleware
+from .authorization.machine import MachineAdministration
+from .authorization.machine_api import router as machine_router
 from .identity.api import router as identity_router
 from .identity.errors import (
     IdentityConflictError,
@@ -17,6 +23,7 @@ from .organization.errors import (
     OrganizationNotFoundError,
 )
 from .organization.service import OrganizationService
+from .persistence.access_machine import PostgresMachineDirectory
 from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
 from .persistence.role_repository import (
@@ -39,7 +46,11 @@ def create_app(
     organization_service: OrganizationService | None = None,
     platform_role_service: PlatformRoleService | None = None,
     business_role_service: BusinessRoleService | None = None,
+    *,
+    access_application: AccessApplication | None = None,
+    machine_administration: MachineAdministration | None = None,
 ) -> FastAPI:
+    """Legacy service-contract composition; production always uses create_production_app."""
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
     if identity_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
@@ -48,9 +59,7 @@ def create_app(
     if organization_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
         if database_url:
-            organization_service = OrganizationService(
-                PostgresOrganizationRepository(database_url)
-            )
+            organization_service = OrganizationService(PostgresOrganizationRepository(database_url))
     if identity_service is not None:
         application.state.identity_service = identity_service
     if organization_service is not None:
@@ -67,6 +76,18 @@ def create_app(
     application.include_router(identity_router)
     application.include_router(organization_router)
     application.include_router(role_router)
+    application.include_router(access_router)
+    application.include_router(machine_router)
+    if access_application is not None:
+        application.state.access_application = access_application
+        application.add_middleware(AccessMiddleware, access=access_application)
+        if machine_administration is None and database_url:
+            machine_administration = MachineAdministration(
+                access_application,
+                PostgresMachineDirectory(database_url),
+            )
+    if machine_administration is not None:
+        application.state.machine_administration = machine_administration
     application.add_exception_handler(IdentityNotFoundError, identity_not_found)
     application.add_exception_handler(IdentityConflictError, identity_conflict)
     application.add_exception_handler(PrincipalDisabledError, principal_disabled)
@@ -77,9 +98,7 @@ def create_app(
     return application
 
 
-async def identity_not_found(
-    _request: Request, _error: Exception
-) -> JSONResponse:
+async def identity_not_found(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=404,
         content={"code": "identity_not_found", "detail": "identity resource not found"},
@@ -100,9 +119,7 @@ async def principal_disabled(_request: Request, _error: Exception) -> JSONRespon
     )
 
 
-async def organization_not_found(
-    _request: Request, _error: Exception
-) -> JSONResponse:
+async def organization_not_found(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=404,
         content={
@@ -122,10 +139,37 @@ async def organization_conflict(_request: Request, _error: Exception) -> JSONRes
     )
 
 
-app = create_app()
+def create_production_app() -> FastAPI:
+    """There is no configuration option to disable the production authorization boundary."""
+    access = build_access_application_from_environment()
+    application = create_app(access_application=access)
+    if access is None:
+        application.add_middleware(AccessMiddleware, access=None)
+    return application
+
+
+app = create_production_app()
 
 
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Return process health without exposing dependency or secret details."""
     return {"status": "ok", "phase": "S0"}
+
+
+def secured_openapi() -> dict[str, object]:
+    from fastapi.openapi.utils import get_openapi
+
+    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})["PlatformBearer"] = {
+        "type": "http",
+        "scheme": "bearer",
+    }
+    for path, operations in schema["paths"].items():
+        if path.startswith("/v1/"):
+            for operation in operations.values():
+                operation["security"] = [{"PlatformBearer": []}]
+    return schema
+
+
+app.openapi = secured_openapi  # type: ignore[method-assign]

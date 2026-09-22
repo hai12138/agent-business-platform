@@ -1,0 +1,17 @@
+from .domain import AuthorizationDecision
+
+
+class LastAdministratorError(ValueError):
+    """A mutation would remove the final recoverable access administrator."""
+
+
+class AccessConflictError(ValueError):
+    """Security state changed or violates a controlled binding/policy invariant."""
+
+
+class AccessDeniedError(PermissionError):
+    """The current request has no authoritative grant."""
+
+    def __init__(self, decision: AuthorizationDecision | None = None) -> None:
+        super().__init__("Access denied.")
+        self.decision = decision

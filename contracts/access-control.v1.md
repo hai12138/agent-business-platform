@@ -38,6 +38,16 @@ must prove those cases; no UI decision can bypass this check.
 Collection queries are filtered server-side using actual resolved records. Scoped permissions
 do not become an unscoped list grant. `all` never crosses resource type, domain, environment or
 Business/Version. The entire current state is checked inside the Application transaction.
+An admitted query records `filtered_query` even when it returns no rows; that receipt means
+per-resource checks remain required, not that every row was granted. A matching all-scope DENY
+rejects the query. Successful policy writes return only their submitted role's new stored rules
+as a write receipt, without requiring or granting an additional policy-read permission.
+
+Creation commands select existing parents by stable ID. The Application validates fixed
+parent-type combinations and loads owner/Organization/path from stored facts, never request
+claims. New-entity contexts have no invented resource ID. Unit moves require authority for
+both source and target container (owning Organization for a root move). The known-disabled
+lifecycle exception is explicit for lifecycle endpoints; ordinary moves/creates cannot use it.
 
 ## HTTP additions
 
@@ -53,6 +63,12 @@ Business/Version. The entire current state is checked inside the Application tra
   flags or unknown fields are rejected. Removed rules remain as closed immutable history.
 - `GET /v1/platform-users` and `GET /v1/platform-users/{id}`: protected read-only existing
   stable User DTOs (ID/type/status/timestamps), not a profile-schema extension.
+- `GET/POST /v1/service-identities/{id}/identity-bindings`, and `DELETE .../{binding_id}`:
+  explicit machine bindings; retained terminal unbind records and cross-kind uniqueness.
+- `GET/POST /v1/service-identities/{id}/business-role-assignments`, and
+  `DELETE .../{assignment_id}`: separate machine Business Role assignments; no Human
+  assignment reuse, no implicit Platform Role or Human Task authority. The stable service
+  parent and concrete child ownership are checked before unbind/revoke.
 
 Existing S1-01/02/03 DTOs and child-ownership rules are retained. The production entry point
 adds authentication/authorization; the isolated legacy service-contract test composition is
@@ -65,6 +81,11 @@ PostgreSQL version and subject/role/membership facts; cached policy material is 
 for that exact version. No cached ALLOW decision survives a request. Bootstrap is local-only,
 one-time, explicit and audited; no bootstrap HTTP endpoint exists. Last administrator removal
 is rejected transactionally, including concurrent changes.
+Initialization persists the exact trusted issuer and environment used by the production
+authentication configuration. Only that issuer's enabled bindings count as recoverable
+administrator access; merely registering another provider cannot bypass the last-admin guard.
+The request's verified issuer/environment must match the durable initialized configuration.
+There is no automatic trust migration on configuration changes.
 
 Migration 0004 adds isolated platform security objects and enforcement constraints without
 rewriting old migrations or deleting Identity/Organization/Role history. Down is test-only;

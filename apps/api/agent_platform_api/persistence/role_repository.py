@@ -24,6 +24,8 @@ from agent_platform_api.role.domain import (
 )
 from agent_platform_api.role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
 
+from .connection import platform_connection
+
 
 @dataclass(frozen=True)
 class _Queries:
@@ -109,7 +111,7 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
     @contextmanager
     def _connection(self) -> Iterator[psycopg.Connection[dict[str, Any]]]:
         try:
-            with psycopg.connect(self._dsn, row_factory=dict_row) as connection:
+            with platform_connection(self._dsn, row_factory=dict_row) as connection:
                 yield connection
         except (errors.UniqueViolation, errors.CheckViolation) as error:
             raise RoleConflictError("role change conflicts with current state") from error

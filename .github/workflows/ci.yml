@@ -69,11 +69,13 @@ jobs:
       - name: Python typecheck
         run: uv run --project apps/api mypy apps/api/agent_platform_api apps/api/tests
 
-      - name: Python and guardrail unit tests
-        run: uv run --project apps/api pytest apps/api/tests tests
-
       - name: Start isolated platform test database
         run: docker compose -f infra/compose.s1-test.yaml up -d --wait
+
+      - name: Python, guardrail and required database regression tests
+        env:
+          S1_TEST_DATABASE_URL: postgresql://s1_identity_test:s1-identity-test-only@127.0.0.1:55432/s1_identity_test
+        run: uv run --project apps/api pytest apps/api/tests tests
 
       - name: PostgreSQL platform integration tests
         env:

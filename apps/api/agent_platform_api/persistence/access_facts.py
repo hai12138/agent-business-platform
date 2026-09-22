@@ -1,0 +1,292 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+
+from agent_platform_api.authorization.catalog import ACTION_CATALOG
+from agent_platform_api.authorization.domain import (
+    MembershipFacts,
+    PermissionDomain,
+    PrincipalFacts,
+    ResourceFacts,
+    Subject,
+    SubjectKind,
+)
+
+from .connection import platform_connection
+
+_PLATFORM_TYPES = frozenset(
+    action.resource_type for action in ACTION_CATALOG if action.domain is PermissionDomain.PLATFORM
+)
+_BUSINESS_TYPES = frozenset(
+    action.resource_type for action in ACTION_CATALOG if action.domain is PermissionDomain.BUSINESS
+)
+
+# Fixed statement selection is not interpolation: every caller value is a bound parameter.
+_RESOURCE_QUERIES = {
+    "platform_user": "SELECT id, status FROM platform_identity.platform_users WHERE id = %s",
+    "identity_provider": "SELECT id FROM platform_identity.identity_providers WHERE id = %s",
+    "identity_binding": """SELECT id, platform_user_id FROM platform_identity.identity_bindings
+        WHERE id = %s""",
+    "service_identity": "SELECT id FROM platform_identity.service_identities WHERE id = %s",
+    "service_identity_binding": """SELECT id, service_identity_id
+        FROM platform_access.service_identity_bindings WHERE id = %s""",
+    "organization": """SELECT id, status FROM platform_organization.organizations
+        WHERE id = %s""",
+    "organization_unit": """SELECT id, organization_id FROM platform_organization.organization_units
+        WHERE id = %s""",
+    "organization_membership": """SELECT id, platform_user_id, organization_unit_id
+        FROM platform_organization.organization_memberships WHERE id = %s""",
+    "external_organization_binding": """SELECT id, organization_id, organization_unit_id
+        FROM platform_organization.external_organization_bindings WHERE id = %s""",
+    "platform_role": "SELECT id FROM platform_role.platform_roles WHERE id = %s",
+    "business_role": "SELECT id FROM platform_role.business_roles WHERE id = %s",
+    "platform_role_assignment": """SELECT id, platform_user_id
+        FROM platform_role.platform_role_assignments WHERE id = %s""",
+    "business_role_assignment": """SELECT id, platform_user_id
+        FROM platform_role.business_role_assignments WHERE id = %s""",
+    "service_role_assignment": """SELECT id, service_identity_id
+        FROM platform_access.service_role_assignments WHERE id = %s""",
+    "permission_policy": "SELECT id FROM platform_access.policy_revisions WHERE id = %s",
+}
+
+_PATH_SQL = """WITH RECURSIVE path AS (
+    SELECT id, organization_id, parent_id, status, ARRAY[id] AS seen, false AS cycle
+    FROM platform_organization.organization_units WHERE id = %s
+    UNION ALL
+    SELECT parent.id, parent.organization_id, parent.parent_id, parent.status,
+           path.seen || parent.id, parent.id = ANY(path.seen)
+    FROM platform_organization.organization_units parent
+    JOIN path ON parent.id = path.parent_id WHERE NOT path.cycle
+)
+SELECT path.*, organization.status AS organization_status
+FROM path LEFT JOIN platform_organization.organizations organization
+ON organization.id = path.organization_id
+ORDER BY cardinality(path.seen) DESC"""
+
+
+@dataclass(frozen=True, slots=True)
+class _UnitPath:
+    organization_id: UUID | None = None
+    ids: tuple[UUID, ...] = ()
+    enabled: bool = False
+    complete: bool = False
+
+
+class PostgresPrincipalDirectory:
+    """Current authoritative platform facts; no provider claims, caches or runtime fixtures."""
+
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+
+    def resolve(self, issuer: str, subject: str) -> Subject | None:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                """SELECT binding.platform_user_id AS id, 'human' AS kind, human.status
+                   FROM platform_identity.identity_bindings binding
+                   JOIN platform_identity.identity_providers provider
+                        ON provider.id = binding.identity_provider_id
+                   LEFT JOIN platform_identity.platform_users human
+                        ON human.id = binding.platform_user_id
+                   WHERE provider.issuer = %s AND binding.subject = %s
+                     AND provider.status = 'enabled' AND binding.status = 'enabled'
+                   UNION ALL
+                   SELECT binding.service_identity_id AS id, 'service' AS kind, service.status
+                   FROM platform_access.service_identity_bindings binding
+                   JOIN platform_identity.identity_providers provider
+                        ON provider.id = binding.identity_provider_id
+                   LEFT JOIN platform_identity.service_identities service
+                        ON service.id = binding.service_identity_id
+                   WHERE provider.issuer = %s AND binding.subject = %s
+                     AND provider.status = 'enabled' AND binding.status = 'enabled'""",
+                (issuer, subject, issuer, subject),
+            ).fetchall()
+            if len(rows) != 1 or rows[0]["status"] != "enabled":
+                return None
+            return Subject(rows[0]["id"], SubjectKind(rows[0]["kind"]))
+
+    def principal(self, subject: Subject) -> PrincipalFacts:
+        if subject.kind not in (SubjectKind.HUMAN, SubjectKind.SERVICE):
+            return PrincipalFacts(subject, enabled=False, facts_complete=False)
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            if subject.kind is SubjectKind.HUMAN:
+                row = connection.execute(
+                    "SELECT status FROM platform_identity.platform_users WHERE id = %s",
+                    (subject.id,),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    "SELECT status FROM platform_identity.service_identities WHERE id = %s",
+                    (subject.id,),
+                ).fetchone()
+            if row is None:
+                return PrincipalFacts(subject, enabled=False, facts_complete=False)
+            if row["status"] != "enabled":
+                return PrincipalFacts(subject, enabled=False)
+            if subject.kind is SubjectKind.SERVICE:
+                roles = connection.execute(
+                    """SELECT role.id FROM platform_access.service_role_assignments assignment
+                       JOIN platform_role.business_roles role ON role.id = assignment.role_id
+                       WHERE assignment.service_identity_id = %s AND assignment.status = 'active'
+                         AND assignment.revoked_at IS NULL AND role.status = 'active'
+                       ORDER BY role.id""",
+                    (subject.id,),
+                ).fetchall()
+                return PrincipalFacts(
+                    subject, enabled=True, business_roles=tuple(role["id"] for role in roles)
+                )
+            platform_roles = connection.execute(
+                """SELECT role.id FROM platform_role.platform_role_assignments assignment
+                   JOIN platform_role.platform_roles role ON role.id = assignment.role_id
+                   WHERE assignment.platform_user_id = %s AND assignment.status = 'active'
+                     AND assignment.revoked_at IS NULL AND role.status = 'active'
+                   ORDER BY role.id""",
+                (subject.id,),
+            ).fetchall()
+            business_roles = connection.execute(
+                """SELECT role.id FROM platform_role.business_role_assignments assignment
+                   JOIN platform_role.business_roles role ON role.id = assignment.role_id
+                   WHERE assignment.platform_user_id = %s AND assignment.status = 'active'
+                     AND assignment.revoked_at IS NULL AND role.status = 'active'
+                   ORDER BY role.id""",
+                (subject.id,),
+            ).fetchall()
+            records = connection.execute(
+                """SELECT organization_unit_id, status, effective_from, effective_to
+                   FROM platform_organization.organization_memberships
+                   WHERE platform_user_id = %s ORDER BY created_at, id""",
+                (subject.id,),
+            ).fetchall()
+            memberships: list[MembershipFacts] = []
+            complete = True
+            for record in records:
+                path = _unit_path(connection, record["organization_unit_id"])
+                complete = complete and path.complete
+                if path.organization_id is not None:
+                    memberships.append(
+                        MembershipFacts(
+                            path.organization_id,
+                            record["organization_unit_id"],
+                            path.ids,
+                            enabled=path.enabled,
+                            active=record["status"] == "active",
+                            effective_from=record["effective_from"],
+                            effective_to=record["effective_to"],
+                        )
+                    )
+            return PrincipalFacts(
+                subject,
+                enabled=True,
+                platform_roles=tuple(role["id"] for role in platform_roles),
+                business_roles=tuple(role["id"] for role in business_roles),
+                memberships=tuple(memberships),
+                facts_complete=complete,
+            )
+
+    def resource(
+        self,
+        resource_type: str,
+        resource_id: UUID | None,
+        environment: str = "default",
+        administrative: bool = False,
+    ) -> ResourceFacts:
+        domain = (
+            PermissionDomain.BUSINESS
+            if resource_type in _BUSINESS_TYPES
+            else PermissionDomain.PLATFORM
+        )
+        missing = ResourceFacts(
+            resource_type,
+            domain,
+            resource_id,
+            environment,
+            administrative_lifecycle=administrative,
+            facts_complete=False,
+        )
+        if resource_type not in _PLATFORM_TYPES:
+            # Runtime resources require their future authoritative directory, never invented facts.
+            return missing
+        if resource_id is None:
+            return ResourceFacts(
+                resource_type,
+                domain,
+                environment=environment,
+                administrative_lifecycle=administrative,
+            )
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(_RESOURCE_QUERIES[resource_type], (resource_id,)).fetchone()
+            if row is None:
+                return missing
+            owner = None
+            if resource_type == "platform_user":
+                owner = Subject(resource_id, SubjectKind.HUMAN)
+            elif resource_type == "service_identity":
+                owner = Subject(resource_id, SubjectKind.SERVICE)
+            elif row.get("platform_user_id") is not None:
+                owner = Subject(row["platform_user_id"], SubjectKind.HUMAN)
+            elif row.get("service_identity_id") is not None:
+                owner = Subject(row["service_identity_id"], SubjectKind.SERVICE)
+            unit_id = (
+                resource_id
+                if resource_type == "organization_unit"
+                else (row.get("organization_unit_id"))
+            )
+            organization_id = row.get("organization_id")
+            organization_enabled = None
+            ancestors: tuple[UUID, ...] = ()
+            complete = True
+            if unit_id is not None:
+                path = _unit_path(connection, unit_id)
+                organization_id, ancestors = path.organization_id, path.ids
+                organization_enabled, complete = path.enabled, path.complete
+            elif resource_type == "organization":
+                organization_id = resource_id
+                organization_enabled = row["status"] == "enabled"
+            elif organization_id is not None:
+                organization = connection.execute(
+                    "SELECT status FROM platform_organization.organizations WHERE id = %s",
+                    (organization_id,),
+                ).fetchone()
+                complete = organization is not None
+                organization_enabled = (
+                    organization is not None and organization["status"] == "enabled"
+                )
+            return ResourceFacts(
+                resource_type,
+                domain,
+                resource_id,
+                environment,
+                organization_id=organization_id,
+                unit_id=unit_id,
+                ancestor_ids=ancestors,
+                organization_enabled=organization_enabled,
+                owner=owner,
+                administrative_lifecycle=administrative,
+                facts_complete=complete,
+            )
+
+
+def _unit_path(connection: psycopg.Connection[dict[str, Any]], unit_id: UUID) -> _UnitPath:
+    rows = connection.execute(_PATH_SQL, (unit_id,)).fetchall()
+    if not rows:
+        return _UnitPath()
+    organization_id = rows[-1]["organization_id"]
+    complete = rows[0]["parent_id"] is None and all(
+        not row["cycle"]
+        and row["organization_id"] == organization_id
+        and row["organization_status"] is not None
+        for row in rows
+    )
+    return _UnitPath(
+        organization_id,
+        tuple(row["id"] for row in rows),
+        enabled=complete
+        and all(
+            row["status"] == "enabled" and row["organization_status"] == "enabled" for row in rows
+        ),
+        complete=complete,
+    )

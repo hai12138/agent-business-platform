@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import NoReturn
 from uuid import UUID
 
-import psycopg
 from psycopg import errors
 
 from agent_platform_api.identity.domain import (
@@ -17,6 +16,8 @@ from agent_platform_api.identity.domain import (
 )
 from agent_platform_api.identity.errors import IdentityConflictError, IdentityNotFoundError
 
+from .connection import platform_connection
+
 
 class PostgresIdentityRepository:
     """Psycopg adapter restricted to the platform-owned identity schema."""
@@ -26,7 +27,7 @@ class PostgresIdentityRepository:
 
     def add_provider(self, provider: IdentityProvider) -> IdentityProvider:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_identity.identity_providers
@@ -47,7 +48,7 @@ class PostgresIdentityRepository:
         return provider
 
     def add_platform_user(self, user: PlatformUser) -> PlatformUser:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             connection.execute(
                 """
                 INSERT INTO platform_identity.platform_users
@@ -59,7 +60,7 @@ class PostgresIdentityRepository:
         return user
 
     def get_platform_user(self, platform_user_id: UUID) -> PlatformUser | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT id, status, created_at, updated_at
@@ -78,7 +79,7 @@ class PostgresIdentityRepository:
         )
 
     def update_platform_user(self, user: PlatformUser) -> PlatformUser:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             result = connection.execute(
                 """
                 UPDATE platform_identity.platform_users
@@ -93,7 +94,7 @@ class PostgresIdentityRepository:
 
     def add_service_identity(self, identity: ServiceIdentity) -> ServiceIdentity:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_identity.service_identities
@@ -113,7 +114,7 @@ class PostgresIdentityRepository:
         return identity
 
     def get_service_identity(self, identity_id: UUID) -> ServiceIdentity | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT id, name, status, created_at, updated_at
@@ -133,7 +134,7 @@ class PostgresIdentityRepository:
         )
 
     def update_service_identity(self, identity: ServiceIdentity) -> ServiceIdentity:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             result = connection.execute(
                 """
                 UPDATE platform_identity.service_identities
@@ -147,7 +148,7 @@ class PostgresIdentityRepository:
         return identity
 
     def get_provider_by_issuer(self, issuer: str) -> IdentityProvider | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT id, name, issuer, status, created_at, updated_at
@@ -169,7 +170,7 @@ class PostgresIdentityRepository:
 
     def add_binding(self, binding: IdentityBinding) -> IdentityBinding:
         try:
-            with psycopg.connect(self._dsn) as connection:
+            with platform_connection(self._dsn) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_identity.identity_bindings
@@ -201,7 +202,7 @@ class PostgresIdentityRepository:
         return binding
 
     def get_binding(self, binding_id: UUID) -> IdentityBinding | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT
@@ -230,7 +231,7 @@ class PostgresIdentityRepository:
         )
 
     def update_binding(self, binding: IdentityBinding) -> IdentityBinding:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             result = connection.execute(
                 """
                 UPDATE platform_identity.identity_bindings
@@ -244,7 +245,7 @@ class PostgresIdentityRepository:
         return binding
 
     def resolve_platform_user_id(self, provider_id: UUID, subject: str) -> UUID | None:
-        with psycopg.connect(self._dsn) as connection:
+        with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """
                 SELECT platform_user_id

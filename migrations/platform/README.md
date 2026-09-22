@@ -5,3 +5,27 @@ The up migration owns only the platform_identity schema. It creates Platform Use
 Application startup does not run migrations automatically. Operators run the reviewed migration through the platform migration owner before starting the API.
 
 The organization migration owns only the platform_organization schema and depends on the platform_identity Platform User table. Apply identity before organization. Roll back organization before identity. The organization down migration removes platform_organization without modifying platform_identity.
+
+## S1 access-control order and rollback
+
+Apply `0001_identity`, `0002_organization`, `0003_role_catalog`, then
+`0004_access_control`. Migration 0004 owns `platform_access`: policy revisions/version/trust state,
+decision audit, pending Outbox, separate machine bindings/Business Role assignments, and a finite
+administrator-action catalog. Its additional triggers on existing platform tables serialize
+security changes, reject cross-kind bindings and preserve a recoverable last administrator.
+It does not rewrite the earlier migrations, consult provider-private schemas or grant anyone
+authority automatically. Explicit operator initialization is a separate local command.
+
+The active trusted issuer/environment are immutable after initialization. A registered provider
+outside that trust configuration cannot count as a backup administrator. Current platform facts
+and policy versions are read within one transaction. V1 uses a PostgreSQL security-state row lock
+to order requests and mutations across processes; this deliberately favors correctness over
+throughput and requires later representative concurrency/performance evaluation.
+
+For the dedicated disposable S1 test database only, reverse 0004 → 0003 → 0002 → 0001.
+The 0004 down script is transactional and uses no CASCADE; a future foreign reference blocks it
+and rolls back the entire down. Tests verify up/down/up and preservation of prior platform users,
+role assignments and history. Do not apply destructive down to a real installation: security
+history is durable evidence. Production rollback stops protected access or deploys a compatible
+still-enforcing application while retaining all security tables. Exposing the pre-enforcement
+application, dropping history or reopening bootstrap is not an approved recovery strategy.

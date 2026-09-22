@@ -1,6 +1,8 @@
 # Platform contracts
 
-Contracts in this directory are versioned interfaces shared across process or runtime seams. They contain platform vocabulary and opaque references, never secrets, provider-private DTOs, permission policy, Business Rules, or prompt instructions.
+Contracts in this directory are versioned interfaces shared across process or runtime seams.
+They contain platform vocabulary, typed policy schemas and opaque references, never secrets,
+provider-private DTOs, deployed grants, executable user policy expressions, Business Rules or prompts.
 
 The S1-01 identity HTTP contract is emitted from the FastAPI application as OpenAPI 3.1. Its versioned /v1 routes and Pydantic request/response models are verified in apps/api/tests/test_identity_api.py; OIDC resolution accepts only the minimal iss and sub claims.
 
@@ -10,3 +12,11 @@ The S1-03 [Role Catalog v1 contract](role-catalog.v1.md) adds separate Platform 
 Business Role catalogs, user assignments and retained lifecycle/history. OpenAPI remains generated
 from typed FastAPI models. Role facts are not permission decisions; the approved role-owned
 Transactional Outbox records pending events without introducing dispatch or authorization enforcement.
+
+The S1-04/05 [Access Control v1 contract](access-control.v1.md) adds verified typed subjects,
+policy/version management, minimal Human User reads and separate machine binding/assignment
+administration. The production `agent_platform_api.main:app` protects every `/v1` operation;
+OpenAPI documents bearer security. Existing catalog DTOs are preserved, but they are no longer
+publicly callable without current authorization. The unchanged S1 service-contract factory tests
+remain isolated from production composition. A raw `iss/sub` resolution request is a protected
+administrative lookup, never authentication or proof that the caller owns that identity.

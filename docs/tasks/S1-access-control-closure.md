@@ -34,6 +34,28 @@ archived evidence, not the current implementation result. No additional producti
 real bootstrap, new dependency or S2 work is authorized. Public Service/Repository, HTTP,
 migration/PostgreSQL and frontend-visible seams in the approved plan are the test boundaries.
 
+### Active checkpoints
+
+- CP1: `308ca8e` — approved scope/admin baseline, terminology, typed-contract specification,
+  approved exact Casbin/SimpleEval lock and license/hash evidence. Baseline/lock checks PASS.
+- CP2: `de5f4d1` — provider-neutral authentication and typed replaceable authorization engine;
+  83 authentication + 71 decision tests PASS. No credentials persisted or real IdP changed.
+- CP3/CP4: migration, atomic policy/Outbox/current-fact enforcement, bounded bootstrap and
+  common HTTP boundary implemented; complete backend regression is 440 PASS, including
+  unchanged S1-01/02/03, PostgreSQL, migration and disposable-target safety tests.
+- CP5: existing frontend API/PKCE/role integration passes 240 tests and Mock browser guards;
+  real API browser acceptance is 7/7 PASS with a synthetic external IdP. No Figma redesign,
+  real Keycloak browser acceptance or full Audit Center claim.
+- CP6: ongoing, not yet a final PASS. Protected-path hashes have remained identical at both
+  checkpoints. No old backend regression test has been changed; CI now starts the isolated DB
+  before the complete suite, preserving the mandatory PostgreSQL gate instead of skipping it.
+
+Security review found an internal trust mismatch: counting an enabled binding to any registered
+provider could leave a last administrator outside the production verifier's single trusted issuer.
+The implementation now durably pins initialization's trusted issuer/environment, checks runtime
+agreement and counts only matching provider bindings. Public negative/concurrent PostgreSQL tests
+PASS. This implements A2's trusted-provider condition; it is not a new IdP trust or recovery rule.
+
 ## Archived pre-approval result
 
 Status: **FAIL — security-decision gate, not a failed implementation test.**
@@ -253,7 +275,7 @@ reviews staged names and full diff, and creates a local commit. Final acceptance
 evidence gate after code completion. Preserve protected file hashes at every checkpoint.
 Keep generated screenshots/logs and downloaded artifacts ignored, not committed.
 
-## Current handoff (pre-approval)
+## Archived handoff (pre-approval, superseded)
 
 | Required field | Current evidence |
 | --- | --- |

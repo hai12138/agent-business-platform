@@ -1,0 +1,497 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from contextvars import Context, copy_context
+from dataclasses import dataclass, replace
+from typing import Any, Literal, cast
+from uuid import UUID
+
+from fastapi.encoders import jsonable_encoder
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from agent_platform_api.authentication import AuthenticationError
+
+from .application import AccessApplication, Operation
+from .domain import AuthorizationDecision, DecisionEffect
+from .errors import AccessConflictError, AccessDeniedError, LastAdministratorError
+
+_REQUEST_LIMIT = 1_048_576
+_RESPONSE_LIMIT = 8_388_608
+
+
+@dataclass(frozen=True)
+class _ListFilter:
+    resource_type: str
+    target_field: str = "id"
+    parent_id: UUID | None = None
+    user_id: UUID | None = None
+    role_kind: str | None = None
+
+
+@dataclass(frozen=True)
+class _Route:
+    operation: Operation | None
+    list_filter: _ListFilter | None = None
+    extra: tuple[Operation, ...] = ()
+
+
+class _RejectedResponse(AccessDeniedError):
+    def __init__(self, messages: list[Message], decision: AuthorizationDecision | None) -> None:
+        super().__init__(decision)
+        self.messages = messages
+
+
+class _BodyTooLarge(ValueError):
+    pass
+
+
+class AccessMiddleware:
+    """Production HTTP boundary: an unconfigured protected API never falls back to open access."""
+
+    def __init__(self, app: ASGIApp, access: AccessApplication | None) -> None:
+        self.app = app
+        self.access = access
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = _application_path(scope)
+        protected = path == "/v1" or path.startswith("/v1/")
+        if scope["type"] == "websocket" and protected:
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http" or not protected:
+            await self.app(scope, receive, send)
+            return
+        if self.access is None:
+            await _error(scope, receive, send, 503, "access_unavailable")
+            return
+        try:
+            token = _bearer(scope)
+            body = await _body(receive)
+            messages = await self._protected(scope, body, token)
+        except _RejectedResponse as error:
+            messages = error.messages
+        except AuthenticationError:
+            await _error(scope, receive, send, 401, "authentication_required")
+            return
+        except AccessDeniedError as error:
+            payload: dict[str, object] = {"code": "access_denied", "detail": "Access denied."}
+            if error.decision is not None:
+                payload.update(cast(dict[str, object], jsonable_encoder(error.decision)))
+            await JSONResponse(payload, status_code=403)(scope, receive, send)
+            return
+        except LastAdministratorError:
+            await _error(scope, receive, send, 409, "last_administrator")
+            return
+        except AccessConflictError:
+            await _error(scope, receive, send, 409, "access_conflict")
+            return
+        except _BodyTooLarge:
+            await _error(scope, receive, send, 413, "request_too_large")
+            return
+        except Exception:
+            await _error(scope, receive, send, 503, "access_unavailable")
+            return
+        for message in messages:
+            await send(message)
+
+    async def _protected(self, scope: Scope, body: bytes, token: str) -> list[Message]:
+        assert self.access is not None
+        access = self.access
+        context = copy_context()
+        manager = access.authenticated(token)
+        # A contended synchronous PostgreSQL latch must never block the ASGI event loop.
+        await run_in_threadpool(context.run, manager.__enter__)
+        try:
+            route, admission = await run_in_threadpool(context.run, _admit, access, scope, body)
+            messages: list[Message] = []
+            sent_body = False
+            size = 0
+
+            async def receive() -> Message:
+                nonlocal sent_body
+                if sent_body:
+                    return {"type": "http.disconnect"}
+                sent_body = True
+                return {"type": "http.request", "body": body, "more_body": False}
+
+            async def send(message: Message) -> None:
+                nonlocal size
+                if message["type"] not in ("http.response.start", "http.response.body"):
+                    raise RuntimeError("unsupported protected response")
+                size += len(message.get("body", b""))
+                if size > _RESPONSE_LIMIT:
+                    raise RuntimeError("protected response too large")
+                messages.append(dict(message))
+
+            async def invoke() -> None:
+                await self.app(scope, receive, send)
+
+            await asyncio.create_task(invoke(), context=context)
+            status, _ = _response(messages)
+            if status >= 400:
+                if admission is None and route.operation is not None:
+                    admission = await run_in_threadpool(
+                        context.run,
+                        access.decide,
+                        route.operation.action,
+                        route.operation.resource_type,
+                        route.operation.resource_id,
+                    )
+                failed = (
+                    None
+                    if admission is None
+                    else replace(
+                        admission,
+                        decision=DecisionEffect.DENY,
+                        decision_code="request_failed",
+                        reason="Access denied.",
+                    )
+                )
+                if status >= 500:
+                    response = JSONResponse(
+                        {
+                            "code": "access_unavailable",
+                            "detail": "Protected access is unavailable.",
+                        },
+                        status_code=503,
+                    )
+                    messages = [
+                        {
+                            "type": "http.response.start",
+                            "status": 503,
+                            "headers": response.raw_headers,
+                        },
+                        {"type": "http.response.body", "body": response.body, "more_body": False},
+                    ]
+                raise _RejectedResponse(messages, failed)
+            if route.list_filter is not None:
+                messages = await run_in_threadpool(
+                    context.run,
+                    _filter_response,
+                    access,
+                    route.list_filter,
+                    messages,
+                )
+        except BaseException as error:
+            await _exit(context, manager, error)
+            raise
+        await _exit(context, manager, None)
+        return messages
+
+
+async def _exit(context: Context, manager: Any, error: BaseException | None) -> None:
+    await run_in_threadpool(
+        context.run,
+        manager.__exit__,
+        None if error is None else type(error),
+        error,
+        None if error is None else error.__traceback__,
+    )
+
+
+async def _error(scope: Scope, receive: Receive, send: Send, status: int, code: str) -> None:
+    detail = "Authentication required." if status == 401 else "Protected request was not completed."
+    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+    await JSONResponse({"code": code, "detail": detail}, status_code=status, headers=headers)(
+        scope, receive, send
+    )
+
+
+def _bearer(scope: Scope) -> str:
+    values = [value for key, value in scope.get("headers", []) if key.lower() == b"authorization"]
+    if len(values) != 1:
+        raise AuthenticationError()
+    match = re.fullmatch(rb"(?i:Bearer) ([A-Za-z0-9\-._~+/]+=*)", values[0])
+    if match is None:
+        raise AuthenticationError()
+    return match.group(1).decode("ascii")
+
+
+async def _body(receive: Receive) -> bytes:
+    result = bytearray()
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            raise AuthenticationError()
+        result.extend(message.get("body", b""))
+        if len(result) > _REQUEST_LIMIT:
+            raise _BodyTooLarge()
+        if not message.get("more_body", False):
+            return bytes(result)
+
+
+def _response(messages: list[Message]) -> tuple[int, bytes]:
+    starts = [message for message in messages if message["type"] == "http.response.start"]
+    bodies = [message for message in messages if message["type"] == "http.response.body"]
+    if len(starts) != 1 or not bodies or bodies[-1].get("more_body", False):
+        raise RuntimeError("incomplete protected response")
+    return cast(int, starts[0]["status"]), b"".join(message.get("body", b"") for message in bodies)
+
+
+def _admit(
+    access: AccessApplication, scope: Scope, body: bytes
+) -> tuple[_Route, AuthorizationDecision | None]:
+    try:
+        route = _route(scope["method"], _application_path(scope), body)
+    except (ValueError, TypeError, KeyError):
+        route = _Route(Operation("unknown", "unknown"))
+    if route.operation is None:
+        return route, None
+    if route.list_filter is None:
+        decision = access.require(route.operation)
+    else:
+        access.require_query(route.operation)
+        decision = None
+    for operation in route.extra:
+        access.require(operation)
+    return route, decision
+
+
+def _application_path(scope: Scope) -> str:
+    """Match the router's ASGI mount/root-path segment semantics without rewriting its scope."""
+    path = cast(str, scope.get("path", ""))
+    root_path = cast(str, scope.get("root_path", ""))
+    if root_path and path.startswith(root_path):
+        relative = path[len(root_path) :]
+        if not relative or relative.startswith("/"):
+            return relative
+    return path
+
+
+def _filter_response(
+    access: AccessApplication, rule: _ListFilter, messages: list[Message]
+) -> list[Message]:
+    status, body = _response(messages)
+    if status != 200:
+        raise RuntimeError("unexpected protected query status")
+    rows = json.loads(body)
+    if not isinstance(rows, list):
+        raise RuntimeError("unexpected protected query shape")
+    visible: list[dict[str, object]] = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            raise RuntimeError("unexpected protected query row")
+        UUID(row["id"])
+        target = UUID(row[rule.target_field])
+        if rule.parent_id is not None and target != rule.parent_id:
+            raise RuntimeError("query parent does not match")
+        if rule.user_id is not None and UUID(row["platform_user_id"]) != rule.user_id:
+            raise RuntimeError("query user does not match")
+        if rule.role_kind is not None and row.get("role_kind") != rule.role_kind:
+            raise RuntimeError("query role catalog does not match")
+        if access.decide("read", rule.resource_type, target).allowed:
+            visible.append(row)
+    encoded = json.dumps(visible, separators=(",", ":")).encode("utf-8")
+    start = next(dict(message) for message in messages if message["type"] == "http.response.start")
+    start["headers"] = [
+        (key, value) for key, value in start.get("headers", []) if key.lower() != b"content-length"
+    ] + [(b"content-length", str(len(encoded)).encode())]
+    return [start, {"type": "http.response.body", "body": encoded, "more_body": False}]
+
+
+def _json_object(body: bytes) -> dict[str, object]:
+    value = json.loads(body)
+    if not isinstance(value, dict):
+        raise ValueError("target selector requires an object")
+    return value
+
+
+def _uuid(value: object) -> UUID:
+    if not isinstance(value, str):
+        raise ValueError("target requires a stable ID")
+    return UUID(value)
+
+
+def _target(
+    action: str,
+    resource: str,
+    kind: Literal["platform_user", "organization", "organization_unit"],
+    target: UUID,
+    organization_id: UUID | None = None,
+) -> Operation:
+    return Operation(
+        action,
+        resource,
+        target_resource_type=kind,
+        target_resource_id=target,
+        context_organization_id=organization_id,
+    )
+
+
+def _route(method: str, path: str, body: bytes) -> _Route:
+    if (method, path) in (
+        ("GET", "/v1/access/session"),
+        ("GET", "/v1/access/catalog"),
+        ("POST", "/v1/access/decisions"),
+        ("GET", "/v1/platform-users"),
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/platform-users/[^/]+", path):
+        _uuid(path.rsplit("/", 1)[-1])
+        return _Route(None)
+    if method in ("GET", "PUT") and (
+        match := re.fullmatch(r"/v1/access/role-policies/(platform|business)/([^/]+)", path)
+    ):
+        _uuid(match[2])
+        return _Route(None)
+    # These six exact routes enforce current authority and child ownership in
+    # MachineAdministration. Unknown methods/paths remain denied below.
+    if method in ("GET", "POST") and (
+        match := re.fullmatch(
+            r"/v1/service-identities/([^/]+)/(identity-bindings|business-role-assignments)",
+            path,
+        )
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if method == "DELETE" and (
+        match := re.fullmatch(
+            r"/v1/service-identities/([^/]+)/(identity-bindings|business-role-assignments)/([^/]+)",
+            path,
+        )
+    ):
+        _uuid(match[1])
+        _uuid(match[3])
+        return _Route(None)
+    collection = {
+        ("POST", "/v1/identity-providers"): ("create", "identity_provider"),
+        ("POST", "/v1/platform-users"): ("create", "platform_user"),
+        ("POST", "/v1/service-identities"): ("create", "service_identity"),
+        ("POST", "/v1/organizations"): ("create", "organization"),
+        ("POST", "/v1/identity-resolutions"): ("read", "identity_binding"),
+    }.get((method, path))
+    if collection:
+        return _Route(Operation(*collection))
+    for route, resource, action in (
+        (r"/v1/platform-users/([^/]+)", "platform_user", "update"),
+        (r"/v1/service-identities/([^/]+)", "service_identity", "update"),
+        (r"/v1/organizations/([^/]+)", "organization", "update"),
+        (r"/v1/organization-units/([^/]+)/lifecycle", "organization_unit", "update"),
+        (r"/v1/identity-bindings/([^/]+)", "identity_binding", "delete"),
+        (r"/v1/organization-units/([^/]+)", "organization_unit", "delete"),
+    ):
+        if method == ("DELETE" if action == "delete" else "PATCH") and (
+            match := re.fullmatch(route, path)
+        ):
+            return _Route(
+                Operation(
+                    action, resource, _uuid(match[1]), administrative_lifecycle=action == "update"
+                )
+            )
+    if method == "POST" and (
+        match := re.fullmatch(r"/v1/platform-users/([^/]+)/identity-bindings", path)
+    ):
+        return _Route(_target("create", "identity_binding", "platform_user", _uuid(match[1])))
+    if method == "POST" and (match := re.fullmatch(r"/v1/organizations/([^/]+)/units", path)):
+        organization = _uuid(match[1])
+        parent = _json_object(body).get("parent_id")
+        return _Route(
+            _target(
+                "create",
+                "organization_unit",
+                "organization" if parent is None else "organization_unit",
+                organization if parent is None else _uuid(parent),
+                organization,
+            )
+        )
+    if method == "POST" and path == "/v1/organization-memberships":
+        return _Route(
+            _target(
+                "create",
+                "organization_membership",
+                "organization_unit",
+                _uuid(_json_object(body)["organization_unit_id"]),
+            )
+        )
+    if method == "POST" and path == "/v1/external-organization-bindings":
+        payload = _json_object(body)
+        selected_organization = payload.get("organization_id")
+        unit = payload.get("organization_unit_id")
+        if (selected_organization is None) == (unit is None):
+            raise ValueError("one external target required")
+        return _Route(
+            _target(
+                "create",
+                "external_organization_binding",
+                "organization_unit" if unit is not None else "organization",
+                _uuid(unit if unit is not None else selected_organization),
+            )
+        )
+    if method == "PATCH" and (
+        match := re.fullmatch(r"/v1/organization-units/([^/]+)/parent", path)
+    ):
+        parent = _json_object(body)["parent_id"]
+        source = Operation("update", "organization_unit", _uuid(match[1]))
+        extra = (
+            _target("update", "organization", "organization_unit", _uuid(match[1]))
+            if parent is None
+            else Operation("update", "organization_unit", _uuid(parent)),
+        )
+        return _Route(source, extra=extra)
+    if method == "GET" and (
+        match := re.fullmatch(r"/v1/organization-units/([^/]+)/(path|ancestors|descendants)", path)
+    ):
+        return _Route(
+            Operation("read", "organization_unit", _uuid(match[1])),
+            _ListFilter("organization_unit"),
+        )
+    if method == "GET" and (
+        match := re.fullmatch(r"/v1/platform-users/([^/]+)/organization-memberships", path)
+    ):
+        user_id = _uuid(match[1])
+        return _Route(
+            _target("read", "organization_membership", "platform_user", user_id),
+            _ListFilter("organization_membership", user_id=user_id),
+        )
+    for kind in ("platform", "business"):
+        resource, assignment = f"{kind}_role", f"{kind}_role_assignment"
+        root = f"/v1/{kind}-roles"
+        if path == root and method in ("GET", "POST"):
+            return _Route(
+                Operation("read" if method == "GET" else "create", resource),
+                _ListFilter(resource, role_kind=kind) if method == "GET" else None,
+            )
+        if method in ("GET", "DELETE") and (match := re.fullmatch(root + r"/([^/]+)", path)):
+            return _Route(
+                Operation("read" if method == "GET" else "delete", resource, _uuid(match[1]))
+            )
+        if method == "PATCH" and (match := re.fullmatch(root + r"/([^/]+)/lifecycle", path)):
+            return _Route(Operation("update", resource, _uuid(match[1])))
+        if method in ("GET", "POST") and (
+            match := re.fullmatch(root + r"/([^/]+)/assignments", path)
+        ):
+            role = _uuid(match[1])
+            return _Route(
+                Operation("read" if method == "GET" else "assign", assignment, role),
+                _ListFilter(assignment, "role_id", role, role_kind=kind)
+                if method == "GET"
+                else None,
+            )
+        if method == "DELETE" and (
+            match := re.fullmatch(root + r"/([^/]+)/assignments/([^/]+)", path)
+        ):
+            return _Route(
+                Operation("revoke", assignment, _uuid(match[1]), child_id=_uuid(match[2]))
+            )
+        if method == "GET" and (
+            match := re.fullmatch(r"/v1/platform-users/([^/]+)/" + kind + r"-roles", path)
+        ):
+            return _Route(
+                _target("read", resource, "platform_user", _uuid(match[1])),
+                _ListFilter(resource, role_kind=kind),
+            )
+        if method == "GET" and (
+            match := re.fullmatch(
+                r"/v1/platform-users/([^/]+)/" + kind + r"-role-assignments", path
+            )
+        ):
+            user_id = _uuid(match[1])
+            return _Route(
+                _target("read", assignment, "platform_user", user_id),
+                _ListFilter(assignment, "role_id", user_id=user_id, role_kind=kind),
+            )
+    return _Route(Operation("unknown", "unknown"))
