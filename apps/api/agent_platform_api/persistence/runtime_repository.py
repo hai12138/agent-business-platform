@@ -15,6 +15,7 @@ from agent_platform_api.runtime.domain import (
 )
 
 from .connection import platform_connection, require_standalone_dispatch
+from .runtime_events import PostgresRuntimeEvents
 
 
 class PostgresRuntimeRepository:
@@ -133,6 +134,18 @@ class PostgresRuntimeRepository:
             ).fetchall()
         return tuple(BusinessInstance.model_validate(row) for row in rows)
 
+    def has_pending_instance_command(self, instance_id: UUID) -> bool:
+        with platform_connection(self._dsn) as connection:
+            return (
+                connection.execute(
+                    """SELECT 1 FROM platform_runtime.task_commands t
+                   JOIN platform_runtime.commands c ON c.id = t.id WHERE t.instance_id = %s
+                   AND c.state IN ('pending', 'dispatching', 'outcome_unknown') LIMIT 1""",
+                    (instance_id,),
+                ).fetchone()
+                is not None
+            )
+
     def store_instance(self, instance: BusinessInstance, receipt: CommandReceipt) -> None:
         with platform_connection(self._dsn) as connection:
             connection.execute(
@@ -162,29 +175,21 @@ class PostgresRuntimeRepository:
             self.append_event(receipt, "instance.start_requested")
 
     def append_event(self, receipt: CommandReceipt, event_type: str) -> None:
-        with platform_connection(self._dsn) as connection:
-            identifier = uuid4()
-            connection.execute(
-                """INSERT INTO platform_runtime.events
-                   (id, aggregate_id, business_id, version_id, actor_id, event_type,
-                    revision, command_id, trace_id, occurred_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (
-                    identifier,
-                    receipt.target_id,
-                    receipt.business_id,
-                    receipt.version_id,
-                    receipt.actor_id,
-                    event_type,
-                    receipt.revision,
-                    receipt.id,
-                    receipt.trace_id,
-                    receipt.updated_at,
-                ),
+        PostgresRuntimeEvents(self._dsn).append(
+            RuntimeEvent(
+                id=uuid4(),
+                aggregate_id=receipt.target_id,
+                instance_id=receipt.target_id if receipt.kind == "start" else None,
+                business_id=receipt.business_id,
+                version_id=receipt.version_id,
+                actor_id=receipt.actor_id,
+                event_type=event_type,
+                revision=receipt.revision,
+                command_id=receipt.id,
+                trace_id=receipt.trace_id,
+                occurred_at=receipt.updated_at,
             )
-            connection.execute(
-                "INSERT INTO platform_runtime.outbox (event_id) VALUES (%s)", (identifier,)
-            )
+        )
 
     def events(self, aggregate_id: UUID) -> tuple[RuntimeEvent, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:

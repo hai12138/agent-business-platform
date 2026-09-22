@@ -176,6 +176,16 @@ _Avoid_: Frontend countdown, polling delay, automatic Business completion
 A domain-facing chronology of Business Facts for a Business Instance.
 _Avoid_: Technical Trace, Audit Log
 
+**Business Status Mapping**:
+A versioned rule relating an observed Runtime Event and the current Business Status to an explicit
+Business conclusion; task or workflow completion alone is not that conclusion.
+_Avoid_: Engine state alias, inferred success, default approval
+
+**Engine Occurrence**:
+One observed execution of a configured workflow element, distinct from the element definition;
+repeated visits retain separate occurrences while repeated observations describe the same fact.
+_Avoid_: Platform Instance ID, node definition ID, permission grant
+
 **Technical Trace**:
 Execution and integration diagnostics for operators and engineers.
 _Avoid_: Business Timeline, Audit Log

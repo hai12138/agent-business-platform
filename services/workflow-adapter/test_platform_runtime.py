@@ -75,7 +75,11 @@ class LostResponseEngine:
         return self.engine.find_instances(definition_id, business_key, trace_id)
 
 
-def test_real_return_supplement_loop_then_engine_timer(runtime_database: str) -> None:
+@pytest.mark.parametrize("explicit_status_mapping", [False, True])
+def test_real_return_supplement_loop_then_engine_timer(
+    runtime_database: str,
+    explicit_status_mapping: bool,
+) -> None:
     import time
     from typing import Any
     from uuid import UUID
@@ -85,6 +89,8 @@ def test_real_return_supplement_loop_then_engine_timer(runtime_database: str) ->
     from agent_platform_api.runtime.task_observer import TaskObserver
     from runtime_aggregation_fixtures import aggregation_scenario
     from runtime_graph_fixtures import return_timer_blueprint
+
+    elapsed_id, final_id = uuid4(), uuid4()
 
     def configure(data: dict[str, Any], role: UUID) -> None:
         graph = return_timer_blueprint()
@@ -101,6 +107,27 @@ def test_real_return_supplement_loop_then_engine_timer(runtime_database: str) ->
             if node["kind"] == "timer":
                 node["timer_duration_seconds"] = 10
         data["workflow"]["bpmn_xml"] = data["workflow"]["bpmn_xml"].replace("PT2S", "PT10S")
+        if explicit_status_mapping:
+            data["statuses"].extend(
+                [
+                    {"id": str(elapsed_id), "code": "elapsed", "label": "Elapsed"},
+                    {
+                        "id": str(final_id),
+                        "code": "verified",
+                        "label": "Verified",
+                        "terminal": True,
+                    },
+                ]
+            )
+            data["runtime_definition"]["status_mappings"] = [
+                {
+                    "event": "timer.fired",
+                    "from_id": data["statuses"][0]["id"],
+                    "to_id": str(elapsed_id),
+                    "workflow_node_id": "wait",
+                },
+                {"event": "instance.completed", "from_id": str(elapsed_id), "to_id": str(final_id)},
+            ]
 
     scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
     engine = WorkflowEngineAdapter(
@@ -136,8 +163,12 @@ def test_real_return_supplement_loop_then_engine_timer(runtime_database: str) ->
     assert supplement.instance_id == review.instance_id
     with pytest.raises(AccessDeniedError):
         scenario.submit(supplement.id, scenario.humans[0], "submit")
-    submitted = scenario.submit(supplement.id, scenario.applicant, "submit")
+    field_id = str(scenario.version.blueprint.fields[0].id)
+    submitted = scenario.submit(
+        supplement.id, scenario.applicant, "submit", fields={field_id: "Supplement verified"}
+    )
     assert worker.dispatch(submitted.id).state == "succeeded"
+    assert repo.instance(start.target_id).fields[field_id] == "Supplement verified"
     (again,) = observer.synchronize(start.target_id)
     assert again.node_id == "review" and again.id != review.id
     assert again.instance_id == review.instance_id
@@ -159,6 +190,27 @@ def test_real_return_supplement_loop_then_engine_timer(runtime_database: str) ->
     assert (
         repo.instance(instance.id).business_status_id == scenario.version.blueprint.statuses[0].id
     )
+    from agent_platform_api.persistence.runtime_observations import PostgresRuntimeObservations
+    from agent_platform_api.runtime.observation import RuntimeObserver
+
+    lifecycle = RuntimeObserver(
+        repo, scenario.actions.human.versions, PostgresRuntimeObservations(runtime_database), engine
+    )
+    observed = lifecycle.synchronize(instance.id)
+    assert observed.error_code is None, observed
+    assert repo.instance(instance.id).workflow_state == "completed"
+    assert repo.instance(instance.id).business_status_id == (
+        final_id if explicit_status_mapping else scenario.version.blueprint.statuses[0].id
+    )
+    events = repo.events(instance.id)
+    fired = [event for event in events if event.event_type == "timer.fired"]
+    assert len(fired) == 1 and fired[0].node_id == "wait"
+    assert len([event for event in events if event.event_type == "instance.completed"]) == 1
+    transitions = [event for event in events if event.event_type == "business.status_changed"]
+    assert len(transitions) == (2 if explicit_status_mapping else 0)
+    assert {event.id for event in events} <= {event.id for event in repo.outbox()}
+    lifecycle.synchronize(instance.id)
+    assert repo.events(instance.id) == events
 
 
 @pytest.mark.parametrize("mode", ["designated", "multi_person", "any_one"])

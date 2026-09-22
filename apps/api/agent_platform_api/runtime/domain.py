@@ -93,3 +93,10 @@ class RuntimeEvent(Definition):
     occurred_at: datetime
     source: Literal["human", "engine", "system"] = "human"
     instance_id: UUID | None = None
+    node_id: str | None = None
+    outcome: str | None = None
+    cause_event_id: UUID | None = None
+    engine_occurrence_id: str | None = None
+    from_status_id: UUID | None = None
+    to_status_id: UUID | None = None
+    error_code: str | None = None

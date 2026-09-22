@@ -37,6 +37,8 @@ class EngineRecord:
     owner: str | None = None
     delegation_state: str | None = None
     delete_reason: str | None = None
+    activity_type: str | None = None
+    ended_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,11 +199,20 @@ class WorkflowEngineAdapter:
                     ("owner", "owner"),
                     ("delegationState", "delegation_state"),
                     ("deleteReason", "delete_reason"),
+                    ("activityType", "activity_type"),
+                    ("endTime", "ended_at"),
                 ):
                     value = row.get(external)
                     if value is not None and not isinstance(value, str):
                         raise ValueError("invalid field")
                     mapped[internal] = value
+                activity_id = row.get("activityId")
+                if activity_id is not None:
+                    if not isinstance(activity_id, str) or (
+                        mapped["node_id"] is not None and mapped["node_id"] != activity_id
+                    ):
+                        raise ValueError("invalid activity identity")
+                    mapped["node_id"] = activity_id
                 description = row.get("description")
                 if isinstance(description, str) and description.startswith("platform-command:"):
                     mapped["command_id"] = description.removeprefix("platform-command:")
@@ -450,6 +461,27 @@ class WorkflowEngineAdapter:
             + urlencode({"processInstanceId": instance_id, "size": 100, "start": 0}),
             trace_id,
             collection=True,
+        )
+
+    def finished_activities(
+        self, instance_id: str, trace_id: str, *, offset: int = 0
+    ) -> EngineResult:
+        return self._operation(
+            "GET",
+            "/history/historic-activity-instances?"
+            + urlencode(
+                {
+                    "processInstanceId": instance_id,
+                    "finished": "true",
+                    "size": 100,
+                    "start": offset,
+                    "sort": "endTime",
+                    "order": "asc",
+                }
+            ),
+            trace_id,
+            collection=True,
+            history=True,
         )
 
     def find_definitions(self, process_key: str, trace_id: str) -> EngineResult:

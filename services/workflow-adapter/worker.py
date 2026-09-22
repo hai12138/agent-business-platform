@@ -19,6 +19,9 @@ from agent_platform_api.persistence.access_repository import PostgresAccessRepos
 from agent_platform_api.persistence.business_repository import (  # noqa: E402
     PostgresBusinessRepository,
 )
+from agent_platform_api.persistence.runtime_observations import (  # noqa: E402
+    PostgresRuntimeObservations,
+)
 from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople  # noqa: E402
 from agent_platform_api.persistence.runtime_repository import (  # noqa: E402
     PostgresRuntimeRepository,
@@ -29,6 +32,7 @@ from agent_platform_api.persistence.task_command_repository import (  # noqa: E4
 from agent_platform_api.persistence.task_repository import PostgresTaskRepository  # noqa: E402
 from agent_platform_api.runtime.authorization import RuntimeAuthorization  # noqa: E402
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher  # noqa: E402
+from agent_platform_api.runtime.observation import RuntimeObserver  # noqa: E402
 from agent_platform_api.runtime.task_action_service import TaskActionService  # noqa: E402
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher  # noqa: E402
 from agent_platform_api.runtime.task_observer import TaskObserver  # noqa: E402
@@ -68,6 +72,9 @@ def main() -> int:
             authorization,
         )
         observer = TaskObserver(human, engine)
+        lifecycle = RuntimeObserver(
+            runtime, human.versions, PostgresRuntimeObservations(dsn), engine
+        )
         tasks = TaskDispatcher(TaskActionService(human, PostgresTaskCommandRepository(dsn)), engine)
         instance_cursor = None
         while True:
@@ -78,6 +85,9 @@ def main() -> int:
             instances = runtime.active_instances(after_id=instance_cursor)
             for instance in instances:
                 observer.synchronize(instance.id)
+                summary = lifecycle.synchronize(instance.id)
+                if summary.error_code:
+                    print(f"{instance.id} observation {summary.error_code}", flush=True)
             instance_cursor = instances[-1].id if len(instances) == 100 else None
             if not args.poll:
                 return 0

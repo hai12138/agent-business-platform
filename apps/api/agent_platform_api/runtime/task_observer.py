@@ -50,6 +50,8 @@ class TaskObserver:
             if not result.records:
                 raise RuntimeValidationError("incomplete_engine_task_page")
         with self.service.tasks.transaction():
+            if self.service.runtime.has_pending_instance_command(instance_id):
+                return ()
             return tuple(
                 self.service.observe(instance_id, observation, trace_id=trace)
                 for observation in observations

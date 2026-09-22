@@ -11,6 +11,65 @@ import pytest
 from workflow_adapter import WorkflowEngineAdapter, WorkflowEnginePort
 
 
+def test_finished_activity_query_preserves_exact_identity_time_and_pagination() -> None:
+    requests: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            payload = json.dumps(
+                {
+                    "data": [
+                        {
+                            "id": "occurrence",
+                            "activityId": "wait",
+                            "activityType": "intermediateCatchEvent",
+                            "processInstanceId": "process:1",
+                            "processDefinitionId": "definition:1",
+                            "endTime": "2026-09-23T01:00:00Z",
+                        }
+                    ],
+                    "total": 101,
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        result = engine.finished_activities("process:1", str(uuid4()), offset=100)
+        assert result.error is None and result.total == 101
+        (record,) = result.records
+        assert record.node_id == "wait" and record.id == "occurrence" and record.ended is True
+        assert record.ended_at == "2026-09-23T01:00:00Z"
+        assert record.instance_id == "process:1" and record.definition_id == "definition:1"
+        assert len(requests) == 1
+        from urllib.parse import parse_qs, urlsplit
+
+        query = urlsplit(requests[0])
+        assert query.path == "/history/historic-activity-instances"
+        assert parse_qs(query.query) == {
+            "processInstanceId": ["process:1"],
+            "finished": ["true"],
+            "size": ["100"],
+            "start": ["100"],
+            "sort": ["endTime"],
+            "order": ["asc"],
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 @pytest.mark.parametrize("action", ["claim", "release", "assign", "delegate", "resolve", "cancel"])
 def test_management_effect_uses_one_public_request_and_retains_history(action: str) -> None:
     writes: list[tuple[str, str, object]] = []

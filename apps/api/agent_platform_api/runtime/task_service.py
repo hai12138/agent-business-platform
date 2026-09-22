@@ -51,6 +51,8 @@ class HumanTaskService:
                 if previous.instance_id != instance_id or previous.node_id != observation.node_id:
                     raise RuntimeConflict("task_engine_association_mismatch")
                 return previous
+            if self.runtime.has_pending_instance_command(instance_id):
+                raise RuntimeConflict("instance_command_pending")
             if instance.workflow_state not in ("running", "intervention_required"):
                 raise RuntimeConflict("instance_not_running")
             blueprint = self.versions.version(instance.business_id, instance.version_id).blueprint

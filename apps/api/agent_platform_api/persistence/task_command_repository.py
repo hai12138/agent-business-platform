@@ -5,12 +5,18 @@ from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.runtime.domain import CommandReceipt, RuntimeConflict, RuntimeNotFound
+from agent_platform_api.runtime.domain import (
+    CommandReceipt,
+    RuntimeConflict,
+    RuntimeEvent,
+    RuntimeNotFound,
+)
 from agent_platform_api.runtime.task_commands import TaskCommand
 from agent_platform_api.runtime.task_lifecycle import OPEN
 from agent_platform_api.runtime.tasks import HumanTask
 
 from .connection import platform_connection
+from .runtime_events import PostgresRuntimeEvents
 from .runtime_repository import PostgresRuntimeRepository
 from .task_repository import PostgresTaskRepository
 
@@ -185,29 +191,34 @@ class PostgresTaskCommandRepository:
                     self.save_task(before, after)
                     self.record_cancellation(updated, after.id, instance.id, after.revision)
                 self.record_cancellation(updated, instance.id, instance.id, instance.revision + 1)
-            event_id = uuid4()
-            connection.execute(
-                """INSERT INTO platform_runtime.events
-                   (id, aggregate_id, instance_id, business_id, version_id, actor_id, event_type,
-                    revision, command_id, trace_id, occurred_at, source)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'human')""",
-                (
-                    event_id,
-                    task.id,
-                    instance.id,
-                    instance.business_id,
-                    instance.version_id,
-                    receipt.actor_id,
-                    command.event_type if state == "succeeded" else "task.action_failed",
-                    final.revision,
-                    receipt.id,
-                    receipt.trace_id,
-                    final.updated_at,
-                ),
+            event = RuntimeEvent(
+                id=uuid4(),
+                aggregate_id=task.id,
+                instance_id=instance.id,
+                business_id=instance.business_id,
+                version_id=instance.version_id,
+                actor_id=receipt.actor_id,
+                event_type=command.event_type if state == "succeeded" else "task.action_failed",
+                revision=final.revision,
+                command_id=receipt.id,
+                trace_id=receipt.trace_id,
+                occurred_at=final.updated_at,
+                source="human",
+                node_id=task.node_id,
+                outcome=command.outcome if state == "succeeded" else None,
+                error_code=error_code,
             )
-            connection.execute(
-                "INSERT INTO platform_runtime.outbox (event_id) VALUES (%s)", (event_id,)
-            )
+            events = PostgresRuntimeEvents(self._dsn)
+            if state == "succeeded" and event.event_type != "task.action_executed":
+                action_event = event.model_copy(
+                    update={
+                        "id": uuid4(),
+                        "event_type": "task.action_executed",
+                    }
+                )
+                events.append(action_event)
+                event = event.model_copy(update={"cause_event_id": action_event.id})
+            events.append(event)
             return updated
 
     def record_cancellation(

@@ -4,10 +4,12 @@ from uuid import UUID, uuid4
 
 from psycopg.rows import dict_row
 
-from agent_platform_api.runtime.domain import RuntimeNotFound
+from agent_platform_api.runtime.domain import RuntimeEvent, RuntimeNotFound
 from agent_platform_api.runtime.tasks import HumanTask, TaskParticipant
 
 from .connection import platform_connection
+from .runtime_events import PostgresRuntimeEvents
+from .runtime_repository import PostgresRuntimeRepository
 
 
 class PostgresTaskRepository:
@@ -86,24 +88,35 @@ class PostgresTaskRepository:
                         participant.order,
                     ),
                 )
-            event_id = uuid4()
-            connection.execute(
-                """INSERT INTO platform_runtime.events
-                   (id, aggregate_id, instance_id, business_id, version_id, actor_id, event_type,
-                    revision, command_id, trace_id, occurred_at, source)
-                   SELECT %s, %s, i.id, i.business_id, i.version_id,
-                          NULL, %s, %s, NULL, %s, %s, 'engine'
-                   FROM platform_runtime.instances i WHERE i.id = %s""",
-                (
-                    event_id,
-                    task.id,
-                    "task.created",
-                    task.revision,
-                    trace_id,
-                    task.created_at,
-                    task.instance_id,
-                ),
+            instance = PostgresRuntimeRepository(self._dsn).instance(task.instance_id)
+            event = RuntimeEvent(
+                id=uuid4(),
+                aggregate_id=task.id,
+                instance_id=instance.id,
+                business_id=instance.business_id,
+                version_id=instance.version_id,
+                actor_id=None,
+                event_type="task.created",
+                revision=task.revision,
+                command_id=None,
+                trace_id=trace_id,
+                occurred_at=task.created_at,
+                source="engine",
+                node_id=task.node_id,
             )
-            connection.execute(
-                "INSERT INTO platform_runtime.outbox (event_id) VALUES (%s)", (event_id,)
-            )
+            events = PostgresRuntimeEvents(self._dsn)
+            events.append(event)
+            if task.participants or task.error_code:
+                events.append(
+                    event.model_copy(
+                        update={
+                            "id": uuid4(),
+                            "source": "system",
+                            "cause_event_id": event.id,
+                            "event_type": "intervention.required"
+                            if task.error_code
+                            else "task.assigned",
+                            "error_code": task.error_code,
+                        }
+                    )
+                )

@@ -33,7 +33,7 @@ from agent_platform_api.persistence.task_command_repository import PostgresTaskC
 from agent_platform_api.persistence.task_repository import PostgresTaskRepository
 from agent_platform_api.role.service import BusinessRoleService, PlatformRoleService
 from agent_platform_api.runtime.authorization import RuntimeAuthorization
-from agent_platform_api.runtime.domain import CommandReceipt
+from agent_platform_api.runtime.domain import CommandReceipt, FieldValue
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.task_action_service import TaskActionService
 from agent_platform_api.runtime.task_service import HumanTaskService
@@ -57,6 +57,7 @@ class AggregationScenario:
         target: UUID | None = None,
         *,
         revision: int | None = None,
+        fields: dict[str, FieldValue] | None = None,
     ) -> CommandReceipt:
         task = self.actions.human.tasks.task(task_id)
         return self.actions.submit(
@@ -68,6 +69,7 @@ class AggregationScenario:
                 idempotency_key=str(uuid4()),
                 confirmed=True,
                 comment="Explicit synthetic outcome" if action in ("reject", "return") else "",
+                fields=fields or {},
             ),
             subject=Subject(actor, SubjectKind.HUMAN),
             trace_id=uuid4(),

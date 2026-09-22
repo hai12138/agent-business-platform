@@ -16,6 +16,44 @@ The CP1 verification/handoff below is historical evidence, not the current stopp
 
 ### CR-S3-002 implementation checkpoint — in progress
 
+#### CP4 event continuation — explicit status effects and verified engine observations
+
+- Prior graph checkpoint: `1104767` (local only). Additive `0012_runtime_event_context` retains
+  event node/outcome, causal link, status before/after, controlled diagnostics and engine-occurrence
+  identity. No dependency, grant, provider-private table or existing Frozen snapshot was changed.
+- Public Runtime/Task Service and Repository tests first reproduced missing status effects and
+  missing action-executed facts. Task creation/assignment, successful action execution, aggregate
+  completion and verified start events now use the pinned explicit mapping in the same transaction
+  as their facts and Outbox. Ambiguity/unknown typed predicates retain the observed fact and original
+  status with causal intervention evidence. Terminal Business Status cannot implicitly reopen.
+- Tests verify full transaction rollback of task, receipt, status and Outbox, exact-cause evidence,
+  no duplicate dispatch effects and a pending-action barrier so new observations cannot overtake
+  the reserved field/instance revision. Existing Human participant facts remain retained.
+- Read-only Runtime observation validates exact historic process, definition and platform business
+  key, then bounded complete activity pages. Configured Timer occurrences deduplicate before mapping;
+  independently verified process completion waits for reconciled platform work. Absent, unavailable,
+  wrong-version/instance, duplicated, undeclared, unfinished and incomplete history changes no facts.
+- Real gate `wf-gate-9e2503788b98` exposed legitimate sequence-flow history being rejected as an
+  unknown node. Bounded public REST metadata inspection identified the exact cause; no credentials
+  or business fields were printed. A minimized public-observer regression first failed, then passed
+  after checking sequence-flow identity against the same Frozen graph. Unknown flows still reject.
+  The original real return/Timer case also passed on rerun; the inspected services were stopped.
+- Latest real Compose `wf-gate-98247bde0c69` PASS: **15 platform cases, 0 failures/errors/skips**.
+  The return journey now edits a declared field as the original applicant, retains prior review facts,
+  and verifies one Timer event and terminal Workflow State. Two configurations prove no Business
+  inference without mappings and the explicit Timer -> status -> completion -> status chain with
+  mappings. Repeat observation is idempotent; associated Outbox facts persist.
+- Checkpoint validation: full backend **631 PASS in 174.41s**, including unchanged S1/S2,
+  PostgreSQL, migration up/down and unknown-reference rollback protection. Adapter **20 PASS**,
+  Ruff/mypy (**163 files**), baseline, REST-only boundary
+  (**383 files**, including negative self-test), offline uv consistency and whitespace checks PASS.
+  Frontend unchanged since its latest **256 tests / 58 files**, lint/typecheck/build PASS at the prior
+  checkpoint; no fresh browser/visual acceptance is claimed. All 32 protected hashes still match;
+  explicit staged paths and the full staged diff were inspected before the local checkpoint.
+- This is not full S3 acceptance. Assignment intervention recovery, durable failure diagnostics,
+  shared task/instance queries, server interaction projection, real frontend/Figma/browser wiring
+  and final A/B/C acceptance remain in scope for continuation. No S4/PROD, push or PR.
+
 #### CP4 graph continuation — declared outcomes, applicant supplement and Timer
 
 - Prior required-work checkpoint: `27e74bf` (local only). Under the approved typed v2 extension,

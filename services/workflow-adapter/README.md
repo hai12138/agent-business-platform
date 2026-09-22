@@ -116,6 +116,13 @@ Stopping the worker preserves command receipts and running engine instances. No 
 bootstrap, implicit grant, dependency installation or engine database access occurs in this entrypoint.
 Logs contain only receipt IDs, kinds and states; failures withhold credentials/provider payloads.
 
+After task reconciliation, the worker also reads exact historic process/activity facts. It validates
+configured nodes and sequence flows, deduplicates Timer occurrences, and synchronizes terminal
+workflow state only after platform task facts are reconciled. Explicit pinned status mappings and
+their causal evidence commit atomically with Outbox; absent mappings never infer Business success.
+Observation diagnostics use controlled error codes without dumping provider bodies. This is read-only
+reconciliation, not engine retry/compensation administration. Unknown history leaves facts intact.
+
 See [GATE-WF-01 record](../../docs/tasks/GATE-WF-01-flowable-rest-smoke.md). Unit HTTP fixtures
 verify error mapping only; they never count as real Flowable acceptance. Actual Compose smoke
 must pass after artifact/configuration changes. No S3, UI, publication, Business authorization,

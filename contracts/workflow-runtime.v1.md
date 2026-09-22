@@ -106,6 +106,34 @@ The platform does not implement workflow graph traversal or use this aggregation
 
 ## Evidence and rollback
 
+### Event/status continuation
+
+Trusted Runtime facts carry their owning instance, optional node/outcome and causal event. The
+same platform transaction appends the fact and Outbox, evaluates only the pinned version's
+explicit `status_mappings`, and persists any Business Status change with its own causal event
+and Outbox. Matching requires the current from-status, event, optional node/outcome and typed rule.
+No matching mapping leaves Business Status unchanged. Ambiguous matching or an unresolved rule
+does not choose a winner: retain the observed fact, leave Business Status unchanged and record
+an explainable intervention. A terminal Business Status cannot be reopened implicitly.
+Engine history must match the exact platform instance/definition and configured node; missing
+history or a transport failure is not completion or Business failure. Repeated observations must
+deduplicate by engine occurrence, without discarding earlier participant, event or Outbox facts.
+
+Additive `0012_runtime_event_context` supplies optional node/outcome, causal event, status before/after,
+controlled error code and engine-occurrence identity on retained Runtime Events. A partial unique
+index prevents duplicate instance/event/engine-occurrence facts. Existing event content is not rewritten.
+Initial task assignment and successful actions emit explicit facts; action execution precedes the
+distinct aggregate-completion fact. Business Status may change only through the declared mapping.
+Mapping diagnostics do not recursively execute another mapping; they retain their cause and error.
+
+The trusted worker validates complete bounded historic-activity pages and exact process/definition/
+platform-business-key association. Declared sequence-flow history is accepted as connectivity evidence,
+not converted into task/Timer facts. Only finished configured Timer occurrences emit `timer.fired`.
+Timer observations apply before the independently verified `instance.completed` fact. Unknown engine
+cancellation, missing history and transport errors retain state. Open platform work prevents completion;
+unresolved action receipts prevent new observations overtaking the reserved action/field revision.
+All these reads use public REST; no action replay, private schema, job-execute API or new grant is added.
+
 Platform-owned `platform_runtime` stores commands, deployments, events and Outbox. Every SQL
 value is parameterized. No engine/private schema is accessed. Operational rollback stops new
 commands/dispatch and preserves evidence. Destructive migration down is only for the guarded
