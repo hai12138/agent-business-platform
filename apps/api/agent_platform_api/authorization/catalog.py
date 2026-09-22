@@ -34,7 +34,12 @@ ADMIN_ACTIONS: tuple[ActionDefinition, ...] = tuple(
     for action in actions
 )
 
-ACTION_CATALOG: tuple[ActionDefinition, ...] = ADMIN_ACTIONS + tuple(
+MODELING_ACTIONS: tuple[ActionDefinition, ...] = tuple(
+    ActionDefinition(PermissionDomain.PLATFORM, "business_definition", action)
+    for action in ("read", "create", "update", "propose", "confirm", "bind", "freeze")
+)
+
+ACTION_CATALOG: tuple[ActionDefinition, ...] = ADMIN_ACTIONS + MODELING_ACTIONS + tuple(
     ActionDefinition(PermissionDomain.BUSINESS, resource_type, action)
     for resource_type, actions in (
         ("business_resource", ("read", "execute")),

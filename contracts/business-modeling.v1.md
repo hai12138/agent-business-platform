@@ -1,0 +1,81 @@
+# Business Modeling v1 — S2
+
+Authority: canonical baseline and approved CR-S2-001 A1+A2. OpenAPI 3.1 is generated from
+typed FastAPI routes and closed models; no existing S1 DTO is changed. Every operation
+requires the verified S1 bearer boundary and current policy evaluation.
+
+## Domain and mutation rules
+
+- Business has a stable platform UUID and one stable active Draft UUID.
+- Every accepted mutation appends a numbered Revision. Writes require a strict positive
+  expected_revision; stale writes return 409 without overwriting.
+- Blueprint schema version 1 is closed and structured: metadata, stable Data/UI fields,
+  source authority, classification/egress references, BPMN artifacts, typed rules, independent
+  Business Status/transitions, requirements/bindings, policies and capability declarations.
+- Operating configuration describes plugins, triggers, SLA/calendar, notifications, metrics/views;
+  it never executes scripts/integrations. Credentials are resource references, not inline secrets.
+- Requirements originate in structured Business Interview or Blueprint analysis. Direct create/save
+  cannot inject requirements or bindings. Proposals carry typed operations, base revision and diff;
+  only explicit authorized Human confirmation mutates the Draft.
+- Resource resolution reads an injected catalog. Production currently resolves existing Business
+  Roles and Service Identities from platform-owned tables; other registries remain unavailable.
+  Synthetic acceptance catalogs are separate adapters and their evidence is labelled synthetic.
+- Bindings pin an existing resource and exact version; a name match is not confirmation. Knowledge
+  binding alone does not verify coverage, validity, access or publication.
+- Readiness produces fact states and Design/Test/Production gates, never a percentage. S2 cannot
+  assert Production Ready. Unresolved mandatory requirements block Test Ready and freezing.
+- A Frozen Business Version captures the whole Blueprint, dependencies, readiness evidence, schema
+  version, actor/trace/revision and SHA-256 integrity hash. Release evidence is separate from
+  immutable content. Frozen neither publishes capabilities nor authorizes execution.
+- Retrying freeze of the same current ready revision returns the same version. Editing afterward
+  changes only the Draft; previous version identity/content remain immutable.
+
+## HTTP surface
+
+All paths have prefix /v1/businesses. Request schemas and field constraints are emitted in OpenAPI.
+
+| Method/path | Request / result |
+| --- | --- |
+| POST collection | blueprint -> Business + Draft/revision receipt, 201 |
+| GET collection | limit 1..100, offset >=0 -> currently authorized Business records |
+| GET /{id} or /{id}/draft | Current Business and its one active Draft |
+| PUT /{id}/draft | expected_revision + blueprint -> next Revision |
+| GET /{id}/revisions | Retained typed revision snapshots |
+| POST /{id}/proposals | expected_revision + interview -> pending proposal/diff, 201 |
+| GET /{id}/proposals/{proposal} | Parent-qualified proposal |
+| POST /{id}/proposals/{proposal}/confirm | expected_revision -> confirmed next Revision |
+| POST /{id}/bindings | expected_revision + requirement_id + resource_id + version -> next Revision |
+| GET /{id}/resources/{kind} | query -> missing/candidate/ambiguous resolution |
+| GET /{id}/dependencies | Exact typed dependency references |
+| GET /{id}/readiness | Deterministic current facts and gates |
+| POST /{id}/versions | expected_revision -> Frozen immutable snapshot, 201 |
+| GET /{id}/versions | Immutable versions of this Business |
+| GET /{id}/versions/{version} | Parent-qualified snapshot with integrity verification |
+
+No publication, capability execution, manual Knowledge Requirement, global-resource creation,
+Workflow execution, instance migration or S3 endpoint is introduced.
+
+## Authorization and evidence
+
+Control Plane resource type business_definition has explicit read/create/update/propose/confirm/
+bind/freeze actions. These are additive known actions, not additions to S1 ADMIN_ACTIONS.
+Initialization administrators receive no implicit future modeling grant. Ordinary policy/assignment
+administration provides explicit access. Service Identity cannot perform Human confirmation.
+Current disabled users fail closed through S1 before any modeling operation.
+
+Read results are scoped server-side; child proposal/version IDs must belong to the authorized
+Business. Client actor, roles, readiness, resource validity and owner claims are not trusted.
+Audit/Outbox records share the Business/revision/version transaction. Migration 0005 owns only
+platform_business, referencing stable platform identity. SQL values are bound parameters; only
+fixed internal platform-owned statement fragments are composed. DB guards reject update/delete/
+truncate of version, revision, release and audit evidence. Dependency edges are PostgreSQL
+relations with reverse impact lookup at Repository/Service seams. Event dispatch is deferred.
+
+## Compatibility and bounded limitations
+
+The deterministic provider accepts structured interview facts; it does not claim natural-language
+reasoning or DSH integration. Existing S1 behavior/contracts stay unchanged. Lists are bounded
+offset pages filtered by current authorization; pages may be sparse and never expose hidden totals.
+History reads are currently unpaginated; production capacity testing is not S2 acceptance.
+Production rollback stops writes and retains history. Destructive down is for the guarded disposable
+test database only and fails atomically on unknown future references.

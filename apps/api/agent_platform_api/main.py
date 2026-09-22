@@ -10,6 +10,10 @@ from .authorization.configuration import build_access_application_from_environme
 from .authorization.http import AccessMiddleware
 from .authorization.machine import MachineAdministration
 from .authorization.machine_api import router as machine_router
+from .business.api import modeling_error
+from .business.api import router as modeling_router
+from .business.errors import ModelingError
+from .business.service import ModelingService
 from .identity.api import router as identity_router
 from .identity.errors import (
     IdentityConflictError,
@@ -24,6 +28,8 @@ from .organization.errors import (
 )
 from .organization.service import OrganizationService
 from .persistence.access_machine import PostgresMachineDirectory
+from .persistence.business_repository import PostgresBusinessRepository
+from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
 from .persistence.role_repository import (
@@ -78,6 +84,13 @@ def create_app(
     application.include_router(role_router)
     application.include_router(access_router)
     application.include_router(machine_router)
+    application.include_router(modeling_router)
+    if database_url:
+        application.state.modeling_service = ModelingService(
+            PostgresBusinessRepository(database_url),
+            catalog=PostgresModelingResourceCatalog(database_url),
+        )
+    application.add_exception_handler(ModelingError, modeling_error)
     if access_application is not None:
         application.state.access_application = access_application
         application.add_middleware(AccessMiddleware, access=access_application)

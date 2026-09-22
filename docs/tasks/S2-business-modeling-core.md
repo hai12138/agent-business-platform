@@ -10,6 +10,13 @@ archived handoff are superseded by this approval.
 ## Approved execution record
 
 - CP0: `96c75aa`, report-only start gate.
+- CP1 completed: `47ba1cf`, approved baseline and scoped Designer action recorded; validator PASS.
+- Backend slices implement typed definitions, revisions/proposals, explicit binding, readiness,
+  immutable Frozen snapshots, PostgreSQL audit/Outbox/dependency edges and S1-secured API.
+  Initial full backend regression: 452 PASS (including unchanged S1 tests). Subsequent focused S2
+  matrix: 18 PASS, including concurrent stale writes, immutable storage, Outbox failure, rollback
+  RESTRICT, untrusted proposal binding rejection and freeze idempotency. Full typecheck: 105 files
+  PASS. This is checkpoint evidence, not completed S2/frontend/dynamic acceptance.
 - CP1: apply the exact approved Frozen/Published semantics and bounded UI exception; no S1
   administrator grant expansion, runtime, new dependency or protected-path change.
 - Public test seams: typed Blueprint/Modeling Service and Repository; secured HTTP API;

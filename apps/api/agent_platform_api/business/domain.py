@@ -1,0 +1,363 @@
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal, Self
+from uuid import UUID
+from xml.etree import ElementTree
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class Definition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, allow_inf_nan=False, str_strip_whitespace=True
+    )
+
+
+class ResourceKind(StrEnum):
+    ROLE = "business_role"
+    DATA_SOURCE = "data_source"
+    CAPABILITY = "enterprise_capability"
+    MODEL = "model"
+    CREDENTIAL = "credential"
+    SERVICE = "service_identity"
+    KNOWLEDGE = "knowledge_asset"
+    PLUGIN = "plugin"
+    CHANNEL = "channel"
+    POLICY = "business_permission_policy"
+    EGRESS = "data_egress_policy"
+
+
+class Requirement(Definition):
+    id: UUID
+    kind: ResourceKind
+    description: str = Field(min_length=1, max_length=1000)
+    source_node_id: str | None = None
+    origin: Literal["blueprint_analysis", "business_interview"] = "blueprint_analysis"
+    mandatory: bool = True
+    confirmed: bool = False
+
+
+class Metadata(Definition):
+    name: str = Field(min_length=1, max_length=160)
+    purpose: str = Field(min_length=1, max_length=4000)
+
+
+class ResourceReference(Definition):
+    resource_id: UUID
+    version: str = Field(min_length=1, max_length=200)
+
+
+class ResourceBinding(Definition):
+    requirement_id: UUID
+    reference: ResourceReference
+    confirmed_by: UUID
+    confirmed_at: datetime
+
+
+class SourceAuthority(Definition):
+    kind: Literal["PlatformOwned", "ExternalReference", "Snapshot", "ControlledSync"]
+    source: ResourceReference | None = None
+    external_key: str | None = Field(default=None, max_length=300)
+    sync_direction: Literal["inbound", "outbound"] | None = None
+
+    @model_validator(mode="after")
+    def one_authority(self) -> Self:
+        if self.kind == "PlatformOwned":
+            if self.source or self.external_key or self.sync_direction:
+                raise ValueError("platform owned fields cannot have a second authority")
+        elif self.source is None or not self.external_key:
+            raise ValueError("external source requires an exact reference and external key")
+        if (self.kind == "ControlledSync") != (self.sync_direction is not None):
+            raise ValueError("controlled sync requires exactly one direction")
+        return self
+
+
+class FieldValidation(Definition):
+    minimum: float | None = None
+    maximum: float | None = None
+    min_length: int | None = Field(default=None, ge=0, le=100000)
+    max_length: int | None = Field(default=None, ge=0, le=100000)
+    choices: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def ordered_bounds(self) -> Self:
+        for lower, upper in ((self.minimum, self.maximum), (self.min_length, self.max_length)):
+            if lower is not None and upper is not None and lower > upper:
+                raise ValueError("validation bounds are reversed")
+        return self
+
+
+class DataField(Definition):
+    id: UUID
+    name: str = Field(min_length=1, max_length=160)
+    field_type: Literal[
+        "text", "integer", "decimal", "boolean", "date", "datetime", "choice", "file"
+    ]
+    required: bool = False
+    validation: FieldValidation = Field(default_factory=FieldValidation)
+    classification: Literal["Public", "Internal", "Sensitive", "Restricted"] = "Internal"
+    source: SourceAuthority
+    egress_policy: ResourceReference | None = None
+
+
+class UiField(Definition):
+    field_id: UUID
+    label: str = Field(min_length=1, max_length=160)
+    section: str = Field(default="details", max_length=100)
+    order: int = Field(default=0, ge=0)
+    visible: bool = True
+    editable: bool = True
+
+
+class Condition(Definition):
+    field_id: UUID
+    operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in", "present"]
+    value: str | int | float | bool | tuple[str, ...] | None = None
+
+
+class Rule(Definition):
+    id: UUID
+    name: str = Field(min_length=1, max_length=160)
+    group: str = Field(min_length=1, max_length=100)
+    revision: int = Field(default=1, ge=1)
+    match: Literal["all", "any"] = "all"
+    conditions: tuple[Condition, ...] = Field(min_length=1, max_length=100)
+    decision: str = Field(min_length=1, max_length=160)
+
+
+class BusinessStatus(Definition):
+    id: UUID
+    code: str = Field(min_length=1, max_length=80, pattern="^[a-z][a-z0-9_]*$")
+    label: str = Field(min_length=1, max_length=160)
+    initial: bool = False
+    terminal: bool = False
+    display_tone: Literal["neutral", "info", "success", "warning", "danger"] = "neutral"
+
+
+class StatusTransition(Definition):
+    from_id: UUID
+    to_id: UUID
+    workflow_node_id: str | None = None
+    rule_id: UUID | None = None
+
+
+class WorkflowNode(Definition):
+    id: str = Field(min_length=1, max_length=160)
+    name: str = Field(min_length=1, max_length=160)
+    kind: Literal["start", "end", "human_task", "capability", "gateway"]
+    role_requirement_id: UUID | None = None
+    capability_requirement_id: UUID | None = None
+    permission_policy: ResourceReference | None = None
+    knowledge_needs: tuple[str, ...] = Field(default=(), max_length=50)
+    role_need: str | None = Field(default=None, min_length=1, max_length=1000)
+    capability_need: str | None = Field(default=None, min_length=1, max_length=1000)
+
+
+class Workflow(Definition):
+    id: UUID
+    revision: int = Field(ge=1)
+    bpmn_xml: str = Field(min_length=1, max_length=500000)
+    nodes: tuple[WorkflowNode, ...] = Field(default=(), max_length=300)
+
+    @model_validator(mode="after")
+    def modeling_artifact_only(self) -> Self:
+        upper = self.bpmn_xml.upper()
+        if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
+            raise ValueError("external XML declarations are prohibited")
+        try:
+            root = ElementTree.fromstring(self.bpmn_xml)
+        except ElementTree.ParseError as error:
+            raise ValueError("invalid BPMN XML") from error
+        elements = tuple(root.iter())
+        if any(element.tag.rsplit("}", 1)[-1] in ("scriptTask", "script") for element in elements):
+            raise ValueError("executable script artifacts are prohibited")
+        if root.tag != "{http://www.omg.org/spec/BPMN/20100524/MODEL}definitions":
+            raise ValueError("BPMN definitions namespace required")
+        xml_ids = [e.attrib["id"] for e in elements if "id" in e.attrib]
+        if len(xml_ids) != len(set(xml_ids)):
+            raise ValueError("duplicate BPMN identifier")
+        if any(node.id not in xml_ids for node in self.nodes):
+            raise ValueError("unknown workflow node")
+        if len({node.id for node in self.nodes}) != len(self.nodes):
+            raise ValueError("duplicate semantic node")
+        return self
+
+
+class Setting(Definition):
+    name: str = Field(min_length=1, max_length=80)
+    value: str | int | float | bool
+
+    @model_validator(mode="after")
+    def no_inline_credentials(self) -> Self:
+        if any(word in self.name.lower() for word in ("password", "secret", "token", "api_key")):
+            raise ValueError("use a credential resource reference, never inline credentials")
+        if isinstance(self.value, str) and len(self.value) > 2000:
+            raise ValueError("configuration value too large")
+        return self
+
+
+class PluginConfiguration(Definition):
+    plugin: ResourceReference
+    settings: tuple[Setting, ...] = Field(default=(), max_length=50)
+    credential: ResourceReference | None = None
+
+
+class Trigger(Definition):
+    kind: Literal["manual", "event", "schedule"]
+    name: str = Field(min_length=1, max_length=160)
+    event_name: str | None = Field(default=None, max_length=160)
+    schedule: str | None = Field(default=None, max_length=160)
+    timezone: str = Field(default="UTC", min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def typed_configuration(self) -> Self:
+        if (self.kind == "event") != (self.event_name is not None):
+            raise ValueError("event trigger requires an event name only")
+        if (self.kind == "schedule") != (self.schedule is not None):
+            raise ValueError("scheduled trigger requires a schedule only")
+        return self
+
+
+class SlaConfiguration(Definition):
+    node_id: str
+    deadline_minutes: int = Field(gt=0, le=5256000)
+    calendar: ResourceReference | None = None
+
+
+class NotificationConfiguration(Definition):
+    event_name: str = Field(min_length=1, max_length=160)
+    channel: ResourceReference
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class Metric(Definition):
+    id: UUID
+    name: str = Field(min_length=1, max_length=160)
+    aggregate: Literal["count", "sum", "average", "minimum", "maximum"]
+    field_id: UUID | None = None
+
+
+class View(Definition):
+    id: UUID
+    name: str = Field(min_length=1, max_length=160)
+    field_ids: tuple[UUID, ...] = Field(max_length=200)
+    status_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+
+
+class OperatingConfiguration(Definition):
+    plugins: tuple[PluginConfiguration, ...] = Field(default=(), max_length=50)
+    triggers: tuple[Trigger, ...] = Field(default=(), max_length=50)
+    sla: tuple[SlaConfiguration, ...] = Field(default=(), max_length=100)
+    notifications: tuple[NotificationConfiguration, ...] = Field(default=(), max_length=50)
+    metrics: tuple[Metric, ...] = Field(default=(), max_length=100)
+    views: tuple[View, ...] = Field(default=(), max_length=100)
+
+
+class CapabilityDeclaration(Definition):
+    id: UUID
+    version: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=160)
+    kind: Literal["Query", "Action"]
+    input_fields: tuple[UUID, ...] = ()
+    output_fields: tuple[UUID, ...] = ()
+    semantics: str = Field(min_length=1, max_length=2000)
+    side_effects: str = Field(min_length=1, max_length=2000)
+    authorization: ResourceReference
+    intent: Literal["sync", "async"]
+    capability_requirement_ids: tuple[UUID, ...] = ()
+
+
+class Blueprint(Definition):
+    schema_version: str = Field(default="1", pattern="^1$")
+    metadata: Metadata
+    requirements: tuple[Requirement, ...] = Field(default=(), max_length=300)
+    bindings: tuple[ResourceBinding, ...] = Field(default=(), max_length=300)
+    fields: tuple[DataField, ...] = Field(default=(), max_length=200)
+    ui_fields: tuple[UiField, ...] = Field(default=(), max_length=200)
+    workflow: Workflow | None = None
+    rules: tuple[Rule, ...] = Field(default=(), max_length=200)
+    statuses: tuple[BusinessStatus, ...] = Field(default=(), max_length=100)
+    transitions: tuple[StatusTransition, ...] = Field(default=(), max_length=300)
+    configuration: OperatingConfiguration = Field(default_factory=OperatingConfiguration)
+    capabilities: tuple[CapabilityDeclaration, ...] = Field(default=(), max_length=100)
+    permission_policies: tuple[ResourceReference, ...] = Field(default=(), max_length=100)
+
+    @model_validator(mode="after")
+    def references_are_explicit(self) -> Self:
+        requirements = {r.id for r in self.requirements}
+        if len(requirements) != len(self.requirements):
+            raise ValueError("duplicate requirement")
+        if len({b.requirement_id for b in self.bindings}) != len(self.bindings):
+            raise ValueError("duplicate binding")
+        if any(b.requirement_id not in requirements for b in self.bindings):
+            raise ValueError("unknown requirement binding")
+        for values in (self.fields, self.rules, self.statuses):
+            if len({value.id for value in values}) != len(values):
+                raise ValueError("duplicate stable ID")
+        fields = {field.id for field in self.fields}
+        if any(ui.field_id not in fields for ui in self.ui_fields) or any(
+            condition.field_id not in fields for rule in self.rules for condition in rule.conditions
+        ):
+            raise ValueError("unknown field reference")
+        if len({ui.field_id for ui in self.ui_fields}) != len(self.ui_fields):
+            raise ValueError("duplicate UI field")
+        if len({s.code for s in self.statuses}) != len(self.statuses):
+            raise ValueError("duplicate Business Status code")
+        if self.statuses and sum(s.initial for s in self.statuses) != 1:
+            raise ValueError("exactly one initial Business Status required")
+        statuses, rules = {s.id for s in self.statuses}, {r.id for r in self.rules}
+        nodes = {n.id for n in self.workflow.nodes} if self.workflow else set()
+        for transition in self.transitions:
+            if transition.from_id not in statuses or transition.to_id not in statuses:
+                raise ValueError("unknown Business Status reference")
+            if transition.rule_id is not None and transition.rule_id not in rules:
+                raise ValueError("unknown Business Rule reference")
+            if transition.workflow_node_id is not None and transition.workflow_node_id not in nodes:
+                raise ValueError("unknown workflow node reference")
+        for sla in self.configuration.sla:
+            if sla.node_id not in nodes:
+                raise ValueError("unknown SLA node reference")
+        for metric in self.configuration.metrics:
+            if metric.aggregate != "count" and metric.field_id not in fields:
+                raise ValueError("unknown metric field")
+        for view in self.configuration.views:
+            if not set(view.field_ids) <= fields or not set(view.status_ids) <= statuses:
+                raise ValueError("unknown view field or status")
+        capability_needs = {r.id for r in self.requirements if r.kind == ResourceKind.CAPABILITY}
+        for capability in self.capabilities:
+            if not set(capability.input_fields + capability.output_fields) <= fields:
+                raise ValueError("unknown capability field")
+            if not set(capability.capability_requirement_ids) <= capability_needs:
+                raise ValueError("unknown enterprise capability requirement")
+        return self
+
+
+class Business(Definition):
+    id: UUID
+    draft_id: UUID
+    owner_id: UUID
+    revision: int
+    blueprint: Blueprint
+    created_at: datetime
+    updated_at: datetime
+
+
+class Revision(Definition):
+    business_id: UUID
+    number: int
+    blueprint: Blueprint
+    actor_id: UUID
+    trace_id: UUID
+    created_at: datetime
+
+
+class ModelingEvent(Definition):
+    id: UUID
+    business_id: UUID
+    actor_id: UUID
+    operation: str
+    revision: int
+    before_revision: int | None
+    version_id: UUID | None = None
+    trace_id: UUID
+    occurred_at: datetime

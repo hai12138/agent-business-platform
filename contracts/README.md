@@ -20,3 +20,7 @@ OpenAPI documents bearer security. Existing catalog DTOs are preserved, but they
 publicly callable without current authorization. The unchanged S1 service-contract factory tests
 remain isolated from production composition. A raw `iss/sub` resolution request is a protected
 administrative lookup, never authentication or proof that the caller owns that identity.
+
+The additive S2 [Business Modeling v1 contract](business-modeling.v1.md) introduces typed Business
+Draft/Revision, proposals, resource binding, readiness and immutable Frozen candidates. Frozen is
+not Published; no Runtime endpoint or implicit administrator grant is added.

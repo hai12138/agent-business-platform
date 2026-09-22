@@ -28,6 +28,8 @@ _BUSINESS_TYPES = frozenset(
 
 # Fixed statement selection is not interpolation: every caller value is a bound parameter.
 _RESOURCE_QUERIES = {
+    "business_definition": """SELECT id, owner_id AS platform_user_id
+        FROM platform_business.businesses WHERE id = %s""",
     "platform_user": "SELECT id, status FROM platform_identity.platform_users WHERE id = %s",
     "identity_provider": "SELECT id FROM platform_identity.identity_providers WHERE id = %s",
     "identity_binding": """SELECT id, platform_user_id FROM platform_identity.identity_bindings

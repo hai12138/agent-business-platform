@@ -1,0 +1,130 @@
+import json
+from datetime import datetime
+from typing import Annotated, Literal, Protocol
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from pydantic import Field
+
+from .domain import Blueprint, Definition, Metadata, Requirement, ResourceKind, Workflow
+
+
+class SetMetadata(Definition):
+    kind: Literal["set_metadata"] = "set_metadata"
+    value: Metadata
+
+
+class SetWorkflow(Definition):
+    kind: Literal["set_workflow"] = "set_workflow"
+    value: Workflow
+
+
+class ResourceNeed(Definition):
+    kind: ResourceKind
+    description: str = Field(min_length=1, max_length=1000)
+    mandatory: bool = True
+
+
+class DetectNeed(Definition):
+    kind: Literal["detect_need"] = "detect_need"
+    value: ResourceNeed
+
+
+Operation = Annotated[SetMetadata | SetWorkflow | DetectNeed, Field(discriminator="kind")]
+
+
+class Interview(Definition):
+    statement: str = Field(min_length=1, max_length=8000)
+    operations: tuple[Operation, ...] = Field(min_length=1, max_length=50)
+
+
+class SectionDiff(Definition):
+    section: str
+    before: str
+    after: str
+
+
+class Proposal(Definition):
+    id: UUID
+    business_id: UUID
+    base_revision: int
+    interview: Interview
+    proposed: Blueprint
+    diff: tuple[SectionDiff, ...]
+    actor_id: UUID
+    created_at: datetime
+    trace_id: UUID
+    status: Literal["pending", "confirmed"] = "pending"
+    provider: Literal["deterministic"] = "deterministic"
+
+
+class ProposalProvider(Protocol):
+    def propose(self, blueprint: Blueprint, interview: Interview) -> Blueprint: ...
+
+
+class DeterministicProposalProvider:
+    """Structured interview facts only; no natural-language understanding or runtime claim."""
+
+    def propose(self, blueprint: Blueprint, interview: Interview) -> Blueprint:
+        result = blueprint.model_dump(mode="json")
+        interview_needs = []
+        for operation in interview.operations:
+            if isinstance(operation, DetectNeed):
+                interview_needs.append(operation.value)
+            else:
+                result[operation.kind.removeprefix("set_")] = operation.value.model_dump(
+                    mode="json"
+                )
+        workflow = Workflow.model_validate(result["workflow"]) if result["workflow"] else None
+        requirements = [r for r in blueprint.requirements if r.origin == "business_interview"]
+        previous = {r.id: r for r in blueprint.requirements}
+        for need in interview_needs:
+            identifier = uuid5(NAMESPACE_URL, f"interview:{need.kind}:{need.description}")
+            if identifier not in {r.id for r in requirements}:
+                requirements.append(
+                    Requirement(
+                        id=identifier,
+                        kind=need.kind,
+                        description=need.description,
+                        mandatory=need.mandatory,
+                        origin="business_interview",
+                    )
+                )
+        if workflow:
+            for node in workflow.nodes:
+                needs = [(ResourceKind.KNOWLEDGE, need) for need in node.knowledge_needs]
+                if node.role_need:
+                    needs.append((ResourceKind.ROLE, node.role_need))
+                if node.capability_need:
+                    needs.append((ResourceKind.CAPABILITY, node.capability_need))
+                for kind, description in needs:
+                    identifier = uuid5(
+                        NAMESPACE_URL, f"{workflow.id}:{node.id}:{kind}:{description}"
+                    )
+                    requirements.append(
+                        previous.get(identifier)
+                        or Requirement(
+                            id=identifier,
+                            kind=kind,
+                            description=description,
+                            source_node_id=node.id,
+                        )
+                    )
+        result["requirements"] = [r.model_dump(mode="json") for r in requirements]
+        identifiers = {r.id for r in requirements}
+        result["bindings"] = [
+            b.model_dump(mode="json") for b in blueprint.bindings if b.requirement_id in identifiers
+        ]
+        return Blueprint.model_validate(result)
+
+
+def diff(before: Blueprint, after: Blueprint) -> tuple[SectionDiff, ...]:
+    previous, current = before.model_dump(mode="json"), after.model_dump(mode="json")
+    return tuple(
+        SectionDiff(
+            section=section,
+            before=json.dumps(previous[section], ensure_ascii=False, sort_keys=True),
+            after=json.dumps(value, ensure_ascii=False, sort_keys=True),
+        )
+        for section, value in current.items()
+        if previous[section] != value
+    )

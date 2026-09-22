@@ -1,0 +1,235 @@
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from .domain import (
+    Blueprint,
+    Business,
+    ModelingEvent,
+    ResourceBinding,
+    ResourceKind,
+    ResourceReference,
+    Revision,
+)
+from .errors import ModelingError, RevisionConflict
+from .proposals import DeterministicProposalProvider, Interview, Proposal, ProposalProvider, diff
+from .readiness import DependencyImpact, Readiness, evaluate, references
+from .repository import BusinessRepository
+from .resources import ResourceCatalog, ResourceResolver, UnavailableResourceCatalog
+from .version import BusinessVersion, snapshot_hash
+
+
+class ModelingService:
+    """Accepted modeling facts; proposal providers cannot access the persistence port."""
+
+    def __init__(
+        self,
+        repository: BusinessRepository,
+        provider: ProposalProvider | None = None,
+        *,
+        catalog: ResourceCatalog | None = None,
+    ) -> None:
+        self.repository = repository
+        self.provider = provider or DeterministicProposalProvider()
+        self.resolver = ResourceResolver(catalog or UnavailableResourceCatalog())
+
+    def create(self, blueprint: Blueprint, *, actor_id: UUID, trace_id: UUID) -> Business:
+        if blueprint.requirements or blueprint.bindings:
+            raise ModelingError("requirements_must_be_generated")
+        return self.repository.create(blueprint, actor_id, trace_id)
+
+    def get(self, business_id: UUID) -> Business:
+        return self.repository.get(business_id)
+
+    def list_businesses(self, limit: int = 100, offset: int = 0) -> tuple[Business, ...]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ModelingError("invalid_page")
+        return self.repository.list_businesses(limit, offset)
+
+    def impact(self, kind: ResourceKind, resource_id: UUID) -> tuple[DependencyImpact, ...]:
+        return self.repository.impact(kind, resource_id)
+
+    def history(self, business_id: UUID) -> tuple[Revision, ...]:
+        return self.repository.history(business_id)
+
+    def events(self, business_id: UUID) -> tuple[ModelingEvent, ...]:
+        return self.repository.events(business_id)
+
+    def readiness(self, business_id: UUID) -> Readiness:
+        with self.repository.transaction():
+            return evaluate(self.get(business_id).blueprint, self.resolver)
+
+    def freeze(
+        self,
+        business_id: UUID,
+        expected: int,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+    ) -> BusinessVersion:
+        with self.repository.transaction():
+            current = self.get(business_id)
+            if current.revision != expected:
+                raise RevisionConflict(expected, current.revision)
+            readiness = evaluate(current.blueprint, self.resolver)
+            if not readiness.test_ready:
+                raise ModelingError("test_ready_required")
+            existing = next(
+                (v for v in self.repository.versions(business_id) if v.revision == expected),
+                None,
+            )
+            if existing is not None:
+                return existing
+            version = BusinessVersion(
+                id=uuid4(),
+                business_id=business_id,
+                revision=expected,
+                blueprint=current.blueprint,
+                dependencies=references(current.blueprint),
+                readiness=readiness,
+                actor_id=actor_id,
+                trace_id=trace_id,
+                frozen_at=datetime.now(UTC),
+                integrity_hash="",
+            )
+            version = version.model_copy(
+                update={
+                    "integrity_hash": snapshot_hash(version.model_dump(mode="json")),
+                }
+            )
+            self.repository.store_version(version)
+            return version
+
+    def version(self, business_id: UUID, version_id: UUID) -> BusinessVersion:
+        return self.repository.version(business_id, version_id)
+
+    def versions(self, business_id: UUID) -> tuple[BusinessVersion, ...]:
+        return self.repository.versions(business_id)
+
+    def propose(
+        self,
+        business_id: UUID,
+        expected: int,
+        interview: Interview,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+    ) -> Proposal:
+        with self.repository.transaction():
+            current = self.get(business_id)
+            if current.revision != expected:
+                raise RevisionConflict(expected, current.revision)
+            candidate = self.provider.propose(current.blueprint, interview)
+            candidate = Blueprint.model_validate(candidate.model_dump())
+            if any(binding not in current.blueprint.bindings for binding in candidate.bindings):
+                raise ModelingError("proposal_cannot_confirm_binding")
+            proposal = Proposal(
+                id=uuid4(),
+                business_id=business_id,
+                base_revision=expected,
+                interview=interview,
+                proposed=candidate,
+                diff=diff(current.blueprint, candidate),
+                actor_id=actor_id,
+                created_at=datetime.now(UTC),
+                trace_id=trace_id,
+            )
+            if not proposal.diff:
+                raise ModelingError("proposal_has_no_changes")
+            self.repository.store_proposal(proposal)
+            return proposal
+
+    def get_proposal(self, business_id: UUID, proposal_id: UUID) -> Proposal:
+        return self.repository.get_proposal(business_id, proposal_id)
+
+    def confirm(
+        self,
+        business_id: UUID,
+        proposal_id: UUID,
+        expected: int,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+    ) -> Business:
+        with self.repository.transaction():
+            proposal = self.get_proposal(business_id, proposal_id)
+            if proposal.status != "pending":
+                raise ModelingError("proposal_already_confirmed")
+            if expected != proposal.base_revision:
+                raise RevisionConflict(expected, proposal.base_revision)
+            confirmed = proposal.proposed.model_dump()
+            confirmed["requirements"] = [
+                {**r.model_dump(), "confirmed": True} for r in proposal.proposed.requirements
+            ]
+            result = self.repository.save(
+                business_id,
+                expected,
+                Blueprint.model_validate(confirmed),
+                actor_id,
+                trace_id,
+                "proposal.confirmed",
+            )
+            self.repository.confirm_proposal(business_id, proposal_id)
+            return result
+
+    def save(
+        self,
+        business_id: UUID,
+        expected: int,
+        blueprint: Blueprint,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+    ) -> Business:
+        with self.repository.transaction():
+            current = self.get(business_id)
+            if (
+                blueprint.requirements != current.blueprint.requirements
+                or blueprint.bindings != current.blueprint.bindings
+            ):
+                raise ModelingError("requirements_must_be_generated")
+            return self.repository.save(business_id, expected, blueprint, actor_id, trace_id)
+
+    def bind(
+        self,
+        business_id: UUID,
+        expected: int,
+        requirement_id: UUID,
+        resource_id: UUID,
+        version: str,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+    ) -> Business:
+        with self.repository.transaction():
+            current = self.get(business_id)
+            if current.revision != expected:
+                raise RevisionConflict(expected, current.revision)
+            requirement = next(
+                (r for r in current.blueprint.requirements if r.id == requirement_id),
+                None,
+            )
+            if requirement is None or not requirement.confirmed:
+                raise ModelingError("requirement_needs_confirmation")
+            result = self.resolver.confirm(requirement.kind, resource_id, version)
+            if result.resource is None:
+                raise ModelingError("missing_dependency")
+            binding = ResourceBinding(
+                requirement_id=requirement_id,
+                reference=ResourceReference(resource_id=resource_id, version=version),
+                confirmed_by=actor_id,
+                confirmed_at=datetime.now(UTC),
+            )
+            payload = current.blueprint.model_dump()
+            payload["bindings"] = [
+                b.model_dump()
+                for b in current.blueprint.bindings
+                if b.requirement_id != requirement_id
+            ] + [binding.model_dump()]
+            return self.repository.save(
+                business_id,
+                expected,
+                Blueprint.model_validate(payload),
+                actor_id,
+                trace_id,
+                "resource.bound",
+            )
