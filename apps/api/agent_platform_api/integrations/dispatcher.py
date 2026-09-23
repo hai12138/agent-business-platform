@@ -1,0 +1,70 @@
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from agent_platform_api.capability.contracts import CapabilityContract
+from agent_platform_api.capability.errors import CapabilityConflict
+from agent_platform_api.capability.provider import ProviderPort
+
+from .configuration import PgBinding, RestBinding
+from .credentials import CredentialPort
+from .postgres import PostgresProvider
+from .registry import IntegrationRegistry
+from .rest import RestProvider
+
+
+@dataclass(frozen=True)
+class NetworkPermit:
+    """Operator-owned deployment configuration, never accepted from a Data Source HTTP request."""
+
+    source_id: UUID
+    environment: str
+    host: str
+    port: int
+    addresses: tuple[str, ...]
+    database: str | None = None
+
+
+class GovernedProviderFactory:
+    def __init__(
+        self,
+        registry: IntegrationRegistry,
+        credentials: CredentialPort,
+        *,
+        permits: tuple[NetworkPermit, ...],
+        protected_databases: tuple[str, ...],
+    ) -> None:
+        self.registry, self.credentials = registry, credentials
+        self.permits = tuple(permits)
+        self.protected_databases = frozenset(name.lower() for name in protected_databases)
+
+    def resolve(self, contract: CapabilityContract) -> ProviderPort:
+        reference = contract.provider
+        binding = self.registry.resolve(
+            reference.binding_id, reference.revision, contract.environment
+        )
+        if binding.source_id != reference.source_id:
+            raise CapabilityConflict("source_mismatch")
+        if isinstance(binding, RestBinding):
+            parsed = urlsplit(binding.origin)
+            host, port, database = (
+                parsed.hostname,
+                parsed.port or (443 if parsed.scheme == "https" else 80),
+                None,
+            )
+        elif isinstance(binding, PgBinding):
+            host, port, database = binding.host, binding.port, binding.database
+            if database.lower() in self.protected_databases:
+                raise CapabilityConflict("platform_database_prohibited")
+        else:
+            raise CapabilityConflict("event_requires_subscription")
+        if not any(
+            (permit.source_id, permit.environment, permit.host, permit.port, permit.database)
+            == (binding.source_id, binding.environment, host, port, database)
+            and set(binding.approved_addresses) <= set(permit.addresses)
+            for permit in self.permits
+        ):
+            raise CapabilityConflict("destination_not_approved")
+        if isinstance(binding, RestBinding):
+            return RestProvider(binding, self.credentials)
+        return PostgresProvider(binding, self.credentials)

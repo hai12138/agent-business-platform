@@ -1,67 +1,19 @@
 import http.client
-import ipaddress
 import json
 import socket
 import ssl
-from typing import Literal, Self
 from urllib.parse import urlencode, urlsplit
-from uuid import UUID
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ValidationError
 
 from agent_platform_api.capability.contracts import CapabilityContract
 from agent_platform_api.capability.errors import CapabilityError
-from agent_platform_api.capability.models import ContractModel
 from agent_platform_api.capability.provider import ProviderRequest, ProviderResult
 from agent_platform_api.capability.schema import validate_payload
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
+from .configuration import RestBinding as RestBinding
 from .credentials import CredentialPort, CredentialUnavailable
-
-
-class RestBinding(ContractModel):
-    """Reviewed adapter configuration, not a Business or Enterprise Capability payload."""
-
-    id: UUID
-    revision: int = Field(ge=1)
-    source_id: UUID
-    environment: Literal["TEST", "PROD"]
-    origin: str = Field(max_length=500)
-    path: str = Field(max_length=1000)
-    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
-    approved_addresses: tuple[str, ...] = Field(min_length=1, max_length=20)
-    enabled: bool = True
-    authentication: Literal["none", "bearer"] = "none"
-    credential_ref: UUID | None = None
-
-    @model_validator(mode="after")
-    def bounded_endpoint(self) -> Self:
-        if (self.authentication == "bearer") != (self.credential_ref is not None):
-            raise ValueError("authentication requires a controlled credential reference")
-        parsed = urlsplit(self.origin)
-        if (
-            parsed.scheme not in ("http", "https")
-            or not parsed.hostname
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-            or parsed.path not in ("", "/")
-        ):
-            raise ValueError("origin must not contain credentials, path or parameters")
-        if (
-            not self.path.startswith("/")
-            or self.path.startswith("//")
-            or any(char in self.path for char in ("?", "#", "\r", "\n", "\x00", "\\"))
-        ):
-            raise ValueError("fixed relative path required")
-        for address in self.approved_addresses:
-            ip = ipaddress.ip_address(address)
-            if ip.is_unspecified or ip.is_multicast or ip.is_link_local:
-                raise ValueError("unsafe destination")
-            if parsed.scheme == "http" and not (ip.is_loopback and self.environment == "TEST"):
-                raise ValueError("TLS required outside the explicit TEST loopback fixture")
-        return self
 
 
 class RestProvider:

@@ -211,7 +211,46 @@ Requested response: `批准 CR-S4-001 A（A1+A2+A3+A4）`, or specify which item
   rollback preserves data and uses compatible application rollback/forward repair. No automatic
   destructive migration or infrastructure cleanup is approved.
 
-## Planned implementation checkpoints (not started)
+### CP1b — sources, external PostgreSQL and durable invocation admission
+
+Implemented platform-owned source/configuration contracts separated from driver adapters; exact
+immutable binding revisions and current source/binding disable checks. Migration 0015 retains
+source/binding facts and atomic immutable Outbox history. Restrictive down preserves all facts
+when an unknown downstream reference exists.
+
+The external PostgreSQL provider uses a separately created disposable database and least-privilege
+role in integration tests. SELECT is read-only; the bounded INSERT operation has a reviewed column
+mapping, unique provider idempotency column and serializable transaction with read-back comparison.
+All values are bound parameters and identifiers are validated allowlist entries. No runtime DDL,
+private engine tables, platform database connection, ORM, pool or dependency change was added.
+
+Migration 0016 provides durable invocation intent, request fingerprint, exact contract snapshot,
+single dispatch claim, optimistic transitions and immutable observation Outbox. Concurrent duplicate
+requests share one invocation; changed payloads conflict. Interrupted writes remain unknown, with no
+automatic redispatch. A response must pass output schema and the declared result predicate; late
+observations remain evidence and cannot silently advance a held or previously verified invocation.
+
+Migration 0017 stores current egress policies with immutable revisions in Outbox. Capability admission
+and dispatch reuse real S1 machine facts/Casbin grants plus platform/Business/deployment egress
+intersection. The stable exact-version authorization resource is UUIDv5 with the capability ID as
+namespace and `enterprise-capability-version:<version>` as name. No bootstrap or implicit grants.
+An operator-owned network permit independently constrains source endpoint/address/database settings.
+External I/O starts only after the current admission decision and dispatch intent commit; this is
+the revocation linearization point, not a guarantee to undo an already in-flight external write.
+
+Evidence: source restart/disable/atomic rollback/restrictive down; real PG Query and idempotent Action;
+durable concurrency/restart/late observations; current role revoke, exact-version isolation, Human ID
+rejection and egress tightening; real HTTP governed verified/unknown/revoked/disabled/unapproved-target
+scenarios. All **32 new S4 tests PASS (11.52 s)** together, including real PostgreSQL and HTTP.
+Root CI-form Ruff and mypy PASS (222 source files); baseline validator PASS. Existing S1–S3 and
+frontend full-regression evidence remains CP1a; those whole suites have not yet been rerun for CP1b.
+
+Limitations: registry publishing in runtime-focused tests still uses an explicitly synthetic contract
+test fixture. This does not yet prove a real governed Test/Publish flow. Workflow, reconciliation,
+compensation, events/callbacks, dispatcher, S1 Outbox retrofit, UI and final S4 acceptance remain pending.
+No HTTP routes or frontend code have been added in CP1b.
+
+## Planned implementation checkpoints (partly implemented)
 
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.

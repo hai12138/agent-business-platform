@@ -56,3 +56,30 @@ test-only down uses a single RESTRICT transaction and refuses unknown downstream
 Published immutability and fact/event rollback are verified through the public PostgreSQL repository.
 Real provider validation, dispatch, callbacks, reconciliation and UI remain subsequent S4 slices.
 No new dependency, PROD execution, DSH or S5 is authorized by this contract.
+
+## Durable runtime foundation (CR-S4-001)
+
+Integration source IDs and exact binding revisions are platform-owned. Binding payloads are
+immutable; disabling the latest binding revision blocks new resolution of old exact references,
+without rewriting their history. Operator-owned network permits separately constrain endpoint and
+resolved address admission. Source administration alone cannot approve a network destination.
+
+Invocation admission records the exact capability contract, machine identity, human causation,
+Business/version/deployment/instance/node, declared input classifications and trace. Idempotency is
+unique within deployment; the fingerprint includes all command facts except the trace, so reusing a
+key with different facts conflicts. The provider idempotency key is the stable platform invocation ID,
+not the unqualified client key. Claiming dispatch and current authorization commit before external I/O.
+
+States: queued → dispatching → verified / awaiting_event / result_unknown / failed; admission may
+reject queued work. Unknown writes are not automatically resent. HTTP success alone is insufficient:
+closed output schema and explicit contract verification must pass. A separately declared verification
+Query is not satisfied by the original Action response. Late observations are retained without
+automatically changing held or terminal outcomes.
+
+Exact-version S1 resource IDs are UUIDv5(capability ID, `enterprise-capability-version:<version>`).
+Finite S4 actions remain independent grants. Current machine facts and policy are rechecked at
+admission and dispatch; data egress independently intersects all mandatory policy scopes. Current
+runtime execution is TEST-only; PROD references do not cause PROD execution.
+
+These public Service/Repository contracts are not yet an exposed HTTP API or completed Workflow,
+callback, reconciliation, compensation or promotion contract.
