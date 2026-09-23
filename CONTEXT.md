@@ -102,6 +102,21 @@ An immutable Query or Action contract derived from a specific Business Version a
 enterprise bindings.
 _Avoid_: Enterprise Capability, DSH tool, prompt
 
+**Capability Invocation**:
+One durable attempt to execute an exact Enterprise Capability version for a Business Instance,
+with a distinct machine principal and a verified, pending or unknown external outcome.
+_Avoid_: Human Task, HTTP success, Business Status
+
+**Capability Verification**:
+Contract-defined evidence establishing an invocation's external outcome independently of transport
+success; an unknown result is not permission to repeat an external write.
+_Avoid_: HTTP 200, successful dispatch, inferred Business success
+
+**Capability Compensation**:
+A separately authorized invocation of a declared capability to counter a verified prior effect,
+without erasing that effect or promising every Action can be reversed.
+_Avoid_: Database rollback, automatic cancellation, deletion of history
+
 **Agent**:
 A governed composition of Published Business Capabilities, interaction settings, knowledge and
 model policy.

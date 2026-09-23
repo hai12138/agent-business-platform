@@ -80,6 +80,21 @@ synthetic data, not nominating a real person or executing production initializat
 
 ## Compatibility and rollout
 
+CR-S4-001 A2 (2026-09-23) adds independently granted, finite capability permissions:
+Platform `data_source` read/create/update/disable/discover; `enterprise_capability`
+read/create/update/review/test/publish/disable/deprecate; `data_egress_policy` read/update.
+Business `enterprise_capability` query/action/subscribe and `capability_invocation`
+read/reconcile/compensate/receive_event are independently scoped. Catalog membership is not a
+grant. ADMIN_ACTIONS/bootstrap remain unchanged; generic Business execute cannot imply these actions.
+Trusted runtime entry points require current Service Identity for machine operations and retain
+Human causation separately. Capability/version, Business/version and TEST/PROD boundaries apply.
+
+Access permission does not authorize data egress. Current platform, Business and deployment
+constraints intersect for the classified payload and exact provider destination; a matching denial
+wins, missing/unknown mandatory facts deny, and lower scopes never loosen restrictions. Existing
+immutable versions cannot bypass revocation or tighter current policy. Callback authentication,
+signature/freshness, exact correlation and current state are additional checks, not permission grants.
+
 CR-S3-001 A2, approved on 2026-09-23, extends the finite Business-domain Human Task action
 catalog with submit, release, transfer, delegate, add_participant, withdraw and cancel. They
 are not aliases of complete or execute. Each needs its own explicit Business/Version-scoped

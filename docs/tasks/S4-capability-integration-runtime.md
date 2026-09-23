@@ -1,19 +1,61 @@
 # S4 — Capability & Integration Runtime Epic
 
-## Current checkpoint — start gate / decision required
+## Current checkpoint — approved implementation in progress
 
 - TASK: Phase 4 / S4, complete Capability & Integration Runtime Epic.
-- STATUS: FAIL — a frozen-boundary approval gate prevents completion; this is not a failed test run.
+- STATUS: FAIL — S4 acceptance is not complete; the approval gate below has been resolved.
 - Date: 2026-09-23.
 - Starting commit: `c3004cec1b7095cf289a12a0259e4af25c8bfae0` (completed S3).
 - BRANCH: `codex/phase4-s4-capability-integration-runtime`.
-- COMMITS: this report-only checkpoint; no S4 implementation commit yet.
-- Decision: CR-S4-001 option A (A1 + A2 + A3 + A4), proposed, **not approved**.
+- COMMITS: `c3aea82` start-gate report; CP1a foundation checkpoint recorded in local Git history.
+- Decision: CR-S4-001 option A (A1 + A2 + A3 + A4), **explicitly approved on 2026-09-23**.
+- Implementation is authorized within the exact proposal below. The original report/ledger is
+  retained as historical start-gate evidence, not current approval status.
 - User confirmed public Service/Repository, HTTP API, Provider/Workflow Port, migration up/down
   and browser-visible test boundaries, with unchanged S1–S3 regression suites. That confirmation
   does not approve the changes below.
 
 ## Start gate and protected work
+
+### CP1a — registry/governance and provider transport foundation
+
+Approval has been recorded in owning baselines and the driver's purpose/License Inventory; artifact
+pins and lockfiles are unchanged. Implemented a platform-owned capability catalog with stable
+ID/exact versions, Detected/Candidate/Review/Test/Published/Disabled/Deprecated transitions,
+contract-matching test evidence, immutable published payloads and atomic PostgreSQL Outbox facts.
+Migration 0014 has public repository restart, failed-event rollback and restrictive down evidence.
+Added independently granted finite S4 actions without expanding ADMIN_ACTIONS, and a separate
+tightening-only egress decision over platform/Business/deployment constraints.
+
+A first Provider Port/REST adapter slice runs real loopback HTTP Query and authenticated Action.
+It pins reviewed resolved addresses, does not follow redirects, validates closed payload schemas,
+uses server-side credential references and treats uncertain writes as unknown without retrying.
+This is direct adapter evidence, not yet governed Test/Publish or Workflow end-to-end acceptance.
+The current test provider in registry unit tests is explicitly synthetic and never production wiring.
+
+Validation (2026-09-23):
+
+- Full unchanged S1–S3 plus foundation regression: **688 PASS / 242.15 s** (before the two newly
+  added HTTP Action cases); the two Action cases and Query adapter case subsequently PASS together.
+- All newly added S4 tests together: **14 PASS**, including real PostgreSQL and loopback HTTP.
+- Frontend `pnpm run ci`: **265 tests / 59 files**, lint/typecheck/build PASS, existing bundle-size
+  warning retained. No frontend code changed and no new browser/visual acceptance claimed.
+- CI-form Ruff and mypy: PASS (202 source files); baseline validator PASS; lock check 31 packages.
+  S0 dependency validator PASS_WITH_LIMITATIONS for the existing mirror/candidate/DSH artifact gates.
+- Historical first full run: 685 PASS, 2 failures, 24 teardown/setup errors. The disposable database
+  initially retained S3 Runtime foreign keys blocking S2 down; later fixture lifecycle removed them.
+  Windows connection error 10048 also occurred. The unchanged nine-test minimal rerun and then
+  full run passed after connection reclamation. No test/OS setting/production code was weakened,
+  no CASCADE or Docker volume/container deletion was used. Preserve this failed-run evidence.
+- An extra strict mypy invocation from inside `apps/api` reports four pre-existing S3 strictness
+  errors (implicit re-export/untyped nested test function); the unchanged root CI command passes.
+  S1–S3 test sources remain untouched; this checkpoint does not claim that extra mode passes.
+
+Still pending: Blueprint v3 integration, authoritative sources/bindings/discovery, real governed
+contract tests, PostgreSQL Provider, durable invocation/verification/reconciliation/compensation,
+current-policy entry facade, callback/dispatcher/consumer, S1 Outbox retrofit, real Flowable A/B/C,
+Figma frontend/browser integration and final dynamic-business/security/whole-suite acceptance.
+Continue S4 after this local checkpoint; CP1a is not S4 completion or permission to start S5.
 
 The repository is the working Source of Truth: P0 frozen baseline/ADR > P1 Figma formal boards >
 P2 contracts/schemas > P3 code > P4 mocks/tests > P5 assumptions. Apply `AGENTS.md` and
@@ -189,7 +231,7 @@ timeouts, duplicate/conflicting requests, unknown/late results, invalid/duplicat
 disabled capabilities, revoked permissions and unavailable credentials/providers. Run PostgreSQL
 resetting harnesses serially. Do not prune retained integration infrastructure to make a gate pass.
 
-## Current handoff / evidence ledger
+## Historical start-gate handoff / evidence ledger (before approval)
 
 | Requested field | Current evidence |
 | --- | --- |

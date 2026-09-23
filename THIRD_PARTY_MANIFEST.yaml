@@ -87,10 +87,11 @@ components:
         sha256: e23a66a763fbe83fcc210bc77c27e5a5ea380ebf091c06f34d8561b695e5a40f
     evidence: apps/api/uv.lock
     constraints:
-      - Use only as the platform PostgreSQL repository and integration-test driver.
+      - Use as the platform PostgreSQL repository/test driver and governed external PostgreSQL Provider Adapter (approved CR-S4-001 A3).
       - Do not add psycopg2, an ORM, SQLAlchemy, Alembic, or psycopg_pool.
       - Parameterize all application SQL values.
-      - Access only platform-owned PostgreSQL schemas.
+      - Platform repositories access only platform-owned PostgreSQL schemas; the external Provider Adapter uses separate least-privilege credentials and reviewed allowlisted contracts.
+      - No private Keycloak/Flowable tables, arbitrary SQL, runtime DDL, or direct Business database connections.
 
   - name: LiteLLM
     status: candidate_pin

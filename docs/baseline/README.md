@@ -29,6 +29,13 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S4-001 A1+A2+A3+A4 was explicitly approved on 2026-09-23. It permits opt-in Blueprint v3
+Enterprise Capability runtime declarations, independently granted capability actions and mandatory
+egress enforcement, the existing Psycopg driver's governed external PostgreSQL adapter use, and
+the old S1 Identity/Organization atomic Outbox retrofit with separate delivery state. Exact scope,
+compatibility, security and rollback constraints: `docs/tasks/S4-capability-integration-runtime.md`.
+Existing versions/facts/grants remain unchanged; no new dependencies, PROD execution or S5.
+
 CR-S3-001 A1+A2 was explicitly approved on 2026-09-23: a versioned typed runtime-definition
 extension preserves Blueprint v1 and immutable snapshots; the Human Task action catalog adds
 explicit independently granted actions without expanding existing grants or bootstrap authority.

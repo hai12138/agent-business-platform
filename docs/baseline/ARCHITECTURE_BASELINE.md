@@ -72,6 +72,19 @@ credentials, private DTOs, engine persistence types, policy text or prompts acro
 
 ## Events and evidence
 
+CR-S4-001 A1–A4 (2026-09-23) authorizes the governed Enterprise Capability Runtime:
+Business Runtime -> Capability Runtime -> Provider Port -> Adapter. Query, Action and Event use
+exact published versions, current Service Identity authorization and mandatory data-egress checks.
+Result verification is distinct from transport success; unknown external writes require
+reconciliation, not blind retries. Compensation is explicit, separately authorized and retains
+the original effect. Workflow remains behind the public Flowable adapter with opt-in Blueprint v3.
+
+The same approval assigns the deferred S1-01/S1-02 Outbox retrofit and dispatcher/consumer closure
+to S4. Future Identity/Organization writes gain atomic events without fabricating past events or
+changing public identities/contracts. Delivery/attempt/receipt/inbox state is separate from immutable
+event facts. Existing pending events require explicit versioned consumer/replay policy, never
+automatic dispatch to new destinations. Completion evidence remains in the S4 task record.
+
 - Business Facts and domain events drive Business Timeline.
 - Execution spans, adapter lifecycle, callbacks and integration diagnostics drive Technical Trace.
 - identity, authorization, policy, export and administration actions drive Audit Log.

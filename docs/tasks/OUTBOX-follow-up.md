@@ -1,5 +1,10 @@
 # Transactional Outbox follow-up — tracked, not started
 
+Update 2026-09-23: CR-S4-001 A4 explicitly assigns/approves the Identity/Organization retrofit
+and immutable-fact/separate-delivery-state closure to S4. Original deferral below is historical.
+Implementation and gate evidence are tracked in `S4-capability-integration-runtime.md`; approval
+alone does not mean dispatcher, replay or recovery acceptance has passed.
+
 CR-S1-03-001 option A was approved on 2026-09-22. This record tracks deferred work; it does not
 authorize implementation or start another phase.
 

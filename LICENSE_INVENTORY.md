@@ -22,7 +22,7 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | @types/react / @types/react-dom | 19.3.0 / 19.3.0 | MIT | Web type declarations |
 | FastAPI | 0.141.1 | MIT | Platform HTTP interface |
 | Uvicorn | 0.53.0 | BSD-3-Clause | Local ASGI runtime |
-| Psycopg / psycopg-binary | 3.3.6 | LGPL-3.0-only | PostgreSQL repository and integration-test driver |
+| Psycopg / psycopg-binary | 3.3.6 | LGPL-3.0-only | PostgreSQL repository/test driver and governed external PostgreSQL Provider Adapter (CR-S4-001 A3); pins/artifact hashes unchanged |
 | pytest | 9.1.1 | MIT | Python tests |
 | Ruff | 0.16.8 | MIT | Python linting |
 | mypy | 2.3.1 | MIT | Python type checking |

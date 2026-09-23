@@ -42,10 +42,24 @@ MODELING_ACTIONS: tuple[ActionDefinition, ...] = tuple(
 ACTION_CATALOG: tuple[ActionDefinition, ...] = (
     ADMIN_ACTIONS
     + MODELING_ACTIONS
+    + tuple(
+        ActionDefinition(PermissionDomain.PLATFORM, resource_type, action)
+        for resource_type, actions in (
+            ("data_source", ("read", "create", "update", "disable", "discover")),
+            (
+                "enterprise_capability",
+                ("read", "create", "update", "review", "test", "publish", "disable", "deprecate"),
+            ),
+            ("data_egress_policy", ("read", "update")),
+        )
+        for action in actions
+    )
     + (ActionDefinition(PermissionDomain.PLATFORM, "workflow_deployment", "deploy"),)
     + tuple(
         ActionDefinition(PermissionDomain.BUSINESS, resource_type, action)
         for resource_type, actions in (
+            ("enterprise_capability", ("query", "action", "subscribe")),
+            ("capability_invocation", ("read", "reconcile", "compensate", "receive_event")),
             ("business_resource", ("read", "execute")),
             (
                 "human_task",

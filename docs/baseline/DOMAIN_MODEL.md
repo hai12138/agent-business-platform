@@ -97,6 +97,14 @@ exchange. They remain separately typed and visible.
 Enterprise Capability is a governed enterprise resource contract that describes an available
 integration or operation independently of one Business.
 
+CR-S4-001 A1+A2 (2026-09-23) defines Enterprise Query/Action/Event governance separately from
+the Business Capability seam below. Detected -> Candidate -> Review -> Test -> Published is an
+explicit sequence; editing invalidates review/test evidence. Published payloads are immutable.
+Disabled blocks dispatch; Deprecated blocks new bindings, while existing exact bindings remain
+subject to current authority and restrictions. Neither discovery nor publication grants execution.
+Opt-in Blueprint v3 declares capability node mappings and machine identity without rewriting v1/v2
+or existing frozen instances. Integration outcomes do not implicitly become Business Status.
+
 ### Published Business Capability
 
 Published Business Capability is an immutable, invocable Query or Action contract derived from a
