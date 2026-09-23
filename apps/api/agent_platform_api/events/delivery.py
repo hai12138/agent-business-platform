@@ -21,6 +21,7 @@ Stream = Literal[
     "egress",
     "discovery",
     "capability_tests",
+    "callbacks",
 ]
 
 

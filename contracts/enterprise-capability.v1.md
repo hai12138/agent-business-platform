@@ -137,3 +137,37 @@ source binding and egress. Changed contracts cannot reuse old success. Publishin
 the publish grant, a matching durable passed run and unchanged contract evidence. Test PASS neither
 binds a Business nor promotes an environment. The real Query and direct-predicate Action tests are
 implemented; Event/callback testing and verification-Query-based candidate tests remain pending.
+
+## Authenticated callback receipts
+
+An Event provider establishes an inbound wait, never a fabricated successful external response.
+An async Action declares its independent `event.callback_provider` source/binding/revision; Event
+contracts may use their primary provider. The optional field is absent from older serialized
+contracts and hashes. Source/binding disable, environment and current machine permissions remain
+live checks. Callback signing material is an operator-controlled reference, not contract content.
+
+The bounded JSON envelope contains schema_version `1`, event_id, invocation_id, exact capability
+and provider references, environment, event name and output. No Business ID or permission claims
+are accepted. HMAC-SHA256 signs `ASCII timestamp + '.' + raw body`; the timestamp is UTC Unix
+seconds and must not be in the future or older than the contract's freshness window. Require a
+lowercase 64-hex signature, a maximum 1 MiB body, unique JSON keys and the closed output schema.
+The current authenticated Subject must be the binding's Service Identity and independently hold
+`capability_invocation.receive_event` for the actual invocation. Human identity never substitutes.
+
+Migration 0023 retains immutable receipts plus an atomic Outbox. Known invocations have restrictive
+foreign keys; unknown IDs remain quarantine diagnostics, never fabricated invocation facts. Invalid
+signature/association input retains only safe metadata and a hash and cannot reserve an event key.
+Valid `(source_id,event_id)` identity deduplicates across concurrent requests; changed payloads
+conflict without rewriting the first receipt. Current authority is rechecked before duplicate replies.
+
+Only an awaiting invocation with a schema-valid, correlated event and satisfied declared result
+predicate can advance to verified. An Event without a result predicate verifies receipt, not Business
+success. Unknown/terminal/inconclusive effects remain held. Valid late/inconclusive observations are
+retained separately, linked to their quarantined receipt, without repeating an Action. Invalid or
+unauthorized raw payloads, signatures and credentials are never persisted in these diagnostics.
+Receipt, invocation observation and Outbox commit together. The local dispatcher explicitly supports
+the `callbacks` stream; historical replay still needs an explicit consumer/start policy.
+
+These are Service/Repository/Provider seams. HTTP authentication composition, real Flowable resume,
+candidate Event Test/Publish and frontend routes remain separate acceptance gates. Rollback pauses
+new intake/dispatch and retains receipts and unresolved effects; destructive down is fixture-only.

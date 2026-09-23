@@ -71,6 +71,9 @@ class EventContract(ContractModel):
     signature_required: Literal[True] = True
     freshness_seconds: int = Field(default=300, ge=1, le=3600)
     correlation: Literal["invocation_id"] = "invocation_id"
+    callback_provider: ProviderReference | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 class CapabilityContract(ContractModel):

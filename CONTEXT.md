@@ -117,6 +117,11 @@ A separately authorized invocation of a declared capability to counter a verifie
 without erasing that effect or promising every Action can be reversed.
 _Avoid_: Database rollback, automatic cancellation, deletion of history
 
+**Callback Receipt**:
+A retained decision about an external event's source, correlation and admissibility for one
+Capability Invocation; acceptance does not itself establish Business success or workflow authority.
+_Avoid_: Business Fact, permission grant, HTTP acknowledgement
+
 **Agent**:
 A governed composition of Published Business Capabilities, interaction settings, knowledge and
 model policy.

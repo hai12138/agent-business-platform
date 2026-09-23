@@ -15,6 +15,7 @@ class CredentialMaterial:
 
     bearer_token: str | None = field(default=None, repr=False)
     database_password: str | None = field(default=None, repr=False)
+    callback_secret: str | None = field(default=None, repr=False)
 
 
 class CredentialPort(Protocol):
@@ -39,4 +40,6 @@ class EnvironmentCredentialResolver:
             return CredentialMaterial(bearer_token=value)
         if kind == "database_password":
             return CredentialMaterial(database_password=value)
+        if kind == "callback_secret":
+            return CredentialMaterial(callback_secret=value)
         raise CredentialUnavailable()

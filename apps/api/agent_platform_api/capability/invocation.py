@@ -64,6 +64,7 @@ class InvocationEvent(ContractModel):
     occurred_at: datetime
     observation: ProviderResult | None = None
     related_invocation_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    callback_receipt_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class InvocationRepository(Protocol):
@@ -173,6 +174,49 @@ class InvocationLedger:
             else:
                 state = "result_unknown"
             return self._transition(value, state, "invocation.observed", result)
+
+    def accept_event(
+        self, invocation_id: UUID, output: dict[str, JsonValue], *, receipt_id: UUID
+    ) -> Invocation:
+        """Trusted receipt service only; transport proof and current admission precede this seam."""
+        with self.repository.transaction():
+            value = self.get(invocation_id)
+            contract = value.command.contract
+            if value.state != "awaiting_event" or contract.event is None:
+                raise CapabilityConflict("callback_out_of_order")
+            validate_payload(contract.output_schema, output)
+            if not (
+                contract.kind == "Event" and contract.verification is None
+            ) and not self._verified(contract, output):
+                raise CapabilityConflict("callback_verification_inconclusive")
+            observation = ProviderResult(
+                outcome="response", code="callback_verified", output=output
+            )
+            updated = value.model_copy(
+                update={
+                    "revision": value.revision + 1,
+                    "state": "verified",
+                    "updated_at": datetime.now(UTC),
+                    "output": output,
+                }
+            )
+            event = self._event(updated, "invocation.callback_verified", observation).model_copy(
+                update={"callback_receipt_id": receipt_id}
+            )
+            return self.repository.save(updated, event, value.revision)
+
+    def retain_callback(
+        self, invocation_id: UUID, output: dict[str, JsonValue], *, receipt_id: UUID
+    ) -> None:
+        """Retain authenticated, correlated late/inconclusive proof without changing state."""
+        with self.repository.transaction():
+            value = self.get(invocation_id)
+            validate_payload(value.command.contract.output_schema, output)
+            observation = ProviderResult(outcome="response", code="callback_held", output=output)
+            event = self._event(value, "invocation.callback_held", observation).model_copy(
+                update={"callback_receipt_id": receipt_id}
+            )
+            self.repository.append(event)
 
     def retry_query(self, invocation_id: UUID, observation: ProviderResult) -> bool:
         observation = ProviderResult.model_validate(observation.model_dump(mode="json"))

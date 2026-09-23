@@ -349,6 +349,29 @@ was introduced. The failed monolithic runs are not reported as passes.
 Limitations: Event/callback and verification-Query-based candidate testing, exposed HTTP routes,
 worker wiring, real Flowable continuation and frontend integration remain pending. No S4 final PASS.
 
+### CP2d — signed callbacks, durable receipts and current-authority correlation
+
+Added the configured inbound Event provider and independent async Action callback binding. The
+bounded signed envelope checks current Service Identity, exact source/capability/version, freshness,
+unique JSON keys and closed output. Existing absent-field hashes are retained. Credentials remain
+operator-controlled server-side references with no representation/log disclosure.
+
+Migration 0023 records immutable receipts and Outbox atomically with the invocation observation.
+Independent receive-event grants, original machine authorization/egress and source lifecycle are
+rechecked. Wrong association cannot reserve a legitimate event key. Duplicate events share one
+receipt; conflicting, unknown, expired, unauthorized and out-of-order messages are quarantined.
+Unknown Action and inconclusive result states do not advance or resend; trusted late evidence is
+retained without rewriting the original outcome. Receipt replay uses the installed local journal.
+
+Callback checks: **22 PASS / 37.44 s**, including real authenticated HTTP 202/503 effects, real
+PostgreSQL, independent permission removal, source/capability disable, egress tightening, atomic
+abort, restrictive migration rollback, concurrency and restart readback. The additional dispatcher
+replay check and all S4 tests pass together: **97 PASS / 105.85 s**. Root Ruff/mypy PASS (258 files),
+baseline validator PASS. Complete old-suite evidence remains the four CP2c batches above, not a new
+monolithic rerun. S1–S3 test sources remain unchanged.
+Blueprint/Flowable, HTTP route composition, Event candidate governance and UI still remain pending.
+No workflow continuation, end-to-end HTTP callback entry or S4 final acceptance is claimed here.
+
 ## Planned implementation checkpoints (partly implemented)
 
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;

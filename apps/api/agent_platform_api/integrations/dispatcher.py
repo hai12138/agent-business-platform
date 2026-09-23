@@ -7,7 +7,8 @@ from agent_platform_api.capability.discovery import DatabaseMetadata
 from agent_platform_api.capability.errors import CapabilityConflict
 from agent_platform_api.capability.provider import ProviderPort
 
-from .configuration import PgBinding, RestBinding
+from .callback import CallbackVerifier, EventProvider
+from .configuration import CallbackBinding, PgBinding, RestBinding
 from .credentials import CredentialPort
 from .postgres import PostgresProvider
 from .postgres_metadata import PostgresMetadataReader
@@ -44,7 +45,24 @@ class GovernedProviderFactory:
         binding = self.checked_binding(contract.provider, contract.environment)
         if isinstance(binding, RestBinding):
             return RestProvider(binding, self.credentials)
+        if isinstance(binding, CallbackBinding):
+            if contract.kind != "Event":
+                raise CapabilityConflict("event_binding_required")
+            return EventProvider(binding, self.credentials)
         return PostgresProvider(binding, self.credentials)
+
+    def callback(self, contract: CapabilityContract) -> CallbackVerifier:
+        if contract.event is None:
+            raise CapabilityConflict("event_contract_required")
+        reference = contract.event.callback_provider
+        if reference is None and contract.kind == "Event":
+            reference = contract.provider
+        if reference is None:
+            raise CapabilityConflict("callback_binding_required")
+        binding = self.checked_binding(reference, contract.environment)
+        if not isinstance(binding, CallbackBinding):
+            raise CapabilityConflict("callback_binding_required")
+        return CallbackVerifier(binding, self.credentials)
 
     def discover_database(self, reference: ProviderReference, environment: str) -> DatabaseMetadata:
         binding = self.checked_binding(reference, environment)
@@ -54,10 +72,12 @@ class GovernedProviderFactory:
 
     def checked_binding(
         self, reference: ProviderReference, environment: str
-    ) -> RestBinding | PgBinding:
+    ) -> RestBinding | PgBinding | CallbackBinding:
         binding = self.registry.resolve(reference.binding_id, reference.revision, environment)
         if binding.source_id != reference.source_id:
             raise CapabilityConflict("source_mismatch")
+        if isinstance(binding, CallbackBinding):
+            return binding  # Inbound only: no outbound endpoint or network permit is borrowed.
         if isinstance(binding, RestBinding):
             parsed = urlsplit(binding.origin)
             host, port, database = (
@@ -69,8 +89,6 @@ class GovernedProviderFactory:
             host, port, database = binding.host, binding.port, binding.database
             if database.lower() in self.protected_databases:
                 raise CapabilityConflict("platform_database_prohibited")
-        else:
-            raise CapabilityConflict("event_requires_subscription")
         if not any(
             (permit.source_id, permit.environment, permit.host, permit.port, permit.database)
             == (binding.source_id, binding.environment, host, port, database)
