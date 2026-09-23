@@ -7,7 +7,7 @@
 - Date: 2026-09-23.
 - Starting commit: `c3004cec1b7095cf289a12a0259e4af25c8bfae0` (completed S3).
 - BRANCH: `codex/phase4-s4-capability-integration-runtime`.
-- COMMITS: `c3aea82` start-gate report; CP1a foundation checkpoint recorded in local Git history.
+- COMMITS: `c3aea82` start-gate report; `006e7cc` CP1a foundation; `299fd2e` CP1b durable admission.
 - Decision: CR-S4-001 option A (A1 + A2 + A3 + A4), **explicitly approved on 2026-09-23**.
 - Implementation is authorized within the exact proposal below. The original report/ledger is
   retained as historical start-gate evidence, not current approval status.
@@ -249,6 +249,43 @@ Limitations: registry publishing in runtime-focused tests still uses an explicit
 test fixture. This does not yet prove a real governed Test/Publish flow. Workflow, reconciliation,
 compensation, events/callbacks, dispatcher, S1 Outbox retrofit, UI and final S4 acceptance remain pending.
 No HTTP routes or frontend code have been added in CP1b.
+
+### CP2a — controlled discovery/mapping and A4 event delivery foundation
+
+Added bounded OpenAPI operation discovery and a separate read-only PostgreSQL metadata adapter.
+Discovery creates Detected candidates only, deduplicates the source digest and records an atomic
+discovery run/Outbox (0018). It never follows remote references, reads sample rows or publishes.
+Request/response mapping is an explicit bounded projection with identity/trim/phone masking;
+missing required fields fail rather than fabricate values. Optional mapping fields are omitted
+when absent so existing binding payloads retain their representation.
+
+Approved A4 retrofit (0019) captures only future Identity/Organization changes, atomically with
+the fact. Events contain minimal stable IDs/status/relationships, not raw subjects, names or secrets.
+Verified request actors and the authorization audit share one trace. Calls without verified
+context remain explicitly unattributed; no authenticated history is fabricated. Restrictive down
+failure rolls back the entire migration, preserving both existing events and future capture.
+
+Separate delivery/inbox/attempt tables (0020) and an installed immutable local event journal (0021)
+provide a real asynchronous-consumer foundation. New subscriptions skip visible history by default;
+legacy replay requires an explicit subscription. Event IDs, not a high-water sequence alone, track
+pending facts. Local effect and receipt commit together, concurrent dispatch deduplicates, retries
+are bounded, dead deliveries prevent later entries overtaking, and explicit recovery preserves all
+attempts. Conflicting payloads for a known journal event ID are rejected. Original Role, Access,
+Business and Workflow event readbacks remain unchanged across explicit replay. The journal does
+not grant access, change Business state or claim to implement the Business Timeline.
+
+Evidence to date: discovery 3 PASS (including real external PG metadata); mapping/HTTP projection
+4 PASS; future S1 capture/attribution/restrictive rollback 3 PASS; dispatcher/replay/concurrency/
+retry/recovery/restrictive rollback 6 PASS. A full backend run before the latest trace propagation
+and dispatcher additions was **715 PASS / 367.42 s**. The complete CP2a rerun is now
+**723 PASS / 353.49 s**, including unchanged S1–S3 suites. Root mypy PASS (242 source files),
+Ruff PASS and baseline validator PASS. All 32 protected-file hashes are unchanged.
+S1–S3 tests remain unmodified. Frontend evidence remains CP1a, not a new browser acceptance.
+
+Limitations: delivery is an installed local-consumer service, not yet an HTTP/worker deployment
+entry point; callbacks, Workflow continuation and UI are still pending. No production dispatch,
+broker, replay of external writes or S4 completion is claimed. Real governed Test/Publish and
+verification/reconciliation/compensation remain next implementation slices.
 
 ## Planned implementation checkpoints (partly implemented)
 

@@ -10,6 +10,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from agent_platform_api.authentication import AuthenticationError, AuthenticationVerifier
+from agent_platform_api.events.context import current_event_context, event_context
 from agent_platform_api.identity.domain import PlatformUser
 
 from .domain import (
@@ -84,7 +85,10 @@ class AccessApplication:
                 handle = _subject.set((self, subject))
                 journal = _decisions.set(decisions)
                 try:
-                    yield subject
+                    with event_context(
+                        actor_id=subject.id, actor_kind=subject.kind.value, trace_id=uuid4()
+                    ):
+                        yield subject
                 finally:
                     _subject.reset(handle)
                     _decisions.reset(journal)
@@ -249,9 +253,11 @@ class AccessApplication:
         if not snapshot.initialized:
             principal = replace(principal, facts_complete=False)
         context = AuthorizationContext(principal, operation.action, self._resource(operation))
+        attribution = current_event_context()
+        trace_id = str(attribution.trace_id) if attribution is not None else str(uuid4())
         try:
             decision = self.authorization.authorize(
-                context, snapshot.policies, policy_version=snapshot.version
+                context, snapshot.policies, policy_version=snapshot.version, trace_id=trace_id
             )
         except Exception:
             # An unavailable engine never turns into ALLOW or an unaudited successful command.
@@ -265,7 +271,7 @@ class AccessApplication:
                 "engine_unavailable",
                 "Access denied.",
                 snapshot.version,
-                str(uuid4()),
+                trace_id,
                 datetime.now(UTC),
             )
         self.repository.append_audit(decision)

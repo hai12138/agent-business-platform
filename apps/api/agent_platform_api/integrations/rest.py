@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from agent_platform_api.capability.contracts import CapabilityContract
 from agent_platform_api.capability.errors import CapabilityError
+from agent_platform_api.capability.mapping import MappingService
 from agent_platform_api.capability.provider import ProviderRequest, ProviderResult
 from agent_platform_api.capability.schema import validate_payload
 from agent_platform_api.persistence.connection import require_standalone_dispatch
@@ -43,8 +44,13 @@ class RestProvider:
             contract = CapabilityContract.model_validate(contract.model_dump(mode="json"))
             request = ProviderRequest.model_validate(request.model_dump(mode="json"))
             validate_payload(contract.input_schema, request.input)
+            mapped_input = (
+                MappingService().apply(binding.request_mapping, request.input)
+                if binding.request_mapping
+                else request.input
+            )
             if not is_action and any(
-                isinstance(value, dict | list) for value in request.input.values()
+                isinstance(value, dict | list) for value in mapped_input.values()
             ):
                 raise CapabilityError("unsupported_query_mapping")
         except (CapabilityError, ValidationError):
@@ -91,12 +97,12 @@ class RestProvider:
                 connection.sock = ssl.create_default_context().wrap_socket(
                     connection.sock, server_hostname=host
                 )
-            query = "" if is_action else urlencode(request.input)
+            query = "" if is_action else urlencode(mapped_input)
             path = binding.path + ("?" + query if query else "")
             connection.request(
                 binding.method,
                 path,
-                body=json.dumps(request.input, allow_nan=False).encode() if is_action else None,
+                body=json.dumps(mapped_input, allow_nan=False).encode() if is_action else None,
                 headers=headers,
             )
             response = connection.getresponse()
@@ -122,6 +128,8 @@ class RestProvider:
                     outcome="result_unknown" if is_action else "failure", code="response_too_large"
                 )
             output = json.loads(body)
+            if binding.response_mapping:
+                output = MappingService().apply(binding.response_mapping, output)
             validate_payload(contract.output_schema, output)
             if not isinstance(output, dict):
                 return ProviderResult(

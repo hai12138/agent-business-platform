@@ -1,9 +1,18 @@
-# Transactional Outbox follow-up — tracked, not started
+# Transactional Outbox follow-up — S4 implementation in progress
 
 Update 2026-09-23: CR-S4-001 A4 explicitly assigns/approves the Identity/Organization retrofit
 and immutable-fact/separate-delivery-state closure to S4. Original deferral below is historical.
 Implementation and gate evidence are tracked in `S4-capability-integration-runtime.md`; approval
 alone does not mean dispatcher, replay or recovery acceptance has passed.
+
+Current S4 slice: migrations 0019–0021 capture future Identity/Organization facts and introduce
+separate delivery/attempt/inbox plus an installed local journal consumer. Public PostgreSQL tests
+cover atomic capture, verified attribution, explicit legacy replay without fact changes, concurrent
+deduplication, bounded retry, dead-state ordering, explicit recovery and restrictive rollback.
+This is foundation evidence, not the complete V1 gate: operational worker/API integration,
+callback consumers, workflow continuation and final end-to-end acceptance remain in S4.
+Historical events are not rewritten/backfilled. Production rollback pauses admission/dispatch
+and retains pending facts, receipts and attempts; destructive down is disposable-test-only.
 
 CR-S1-03-001 option A was approved on 2026-09-22. This record tracks deferred work; it does not
 authorize implementation or start another phase.

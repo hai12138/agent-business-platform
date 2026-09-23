@@ -7,10 +7,11 @@ from uuid import UUID
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
-from pydantic import ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from agent_platform_api.capability.contracts import CapabilityContract
 from agent_platform_api.capability.errors import CapabilityError
+from agent_platform_api.capability.mapping import MappingService
 from agent_platform_api.capability.provider import ProviderRequest, ProviderResult
 from agent_platform_api.capability.schema import validate_payload
 from agent_platform_api.persistence.connection import require_standalone_dispatch
@@ -157,10 +158,13 @@ class PostgresProvider:
                     ).fetchall()
             if len(rows) > binding.row_limit:
                 return ProviderResult(outcome="failure", code="result_limit_exceeded")
-            output = {
+            raw_output = {
                 "rows": [{key: self._value(value) for key, value in row.items()} for row in rows],
                 "count": len(rows),
             }
+            output = TypeAdapter(dict[str, JsonValue]).validate_python(raw_output)
+            if binding.response_mapping:
+                output = MappingService().apply(binding.response_mapping, output)
             validate_payload(contract.output_schema, output)
             return ProviderResult.model_validate(
                 {"outcome": "response", "code": "received", "output": output}

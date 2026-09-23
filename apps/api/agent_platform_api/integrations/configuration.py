@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from agent_platform_api.capability.mapping import MappingDefinition
 from agent_platform_api.capability.models import ContractModel
 
 
@@ -23,6 +24,8 @@ class RestBinding(ContractModel):
     enabled: bool = True
     authentication: Literal["none", "bearer"] = "none"
     credential_ref: UUID | None = None
+    request_mapping: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
+    response_mapping: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def bounded_endpoint(self) -> Self:
@@ -86,6 +89,7 @@ class PgBinding(ContractModel):
     idempotency_column: str | None = Field(default=None, pattern="^[A-Za-z_][A-Za-z0-9_]{0,62}$")
     row_limit: int = Field(default=100, ge=1, le=1000)
     enabled: bool = True
+    response_mapping: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @classmethod
     def _valid_identifier(cls, value: str) -> bool:

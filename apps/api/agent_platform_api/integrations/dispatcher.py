@@ -2,13 +2,15 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from agent_platform_api.capability.contracts import CapabilityContract
+from agent_platform_api.capability.contracts import CapabilityContract, ProviderReference
+from agent_platform_api.capability.discovery import DatabaseMetadata
 from agent_platform_api.capability.errors import CapabilityConflict
 from agent_platform_api.capability.provider import ProviderPort
 
 from .configuration import PgBinding, RestBinding
 from .credentials import CredentialPort
 from .postgres import PostgresProvider
+from .postgres_metadata import PostgresMetadataReader
 from .registry import IntegrationRegistry
 from .rest import RestProvider
 
@@ -39,10 +41,21 @@ class GovernedProviderFactory:
         self.protected_databases = frozenset(name.lower() for name in protected_databases)
 
     def resolve(self, contract: CapabilityContract) -> ProviderPort:
-        reference = contract.provider
-        binding = self.registry.resolve(
-            reference.binding_id, reference.revision, contract.environment
-        )
+        binding = self.checked_binding(contract.provider, contract.environment)
+        if isinstance(binding, RestBinding):
+            return RestProvider(binding, self.credentials)
+        return PostgresProvider(binding, self.credentials)
+
+    def discover_database(self, reference: ProviderReference, environment: str) -> DatabaseMetadata:
+        binding = self.checked_binding(reference, environment)
+        if not isinstance(binding, PgBinding):
+            raise CapabilityConflict("database_binding_required")
+        return PostgresMetadataReader(binding, self.credentials).read()
+
+    def checked_binding(
+        self, reference: ProviderReference, environment: str
+    ) -> RestBinding | PgBinding:
+        binding = self.registry.resolve(reference.binding_id, reference.revision, environment)
         if binding.source_id != reference.source_id:
             raise CapabilityConflict("source_mismatch")
         if isinstance(binding, RestBinding):
@@ -65,6 +78,4 @@ class GovernedProviderFactory:
             for permit in self.permits
         ):
             raise CapabilityConflict("destination_not_approved")
-        if isinstance(binding, RestBinding):
-            return RestProvider(binding, self.credentials)
-        return PostgresProvider(binding, self.credentials)
+        return binding

@@ -69,3 +69,43 @@ def test_real_http_query_uses_exact_binding_and_validates_result(
     assert result.output == {"available": 7}
     wrong = contract.model_copy(update={"environment": "PROD"})
     assert provider.execute(wrong, request).code == "binding_mismatch"
+
+
+def test_real_http_response_mapping_precedes_closed_output_validation(
+    controlled_http_source: str,
+) -> None:
+    from agent_platform_api.capability.contracts import ValueSchema
+    from agent_platform_api.capability.mapping import FieldMapping, MappingDefinition
+
+    contract = query_contract(uuid4()).model_copy(
+        update={
+            "output_schema": ValueSchema(
+                type="object",
+                properties={"inventoryCount": ValueSchema(type="integer")},
+                required=("inventoryCount",),
+            ),
+        }
+    )
+    binding = RestBinding(
+        id=contract.provider.binding_id,
+        revision=1,
+        source_id=contract.provider.source_id,
+        environment="TEST",
+        origin=controlled_http_source,
+        path="/inventory",
+        approved_addresses=("127.0.0.1",),
+        response_mapping=MappingDefinition(
+            fields=(FieldMapping(source=("available",), target="inventoryCount"),)
+        ),
+    )
+    result = RestProvider(binding).execute(
+        contract,
+        ProviderRequest(
+            invocation_id=uuid4(),
+            trace_id=uuid4(),
+            idempotency_key="mapped-query",
+            input={},
+        ),
+    )
+    assert result.outcome == "response"
+    assert result.output == {"inventoryCount": 7}
