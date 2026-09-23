@@ -2,7 +2,7 @@ import hashlib
 import json
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 from pydantic import Field, JsonValue
@@ -11,6 +11,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .authorization import CapabilityAuthorization
+from .callback_types import CandidateTestEvent
 from .contracts import CapabilityContract, CapabilityReference
 from .domain import Capability, CapabilityState
 from .errors import CapabilityConflict, CapabilityError
@@ -57,6 +58,28 @@ class ContractTestRepository(Protocol):
     def record_late(self, run: ContractTestRun, observation: ProviderResult) -> None: ...
 
 
+class CandidateEventVerifier(Protocol):
+    @property
+    def service_identity_id(self) -> UUID: ...
+
+    def verify_test(
+        self,
+        *,
+        run_id: UUID,
+        reference: CapabilityReference,
+        contract: CapabilityContract,
+        body: bytes,
+        timestamp: str,
+        signature: str,
+        now_epoch: int,
+    ) -> CandidateTestEvent: ...
+
+
+@runtime_checkable
+class CandidateEventFactory(Protocol):
+    def callback(self, contract: CapabilityContract) -> CandidateEventVerifier: ...
+
+
 class CompletedTest:
     def __init__(self, run: ContractTestRun) -> None:
         self.run = run
@@ -100,7 +123,106 @@ class ContractTesting:
             raise CapabilityConflict("execution_environment_not_enabled")
         self.authority.require_catalog(run.capability, run.actor, "test", "TEST", run.trace_id)
         self.authority.require_test_egress(run.contract)
+        if run.contract.kind == "Event":
+            self._event_verifier(run.contract)
         return self.providers.resolve(run.contract)
+
+    def _event_verifier(self, contract: CapabilityContract) -> CandidateEventVerifier:
+        if not isinstance(self.providers, CandidateEventFactory):
+            raise CapabilityConflict("event_test_provider_unavailable")
+        verifier = self.providers.callback(contract)
+        self.authority.require_test_source(verifier.service_identity_id)
+        return verifier
+
+    def test_event(
+        self,
+        run_id: UUID,
+        *,
+        actor: Subject,
+        body: bytes,
+        timestamp: str,
+        signature: str,
+        now_epoch: int,
+        trace_id: UUID,
+    ) -> ContractTestRun:
+        """Human-authorized signed TEST specimen; no runtime receipt or machine grant.
+
+        The entry facade supplies current server time and verified Human identity. Raw evidence
+        never becomes a Business invocation, and no caller-supplied success state is accepted.
+        """
+        self.repository.require_dispatch_boundary()
+        error: CapabilityError | AccessDeniedError | None = None
+        claimed: ContractTestRun | None = None
+        with self.repository.transaction():
+            run = self.repository.get(run_id)
+            try:
+                self.authority.require_catalog(run.capability, actor, "test", "TEST", trace_id)
+                if run.contract.kind != "Event" or run.state != "queued":
+                    raise CapabilityConflict("event_test_state_conflict")
+                provider = self._admit(run)
+                verifier = self._event_verifier(run.contract)
+                claimed = self._transition(run, "dispatching")
+            except (CapabilityError, AccessDeniedError) as denied:
+                error = denied
+        if error is not None:
+            raise error
+        assert claimed is not None
+        state: TestState = "failed"
+        try:
+            pending = provider.execute(
+                claimed.contract,
+                ProviderRequest(
+                    invocation_id=claimed.id,
+                    trace_id=trace_id,
+                    idempotency_key=str(claimed.id),
+                    input=claimed.input,
+                ),
+            )
+            if pending.outcome != "pending":
+                raise CapabilityConflict("event_subscription_unavailable")
+            event = verifier.verify_test(
+                run_id=run_id,
+                reference=claimed.capability,
+                contract=claimed.contract,
+                body=body,
+                timestamp=timestamp,
+                signature=signature,
+                now_epoch=now_epoch,
+            )
+            predicate = claimed.contract.verification
+            if predicate is not None:
+                current_value: JsonValue = event.output
+                for part in predicate.field_path:
+                    current_value = (
+                        current_value.get(part) if isinstance(current_value, dict) else None
+                    )
+                if (
+                    predicate.query is not None
+                    or type(current_value) is not type(predicate.expected)
+                    or current_value != predicate.expected
+                ):
+                    raise CapabilityConflict("event_test_result_unverified")
+            observation = ProviderResult(
+                outcome="response",
+                code="event_test_verified",
+                output=event.output,
+                external_reference=hashlib.sha256(body).hexdigest(),
+            )
+            state = "passed"
+        except Exception:
+            observation = ProviderResult(outcome="failure", code="event_test_invalid")
+        with self.repository.transaction():
+            current = self.repository.get(run_id)
+            if current.state != "dispatching" or current.revision != claimed.revision:
+                self.repository.record_late(current, observation)
+                return current
+            try:
+                self._admit(current)
+                self.authority.require_catalog(current.capability, actor, "test", "TEST", trace_id)
+            except (CapabilityError, AccessDeniedError):
+                state = "failed"
+                observation = ProviderResult(outcome="failure", code="event_test_admission_changed")
+            return self._transition(current, state, observation)
 
     def prepare(
         self,
@@ -270,6 +392,8 @@ class ContractTesting:
                     raise CapabilityConflict("test_contract_changed")
                 self.authority.require_test_egress(run.contract)
                 self.providers.resolve(run.contract)
+                if run.contract.kind == "Event":
+                    self._event_verifier(run.contract)
                 result = self.registry.publish(
                     reference.capability_id, reference.version, actor_id=actor.id, trace_id=trace_id
                 )

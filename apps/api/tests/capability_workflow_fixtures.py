@@ -1,10 +1,16 @@
 """Public authoring + real PostgreSQL/HTTP governance; no synthetic publication/catalog."""
 
+import hashlib
+import hmac
+import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from capability_fixtures import query_contract
+from test_capability_database_provider import FixtureDatabaseCredential
+from test_capability_http_action import SyntheticCredentials
 from test_capability_workflow_definition import capability_blueprint_payload
 
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
@@ -25,29 +31,40 @@ from agent_platform_api.capability.authorization import (
     CapabilityAuthorization,
     capability_resource_id,
 )
+from agent_platform_api.capability.callback_types import CallbackEvent
+from agent_platform_api.capability.callbacks import CallbackReceiptService
 from agent_platform_api.capability.contracts import (
     CapabilityReference,
+    EventContract,
     ProviderReference,
+    ResultVerification,
     ValueSchema,
 )
 from agent_platform_api.capability.domain import Capability, CapabilityKind
 from agent_platform_api.capability.egress import EgressPolicy
 from agent_platform_api.capability.invocation import InvocationLedger
+from agent_platform_api.capability.mapping import FieldMapping, MappingDefinition
 from agent_platform_api.capability.modeling_catalog import EnterpriseResourceCatalog
 from agent_platform_api.capability.runtime import CapabilityRuntime
 from agent_platform_api.capability.service import CapabilityRegistry
 from agent_platform_api.capability.testing import ContractTesting
 from agent_platform_api.events.context import event_context
 from agent_platform_api.identity.service import IdentityService
-from agent_platform_api.integrations.configuration import RestBinding
-from agent_platform_api.integrations.credentials import EnvironmentCredentialResolver
+from agent_platform_api.integrations.configuration import CallbackBinding, PgBinding, RestBinding
+from agent_platform_api.integrations.credentials import (
+    CredentialMaterial,
+    CredentialPort,
+    EnvironmentCredentialResolver,
+)
 from agent_platform_api.integrations.dispatcher import GovernedProviderFactory, NetworkPermit
+from agent_platform_api.integrations.domain import BindingConfiguration
 from agent_platform_api.integrations.registry import IntegrationRegistry
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.access_machine import PostgresMachineDirectory
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
 from agent_platform_api.persistence.business_resources import PostgresModelingResourceCatalog
+from agent_platform_api.persistence.callback_repository import PostgresCallbackRepository
 from agent_platform_api.persistence.capability_repository import PostgresCapabilityRepository
 from agent_platform_api.persistence.capability_test_repository import (
     PostgresCapabilityTestRepository,
@@ -62,6 +79,19 @@ from agent_platform_api.persistence.role_repository import (
 )
 from agent_platform_api.role.service import BusinessRoleService, PlatformRoleService
 
+EVENT_SECRET = "disposable-workflow-event-fixture-only"
+
+
+class WorkflowEventCredentials:
+    def resolve(self, credential_id: UUID, environment: str) -> CredentialMaterial:
+        return CredentialMaterial(callback_secret=EVENT_SECRET)
+
+
+def sign_event(body: bytes, timestamp: str) -> str:
+    return hmac.new(
+        EVENT_SECRET.encode(), timestamp.encode() + b"." + body, hashlib.sha256
+    ).hexdigest()
+
 
 @dataclass
 class WorkflowFixture:
@@ -75,6 +105,7 @@ class WorkflowFixture:
     runtime: CapabilityRuntime
     access: PostgresAccessRepository
     egress: PostgresEgressRepository
+    callbacks: CallbackReceiptService
 
     def grant_execution(self, deployment_id: UUID) -> None:
         self.access.replace_role_policies(
@@ -85,7 +116,11 @@ class WorkflowFixture:
                     uuid4(),
                     self.machine_role,
                     PermissionDomain.BUSINESS,
-                    "query",
+                    {
+                        CapabilityKind.ACTION: "action",
+                        CapabilityKind.EVENT: "subscribe",
+                        CapabilityKind.QUERY: "query",
+                    }[self.capability.kind],
                     "enterprise_capability",
                     DecisionEffect.ALLOW,
                     DataScope.EXPLICIT_RESOURCES,
@@ -119,8 +154,92 @@ class WorkflowFixture:
                 trace_id=uuid4(),
             )
 
+    def accept_event(self, dsn: str, invocation_id: UUID) -> None:
+        invocation = self.runtime.ledger.get(invocation_id)
+        body = (
+            CallbackEvent(
+                event_id=uuid4(),
+                invocation_id=invocation_id,
+                capability=invocation.command.capability,
+                provider=invocation.command.contract.provider,
+                environment="TEST",
+                name="inventory.updated",
+                output={"available": 7},
+            )
+            .model_dump_json()
+            .encode()
+        )
+        timestamp = str(int(datetime.now(UTC).timestamp()))
+        actor = Subject(self.machine, SubjectKind.SERVICE)
+        denied = self.callbacks.receive(
+            invocation_id,
+            body=body,
+            timestamp=timestamp,
+            signature=sign_event(body, timestamp),
+            actor=actor,
+            trace_id=uuid4(),
+            now_epoch=int(timestamp),
+        )
+        assert denied.state == "quarantined" and denied.code == "callback_access_denied"
+        assert self.runtime.ledger.get(invocation_id).state == "awaiting_event"
+        role = BusinessRoleService(PostgresBusinessRoleRepository(dsn)).create_role(
+            code="callback-receiver", name="Callback receiver"
+        )
+        PostgresMachineDirectory(dsn).assign_role(self.machine, role.id, self.owner)
+        self.access.replace_role_policies(
+            PermissionDomain.BUSINESS,
+            role.id,
+            (
+                PermissionPolicy(
+                    uuid4(),
+                    role.id,
+                    PermissionDomain.BUSINESS,
+                    "receive_event",
+                    "capability_invocation",
+                    DecisionEffect.ALLOW,
+                    DataScope.EXPLICIT_RESOURCES,
+                    "TEST",
+                    (invocation_id,),
+                    self.version.business_id,
+                    self.version.id,
+                ),
+            ),
+            expected_version=self.access.policy_snapshot().version,
+            actor_id=self.owner,
+        )
+        receipt = self.callbacks.receive(
+            invocation_id,
+            body=body,
+            timestamp=timestamp,
+            signature=sign_event(body, timestamp),
+            actor=actor,
+            trace_id=uuid4(),
+            now_epoch=int(timestamp),
+        )
+        assert receipt.state == "accepted"
+        assert (
+            self.callbacks.receive(
+                invocation_id,
+                body=body,
+                timestamp=timestamp,
+                signature=sign_event(body, timestamp),
+                actor=actor,
+                trace_id=uuid4(),
+                now_epoch=int(timestamp),
+            )
+            == receipt
+        )
 
-def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
+
+def create_workflow_fixture(
+    dsn: str,
+    origin: str,
+    *,
+    external_database: tuple[str, str] | None = None,
+    action: bool = False,
+    event: bool = False,
+) -> WorkflowFixture:
+    assert sum((action, event, external_database is not None)) <= 1
     identities = IdentityService(PostgresIdentityRepository(dsn))
     owner = identities.create_platform_user()
     issuer = "https://workflow-capability.example.test"
@@ -138,25 +257,73 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
     roles.assign_user(reviewer.id, owner.id)
     integrations = IntegrationRegistry(PostgresIntegrationRepository(dsn))
     source = integrations.create_source(
-        name="Fixture source", kind="rest", actor_id=owner.id, trace_id=uuid4()
+        name="Fixture source",
+        kind="event" if event else ("postgresql" if external_database is not None else "rest"),
+        actor_id=owner.id,
+        trace_id=uuid4(),
     )
-    binding = RestBinding(
-        id=uuid4(),
-        revision=1,
-        source_id=source.id,
-        environment="TEST",
-        origin=origin,
-        path="/inventory",
-        method="GET",
-        approved_addresses=("127.0.0.1",),
-    )
+    binding: BindingConfiguration
+    credentials: CredentialPort = EnvironmentCredentialResolver({})
+    port = urlsplit(origin).port or 80
+    if event:
+        credentials = WorkflowEventCredentials()
+        binding = CallbackBinding(
+            id=uuid4(),
+            revision=1,
+            source_id=source.id,
+            environment="TEST",
+            service_identity_id=machine.id,
+            signing_credential_ref=uuid4(),
+        )
+    elif external_database is not None:
+        database, username = external_database
+        port = 55432
+        credentials = FixtureDatabaseCredential()
+        binding = PgBinding(
+            id=uuid4(),
+            revision=1,
+            source_id=source.id,
+            environment="TEST",
+            host="127.0.0.1",
+            port=port,
+            database=database,
+            username=username,
+            credential_ref=uuid4(),
+            approved_addresses=("127.0.0.1",),
+            schema_name="public",
+            table_name="inventory",
+            columns=("available",),
+            response_mapping=MappingDefinition(
+                fields=(FieldMapping(source=("rows", 0, "available"), target="available"),)
+            ),
+        )
+    else:
+        if action:
+            credentials = SyntheticCredentials()
+        binding = RestBinding(
+            id=uuid4(),
+            revision=1,
+            source_id=source.id,
+            environment="TEST",
+            origin=origin,
+            path="/apply" if action else "/inventory",
+            method="POST" if action else "GET",
+            approved_addresses=("127.0.0.1",),
+            authentication="bearer" if action else "none",
+            credential_ref=uuid4() if action else None,
+        )
     integrations.bind(binding, actor_id=owner.id, trace_id=uuid4())
     providers = GovernedProviderFactory(
         integrations,
-        EnvironmentCredentialResolver({}),
+        credentials,
         permits=(
             NetworkPermit(
-                source.id, "TEST", "127.0.0.1", urlsplit(origin).port or 80, ("127.0.0.1",)
+                source.id,
+                "TEST",
+                "127.0.0.1",
+                port,
+                ("127.0.0.1",),
+                external_database[0] if external_database is not None else None,
             ),
         ),
         protected_databases=("s1_identity_test",),
@@ -164,7 +331,9 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
     registry = CapabilityRegistry(PostgresCapabilityRepository(dsn))
     candidate = registry.detect(
         name="Controlled inventory",
-        kind=CapabilityKind.QUERY,
+        kind=CapabilityKind.EVENT
+        if event
+        else (CapabilityKind.ACTION if action else CapabilityKind.QUERY),
         source_id=source.id,
         actor_id=owner.id,
         trace_id=uuid4(),
@@ -180,6 +349,32 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
             ),
         }
     )
+    if action:
+        contract = contract.model_copy(
+            update={
+                "kind": "Action",
+                "side_effect": "external_write",
+                "authorization_action": "action",
+                "risk": "high",
+                "idempotency": "provider_key",
+                "verification": ResultVerification(field_path=("verified",), expected=True),
+                "output_schema": ValueSchema(
+                    type="object",
+                    properties={"verified": ValueSchema(type="boolean")},
+                    required=("verified",),
+                ),
+            }
+        )
+    if event:
+        contract = contract.model_copy(
+            update={
+                "kind": "Event",
+                "side_effect": "external_event",
+                "intent": "async",
+                "authorization_action": "subscribe",
+                "event": EventContract(name="inventory.updated"),
+            }
+        )
     registry.configure(candidate.id, 1, contract, actor_id=owner.id, trace_id=uuid4())
     registry.review(candidate.id, 1, actor_id=owner.id, trace_id=uuid4())
     access.replace_role_policies(
@@ -226,7 +421,34 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
     testing = ContractTesting(tests, registry, authority, providers)
     actor = Subject(owner.id, SubjectKind.HUMAN)
     run = testing.prepare(reference, inputs={}, actor=actor, request_id=uuid4(), trace_id=uuid4())
-    assert testing.dispatch(run.id).state == "passed"
+    if event:
+        timestamp = str(int(datetime.now(UTC).timestamp()))
+        body = json.dumps(
+            {
+                "purpose": "contract_test",
+                "test_run_id": str(run.id),
+                "event_id": str(uuid4()),
+                "capability": reference.model_dump(mode="json"),
+                "provider": contract.provider.model_dump(mode="json"),
+                "environment": "TEST",
+                "name": "inventory.updated",
+                "output": {"available": 7},
+            }
+        ).encode()
+        assert (
+            testing.test_event(
+                run.id,
+                actor=actor,
+                body=body,
+                timestamp=timestamp,
+                signature=sign_event(body, timestamp),
+                now_epoch=int(timestamp),
+                trace_id=uuid4(),
+            ).state
+            == "passed"
+        )
+    else:
+        assert testing.dispatch(run.id).state == "passed"
     testing.attach(run.id, actor=actor, trace_id=uuid4())
     published = testing.publish(reference, actor=actor, trace_id=uuid4())
     catalog = EnterpriseResourceCatalog(
@@ -242,7 +464,7 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
         {
             "id": str(field),
             "name": "Count",
-            "field_type": "integer",
+            "field_type": "boolean" if action else "integer",
             "source": {"kind": "PlatformOwned"},
         }
     ]
@@ -252,7 +474,9 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
         capability=reference.model_dump(mode="json"),
         contract=contract.model_dump(mode="json"),
         service_identity_id=str(machine.id),
-        result_mapping={"fields": [{"source": ["available"], "target": str(field)}]},
+        result_mapping={
+            "fields": [{"source": ["verified" if action else "available"], "target": str(field)}]
+        },
     )
     with event_context(actor_id=owner.id, actor_kind="human", trace_id=uuid4()):
         business = modeling.create(
@@ -306,4 +530,11 @@ def create_workflow_fixture(dsn: str, origin: str) -> WorkflowFixture:
         ),
         access,
         egress,
+        CallbackReceiptService(
+            PostgresCallbackRepository(dsn),
+            InvocationLedger(PostgresInvocationRepository(dsn)),
+            registry,
+            authority,
+            providers,
+        ),
     )

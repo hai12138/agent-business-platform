@@ -28,6 +28,20 @@ class CallbackEvent(ContractModel):
         ).hexdigest()
 
 
+class CandidateTestEvent(ContractModel):
+    """Signed TEST-only specimen, never a Business invocation or runtime receipt."""
+
+    schema_version: Literal["1"] = "1"
+    purpose: Literal["contract_test"]
+    test_run_id: UUID
+    event_id: UUID
+    capability: CapabilityReference
+    provider: ProviderReference
+    environment: Literal["TEST"]
+    name: str = Field(min_length=1, max_length=160)
+    output: dict[str, JsonValue]
+
+
 class CallbackReceipt(ContractModel):
     id: UUID
     invocation_id: UUID

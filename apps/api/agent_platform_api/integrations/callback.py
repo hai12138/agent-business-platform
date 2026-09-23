@@ -4,11 +4,13 @@ import hashlib
 import hmac
 import json
 import re
+from typing import TypeVar
+from uuid import UUID
 
 from pydantic import JsonValue, ValidationError
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
-from agent_platform_api.capability.callback_types import CallbackEvent
+from agent_platform_api.capability.callback_types import CallbackEvent, CandidateTestEvent
 from agent_platform_api.capability.contracts import (
     CapabilityContract,
     CapabilityReference,
@@ -20,6 +22,8 @@ from agent_platform_api.capability.schema import validate_payload
 
 from .configuration import CallbackBinding
 from .credentials import CredentialPort, CredentialUnavailable
+
+EventEnvelope = TypeVar("EventEnvelope", CallbackEvent, CandidateTestEvent)
 
 
 class EventProvider:
@@ -61,6 +65,10 @@ class CallbackVerifier:
     def __init__(self, binding: CallbackBinding, credentials: CredentialPort) -> None:
         self.binding, self.credentials = binding, credentials
 
+    @property
+    def service_identity_id(self) -> UUID:
+        return self.binding.service_identity_id
+
     def verify(
         self,
         *,
@@ -72,6 +80,54 @@ class CallbackVerifier:
         actor: Subject,
         now_epoch: int,
     ) -> CallbackEvent:
+        if actor.kind != SubjectKind.SERVICE or actor.id != self.binding.service_identity_id:
+            raise CapabilityConflict("invalid_callback")
+        return self._verify_envelope(
+            reference=reference,
+            contract=contract,
+            body=body,
+            timestamp=timestamp,
+            signature=signature,
+            now_epoch=now_epoch,
+            event_type=CallbackEvent,
+        )
+
+    def verify_test(
+        self,
+        *,
+        run_id: UUID,
+        reference: CapabilityReference,
+        contract: CapabilityContract,
+        body: bytes,
+        timestamp: str,
+        signature: str,
+        now_epoch: int,
+    ) -> CandidateTestEvent:
+        """Manual human-governed specimen; not an authenticated runtime sender operation."""
+        event = self._verify_envelope(
+            reference=reference,
+            contract=contract,
+            body=body,
+            timestamp=timestamp,
+            signature=signature,
+            now_epoch=now_epoch,
+            event_type=CandidateTestEvent,
+        )
+        if event.test_run_id != run_id:
+            raise CapabilityConflict("test_event_correlation_mismatch")
+        return event
+
+    def _verify_envelope(
+        self,
+        *,
+        reference: CapabilityReference,
+        contract: CapabilityContract,
+        body: bytes,
+        timestamp: str,
+        signature: str,
+        now_epoch: int,
+        event_type: type[EventEnvelope],
+    ) -> EventEnvelope:
         binding = self.binding
         event_contract = contract.event
         if (
@@ -79,8 +135,6 @@ class CallbackVerifier:
             or binding.environment != "TEST"
             or contract.environment != binding.environment
             or event_contract is None
-            or actor.kind != SubjectKind.SERVICE
-            or actor.id != binding.service_identity_id
             or len(body) > 1_048_576
             or not body
             or re.fullmatch(r"[0-9]{10,12}", timestamp) is None
@@ -102,7 +156,7 @@ class CallbackVerifier:
         if not hmac.compare_digest(expected, signature):
             raise CapabilityConflict("invalid_callback_signature")
         try:
-            event = CallbackEvent.model_validate(json.loads(body, object_pairs_hook=_unique_object))
+            event = event_type.model_validate(json.loads(body, object_pairs_hook=_unique_object))
         except (ValueError, ValidationError, RecursionError):
             raise CapabilityConflict("invalid_callback") from None
         expected_provider = ProviderReference(

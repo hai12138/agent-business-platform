@@ -127,6 +127,11 @@ A retained decision about an external event's source, correlation and admissibil
 Capability Invocation; acceptance does not itself establish Business success or workflow authority.
 _Avoid_: Business Fact, permission grant, HTTP acknowledgement
 
+**Candidate Event Specimen**:
+A source-attested sample associated only with one candidate contract test, providing governance
+evidence without asserting an event occurred for a Business Instance.
+_Avoid_: Callback Receipt, Capability Invocation, Business Fact
+
 **Agent**:
 A governed composition of Published Business Capabilities, interaction settings, knowledge and
 model policy.

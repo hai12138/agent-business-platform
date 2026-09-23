@@ -418,6 +418,43 @@ three-business acceptance and Figma/browser integration remain pending. The init
 fails closed for ExternalReference/Snapshot/ControlledSync rather than changing their SoT; results
 can be retained as invocation evidence or explicitly mapped to PlatformOwned fields. Continue S4.
 
+### CP3b — real Query/Action/Event Workflow chains and candidate Event evidence
+
+Expanded the real platform/Flowable fixture to govern TEST PostgreSQL Query, authenticated HTTP
+Action and signed Event using the same public registries, contract tests, modeling service, machine
+authorization, occurrence bridge and runtime observer. The database Query uses its own disposable
+database, read-only role and exact database/network permit; no platform/private database credential
+is borrowed. Action checks observable external effect counts (one candidate test, one invocation),
+an explicit result predicate, and no repeated effect when Workflow dispatch repeats. Event remains
+at the engine wait until an independently authorized signed runtime callback is accepted; an absent
+receive-event grant quarantines it, and a duplicate returns the same receipt without another resume.
+
+Candidate Event testing now verifies a distinct signed `purpose=contract_test`/`test_run_id` specimen
+under the existing Human Platform test grant. Current source Service Identity, exact provider,
+contract, signature/freshness, output schema, result predicate and egress are required. No Business
+IDs, runtime permissions, synthetic invocation or callback receipt are invented. The specimen and
+runtime envelopes cannot substitute for each other. This reuses migration 0022's existing states and
+immutable Outbox; persisted evidence includes a body hash, not raw specimen/signature/secret. Current
+source identity is rechecked for attach/publish. No new migration, dependency or permission catalog.
+
+Validation: **112 S4 tests PASS**, in serial batches **67 PASS / 90.23 s + 45 PASS / 47.61 s**.
+Real Flowable **9 PASS / 27.85 s**, including all prior CP3a cases and the new three chains. Focused
+governance/callback/modeling regression **42 PASS / 72.40 s** preceded the final predicate case; the
+complete split rerun includes it. Event-only final development rerun: **8 PASS / 18.42 s**. Observed
+red tests exposed missing candidate predicate validation and rolled-back denial auditing; both were
+corrected and are asserted through public service/repository interfaces. Earlier missing-fixture
+keywords and one nonexistent selected test path were harness failures, not acceptance passes.
+
+Root Ruff, targeted adapter Ruff and mypy **271 files PASS**; baseline validator PASS; REST-only
+boundary **527 files PASS**; lock remains 31 packages with unchanged pins. All 32 protected file
+hashes are unchanged. S1–S3 test sources and frontend are untouched; this is not a fresh full
+S1–S3/frontend/browser rerun or final S4 A/B/C HTTP acceptance.
+
+Remaining: authenticated HTTP/worker composition (including candidate-test dispatch boundaries),
+verification-Query-based candidate tests, source-governed external-field ingestion, Figma real S4
+repositories/browser flows, three-business acceptance and final full regression. Keep overall S4
+in progress; this service/Port checkpoint does not authorize S5, PROD execution or remote push.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

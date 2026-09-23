@@ -89,6 +89,14 @@ def contract_test_database(capability_runtime_database: str) -> Iterator[str]:  
         "policy_disabled",
         "action_passed",
         "action_unknown",
+        "event_passed",
+        "event_invalid_signature",
+        "event_expired",
+        "event_wrong_run",
+        "event_runtime_envelope",
+        "event_predicate_unsatisfied",
+        "event_revoked",
+        "event_disabled_source_identity",
     ],
 )
 def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_publish(
@@ -100,6 +108,7 @@ def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_
 ) -> None:
     valid_output = scenario != "invalid_output"
     is_action = scenario.startswith("action_")
+    is_event = scenario.startswith("event_")
     credential = uuid4()
     monkeypatch.setenv("S4_TEST_CATALOG_TOKEN", "synthetic-provider-only")
     dsn = contract_test_database
@@ -115,9 +124,14 @@ def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_
     roles.assign_user(reviewer.id, owner.id)
     integrations = IntegrationRegistry(PostgresIntegrationRepository(dsn))
     source = integrations.create_source(
-        name="Controlled source", kind="rest", actor_id=owner.id, trace_id=uuid4()
+        name="Controlled source",
+        kind="event" if is_event else "rest",
+        actor_id=owner.id,
+        trace_id=uuid4(),
     )
-    binding = RestBinding(
+    from agent_platform_api.integrations.configuration import CallbackBinding
+
+    binding: RestBinding | CallbackBinding = RestBinding(
         id=uuid4(),
         revision=1,
         source_id=source.id,
@@ -131,11 +145,23 @@ def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_
         credential_ref=credential if is_action else None,
         approved_addresses=("127.0.0.1",),
     )
+    if is_event:
+        machine = identities.create_service_identity(name="Event source")
+        binding = CallbackBinding(
+            id=uuid4(),
+            source_id=source.id,
+            revision=1,
+            environment="TEST",
+            service_identity_id=machine.id,
+            signing_credential_ref=credential,
+        )
     integrations.bind(binding, actor_id=owner.id, trace_id=uuid4())
     registry = CapabilityRegistry(PostgresCapabilityRepository(dsn))
     candidate = registry.detect(
         name="Inventory query",
-        kind=CapabilityKind.ACTION if is_action else CapabilityKind.QUERY,
+        kind=CapabilityKind.EVENT
+        if is_event
+        else (CapabilityKind.ACTION if is_action else CapabilityKind.QUERY),
         source_id=source.id,
         actor_id=owner.id,
         trace_id=uuid4(),
@@ -170,6 +196,22 @@ def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_
                 ),
             }
         )
+    if is_event:
+        from agent_platform_api.capability.contracts import EventContract
+
+        contract = contract.model_copy(
+            update={
+                "kind": "Event",
+                "side_effect": "external_event",
+                "intent": "async",
+                "authorization_action": "subscribe",
+                "event": EventContract(name="inventory.updated"),
+            }
+        )
+        if scenario == "event_predicate_unsatisfied":
+            contract = contract.model_copy(
+                update={"verification": ResultVerification(field_path=("available",), expected=8)}
+            )
     registry.configure(candidate.id, 1, contract, actor_id=owner.id, trace_id=uuid4())
     registry.review(candidate.id, 1, actor_id=owner.id, trace_id=uuid4())
     grants = tuple(
@@ -219,14 +261,19 @@ def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_
         GovernedProviderFactory(
             integrations,
             EnvironmentCredentialResolver(
-                {(credential, "TEST"): ("bearer", "S4_TEST_CATALOG_TOKEN")}
+                {
+                    (credential, "TEST"): (
+                        "callback_secret" if is_event else "bearer",
+                        "S4_TEST_CATALOG_TOKEN",
+                    )
+                }
             ),
             permits=(
                 NetworkPermit(
                     source.id,
                     "TEST",
                     "127.0.0.1",
-                    urlsplit(binding.origin).port or 80,
+                    urlsplit(binding.origin).port or 80 if isinstance(binding, RestBinding) else 80,
                     ("127.0.0.1",),
                 ),
             ),
@@ -287,7 +334,81 @@ def test_governed_candidate_test_uses_real_provider_and_durable_evidence_before_
         tested = service.attach(held.id, actor=actor, trace_id=uuid4())
         assert tested.test_evidence is not None and not tested.test_evidence.passed
         return
-    if scenario == "concurrent":
+    if is_event:
+        import hashlib
+        import hmac
+
+        specimen = {
+            "purpose": "contract_test",
+            "test_run_id": str(queued.id),
+            "event_id": str(uuid4()),
+            "capability": reference.model_dump(mode="json"),
+            "provider": contract.provider.model_dump(mode="json"),
+            "environment": "TEST",
+            "name": "inventory.updated",
+            "output": {"available": 7},
+        }
+        if scenario == "event_wrong_run":
+            specimen["test_run_id"] = str(uuid4())
+        if scenario == "event_runtime_envelope":
+            specimen.pop("purpose")
+            specimen["invocation_id"] = specimen.pop("test_run_id")
+        body = json.dumps(specimen).encode()
+        signature = hmac.new(
+            b"synthetic-provider-only", b"1800000000." + body, hashlib.sha256
+        ).hexdigest()
+        if scenario == "event_invalid_signature":
+            signature = "0" * 64
+        if scenario in ("event_revoked", "event_disabled_source_identity"):
+            if scenario == "event_revoked":
+                access.replace_role_policies(
+                    PermissionDomain.PLATFORM,
+                    reviewer.id,
+                    (),
+                    expected_version=access.policy_snapshot().version,
+                    actor_id=owner.id,
+                )
+            else:
+                from agent_platform_api.identity.domain import LifecycleStatus
+
+                assert isinstance(binding, CallbackBinding)
+                identities.set_service_identity_status(
+                    binding.service_identity_id, LifecycleStatus.DISABLED
+                )
+            with pytest.raises(AccessDeniedError):
+                service.test_event(
+                    queued.id,
+                    actor=actor,
+                    body=body,
+                    timestamp="1800000000",
+                    signature=signature,
+                    now_epoch=1800000000,
+                    trace_id=uuid4(),
+                )
+            assert repository.get(queued.id).state == "queued"
+            assert registry.get(candidate.id).state is CapabilityState.REVIEW
+            if scenario == "event_revoked":
+                assert not access.list_audits()[-1].allowed
+            return
+        completed = service.test_event(
+            queued.id,
+            actor=actor,
+            body=body,
+            timestamp="1800000000",
+            signature=signature,
+            now_epoch=1800000301 if scenario == "event_expired" else 1800000000,
+            trace_id=uuid4(),
+        )
+        assert completed.observation is not None
+        if scenario != "event_passed":
+            assert completed.state == "failed" and completed.output == {}
+            tested = service.attach(queued.id, actor=actor, trace_id=uuid4())
+            assert tested.test_evidence is not None and not tested.test_evidence.passed
+            with pytest.raises(CapabilityConflict):
+                service.publish(reference, actor=actor, trace_id=uuid4())
+            return
+        assert completed.observation.external_reference == hashlib.sha256(body).hexdigest()
+    elif scenario == "concurrent":
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=2) as workers:

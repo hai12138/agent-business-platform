@@ -30,12 +30,14 @@ from agent_platform_api.runtime.authorization import RuntimeAuthorization
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher
 from agent_platform_api.runtime.domain import BusinessStart
 from agent_platform_api.runtime.service import RuntimeService
-from capability_workflow_fixtures import create_workflow_fixture
+from capability_workflow_fixtures import WorkflowFixture, create_workflow_fixture
 from test_access_postgres import database as database
 from test_capability_current_authority import authority_database as authority_database
+from test_capability_database_provider import external_database as external_database
 from test_capability_governed_testing import (
     contract_test_database as contract_test_database,
 )
+from test_capability_http_action import action_server as action_server
 from test_capability_http_provider import (
     controlled_http_source as controlled_http_source,
 )
@@ -46,9 +48,7 @@ from test_capability_runtime import (
 from workflow_adapter import EngineError, EngineResult, WorkflowEngineAdapter
 
 
-@pytest.mark.parametrize(
-    "scenario", ["verified", "response_lost", "revoked", "foreign_resume"]
-)
+@pytest.mark.parametrize("scenario", ["verified", "response_lost", "revoked", "foreign_resume"])
 def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
     bridge_database: str,
     controlled_http_source: str,
@@ -56,6 +56,51 @@ def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
 ) -> None:
     dsn = bridge_database
     fixture = create_workflow_fixture(dsn, controlled_http_source)
+    assert_real_workflow(dsn, fixture, scenario, 7)
+
+
+def test_real_database_query_publishes_freezes_and_resumes_workflow(
+    bridge_database: str,
+    external_database: tuple[str, str],  # noqa: F811
+) -> None:
+    fixture = create_workflow_fixture(bridge_database, "", external_database=external_database)
+    assert_real_workflow(bridge_database, fixture, "verified", 7)
+
+
+def test_real_api_action_verifies_external_effect_and_resumes_once(
+    bridge_database: str,
+    action_server: str,  # noqa: F811
+) -> None:
+    import json
+    from urllib.request import urlopen
+
+    fixture = create_workflow_fixture(bridge_database, action_server, action=True)
+    # The approved candidate test itself writes once in the isolated TEST provider.
+    with urlopen(action_server + "/state", timeout=2) as response:
+        assert json.load(response) == {"effects": 1}
+    assert_real_workflow(bridge_database, fixture, "verified", True)
+    # Repeated Workflow dispatch must not create another external operation.
+    with urlopen(action_server + "/state", timeout=2) as response:
+        assert json.load(response) == {"effects": 2}
+
+
+def test_real_event_waits_for_authorized_signed_callback_before_resume(
+    bridge_database: str,
+) -> None:
+    from agent_platform_api.persistence.callback_migrations import CallbackMigrationRunner
+
+    migration = CallbackMigrationRunner(bridge_database)
+    migration.up()
+    try:
+        fixture = create_workflow_fixture(bridge_database, "", event=True)
+        assert_real_workflow(bridge_database, fixture, "event", 7)
+    finally:
+        migration.down()
+
+
+def assert_real_workflow(
+    dsn: str, fixture: WorkflowFixture, scenario: str, expected_result: int | bool
+) -> None:
     version = fixture.version
     deploy_roles = PlatformRoleService(PostgresPlatformRoleRepository(dsn))
     deployer = deploy_roles.create_role(code="deployer", name="Deployer")
@@ -126,9 +171,7 @@ def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
     assert dispatcher.dispatch(deployment.id).state == "succeeded"
     fixture.grant_execution(deployment.target_id)
     start = service.start(
-        BusinessStart(
-            deployment_id=deployment.target_id, source="api", idempotency_key="start"
-        ),
+        BusinessStart(deployment_id=deployment.target_id, source="api", idempotency_key="start"),
         actor_id=fixture.owner,
         trace_id=uuid4(),
     )
@@ -138,13 +181,9 @@ def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
         def resume_execution(
             self, execution_id: str, marker: str, command_id: str, trace_id: str
         ) -> EngineResult:
-            result = super().resume_execution(
-                execution_id, marker, command_id, trace_id
-            )
+            result = super().resume_execution(execution_id, marker, command_id, trace_id)
             assert result.error is None
-            return EngineResult(
-                trace_id, error=EngineError("injected_response_loss", True)
-            )
+            return EngineResult(trace_id, error=EngineError("injected_response_loss", True))
 
     selected = (
         LostResponseEngine(
@@ -156,9 +195,7 @@ def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
         else engine
     )
     repository = PostgresCapabilityWorkflowRepository(dsn)
-    bridge = WorkflowCapabilityService(
-        runtime, versions, repository, fixture.runtime, selected
-    )
+    bridge = WorkflowCapabilityService(runtime, versions, repository, fixture.runtime, selected)
     (occurrence,) = bridge.synchronize(start.target_id)
     assert bridge.synchronize(start.target_id) == (occurrence,)
     if scenario == "foreign_resume":
@@ -193,36 +230,32 @@ def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
             bridge.dispatch(occurrence.id)
         assert repository.get(occurrence.id).state == "waiting"
         assert runtime.instance(start.target_id).fields == {}
-        assert (
-            engine.waiting_activities(before.process_instance_id, str(uuid4())).total
-            == 1
-        )
+        assert engine.waiting_activities(before.process_instance_id, str(uuid4())).total == 1
         return
     result = bridge.dispatch(occurrence.id)
+    if scenario == "event":
+        assert result.state == "waiting"
+        assert fixture.runtime.ledger.get(occurrence.invocation_id).state == "awaiting_event"
+        assert runtime.instance(start.target_id).fields == {}
+        assert engine.waiting_activities(before.process_instance_id, str(uuid4())).total == 1
+        fixture.accept_event(dsn, occurrence.invocation_id)
+        result = bridge.dispatch(occurrence.id)
     assert result.state == "resumed"
     assert fixture.runtime.ledger.get(occurrence.invocation_id).state == "verified"
     assert bridge.dispatch(occurrence.id) == result
     assert runtime.instance(start.target_id).fields == {
-        str(version.blueprint.fields[0].id): 7
+        str(version.blueprint.fields[0].id): expected_result
     }
     history = engine.instance(before.process_instance_id, str(uuid4()), history=True)
     assert history.error is None and history.records[0].ended
-    assert (
-        sum(
-            e.event_type == "capability.resumed"
-            for e in runtime.events(start.target_id)
-        )
-        == 1
-    )
+    assert sum(e.event_type == "capability.resumed" for e in runtime.events(start.target_id)) == 1
     assert bridge.synchronize(start.target_id) == ()
     from agent_platform_api.persistence.runtime_observations import (
         PostgresRuntimeObservations,
     )
     from agent_platform_api.runtime.observation import RuntimeObserver
 
-    unconnected = RuntimeObserver(
-        runtime, versions, PostgresRuntimeObservations(dsn), engine
-    )
+    unconnected = RuntimeObserver(runtime, versions, PostgresRuntimeObservations(dsn), engine)
     assert (
         unconnected.synchronize(start.target_id).error_code
         == "engine_capability_history_unverified"

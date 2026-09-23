@@ -117,6 +117,13 @@ class CapabilityAuthorization:
         if not decision.allowed:
             raise AccessDeniedError()
 
+    def require_test_source(self, service_identity_id: UUID) -> None:
+        """Candidate specimen identity, not permission to receive a runtime event."""
+        subject = Subject(service_identity_id, SubjectKind.SERVICE)
+        facts = self.directory.principal(subject)
+        if not facts.enabled or not facts.facts_complete or facts.subject != subject:
+            raise AccessDeniedError()
+
     def require_execution(self, command: InvocationCommand) -> EgressDecision:
         command = InvocationCommand.model_validate(command.model_dump(mode="json"))
         result = EgressDecision(allowed=False, code="access_denied")

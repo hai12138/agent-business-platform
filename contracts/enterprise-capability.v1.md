@@ -1,8 +1,8 @@
 # Enterprise Capability v1 — S4 foundation
 
 Authority: approved CR-S4-001 A1+A2+A3+A4, 2026-09-23. Separate from the frozen Business
-Capability Query/Action seam. This checkpoint defines Registry service/repository contracts;
-it does not yet expose HTTP execution, real Provider testing or workflow continuation.
+Capability Query/Action seam. The sections below define Registry, governed testing and runtime
+service/repository contracts. HTTP/worker/frontend composition remains a separate acceptance gate.
 
 ## Identity and immutable governance
 
@@ -54,7 +54,8 @@ existing Public/Internal/Sensitive/Restricted values, not an implicit ordinal pe
 Schema 0014 is additive. Operational rollback pauses new work while retaining catalog/history;
 test-only down uses a single RESTRICT transaction and refuses unknown downstream references.
 Published immutability and fact/event rollback are verified through the public PostgreSQL repository.
-Real provider validation, dispatch, callbacks, reconciliation and UI remain subsequent S4 slices.
+The later sections extend these foundation records with Provider testing, dispatch, callbacks and
+reconciliation. HTTP/worker composition and UI acceptance remain tracked in the S4 task record.
 No new dependency, PROD execution, DSH or S5 is authorized by this contract.
 
 ## Durable runtime foundation (CR-S4-001)
@@ -81,8 +82,9 @@ Finite S4 actions remain independent grants. Current machine facts and policy ar
 admission and dispatch; data egress independently intersects all mandatory policy scopes. Current
 runtime execution is TEST-only; PROD references do not cause PROD execution.
 
-These public Service/Repository contracts are not yet an exposed HTTP API or completed Workflow,
-callback, reconciliation, compensation or promotion contract.
+These public Service/Repository contracts are not yet exposed HTTP APIs. Workflow continuation is
+defined in `business-modeling.v3.md`; callbacks and explicit recovery are specified below. No PROD
+promotion is authorized by these TEST service contracts.
 
 ## Verification, reconciliation and compensation service boundary
 
@@ -115,7 +117,7 @@ neither a successful compensation nor its unknown outcome rewrites or deletes th
 
 These are trusted application/service seams, not anonymous routes. Real HTTP effect/read-back and
 compensation evidence is separate from governed candidate Test/Publish, HTTP API, Workflow and UI
-acceptance, which remain tracked as pending in the S4 task record.
+acceptance. The S4 task record distinguishes completed service/Port checks from pending composition.
 
 ## Governed candidate contract tests
 
@@ -128,7 +130,8 @@ as a workflow machine credential. Controlled provider credentials remain server-
 
 Migration 0022 stores an immutable candidate/contract/actor/input snapshot and idempotent test intent,
 with separate immutable Outbox observations. Claim and fresh admission commit before provider I/O.
-Only schema-valid Query results or Action results satisfying the explicit predicate pass this slice.
+Only schema-valid Query results, Action results satisfying the explicit predicate, or verified
+candidate Event specimens described below pass these implemented testing paths.
 Unknown Action effects are retained and never auto-resent. Interrupted runs can be explicitly held
 unknown; late responses are appended as evidence without changing that state or enabling publication.
 
@@ -136,7 +139,30 @@ Attaching test evidence rereads the persisted run, current candidate digest, cur
 source binding and egress. Changed contracts cannot reuse old success. Publishing separately requires
 the publish grant, a matching durable passed run and unchanged contract evidence. Test PASS neither
 binds a Business nor promotes an environment. The real Query and direct-predicate Action tests are
-implemented; Event/callback testing and verification-Query-based candidate tests remain pending.
+implemented, as is the signed candidate Event specimen path below. Verification-Query-based
+candidate tests remain pending; no test result is fabricated to bypass that missing closure.
+
+### Candidate Event specimens are not runtime callbacks
+
+`ContractTesting.test_event` accepts a signed manual specimen under the existing exact-version
+Platform test grant. It is a Human-governed TEST operation, not a separately authenticated runtime
+sender route. The provider binding must identify a current enabled real Service Identity; that
+check grants no Business execution or `receive_event` authority. The current initiating test actor,
+current operator, source, binding and mandatory TEST egress are checked before and after verification,
+and source identity is checked again before attach/publish. Secrets remain server-side references.
+
+The closed signed envelope uses `purpose: contract_test` and `test_run_id` instead of `invocation_id`,
+with the same bounded schema version, event ID, exact capability/provider, environment, event name
+and output. It permits TEST only. HMAC and freshness rules match runtime transport, but the two
+envelopes are deliberately non-interchangeable. The run ID is assigned before the source signs it;
+request-body clock or authority is never used by an HTTP facade. A source signature alone is not
+enough: the output schema and any direct result predicate must pass. A declared verification Query
+is not bypassed by an Event specimen.
+
+The existing queued/dispatching/passed-or-failed test states and immutable test Outbox store the
+result and raw-body SHA-256, not signatures, signing material or raw specimen bodies. Invalid
+specimens cannot become publication evidence. Recovered/late evidence does not overwrite a held
+test. This creates no Business Invocation, Callback Receipt, Business fact or workflow continuation.
 
 ## Authenticated callback receipts
 
@@ -168,6 +194,7 @@ unauthorized raw payloads, signatures and credentials are never persisted in the
 Receipt, invocation observation and Outbox commit together. The local dispatcher explicitly supports
 the `callbacks` stream; historical replay still needs an explicit consumer/start policy.
 
-These are Service/Repository/Provider seams. HTTP authentication composition, real Flowable resume,
-candidate Event Test/Publish and frontend routes remain separate acceptance gates. Rollback pauses
+These are Service/Repository/Provider seams. Real Flowable resume is exercised with actual tested
+Query/Action/Event publications; HTTP authentication composition and frontend routes remain separate
+acceptance gates. Rollback pauses
 new intake/dispatch and retains receipts and unresolved effects; destructive down is fixture-only.
