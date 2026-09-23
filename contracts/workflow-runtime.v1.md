@@ -3,6 +3,9 @@
 Authority: S3 Epic and approved CR-S3-001 A1+A2 / CR-S3-002 A. TEST only. This document
 describes the implemented boundary; acceptance evidence is recorded separately in the S3 task.
 
+Approved S4 opt-in capability wait/continuation is specified separately in
+[Blueprint v3](business-modeling.v3.md). S3 v1/v2 behavior and stored versions remain unchanged.
+
 ## Durable Human action commands (CP3, incremental implementation)
 
 Actions use a confirmed expected task revision and actor-scoped idempotency key. The current

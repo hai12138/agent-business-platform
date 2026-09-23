@@ -86,6 +86,10 @@ class ObservationSummary:
     error_code: str | None = None
 
 
+class CapabilityHistoryReader(Protocol):
+    def reconciled(self, instance_id: UUID, occurrences: tuple[tuple[str, str], ...]) -> bool: ...
+
+
 class RuntimeObserver:
     def __init__(
         self,
@@ -93,6 +97,8 @@ class RuntimeObserver:
         versions: BusinessRepository,
         observations: RuntimeObservationRepository,
         engine: HistoryEnginePort,
+        *,
+        capability_history: CapabilityHistoryReader | None = None,
     ) -> None:
         self.runtime, self.versions, self.observations, self.engine = (
             runtime,
@@ -100,6 +106,7 @@ class RuntimeObserver:
             observations,
             engine,
         )
+        self.capability_history = capability_history
 
     def synchronize(self, instance_id: UUID, *, allow_effects: bool = True) -> ObservationSummary:
         self.runtime.require_dispatch_boundary()
@@ -150,6 +157,7 @@ class RuntimeObserver:
         flow_ids = {identifier for identifier, _, _ in ControlledGraph(blueprint).edges}
         timers: list[TimerOccurrence] = []
         human_tasks: list[tuple[str, str]] = []
+        capabilities: list[tuple[str, str]] = []
         identifiers: set[str] = set()
         offset = 0
         expected_total: int | None = None
@@ -186,6 +194,12 @@ class RuntimeObserver:
                         instance_id, error_code="engine_activity_association_mismatch"
                     )
                 identifiers.add(activity.id)
+                if activity.node_id in nodes and nodes[activity.node_id].kind == "capability":
+                    if activity.activity_type != "receiveTask":
+                        return ObservationSummary(
+                            instance_id, error_code="engine_capability_history_unverified"
+                        )
+                    capabilities.append((activity.id, activity.node_id))
                 if activity.node_id in nodes and nodes[activity.node_id].kind == "human_task":
                     if not activity.task_id:
                         return ObservationSummary(
@@ -212,6 +226,13 @@ class RuntimeObserver:
         timers.sort(key=lambda item: (item.ended_at, item.id))
         if not allow_effects:
             return ObservationSummary(instance_id)
+        if any(node.kind == "capability" for node in nodes.values()) and (
+            self.capability_history is None
+            or not self.capability_history.reconciled(instance_id, tuple(capabilities))
+        ):
+            return ObservationSummary(
+                instance_id, error_code="engine_capability_history_unverified"
+            )
         try:
             applied = self.observations.observe(
                 instance,

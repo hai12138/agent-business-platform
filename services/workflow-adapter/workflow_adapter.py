@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from http.client import HTTPException
 from typing import Any, Protocol
@@ -40,6 +41,7 @@ class EngineRecord:
     activity_type: str | None = None
     task_id: str | None = None
     ended_at: str | None = None
+    execution_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +205,7 @@ class WorkflowEngineAdapter:
                     ("activityType", "activity_type"),
                     ("taskId", "task_id"),
                     ("endTime", "ended_at"),
+                    ("executionId", "execution_id"),
                 ):
                     value = row.get(external)
                     if value is not None and not isinstance(value, str):
@@ -220,8 +223,16 @@ class WorkflowEngineAdapter:
                     mapped["command_id"] = description.removeprefix("platform-command:")
                 # Older REST shapes expose association links. Extract IDs, never follow URLs.
                 for external, internal, segment in (
-                    ("processDefinitionUrl", "definition_id", "/repository/process-definitions/"),
-                    ("processInstanceUrl", "instance_id", "/runtime/process-instances/"),
+                    (
+                        "processDefinitionUrl",
+                        "definition_id",
+                        "/repository/process-definitions/",
+                    ),
+                    (
+                        "processInstanceUrl",
+                        "instance_id",
+                        "/runtime/process-instances/",
+                    ),
                 ):
                     link = row.get(external)
                     if mapped[internal] is None and link is not None:
@@ -401,7 +412,11 @@ class WorkflowEngineAdapter:
                 {
                     "action": "complete",
                     "variables": [
-                        {"name": "platform_outcome", "type": "string", "value": outcome},
+                        {
+                            "name": "platform_outcome",
+                            "type": "string",
+                            "value": outcome,
+                        },
                         {
                             "name": "platform_route",
                             "type": "string",
@@ -484,6 +499,58 @@ class WorkflowEngineAdapter:
             trace_id,
             collection=True,
             history=True,
+        )
+
+    def waiting_activities(
+        self, instance_id: str, trace_id: str, *, offset: int = 0
+    ) -> EngineResult:
+        if type(offset) is not int or offset < 0:
+            return EngineResult(trace_id, error=EngineError("invalid_request"))
+        return self._operation(
+            "GET",
+            "/history/historic-activity-instances?"
+            + urlencode(
+                {
+                    "processInstanceId": instance_id,
+                    "finished": "false",
+                    "activityType": "receiveTask",
+                    "size": 100,
+                    "start": offset,
+                }
+            ),
+            trace_id,
+            collection=True,
+            history=True,
+        )
+
+    def execution(self, execution_id: str, trace_id: str) -> EngineResult:
+        return self._operation(
+            "GET", "/runtime/executions/" + quote(execution_id, safe=""), trace_id
+        )
+
+    def resume_execution(
+        self, execution_id: str, marker: str, command_id: str, trace_id: str
+    ) -> EngineResult:
+        if (
+            re.fullmatch(r"platform_capability_[a-z0-9_]{1,128}", marker) is None
+            or not command_id
+            or len(command_id) > 160
+            or any(ord(c) < 32 for c in command_id)
+        ):
+            return EngineResult(trace_id, error=EngineError("invalid_request"))
+        return self._operation(
+            "PUT",
+            "/runtime/executions/" + quote(execution_id, safe=""),
+            trace_id,
+            json.dumps(
+                {
+                    "action": "signal",
+                    "variables": [
+                        {"name": marker, "type": "string", "value": command_id},
+                    ],
+                }
+            ).encode(),
+            empty=True,
         )
 
     def deadletter_timers(

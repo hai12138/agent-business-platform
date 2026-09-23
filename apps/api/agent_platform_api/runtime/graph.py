@@ -28,6 +28,10 @@ class ControlledGraph:
             "exclusiveGateway": "gateway",
             "intermediateCatchEvent": "timer",
         }
+        if blueprint.schema_version == "3":
+            supported.update(
+                {"serviceTask": "capability", "sendTask": "capability", "receiveTask": "capability"}
+            )
         self.nodes: dict[str, str] = {}
         self.edges: list[tuple[str, str, str]] = []
         self.timers = {n.id: n.timer_duration_seconds for n in workflow.nodes if n.kind == "timer"}
@@ -178,7 +182,8 @@ class ControlledGraph:
         process = ET.SubElement(root, NS + "process", {"id": process_key, "isExecutable": "true"})
         for element in self.elements:
             identifier = element.get("id", "")
-            output = ET.SubElement(process, element.tag, dict(element.attrib))
+            tag = NS + "receiveTask" if self.nodes.get(identifier) == "capability" else element.tag
+            output = ET.SubElement(process, tag, dict(element.attrib))
             if identifier in self.timers:
                 timer = ET.SubElement(output, NS + "timerEventDefinition")
                 ET.SubElement(timer, NS + "timeDuration").text = f"PT{self.timers[identifier]}S"

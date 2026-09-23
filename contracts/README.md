@@ -31,3 +31,7 @@ introduced no runtime endpoint in CP1. Approved CR-S3-002 A fixes lifecycle sema
 [Workflow Runtime v1 contract](workflow-runtime.v1.md) tracks the subsequent TEST command,
 deployment, persistence and authorization boundary. The S3 task distinguishes each checkpoint
 from full lifecycle, browser and real-runtime acceptance.
+
+Approved CR-S4-001 adds the opt-in [Blueprint v3 capability node contract](business-modeling.v3.md)
+and [Enterprise Capability contract](enterprise-capability.v1.md). Current S4 checkpoints distinguish
+the service/registry/real-provider evidence from pending HTTP, worker and Figma UI composition.

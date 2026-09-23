@@ -144,3 +144,19 @@ verify error mapping only; they never count as real Flowable acceptance. Actual 
 must pass after artifact/configuration changes. No S3, UI, publication, Business authorization,
 production deployment, backup/restore, clustering or load acceptance is implied.
 Public reference: [Flowable REST documentation](https://www.flowable.com/open-source/docs/bpmn/ch14-REST).
+
+## S4 capability waits (incremental service integration)
+
+The public port adds bounded unfinished receive-task history, exact execution reads and one-shot
+execution signaling with an atomic platform command marker. Historic activity occurrence IDs,
+not reusable execution IDs, distinguish return visits. Finished history plus the exact marker
+supports read-only recovery; neither absence from a wait page nor HTTP success alone proves it.
+No engine private tables, credentials in Blueprint, process-key start or automatic signal retry.
+
+Explicit owned TEST suites `test_capability_workflow_real.py` and
+`test_capability_platform_workflow_real.py` use the existing `S3_FLOWABLE_*` environment settings.
+The latter also requires the guarded disposable `S1_TEST_DATABASE_URL` and API/test python paths.
+It uses real candidate testing/publication, platform authoring and independent current machine
+grants. The ordinary unit transport fixtures remain distinct from real engine acceptance.
+Do not run resetting PostgreSQL suites concurrently or print the gate credential environment file.
+Worker/HTTP/UI composition and full A/B/C S4 acceptance remain tracked in the active S4 task.

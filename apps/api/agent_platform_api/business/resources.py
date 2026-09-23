@@ -1,4 +1,4 @@
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
 
 from pydantic import Field
@@ -17,6 +17,7 @@ class RegistryResource(Definition):
     validity_verified: bool = False
     access_verified: bool = False
     evidence_origin: Literal["authoritative", "synthetic"] = "authoritative"
+    contract_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ResourceCatalog(Protocol):
@@ -24,6 +25,13 @@ class ResourceCatalog(Protocol):
 
     def search(self, kind: ResourceKind, query: str) -> tuple[RegistryResource, ...]: ...
     def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None: ...
+
+
+@runtime_checkable
+class VersionedResourceCatalog(Protocol):
+    def get_version(
+        self, kind: ResourceKind, resource_id: UUID, version: str
+    ) -> RegistryResource | None: ...
 
 
 class Resolution(Definition):
@@ -53,7 +61,11 @@ class ResourceResolver:
         )
 
     def confirm(self, kind: ResourceKind, resource_id: UUID, version: str) -> Resolution:
-        resource = self.catalog.get(kind, resource_id)
+        resource = (
+            self.catalog.get_version(kind, resource_id, version)
+            if isinstance(self.catalog, VersionedResourceCatalog)
+            else self.catalog.get(kind, resource_id)
+        )
         if resource is None or not resource.usable or resource.version != version:
             return Resolution(state="missing_dependency")
         return Resolution(state="confirmed_binding", resource=resource)
@@ -99,3 +111,15 @@ class StaticResourceCatalog:
 
     def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None:
         return next((r for r in self.resources if (r.kind, r.id) == (kind, resource_id)), None)
+
+    def get_version(
+        self, kind: ResourceKind, resource_id: UUID, version: str
+    ) -> RegistryResource | None:
+        return next(
+            (
+                r
+                for r in self.resources
+                if (r.kind, r.id, r.version) == (kind, resource_id, version)
+            ),
+            None,
+        )

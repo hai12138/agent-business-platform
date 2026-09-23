@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from agent_platform_api.business.domain import Blueprint
+from agent_platform_api.business.domain import Blueprint, ResourceKind
 
 from .graph import ControlledGraph, DeploymentNotReady
 
@@ -16,11 +16,32 @@ class CompiledWorkflow:
 
 def compile_workflow(blueprint: Blueprint, process_key: str) -> CompiledWorkflow:
     workflow, config = blueprint.workflow, blueprint.runtime_definition
-    if blueprint.schema_version != "2" or workflow is None or config is None:
+    if blueprint.schema_version not in ("2", "3") or workflow is None or config is None:
         raise DeploymentNotReady("explicit runtime definition required")
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,159}", process_key):
         raise DeploymentNotReady("invalid platform process key")
     graph = ControlledGraph(blueprint)
+    for declaration in config.capability_nodes or ():
+        node = next(n for n in workflow.nodes if n.id == declaration.node_id)
+        requirement = next(
+            (r for r in blueprint.requirements if r.id == node.capability_requirement_id), None
+        )
+        binding = next(
+            (b for b in blueprint.bindings if b.requirement_id == node.capability_requirement_id),
+            None,
+        )
+        if (
+            requirement is None
+            or requirement.kind != ResourceKind.CAPABILITY
+            or not requirement.confirmed
+            or requirement.source_node_id != node.id
+            or binding is None
+            or binding.reference.resource_id != declaration.capability.capability_id
+            or binding.reference.version != str(declaration.capability.version)
+        ):
+            raise DeploymentNotReady("capability node requires its exact confirmed binding")
+        if declaration.contract.environment != "TEST":
+            raise DeploymentNotReady("capability execution is TEST only")
     for task in config.human_tasks:
         completion = [
             action

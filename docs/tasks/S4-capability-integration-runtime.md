@@ -374,6 +374,50 @@ No workflow continuation, end-to-end HTTP callback entry or S4 final acceptance 
 
 ## Planned implementation checkpoints (partly implemented)
 
+### CP3a — opt-in v3, exact tested bindings and real Workflow continuation seam
+
+Added explicit v3 capability node declarations while preserving known v1/v2 snapshot hashes.
+Controlled source capability nodes compile to owned receive waits, never Human completion or
+provider expressions. Exact catalog versions resolve independently; readiness verifies the persisted
+passed candidate test, published contract digest, current reader and real enabled Service Identity.
+The new authoritative catalog composes with existing Role/Service resources; no synthetic catalog
+or direct requirement write is used in the new real publication/freeze fixture.
+
+Migration 0024 links each unique historic activity occurrence to one immutable invocation identity.
+One-shot continuation intent, explicitly mapped typed PlatformOwned results and Timeline/Outbox
+commit together. Unknown resumes cannot be claimed again. Recovery requires exact process/definition/
+business-key association, finished occurrence and unique atomic command marker. Machine permission,
+capability/source lifecycle and egress are rechecked before continuation. Provider dispatch additionally
+checks current platform instance context under its admission transaction. Already-advanced engine
+waits are rejected before new Provider I/O; this guard's failing red test was observed before correction.
+Platform completion requires reconciled capability history, not merely an ended engine process.
+
+Real engine evidence: **6 PASS / 13.59 s** on the explicitly reused owned TEST gate, whose retained
+containers match the frozen image digests. Cases cover v3 wait/end marker, distinct same-node loop
+occurrences, actual governed HTTP Query/Test/Publish/Business freeze/Flowable continuation, lost
+resume response recovery, revoked machine permission and foreign premature engine advancement.
+The full green rerun followed red completion-gate and pre-provider-wait checks; those development
+red runs are not acceptance passes. No image pull, infrastructure deletion or private engine SQL.
+Adapter unit HTTP regression: **23 PASS / 15.59 s**. Unchanged affected S2/S3 modeling, status,
+observation and diagnostics regression: **85 PASS / 66.60 s**. Root Ruff and mypy PASS (270 files),
+baseline and REST-only boundary/self-test PASS; lock check remains 31 packages, unchanged pins.
+All 32 protected-file hashes remain unchanged and no S1–S3 test source was edited.
+
+Combined S4 + old compiler/graph run: **137 PASS / 1 failure / 135.88 s**. Failure was Windows
+10048 opening a PG connection before the existing action-inconclusive callback assertions. The
+database container was healthy and that unchanged case passed alone (**1 PASS / 2.01 s**).
+Read-only inspection found 2,262 TIME_WAIT connections and a 16,384-port dynamic range; this supports
+a connection-reuse-pressure hypothesis but does not prove complete port exhaustion or an OS fix.
+No pooling dependency, OS change or assertion retry was added. A fresh complete split S4 rerun is
+**103 PASS**: **58 PASS / 60.54 s + 45 PASS / 40.82 s**, with no skipped tests or weakened assertions.
+
+Limits: this checkpoint proves the public service/Port seam with real TEST infrastructure, not final
+S4 A/B/C or deployed HTTP/worker/frontend composition. Full PostgreSQL Query Workflow, API Action
+Workflow, Event candidate governance/callback Workflow, source-governed external-field ingestion,
+three-business acceptance and Figma/browser integration remain pending. The initial result mapper
+fails closed for ExternalReference/Snapshot/ControlledSync rather than changing their SoT; results
+can be retained as invocation evidence or explicitly mapped to PlatformOwned fields. Continue S4.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

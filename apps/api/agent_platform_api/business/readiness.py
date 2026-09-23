@@ -286,6 +286,34 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
     test = design and all(
         f.state in ("Confirmed", "Ready", "NotApplicable") for f in facts if f.mandatory
     )
+    if blueprint.schema_version == "3" and blueprint.runtime_definition:
+        for declaration in blueprint.runtime_definition.capability_nodes or ():
+            resource = resolver.confirm(
+                ResourceKind.CAPABILITY,
+                declaration.capability.capability_id,
+                str(declaration.capability.version),
+            ).resource
+            machine = resolver.existing(
+                ResourceKind.SERVICE, declaration.service_identity_id
+            ).resource
+            valid = bool(
+                resource
+                and resource.published
+                and resource.validity_verified
+                and resource.access_verified
+                and resource.contract_digest == declaration.contract.digest()
+                and machine
+                and machine.usable
+                and machine.evidence_origin == "authoritative"
+            )
+            facts.append(
+                ReadinessFact(
+                    key=f"runtime/{declaration.node_id}/capability",
+                    state="Ready" if valid else "MissingDependency",
+                    detail="Exact tested published contract and current real Service Identity",
+                )
+            )
+            test = test and valid
     facts.append(
         ReadinessFact(
             key="production_evidence",

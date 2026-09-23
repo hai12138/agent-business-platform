@@ -112,6 +112,11 @@ Contract-defined evidence establishing an invocation's external outcome independ
 success; an unknown result is not permission to repeat an external write.
 _Avoid_: HTTP 200, successful dispatch, inferred Business success
 
+**Workflow Capability Occurrence**:
+One visit to a capability node in a Business Instance, retaining the associated Capability Invocation
+and its workflow continuation evidence separately from later visits to the same node.
+_Avoid_: Node definition, engine execution identity, Human Task
+
 **Capability Compensation**:
 A separately authorized invocation of a declared capability to counter a verified prior effect,
 without erasing that effect or promising every Action can be reversed.

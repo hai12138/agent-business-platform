@@ -6,6 +6,9 @@ from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_platform_api.capability.contracts import CapabilityContract, CapabilityReference
+from agent_platform_api.capability.mapping import MappingDefinition
+
 
 class Definition(BaseModel):
     model_config = ConfigDict(
@@ -411,13 +414,25 @@ class RuntimeStatusMapping(StatusTransition):
     outcome: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class CapabilityNodeDefinition(Definition):
+    node_id: str = Field(min_length=1, max_length=160)
+    capability: CapabilityReference
+    contract: CapabilityContract
+    service_identity_id: UUID
+    input_mapping: MappingDefinition | None
+    result_mapping: MappingDefinition | None
+
+
 class RuntimeDefinition(Definition):
     human_tasks: tuple[HumanTaskDefinition, ...] = Field(default=(), max_length=300)
     status_mappings: tuple[RuntimeStatusMapping, ...] = Field(default=(), max_length=300)
+    capability_nodes: tuple[CapabilityNodeDefinition, ...] | None = Field(
+        default=None, max_length=300, exclude_if=lambda value: value is None
+    )
 
 
 class Blueprint(Definition):
-    schema_version: str = Field(default="1", pattern="^[12]$")
+    schema_version: str = Field(default="1", pattern="^[123]$")
     metadata: Metadata
     requirements: tuple[Requirement, ...] = Field(default=(), max_length=300)
     bindings: tuple[ResourceBinding, ...] = Field(default=(), max_length=300)
@@ -438,15 +453,21 @@ class Blueprint(Definition):
     def references_are_explicit(self) -> Self:
         for node in self.workflow.nodes if self.workflow else ():
             if node.kind == "timer" and (
-                self.schema_version != "2" or node.timer_duration_seconds is None
+                self.schema_version not in ("2", "3") or node.timer_duration_seconds is None
             ):
                 raise ValueError("timer requires explicit v2 duration")
             if node.kind != "timer" and node.timer_duration_seconds is not None:
                 raise ValueError("duration belongs only to a Timer node")
         if self.schema_version == "1" and "runtime_definition" in self.model_fields_set:
             raise ValueError("runtime definition requires schema version 2")
-        if self.schema_version == "2" and self.runtime_definition is None:
-            raise ValueError("schema version 2 requires a runtime definition")
+        if self.schema_version in ("2", "3") and self.runtime_definition is None:
+            raise ValueError("schema version 2 or 3 requires a runtime definition")
+        if (
+            self.runtime_definition
+            and self.schema_version != "3"
+            and ("capability_nodes" in self.runtime_definition.model_fields_set)
+        ):
+            raise ValueError("capability runtime declaration requires schema version 3")
         requirements = {r.id for r in self.requirements}
         if len(requirements) != len(self.requirements):
             raise ValueError("duplicate requirement")
@@ -474,6 +495,39 @@ class Blueprint(Definition):
         statuses, rules = {s.id for s in self.statuses}, {r.id for r in self.rules}
         nodes = {n.id for n in self.workflow.nodes} if self.workflow else set()
         if self.runtime_definition:
+            capability_nodes = self.runtime_definition.capability_nodes or ()
+            declared = [node.node_id for node in capability_nodes]
+            actual = (
+                {n.id for n in self.workflow.nodes if n.kind == "capability"}
+                if self.workflow
+                else set()
+            )
+            if self.schema_version == "3" and (
+                set(declared) != actual or len(declared) != len(set(declared))
+            ):
+                raise ValueError(
+                    "runtime configuration must match each capability node exactly once"
+                )
+            field_keys = {str(field_id) for field_id in fields}
+            for capability_node in capability_nodes:
+                for mapping in (
+                    capability_node.input_mapping.fields if capability_node.input_mapping else ()
+                ):
+                    if (
+                        len(mapping.source) != 2
+                        or mapping.source[0] != "fields"
+                        or mapping.source[1] not in field_keys
+                    ):
+                        raise ValueError(
+                            "capability input must reference an explicit Business field"
+                        )
+                for mapping in (
+                    capability_node.result_mapping.fields if capability_node.result_mapping else ()
+                ):
+                    if mapping.target not in field_keys:
+                        raise ValueError(
+                            "capability result must reference an explicit Business field"
+                        )
             configured = [task.node_id for task in self.runtime_definition.human_tasks]
             human_nodes = (
                 {n.id for n in self.workflow.nodes if n.kind == "human_task"}

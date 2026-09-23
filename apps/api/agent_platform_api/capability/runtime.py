@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Protocol
 from uuid import UUID
 
@@ -58,13 +59,33 @@ class CapabilityRuntime:
         assert value is not None
         return value
 
-    def dispatch(self, invocation_id: UUID) -> Invocation:
+    def require_current(self, invocation_id: UUID) -> Invocation:
+        """Recheck exact stored command before a downstream effect; evidence is not authority."""
+        error: CapabilityError | AccessDeniedError | None = None
+        with self.ledger.repository.transaction():
+            value = self.ledger.get(invocation_id)
+            try:
+                self._admit(value.command)
+            except (CapabilityError, AccessDeniedError) as denied:
+                error = denied
+        if error is not None:
+            raise error
+        return value
+
+    def dispatch(
+        self,
+        invocation_id: UUID,
+        *,
+        context_guard: Callable[[InvocationCommand], None] | None = None,
+    ) -> Invocation:
         self.ledger.repository.require_dispatch_boundary()
         with self.ledger.repository.transaction():
             current = self.ledger.get(invocation_id)
             if current.state != "queued":
                 return current
             try:
+                if context_guard is not None:
+                    context_guard(current.command)
                 provider = self._admit(current.command)
             except (CapabilityError, AccessDeniedError):
                 return self.ledger.reject(current.id)
@@ -90,6 +111,8 @@ class CapabilityRuntime:
                 return self.ledger.observe(claimed.id, result)
             with self.ledger.repository.transaction():
                 try:
+                    if context_guard is not None:
+                        context_guard(claimed.command)
                     provider = self._admit(claimed.command)
                 except (CapabilityError, AccessDeniedError):
                     return self.ledger.observe(
