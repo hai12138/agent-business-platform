@@ -380,6 +380,22 @@ unsupported profile/Agent assembly/Trace/attachment capabilities remain document
 
 ## 85 通用交互与异常
 
+### S4 approved governed-configuration overlay (CP6b)
+
+CR-S4-002 A1+A2 was explicitly approved on 2026-09-23. Live design contexts I02 `36:180`,
+I04 `52:246`, I07 `109:540` and I05 `101:1023` were read before implementation. Existing modal,
+Field/Input/Select/Alert and three-column discovery layout are reused. Approved explicit IP,
+database username/relation/column and Service Identity/signing-reference inputs are the bounded
+exception, not a new navigation or a Figma-file redesign. Added fields increase modal height and
+scrolling; real UUID/schema density differs from illustrative fixtures. No new asset was invented.
+
+The opt-in real forms preserve save/cancel and partial receipts. I05 reads real metadata and exact
+binding revisions, not preview samples; separate Review/Test controls use current server states.
+Detailed typed-contract authoring/governance remains the approved A2 API boundary. Default preview
+forms remain unchanged. Screenshots I02/I04/I07/I05, keyboard focus containment, no horizontal
+overflow, unknown-write receipt and denied-Human flows are browser-verified in the S4 task ledger.
+Agent visual inspection is not human visual approval. No production external system is claimed.
+
 ### S4 incremental real Integration overlay (CP6a)
 
 Existing formal I08 `131:1687`, I06 `101:1325` and I09 `138:636` remain layout/interaction

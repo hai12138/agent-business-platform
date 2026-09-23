@@ -1,11 +1,12 @@
 # S4 — Capability & Integration Runtime Epic
 
-## Current checkpoint — implementation retained; configuration UI decision required
+## Current checkpoint — CR-S4-002 approved; S4 implementation continues
 
 - TASK: Phase 4 / S4, complete Capability & Integration Runtime Epic.
 - STATUS: FAIL — S4 acceptance is not complete; the approval gate below has been resolved.
-- Current stop: [CR-S4-002](CR-S4-002-integration-configuration-ui.md), mandatory reviewed Binding
-  inputs absent from frozen I02/I04/I07 dialogs. No option applied; CP6a `ef912f6` is retained.
+- [CR-S4-002](CR-S4-002-integration-configuration-ui.md) option A (A1+A2) explicitly approved
+  on 2026-09-23. Existing I02/I04/I07 dialogs may collect the bounded governed Binding fields;
+  no backend DTO/migration, grant, dependency, operator permit or Figma-file changes.
 - Date: 2026-09-23.
 - Starting commit: `c3004cec1b7095cf289a12a0259e4af25c8bfae0` (completed S3).
 - BRANCH: `codex/phase4-s4-capability-integration-runtime`.
@@ -643,6 +644,42 @@ disabled capabilities, revoked permissions and unavailable credentials/providers
 resetting harnesses serially. Do not prune retained integration infrastructure to make a gate pass.
 
 ## Historical start-gate handoff / evidence ledger (before approval)
+
+### CP6b — approved real configuration and durable discovery UI
+
+CR-S4-002 A1+A2 is implemented in the existing I02/I04/I07 forms and I05 discovery surface.
+Platform-owned configuration intents save explicit TEST sources/bindings, API-document Detected
+candidates and Event machine/signing references. They neither create secrets/network permits nor
+infer classification/authorization/contract semantics. Partial receipts survive errors; uncertain
+writes are never automatically replayed. Detailed contract authoring/governance stays on the
+existing typed API per A2. No production backend schema/API/migration/dependency changes.
+
+The real I05 surface reads latest immutable bindings and metadata history; explicit rescan queues
+one exact-binding job, then refresh only reads its receipt/history. No business rows, inferred
+relations, fake sensitivity labels or sample query success. Detected is not Candidate/Review.
+New service tests use public Repository/Service seams; browser uses actual PostgreSQL/API/REST
+worker and a separate external metadata database with its own generated read-only role/credential.
+All browser fixture databases/roles and generated evidence are retained locally, not committed.
+
+Validation before checkpoint: frontend **285 tests / 62 files PASS**, lint/typecheck/build PASS
+(existing bundle-size warning); focused configuration/discovery **9 PASS**. Real browser **10
+checks PASS** at `.local/s4-browser/2026-09-23T10-00-50-988Z`; the separate read-only-role rerun
+is recorded at final acceptance. F9 **29 PASS** at
+`.local/frontend-f9-antidrift/2026-09-23T09-55-08-145Z-10712`; negative guard **1 PASS** at
+`.local/frontend-f9-antidrift/2026-09-23T09-57-30-674Z-58320`. Ruff PASS, mypy **304 files PASS**,
+baseline PASS, dependency consistency remains 31 packages. All 32 protected hashes unchanged.
+
+Red-before-green: missing configuration/discovery service seams; ignored REST security fields;
+document operations omitted by real discovery; parent catalog reload remounted the saved dialog,
+losing receipt and duplicate-submit lock. The latter is fixed by refreshing on receipt close, not
+by token persistence or backend changes. Browser verifies a real saved Binding with its response
+deliberately lost: source receipt/input retained, no false completion, no second write. A wrong
+catalog navigation and a local-preview name mismatch were harness failures, not product evidence.
+
+Whole-Epic acceptance is still pending the fresh full regressions and dynamic-business evidence.
+This checkpoint is not S5 authorization, owner blind acceptance, production readiness or human
+visual approval. Earlier CP6a conflict-stop text above is preserved as history and superseded by
+the explicit CR-S4-002 approval at this task's current heading.
 
 | Requested field | Current evidence |
 | --- | --- |

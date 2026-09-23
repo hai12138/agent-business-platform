@@ -28,6 +28,14 @@ silently choose a source or modify Figma. The approved D01 exception is already 
 undefined Business percentage bars with actual fact/readiness states while preserving the formal
 surrounding layout.
 
+CR-S4-002 A1+A2 (approved 2026-09-23) permits a compact governed-configuration section in existing
+I02/I04/I07 dialogs: explicit reviewed REST addresses/endpoint/method, PostgreSQL username and exact
+relation/column allowlist, and existing callback Service Identity/signing-credential references.
+Reuse the existing layout/components and Save/Cancel actions; no page/navigation/Figma-file change.
+Fixed platform callback/protocol values remain read-only. No raw secret, inferred admission, grant,
+automatic Review/Test/Publish or Business Binding. Operator network permits remain server-owned.
+Exact scope, partial-receipt, test and rollback rules: `docs/tasks/CR-S4-002-integration-configuration-ui.md`.
+
 ## Navigation and actions
 
 - Every visible primary CTA, tab, menu item and submenu maps to a formal board/spec or an approved

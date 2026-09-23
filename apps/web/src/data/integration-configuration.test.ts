@@ -1,0 +1,101 @@
+import {expect,it} from 'vitest';
+import {HttpRepository} from './http';
+import {MockRepository} from './mock';
+import {PlatformService} from './service';
+import {IntegrationConfigurationService} from './integration-configuration';
+
+const sourceId='a4400000-0000-4000-8000-000000000011';
+const credentialId='a4400000-0000-4000-8000-000000000012';
+const source={id:sourceId,name:'Explicit metadata source',kind:'postgresql',enabled:true,revision:1,updated_at:'2026-09-23T00:00:00Z'};
+const database={name:source.name,kind:'postgresql',host:'db.example.invalid',port:'5432',database:'external_fixture',username:'metadata_reader',credential_ref:credentialId,approved_addresses:'192.0.2.10',schema_name:'catalog',table_name:'records',columns:'id,name',environment:'TEST'};
+
+it('rejects leftover REST binding fields when import-only was selected',()=>{
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
+ expect(()=>new IntegrationConfigurationService(platform).sourceIntent({name:'docs',kind:'rest',environment:'TEST',configure_binding:'false',origin:'https://ignored.example.invalid'},'{"openapi":"3.0.3","paths":{"/lookup":{"get":{}}}}')).toThrow();
+});
+
+it('rejects document operations that the server would omit from discovery',()=>{
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
+ const service=new IntegrationConfigurationService(platform),fields={name:'docs',kind:'rest',environment:'TEST',configure_binding:'false'};
+ expect(()=>service.sourceIntent(fields,JSON.stringify({openapi:'3.0.3',paths:{'/lookup':{get:{},head:{}}}}))).toThrow();
+ expect(()=>service.sourceIntent(fields,JSON.stringify({openapi:'3.1.0',paths:{'/lookup':{get:{}}},webhooks:{recorded:{post:{}}}}))).toThrow();
+});
+
+it('keeps an unknown source write uncertain and does not recreate it when confirmed again',async()=>{
+ let writes=0;
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{writes++;throw new TypeError('Network response lost');}),'mock',{'data-sources':'api'});
+ const intent=new IntegrationConfigurationService(platform).sourceIntent(database);
+ await expect(intent.confirm()).rejects.toThrow();await expect(intent.confirm()).rejects.toThrow();
+ expect(writes).toBe(1);expect(intent.snapshot()).toEqual({});
+});
+
+it('rejects unsupported security/protocol fields before any command instead of silently ignoring them',()=>{
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
+ const service=new IntegrationConfigurationService(platform);
+ expect(()=>service.sourceIntent({...database,password:'never-upload'})).toThrow();
+ expect(()=>service.sourceIntent({...database,columns:''})).toThrow();
+ expect(()=>service.sourceIntent({...database,approved_addresses:'db.example.invalid'})).toThrow();
+ expect(()=>service.sourceIntent({...database,environment:'PROD'})).toThrow();
+ expect(()=>service.eventIntent({name:'event',source:sourceId,service_identity_id:credentialId,signing_credential_ref:credentialId,environment:'TEST',correlation:'externalRequestId'})).toThrow();
+});
+
+it('imports a local API document as Detected only, without inventing a provider binding',async()=>{
+ const writes:{path:string;body:Record<string,unknown>}[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  const path=String(input),body=JSON.parse(String(init?.body));writes.push({path,body});
+  return Response.json(path.endsWith('/openapi')?{id:credentialId,source_id:sourceId,kind:'openapi',candidates:[{capability_id:credentialId,name:'lookup',kind:'Query',locator:'GET /lookup'}]}:{...source,kind:'rest'});
+ }),'mock',{'data-sources':'api',capabilities:'api'});
+ const document='openapi: 3.0.3\npaths:\n  /lookup:\n    get:\n      operationId: lookup';
+ const receipt=await new IntegrationConfigurationService(platform).sourceIntent({name:source.name,kind:'rest',environment:'TEST',configure_binding:'false'},document).confirm();
+ expect(receipt.binding).toBeUndefined();
+ expect(receipt.discovery?.candidates).toMatchObject([{name:'lookup',kind:'Query'}]);
+ expect(writes.map(row=>row.path)).toEqual(['/api/v1/data-sources','/api/v1/data-sources/'+sourceId+'/discovery/openapi']);
+ expect(writes[1].body).toEqual({document:{openapi:'3.0.3',paths:{'/lookup':{get:{operationId:'lookup'}}}}});
+});
+
+it('saves explicit database configuration once without inferring permits, columns or connection readiness',async()=>{
+ const writes:{path:string;body:Record<string,unknown>}[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  const body=JSON.parse(String(init?.body));writes.push({path:String(input),body});
+  return Response.json(String(input).endsWith('/bindings')?body:source);
+ }),'mock',{'data-sources':'api'});
+ const intent=new IntegrationConfigurationService(platform).sourceIntent(database);
+ const [first,second]=await Promise.all([intent.confirm(),intent.confirm()]);
+ expect(second).toEqual(first);
+ expect(first.source).toMatchObject({id:sourceId,source:'api'});
+ expect(first.binding).toMatchObject({source_id:sourceId,kind:'postgresql',revision:1,username:'metadata_reader',columns:['id','name'],operation:'select',credential_ref:credentialId});
+ expect(writes.map(row=>row.path)).toEqual(['/api/v1/data-sources','/api/v1/data-sources/'+sourceId+'/bindings']);
+ expect(writes[0].body).toEqual({name:source.name,kind:'postgresql'});
+ expect(writes[1].body).not.toHaveProperty('network_permits');
+ expect(first).not.toHaveProperty('connection_verified');
+});
+
+it('retains a saved REST source/binding when discovery fails and never silently resubmits',async()=>{
+ const writes:string[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  const path=String(input);writes.push(path);
+  if(path.endsWith('/openapi'))return new Response(null,{status:403});
+  return Response.json(path.endsWith('/bindings')?JSON.parse(String(init?.body)):{...source,kind:'rest'});
+ }),'mock',{'data-sources':'api',capabilities:'api'});
+ const intent=new IntegrationConfigurationService(platform).sourceIntent({name:source.name,kind:'rest',environment:'TEST',configure_binding:'true',origin:'https://api.example.invalid',path:'/lookup',method:'GET',authentication:'bearer',credential_ref:credentialId,approved_addresses:'192.0.2.10'},'{"openapi":"3.0.3","paths":{"/lookup":{"get":{}}}}');
+ await expect(intent.confirm()).rejects.toMatchObject({code:'permission'});
+ expect(intent.snapshot()).toMatchObject({source:{id:sourceId},binding:{source_id:sourceId,revision:1,authentication:'bearer',credential_ref:credentialId}});
+ await expect(intent.confirm()).rejects.toMatchObject({code:'permission'});
+ expect(writes).toHaveLength(3);
+ expect(intent.snapshot().discovery).toBeUndefined();
+});
+
+it('records explicit callback machine and signing references without turning protocol examples into runtime authority',async()=>{
+ const writes:Record<string,unknown>[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  const path=String(input),body=init?.body?JSON.parse(String(init.body)):undefined;if(body)writes.push(body);
+  if(path.endsWith('/bindings'))return Response.json(body);
+  if(path.endsWith('/enterprise-capabilities'))return Response.json({id:credentialId,version:1,revision:1,name:'external.recorded',kind:'Event',source_id:sourceId,state:'Detected',updated_at:source.updated_at,contract:null,contract_digest:null,test_evidence:null});
+  return Response.json({...source,kind:'event'});
+ }),'mock',{'data-sources':'api',capabilities:'api'});
+ const receipt=await new IntegrationConfigurationService(platform).eventIntent({name:'external.recorded',source:sourceId,service_identity_id:credentialId,signing_credential_ref:credentialId,environment:'TEST'}).confirm();
+ expect(receipt.capability).toMatchObject({status:'Detected',fields:{kind:'Event',contract:'null'}});
+ expect(receipt.binding).toMatchObject({kind:'event',service_identity_id:credentialId,signing_credential_ref:credentialId});
+ expect(writes).toHaveLength(2);
+ expect(writes.some(row=>'actor_id' in row||'policy' in row||'signature' in row)).toBe(false);
+});

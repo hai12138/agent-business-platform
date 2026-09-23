@@ -33,7 +33,7 @@ from agent_platform_api.capability.mapping import FieldMapping, MappingDefinitio
 from agent_platform_api.capability.service import CapabilityRegistry
 from agent_platform_api.capability.worker import CapabilityTestWorker
 from agent_platform_api.identity.service import IdentityService
-from agent_platform_api.integrations.configuration import RestBinding
+from agent_platform_api.integrations.configuration import PgBinding, RestBinding
 from agent_platform_api.integrations.registry import IntegrationRegistry
 from agent_platform_api.integrations.settings import IntegrationSettings
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository
@@ -97,6 +97,10 @@ def main() -> None:
     provider = ThreadingHTTPServer(("127.0.0.1", 0), QuerySource)
     threading.Thread(target=provider.serve_forever, daemon=True).start()
     registry = IntegrationRegistry(PostgresIntegrationRepository(dsn))
+    registry.create_source(name="浏览器事件来源", kind="event", actor_id=owner, trace_id=uuid4())
+    machine = IdentityService(PostgresIdentityRepository(dsn)).create_service_identity(
+        name="Explicit browser callback principal"
+    )
     source = registry.create_source(
         name="浏览器真实只读来源", kind="rest", actor_id=owner, trace_id=uuid4()
     )
@@ -113,6 +117,48 @@ def main() -> None:
         ),
     )
     registry.bind(binding, actor_id=owner, trace_id=uuid4())
+    # Distinct owned external fixture database; no platform/private schema access by this binding.
+    external_name = "s4_external_" + uuid4().hex
+    username, password = "s4_browser_reader_" + uuid4().hex, uuid4().hex
+    with psycopg.connect(base, autocommit=True) as connection:
+        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(external_name)))
+        connection.execute(
+            sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}").format(
+                sql.Identifier(username), sql.Literal(password)
+            )
+        )
+    with psycopg.connect(make_conninfo(base, dbname=external_name)) as connection:
+        connection.execute("CREATE TABLE public.records (id uuid PRIMARY KEY, label text NOT NULL)")
+        connection.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(username))
+        )
+        connection.execute(
+            sql.SQL("GRANT SELECT ON public.records TO {}").format(sql.Identifier(username))
+        )
+    pg_source = registry.create_source(
+        name="浏览器真实元数据来源", kind="postgresql", actor_id=owner, trace_id=uuid4()
+    )
+    pg_credential = uuid4()
+    os.environ["S4_BROWSER_METADATA_PASSWORD"] = password
+    registry.bind(
+        PgBinding(
+            id=uuid4(),
+            revision=1,
+            source_id=pg_source.id,
+            environment="TEST",
+            host="127.0.0.1",
+            port=55432,
+            database=external_name,
+            username=username,
+            credential_ref=pg_credential,
+            approved_addresses=("127.0.0.1",),
+            schema_name="public",
+            table_name="records",
+            columns=("id", "label"),
+        ),
+        actor_id=owner,
+        trace_id=uuid4(),
+    )
     catalog = CapabilityRegistry(PostgresCapabilityRepository(dsn))
     capability = catalog.detect(
         name="浏览器真实记录查询",
@@ -162,8 +208,11 @@ def main() -> None:
             )
             for resource, action in (
                 ("data_source", "read"),
+                ("data_source", "create"),
+                ("data_source", "discover"),
                 ("data_source", "update"),
                 ("enterprise_capability", "read"),
+                ("enterprise_capability", "create"),
                 ("enterprise_capability", "test"),
                 ("enterprise_capability", "update"),
             )
@@ -186,7 +235,14 @@ def main() -> None:
     )
     integration_settings = IntegrationSettings.model_validate(
         {
-            "credentials": [],
+            "credentials": [
+                {
+                    "id": str(pg_credential),
+                    "environment": "TEST",
+                    "kind": "database_password",
+                    "variable": "S4_BROWSER_METADATA_PASSWORD",
+                }
+            ],
             "network_permits": [
                 {
                     "source_id": str(source.id),
@@ -194,7 +250,15 @@ def main() -> None:
                     "host": "127.0.0.1",
                     "port": provider.server_port,
                     "addresses": ["127.0.0.1"],
-                }
+                },
+                {
+                    "source_id": str(pg_source.id),
+                    "environment": "TEST",
+                    "host": "127.0.0.1",
+                    "port": 55432,
+                    "addresses": ["127.0.0.1"],
+                    "database": external_name,
+                },
             ],
         }
     )
@@ -202,6 +266,8 @@ def main() -> None:
     app.state.integration_registry = services.sources
     app.state.capability_registry = services.registry
     app.state.capability_testing = services.testing
+    app.state.capability_discovery = services.discovery
+    app.state.discovery_jobs = services.discovery_jobs
     stopped = threading.Event()
     test_worker = CapabilityTestWorker(services.testing, PostgresCapabilityTestRepository(dsn))
 
@@ -209,6 +275,7 @@ def main() -> None:
         while not stopped.wait(0.25):
             try:
                 test_worker.run_once()
+                services.discovery_jobs.run_once()
             except Exception:
                 print("S4 browser worker failed; queued facts retained", flush=True)
                 return
@@ -216,7 +283,14 @@ def main() -> None:
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     print(
-        json.dumps({"fixture_database": database_name, "capability_id": str(capability.id)}),
+        json.dumps(
+            {
+                "fixture_database": database_name,
+                "capability_id": str(capability.id),
+                "service_identity_id": str(machine.id),
+                "external_database": external_name,
+            }
+        ),
         flush=True,
     )
     try:

@@ -102,3 +102,10 @@ inside the existing Business Designer version/readiness context, using its exist
 components. This is a P0 extension, not an existing Figma action. It adds no page/navigation and
 does not modify Figma. Preserve B12/B15 publication meanings and Mock publication behavior;
 real freezing cannot display publication success or create Published Business Capabilities.
+
+CR-S4-002 A1+A2 (approved 2026-09-23) allows only the existing I02/I04/I07 dialogs to collect
+explicit mandatory reviewed Binding inputs using their current Save/Cancel flow. Keep detailed
+contract authoring through existing typed APIs where boards define no editor/action. No new route,
+sidebar, secret value, arbitrary SQL, implicit grant or network permit. Preserve saved IDs/revisions
+and partial receipts; unknown writes are not automatically repeated. See the owning UI baseline
+and `docs/tasks/CR-S4-002-integration-configuration-ui.md`; this does not authorize Figma-file edits.

@@ -100,9 +100,20 @@ Publish or Business Binding. I06/I09 sample checks stay local: no sample upload,
 or persisted real Test evidence. This bounded mapping editor supports explicit object-field paths;
 array-index/unrepresentable paths remain preserved and explicitly unsupported for editing.
 
-Remaining S4 frontend work: real discovery/source-configuration/event-configuration flows and
-broader lifecycle projections. Typed API authoring is already available but these old preview forms
-must not invent reviewed addresses, database usernames/column allowlists, machine identities or
-security classifications. Cross-resource dependency/Agent aggregates are not authoritative here;
+CR-S4-002 A1+A2 now authorizes bounded inputs inside existing I02/I04/I07. Real source creation,
+immutable TEST bindings, local OpenAPI discovery and explicit callback machine/signing references
+are connected through IntegrationConfigurationService/Repository. Each intent submits once and
+retains partial receipts; closing a completed/partial receipt refreshes the catalog without resetting
+the submit lock. Unknown outcomes are not replayed. No secret values or operator permits are created.
+Import-only rejects unused binding fields and operations that real discovery would omit.
+
+I05 reads exact latest-binding metadata history and queues one durable PostgreSQL discovery job;
+receipt refresh is GET only. Disabled/newer bindings cannot be revived from an old selection. The
+existing confirmation/test actions require actual complete Candidate/Review contracts; Detected
+does not fabricate semantics, classification, result verification or authorization. Detailed contract
+authoring and evidence attachment/publication remain through existing typed APIs under CR-S4-002 A2.
+No new editor, navigation, schema/migration, permission action or backend endpoint was added.
+
+Cross-resource dependency/Agent aggregates are not authoritative here;
 API-mode deletion fails closed, never presenting Mock dependency counts as real authority.
 Default Mock/Hybrid preview remains unchanged; no secret value is accepted or saved in the UI.

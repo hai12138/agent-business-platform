@@ -2,7 +2,9 @@
 
 ## Status
 
-CONFLICT REPORT / decision required. Proposed only; no option has been applied.
+APPROVED — user explicitly approved option A (A1+A2) on 2026-09-23.
+The exact proposal and original conflict below are retained as decision history. Implementation
+may proceed within A1+A2; alternative B is not selected. Approval is not final S4 acceptance.
 Date: 2026-09-23. Active Epic: Phase 4 / S4. Local implemented checkpoint: `ef912f6`.
 S4 final status remains **FAIL** (incomplete), not a rejection of the implemented runtime gates.
 
@@ -98,6 +100,6 @@ All 32 protected paths unchanged and unstaged. No push, PR, PROD or S5.
 
 S4 source/discovery/event frontend completion, fresh full S1–S3 regression and final acceptance
 reconciliation remain pending. Existing real backend/Flowable evidence is preserved, not relabeled
-as whole-Epic acceptance. Stop implementation at this decision; do not apply A or silently choose B.
+as whole-Epic acceptance. The original stop is resolved by the explicit approval above.
 
-Requested decision: `批准 CR-S4-002 A（A1+A2）`, or explicitly choose B.
+Recorded decision: `批准 CR-S4-002 A（A1+A2）`.

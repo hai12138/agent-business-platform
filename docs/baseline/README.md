@@ -29,6 +29,10 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S4-002 A1+A2 was explicitly approved on 2026-09-23. Existing I02/I04/I07 dialogs may collect
+bounded mandatory governed Binding fields; no new navigation, backend DTO, migration, dependency,
+permission or operator-network admission. See UI Baseline and `docs/tasks/CR-S4-002-integration-configuration-ui.md`.
+
 CR-S4-001 A1+A2+A3+A4 was explicitly approved on 2026-09-23. It permits opt-in Blueprint v3
 Enterprise Capability runtime declarations, independently granted capability actions and mandatory
 egress enforcement, the existing Psycopg driver's governed external PostgreSQL adapter use, and

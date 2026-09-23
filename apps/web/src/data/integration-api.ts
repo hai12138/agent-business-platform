@@ -4,6 +4,9 @@ import type { FieldMapping } from './resource-registry';
 
 interface Transport { request(path:string,method?:string,body?:unknown):Promise<unknown> }
 export type IntegrationModule='data-sources'|'capabilities';
+export interface DiscoveryReceipt {id:string;sourceId:string;kind:'openapi'|'postgresql';candidates:{id:string;name:string;kind:'Query'|'Action'|'Event';locator:string}[];metadata?:{bindingId:string;revision:number;relation:string;columns:{name:string;type:string;nullable:boolean}[]}}
+export interface DiscoveryBinding {id:string;revision:number;sourceId:string;relation:string;columns:string[];enabled:boolean}
+export interface DiscoveryJobReceipt {id:string;requestId:string;bindingId:string;bindingRevision:number;state:'queued'|'running'|'completed'|'failed'|'rejected';resultId:string|null}
 export interface CapabilityTestReceipt {
  id:string; requestId:string; revision:number; capabilityId:string; version:number;
  state:'queued'|'dispatching'|'passed'|'failed'|'result_unknown'|'rejected';
@@ -13,6 +16,41 @@ export interface CapabilityTestReceipt {
 /** Platform-owned catalog; versioned view keys are not platform resource identifiers. */
 export class IntegrationRepository {
  constructor(private readonly http:Transport) {}
+ async discoveryBindings(sourceId:string):Promise<DiscoveryBinding[]>{
+  const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/bindings');if(!Array.isArray(rows))throw invalid();
+  const latest=new Map<string,Record<string,unknown>>();
+  for(const value of rows){const row=object(value),id=platformId(row.id),revision=positive(row.revision);if(row.source_id!==sourceId||row.environment!=='TEST')throw invalid();const previous=latest.get(id);if(!previous||revision>positive(previous.revision))latest.set(id,row);else if(revision===previous.revision)throw invalid();}
+  return [...latest.values()].filter(row=>row.kind==='postgresql'&&row.operation==='select').map(row=>{
+   if(typeof row.enabled!=='boolean'||!Array.isArray(row.columns))throw invalid();
+   return {id:platformId(row.id),revision:positive(row.revision),sourceId,relation:text(row.schema_name)+'.'+text(row.table_name),columns:row.columns.map(text),enabled:row.enabled};
+  });
+ }
+ async discoveryHistory(sourceId:string):Promise<DiscoveryReceipt[]>{
+  const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/discovery');if(!Array.isArray(rows))throw invalid();return rows.map(row=>discoveryReceipt(row,sourceId));
+ }
+ async prepareDiscovery(binding:DiscoveryBinding,requestId:string):Promise<DiscoveryJobReceipt>{
+  return discoveryJob(await this.http.request('/data-sources/'+platformId(binding.sourceId)+'/discovery/postgresql','POST',{request_id:platformId(requestId),binding_id:platformId(binding.id),binding_revision:positive(binding.revision)}),binding,requestId);
+ }
+ async discoveryResult(binding:DiscoveryBinding,requestId:string,id:string):Promise<DiscoveryJobReceipt>{
+  const row=discoveryJob(await this.http.request('/data-sources/'+platformId(binding.sourceId)+'/discovery/jobs/'+platformId(id)),binding,requestId);if(row.id!==id)throw invalid();return row;
+ }
+ async detect(sourceId:string,name:string,kind:'Query'|'Action'|'Event'):Promise<RecordModel>{
+  const row=capabilityRecord(await this.http.request('/enterprise-capabilities','POST',{source_id:platformId(sourceId),name,kind}));
+  if(row.fields.provider!==sourceId||row.fields.kind!==kind||row.status!=='Detected')throw invalid();return row;
+ }
+ async discoverOpenApi(sourceId:string,document:Record<string,unknown>):Promise<DiscoveryReceipt>{
+  return discoveryReceipt(await this.http.request('/data-sources/'+platformId(sourceId)+'/discovery/openapi','POST',{document}),sourceId);
+ }
+ async createSource(name:string,kind:'rest'|'postgresql'|'event'):Promise<RecordModel>{
+  const row=sourceRecord(await this.http.request('/data-sources','POST',{name,kind}));
+  if(row.fields.kind!==kind||row.name!==name)throw invalid();return row;
+ }
+ async bind(sourceId:string,configuration:Record<string,unknown>):Promise<Record<string,unknown>>{
+  if(configuration.source_id!==platformId(sourceId)||configuration.environment!=='TEST')throw invalid();
+  const row=object(await this.http.request('/data-sources/'+sourceId+'/bindings','POST',configuration));
+  if(row.source_id!==sourceId||row.id!==configuration.id||row.revision!==configuration.revision||row.kind!==configuration.kind||row.environment!=='TEST')throw invalid();
+  return row;
+ }
  async mapping(record:RecordModel):Promise<FieldMapping[]>{
   if(record.source!=='api'||record.module!=='capabilities')throw invalid();
   const value=JSON.parse(text(record.fields.contract));if(value===null)return [];
@@ -96,6 +134,17 @@ export class IntegrationRepository {
 }
 
 function invalid(){return new DataError('validation','集成服务返回的契约格式无效');}
+function discoveryReceipt(value:unknown,sourceId:string):DiscoveryReceipt{
+ const row=object(value);if(row.source_id!==sourceId||!Array.isArray(row.candidates))throw invalid();
+ let metadata:DiscoveryReceipt['metadata'];
+ if(row.metadata!=null){const data=object(row.metadata),binding=object(data.binding);if(binding.source_id!==sourceId||!Array.isArray(data.columns))throw invalid();metadata={bindingId:platformId(binding.binding_id),revision:positive(binding.revision),relation:text(data.schema_name)+'.'+text(data.table_name),columns:data.columns.map(value=>{const field=object(value);if(typeof field.nullable!=='boolean')throw invalid();return {name:text(field.name),type:text(field.data_type),nullable:field.nullable};})};}
+ return {id:platformId(row.id),sourceId,kind:choice(row.kind,['openapi','postgresql']),metadata,candidates:row.candidates.map(value=>{const item=object(value);return {id:platformId(item.capability_id),name:text(item.name),kind:choice(item.kind,['Query','Action','Event']),locator:text(item.locator)};})};
+}
+function discoveryJob(value:unknown,binding:DiscoveryBinding,requestId:string):DiscoveryJobReceipt{
+ const row=object(value),reference=object(row.binding);
+ if(row.request_id!==requestId||reference.source_id!==binding.sourceId||reference.binding_id!==binding.id||reference.revision!==binding.revision)throw invalid();
+ return {id:platformId(row.id),requestId,bindingId:binding.id,bindingRevision:binding.revision,state:choice(row.state,['queued','running','completed','failed','rejected']),resultId:row.result_id===null?null:platformId(row.result_id)};
+}
 function testReceipt(value:unknown,key:string):CapabilityTestReceipt{
  const row=object(value),reference=object(row.capability),capabilityId=platformId(reference.capability_id),version=positive(reference.version);
  if(capabilityId+'@'+version!==key)throw invalid();

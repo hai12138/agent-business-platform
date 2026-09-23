@@ -1,0 +1,96 @@
+import {useState} from 'react';
+import type {RecordModel} from '../data/contracts';
+import {useRecords} from '../data/hooks';
+import {integrationConfiguration,type ConfigurationIntent,type ConfigurationReceipt} from '../data/integration-configuration';
+import {readApiDocumentFile,type Candidate} from '../data/resource-registry';
+import {Alert,Button,Checkbox,ErrorState,Field,Input,Modal,Select,Table} from '../ui/components';
+
+const message=(error:unknown)=>error instanceof Error?error.message:'配置保存失败';
+type TextFields={fields:Record<string,string>;change:(key:string,value:string)=>void;locked:boolean};
+function ConfigurationField({name,label,fields,change,locked,hint}:{name:string;label:string;hint?:string}&TextFields){
+ return <Field label={label} required hint={hint}><Input aria-label={label} required disabled={locked} value={fields[name]??''} onChange={event=>change(name,event.target.value)}/></Field>;
+}
+function Receipt({value,complete}:{value:ConfigurationReceipt;complete:boolean}){
+ return <Alert title={complete?'配置保存回执':'已取得的分步回执'} tone={complete?'blue':'amber'}>
+  {value.source&&<p>来源：{value.source.id} · 修订 {value.source.revision}</p>}
+  {value.binding&&<p>Binding：{String(value.binding.id)} · 修订 {String(value.binding.revision)}</p>}
+  {value.discovery&&<p>发现回执：{value.discovery.id} · {value.discovery.candidates.length} 项 Detected</p>}
+  {value.capability&&<p>候选：{value.capability.id} · {value.capability.status}</p>}
+  <p>保存不代表连接验证、运行授权或 Published。已保存事实保留，不自动回滚；结果不明时先核查，不重复提交。</p>
+ </Alert>;
+}
+
+/** CR-S4-002: bounded fields in the existing I02/I04 modal, no backend contract extension. */
+export function RealConnectionDialog({type,onClose,onSaved}:{type:string;onClose:()=>void;onSaved:(source:RecordModel)=>void}){
+ const api=type==='REST API';
+ const [fields,setFields]=useState<Record<string,string>>(()=>({kind:api?'rest':'postgresql',environment:'TEST',...(api?{configure_binding:'false'}:{})}));
+ const [document,setDocument]=useState(''),[filename,setFilename]=useState(''),[candidates,setCandidates]=useState<Candidate[]>([]);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[intent,setIntent]=useState<ConfigurationIntent|null>(null),[receipt,setReceipt]=useState<ConfigurationReceipt|null>(null),[complete,setComplete]=useState(false);
+ const locked=busy||intent!==null,change=(key:string,value:string)=>setFields(current=>({...current,[key]:value}));
+ const shared={fields,change,locked};
+ const close=()=>{if(receipt?.source)onSaved(receipt.source);onClose();};
+ async function save(){
+  if(locked)return;setBusy(true);setError('');let current:ConfigurationIntent|undefined;
+  try{current=integrationConfiguration.sourceIntent(fields,document);setIntent(current);const result=await current.confirm();setReceipt(result);setComplete(true);}
+  catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}
+  finally{setBusy(false);}
+ }
+ return <Modal open title={api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy}>
+  <p className="muted">独立 TEST 接入，不关联 Business；发现候选与契约审查、测试、发布分开。</p>
+  <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
+   <div className="resource-form">
+    <ConfigurationField name="name" label="数据源名称" {...shared}/>
+    <Field label={api?'连接类型':'数据库类型'}><Input readOnly value={api?'REST API':'PostgreSQL'}/></Field>
+    <Field label="运行环境"><Input aria-label="运行环境" readOnly value="TEST"/></Field>
+   </div>
+   {api?<>
+    <Field label="OpenAPI JSON / YAML 文档" required hint="本地解析，不访问远程引用；只上传脱敏测试文档。"><Input aria-label="OpenAPI JSON / YAML 文档" type="file" required disabled={locked} accept=".json,.yaml,.yml" onChange={async event=>{const file=event.target.files?.[0];setDocument('');setFilename('');setCandidates([]);if(!file)return;setBusy(true);setError('');try{const parsed=await readApiDocumentFile(file);setDocument(parsed.text);setFilename(file.name);setCandidates(parsed.candidates);}catch(reason){setError(message(reason));}finally{setBusy(false);}}}/></Field>
+    {filename&&<><div className="resource-note"><strong>{filename} · OpenAPI 文档</strong><p>以下是本地解析候选，不是已登记或已验证能力。</p></div><Table rows={candidates} rowKey={row=>row.name} columns={[{key:'name',title:'能力名称',render:row=>row.name},{key:'kind',title:'接口 / 类型',render:row=>(row.endpoint??'待确认')+' · '+row.kind},{key:'state',title:'状态',render:()=> '待提交发现'}]}/></>}
+    <Checkbox label="同时保存明确审核的 REST Binding" checked={fields.configure_binding==='true'} disabled={locked} onChange={event=>setFields((current):Record<string,string>=>event.target.checked?{...current,configure_binding:'true'}:{name:current.name,kind:'rest',environment:'TEST',configure_binding:'false'})}/>
+    {fields.configure_binding==='true'&&<div className="resource-form">
+     <ConfigurationField name="origin" label="Base URL" {...shared}/><ConfigurationField name="path" label="接口路径" {...shared}/>
+     <Field label="请求方法" required><Select aria-label="请求方法" required disabled={locked} value={fields.method??''} onChange={event=>change('method',event.target.value)}><option value="">明确选择</option>{['GET','POST','PUT','PATCH','DELETE'].map(value=><option key={value}>{value}</option>)}</Select></Field>
+     <Field label="认证方式" required><Select aria-label="认证方式" required disabled={locked} value={fields.authentication??''} onChange={event=>{setFields(current=>({...current,authentication:event.target.value,credential_ref:''}));}}><option value="">明确选择</option><option value="none">无认证</option><option value="bearer">Bearer 凭据引用</option></Select></Field>
+     {fields.authentication==='bearer'&&<ConfigurationField name="credential_ref" label="凭据引用 ID" {...shared} hint="已登记的稳定 UUID；不输入 token。"/>}
+     <ConfigurationField name="approved_addresses" label="审核 IP 地址" {...shared} hint="逗号分隔；不是网络许可申请或 DNS 自动授权。"/>
+    </div>}
+   </>:<div className="resource-form">
+    <ConfigurationField name="host" label="主机" {...shared}/><ConfigurationField name="port" label="端口" {...shared}/>
+    <ConfigurationField name="database" label="数据库名称" {...shared}/><ConfigurationField name="credential_ref" label="凭据引用 ID" {...shared} hint="已有数据库密码资源的 UUID，不输入密码。"/>
+    <ConfigurationField name="username" label="数据库账号" {...shared}/><ConfigurationField name="approved_addresses" label="审核 IP 地址" {...shared}/>
+    <ConfigurationField name="schema_name" label="Schema 名称" {...shared}/><ConfigurationField name="table_name" label="表名称" {...shared}/>
+    <ConfigurationField name="columns" label="列白名单" {...shared} hint="逗号分隔的明确列名；不使用星号或 SQL。"/>
+   </div>}
+   <Alert tone="amber">仅保存受控引用和显式配置，不授予网络许可。真实连接需运维配置许可与凭据；数据库默认只读，不自动发现或授权写入。</Alert>
+   {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
+   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||api&&!document}>{api?'保存候选能力':'保存数据源'}</Button></footer>
+  </form>
+ </Modal>;
+}
+
+export function RealEventDialog({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
+ const sources=useRecords('data-sources'),[fields,setFields]=useState<Record<string,string>>({environment:'TEST'});
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[intent,setIntent]=useState<ConfigurationIntent|null>(null),[receipt,setReceipt]=useState<ConfigurationReceipt|null>(null),[complete,setComplete]=useState(false);
+ const locked=busy||intent!==null,change=(key:string,value:string)=>setFields(current=>({...current,[key]:value})),shared={fields,change,locked};
+ async function save(){if(locked)return;setBusy(true);setError('');let current:ConfigurationIntent|undefined;try{current=integrationConfiguration.eventIntent(fields);setIntent(current);setReceipt(await current.confirm());setComplete(true);}catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}finally{setBusy(false);}}
+ const close=()=>{if(receipt?.binding)onSaved();onClose();};
+ return <Modal open title="配置外部事件接入" width={720} onClose={close} dismissible={!busy}>
+  <p className="muted">保存来源签名绑定与 Detected 候选；完整事件契约仍须独立配置、审查与测试。</p>
+  <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
+   <div className="resource-form"><ConfigurationField name="name" label="事件名称" {...shared}/>
+    <Field label="来源系统" required><Select aria-label="来源系统" required disabled={locked||sources.loading} value={fields.source??''} onChange={event=>change('source',event.target.value)}><option value="">选择已登记 Event 来源</option>{sources.rows.filter(row=>row.source==='api'&&row.fields.kind==='event'&&row.status==='enabled').map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</Select></Field>
+    <ConfigurationField name="service_identity_id" label="Service Identity ID" {...shared} hint="明确的已登记机器主体 UUID；不可使用 Human User ID。"/>
+    <ConfigurationField name="signing_credential_ref" label="签名凭据引用 ID" {...shared} hint="已有 callback_secret 资源 UUID，不输入密钥。"/>
+    <Field label="运行环境"><Input readOnly value="TEST"/></Field>
+    <Field label="回调地址"><Input readOnly value="/v1/capability-invocations/{invocation_id}/callbacks"/></Field>
+    <Field label="幂等事件标识"><Input readOnly value="event_id（UUID）"/></Field>
+    <Field label="实例关联字段"><Input readOnly value="invocation_id + 精确 capability / provider 版本"/></Field>
+    <Field label="顺序与超时策略"><Input readOnly value="固定契约 / HMAC-SHA256 / 时间窗口与当前状态检查；冲突隔离"/></Field>
+   </div>
+   {sources.error&&<ErrorState message={sources.error} onRetry={sources.reload}/>}
+   <Alert>配置回执不代表主体准入或运行授权。未知主体、无签名凭据、关联冲突或缺少当前授权的回调不能推进 Workflow。</Alert>
+   {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
+   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||Boolean(sources.error)}>保存事件配置</Button></footer>
+  </form>
+ </Modal>;
+}

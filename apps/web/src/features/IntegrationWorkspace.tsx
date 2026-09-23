@@ -9,11 +9,17 @@ import { Link, navigate } from '../ui/router';
 import { Requirements } from './KnowledgeWorkspace';
 import { CapabilityTestDialog } from './CapabilityTestDialog';
 import { integrationWorkspace } from '../data/integration-workspace';
+import { RealConnectionDialog, RealEventDialog } from './IntegrationConfigurationDialogs';
+import { RealSchemaDiscovery } from './RealSchemaDiscovery';
 import './resources.css';
 const errorMessage=(reason:unknown)=>reason instanceof Error?reason.message:'操作失败';
 const integrationTabs=[{id:'data-sources',label:'数据源'},{id:'capabilities',label:'能力目录'}];
 function IntegrationTabs({value}:{value:string}){return <Tabs tabs={integrationTabs} value={value} onChange={kind=>navigate('/resources/'+kind)}/>;}
 function ConnectionModal({type,onClose,onSaved}:{type:string;onClose:()=>void;onSaved:(row:RecordModel)=>void}){
+ if(platform.modeFor('data-sources')==='api')return <RealConnectionDialog type={type} onClose={onClose} onSaved={onSaved}/>;
+ return <PreviewConnectionModal type={type} onClose={onClose} onSaved={onSaved}/>;
+}
+function PreviewConnectionModal({type,onClose,onSaved}:{type:string;onClose:()=>void;onSaved:(row:RecordModel)=>void}){
  const [fields,setFields]=useState<Record<string,string>>({type,environment:'TEST'});const [document,setDocument]=useState('');const [documentName,setDocumentName]=useState('');const [candidates,setCandidates]=useState<Candidate[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const api=type==='REST API';const valid=Boolean(fields.name?.trim()&&fields.endpoint?.trim()&&fields.credential_ref?.startsWith('credential://')&&(!api||candidates.length));
  const connectionFields=<><div className="resource-form">{([['name','数据源名称'],['endpoint',api?'Base URL':'主机 / 端口'],...(type==='PostgreSQL'?[['database','数据库名称'],['discovery_scope','发现范围']]:[]),['credential_ref','凭据引用']] as string[][]).map(([key,label])=><Field key={key} label={label} required><Input required disabled={busy} value={fields[key]||''} placeholder={key==='credential_ref'?'credential://…':undefined} onChange={event=>setFields({...fields,[key]:event.target.value})}/></Field>)}<Field label="运行环境"><Select disabled={busy} value={fields.environment} onChange={event=>setFields({...fields,environment:event.target.value})}><option>TEST</option><option>PROD</option></Select></Field></div></>;
@@ -23,6 +29,10 @@ function ConnectionModal({type,onClose,onSaved}:{type:string;onClose:()=>void;on
  {!api&&<Alert tone="amber">默认只读结构发现，不自动授权写入。凭据只保存安全引用，不访问真实外部系统。</Alert>}{error&&<Alert tone="red">{error}</Alert>}<footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button type="submit" busy={busy} disabled={!valid}>{api?'保存候选能力':'保存数据源'}</Button></footer></form></Modal>;
 }
 function EventModal({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
+ if(platform.modeFor('capabilities')==='api'||platform.modeFor('data-sources')==='api')return <RealEventDialog onClose={onClose} onSaved={onSaved}/>;
+ return <PreviewEventModal onClose={onClose} onSaved={onSaved}/>;
+}
+function PreviewEventModal({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
  const sources=useRecords('data-sources');const [fields,setFields]=useState<Record<string,string>>({});const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  return <Modal open title="配置外部事件接入" onClose={onClose}><p className="muted">定义 External Event Capability 的协议、验签、映射与实例关联；此处不接收真实生产事件。</p><form className="resource-form spaced" onSubmit={async event=>{event.preventDefault();setBusy(true);try{await saveEventConfiguration(fields);onSaved();onClose();}catch(reason){setError(errorMessage(reason));}finally{setBusy(false);}}}>
  <Field label="事件名称" required><Input required value={fields.name||''} onChange={event=>setFields({...fields,name:event.target.value})}/></Field><Field label="来源系统" required><Select required value={fields.source||''} onChange={event=>setFields({...fields,source:event.target.value})}><option value="">选择已注册来源</option>{sources.rows.filter(row=>!['Deprecated','disabled'].includes(row.status)).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</Select></Field>
@@ -61,6 +71,7 @@ export function IntegrationWorkspace({kind='data-sources',id,initialImpact=false
 export function SchemaDiscovery({id}:{id:string}){
  const sources=useRecords('data-sources');const capabilities=useRecords('capabilities');const source=sources.rows.find(row=>row.id===id);const [showSchemaImpact,setShowSchemaImpact]=useState(false);const [tableId,setTableId]=useState('');const [selectedNames,setSelectedNames]=useState<string[]|null>(null);const [notice,setNotice]=useState('');const [busy,setBusy]=useState(false);
  if(sources.loading)return <Skeleton/>;if(sources.error)return <ErrorState message={sources.error} onRetry={sources.reload}/>;if(!source)return <Empty title="数据源不存在"/>;
+ if(source.source==='api')return <RealSchemaDiscovery key={source.id} source={source}/>;
  const tables=readJson<SchemaTable[]>(source.fields.schema,[]);const table=tables.find(row=>row.name===tableId)??tables[0];const candidates=readJson<Candidate[]>(source.fields.discovery_candidates,[]);const checked=selectedNames??candidates.map(row=>row.name);const mappingCandidate=capabilities.rows.find(row=>row.fields.provider===id&&row.fields.scope==='enterprise');
  async function discover(){if(!source)return;setBusy(true);try{const rows=await discoverCandidates(source,undefined,checked);capabilities.reload();setNotice('已登记 '+rows.length+' 项 Candidate Contract，待人工 Review / 测试，不自动授权。');}catch(reason){setNotice(errorMessage(reason));}finally{setBusy(false);}}
  return <><PageHeader title="数据库能力发现" description="只读发现结构并准备 Candidate Enterprise Capability。"/><IntegrationTabs value="capabilities"/>{notice&&<Alert>{notice}</Alert>}<div className="resource-three"><Card title={source.name}><p>{String(source.fields.type)} · {String(source.fields.environment)}</p><p className="muted">权限：只读元数据与受控查询</p><div className="stack spaced">{tables.map(row=><Button key={row.name} variant={row.name===table?.name?'primary':'secondary'} onClick={()=>setTableId(row.name)}>{row.name} · {row.fields.length} 字段</Button>)}</div><h3 className="spaced">发现范围</h3><p>{String(source.fields.discovery_scope||'未配置')}</p><Alert>新增数据源不自动关联业务，引用关系由明确 Binding 产生。</Alert><Button variant="secondary" busy={busy} onClick={()=>{setBusy(true);void inspectSourceSchema(source).then(rows=>setNotice('只读结构发现完成：'+rows.length+' 个结构对象；尚未提交 Candidate Review。')).catch(reason=>setNotice(errorMessage(reason))).finally(()=>setBusy(false));}}>重新扫描结构</Button></Card>
