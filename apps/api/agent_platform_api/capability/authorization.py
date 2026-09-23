@@ -12,8 +12,8 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
 from agent_platform_api.authorization.service import AuthorizationService
 
-from .contracts import CapabilityReference
-from .egress import EgressDecision, EgressPolicy, EgressRequest, EgressService
+from .contracts import CapabilityContract, CapabilityReference
+from .egress import EgressDecision, EgressPolicy, EgressRequest, EgressService, TestEgressRequest
 from .invocation import Invocation, InvocationCommand
 
 
@@ -36,6 +36,51 @@ class CapabilityAuthorization:
     ) -> None:
         self.repository, self.directory = repository, directory
         self.authorization, self.egress = authorization, egress
+
+    def require_catalog(
+        self,
+        reference: CapabilityReference,
+        actor: Subject,
+        action: Literal[
+            "read", "create", "update", "review", "test", "publish", "disable", "deprecate"
+        ],
+        environment: str,
+        trace_id: UUID,
+    ) -> None:
+        with self.repository.transaction():
+            snapshot = self.repository.policy_snapshot()
+            if not snapshot.initialized:
+                raise AccessDeniedError()
+            decision = self.authorization.authorize(
+                AuthorizationContext(
+                    self.directory.principal(actor),
+                    action,
+                    ResourceFacts(
+                        "enterprise_capability",
+                        PermissionDomain.PLATFORM,
+                        capability_resource_id(reference),
+                        environment=environment,
+                    ),
+                ),
+                snapshot.policies,
+                policy_version=snapshot.version,
+                trace_id=str(trace_id),
+            )
+            self.repository.append_audit(decision)
+        if not decision.allowed:
+            raise AccessDeniedError()
+
+    def require_test_egress(self, contract: CapabilityContract) -> EgressDecision:
+        decision = EgressService().decide_test(
+            TestEgressRequest(
+                destination_id=contract.provider.source_id,
+                classifications=(contract.classification,),
+            ),
+            self.egress.policies(),
+        )
+        if contract.environment != "TEST" or not decision.allowed:
+            raise AccessDeniedError()
+        return decision
 
     def require_operation(
         self,

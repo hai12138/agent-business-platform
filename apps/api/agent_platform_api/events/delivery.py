@@ -20,6 +20,7 @@ Stream = Literal[
     "invocations",
     "egress",
     "discovery",
+    "capability_tests",
 ]
 
 

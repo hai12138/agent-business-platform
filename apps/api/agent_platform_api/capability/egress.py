@@ -16,6 +16,12 @@ class EgressRequest(ContractModel):
     classifications: tuple[Classification, ...] = Field(min_length=1, max_length=200)
 
 
+class TestEgressRequest(ContractModel):
+    destination_id: UUID
+    environment: Literal["TEST"] = "TEST"
+    classifications: tuple[Classification, ...] = Field(min_length=1, max_length=200)
+
+
 class EgressPolicy(ContractModel):
     id: UUID
     revision: int = Field(ge=1)
@@ -45,6 +51,44 @@ class EgressDecision(ContractModel):
 
 class EgressService:
     """Pure tightening-only decision over authoritative current policy inputs, not HTTP claims."""
+
+    def decide_test(
+        self, request: TestEgressRequest, policies: tuple[EgressPolicy, ...]
+    ) -> EgressDecision:
+        """Catalog fixtures have no Business/deployment; platform policy is mandatory."""
+        try:
+            request = TestEgressRequest.model_validate(request.model_dump(mode="json"))
+            policies = tuple(
+                EgressPolicy.model_validate(item.model_dump(mode="json")) for item in policies
+            )
+        except ValidationError:
+            return EgressDecision(allowed=False, code="invalid_egress_facts")
+        if len({item.id for item in policies}) != len(policies):
+            return EgressDecision(allowed=False, code="ambiguous_egress_policy")
+        applicable = tuple(
+            item for item in policies if item.scope == "platform" and item.environment == "TEST"
+        )
+        evidence = tuple((item.id, item.revision) for item in applicable)
+        if not any(item.effect == "allow" for item in applicable):
+            return EgressDecision(
+                allowed=False, code="missing_mandatory_policy", policy_revisions=evidence
+            )
+        for item in applicable:
+            destination = request.destination_id in item.destinations
+            if not item.enabled:
+                return EgressDecision(
+                    allowed=False, code="policy_disabled", policy_revisions=evidence
+                )
+            if item.effect == "deny":
+                if destination and set(request.classifications).intersection(item.classifications):
+                    return EgressDecision(
+                        allowed=False, code="explicit_deny", policy_revisions=evidence
+                    )
+            elif not destination or not set(request.classifications) <= set(item.classifications):
+                return EgressDecision(
+                    allowed=False, code="egress_restricted", policy_revisions=evidence
+                )
+        return EgressDecision(allowed=True, code="allowed", policy_revisions=evidence)
 
     def decide(self, request: EgressRequest, policies: tuple[EgressPolicy, ...]) -> EgressDecision:
         try:

@@ -116,3 +116,24 @@ neither a successful compensation nor its unknown outcome rewrites or deletes th
 These are trusted application/service seams, not anonymous routes. Real HTTP effect/read-back and
 compensation evidence is separate from governed candidate Test/Publish, HTTP API, Workflow and UI
 acceptance, which remain tracked as pending in the S4 task record.
+
+## Governed candidate contract tests
+
+Manual catalog tests use reviewed TEST bindings and fixture inputs, not a fabricated Business or
+Deployment. They require an independent platform `enterprise_capability.test` grant for the exact
+version and a mandatory current TEST platform egress policy; a Business policy cannot grant catalog
+testing authority. Business execution still requires the unchanged three-scope intersection and its
+real Service Identity. A platform test actor is retained as a Human/Service subject, never relabelled
+as a workflow machine credential. Controlled provider credentials remain server-side references.
+
+Migration 0022 stores an immutable candidate/contract/actor/input snapshot and idempotent test intent,
+with separate immutable Outbox observations. Claim and fresh admission commit before provider I/O.
+Only schema-valid Query results or Action results satisfying the explicit predicate pass this slice.
+Unknown Action effects are retained and never auto-resent. Interrupted runs can be explicitly held
+unknown; late responses are appended as evidence without changing that state or enabling publication.
+
+Attaching test evidence rereads the persisted run, current candidate digest, current test authority,
+source binding and egress. Changed contracts cannot reuse old success. Publishing separately requires
+the publish grant, a matching durable passed run and unchanged contract evidence. Test PASS neither
+binds a Business nor promotes an environment. The real Query and direct-predicate Action tests are
+implemented; Event/callback testing and verification-Query-based candidate tests remain pending.

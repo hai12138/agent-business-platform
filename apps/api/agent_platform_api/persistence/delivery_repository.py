@@ -60,6 +60,11 @@ _STREAMS: dict[Stream, tuple[str, str]] = {
         "platform_integration.discovery_outbox",
         "SELECT id, payload, sequence AS position FROM platform_integration.discovery_outbox",
     ),
+    "capability_tests": (
+        "platform_capability_test.outbox",
+        "SELECT id, payload || jsonb_build_object('event_type',operation) AS payload, "
+        "sequence AS position FROM platform_capability_test.outbox",
+    ),
 }
 _DELIVERY_COLUMNS = (
     "id, sequence, subscription_id, revision, state, attempts, next_attempt_at, payload AS event"

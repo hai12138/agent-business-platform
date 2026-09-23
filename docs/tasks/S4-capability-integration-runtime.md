@@ -315,6 +315,40 @@ Limitations: real HTTP tests deliberately use synthetic catalog Test/Publish set
 gate is not claimed. Public HTTP routes, callbacks, Flowable and UI still remain pending. CP2a's
 723-test full regression is the latest complete old-suite evidence, not a CP2b full rerun.
 
+### CP2c — real candidate testing and evidence-backed publication
+
+Added manual catalog Test execution using current exact-version platform grants, TEST-only provider
+bindings and mandatory platform egress. This is candidate fixture testing without fake Business or
+Deployment IDs; it does not weaken Business runtime's machine identity or three-scope egress checks.
+Migration 0022 stores immutable test snapshots, idempotent intent, optimistic transitions and atomic
+Outbox observations. Test history references the exact catalog version. Operational rollback retains
+runs and unknown effects; restrictive down is verified only in the disposable database.
+
+Real Query and authenticated Action observations are required before attaching evidence. Publication
+uses a separate grant and checks the persisted passed run and current candidate digest. HTTP 200 with
+invalid output cannot publish; an Action that writes but returns 503 remains unknown without resend.
+Revoked grants/disabled egress reject queued work; changed contracts cannot attach stale evidence.
+Concurrent dispatch has one durable claim. Explicit interrupted-run recovery holds unknown outcomes;
+late provider results remain immutable observations without promoting the recovered run to PASS.
+Test-run events are included in the allowlisted dispatcher and explicit replay journal.
+
+Governance scenarios: 11 PASS / 20.95 s before late-observation addition; late observation plus passed
+Query/Action focused rerun: 3 PASS / 6.79 s. All 751 existing/CP2c cases passed in four serial file
+batches, together with two upcoming callback transport checks: **404 + 156 + 122 + 71 = 753 PASS**
+(120.39 / 91.60 / 83.23 / 123.26 s). No test was skipped or weakened. Root Ruff, mypy and baseline
+validator PASS; CP2c-only mypy covered 251 files, current callback work-in-progress 258. All 32
+protected-file hashes are unchanged. No S1–S3 test source was edited.
+
+Historical monolithic attempts are retained: **750 PASS / 1 failure / 445.08 s**, Windows 10055
+while creating an asyncio socket before the old machine API assertion; then **750 PASS / 1 setup
+error / 399.39 s**, Windows 10048 while opening a PostgreSQL connection for an old task-effects
+fixture. The first failing case passed unchanged alone (1.45 s). Read-only inspection showed 3,181
+then 2,868 TIME_WAIT connections. The separated complete runs above allowed connection reclamation;
+no OS configuration, pooling dependency, automatic assertion retry or production code workaround
+was introduced. The failed monolithic runs are not reported as passes.
+Limitations: Event/callback and verification-Query-based candidate testing, exposed HTTP routes,
+worker wiring, real Flowable continuation and frontend integration remain pending. No S4 final PASS.
+
 ## Planned implementation checkpoints (partly implemented)
 
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
