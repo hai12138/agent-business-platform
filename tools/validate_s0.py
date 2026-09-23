@@ -109,7 +109,9 @@ def validate() -> int:
     locked_references = re.findall(r"^\s+reference:\s+(\S+)$", image_lock, re.MULTILINE)
     report.check(
         len(locked_references) == 3
-        and all(DIGEST_REFERENCE.fullmatch(reference) for reference in locked_references),
+        and all(
+            DIGEST_REFERENCE.fullmatch(reference) for reference in locked_references
+        ),
         "image lock contains three exact digest references",
     )
     report.check(
@@ -121,7 +123,8 @@ def validate() -> int:
     workflow = read(".github/workflows/ci.yml")
     action_pins = re.findall(r"uses:\s+[^@\s]+@([^\s#]+)", workflow)
     report.check(
-        bool(action_pins) and all(re.fullmatch(r"[0-9a-f]{40}", pin) for pin in action_pins),
+        bool(action_pins)
+        and all(re.fullmatch(r"[0-9a-f]{40}", pin) for pin in action_pins),
         "CI actions use immutable commit SHAs",
     )
 
@@ -162,7 +165,21 @@ def validate() -> int:
 
     report.limitation("organization mirror targets are pending")
     report.limitation("LiteLLM and RAGFlow have no approved exact pins")
-    report.limitation("DSH production gateway artifact hash remains an S1 entry gate")
+    gateway_pin_path = ROOT / "services" / "dsh-gateway" / "artifact.lock.json"
+    gateway_pin = json.loads(gateway_pin_path.read_text(encoding="utf-8"))
+    report.check(
+        bool(re.fullmatch(r"[0-9a-f]{64}", gateway_pin.get("sha256", "")))
+        and f"gateway_sha256: {gateway_pin['sha256']}" in manifest
+        and gateway_pin.get("source_commit")
+        == "ddefc45fbc7f8e46dd73185e68295696d1297887"
+        and gateway_pin.get("source_tag") == "dsh-v0.1.6-alpha.2"
+        and gateway_pin.get("runtime") == "node@24.13.0",
+        "DSH Gateway immutable artifact/source/runtime pin matches manifest",
+    )
+    print(
+        "INFO: GATE-DSH-01 evidence is in docs/tasks/GATE-DSH-01-reproducible-gateway.md; "
+        "this static check does not rebuild or execute the artifact"
+    )
     print(
         "INFO: Flowable GATE-WF-01 current REST/Compose acceptance is recorded in "
         "docs/tasks/GATE-WF-01-flowable-rest-smoke.md; this static validator does not rerun it"
@@ -172,7 +189,9 @@ def validate() -> int:
         print(f"RESULT: FAIL ({len(report.failures)} failed checks)")
         return 1
     if report.limitations:
-        print(f"RESULT: PASS_WITH_LIMITATIONS ({len(report.limitations)} recorded limitations)")
+        print(
+            f"RESULT: PASS_WITH_LIMITATIONS ({len(report.limitations)} recorded limitations)"
+        )
         return 0
     print("RESULT: PASS")
     return 0

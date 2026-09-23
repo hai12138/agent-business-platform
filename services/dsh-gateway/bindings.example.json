@@ -1,0 +1,6 @@
+{
+  "bindings": [
+    {"capability_id": "gate.query", "capability_version": "1", "mode": "query", "tool": "conformance_query"},
+    {"capability_id": "gate.action", "capability_version": "1", "mode": "action", "tool": "conformance_action"}
+  ]
+}

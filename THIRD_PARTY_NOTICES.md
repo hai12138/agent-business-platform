@@ -7,6 +7,11 @@ This engineering baseline records direct third-party dependencies and their prov
 - **Flowable OSS Engine 8.0.0** — Apache License 2.0. Preserve license and notice obligations. The Flowable name and marks are not granted by Apache-2.0; do not imply official endorsement.
 - **bpmn-js 18.28.0** — bpmn.io license. The bpmn.io watermark and link must remain visible, unmodified, and unobscured. Full de-branding requires separate written permission or licensing.
 - **DeepSeek Harness 0.1.6-alpha.2** — MIT License. DSH Core is not modified by this repository.
+  GATE-DSH-01 preserves its complete LICENSE and THIRD_PARTY_NOTICES inside the standalone archive,
+  plus original Cordis, Cosmokit and Schemastery vendor LICENSE files. Actual bundled inputs and
+  versions are in the archive provenance and `services/dsh-gateway/artifact.lock.json`; the full
+  upstream notices also describe optional components NOT shipped in this bounded artifact.
+  Build-only esbuild 0.28.1 / @esbuild/win32-x64 0.28.1 are MIT and not runtime dependencies.
 - **Keycloak 26.7.4** — Apache License 2.0. Configuration belongs to the platform deployment; no upstream core fork is created.
 - **PyCasbin 1.43.0** — Apache License 2.0. The platform owns its authorization model, policy, interface, and tests.
 - **SimpleEval 1.0.8** — MIT License. Verified PyCasbin transitive dependency; preserve its MIT notice. Only the adapter's fixed model is evaluated, never user-supplied matcher expressions.

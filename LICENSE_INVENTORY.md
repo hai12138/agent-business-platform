@@ -28,3 +28,24 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | mypy | 2.3.1 | MIT | Python type checking |
 
 LiteLLM and RAGFlow are absent because S0 does not approve an artifact. Their licenses and complete dependency trees must be verified when a candidate is proposed.
+
+## GATE-DSH-01 artifact closure
+
+The standalone archive's `provenance.json` records the full bundled source closure and every Git
+blob identifier. All 13 packages below come from the unchanged frozen DSH commit, not new npm runtime
+dependencies. Runtime requires Node 24.13.0 separately; no npm install is performed at runtime.
+
+| Bundled package | Version | License |
+|---|---|---|
+| @deepseek-ai/cordis | 4.0.2 | MIT; preserved vendor LICENSE |
+| @deepseek-ai/cosmokit | 1.8.3 | MIT; preserved vendor LICENSE |
+| @deepseek-ai/schemastery | 3.18.2 | MIT; preserved vendor LICENSE |
+| @deepseek-ai/dsh-brand, dsh-llm, dsh-sandbox, dsh-scope, dsh-system-prompt | 0.1.6-alpha.2 | MIT; preserved DSH LICENSE |
+| @deepseek-ai/dsh-timeout, dsh-tools, dsh-typert-protocol, dsh-util-crypto, dsh-util-values | 0.1.6-alpha.2 | MIT; preserved DSH LICENSE |
+
+Build-only esbuild and @esbuild/win32-x64 0.28.1 are already pinned in the frozen upstream pnpm
+lock. Their actual downloaded archive SHA256 values are recorded in
+`services/dsh-gateway/artifact.lock.json`; bootstrap also verifies locked SHA512 integrity.
+Both are MIT, excluded from the runtime ZIP. Preserve their packaged licenses if redistributing
+the offline build kit. The SDK-only test dependency tree is likewise not bundled. Node's own
+distribution/third-party notices remain required when delivering Node alongside this ZIP.

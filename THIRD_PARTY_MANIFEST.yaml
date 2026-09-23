@@ -38,10 +38,15 @@ components:
     commit: ddefc45fbc7f8e46dd73185e68295696d1297887
     license: MIT
     evidence: spikes/business-capability-dsh-runtime-adapter/docs/RESULTS.md
+    gateway_artifact: platform-dsh-gateway-1.0.0-dsh-0.1.6-alpha.2.zip
+    gateway_sha256: 5cfca802049b97a5decf147d247efb6d099cc40847fd6e60f787509cd5ec27a9
+    gateway_provenance: services/dsh-gateway/artifact.lock.json
+    gateway_evidence: docs/tasks/GATE-DSH-01-reproducible-gateway.md
     constraints:
       - Do not modify DSH Core.
       - Consume it only behind the platform-owned DSH Gateway contract.
-      - Production packaging and artifact hash remain an S1 entry gate.
+      - Reproducible Gateway packaging is bounded by GATE-DSH-01; not full Agent Runtime or PROD approval.
+      - Bundled MIT workspace closure and exact build-only archives are in services/dsh-gateway/artifact.lock.json.
 
   - name: Keycloak
     status: hard_frozen

@@ -1,0 +1,52 @@
+{
+  "format": "platform-dsh-gateway-artifact-lock/1",
+  "artifact": "platform-dsh-gateway-1.0.0-dsh-0.1.6-alpha.2.zip",
+  "sha256": "5cfca802049b97a5decf147d247efb6d099cc40847fd6e60f787509cd5ec27a9",
+  "source_url": "https://github.com/deepseek-ai/deepseek-harness.git",
+  "source_tag": "dsh-v0.1.6-alpha.2",
+  "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+  "runtime": "node@24.13.0",
+  "builder_platform": "win32-x64",
+  "python": "3.12.7",
+  "source_package_manager": "pnpm@11.7.0",
+  "source_lock_sha256": "72523ca50bd34e3e21d07c82e1cedfdb91b17e1bcd83006c645e8dc6e0786fe0",
+  "builds_utc": [
+    "2026-09-23T11:15:11.059763+00:00",
+    "2026-09-23T11:15:13.823500+00:00"
+  ],
+  "rebuild": "byte-identical; independent clean source checkout, offline-restored build tools",
+  "build_tools": [
+    {
+      "package": "esbuild",
+      "version": "0.28.1",
+      "license": "MIT",
+      "archive": "esbuild-0.28.1.tgz",
+      "sha256": "eb8ef756f8299d16d5c8b35678606d715ba29923f500db7b37c181310eed40a5"
+    },
+    {
+      "package": "@esbuild/win32-x64",
+      "version": "0.28.1",
+      "license": "MIT",
+      "archive": "win32-x64-0.28.1.tgz",
+      "sha256": "5c5d62da7572b57ddc1fa3caedc36c1218b5d8d02ce9c7ee70e3339fce4453c4"
+    }
+  ],
+  "bundled_packages": {
+    "@deepseek-ai/cordis": "4.0.2",
+    "@deepseek-ai/cosmokit": "1.8.3",
+    "@deepseek-ai/schemastery": "3.18.2",
+    "@deepseek-ai/dsh-brand": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-llm": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-sandbox": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-scope": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-system-prompt": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-timeout": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-tools": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-util-crypto": "0.1.6-alpha.2",
+    "@deepseek-ai/dsh-util-values": "0.1.6-alpha.2"
+  },
+  "bundled_license": "MIT; exact source paths/blob identifiers in packaged provenance.json",
+  "runtime_external_packages": [],
+  "evidence": "docs/tasks/GATE-DSH-01-reproducible-gateway.md"
+}
