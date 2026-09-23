@@ -7,6 +7,7 @@ from psycopg.conninfo import conninfo_to_dict
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
 from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.integrations.credentials import EnvironmentCredentialResolver
+from agent_platform_api.integrations.discovery_jobs import DatabaseDiscoveryJobs
 from agent_platform_api.integrations.dispatcher import GovernedProviderFactory, NetworkPermit
 from agent_platform_api.integrations.registry import IntegrationRegistry
 from agent_platform_api.integrations.settings import IntegrationSettings
@@ -21,12 +22,15 @@ from agent_platform_api.persistence.capability_repository import PostgresCapabil
 from agent_platform_api.persistence.capability_test_repository import (
     PostgresCapabilityTestRepository,
 )
+from agent_platform_api.persistence.discovery_job_repository import PostgresDiscoveryJobRepository
+from agent_platform_api.persistence.discovery_repository import PostgresDiscoveryRepository
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.integration_repository import PostgresIntegrationRepository
 from agent_platform_api.persistence.invocation_repository import PostgresInvocationRepository
 
 from .authorization import CapabilityAuthorization
 from .callbacks import CallbackReceiptService
+from .discovery import CapabilityDiscovery
 from .invocation import InvocationLedger
 from .modeling_catalog import EnterpriseResourceCatalog
 from .operations import CapabilityOperations
@@ -45,6 +49,8 @@ class CapabilityServices:
     providers: GovernedProviderFactory
     catalog: EnterpriseResourceCatalog
     operations: CapabilityOperations
+    discovery: CapabilityDiscovery
+    discovery_jobs: DatabaseDiscoveryJobs
 
 
 def build_capability_services(dsn: str, settings: IntegrationSettings) -> CapabilityServices:
@@ -84,6 +90,7 @@ def build_capability_services(dsn: str, settings: IntegrationSettings) -> Capabi
     test_repository = PostgresCapabilityTestRepository(dsn)
     ledger = InvocationLedger(PostgresInvocationRepository(dsn))
     runtime = CapabilityRuntime(ledger, registry, authority, providers)
+    discovery = CapabilityDiscovery(sources, registry, PostgresDiscoveryRepository(dsn), providers)
     return CapabilityServices(
         sources,
         registry,
@@ -101,4 +108,6 @@ def build_capability_services(dsn: str, settings: IntegrationSettings) -> Capabi
             providers,
         ),
         CapabilityOperations(PostgresCapabilityOperationRepository(dsn), runtime),
+        discovery,
+        DatabaseDiscoveryJobs(PostgresDiscoveryJobRepository(dsn), discovery, authority, providers),
     )

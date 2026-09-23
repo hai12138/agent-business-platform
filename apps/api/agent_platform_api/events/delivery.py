@@ -23,6 +23,7 @@ Stream = Literal[
     "capability_tests",
     "callbacks",
     "capability_operations",
+    "discovery_jobs",
 ]
 
 

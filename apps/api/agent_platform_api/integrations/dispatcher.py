@@ -70,6 +70,10 @@ class GovernedProviderFactory:
             raise CapabilityConflict("database_binding_required")
         return PostgresMetadataReader(binding, self.credentials).read()
 
+    def require_database_metadata(self, reference: ProviderReference) -> None:
+        if not isinstance(self.checked_binding(reference, "TEST"), PgBinding):
+            raise CapabilityConflict("database_binding_required")
+
     def checked_binding(
         self, reference: ProviderReference, environment: str
     ) -> RestBinding | PgBinding | CallbackBinding:

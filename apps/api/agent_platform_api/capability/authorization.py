@@ -138,6 +138,32 @@ class CapabilityAuthorization:
         if not facts.enabled or not facts.facts_complete or facts.subject != subject:
             raise AccessDeniedError()
 
+    def require_discovery(self, source_id: UUID, actor: Subject, trace_id: UUID) -> None:
+        """Current human source/creation grants for controlled metadata, never row-data access."""
+        for action, resource_type, identifier in (
+            ("discover", "data_source", source_id),
+            ("create", "enterprise_capability", None),
+        ):
+            with self.repository.transaction():
+                snapshot = self.repository.policy_snapshot()
+                if not snapshot.initialized or actor.kind is not SubjectKind.HUMAN:
+                    raise AccessDeniedError()
+                decision = self.authorization.authorize(
+                    AuthorizationContext(
+                        self.directory.principal(actor),
+                        action,
+                        ResourceFacts(
+                            resource_type, PermissionDomain.PLATFORM, identifier, environment="TEST"
+                        ),
+                    ),
+                    snapshot.policies,
+                    policy_version=snapshot.version,
+                    trace_id=str(trace_id),
+                )
+                self.repository.append_audit(decision)
+            if not decision.allowed:
+                raise AccessDeniedError(decision)
+
     def require_execution(self, command: InvocationCommand) -> EgressDecision:
         command = InvocationCommand.model_validate(command.model_dump(mode="json"))
         result = EgressDecision(allowed=False, code="access_denied")

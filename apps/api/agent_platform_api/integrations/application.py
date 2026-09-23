@@ -1,10 +1,12 @@
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.capability.contracts import ProviderReference
 from agent_platform_api.capability.discovery import CapabilityDiscovery, DiscoveryRun
 from agent_platform_api.capability.errors import CapabilityConflict, CapabilityUnavailable
 from agent_platform_api.capability.management import ManagementAuthorization
 
+from .discovery_jobs import DatabaseDiscoveryJobs, DiscoveryJob
 from .domain import BindingConfiguration, DataSource, SourceKind
 from .registry import IntegrationRegistry
 
@@ -15,10 +17,37 @@ class IntegrationApplication:
         access: AccessApplication,
         registry: IntegrationRegistry,
         discovery: CapabilityDiscovery | None = None,
+        jobs: DatabaseDiscoveryJobs | None = None,
     ) -> None:
         self.access, self.registry = access, registry
         self.authority = ManagementAuthorization(access)
         self.discovery = discovery
+        self.jobs = jobs
+
+    def prepare_discovery(
+        self, source_id: UUID, *, binding_id: UUID, binding_revision: int, request_id: UUID
+    ) -> DiscoveryJob:
+        self.authority.require("discover", "data_source", source_id)
+        self.authority.require("create", "enterprise_capability", None)
+        if self.jobs is None:
+            raise CapabilityUnavailable("discovery_worker_unavailable")
+        return self.jobs.prepare(
+            ProviderReference(
+                source_id=source_id, binding_id=binding_id, revision=binding_revision
+            ),
+            actor=self.access.current_subject(),
+            request_id=request_id,
+            trace_id=uuid4(),
+        )
+
+    def discovery_job(self, source_id: UUID, job_id: UUID) -> DiscoveryJob:
+        self.authority.require("read", "data_source", source_id)
+        if self.jobs is None:
+            raise CapabilityUnavailable("discovery_worker_unavailable")
+        value = self.jobs.repository.get(job_id)
+        if value.binding.source_id != source_id:
+            raise CapabilityConflict("discovery_source_mismatch")
+        return value
 
     def discovery_history(self, source_id: UUID) -> tuple[DiscoveryRun, ...]:
         self.authority.require("read", "data_source", source_id)

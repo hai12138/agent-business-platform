@@ -563,6 +563,28 @@ This is not final S4, fresh real Flowable or full S1-S3/frontend/browser accepta
 discovery intents, field-source ingestion, real Figma repositories and final cross-business evidence
 remain in progress. No S5 or remote publication.
 
+### CP2e — durable governed PostgreSQL metadata discovery
+
+Migration 0026 adds exact-binding/request/actor discovery intents and immutable Outbox. Authenticated
+HTTP queues without external I/O; the opt-in worker claims before reading metadata with the existing
+separate least-privileged PostgreSQL adapter. Current discover/create grants, source lifecycle,
+reviewed binding and network permit are checked both before reading and before persisting results.
+Metadata observation, Detected candidates, completion and their events commit together. No business
+rows, raw credentials, arbitrary SQL, implicit publication or automatic retry of claimed jobs.
+
+Validation: **146 S4 PASS**, serial **78 PASS / 120.38 s + 68 PASS / 77.18 s**. New public
+HTTP/Repository/Provider/subprocess cases cover completed discovery, operator revocation, source
+disable, unavailable credential and revocation after an actual metadata read. Job idempotency,
+immutable actor/binding, independent read access, explicit journal replay and restrictive migration
+down/up are checked; unknown references prevent rollback and existing DiscoveryRun evidence survives.
+Focused discovery tests **9 PASS / 14.51 s** preceded the replay addition. Red tests demonstrated the
+missing job seam and missing event stream before implementation. Ruff PASS, mypy **303 files PASS**,
+baseline PASS, REST boundary **563 files PASS**. No new dependency or old S1-S3 test changes.
+
+This checkpoint is not final S4 acceptance. Field-source ingestion, real Figma frontend integration,
+fresh real Flowable/full S1-S3/frontend regression and final cross-business acceptance remain pending.
+Continue the approved S4 Epic; no S5, PROD execution or remote publication.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

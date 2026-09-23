@@ -39,3 +39,10 @@ It changes no earlier migration or stored invocation. Roll back 0025 before 0016
 unknown foreign references block the entire transactional down. Operational rollback stops admission/
 workers and retains operations, original/child effects and all event history. Never execute destructive
 down on a real installation. Startup and workers do not apply migrations or bootstrap permissions.
+
+Migration 0026_discovery_jobs depends on exact 0015 integration binding identities and is used with
+0018 discovery results. It owns only platform_discovery_job; pending/running/completed job identity
+and append-only Outbox cannot be rewritten or silently requeued. Apply 0015/0018 before 0026;
+disposable rollback removes 0026 before 0015 without changing prior DiscoveryRun evidence. Unknown
+foreign references block the transactional down. Operational rollback retains jobs and results and
+stops their worker; it never runs destructive down or resets pending history.

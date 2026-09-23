@@ -132,6 +132,14 @@ class CapabilityDiscovery:
         observed = self.metadata.discover_database(binding, "TEST")
         if observed.binding != binding:
             raise CapabilityConflict("metadata_binding_mismatch")
+        return self.observe_database(observed, actor_id=actor_id, trace_id=trace_id)
+
+    def observe_database(
+        self, observed: DatabaseMetadata, *, actor_id: UUID, trace_id: UUID
+    ) -> DiscoveryRun:
+        """Trusted metadata observation; never an HTTP-supplied publication assertion."""
+        observed = DatabaseMetadata.model_validate(observed.model_dump(mode="json"))
+        binding = observed.binding
         digest = hashlib.sha256(b"postgresql:" + observed.model_dump_json().encode()).hexdigest()
         locator = observed.schema_name + "." + observed.table_name
         return self._record(

@@ -16,6 +16,7 @@ from agent_platform_api.capability.errors import (
 from agent_platform_api.capability.models import ContractModel
 
 from .application import IntegrationApplication
+from .discovery_jobs import DatabaseDiscoveryJobs, DiscoveryJob
 from .domain import BindingConfiguration, DataSource, SourceKind
 from .registry import IntegrationRegistry
 
@@ -35,18 +36,45 @@ class DiscoverOpenApi(ContractModel):
     document: dict[str, JsonValue]
 
 
+class DiscoverDatabase(ContractModel):
+    request_id: UUID
+    binding_id: UUID
+    binding_revision: int = Field(ge=1)
+
+
 def get_integrations(request: Request) -> IntegrationApplication:
     access = get_access(request)
     registry = getattr(request.app.state, "integration_registry", None)
     if not isinstance(registry, IntegrationRegistry):
         raise HTTPException(503, "integration service is not configured")
     discovery = getattr(request.app.state, "capability_discovery", None)
+    jobs = getattr(request.app.state, "discovery_jobs", None)
     return IntegrationApplication(
-        access, registry, discovery if isinstance(discovery, CapabilityDiscovery) else None
+        access,
+        registry,
+        discovery if isinstance(discovery, CapabilityDiscovery) else None,
+        jobs if isinstance(jobs, DatabaseDiscoveryJobs) else None,
     )
 
 
 IntegrationDependency = Annotated[IntegrationApplication, Depends(get_integrations)]
+
+
+@router.post("/{source_id}/discovery/postgresql", status_code=202, response_model=DiscoveryJob)
+def discover_database(
+    source_id: UUID, request: DiscoverDatabase, app: IntegrationDependency
+) -> DiscoveryJob:
+    return app.prepare_discovery(
+        source_id,
+        binding_id=request.binding_id,
+        binding_revision=request.binding_revision,
+        request_id=request.request_id,
+    )
+
+
+@router.get("/{source_id}/discovery/jobs/{job_id}", response_model=DiscoveryJob)
+def discovery_job(source_id: UUID, job_id: UUID, app: IntegrationDependency) -> DiscoveryJob:
+    return app.discovery_job(source_id, job_id)
 
 
 @router.get("/{source_id}/discovery", response_model=tuple[DiscoveryRun, ...])

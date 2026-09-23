@@ -14,6 +14,10 @@ from .connection import platform_connection, require_standalone_dispatch
 
 # Fixed platform-owned queries only. No caller text is substituted into SQL.
 _STREAMS: dict[Stream, tuple[str, str]] = {
+    "discovery_jobs": (
+        "platform_discovery_job.outbox",
+        "SELECT id, payload, sequence AS position FROM platform_discovery_job.outbox",
+    ),
     "capability_operations": (
         "platform_capability_operation.outbox",
         "SELECT id, payload, sequence AS position FROM platform_capability_operation.outbox",
