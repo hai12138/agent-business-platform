@@ -20,11 +20,23 @@ class PostgresRuntimeObservations:
         *,
         completed: bool,
         trace_id: UUID,
+        human_tasks: tuple[tuple[str, str], ...] = (),
     ) -> bool:
         with platform_connection(self._dsn) as connection:
             runtime = PostgresRuntimeRepository(self._dsn)
             if runtime.instance(expected.id) != expected:
                 return False
+            seen: set[str] = set()
+            for engine_task_id, node_id in human_tasks:
+                row = connection.execute(
+                    """SELECT 1 FROM platform_runtime.human_tasks WHERE engine_task_id = %s
+                       AND instance_id = %s AND node_id = %s AND state = 'completed'
+                       AND pending_command_id IS NULL""",
+                    (engine_task_id, expected.id, node_id),
+                ).fetchone()
+                if row is None or engine_task_id in seen:
+                    raise RuntimeConflict("engine_human_history_unverified")
+                seen.add(engine_task_id)
             if connection.execute(
                 """SELECT 1 FROM platform_runtime.task_commands t
                    JOIN platform_runtime.commands c ON c.id = t.id WHERE t.instance_id = %s

@@ -88,7 +88,11 @@ class ExternalEngine:
         if self.lost_start:
             return ExternalResult(error=ExternalError("engine_timeout", True))
         return ExternalResult(
-            records=(ExternalRecord("process-1", definition_id=definition_id, ended=False),)
+            records=(
+                ExternalRecord(
+                    "process-1", definition_id=definition_id, business_key=business_key, ended=False
+                ),
+            )
         )
 
     def find_definitions(self, process_key: str, trace_id: str) -> ExternalResult:

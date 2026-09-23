@@ -57,6 +57,8 @@ class TaskActionRequest(Definition):
 
     @model_validator(mode="after")
     def explicit_reason_and_target(self) -> Self:
+        if "\x00" in self.comment:
+            raise ValueError("invalid_comment_encoding")
         if self.action in ("reject", "return") and not self.comment.strip():
             raise ValueError("reason_required")
         if (self.action in ("transfer", "delegate", "add_participant")) != (

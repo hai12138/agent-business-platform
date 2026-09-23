@@ -32,6 +32,7 @@ class ObservationRecord:
     ended_at: str | None = "2026-09-23T01:00:00Z"
     business_key: str | None = None
     delete_reason: str | None = None
+    task_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,35 @@ def test_untrusted_or_incomplete_history_has_no_runtime_effect(
     assert runtime.events(instance.id) == original
 
 
+@pytest.mark.parametrize("problem", ["unowned_human", "excess_page"])
+def test_unaccounted_history_cannot_complete_an_instance(
+    runtime_database: str, problem: str
+) -> None:
+    scenario = aggregation_scenario(runtime_database, "designated")
+    task = observe_synthetic_engine(scenario)
+    command = scenario.submit(task.id, scenario.humans[0])
+    assert TaskDispatcher(scenario.actions, TaskEngine()).dispatch(command.id).state == "succeeded"
+    runtime = scenario.actions.human.runtime
+    instance = runtime.instance(task.instance_id)
+    original = runtime.events(instance.id)
+    engine = HistoryEngine()
+    engine.history = ObservationResult((ObservationRecord(business_key=str(instance.id)),))
+    activity = ObservationRecord(
+        id="unaccounted", node_id="review", activity_type="userTask", task_id="unknown-task"
+    )
+    if problem == "excess_page":
+        activity = replace(activity, node_id="f2", activity_type="sequenceFlow", task_id=None)
+    engine.activities = ObservationResult((activity,), total=0 if problem == "excess_page" else 1)
+    result = RuntimeObserver(
+        runtime,
+        scenario.actions.human.versions,
+        PostgresRuntimeObservations(runtime_database),
+        engine,
+    ).synchronize(instance.id)
+    assert result.error_code is not None and not result.applied
+    assert runtime.instance(instance.id) == instance and runtime.events(instance.id) == original
+
+
 def test_only_verified_history_completes_instance_once_without_business_inference(
     runtime_database: str,
 ) -> None:
@@ -160,8 +190,16 @@ def test_only_verified_history_completes_instance_once_without_business_inferenc
     assert runtime.instance(original.id) == original  # Absence is not completion.
     engine.history = ObservationResult((ObservationRecord(business_key=str(original.id)),))
     engine.activities = ObservationResult(
-        (ObservationRecord(id="flow-occurrence", node_id="f2", activity_type="sequenceFlow"),),
-        total=1,
+        (
+            ObservationRecord(id="flow-occurrence", node_id="f2", activity_type="sequenceFlow"),
+            ObservationRecord(
+                id="human-occurrence",
+                node_id="review",
+                activity_type="userTask",
+                task_id=task.engine_task_id,
+            ),
+        ),
+        total=2,
     )
     observer.synchronize(original.id)
     assert runtime.instance(original.id) == original  # An open platform task needs reconciliation.

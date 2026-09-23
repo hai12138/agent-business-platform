@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from agent_platform_api.business.repository import BusinessRepository
 
-from .domain import BusinessInstance
+from .domain import BusinessInstance, RuntimeConflict
 from .engine import EngineError
 from .graph import ControlledGraph
 from .repository import RuntimeRepository
@@ -24,6 +24,7 @@ class RuntimeObservationRepository(Protocol):
         *,
         completed: bool,
         trace_id: UUID,
+        human_tasks: tuple[tuple[str, str], ...] = (),
     ) -> bool: ...
 
 
@@ -45,6 +46,8 @@ class HistoryRecord(Protocol):
     def node_id(self) -> str | None: ...
     @property
     def activity_type(self) -> str | None: ...
+    @property
+    def task_id(self) -> str | None: ...
     @property
     def ended(self) -> bool | None: ...
     @property
@@ -146,16 +149,27 @@ class RuntimeObserver:
         nodes = {node.id: node for node in blueprint.workflow.nodes}
         flow_ids = {identifier for identifier, _, _ in ControlledGraph(blueprint).edges}
         timers: list[TimerOccurrence] = []
+        human_tasks: list[tuple[str, str]] = []
         identifiers: set[str] = set()
         offset = 0
+        expected_total: int | None = None
         while True:
             page = self.engine.finished_activities(
                 instance.process_instance_id, str(trace), offset=offset
             )
-            if page.error or page.total is None or page.total > 10000:
+            if (
+                page.error
+                or page.total is None
+                or not 0 <= page.total <= 10000
+                or expected_total is not None
+                and page.total != expected_total
+                or page.total is not None
+                and offset + len(page.records) > page.total
+            ):
                 return ObservationSummary(
                     instance_id, error_code="engine_activity_history_unavailable"
                 )
+            expected_total = page.total
             for activity in page.records:
                 if (
                     activity.instance_id != instance.process_instance_id
@@ -172,6 +186,12 @@ class RuntimeObserver:
                         instance_id, error_code="engine_activity_association_mismatch"
                     )
                 identifiers.add(activity.id)
+                if activity.node_id in nodes and nodes[activity.node_id].kind == "human_task":
+                    if not activity.task_id:
+                        return ObservationSummary(
+                            instance_id, error_code="engine_human_history_unverified"
+                        )
+                    human_tasks.append((activity.task_id, activity.node_id))
                 if activity.node_id in nodes and nodes[activity.node_id].kind == "timer":
                     try:
                         ended_at = datetime.fromisoformat(activity.ended_at or "")
@@ -192,12 +212,14 @@ class RuntimeObserver:
         timers.sort(key=lambda item: (item.ended_at, item.id))
         if not allow_effects:
             return ObservationSummary(instance_id)
-        return ObservationSummary(
-            instance_id,
-            applied=self.observations.observe(
+        try:
+            applied = self.observations.observe(
                 instance,
                 tuple(timers),
                 completed=record.ended is True,
                 trace_id=trace,
-            ),
-        )
+                human_tasks=tuple(human_tasks),
+            )
+        except RuntimeConflict as error:
+            return ObservationSummary(instance_id, error_code=str(error))
+        return ObservationSummary(instance_id, applied=applied)

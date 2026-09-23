@@ -38,6 +38,7 @@ class EngineRecord:
     delegation_state: str | None = None
     delete_reason: str | None = None
     activity_type: str | None = None
+    task_id: str | None = None
     ended_at: str | None = None
 
 
@@ -200,6 +201,7 @@ class WorkflowEngineAdapter:
                     ("delegationState", "delegation_state"),
                     ("deleteReason", "delete_reason"),
                     ("activityType", "activity_type"),
+                    ("taskId", "task_id"),
                     ("endTime", "ended_at"),
                 ):
                     value = row.get(external)

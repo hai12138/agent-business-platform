@@ -20,11 +20,15 @@ def validate_fields(definitions: tuple[DataField, ...], values: Mapping[str, Fie
                 raise RuntimeValidationError("required_business_field")
             continue
         if field.field_type in ("integer", "decimal"):
-            if type(value) not in (int, float) or (
+            if not isinstance(value, int | float) or type(value) not in (int, float) or (
                 field.field_type == "integer" and type(value) is not int
             ):
                 raise RuntimeValidationError("invalid_field_type")
-            if not isinstance(value, int | float) or not math.isfinite(value):
+            try:
+                finite = math.isfinite(value)
+            except OverflowError:
+                finite = False
+            if not finite:
                 raise RuntimeValidationError("invalid_numeric_field")
             if field.validation.minimum is not None and value < field.validation.minimum:
                 raise RuntimeValidationError("field_below_minimum")
@@ -36,6 +40,8 @@ def validate_fields(definitions: tuple[DataField, ...], values: Mapping[str, Fie
         elif field.field_type in ("text", "choice", "date", "datetime"):
             if not isinstance(value, str):
                 raise RuntimeValidationError("invalid_field_type")
+            if "\x00" in value:
+                raise RuntimeValidationError("invalid_text_encoding")
             bounds = field.validation
             if field.required and not value.strip():
                 raise RuntimeValidationError("required_business_field")

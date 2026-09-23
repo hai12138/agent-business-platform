@@ -1,7 +1,7 @@
 # Workflow Runtime v1 — S3 implementation contract
 
 Authority: S3 Epic and approved CR-S3-001 A1+A2 / CR-S3-002 A. TEST only. This document
-is updated with implementation checkpoints; it is not a full Epic acceptance claim.
+describes the implemented boundary; acceptance evidence is recorded separately in the S3 task.
 
 ## Durable Human action commands (CP3, incremental implementation)
 
@@ -33,11 +33,11 @@ not provider callback delivery evidence. Engine write credentials remain exclusi
 Cancellation recovery requires exact process/definition/business-key history and its command-specific
 delete reason. Platform cancellation atomically closes only open tasks/participants of that instance,
 retaining all completed facts and leaving Business Status unchanged without an explicit mapping.
-The full S3 matrix, advanced graph, Timer/status and frontend acceptance remain pending.
+The S3 task and acceptance matrix record the real graph, Timer/status and frontend validation.
 
 ## Deployment command boundary (CP2)
 
-### Bounded graph continuation (S3 implementation in progress)
+### Bounded executable graph
 
 The approved versioned definition extension keeps prior v1/v2 serialization unchanged when new
 optional fields are absent. A v2 `timer` Workflow Node declares `timer_duration_seconds` (positive
@@ -134,6 +134,12 @@ cancellation, missing history and transport errors retain state. Open platform w
 unresolved action receipts prevent new observations overtaking the reserved action/field revision.
 All these reads use public REST; no action replay, private schema, job-execute API or new grant is added.
 
+Finished Human activity history must additionally carry its public engine task ID. Every reported
+Human occurrence must match a completed platform task for the same instance and configured node,
+without a pending command; unknown or duplicate occurrences fail closed before observation effects.
+Activity pages must keep the same bounded total and cannot overrun it. A historic engine end is not
+permission to silently complete work that the platform never verified.
+
 Platform-owned `platform_runtime` stores commands, deployments, events and Outbox. Every SQL
 value is parameterized. No engine/private schema is accessed. Operational rollback stops new
 commands/dispatch and preserves evidence. Destructive migration down is only for the guarded
@@ -159,7 +165,13 @@ disposable test database and uses RESTRICT, never cross-schema CASCADE.
   TEST, checked again on dispatch. The resource selector is the deployment ID and the prospective
   instance owner is the verified applicant. Deployment Platform authority alone cannot start it.
 - Workflow completion records workflow state only; absent explicit status mappings leaves the
-  separate Business Status unchanged. Task projections remain subsequent work.
+  separate Business Status unchanged. Shared task projections are described below.
+
+The start response must include a nonempty process ID, the exact stored definition ID and the
+platform instance ID as its business key. Missing/foreign association records an unknown outcome,
+never binds the instance and never authorizes replay. Field values and comments must be representable
+in platform persistence: NUL text and nonfinite/overflowing numeric values are controlled input
+rejections, not database errors or partial runtime facts.
 
 ## Recovery worker and retained facts
 
@@ -208,8 +220,8 @@ historical identity/source/owner facts, physical deletion and reopening a termin
 state changes require the exact current receipt and a successful single-row engine-binding update.
 Operational rollback retains records; guarded test down is atomic with the preceding runtime migration.
 
-Full task lifecycle, browser integration and final real acceptance are not supplied merely by this
-checkpoint; consult the S3 task for current implementation.
+Consult the S3 acceptance matrix for public-seam, real-engine and browser evidence. This contract
+does not imply PROD, external capability execution or complete V1 product acceptance.
 
 ## Shared query and Interaction projections (CP5)
 

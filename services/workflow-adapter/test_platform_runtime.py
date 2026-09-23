@@ -43,6 +43,331 @@ from test_runtime_postgres import runtime_database as runtime_database
 from workflow_adapter import EngineError, EngineResult, WorkflowEngineAdapter
 
 
+@pytest.mark.parametrize(
+    "name,field_name,kind,value,steps,statuses,mode",
+    [
+        (
+            "采购",
+            "采购数量",
+            "integer",
+            7,
+            ("采购审核", "到货核对"),
+            ("采购申请", "待核对", "采购结案"),
+            "designated",
+        ),
+        (
+            "工单",
+            "问题描述",
+            "text",
+            "设备检查",
+            ("工单受理", "问题处理", "处理确认"),
+            ("待受理", "处理中", "工单关闭"),
+            "pool",
+        ),
+        (
+            "样本借阅",
+            "样本批次",
+            "text",
+            "SAMPLE-X",
+            ("资料核验", "归还确认"),
+            ("登记", "借阅核验", "归档"),
+            "multi_person",
+        ),
+    ],
+)
+def test_three_dynamic_businesses_execute_without_core_or_template_changes(
+    runtime_database: str,
+    name: str,
+    field_name: str,
+    kind: str,
+    value: str | int,
+    steps: tuple[str, ...],
+    statuses: tuple[str, str, str],
+    mode: str,
+) -> None:
+    from typing import Any
+    from uuid import UUID
+    from xml.etree.ElementTree import Element, SubElement, tostring
+
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.authorization.errors import AccessDeniedError
+    from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+    from agent_platform_api.persistence.runtime_observations import (
+        PostgresRuntimeObservations,
+    )
+    from agent_platform_api.runtime.domain import RuntimeConflict
+    from agent_platform_api.runtime.observation import RuntimeObserver
+    from agent_platform_api.runtime.queries import RuntimeQueries
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+    from agent_platform_api.runtime.task_observer import TaskObserver
+    from runtime_aggregation_fixtures import aggregation_scenario
+    from test_runtime_queries import grant_query_read
+
+    # Runtime-generated node/field IDs demonstrate data consumption, not a built-in workflow key.
+    node_ids = tuple("node_" + uuid4().hex for _ in steps)
+    field_id, active_id, final_id = uuid4(), uuid4(), uuid4()
+    business_name = name + "-" + uuid4().hex[:8]
+
+    def configure(data: dict[str, Any], role: UUID) -> None:
+        assignee = data["runtime_definition"]["human_tasks"][0]["assignment"]
+        if mode == "pool":
+            assignee = {"mode": "pool", "user_ids": [], "scope": {"role_ids": [str(role)]}}
+        data["metadata"] = {
+            "name": business_name,
+            "purpose": "Synthetic dynamic Runtime acceptance",
+        }
+        data["fields"] = [
+            {
+                "id": str(field_id),
+                "name": field_name,
+                "field_type": kind,
+                "required": True,
+                "source": {"kind": "PlatformOwned"},
+            }
+        ]
+        data["ui_fields"] = [{"field_id": str(field_id), "label": field_name, "editable": True}]
+        root = Element("definitions", {"xmlns": "http://www.omg.org/spec/BPMN/20100524/MODEL"})
+        process = SubElement(root, "process", {"id": "generated"})
+        SubElement(process, "startEvent", {"id": "start"})
+        nodes: list[dict[str, Any]] = [{"id": "start", "name": "开始", "kind": "start"}]
+        for node_id, label in zip(node_ids, steps, strict=True):
+            SubElement(process, "userTask", {"id": node_id})
+            nodes.append(
+                {
+                    "id": node_id,
+                    "name": label,
+                    "kind": "human_task",
+                    "role_need": "Existing reviewer",
+                }
+            )
+        SubElement(process, "endEvent", {"id": "end"})
+        nodes.append({"id": "end", "name": "结束", "kind": "end"})
+        path = ("start", *node_ids, "end")
+        for index, (source, target) in enumerate(zip(path, path[1:], strict=False)):
+            SubElement(
+                process,
+                "sequenceFlow",
+                {"id": f"flow{index}", "sourceRef": source, "targetRef": target},
+            )
+        data["workflow"].update(bpmn_xml=tostring(root, encoding="unicode"), nodes=nodes)
+        initial_id = data["statuses"][0]["id"]
+        data["statuses"] = [
+            {
+                "id": initial_id,
+                "code": "initial",
+                "label": statuses[0],
+                "initial": True,
+            },
+            {"id": str(active_id), "code": "active", "label": statuses[1]},
+            {
+                "id": str(final_id),
+                "code": "terminal",
+                "label": statuses[2],
+                "terminal": True,
+            },
+        ]
+        data["runtime_definition"] = {
+            "human_tasks": [
+                {
+                    "node_id": node_id,
+                    "assignment": assignee,
+                    "actions": [
+                        {
+                            "action": "complete",
+                            "actor": "participant" if mode == "multi_person" else "assignee",
+                            "outcome": "verified",
+                        }
+                    ],
+                    "editable_field_ids": [str(field_id)],
+                    "forbid_self_approval": True,
+                }
+                for node_id in node_ids
+            ],
+            "status_mappings": [
+                {
+                    "event": "task.completed",
+                    "workflow_node_id": node_ids[0],
+                    "outcome": "verified",
+                    "from_id": initial_id,
+                    "to_id": str(active_id),
+                },
+                {
+                    "event": "instance.completed",
+                    "from_id": str(active_id),
+                    "to_id": str(final_id),
+                },
+            ],
+        }
+        if mode == "pool":
+            for task in data["runtime_definition"]["human_tasks"]:
+                task["actions"].append({"action": "claim", "actor": "candidate"})
+
+    scenario = aggregation_scenario(runtime_database, mode, configure_extra=configure)
+    grant_query_read(scenario)
+    grant_query_read(scenario, "business_resource")
+    queries = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+    engine = WorkflowEngineAdapter(
+        os.environ["S3_FLOWABLE_URL"],
+        os.environ["S3_FLOWABLE_USER"],
+        os.environ["S3_FLOWABLE_PASSWORD"],
+    )
+    repo = scenario.actions.human.runtime
+    dispatcher = RuntimeDispatcher(repo, engine, scenario.authorization)
+    deployment = scenario.runtime.deploy(
+        scenario.version.business_id,
+        scenario.version.id,
+        actor_id=scenario.applicant,
+        key="dynamic-deploy",
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(deployment.id).state == "succeeded"
+    request = BusinessStart(
+        deployment_id=deployment.target_id,
+        source="admin_test",
+        idempotency_key="dynamic-start",
+        fields={str(field_id): value},
+    )
+    start = scenario.runtime.start(request, actor_id=scenario.applicant, trace_id=uuid4())
+    assert scenario.runtime.start(request, actor_id=scenario.applicant, trace_id=uuid4()) == start
+    assert dispatcher.dispatch(start.id).state == "succeeded"
+    # Publish no release: a separately authored Frozen TEST version must not retarget old work.
+    from agent_platform_api.persistence.business_resources import PostgresModelingResourceCatalog
+
+    modeling = ModelingService(
+        PostgresBusinessRepository(runtime_database),
+        catalog=PostgresModelingResourceCatalog(runtime_database),
+    )
+    draft = modeling.get(scenario.version.business_id)
+    revised = draft.blueprint.model_dump(mode="json")
+    revised["workflow"]["revision"] += 1
+    revised["ui_fields"][0]["label"] = "新版本字段"
+    saved = modeling.save(
+        draft.id,
+        draft.revision,
+        Blueprint.model_validate(revised),
+        actor_id=scenario.applicant,
+        trace_id=uuid4(),
+    )
+    newer = modeling.freeze(saved.id, saved.revision, actor_id=scenario.applicant, trace_id=uuid4())
+    new_deployment = scenario.runtime.deploy(
+        newer.business_id,
+        newer.id,
+        actor_id=scenario.applicant,
+        key="new-version",
+        trace_id=uuid4(),
+    )
+    assert dispatcher.dispatch(new_deployment.id).state == "succeeded"
+    assert newer.id != scenario.version.id
+    original_instance = repo.instance(start.target_id)
+    assert original_instance.version_id == scenario.version.id
+    assert (
+        original_instance.definition_id != repo.deployment(new_deployment.target_id).definition_id
+    )
+    assert modeling.version(scenario.version.business_id, scenario.version.id) == scenario.version
+    if mode == "designated":
+        import re
+        import time
+
+        project = os.environ["S3_GATE_PROJECT"]
+        env_file = Path(os.environ["S3_GATE_ENVFILE"]).resolve()
+        root = Path(__file__).resolve().parents[2]
+        assert re.fullmatch(r"wf-gate-[a-f0-9]{12}", project)
+        assert env_file == root / ".local" / "workflow-gate" / project / "compose.env"
+        assert os.environ["S3_FLOWABLE_URL"] == "http://127.0.0.1:18090/flowable-rest/service"
+        assert original_instance.process_instance_id
+        original_tasks = engine.tasks(original_instance.process_instance_id, str(uuid4()))
+        assert original_tasks.error is None and len(original_tasks.records) == 1
+        subprocess.run(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                str(env_file),
+                "-p",
+                project,
+                "-f",
+                str(root / "infra" / "compose.yaml"),
+                "restart",
+                "flowable",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=45,
+        )
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            if engine.health(str(uuid4())).error is None:
+                break
+            time.sleep(0.25)
+        else:
+            pytest.fail("Owned TEST Flowable did not recover within the bounded restart gate")
+        assert (
+            PostgresRuntimeRepository(runtime_database).instance(start.target_id)
+            == original_instance
+        )
+        restored_tasks = engine.tasks(original_instance.process_instance_id, str(uuid4()))
+        assert restored_tasks.error is None and restored_tasks.records == original_tasks.records
+    observer, worker = (
+        TaskObserver(scenario.actions.human, engine),
+        TaskDispatcher(scenario.actions, engine),
+    )
+    human = Subject(scenario.humans[0], SubjectKind.HUMAN)
+    task_ids = []
+    for node_id in node_ids:
+        (task,) = observer.synchronize(start.target_id)
+        task_ids.append(task.id)
+        assert task.node_id == node_id
+        if mode == "pool":
+            assert task.state == "unclaimed" and human.id in task.candidate_ids
+            claimed = scenario.submit(task.id, human.id, "claim")
+            assert worker.dispatch(claimed.id).state == "succeeded"
+            task = scenario.actions.human.tasks.task(task.id)
+        assert task.participants[0].user_id in scenario.humans[:2]
+        view = queries.interaction(task.id, human)
+        assert (
+            view.summary.business_name == business_name
+            and view.summary.version_id == scenario.version.id
+        )
+        assert view.fields[0].label == field_name and view.fields[0].value == value
+        assert {action.action for action in view.actions if action.enabled} == {"complete"}
+        assert queries.my_work(human) == queries.my_work(
+            human, business_id=scenario.version.business_id
+        )
+        with pytest.raises(AccessDeniedError):
+            scenario.submit(task.id, scenario.humans[2])
+        if mode == "multi_person":
+            additional = scenario.submit(task.id, scenario.humans[1])
+            assert worker.dispatch(additional.id).state == "succeeded"
+            task = scenario.actions.human.tasks.task(task.id)
+            assert task.state != "completed"
+        action = scenario.submit(task.id, human.id)
+        with pytest.raises(RuntimeConflict):
+            scenario.submit(task.id, human.id, revision=task.revision)
+        assert worker.dispatch(action.id).state == "succeeded"
+        assert worker.dispatch(action.id).state == "succeeded"
+        assert repo.instance(start.target_id).business_status_id == active_id
+        assert scenario.actions.human.tasks.task(task.id).state == "completed"
+    lifecycle = RuntimeObserver(
+        repo,
+        scenario.actions.human.versions,
+        PostgresRuntimeObservations(runtime_database),
+        engine,
+    )
+    assert lifecycle.synchronize(start.target_id).error_code is None
+    applicant = Subject(scenario.applicant, SubjectKind.HUMAN)
+    detail = queries.instance_detail(start.target_id, applicant)
+    assert detail.summary.workflow_state == "completed"
+    assert detail.summary.business_status_label == statuses[2]
+    assert detail.summary.version_id == scenario.version.id
+    assert detail.fields[0].value == value
+    history = queries.timeline(start.target_id, applicant)
+    assert sum(event.event_type == "task.completed" for event in history.events) == len(steps)
+    assert sum(event.event_type == "business.status_changed" for event in history.events) == 2
+    assert sum(event.event_type == "instance.completed" for event in history.events) == 1
+    assert {event.id for event in history.events} <= {event.id for event in repo.outbox()}
+    assert {task.id for task in queries.my_work(human).items} == set(task_ids)
+
+
 class LostResponseEngine:
     """Fault injection drops successful responses, not real engine execution."""
 
@@ -86,7 +411,9 @@ def test_real_return_supplement_loop_then_engine_timer(
 
     from agent_platform_api.authorization.domain import Subject, SubjectKind
     from agent_platform_api.authorization.errors import AccessDeniedError
-    from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+    from agent_platform_api.persistence.runtime_diagnostics import (
+        PostgresRuntimeDiagnostics,
+    )
     from agent_platform_api.runtime.queries import RuntimeQueries
     from agent_platform_api.runtime.task_dispatch import TaskDispatcher
     from agent_platform_api.runtime.task_observer import TaskObserver
@@ -130,7 +457,11 @@ def test_real_return_supplement_loop_then_engine_timer(
                     "to_id": str(elapsed_id),
                     "workflow_node_id": "wait",
                 },
-                {"event": "instance.completed", "from_id": str(elapsed_id), "to_id": str(final_id)},
+                {
+                    "event": "instance.completed",
+                    "from_id": str(elapsed_id),
+                    "to_id": str(final_id),
+                },
             ]
 
     scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
@@ -185,7 +516,10 @@ def test_real_return_supplement_loop_then_engine_timer(
         scenario.submit(supplement.id, scenario.humans[0], "submit")
     field_id = str(scenario.version.blueprint.fields[0].id)
     submitted = scenario.submit(
-        supplement.id, scenario.applicant, "submit", fields={field_id: "Supplement verified"}
+        supplement.id,
+        scenario.applicant,
+        "submit",
+        fields={field_id: "Supplement verified"},
     )
     assert worker.dispatch(submitted.id).state == "succeeded"
     assert repo.instance(start.target_id).fields[field_id] == "Supplement verified"
@@ -210,11 +544,16 @@ def test_real_return_supplement_loop_then_engine_timer(
     assert (
         repo.instance(instance.id).business_status_id == scenario.version.blueprint.statuses[0].id
     )
-    from agent_platform_api.persistence.runtime_observations import PostgresRuntimeObservations
+    from agent_platform_api.persistence.runtime_observations import (
+        PostgresRuntimeObservations,
+    )
     from agent_platform_api.runtime.observation import RuntimeObserver
 
     lifecycle = RuntimeObserver(
-        repo, scenario.actions.human.versions, PostgresRuntimeObservations(runtime_database), engine
+        repo,
+        scenario.actions.human.versions,
+        PostgresRuntimeObservations(runtime_database),
+        engine,
     )
     observed = lifecycle.synchronize(instance.id)
     assert observed.error_code is None, observed
@@ -239,7 +578,10 @@ def test_real_return_supplement_loop_then_engine_timer(
         ).summary.workflow_state
         == "completed"
     )
-    assert {task.id for task in queries.my_work(reviewer).items} >= {review.id, again.id}
+    assert {task.id for task in queries.my_work(reviewer).items} >= {
+        review.id,
+        again.id,
+    }
 
 
 @pytest.mark.parametrize("mode", ["designated", "multi_person", "any_one"])

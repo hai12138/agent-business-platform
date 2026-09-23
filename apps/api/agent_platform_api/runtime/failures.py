@@ -43,6 +43,7 @@ def classify_failure(code: str, *, uncertain_write: bool = False) -> RuntimeFail
         "external_source_is_not_client_owned",
         "required_business_field",
         "invalid_field_type",
+        "invalid_text_encoding",
         "invalid_numeric_field",
         "field_below_minimum",
         "field_above_maximum",

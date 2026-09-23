@@ -74,12 +74,24 @@ def main() -> None:
         field_id = data["fields"][0]["id"]
         data["fields"][0]["required"] = True
         data["ui_fields"][0].update({"label": "核对说明", "section": "业务详情", "editable": True})
+        datetime_id = str(uuid4())
+        data["fields"].append(
+            {
+                "id": datetime_id,
+                "name": "核对时间",
+                "field_type": "datetime",
+                "source": {"kind": "PlatformOwned"},
+            }
+        )
+        data["ui_fields"].append(
+            {"field_id": datetime_id, "label": "核对时间", "editable": True}
+        )
         for node in data["workflow"]["nodes"]:
             if node["id"] in ("review", "supplement"):
                 node["role_need"] = "Existing reviewer"
                 node["name"] = "审核" if node["id"] == "review" else "申请人补录"
         for task in data["runtime_definition"]["human_tasks"]:
-            task["editable_field_ids"] = [field_id]
+            task["editable_field_ids"] = [field_id, datetime_id]
             if task["node_id"] == "review":
                 task["assignment"] = {"mode": "designated", "user_ids": [str(reviewer)]}
         data["statuses"][0]["label"] = "待审核"

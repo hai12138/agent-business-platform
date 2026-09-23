@@ -44,13 +44,16 @@ def test_deadletter_timer_query_is_read_only_exact_and_sanitized() -> None:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        engine = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}", "test", "test"
+        )
         result = engine.deadletter_timers("process:1", str(uuid4()), offset=100)
         assert result.error is None and result.total == 1
         (record,) = result.records
         assert record.id == "job" and record.instance_id == "process:1"
-        assert record.definition_id == "definition:1" and "private-engine-secret" not in repr(
-            result
+        assert (
+            record.definition_id == "definition:1"
+            and "private-engine-secret" not in repr(result)
         )
         assert len(requests) == 1
         query = urlsplit(requests[0])
@@ -67,7 +70,12 @@ def test_deadletter_timer_query_is_read_only_exact_and_sanitized() -> None:
         thread.join(timeout=2)
 
 
-def test_finished_activity_query_preserves_exact_identity_time_and_pagination() -> None:
+@pytest.mark.parametrize(
+    "kind,task_id", [("intermediateCatchEvent", None), ("userTask", "task:1")]
+)
+def test_finished_activity_query_preserves_exact_identity_time_and_pagination(
+    kind: str, task_id: str | None
+) -> None:
     requests: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -79,7 +87,8 @@ def test_finished_activity_query_preserves_exact_identity_time_and_pagination() 
                         {
                             "id": "occurrence",
                             "activityId": "wait",
-                            "activityType": "intermediateCatchEvent",
+                            "activityType": kind,
+                            "taskId": task_id,
                             "processInstanceId": "process:1",
                             "processDefinitionId": "definition:1",
                             "endTime": "2026-09-23T01:00:00Z",
@@ -100,13 +109,22 @@ def test_finished_activity_query_preserves_exact_identity_time_and_pagination() 
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        engine = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}", "test", "test"
+        )
         result = engine.finished_activities("process:1", str(uuid4()), offset=100)
         assert result.error is None and result.total == 101
         (record,) = result.records
-        assert record.node_id == "wait" and record.id == "occurrence" and record.ended is True
+        assert (
+            record.node_id == "wait"
+            and record.id == "occurrence"
+            and record.ended is True
+        )
         assert record.ended_at == "2026-09-23T01:00:00Z"
-        assert record.instance_id == "process:1" and record.definition_id == "definition:1"
+        assert record.task_id == task_id and record.activity_type == kind
+        assert (
+            record.instance_id == "process:1" and record.definition_id == "definition:1"
+        )
         assert len(requests) == 1
         from urllib.parse import parse_qs, urlsplit
 
@@ -126,8 +144,12 @@ def test_finished_activity_query_preserves_exact_identity_time_and_pagination() 
         thread.join(timeout=2)
 
 
-@pytest.mark.parametrize("action", ["claim", "release", "assign", "delegate", "resolve", "cancel"])
-def test_management_effect_uses_one_public_request_and_retains_history(action: str) -> None:
+@pytest.mark.parametrize(
+    "action", ["claim", "release", "assign", "delegate", "resolve", "cancel"]
+)
+def test_management_effect_uses_one_public_request_and_retains_history(
+    action: str,
+) -> None:
     writes: list[tuple[str, str, object]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -148,11 +170,17 @@ def test_management_effect_uses_one_public_request_and_retains_history(action: s
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        engine = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}", "test", "test"
+        )
         trace = str(uuid4())
         if action == "claim":
             result = engine.claim_task("task:1", "human", trace)
-            expected = ("POST", "/runtime/tasks/task%3A1", {"action": "claim", "assignee": "human"})
+            expected = (
+                "POST",
+                "/runtime/tasks/task%3A1",
+                {"action": "claim", "assignee": "human"},
+            )
         elif action == "release":
             result = engine.release_task("task:1", "command", trace)
             expected = (
@@ -178,7 +206,9 @@ def test_management_effect_uses_one_public_request_and_retains_history(action: s
                 },
             )
         elif action == "delegate":
-            result = engine.delegate_task("task:1", "owner", "delegate", "command", trace)
+            result = engine.delegate_task(
+                "task:1", "owner", "delegate", "command", trace
+            )
             expected = (
                 "PUT",
                 "/runtime/tasks/task%3A1",
@@ -212,7 +242,10 @@ def test_complete_task_writes_outcome_and_unique_command_marker_atomically() -> 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             writes.append(
-                (self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                (
+                    self.path,
+                    json.loads(self.rfile.read(int(self.headers["Content-Length"]))),
+                )
             )
             self.send_response(204)
             self.end_headers()
@@ -224,7 +257,9 @@ def test_complete_task_writes_outcome_and_unique_command_marker_atomically() -> 
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        engine = WorkflowEngineAdapter(f"http://127.0.0.1:{server.server_port}", "test", "test")
+        engine = WorkflowEngineAdapter(
+            f"http://127.0.0.1:{server.server_port}", "test", "test"
+        )
         result = engine.complete_task(
             "task:1", "accepted", "platform_command_task1", "command1", str(uuid4())
         )
@@ -235,13 +270,21 @@ def test_complete_task_writes_outcome_and_unique_command_marker_atomically() -> 
                 {
                     "action": "complete",
                     "variables": [
-                        {"name": "platform_outcome", "type": "string", "value": "accepted"},
+                        {
+                            "name": "platform_outcome",
+                            "type": "string",
+                            "value": "accepted",
+                        },
                         {
                             "name": "platform_route",
                             "type": "string",
                             "value": hashlib.sha256(b"accepted").hexdigest(),
                         },
-                        {"name": "platform_command_task1", "type": "string", "value": "command1"},
+                        {
+                            "name": "platform_command_task1",
+                            "type": "string",
+                            "value": "command1",
+                        },
                     ],
                 },
             )
@@ -296,7 +339,9 @@ def test_task_observation_maps_only_identifiers_and_exposes_bounded_paging() -> 
         (record,) = result.records
         assert record.node_id == "review" and record.definition_id == "exact:1"
         assert record.instance_id == "instance-1"
-        assert queries == [{"processInstanceId": ["instance-1"], "size": ["100"], "start": ["100"]}]
+        assert queries == [
+            {"processInstanceId": ["instance-1"], "size": ["100"], "start": ["100"]}
+        ]
     finally:
         server.shutdown()
         server.server_close()
@@ -333,8 +378,13 @@ def test_reconciliation_uses_exact_keys_and_preserves_provider_business_key() ->
         adapter = WorkflowEngineAdapter(
             f"http://127.0.0.1:{server.server_port}", "fixture", "fixture"
         )
-        result = adapter.find_instances("definition:1:2", "platform-instance", str(uuid4()))
-        assert result.error is None and result.records[0].business_key == "platform-instance"
+        result = adapter.find_instances(
+            "definition:1:2", "platform-instance", str(uuid4())
+        )
+        assert (
+            result.error is None
+            and result.records[0].business_key == "platform-instance"
+        )
         assert result.records[0].ended is True
         assert queries == [
             (

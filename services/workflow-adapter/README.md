@@ -97,6 +97,22 @@ completion/reconciliation, task management, required-work aggregation and a decl
 return/supplement loop followed by a real engine Timer. It records actual test counts and rejects
 skipped/empty acceptance. Full S3 UI/status/recovery acceptance remains separately tracked.
 
+CP6 adds three dynamically authored Businesses with random field/node IDs: two-step designated
+procurement, three-step claimed work orders, and all-required sample borrowing. All use the same
+Core, tables and generic Interaction projection. Each deploys a newer Frozen TEST version while
+the original instance remains pinned; the procurement case restarts only the explicitly named
+owned test engine and verifies its original task survives before continuing to completion.
+The harness passes guarded project/environment-file identities for this operation. The bounded
+platform suite timeout is 180 seconds, accommodating the added real restart (latest 18-case run:
+85.917 seconds); no test or assertion is skipped. Repeated runs can exhaust local Docker address
+pools because evidence volumes/containers are intentionally retained. Do not prune unrelated
+resources: explicitly reuse an inspected owned test project or obtain cleanup approval.
+
+Finished activity records expose only the public taskId needed to correlate Human history.
+Unknown/unreconciled Human occurrences and inconsistent history-page totals prevent completion.
+The final S3 acceptance matrix distinguishes real engine evidence, public fault injection and
+visible browser evidence; this is not complete V1 or PROD acceptance.
+
 Owned conditional paths consume `platform_route`, the lowercase SHA-256 digest of the UTF-8
 completion outcome, written atomically with the original outcome and unique completion marker.
 Source XML cannot supply executable expressions. The compiler generates namespace-qualified BPMN

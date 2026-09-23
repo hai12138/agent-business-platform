@@ -6,15 +6,47 @@ Phase 4 / S3 — Workflow Runtime Epic, start gate on 2026-09-23.
 CR-S3-001 **A1+A2 approved** by the user on 2026-09-23. Implementation has resumed on
 the same branch. The pre-approval conflict report and handoff below are retained as history;
 their pending/FAIL language is superseded by this approval, not a current acceptance verdict.
-S3 final acceptance remains pending.
+S3 final acceptance is **PASS_WITH_LIMITATIONS**; see
+[final acceptance matrix](S3-runtime-acceptance.md) for scope, evidence and exclusions.
 
 CR-S3-002 **A approved** by the user on 2026-09-23. Implementation has resumed; the lifecycle
-decision is no longer a blocker. S3 is in progress and has no final acceptance verdict yet.
+decision is no longer a blocker. CP1–CP6 are complete within the approved TEST-only scope.
 The CP1 verification/handoff below is historical evidence, not the current stopping state.
 
 ## Approved execution
 
-### CR-S3-002 implementation checkpoint — in progress
+### CR-S3-002 implementation checkpoints — completed
+
+#### CP6 — dynamic acceptance and final hardening
+
+- All 15 S3 acceptance rows have automated evidence in `S3-runtime-acceptance.md`. Three generated
+  Businesses use distinct fields, paths and designated/pool/all-required assignment. Each runs
+  deploy/start/task/act/transition/completion/timeline without Business-specific Core, table, page or
+  fixed production template. New Frozen deployment leaves old instance/field definitions pinned;
+  a real owned-engine restart preserves the same process and task before continuation.
+- Public-seam red/green tests fixed three fail-closed gaps: unverified start association,
+  unrepresentable input reaching persistence, and finished Human history not reconciled to platform
+  task facts. No existing S1/S2 assertion, grant or frozen snapshot changed. No dependency/migration
+  was added in CP6. Approved earlier Runtime migrations remain 0008–0013.
+- Final backend **676 PASS / 217.04s**; adapter **22 PASS**; frontend **265 PASS / 59 files** plus
+  lint/typecheck/build. Ruff, mypy **178 files**, baseline, REST-only boundary **409 files** plus
+  negative self-test, offline uv consistency and whitespace checks PASS.
+- Real Compose `wf-gate-7e20ebcbbabd` passes the engine gate. Its strengthened platform rerun
+  `platform-runtime-final.xml` has **18 tests, 0 failures/errors/skips / 85.917s**, including platform
+  version/restart checks. A new project `wf-gate-a5bbeaacd9f1` could not allocate a Docker network:
+  all default address pools were exhausted by retained owned test projects. Read-only diagnosis
+  and reuse of the inspected prior isolated project resolved execution; nothing was pruned and no
+  global setting changed. The gate's bounded platform timeout is now 180s for the added restart.
+- Final real browser `2026-09-23T00-03-07-391Z` PASS, including timezone-bearing datetime roundtrip.
+  A preceding visible test reproduced the datetime-local input rejecting an offset; a generic
+  explicit ISO-8601 input preserves the backend contract without guessing timezone. Return,
+  applicant supplement, new review, approval, real Timer, status mapping and completed Timeline
+  all pass. F9 anti-drift **29 PASS** and negative guard **1 PASS**. Screenshots inspected; human
+  visual approval is not claimed. No Figma formal board was changed.
+- Earlier Windows 10048 fixture connection failures are retained as historical limitations; the
+  unchanged full suite passed after connection churn subsided. No pool, dependency, OS tuning or
+  weakened assertion was introduced. Protected paths remain excluded from commits. No S4/PROD,
+  push or PR. The final matrix is authoritative over earlier checkpoint pending language below.
 
 #### CP5 frontend — real shared Runtime and visible browser journey
 

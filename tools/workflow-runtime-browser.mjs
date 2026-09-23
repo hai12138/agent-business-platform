@@ -46,6 +46,7 @@ async function main(){
  const invalid=admin.page.waitForResponse(r=>r.url()===origin+'/v1/business-instances'&&r.request().method()==='POST');
  await admin.page.getByRole('button',{name:'确认提交',exact:true}).click();assert.equal((await invalid).status(),422);
  await admin.page.getByRole('textbox',{name:'核对说明',exact:true}).fill('浏览器初始说明');
+ await admin.page.getByLabel('核对时间',{exact:true}).fill('2026-09-23T09:30:00+08:00');
  pass('Known input rejection keeps the TEST form editable for a separately confirmed correction');
  await admin.page.getByRole('checkbox',{name:'确认以当前身份在 TEST 启动该固定版本',exact:true}).check();
  const started=admin.page.waitForResponse(r=>r.url()===origin+'/v1/business-instances'&&r.request().method()==='POST');
@@ -56,6 +57,9 @@ async function main(){
  await admin.page.getByRole('heading',{name:'实例已启动',exact:true}).waitFor();
  await admin.page.screenshot({path:path.join(folder,'R01-real-start.png')});
  const instance=await admin.get('/business-instances/'+command.target_id);
+ const initialDetail=await admin.get('/business-instances/'+command.target_id+'/detail');
+ assert.equal(initialDetail.fields.find(field=>field.label==='核对时间').value,'2026-09-23T09:30:00+08:00');
+ pass('Visible datetime input preserves the explicit offset through the real public API');
  pass('Visible TEST form starts one real exact-version instance and reads its durable receipt');
  const reviewer=await actor('reader','/my-work');
  const first=await poll(()=>reviewer.get('/human-tasks'),r=>r.items.some(t=>t.node_id==='review'),'Human task observation');

@@ -141,7 +141,12 @@ class RuntimeDispatcher:
                 receipt, "outcome_unknown", error_code="instance_mismatch"
             )
         record = result.records[0]
-        if record.definition_id != instance.definition_id or record.ended is None:
+        if (
+            not record.id
+            or record.definition_id != instance.definition_id
+            or record.business_key != str(instance.id)
+            or record.ended is None
+        ):
             return self.repository.advance(
                 receipt, "outcome_unknown", error_code="instance_mismatch"
             )

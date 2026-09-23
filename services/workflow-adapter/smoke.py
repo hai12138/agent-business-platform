@@ -312,6 +312,8 @@ def main() -> int:
                     "S3_FLOWABLE_URL": "http://127.0.0.1:18090/flowable-rest/service",
                     "S3_FLOWABLE_USER": variables["FLOWABLE_ADMIN_USER"],
                     "S3_FLOWABLE_PASSWORD": variables["FLOWABLE_ADMIN_PASSWORD"],
+                    "S3_GATE_PROJECT": run_id,
+                    "S3_GATE_ENVFILE": str(folder / "compose.env"),
                 }
             )
             runtime_check = subprocess.run(
@@ -330,7 +332,7 @@ def main() -> int:
                 env=runtime_environment,
                 capture_output=True,
                 text=True,
-                timeout=90,
+                timeout=180,
             )
             if runtime_check.returncode:
                 print(runtime_check.stdout[-4000:], flush=True)
