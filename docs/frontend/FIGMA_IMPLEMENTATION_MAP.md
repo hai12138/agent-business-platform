@@ -380,6 +380,24 @@ unsupported profile/Agent assembly/Trace/attachment capabilities remain document
 
 ## 85 通用交互与异常
 
+### S4 incremental real Integration overlay (CP6a)
+
+Existing formal I08 `131:1687`, I06 `101:1325` and I09 `138:636` remain layout/interaction
+references, re-read through live Figma design context. No route/sidebar/Figma-file change.
+I08 reads authorized real source/capability catalogs and exact lifecycle/test evidence; its existing
+test intent opens explicit real TEST confirmation, not a simulated-success operation. I06/I09
+reads the exact response mapping and saves an immutable Binding revision plus revision-bound
+contract. Sample preview/validation is local and distinct from durable TEST governance evidence.
+
+Actual browser evidence: `.local/s4-browser/2026-09-23T09-14-05-991Z` (**5 checks PASS**),
+real platform API/PostgreSQL/controlled REST worker; external OIDC only is synthetic. Exact mapping,
+local preview without writes, explicit save/reload, no sample upload, one test submission/read-only
+refresh, no automatic publication and unrelated-Human denial are verified. Full reload requires
+explicit login under unchanged memory-only token policy. I08 and I09 screenshots inspected; no
+horizontal overflow/page errors. Real schema/ID density differs from fixed illustrative examples;
+this is agent inspection, not human visual approval. Remaining real S4 frontend flows are recorded
+in BACKEND_CONTRACT_GAPS.md; original Mock/Hybrid rows are not blanket real-integration claims.
+
 | Board / node | Route | React page | Shared components | Repository / Service | Mode | Implementation / Visual QA |
 | --- | --- | --- | --- | --- | --- | --- |
 | [G01 操作反馈 · 125:548](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=125-548) | Successful command feedback (no separate route) | ui/SharedFeedback.tsx; callers | Modal; Alert; Button; Link | previewFeedback; public command result; Repository.commit | Mock/Hybrid; API-only missing capability explicit | Receipt only after successful public save; object/revision/change context from caller<br>Visual: PASS_WITH_MINOR_DIFFERENCE<br>Remaining (Low): Receipt copy and optional related-page CTA vary with actual operation; no extra product destination.<br>Evidence: .local/frontend-f9/shared/G01-success.png; tools/frontend-f9-shared.cjs |

@@ -15,7 +15,7 @@
 .resource-layout th { font-size:11px; font-weight:500; }
 .resource-note { padding:16px; border-radius:10px; background:var(--surface-subtle,#f6f8fb); }
 .resource-note > small { display:block; margin-top:8px; color:var(--muted); }
-.resource-note p { margin-block:8px; }
+.resource-note p { margin-block:8px; overflow-wrap:anywhere; }
 .resource-lineage-note { max-height:240px; overflow:auto; }
 .resource-note.stack { gap:8px; }
 .resource-note.stack p { margin:0; }

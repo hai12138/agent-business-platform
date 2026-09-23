@@ -16,7 +16,7 @@ capabilities recorded below, under its separately approved task and A1+A2 rules.
 | GAP-007 | Identity/Organization | Import/diff/batch and external-sync reads | Mock import workflows |
 | GAP-008 | Role/Audit | Role metadata update/import; full Audit Center queries | S1 catalogs/assignments/lifecycle and bounded Platform policy editor use Real API in explicit module API mode; remaining operations stay Mock/unsupported |
 | GAP-009 | Business/Agent | Drafts, revisions, proposals, publish, assembly | S2 closes Business create/read/edit, one Draft, typed proposals/confirmation/rejection, revisions, readiness and Frozen candidates through opt-in Real API. Agent assembly and publication remain Mock/unsupported in API-only mode |
-| GAP-010 | Resources | Knowledge, retrieval, providers, events, plugins, lineage | Mock repositories |
+| GAP-010 | Resources | Knowledge, retrieval, providers, events, plugins, lineage | S4 adds opt-in real source/capability catalogs, exact mapping revisions and durable TEST receipts; other resource projections remain Mock/unsupported. See S4 boundary below |
 | GAP-011 | Operations | Tests, deployments, rollback, channels, instances, tasks, trace | S3 closes controlled TEST workflow deployment/start, real instances/tasks/commands and bounded timelines; release, channels, generic test execution and full Trace remain Mock/unsupported |
 | GAP-012 | Model/System | Registry, validation, policies, entitlements | Mock reference-only credentials |
 | GAP-013 | End User | Conversation streaming, attachments, runtime actions | S3 adds opt-in real My Work/detail/Human actions using S1 PKCE/session; Conversation, attachments and authoritative Agent assembly remain Mock/unsupported |
@@ -83,3 +83,26 @@ grant. Absent authoritative assembly context shows a bounded API-mode state; S5 
 Profile names, broader identity/org queries (GAP-001–007), attachments, full Technical Trace/Audit,
 Conversation/Event/Schedule adapters and PROD release are still gaps. Stable user IDs and unknown
 aggregates are shown honestly; task completion is never presented as Business success.
+
+## S4 incremental real Integration boundary
+
+Opt-in `VITE_MODE_DATA_SOURCES=api` and `VITE_MODE_CAPABILITIES=api` reuse the existing S1
+authenticated transport. Catalogs retain exact platform capability ID/version, lifecycle and
+separate test evidence. The `id@version` frontend view key is not a new platform identifier.
+Mapping reads the pinned Provider Binding revision; explicit save creates a new immutable binding
+revision then revision-checked contract update, never changing classification, credentials or
+historical Published payloads. A concurrent/newer binding blocks editing an older configuration.
+If the second command fails, the first binding receipt remains; no automatic rollback or replay.
+
+I08 TEST confirmation queues once, retains an uncertain request ID and refreshes by reads only.
+Only verified passed output is presented as a test result. No automatic Review, evidence attachment,
+Publish or Business Binding. I06/I09 sample checks stay local: no sample upload, Provider dispatch
+or persisted real Test evidence. This bounded mapping editor supports explicit object-field paths;
+array-index/unrepresentable paths remain preserved and explicitly unsupported for editing.
+
+Remaining S4 frontend work: real discovery/source-configuration/event-configuration flows and
+broader lifecycle projections. Typed API authoring is already available but these old preview forms
+must not invent reviewed addresses, database usernames/column allowlists, machine identities or
+security classifications. Cross-resource dependency/Agent aggregates are not authoritative here;
+API-mode deletion fails closed, never presenting Mock dependency counts as real authority.
+Default Mock/Hybrid preview remains unchanged; no secret value is accepted or saved in the UI.

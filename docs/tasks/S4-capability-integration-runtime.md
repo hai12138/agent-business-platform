@@ -585,6 +585,36 @@ This checkpoint is not final S4 acceptance. Field-source ingestion, real Figma f
 fresh real Flowable/full S1-S3/frontend regression and final cross-business acceptance remain pending.
 Continue the approved S4 Epic; no S5, PROD execution or remote publication.
 
+### CP6a — real catalog, exact mapping and confirmed TEST receipts
+
+Opt-in source/capability repositories now use S1 authenticated transport, stable IDs/exact versions,
+current lifecycle and separate test evidence. Existing Figma I08 Test intent confirms one real TEST
+call, coalesces duplicates, retains uncertain request IDs and refreshes by GET only. It cannot
+auto-Review, attach evidence, Publish or bind a Business. I06/I09 reads the pinned response mapping;
+explicit save preserves security metadata while creating immutable binding/contract revisions.
+Newer binding revisions block historical configuration revival. Sample preview remains local and
+never produces governance evidence; partial save retains the first immutable receipt.
+
+Validation: frontend **276 tests / 60 files PASS**, lint/typecheck/build PASS; existing bundle-size
+warning retained. Root Ruff PASS, mypy **304 files PASS**, baseline PASS. Fresh real Flowable
+capability suites **11 PASS / 41.53 s** after CP2e. Actual browser **5 checks PASS**, evidence
+`.local/s4-browser/2026-09-23T09-14-05-991Z`, with isolated new PostgreSQL database, real API/REST
+worker, synthetic external OIDC only. The fixture never resets shared S1/S3 facts; databases and
+ignored screenshots are retained. Browser confirms exact mapping/reload, no sample upload, no
+preview writes, TEST receipt, non-publication and unrelated-Human denial. Reauthentication after
+full reload preserves the existing memory-only access-token boundary.
+
+Observed red-before-green: missing exact mapping API; missing safe sample transform; mapping page
+not hydrating bindings; long schema text horizontal overflow. A later reload test exposed a harness
+assumption about persistent authentication (401), fixed by explicit visible login, not token storage.
+Chrome F9 anti-drift **29 PASS** and negative guard **1 PASS** before the last mapping change;
+fresh anti-drift and unchanged S1-S3 regression remain pending. Edge's owned browser attempt failed
+on a locked temporary journal; no cleanup or browser security/OS change was used to bypass it.
+
+CP6a is not final S4 acceptance. Source/discovery/event frontend completion and full regression /
+dynamic-business evidence remain pending. No dependency, backend contract, migration, protected
+path or old S1-S3 test changes in this checkpoint. Continue S4 only.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

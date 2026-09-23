@@ -18,6 +18,7 @@ export async function registryAssets(service:PlatformService=platform) {return (
 export function directResourceDependencies(record:RecordModel,all:RecordModel[]){return all.filter(row=>row.id!==record.id&&(record.links.includes(row.id)||Object.values(record.fields).some(value=>includesReference(value,row.id))));}
 export function resourceDependents(id:string,all:RecordModel[]){const ids=new Set([id]);const result:RecordModel[]=[];let changed=true;while(changed){changed=false;for(const row of all)if(!ids.has(row.id)&&[...ids].some(target=>row.links.includes(target)||Object.values(row.fields).some(value=>includesReference(value,target)))){ids.add(row.id);result.push(row);changed=true;}}return result;}
 export async function resourceImpact(id:string,service:PlatformService=platform) {
+ if(modules.some(module=>service.modeFor(module)==='api'))throw new DataError('unsupported','真实跨资源依赖查询尚无完整 API Contract；不会以预览引用数判断删除安全');
  const all=(await Promise.all(modules.map(module=>service.list(module)))).flat();const ids=new Set([id]);const result:RecordModel[]=[];
  let changed=true;while(changed){changed=false;for(const row of all)if(!ids.has(row.id)&&[...ids].some(target=>row.links.includes(target)||Object.values(row.fields).some(value=>includesReference(value,target)))){ids.add(row.id);result.push(row);changed=true;}}
  return result;
@@ -41,6 +42,7 @@ export async function inspectSourceSchema(source:RecordModel,service:PlatformSer
  return schema;
 }
 export async function simulateSourceQuery(source:RecordModel,service:PlatformService=platform) {
+ if(source.source==='api'||service.modeFor('data-sources')==='api')throw new DataError('unsupported','真实查询需要已确认契约和独立测试回执，不能使用预览样例');
  await inspectSourceSchema(source,service);
  const candidates=readJson<Candidate[]>(source.fields.discovery_candidates,[]);
  if(!candidates.length)throw new DataError('validation','没有可测试的候选');
@@ -68,6 +70,7 @@ export function mapEnterpriseOutput(input:Record<string,unknown>,mapping:FieldMa
  }return output;
 }
 export async function saveEnterpriseMapping(record:RecordModel,mapping:FieldMapping[],sample:Record<string,unknown>,service:PlatformService=platform) {
+ if(record.source==='api'||service.modeFor('capabilities')==='api')return service.http.integrations.saveMapping(await fresh(record,service),mapping);
  const latest=await fresh(record,service);if(latest.fields.scope!=='enterprise')throw new DataError('validation','资源目录只编辑 Enterprise Capability');
  if(latest.status==='Published')throw new DataError('conflict','已发布契约不可变，请先进入修订草稿');
  for(const locked of readJson<FieldMapping[]>(latest.fields.mapping,[]).filter(field=>field.required)){const next=mapping.find(field=>field.target===locked.target);if(!next?.required||next.type!==locked.type)throw new DataError('validation','必要输出字段和类型不得移除或降级：'+locked.target);}

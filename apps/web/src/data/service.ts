@@ -67,11 +67,13 @@ export class PlatformService {
     return this.mock.remove(record);
   }
   async revise(record: RecordModel) {
+    if(record.source==='api'&&record.module==='capabilities')return this.http.integrations.transition(record,'revise');
     const version=String(record.fields.version??'1.0.0');const parts=/^(\d+)\.(\d+)\.(\d+)/.exec(version);
     const next=parts?parts[1]+'.'+parts[2]+'.'+String(Number(parts[3])+1)+'-draft':version+'-revision-'+record.revision;
     return this.repository(record.module).create(record.module,{name:record.name,description:record.description,status:'Draft',fields:{...record.fields,derived_from:record.id,version:next,...(['businesses','agents'].includes(record.module)?{tests_passed:false,production_approved:false,readiness:'Needs Confirmation'}:{})},links:record.links});
   }
   async publish(record: RecordModel) {
+    if(record.source==='api'&&record.module==='capabilities')return this.http.integrations.transition(record,'publish');
     const current=await this.get(record.module,record.id);
     if(current.revision!==record.revision)throw new DataError('conflict','发布基础修订已变化，请刷新后确认');
     record=current;
