@@ -87,7 +87,9 @@ class ObservationSummary:
 
 
 class CapabilityHistoryReader(Protocol):
-    def reconciled(self, instance_id: UUID, occurrences: tuple[tuple[str, str], ...]) -> bool: ...
+    def reconciled(
+        self, instance_id: UUID, occurrences: tuple[tuple[str, str], ...], *, completed: bool = True
+    ) -> bool: ...
 
 
 class RuntimeObserver:
@@ -228,7 +230,9 @@ class RuntimeObserver:
             return ObservationSummary(instance_id)
         if any(node.kind == "capability" for node in nodes.values()) and (
             self.capability_history is None
-            or not self.capability_history.reconciled(instance_id, tuple(capabilities))
+            or not self.capability_history.reconciled(
+                instance_id, tuple(capabilities), completed=record.ended is not False
+            )
         ):
             return ObservationSummary(
                 instance_id, error_code="engine_capability_history_unverified"

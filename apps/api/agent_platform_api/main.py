@@ -14,6 +14,12 @@ from .business.api import modeling_error
 from .business.api import router as modeling_router
 from .business.errors import ModelingError
 from .business.service import ModelingService
+from .capability.api import router as capability_router
+from .capability.composition import build_capability_services
+from .capability.egress_api import router as egress_router
+from .capability.errors import CapabilityError
+from .capability.runtime_api import router as capability_runtime_router
+from .capability.service import CapabilityRegistry
 from .identity.api import router as identity_router
 from .identity.errors import (
     IdentityConflictError,
@@ -21,6 +27,10 @@ from .identity.errors import (
     PrincipalDisabledError,
 )
 from .identity.service import IdentityService
+from .integrations.api import capability_error
+from .integrations.api import router as integration_router
+from .integrations.registry import IntegrationRegistry
+from .integrations.settings import read_integration_settings
 from .organization.api import router as organization_router
 from .organization.errors import (
     OrganizationConflictError,
@@ -30,7 +40,10 @@ from .organization.service import OrganizationService
 from .persistence.access_machine import PostgresMachineDirectory
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
+from .persistence.capability_repository import PostgresCapabilityRepository
+from .persistence.egress_repository import PostgresEgressRepository
 from .persistence.identity_repository import PostgresIdentityRepository
+from .persistence.integration_repository import PostgresIntegrationRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
 from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
@@ -97,7 +110,19 @@ def create_app(
     application.include_router(machine_router)
     application.include_router(modeling_router)
     application.include_router(runtime_router)
+    application.include_router(integration_router)
+    application.include_router(capability_router)
+    application.include_router(capability_runtime_router)
+    application.include_router(egress_router)
+    application.add_exception_handler(CapabilityError, capability_error)
     if database_url:
+        application.state.egress_repository = PostgresEgressRepository(database_url)
+        application.state.capability_registry = CapabilityRegistry(
+            PostgresCapabilityRepository(database_url)
+        )
+        application.state.integration_registry = IntegrationRegistry(
+            PostgresIntegrationRepository(database_url)
+        )
         application.state.runtime_diagnostics = PostgresRuntimeDiagnostics(database_url)
         application.state.runtime_service = RuntimeService(
             PostgresRuntimeRepository(database_url), PostgresBusinessRepository(database_url)
@@ -112,6 +137,21 @@ def create_app(
     if access_application is not None:
         application.state.access_application = access_application
         if database_url:
+            try:
+                integration_settings = read_integration_settings()
+            except ValueError:
+                integration_settings = None
+            if integration_settings is not None:
+                capability_services = build_capability_services(database_url, integration_settings)
+                application.state.capability_services = capability_services
+                application.state.integration_registry = capability_services.sources
+                application.state.capability_registry = capability_services.registry
+                application.state.capability_testing = capability_services.testing
+                application.state.capability_runtime = capability_services.runtime
+                application.state.capability_callbacks = capability_services.callbacks
+                application.state.modeling_service = ModelingService(
+                    PostgresBusinessRepository(database_url), catalog=capability_services.catalog
+                )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(
                     PostgresTaskRepository(database_url),

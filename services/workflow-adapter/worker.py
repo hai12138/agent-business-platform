@@ -13,11 +13,19 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine  # noqa: E402
+from agent_platform_api.authorization.errors import AccessDeniedError  # noqa: E402
 from agent_platform_api.authorization.service import AuthorizationService  # noqa: E402
+from agent_platform_api.capability.composition import build_capability_services  # noqa: E402
+from agent_platform_api.capability.errors import CapabilityError  # noqa: E402
+from agent_platform_api.capability.workflow import WorkflowCapabilityService  # noqa: E402
+from agent_platform_api.integrations.settings import read_integration_settings  # noqa: E402
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory  # noqa: E402
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository  # noqa: E402
 from agent_platform_api.persistence.business_repository import (  # noqa: E402
     PostgresBusinessRepository,
+)
+from agent_platform_api.persistence.capability_workflow_repository import (  # noqa: E402
+    PostgresCapabilityWorkflowRepository,
 )
 from agent_platform_api.persistence.runtime_diagnostics import (  # noqa: E402
     PostgresRuntimeDiagnostics,
@@ -76,8 +84,25 @@ def main() -> int:
             authorization,
         )
         observer = TaskObserver(human, engine)
+        settings = read_integration_settings()
+        capability_history = PostgresCapabilityWorkflowRepository(dsn) if settings else None
+        capabilities = (
+            WorkflowCapabilityService(
+                runtime,
+                human.versions,
+                capability_history,
+                build_capability_services(dsn, settings).runtime,
+                engine,
+            )
+            if settings is not None and capability_history is not None
+            else None
+        )
         lifecycle = RuntimeObserver(
-            runtime, human.versions, PostgresRuntimeObservations(dsn), engine
+            runtime,
+            human.versions,
+            PostgresRuntimeObservations(dsn),
+            engine,
+            capability_history=capability_history,
         )
         tasks = TaskDispatcher(TaskActionService(human, PostgresTaskCommandRepository(dsn)), engine)
         monitor = RuntimeMonitor(observer, lifecycle, PostgresRuntimeDiagnostics(dsn))
@@ -90,6 +115,16 @@ def main() -> int:
             instances = runtime.active_instances(after_id=instance_cursor)
             failed_observation = False
             for instance in instances:
+                if capabilities is not None and instance.workflow_state == "running":
+                    try:
+                        for occurrence in capabilities.synchronize(instance.id):
+                            result = capabilities.dispatch(occurrence.id)
+                            print(f"{result.id} capability {result.state}", flush=True)
+                    except (CapabilityError, AccessDeniedError):
+                        failed_observation = True
+                        print(
+                            f"{instance.id} capability admission_or_correlation_denied", flush=True
+                        )
                 for diagnostic in monitor.synchronize(instance.id):
                     if diagnostic.failure:
                         failed_observation = True

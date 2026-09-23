@@ -68,7 +68,7 @@ class CapabilityAuthorization:
             )
             self.repository.append_audit(decision)
         if not decision.allowed:
-            raise AccessDeniedError()
+            raise AccessDeniedError(decision)
 
     def require_test_egress(self, contract: CapabilityContract) -> EgressDecision:
         decision = EgressService().decide_test(
@@ -115,7 +115,7 @@ class CapabilityAuthorization:
             )
             self.repository.append_audit(decision)
         if not decision.allowed:
-            raise AccessDeniedError()
+            raise AccessDeniedError(decision)
 
     def require_test_source(self, service_identity_id: UUID) -> None:
         """Candidate specimen identity, not permission to receive a runtime event."""

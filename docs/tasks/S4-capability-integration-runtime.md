@@ -455,6 +455,47 @@ verification-Query-based candidate tests, source-governed external-field ingesti
 repositories/browser flows, three-business acceptance and final full regression. Keep overall S4
 in progress; this service/Port checkpoint does not authorize S5, PROD execution or remote push.
 
+### CP4a — authenticated management, signed HTTP receipts and opt-in workers
+
+Added closed source/binding, exact-version catalog/governance, durable candidate-test, invocation
+read/callback and egress-policy HTTP contracts. Current S1 Human control-plane authority is checked
+independently; runtime callback uses the actual issuer/subject-to-Service Identity mapping plus its
+independent invocation grant. Filtered collections check each row, and denial decisions survive the
+outer HTTP rollback. Expected revisions, immutable evidence and independently controlled permits
+remain enforced. A valid PROD binding was initially accepted under the TEST management grant; the
+observed red test now rejects it in the facade and limits binding reads to TEST. No PROD execution.
+
+API/runtime composition is explicitly opt-in with bounded closed operator settings containing only
+permits and credential references. Query/Action HTTP testing queues durable work; the new bounded
+candidate worker claims and dispatches outside the authenticated transaction and skips Event runs.
+Inbound signed Event specimen verification performs no external Provider I/O and can commit in the
+HTTP transaction. Runtime callbacks acknowledge durable accepted/quarantined receipts with 202;
+quarantine does not advance facts. Malformed/anonymous pre-boundary input is rejected, not claimed
+as a durable callback receipt. The API exposes no direct external dispatch command.
+
+The existing Workflow worker now optionally composes S4 bridge/history readers. Actual subprocess
+tests prove Query continuation and Event wait → authenticated signed HTTP callback → continuation,
+including repeated worker passes. Red testing exposed a legitimate pending wait incorrectly treated
+as unreconciled terminal history; non-ended processes now permit waiting links while ended processes
+still require every exact occurrence resumed. Unknown/foreign advancement still fails closed.
+
+Validation: **120 S4 PASS** in serial batches **65 PASS / 87.39 s + 55 PASS / 52.93 s**. The final
+TEST/PROD facade correction then passed with unchanged affected S1/S3 HTTP, production guard,
+observation and diagnostics regression: **48 PASS / 84.46 s**. Real Flowable complete suite:
+**11 PASS / 40.30 s**; actual worker-process Query/Event are new, all previous cases remain. Earlier
+focused HTTP/governance/callback run **43 PASS / 83.47 s** preceded the final worker/egress additions.
+Root/adapter Ruff PASS, mypy **288 files PASS**, baseline validator PASS, REST boundary **544 files
+PASS**, lock check remains **31 unchanged packages**. All 32 protected-file hashes are unchanged.
+No new migration/dependency/permission catalog; S1–S3 test sources and frontend remain untouched.
+
+Limitations: collection filtering currently scans the stored catalog; no scale claim. The API holds
+external I/O out of its transaction; discovery/reconciliation/compensation remain public service
+seams pending operator/API intents. Verification-Query candidate tests, source-governed field
+ingestion, Outbox operator wiring, Figma real repositories/browser flows, final three-business and
+full S1–S3/frontend acceptance remain pending. No final S4 PASS, human visual approval or S5 work.
+Contract: `contracts/capability-management.v1.md`; existing capability contract and worker README
+are synchronized. Continue S4 after this local checkpoint.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

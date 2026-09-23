@@ -129,7 +129,9 @@ real Service Identity. A platform test actor is retained as a Human/Service subj
 as a workflow machine credential. Controlled provider credentials remain server-side references.
 
 Migration 0022 stores an immutable candidate/contract/actor/input snapshot and idempotent test intent,
-with separate immutable Outbox observations. Claim and fresh admission commit before provider I/O.
+with separate immutable Outbox observations. Query/Action claim and fresh admission commit before
+provider I/O. Inbound Event specimen verification performs no external I/O and may share the
+authenticated HTTP transaction; it does not execute a provider to manufacture an event.
 Only schema-valid Query results, Action results satisfying the explicit predicate, or verified
 candidate Event specimens described below pass these implemented testing paths.
 Unknown Action effects are retained and never auto-resent. Interrupted runs can be explicitly held
@@ -194,7 +196,7 @@ unauthorized raw payloads, signatures and credentials are never persisted in the
 Receipt, invocation observation and Outbox commit together. The local dispatcher explicitly supports
 the `callbacks` stream; historical replay still needs an explicit consumer/start policy.
 
-These are Service/Repository/Provider seams. Real Flowable resume is exercised with actual tested
-Query/Action/Event publications; HTTP authentication composition and frontend routes remain separate
-acceptance gates. Rollback pauses
+Real Flowable resume is exercised with actual tested Query/Action/Event publications. Authenticated
+HTTP routes and explicitly configured worker composition are specified in
+`capability-management.v1.md`; frontend and full Epic acceptance remain separate gates. Rollback pauses
 new intake/dispatch and retains receipts and unresolved effects; destructive down is fixture-only.

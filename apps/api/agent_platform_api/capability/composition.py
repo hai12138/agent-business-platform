@@ -1,0 +1,97 @@
+"""Explicit TEST-only S4 composition shared by the API and controlled worker."""
+
+from dataclasses import dataclass
+
+from psycopg.conninfo import conninfo_to_dict
+
+from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
+from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.integrations.credentials import EnvironmentCredentialResolver
+from agent_platform_api.integrations.dispatcher import GovernedProviderFactory, NetworkPermit
+from agent_platform_api.integrations.registry import IntegrationRegistry
+from agent_platform_api.integrations.settings import IntegrationSettings
+from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
+from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+from agent_platform_api.persistence.business_resources import PostgresModelingResourceCatalog
+from agent_platform_api.persistence.callback_repository import PostgresCallbackRepository
+from agent_platform_api.persistence.capability_repository import PostgresCapabilityRepository
+from agent_platform_api.persistence.capability_test_repository import (
+    PostgresCapabilityTestRepository,
+)
+from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
+from agent_platform_api.persistence.integration_repository import PostgresIntegrationRepository
+from agent_platform_api.persistence.invocation_repository import PostgresInvocationRepository
+
+from .authorization import CapabilityAuthorization
+from .callbacks import CallbackReceiptService
+from .invocation import InvocationLedger
+from .modeling_catalog import EnterpriseResourceCatalog
+from .runtime import CapabilityRuntime
+from .service import CapabilityRegistry
+from .testing import ContractTesting
+
+
+@dataclass(frozen=True)
+class CapabilityServices:
+    sources: IntegrationRegistry
+    registry: CapabilityRegistry
+    testing: ContractTesting
+    runtime: CapabilityRuntime
+    callbacks: CallbackReceiptService
+    providers: GovernedProviderFactory
+    catalog: EnterpriseResourceCatalog
+
+
+def build_capability_services(dsn: str, settings: IntegrationSettings) -> CapabilityServices:
+    """No migration, bootstrap, implicit policy, I/O or credential disclosure at construction."""
+    database = conninfo_to_dict(dsn).get("dbname")
+    if not isinstance(database, str) or not database:
+        raise ValueError("integration_configuration_invalid")
+    sources = IntegrationRegistry(PostgresIntegrationRepository(dsn))
+    registry = CapabilityRegistry(PostgresCapabilityRepository(dsn))
+    providers = GovernedProviderFactory(
+        sources,
+        EnvironmentCredentialResolver(
+            {
+                (credential.id, credential.environment): (credential.kind, credential.variable)
+                for credential in settings.credentials
+            }
+        ),
+        permits=tuple(
+            NetworkPermit(
+                permit.source_id,
+                permit.environment,
+                permit.host,
+                permit.port,
+                permit.addresses,
+                permit.database,
+            )
+            for permit in settings.network_permits
+        ),
+        protected_databases=(database, "platform", "keycloak", "flowable"),
+    )
+    authority = CapabilityAuthorization(
+        PostgresAccessRepository(dsn),
+        PostgresPrincipalDirectory(dsn),
+        AuthorizationService(CasbinAuthorizationEngine()),
+        PostgresEgressRepository(dsn),
+    )
+    test_repository = PostgresCapabilityTestRepository(dsn)
+    ledger = InvocationLedger(PostgresInvocationRepository(dsn))
+    return CapabilityServices(
+        sources,
+        registry,
+        ContractTesting(test_repository, registry, authority, providers),
+        CapabilityRuntime(ledger, registry, authority, providers),
+        CallbackReceiptService(
+            PostgresCallbackRepository(dsn), ledger, registry, authority, providers
+        ),
+        providers,
+        EnterpriseResourceCatalog(
+            PostgresModelingResourceCatalog(dsn),
+            registry,
+            test_repository,
+            authority,
+            providers,
+        ),
+    )

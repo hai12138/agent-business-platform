@@ -48,7 +48,9 @@ from test_capability_runtime import (
 from workflow_adapter import EngineError, EngineResult, WorkflowEngineAdapter
 
 
-@pytest.mark.parametrize("scenario", ["verified", "response_lost", "revoked", "foreign_resume"])
+@pytest.mark.parametrize(
+    "scenario", ["verified", "response_lost", "revoked", "foreign_resume", "worker"]
+)
 def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
     bridge_database: str,
     controlled_http_source: str,
@@ -84,8 +86,10 @@ def test_real_api_action_verifies_external_effect_and_resumes_once(
         assert json.load(response) == {"effects": 2}
 
 
+@pytest.mark.parametrize("scenario", ["event", "event_worker"])
 def test_real_event_waits_for_authorized_signed_callback_before_resume(
     bridge_database: str,
+    scenario: str,
 ) -> None:
     from agent_platform_api.persistence.callback_migrations import CallbackMigrationRunner
 
@@ -93,7 +97,7 @@ def test_real_event_waits_for_authorized_signed_callback_before_resume(
     migration.up()
     try:
         fixture = create_workflow_fixture(bridge_database, "", event=True)
-        assert_real_workflow(bridge_database, fixture, "event", 7)
+        assert_real_workflow(bridge_database, fixture, scenario, 7)
     finally:
         migration.down()
 
@@ -176,6 +180,86 @@ def assert_real_workflow(
         trace_id=uuid4(),
     )
     assert dispatcher.dispatch(start.id).state == "succeeded"
+
+    if scenario in ("worker", "event_worker"):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from urllib.parse import urlsplit
+
+        from agent_platform_api.integrations.configuration import CallbackBinding, RestBinding
+        from agent_platform_api.integrations.registry import IntegrationRegistry
+        from agent_platform_api.persistence.integration_repository import (
+            PostgresIntegrationRepository,
+        )
+        from capability_workflow_fixtures import EVENT_SECRET
+
+        contract = fixture.capability.contract
+        assert contract is not None
+        binding = IntegrationRegistry(PostgresIntegrationRepository(dsn)).resolve(
+            contract.provider.binding_id, contract.provider.revision, "TEST"
+        )
+        assert isinstance(binding, (RestBinding, CallbackBinding))
+        settings = (
+            {
+                "network_permits": [
+                    {
+                        "source_id": str(binding.source_id),
+                        "environment": "TEST",
+                        "host": "127.0.0.1",
+                        "port": urlsplit(binding.origin).port,
+                        "addresses": ["127.0.0.1"],
+                    }
+                ]
+            }
+            if isinstance(binding, RestBinding)
+            else {
+                "credentials": [
+                    {
+                        "id": str(binding.signing_credential_ref),
+                        "environment": "TEST",
+                        "kind": "callback_secret",
+                        "variable": "S4_WORKER_EVENT_TEST_SECRET",
+                    }
+                ]
+            }
+        )
+        environment = {
+            **os.environ,
+            "PLATFORM_DATABASE_URL": dsn,
+            "FLOWABLE_REST_URL": os.environ["S3_FLOWABLE_URL"],
+            "FLOWABLE_ADMIN_USER": os.environ["S3_FLOWABLE_USER"],
+            "FLOWABLE_ADMIN_PASSWORD": os.environ["S3_FLOWABLE_PASSWORD"],
+            "PLATFORM_CAPABILITY_RUNTIME": "enabled",
+            "PLATFORM_INTEGRATION_SETTINGS": json.dumps(settings),
+            "S4_WORKER_EVENT_TEST_SECRET": EVENT_SECRET,
+        }
+        for attempt in range(3):
+            outcome = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("worker.py"))],
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            assert outcome.returncode == 0, outcome.stdout
+            if scenario == "event_worker" and attempt == 0:
+                assert runtime.instance(start.target_id).workflow_state == "running"
+                assert runtime.instance(start.target_id).fields == {}
+                (pending,) = PostgresCapabilityWorkflowRepository(dsn).list(start.target_id)
+                assert pending.state == "waiting"
+                assert fixture.runtime.ledger.get(pending.invocation_id).state == "awaiting_event"
+                fixture.accept_event(dsn, pending.invocation_id)
+        assert runtime.instance(start.target_id).workflow_state == "completed"
+        assert runtime.instance(start.target_id).fields == {str(version.blueprint.fields[0].id): 7}
+        (link,) = PostgresCapabilityWorkflowRepository(dsn).list(start.target_id)
+        assert link.state == "resumed"
+        assert (
+            sum(e.event_type == "capability.resumed" for e in runtime.events(start.target_id)) == 1
+        )
+        return
 
     class LostResponseEngine(WorkflowEngineAdapter):
         def resume_execution(

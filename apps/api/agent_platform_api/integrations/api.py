@@ -1,0 +1,99 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import Field
+
+from agent_platform_api.authorization.api import get_access
+from agent_platform_api.capability.errors import (
+    CapabilityConflict,
+    CapabilityError,
+    CapabilityNotFound,
+    CapabilityUnavailable,
+)
+from agent_platform_api.capability.models import ContractModel
+
+from .application import IntegrationApplication
+from .domain import BindingConfiguration, DataSource, SourceKind
+from .registry import IntegrationRegistry
+
+router = APIRouter(prefix="/v1/data-sources", tags=["integrations"])
+
+
+class CreateSource(ContractModel):
+    name: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00]+$")
+    kind: SourceKind
+
+
+class ExpectedRevision(ContractModel):
+    expected_revision: int = Field(ge=1)
+
+
+def get_integrations(request: Request) -> IntegrationApplication:
+    access = get_access(request)
+    registry = getattr(request.app.state, "integration_registry", None)
+    if not isinstance(registry, IntegrationRegistry):
+        raise HTTPException(503, "integration service is not configured")
+    return IntegrationApplication(access, registry)
+
+
+IntegrationDependency = Annotated[IntegrationApplication, Depends(get_integrations)]
+
+
+@router.post("", status_code=201, response_model=DataSource)
+def create_source(request: CreateSource, app: IntegrationDependency) -> DataSource:
+    return app.create(name=request.name, kind=request.kind)
+
+
+@router.get("/{source_id}", response_model=DataSource)
+def get_source(source_id: UUID, app: IntegrationDependency) -> DataSource:
+    return app.source(source_id)
+
+
+@router.get("", response_model=tuple[DataSource, ...])
+def list_sources(
+    app: IntegrationDependency,
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> tuple[DataSource, ...]:
+    return app.sources(limit, offset)
+
+
+@router.get("/{source_id}/bindings", response_model=tuple[BindingConfiguration, ...])
+def list_bindings(source_id: UUID, app: IntegrationDependency) -> tuple[BindingConfiguration, ...]:
+    return app.bindings(source_id)
+
+
+@router.post("/{source_id}/bindings", status_code=201, response_model=BindingConfiguration)
+def create_binding(
+    source_id: UUID,
+    request: BindingConfiguration,
+    app: IntegrationDependency,
+) -> BindingConfiguration:
+    return app.bind(source_id, request)
+
+
+@router.post("/{source_id}/disable", response_model=DataSource)
+def disable_source(
+    source_id: UUID,
+    request: ExpectedRevision,
+    app: IntegrationDependency,
+) -> DataSource:
+    return app.disable(source_id, request.expected_revision)
+
+
+async def capability_error(_request: Request, error: Exception) -> JSONResponse:
+    status = (
+        503
+        if isinstance(error, CapabilityUnavailable)
+        else 404
+        if isinstance(error, CapabilityNotFound)
+        else (409 if isinstance(error, CapabilityConflict) else 422)
+    )
+    return JSONResponse(
+        status_code=status,
+        content={
+            "code": str(error) if isinstance(error, CapabilityError) else "capability_unavailable"
+        },
+    )

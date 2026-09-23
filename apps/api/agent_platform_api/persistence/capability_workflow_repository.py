@@ -57,7 +57,9 @@ class PostgresCapabilityWorkflowRepository:
             ).fetchall()
         return tuple(WorkflowCapabilityOccurrence.model_validate(row) for row in rows)
 
-    def reconciled(self, instance_id: UUID, occurrences: tuple[tuple[str, str], ...]) -> bool:
+    def reconciled(
+        self, instance_id: UUID, occurrences: tuple[tuple[str, str], ...], *, completed: bool = True
+    ) -> bool:
         with self.transaction():
             links = self.list(instance_id)
             expected = set(occurrences)
@@ -66,7 +68,8 @@ class PostgresCapabilityWorkflowRepository:
             matched = {
                 (link.occurrence_id, link.node_id) for link in links if link.state == "resumed"
             }
-            return expected == matched and all(link.state == "resumed" for link in links)
+            permitted = ("resumed",) if completed else ("resumed", "waiting")
+            return expected == matched and all(link.state in permitted for link in links)
 
     def attach(
         self,

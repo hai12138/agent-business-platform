@@ -207,28 +207,56 @@ class WorkflowFixture:
             expected_version=self.access.policy_snapshot().version,
             actor_id=self.owner,
         )
-        receipt = self.callbacks.receive(
-            invocation_id,
-            body=body,
-            timestamp=timestamp,
-            signature=sign_event(body, timestamp),
-            actor=actor,
-            trace_id=uuid4(),
-            now_epoch=int(timestamp),
+        from test_access_http import access_request, bearer
+
+        from agent_platform_api.authentication import (
+            AuthenticatedExternalIdentity,
+            AuthenticationError,
         )
-        assert receipt.state == "accepted"
-        assert (
-            self.callbacks.receive(
-                invocation_id,
-                body=body,
-                timestamp=timestamp,
-                signature=sign_event(body, timestamp),
-                actor=actor,
-                trace_id=uuid4(),
-                now_epoch=int(timestamp),
-            )
-            == receipt
+        from agent_platform_api.authorization.application import AccessApplication
+        from agent_platform_api.main import create_app
+
+        issuer = "https://workflow-capability.example.test"
+        PostgresMachineDirectory(dsn).bind(self.machine, issuer, "callback", self.owner)
+
+        class CallbackIdentityVerifier:
+            def verify(self, token: str) -> AuthenticatedExternalIdentity:
+                if token != "callback-token":
+                    raise AuthenticationError()
+                return AuthenticatedExternalIdentity(issuer, "callback")
+
+        access = AccessApplication(
+            self.access,
+            PostgresPrincipalDirectory(dsn),
+            CallbackIdentityVerifier(),
+            AuthorizationService(CasbinAuthorizationEngine()),
         )
+        app = create_app(access_application=access)
+        app.state.capability_runtime = self.runtime
+        app.state.capability_callbacks = self.callbacks
+        payload = json.loads(body)
+        wire_body = json.dumps(payload).encode()
+        path = "/v1/capability-invocations/" + str(invocation_id) + "/callbacks"
+        headers = [
+            *bearer("callback-token"),
+            (b"x-event-timestamp", timestamp.encode()),
+            (b"x-event-signature", sign_event(wire_body, timestamp).encode()),
+        ]
+        assert access_request(app, "POST", path, payload)[0] == 401
+        invalid_headers = [
+            *bearer("callback-token"),
+            (b"x-event-timestamp", timestamp.encode()),
+            (b"x-event-signature", b"0" * 64),
+        ]
+        status, quarantined = access_request(app, "POST", path, payload, invalid_headers)
+        assert status == 202 and isinstance(quarantined, dict), quarantined
+        assert quarantined["state"] == "quarantined"
+        assert PostgresCallbackRepository(dsn).get(UUID(quarantined["id"])).state == "quarantined"
+        assert self.runtime.ledger.get(invocation_id).state == "awaiting_event"
+        status, receipt = access_request(app, "POST", path, payload, headers)
+        assert status == 202 and isinstance(receipt, dict), receipt
+        assert receipt["state"] == "accepted"
+        assert access_request(app, "POST", path, payload, headers) == (202, receipt)
 
 
 def create_workflow_fixture(

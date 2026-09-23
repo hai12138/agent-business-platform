@@ -1,0 +1,61 @@
+from uuid import UUID, uuid4
+
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.capability.errors import CapabilityConflict
+from agent_platform_api.capability.management import ManagementAuthorization
+
+from .domain import BindingConfiguration, DataSource, SourceKind
+from .registry import IntegrationRegistry
+
+
+class IntegrationApplication:
+    def __init__(self, access: AccessApplication, registry: IntegrationRegistry) -> None:
+        self.access, self.registry = access, registry
+        self.authority = ManagementAuthorization(access)
+
+    def create(self, *, name: str, kind: SourceKind) -> DataSource:
+        self.authority.require("create", "data_source", None)
+        return self.registry.create_source(
+            name=name,
+            kind=kind,
+            actor_id=self.access.current_subject().id,
+            trace_id=uuid4(),
+        )
+
+    def source(self, source_id: UUID) -> DataSource:
+        self.authority.require("read", "data_source", source_id)
+        return self.registry.source(source_id)
+
+    def sources(self, limit: int, offset: int) -> tuple[DataSource, ...]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise CapabilityConflict("invalid_page")
+        self.authority.require_query("data_source")
+        visible = tuple(
+            source
+            for source in self.registry.sources()
+            if self.authority.decision("read", "data_source", source.id).allowed
+        )
+        return visible[offset : offset + limit]
+
+    def bindings(self, source_id: UUID) -> tuple[BindingConfiguration, ...]:
+        self.authority.require("read", "data_source", source_id)
+        return tuple(b for b in self.registry.bindings(source_id) if b.environment == "TEST")
+
+    def bind(self, source_id: UUID, config: BindingConfiguration) -> BindingConfiguration:
+        self.authority.require("update", "data_source", source_id)
+        if config.source_id != source_id:
+            raise CapabilityConflict("binding_source_mismatch")
+        if config.environment != "TEST":
+            raise CapabilityConflict("execution_environment_not_enabled")
+        return self.registry.bind(
+            config, actor_id=self.access.current_subject().id, trace_id=uuid4()
+        )
+
+    def disable(self, source_id: UUID, expected_revision: int) -> DataSource:
+        self.authority.require("disable", "data_source", source_id)
+        return self.registry.disable_source(
+            source_id,
+            expected_revision,
+            actor_id=self.access.current_subject().id,
+            trace_id=uuid4(),
+        )

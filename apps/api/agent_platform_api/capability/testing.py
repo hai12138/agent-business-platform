@@ -147,10 +147,10 @@ class ContractTesting:
     ) -> ContractTestRun:
         """Human-authorized signed TEST specimen; no runtime receipt or machine grant.
 
-        The entry facade supplies current server time and verified Human identity. Raw evidence
-        never becomes a Business invocation, and no caller-supplied success state is accepted.
+        The entry facade supplies current server time and verified Human identity. This inbound
+        verification performs no Provider I/O, so it can share the authenticated HTTP transaction.
+        Raw evidence never becomes a Business invocation; caller-supplied success is not accepted.
         """
-        self.repository.require_dispatch_boundary()
         error: CapabilityError | AccessDeniedError | None = None
         claimed: ContractTestRun | None = None
         with self.repository.transaction():
@@ -159,7 +159,7 @@ class ContractTesting:
                 self.authority.require_catalog(run.capability, actor, "test", "TEST", trace_id)
                 if run.contract.kind != "Event" or run.state != "queued":
                     raise CapabilityConflict("event_test_state_conflict")
-                provider = self._admit(run)
+                self._admit(run)
                 verifier = self._event_verifier(run.contract)
                 claimed = self._transition(run, "dispatching")
             except (CapabilityError, AccessDeniedError) as denied:
@@ -169,17 +169,6 @@ class ContractTesting:
         assert claimed is not None
         state: TestState = "failed"
         try:
-            pending = provider.execute(
-                claimed.contract,
-                ProviderRequest(
-                    invocation_id=claimed.id,
-                    trace_id=trace_id,
-                    idempotency_key=str(claimed.id),
-                    input=claimed.input,
-                ),
-            )
-            if pending.outcome != "pending":
-                raise CapabilityConflict("event_subscription_unavailable")
             event = verifier.verify_test(
                 run_id=run_id,
                 reference=claimed.capability,

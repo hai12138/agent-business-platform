@@ -19,6 +19,18 @@ class PostgresCapabilityTestRepository:
     def require_dispatch_boundary(self) -> None:
         require_standalone_dispatch()
 
+    def pending(self, limit: int = 100) -> tuple[ContractTestRun, ...]:
+        if not 1 <= limit <= 100:
+            raise ValueError("invalid_test_queue_limit")
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT payload FROM platform_capability_test.runs
+                WHERE state=%s AND payload->'contract'->>'kind' IN (%s,%s)
+                ORDER BY payload->>'created_at',id LIMIT %s""",
+                ("queued", "Query", "Action", limit),
+            ).fetchall()
+        return tuple(ContractTestRun.model_validate(row[0]) for row in rows)
+
     @contextmanager
     def transaction(self) -> Iterator[None]:
         with platform_connection(self._dsn):

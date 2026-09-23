@@ -323,6 +323,37 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    if method == "GET" and path == "/v1/data-egress-policies":
+        return _Route(None)
+    if method in ("GET", "PUT") and re.fullmatch(r"/v1/data-egress-policies/[^/]+", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/capability-invocations/[^/]+", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/capability-invocations/[^/]+/callbacks", path):
+        return _Route(None)
+    if method in ("GET", "POST") and path == "/v1/enterprise-capabilities":
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/(?:enterprise-capabilities/[^/]+/versions/[1-9][0-9]*|capability-tests/[^/]+)", path
+    ):
+        return _Route(None)
+    if method == "PUT" and re.fullmatch(
+        r"/v1/enterprise-capabilities/[^/]+/versions/[1-9][0-9]*/contract", path
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/(?:enterprise-capabilities/[^/]+/versions/[1-9][0-9]*/(?:review|publish|disable|deprecate|revise|tests)"
+        r"|capability-tests/[^/]+/(?:attach|event))",
+        path,
+    ):
+        return _Route(None)
+    # S4 control-plane application derives current actor and evaluates independent finite grants.
+    if method in ("GET", "POST") and path == "/v1/data-sources":
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+(?:/bindings)?", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/(?:bindings|disable)", path):
+        return _Route(None)
     # RuntimeApplication checks stored resources and current S1 policies in this transaction.
     if method == "GET" and (
         path in ("/v1/human-tasks", "/v1/business-instances", "/v1/workflow-deployments")

@@ -159,4 +159,12 @@ The latter also requires the guarded disposable `S1_TEST_DATABASE_URL` and API/t
 It uses real candidate testing/publication, platform authoring and independent current machine
 grants. The ordinary unit transport fixtures remain distinct from real engine acceptance.
 Do not run resetting PostgreSQL suites concurrently or print the gate credential environment file.
-Worker/HTTP/UI composition and full A/B/C S4 acceptance remain tracked in the active S4 task.
+The worker now opts into the governed S4 bridge/history reader with
+`PLATFORM_CAPABILITY_RUNTIME=enabled` and bounded operator-only `PLATFORM_INTEGRATION_SETTINGS`.
+Use the same exact TEST credential references and network permits as the API. See
+`contracts/capability-management.v1.md` for the configuration/HTTP contract and separate candidate-test
+worker. No auto-migration, implicit grants or external I/O in HTTP transactions is introduced.
+Valid pending Event waits remain nonterminal without an error; terminal completion still requires
+all exact capability occurrences to have reconciled resumes. Current real tests invoke the actual
+worker process for Query and signed HTTP callback/Event, including a repeated no-op pass.
+UI composition and full A/B/C/three-business S4 acceptance remain tracked in the active S4 task.

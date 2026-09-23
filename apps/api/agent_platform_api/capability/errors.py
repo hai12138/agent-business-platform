@@ -8,3 +8,7 @@ class CapabilityConflict(CapabilityError):
 
 class CapabilityNotFound(CapabilityError):
     pass
+
+
+class CapabilityUnavailable(CapabilityError):
+    pass
