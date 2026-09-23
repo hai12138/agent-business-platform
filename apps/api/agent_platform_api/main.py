@@ -16,6 +16,7 @@ from .business.errors import ModelingError
 from .business.service import ModelingService
 from .capability.api import router as capability_router
 from .capability.composition import build_capability_services
+from .capability.discovery import CapabilityDiscovery
 from .capability.egress_api import router as egress_router
 from .capability.errors import CapabilityError
 from .capability.runtime_api import router as capability_runtime_router
@@ -41,6 +42,7 @@ from .persistence.access_machine import PostgresMachineDirectory
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
+from .persistence.discovery_repository import PostgresDiscoveryRepository
 from .persistence.egress_repository import PostgresEgressRepository
 from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.integration_repository import PostgresIntegrationRepository
@@ -122,6 +124,11 @@ def create_app(
         )
         application.state.integration_registry = IntegrationRegistry(
             PostgresIntegrationRepository(database_url)
+        )
+        application.state.capability_discovery = CapabilityDiscovery(
+            application.state.integration_registry,
+            application.state.capability_registry,
+            PostgresDiscoveryRepository(database_url),
         )
         application.state.runtime_diagnostics = PostgresRuntimeDiagnostics(database_url)
         application.state.runtime_service = RuntimeService(

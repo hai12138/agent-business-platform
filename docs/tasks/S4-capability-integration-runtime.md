@@ -496,6 +496,31 @@ full S1–S3/frontend acceptance remain pending. No final S4 PASS, human visual 
 Contract: `contracts/capability-management.v1.md`; existing capability contract and worker README
 are synchronized. Continue S4 after this local checkpoint.
 
+### CP4b — candidate Action read-back and authenticated bounded OpenAPI discovery
+
+Candidate Action tests may snapshot an exact published, durably tested synchronous Query. The
+worker requires an independent current Query test grant, current source/provider and both original
+Action and Query data classifications at the Query destination. Mandatory test-run correlation and
+closed mappings establish evidence without inventing a Business invocation. Dispatch performs one
+Action and one read-back; foreign, unavailable or revoked observations remain unknown with no
+verified output and no blind resend. Attach/publish recheck current governance and the immutable
+Query snapshot. Event read-back and recursively verified Query tests remain deliberately rejected.
+
+Authenticated source discovery now exposes bounded local OpenAPI submission/history through the
+same current source/creation grants. It persists digests and detected descriptors, not uploaded
+examples/credentials, follows no remote references and does not publish candidates. PostgreSQL
+metadata discovery still needs an external-I/O worker boundary, not the authenticated HTTP transaction.
+
+Validation: **128 S4 PASS**, serial batches **71 PASS / 98.68 s + 57 PASS / 52.86 s**. New cases
+cover correlated success, foreign correlation, Query disable/revocation/unavailability, destination
+classification tightening, post-read-back revocation, immutable snapshot and HTTP discovery denial/
+deduplication. Observed red tests exposed raw unverified output and missing original classification
+propagation; both were corrected. A reused policy-ID fixture caused one intermediate failure
+(31 PASS / 1 failure); corrected fresh focused runs passed, without weakening assertions.
+Root Ruff PASS, mypy **291 files PASS**, baseline validator PASS; lock remains **31 unchanged
+packages**. No migration, dependency or old S1-S3 test changes. This is not a fresh real Flowable,
+full S1-S3/frontend/browser run or final S4 acceptance. Continue the remaining approved checkpoints.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

@@ -3,9 +3,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from agent_platform_api.authorization.api import get_access
+from agent_platform_api.capability.discovery import CapabilityDiscovery, DiscoveryRun
 from agent_platform_api.capability.errors import (
     CapabilityConflict,
     CapabilityError,
@@ -30,15 +31,34 @@ class ExpectedRevision(ContractModel):
     expected_revision: int = Field(ge=1)
 
 
+class DiscoverOpenApi(ContractModel):
+    document: dict[str, JsonValue]
+
+
 def get_integrations(request: Request) -> IntegrationApplication:
     access = get_access(request)
     registry = getattr(request.app.state, "integration_registry", None)
     if not isinstance(registry, IntegrationRegistry):
         raise HTTPException(503, "integration service is not configured")
-    return IntegrationApplication(access, registry)
+    discovery = getattr(request.app.state, "capability_discovery", None)
+    return IntegrationApplication(
+        access, registry, discovery if isinstance(discovery, CapabilityDiscovery) else None
+    )
 
 
 IntegrationDependency = Annotated[IntegrationApplication, Depends(get_integrations)]
+
+
+@router.get("/{source_id}/discovery", response_model=tuple[DiscoveryRun, ...])
+def discovery_history(source_id: UUID, app: IntegrationDependency) -> tuple[DiscoveryRun, ...]:
+    return app.discovery_history(source_id)
+
+
+@router.post("/{source_id}/discovery/openapi", response_model=DiscoveryRun)
+def discover_openapi(
+    source_id: UUID, request: DiscoverOpenApi, app: IntegrationDependency
+) -> DiscoveryRun:
+    return app.discover_openapi(source_id, dict(request.document))
 
 
 @router.post("", status_code=201, response_model=DataSource)

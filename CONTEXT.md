@@ -132,6 +132,11 @@ A source-attested sample associated only with one candidate contract test, provi
 evidence without asserting an event occurred for a Business Instance.
 _Avoid_: Callback Receipt, Capability Invocation, Business Fact
 
+**Candidate Test Read-back**:
+An independently authorized Query observation correlated to a candidate Action test's external
+effect, providing publication evidence without creating a Business Invocation or Business Fact.
+_Avoid_: Action retry, Runtime reconciliation, HTTP success
+
 **Agent**:
 A governed composition of Published Business Capabilities, interaction settings, knowledge and
 model policy.

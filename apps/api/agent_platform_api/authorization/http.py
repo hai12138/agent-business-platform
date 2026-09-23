@@ -323,6 +323,10 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/openapi", path):
+        return _Route(None)
     if method == "GET" and path == "/v1/data-egress-policies":
         return _Route(None)
     if method in ("GET", "PUT") and re.fullmatch(r"/v1/data-egress-policies/[^/]+", path):

@@ -141,8 +141,27 @@ Attaching test evidence rereads the persisted run, current candidate digest, cur
 source binding and egress. Changed contracts cannot reuse old success. Publishing separately requires
 the publish grant, a matching durable passed run and unchanged contract evidence. Test PASS neither
 binds a Business nor promotes an environment. The real Query and direct-predicate Action tests are
-implemented, as is the signed candidate Event specimen path below. Verification-Query-based
-candidate tests remain pending; no test result is fabricated to bypass that missing closure.
+implemented, as is the signed candidate Event specimen path below. Action candidate tests may also
+declare one exact already Published synchronous Query for read-back. The test intent retains its
+immutable contract snapshot; absent optional snapshot fields preserve older stored payloads/hashes.
+The Query itself must have matching durable passed candidate evidence. No synthetic catalog or
+Business Invocation is created for this manual TEST workflow.
+
+The current test actor independently needs the exact Query test grant. Current source/binding,
+query publication and platform egress are checked before the Action, before read-back and before
+accepting proof. Original Action classification is carried to the Query destination alongside the
+Query classification; mapping cannot reduce protection. Mandatory input correlation maps the test
+run ID into the Query, and the Query output must echo that same ID before the declared result mapping
+and strict typed predicate can pass. This ID is test context, not a fabricated Business invocation.
+
+One read-back Query follows the candidate Action attempt outside the HTTP transaction; the Action
+is never automatically resent. The final observation retains schema-valid Query evidence, the test
+output contains only verified mapped values, and the intent identifies the exact Query contract.
+The Action transport response is not treated as result evidence. Inconclusive/unavailable/foreign
+proof or changed authority keeps the test result unknown with empty verified output. It cannot
+publish; interrupted runs are not auto-reclaimed. Attach/publish recheck the exact dependency and
+current egress. The bounded path rejects recursive Query verification and Event read-back tests;
+signed Event candidate specimens remain local inbound verification only.
 
 ### Candidate Event specimens are not runtime callbacks
 

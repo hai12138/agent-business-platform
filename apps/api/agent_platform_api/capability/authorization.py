@@ -13,7 +13,14 @@ from agent_platform_api.authorization.repository import AccessRepository, Princi
 from agent_platform_api.authorization.service import AuthorizationService
 
 from .contracts import CapabilityContract, CapabilityReference
-from .egress import EgressDecision, EgressPolicy, EgressRequest, EgressService, TestEgressRequest
+from .egress import (
+    Classification,
+    EgressDecision,
+    EgressPolicy,
+    EgressRequest,
+    EgressService,
+    TestEgressRequest,
+)
 from .invocation import Invocation, InvocationCommand
 
 
@@ -70,11 +77,18 @@ class CapabilityAuthorization:
         if not decision.allowed:
             raise AccessDeniedError(decision)
 
-    def require_test_egress(self, contract: CapabilityContract) -> EgressDecision:
+    def require_test_egress(
+        self,
+        contract: CapabilityContract,
+        *,
+        additional_classifications: tuple[Classification, ...] = (),
+    ) -> EgressDecision:
         decision = EgressService().decide_test(
             TestEgressRequest(
                 destination_id=contract.provider.source_id,
-                classifications=(contract.classification,),
+                classifications=tuple(
+                    dict.fromkeys((contract.classification, *additional_classifications))
+                ),
             ),
             self.egress.policies(),
         )

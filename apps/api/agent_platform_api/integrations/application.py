@@ -1,7 +1,8 @@
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.application import AccessApplication
-from agent_platform_api.capability.errors import CapabilityConflict
+from agent_platform_api.capability.discovery import CapabilityDiscovery, DiscoveryRun
+from agent_platform_api.capability.errors import CapabilityConflict, CapabilityUnavailable
 from agent_platform_api.capability.management import ManagementAuthorization
 
 from .domain import BindingConfiguration, DataSource, SourceKind
@@ -9,9 +10,30 @@ from .registry import IntegrationRegistry
 
 
 class IntegrationApplication:
-    def __init__(self, access: AccessApplication, registry: IntegrationRegistry) -> None:
+    def __init__(
+        self,
+        access: AccessApplication,
+        registry: IntegrationRegistry,
+        discovery: CapabilityDiscovery | None = None,
+    ) -> None:
         self.access, self.registry = access, registry
         self.authority = ManagementAuthorization(access)
+        self.discovery = discovery
+
+    def discovery_history(self, source_id: UUID) -> tuple[DiscoveryRun, ...]:
+        self.authority.require("read", "data_source", source_id)
+        if self.discovery is None:
+            raise CapabilityUnavailable("discovery_unavailable")
+        return self.discovery.history(source_id)
+
+    def discover_openapi(self, source_id: UUID, document: dict[str, object]) -> DiscoveryRun:
+        self.authority.require("discover", "data_source", source_id)
+        self.authority.require("create", "enterprise_capability", None)
+        if self.discovery is None:
+            raise CapabilityUnavailable("discovery_unavailable")
+        return self.discovery.discover_openapi(
+            source_id, document, actor_id=self.access.current_subject().id, trace_id=uuid4()
+        )
 
     def create(self, *, name: str, kind: SourceKind) -> DataSource:
         self.authority.require("create", "data_source", None)

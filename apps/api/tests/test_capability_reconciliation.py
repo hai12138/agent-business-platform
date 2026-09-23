@@ -113,12 +113,20 @@ def reconciliation_server() -> Iterator[str]:
             else:
                 key = parse_qs(urlsplit(self.path).query)["key"][0]
                 reads[key] = reads.get(key, 0) + 1
-                if self.path.startswith("/lookup-exhausted") or (
-                    self.path.startswith("/lookup-retry") and reads[key] <= 2
+                if (
+                    (self.path.startswith("/lookup-lost") and key in effects)
+                    or self.path.startswith("/lookup-exhausted")
+                    or (self.path.startswith("/lookup-retry") and reads[key] <= 2)
                 ):
                     self.respond(503, {"unavailable": True})
                     return
-                self.respond(200, {"key": key, "applied": key in effects})
+                self.respond(
+                    200,
+                    {
+                        "key": "foreign-effect" if self.path.startswith("/lookup-foreign") else key,
+                        "applied": key in effects,
+                    },
+                )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = Thread(target=server.serve_forever, daemon=True)

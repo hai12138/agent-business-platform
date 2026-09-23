@@ -12,6 +12,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .authorization import CapabilityAuthorization
 from .callback_types import CandidateTestEvent
+from .candidate_verification import verification_inputs, verification_output
 from .contracts import CapabilityContract, CapabilityReference
 from .domain import Capability, CapabilityState
 from .errors import CapabilityConflict, CapabilityError
@@ -39,10 +40,21 @@ class ContractTestRun(ContractModel):
     updated_at: datetime
     output: dict[str, JsonValue] = Field(default_factory=dict)
     observation: ProviderResult | None = None
+    verification_contract: CapabilityContract | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     def fingerprint(self) -> str:
         payload = self.model_dump(
-            mode="json", include={"request_id", "capability", "contract", "actor", "input"}
+            mode="json",
+            include={
+                "request_id",
+                "capability",
+                "contract",
+                "actor",
+                "input",
+                "verification_contract",
+            },
         )
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -123,9 +135,49 @@ class ContractTesting:
             raise CapabilityConflict("execution_environment_not_enabled")
         self.authority.require_catalog(run.capability, run.actor, "test", "TEST", run.trace_id)
         self.authority.require_test_egress(run.contract)
+        query = self._verification_query(run.contract, run.actor, run.trace_id)
+        if query != run.verification_contract:
+            raise CapabilityConflict("candidate_verification_contract_changed")
+        if query is not None:
+            verification_inputs(run.id, run.input, run.contract, query)
         if run.contract.kind == "Event":
             self._event_verifier(run.contract)
         return self.providers.resolve(run.contract)
+
+    def _verification_query(
+        self,
+        contract: CapabilityContract,
+        actor: Subject,
+        trace_id: UUID,
+        *,
+        authorize: bool = True,
+    ) -> CapabilityContract | None:
+        predicate = contract.verification
+        if predicate is None or predicate.query is None:
+            return None
+        reference = predicate.query
+        value = self.registry.resolve(reference.capability_id, reference.version, for_binding=True)
+        query = value.contract
+        evidence = value.test_evidence
+        if (
+            query is None
+            or query.kind != "Query"
+            or query.environment != "TEST"
+            or evidence is None
+            or not evidence.passed
+            or not evidence.evidence_ref.startswith("capability-test:")
+        ):
+            raise CapabilityConflict("candidate_verification_query_unavailable")
+        tested = self.repository.get(UUID(evidence.evidence_ref.removeprefix("capability-test:")))
+        if tested.state != "passed" or tested.capability != reference or tested.contract != query:
+            raise CapabilityConflict("candidate_verification_evidence_mismatch")
+        if authorize:
+            self.authority.require_catalog(reference, actor, "test", "TEST", trace_id)
+        self.authority.require_test_egress(
+            query, additional_classifications=(contract.classification,)
+        )
+        self.providers.resolve(query)
+        return query
 
     def _event_verifier(self, contract: CapabilityContract) -> CandidateEventVerifier:
         if not isinstance(self.providers, CandidateEventFactory):
@@ -243,6 +295,13 @@ class ContractTesting:
                 updated_at=now,
             )
             try:
+                run = run.model_copy(
+                    update={
+                        "verification_contract": self._verification_query(
+                            value.contract, actor, trace_id
+                        )
+                    }
+                )
                 self._admit(run)
                 validate_payload(run.contract.input_schema, run.input)
                 previous = self.repository.find(request_id)
@@ -282,16 +341,71 @@ class ContractTesting:
             )
         except Exception:
             result = ProviderResult(outcome="result_unknown", code="provider_interrupted")
-        return self.observe(claimed.id, expected_revision=claimed.revision, result=result)
+        query_result = None
+        if claimed.verification_contract is not None:
+            query_result = self._readback(claimed)
+        return self.observe(
+            claimed.id, expected_revision=claimed.revision, result=result, query_result=query_result
+        )
+
+    def _readback(self, claimed: ContractTestRun) -> ProviderResult:
+        try:
+            with self.repository.transaction():
+                current = self.repository.get(claimed.id)
+                if current.state != "dispatching" or current.revision != claimed.revision:
+                    return ProviderResult(
+                        outcome="failure", code="candidate_verification_interrupted"
+                    )
+                try:
+                    self._admit(current)
+                except (CapabilityError, AccessDeniedError):
+                    return ProviderResult(outcome="failure", code="candidate_verification_denied")
+                query = current.verification_contract
+                assert query is not None
+                inputs = verification_inputs(current.id, current.input, current.contract, query)
+                provider = self.providers.resolve(query)
+            result = provider.execute(
+                query,
+                ProviderRequest(
+                    invocation_id=claimed.id,
+                    trace_id=claimed.trace_id,
+                    idempotency_key="verify-test." + str(claimed.id),
+                    input=inputs,
+                ),
+            )
+            if result.outcome == "response":
+                validate_payload(query.output_schema, result.output)
+            return result
+        except Exception:
+            return ProviderResult(outcome="failure", code="candidate_verification_unavailable")
 
     def observe(
-        self, run_id: UUID, *, expected_revision: int, result: ProviderResult
+        self,
+        run_id: UUID,
+        *,
+        expected_revision: int,
+        result: ProviderResult,
+        query_result: ProviderResult | None = None,
     ) -> ContractTestRun:
         """Trusted provider observation seam, never a caller-supplied HTTP success assertion."""
         result = ProviderResult.model_validate(result.model_dump(mode="json"))
         claimed = self.repository.get(run_id)
         state: TestState = "result_unknown" if claimed.contract.kind == "Action" else "failed"
-        if result.outcome == "response":
+        verified_output: dict[str, JsonValue] | None = None
+        if claimed.verification_contract is not None:
+            result = query_result or ProviderResult(
+                outcome="failure", code="candidate_verification_missing"
+            )
+            result = ProviderResult.model_validate(result.model_dump(mode="json"))
+            try:
+                verified_output = verification_output(
+                    claimed.id, claimed.contract, claimed.verification_contract, result
+                )
+                if verified_output is not None:
+                    state = "passed"
+            except CapabilityError:
+                result = ProviderResult(outcome="failure", code="candidate_verification_invalid")
+        elif result.outcome == "response":
             try:
                 validate_payload(claimed.contract.output_schema, result.output)
                 predicate = claimed.contract.verification
@@ -310,7 +424,17 @@ class ContractTesting:
             if run.state != "dispatching" or run.revision != expected_revision:
                 self.repository.record_late(run, result)
                 return run
-            return self._transition(run, state, result)
+            if run.verification_contract is not None:
+                try:
+                    self._admit(run)
+                except (CapabilityError, AccessDeniedError):
+                    state, verified_output = "result_unknown", None
+            return self._transition(
+                run,
+                state,
+                result,
+                output=(verified_output or {}) if run.verification_contract is not None else None,
+            )
 
     def recover(
         self, run_id: UUID, *, actor: Subject, expected_revision: int, trace_id: UUID
@@ -379,6 +503,11 @@ class ContractTesting:
                     raise CapabilityConflict("test_evidence_mismatch")
                 if value.contract is None or run.contract.digest() != value.contract.digest():
                     raise CapabilityConflict("test_contract_changed")
+                if (
+                    self._verification_query(run.contract, run.actor, trace_id, authorize=False)
+                    != run.verification_contract
+                ):
+                    raise CapabilityConflict("candidate_verification_contract_changed")
                 self.authority.require_test_egress(run.contract)
                 self.providers.resolve(run.contract)
                 if run.contract.kind == "Event":
@@ -394,7 +523,12 @@ class ContractTesting:
         return result
 
     def _transition(
-        self, run: ContractTestRun, state: TestState, observation: ProviderResult | None = None
+        self,
+        run: ContractTestRun,
+        state: TestState,
+        observation: ProviderResult | None = None,
+        *,
+        output: dict[str, JsonValue] | None = None,
     ) -> ContractTestRun:
         return self.repository.save(
             run.model_copy(
@@ -403,7 +537,9 @@ class ContractTesting:
                     "state": state,
                     "updated_at": datetime.now(UTC),
                     "observation": observation,
-                    "output": observation.output if observation else {},
+                    "output": output
+                    if output is not None
+                    else (observation.output if observation else {}),
                 }
             ),
             run.revision,
