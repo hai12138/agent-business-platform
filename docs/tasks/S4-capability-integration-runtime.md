@@ -521,6 +521,21 @@ Root Ruff PASS, mypy **291 files PASS**, baseline validator PASS; lock remains *
 packages**. No migration, dependency or old S1-S3 test changes. This is not a fresh real Flowable,
 full S1-S3/frontend/browser run or final S4 acceptance. Continue the remaining approved checkpoints.
 
+### CP5a — explicit installed-local-consumer process
+
+Added an opt-in Outbox worker for explicitly configured existing subscriptions, bounded to 100
+attempts and 32 subscriptions per pass with rotated continuous observation. It composes only the
+installed local journal and never registers, grants, replays history or recovers dead deliveries.
+Original immutable facts and transactional consumer/inbox effects remain unchanged. Server settings
+and logs reveal no credentials. Existing scan behavior is retained; no large-volume throughput claim.
+
+Validation: **12 PASS / 10.48 s** through the real subprocess and public dispatcher/repository,
+covering disabled startup, per-pass bound, retained skipped history, restart/deduplication, invalid
+configuration, disabled/uninstalled consumers, retry/dead recovery, concurrency and restrictive
+migration rollback. The new subprocess test failed before the entrypoint existed, then passed.
+No migration/dependency or S1-S3 changes. API operator intents, field ingestion, Figma integration
+and whole-Epic acceptance remain in progress; continue S4, not S5.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

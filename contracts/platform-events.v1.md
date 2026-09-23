@@ -45,6 +45,21 @@ requires a separate governed durable invocation with current authorization and i
 
 ## Operational rollback
 
+### Installed local-consumer worker
+
+After controlled migrations and explicit subscription setup, set server-side
+`PLATFORM_EVENT_DELIVERY=enabled` and `PLATFORM_DATABASE_URL`. Run
+`python -m agent_platform_api.events.worker --subscription <UUID>` for one pass; repeat the
+subscription flag for at most 32 distinct existing subscriptions. `--limit` bounds dispatch attempts
+to 1-100 per pass (default 100); `--poll` observes continuously with rotated subscription order.
+Only the installed version-1 local event journal is composed. There are no HTTP destinations,
+automatic subscription creation, historical replay flags, grants, migrations or network effects.
+Missing/disabled/uninstalled subscriptions and invalid limits fail closed. Logs contain receipt
+IDs/states only. Retry/dead ordering remains in the durable dispatcher; this worker does not recover
+dead deliveries automatically. Scan still examines the existing stream; no large-volume scan claim.
+Subscription registration/replay and explicit dead recovery remain controlled public Service
+operations, not unauthenticated CLI actor-ID assertions or new administration permissions.
+
 Pause admission and dispatch before an incompatible application rollback. Retain source facts,
 unacknowledged deliveries, inbox receipts, attempts and unknown external outcomes. Fixture-only
 restrictive down migrations are not the production rollback procedure. No Kafka, new middleware,
