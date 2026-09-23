@@ -287,6 +287,34 @@ entry point; callbacks, Workflow continuation and UI are still pending. No produ
 broker, replay of external writes or S4 completion is claimed. Real governed Test/Publish and
 verification/reconciliation/compensation remain next implementation slices.
 
+### CP2b — durable verification, explicit reconciliation/compensation, bounded Query retry
+
+Implemented exact versioned verification Query input/output/correlation declarations without changing
+older absent-field serialization. Verification derives context from the held invocation and requires
+correlated durable Query evidence; mismatched instance/version/correlation and unfinished proof fail
+closed. Inconclusive reads retain the original unknown effect. Explicit read attempts are separate
+from Action retries, with proof IDs in immutable invocation events.
+
+Reconciliation uses independent S1 invocation permission, current original/Query capability state,
+the real machine's exact Query grant and tightening-only egress, checked before read-back and before
+resolution. Real loopback HTTP applies an effect but returns 503; reconciliation reads actual external
+state without another write. Missing/revoked grants, disabled capability and tightened egress deny.
+Query-only transient retries consume a durable bounded budget and recheck current admission; exhaustion
+preserves the unresolved original effect. No automatic Action resend was introduced.
+
+Explicit compensation derives a separate exact Action from the verified original and its declared
+mapping. It requires both the operator's independent compensation permission and the machine's target
+Action grant. Repeated requests reuse one durable child; unknown compensation is not resent. Real
+external fixture state confirms one counter-effect; original verified facts and causation are retained.
+
+Focused invocation/verification/reconciliation/compensation/runtime checks pass. Full S4 combined
+validation: **64 PASS / 46.89 s**, including real HTTP/PostgreSQL; root Ruff and mypy PASS
+(247 source files), baseline validator PASS. No new migration or dependency is required for these optional typed JSON
+declarations and immutable event links. S1–S3 public DTOs/tests remain unchanged.
+Limitations: real HTTP tests deliberately use synthetic catalog Test/Publish setup; that governance
+gate is not claimed. Public HTTP routes, callbacks, Flowable and UI still remain pending. CP2a's
+723-test full regression is the latest complete old-suite evidence, not a CP2b full rerun.
+
 ## Planned implementation checkpoints (partly implemented)
 
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;

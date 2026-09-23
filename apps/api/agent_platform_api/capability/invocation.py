@@ -63,6 +63,7 @@ class InvocationEvent(ContractModel):
     trace_id: UUID
     occurred_at: datetime
     observation: ProviderResult | None = None
+    related_invocation_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class InvocationRepository(Protocol):
@@ -172,6 +173,82 @@ class InvocationLedger:
             else:
                 state = "result_unknown"
             return self._transition(value, state, "invocation.observed", result)
+
+    def retry_query(self, invocation_id: UUID, observation: ProviderResult) -> bool:
+        observation = ProviderResult.model_validate(observation.model_dump(mode="json"))
+        with self.repository.transaction():
+            value = self.get(invocation_id)
+            if (
+                value.state != "dispatching"
+                or value.command.contract.kind != "Query"
+                or observation.outcome != "retryable_failure"
+            ):
+                return False
+            attempts = sum(
+                event.operation == "invocation.query_retry" for event in self.events(value.id)
+            )
+            if attempts >= value.command.contract.max_query_retries:
+                return False
+            self.repository.append(self._event(value, "invocation.query_retry", observation))
+            return True
+
+    def link_compensation(self, invocation_id: UUID, compensation_id: UUID) -> None:
+        from .compensation import CompensationPlan
+
+        with self.repository.transaction():
+            original, compensation = self.get(invocation_id), self.get(compensation_id)
+            expected = CompensationPlan().command(original, compensation.command.contract)
+            if (
+                expected.fingerprint() != compensation.command.fingerprint()
+                or compensation.created_at < original.updated_at
+            ):
+                raise CapabilityConflict("compensation_mismatch")
+            if any(
+                event.operation == "invocation.compensation_requested"
+                and event.related_invocation_id == compensation_id
+                for event in self.events(original.id)
+            ):
+                return
+            self.repository.append(
+                self._event(original, "invocation.compensation_requested").model_copy(
+                    update={"related_invocation_id": compensation.id}
+                )
+            )
+
+    def verify(
+        self, invocation_id: UUID, query_invocation_id: UUID, *, expected_revision: int
+    ) -> Invocation:
+        from .verification import VerificationPlan
+
+        with self.repository.transaction():
+            value = self.get(invocation_id)
+            prior = self.events(invocation_id)
+            if any(event.related_invocation_id == query_invocation_id for event in prior):
+                return value
+            if value.revision != expected_revision:
+                raise CapabilityConflict("verification_revision_conflict")
+            proof = self.get(query_invocation_id)
+            output = VerificationPlan().output(value, proof)
+            if output is None:
+                self.repository.append(
+                    self._event(value, "invocation.verification_inconclusive").model_copy(
+                        update={"related_invocation_id": proof.id}
+                    )
+                )
+                return value
+            observation = ProviderResult(outcome="response", code="query_verified", output=output)
+            updated = value.model_copy(
+                update={
+                    "revision": value.revision + 1,
+                    "state": "verified",
+                    "updated_at": datetime.now(UTC),
+                    "output": output,
+                }
+            )
+            event = self._event(updated, "invocation.query_verified", observation).model_copy(
+                update={"related_invocation_id": proof.id}
+            )
+            return self.repository.save(updated, event, value.revision)
 
     @staticmethod
     def _verified(contract: CapabilityContract, output: dict[str, JsonValue]) -> bool:

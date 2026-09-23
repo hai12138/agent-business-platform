@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from .mapping import MappingDefinition
 from .models import ContractModel
 
 
@@ -49,6 +50,20 @@ class ResultVerification(ContractModel):
     field_path: tuple[str, ...] = Field(min_length=1, max_length=10)
     expected: str | int | float | bool
     query: CapabilityReference | None = None
+    query_input: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
+    query_output: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
+    query_correlation_path: tuple[str, ...] | None = Field(
+        default=None, min_length=1, max_length=10, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def query_plan(self) -> Self:
+        supplied = (self.query_input, self.query_output, self.query_correlation_path)
+        if any(value is not None for value in supplied) and (
+            self.query is None or any(value is None for value in supplied)
+        ):
+            raise ValueError("complete verification Query mapping required")
+        return self
 
 
 class EventContract(ContractModel):
@@ -78,6 +93,9 @@ class CapabilityContract(ContractModel):
     event: EventContract | None = None
     compensatable: bool = False
     compensation: CapabilityReference | None = None
+    compensation_input: MappingDefinition | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def explicit_safety(self) -> Self:
@@ -103,6 +121,8 @@ class CapabilityContract(ContractModel):
             raise ValueError("compensation requires an explicit reference")
         if self.kind != "Action" and self.compensatable:
             raise ValueError("only Action has a compensatable effect")
+        if self.compensation_input is not None and not self.compensatable:
+            raise ValueError("compensation mapping requires explicit compensation")
         return self
 
     def digest(self) -> str:

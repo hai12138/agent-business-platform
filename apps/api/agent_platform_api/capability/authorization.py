@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID, uuid5
 
 from agent_platform_api.authorization.domain import (
@@ -14,7 +14,7 @@ from agent_platform_api.authorization.service import AuthorizationService
 
 from .contracts import CapabilityReference
 from .egress import EgressDecision, EgressPolicy, EgressRequest, EgressService
-from .invocation import InvocationCommand
+from .invocation import Invocation, InvocationCommand
 
 
 def capability_resource_id(reference: CapabilityReference) -> UUID:
@@ -36,6 +36,41 @@ class CapabilityAuthorization:
     ) -> None:
         self.repository, self.directory = repository, directory
         self.authorization, self.egress = authorization, egress
+
+    def require_operation(
+        self,
+        invocation: Invocation,
+        actor: Subject,
+        action: Literal["read", "reconcile", "compensate", "receive_event"],
+        trace_id: UUID,
+    ) -> None:
+        """Actor is resolved by the application, never accepted as an HTTP body grant."""
+        with self.repository.transaction():
+            snapshot = self.repository.policy_snapshot()
+            if not snapshot.initialized:
+                raise AccessDeniedError()
+            command = invocation.command
+            decision = self.authorization.authorize(
+                AuthorizationContext(
+                    self.directory.principal(actor),
+                    action,
+                    ResourceFacts(
+                        "capability_invocation",
+                        PermissionDomain.BUSINESS,
+                        invocation.id,
+                        environment=command.contract.environment,
+                        business_id=command.business_id,
+                        business_version_id=command.business_version_id,
+                        owner=Subject(command.initiated_by, SubjectKind.HUMAN),
+                    ),
+                ),
+                snapshot.policies,
+                policy_version=snapshot.version,
+                trace_id=str(trace_id),
+            )
+            self.repository.append_audit(decision)
+        if not decision.allowed:
+            raise AccessDeniedError()
 
     def require_execution(self, command: InvocationCommand) -> EgressDecision:
         command = InvocationCommand.model_validate(command.model_dump(mode="json"))

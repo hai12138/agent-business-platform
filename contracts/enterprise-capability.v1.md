@@ -83,3 +83,36 @@ runtime execution is TEST-only; PROD references do not cause PROD execution.
 
 These public Service/Repository contracts are not yet an exposed HTTP API or completed Workflow,
 callback, reconciliation, compensation or promotion contract.
+
+## Verification, reconciliation and compensation service boundary
+
+The approved S4 implementation now adds explicit read-back mapping to a verification declaration:
+`query_input`, `query_output` and `query_correlation_path`. These optional additions are omitted when
+absent, preserving older serialized contracts/digests. An old declaration without a complete mapping
+is retained but cannot silently invent a runnable verification plan. Query inputs derive only from
+the original input and stable invocation ID, never an arbitrary success body submitted by a client.
+The declaration must send that ID unchanged and the read result must correlate back to it.
+
+Reconciliation requires an independent current `capability_invocation.reconcile` grant and a
+separately authorized exact published Query version for the original Service Identity. The service
+derives Business/version/deployment/instance/identity/classifications from the original invocation;
+caller-provided replacements are not accepted. Current capability state, permissions and egress
+are checked before read-back and before resolving the result. Proof and original are linked by
+durable invocation IDs. Wrong version/context/correlation, unfinished proof or stale revision cannot
+advance the original. Inconclusive proof leaves it held; an explicit new read attempt is allowed.
+Late Action observations alone never resolve a held write and no reconciliation resends the Action.
+
+Only retryable Query failures may retry, within the declared budget (0–3), with durable observation
+records and current admission checks before each retry. Each provider attempt retains its timeout
+bound. Exhaustion leaves a failed Query and unresolved original effect; Action has no auto-retry.
+
+Explicit compensation requires a verified original effect, `compensatable`, exact target reference
+and `compensation_input` mapping. The operator needs the independent compensation grant; the real
+Service Identity separately needs the exact target Action grant and current egress admission.
+Inputs derive from the original input/output/ID. A stable child idempotency key makes repeated
+requests share one compensation invocation. The immutable link preserves the original verified fact;
+neither a successful compensation nor its unknown outcome rewrites or deletes that fact.
+
+These are trusted application/service seams, not anonymous routes. Real HTTP effect/read-back and
+compensation evidence is separate from governed candidate Test/Publish, HTTP API, Workflow and UI
+acceptance, which remain tracked as pending in the S4 task record.
