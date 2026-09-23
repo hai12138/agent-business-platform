@@ -139,6 +139,20 @@ def reconciliation_server() -> Iterator[str]:
         thread.join(timeout=5)
 
 
+@pytest.fixture
+def reconciliation_operation_database(capability_runtime_database: str) -> Iterator[str]:
+    from agent_platform_api.persistence.capability_operation_migrations import (
+        CapabilityOperationMigrationRunner,
+    )
+
+    runner = CapabilityOperationMigrationRunner(capability_runtime_database)
+    runner.up()
+    try:
+        yield capability_runtime_database
+    finally:
+        runner.down()
+
+
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -150,12 +164,19 @@ def reconciliation_server() -> Iterator[str]:
         "compensation",
         "query_retry",
         "query_exhausted",
+        "queued_verification",
+        "queued_revoked",
+        "queued_source_disabled",
+        "queued_machine_revoked",
+        "operation_compensation",
     ],
 )
 def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_action(
     capability_runtime_database: str,
+    reconciliation_operation_database: str,
     reconciliation_server: str,
     scenario: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     dsn = capability_runtime_database
     identities = IdentityService(PostgresIdentityRepository(dsn))
@@ -398,7 +419,17 @@ def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_a
             actor_id=owner.id,
             trace_id=uuid4(),
         )
-    if scenario not in ("verified", "compensation", "query_retry", "query_exhausted"):
+    if scenario not in (
+        "verified",
+        "compensation",
+        "query_retry",
+        "query_exhausted",
+        "queued_verification",
+        "queued_revoked",
+        "queued_source_disabled",
+        "queued_machine_revoked",
+        "operation_compensation",
+    ):
         with pytest.raises((AccessDeniedError, CapabilityConflict)):
             runtime.reconcile(
                 held.id,
@@ -410,13 +441,181 @@ def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_a
         assert runtime.ledger.get(held.id) == held
         assert any(item.action == "reconcile" for item in access.list_audits())
     else:
-        result = runtime.reconcile(
-            held.id,
-            actor=Subject(owner.id, SubjectKind.HUMAN),
-            expected_revision=held.revision,
-            attempt_id=uuid4(),
-            trace_id=uuid4(),
-        )
+        if scenario.startswith("queued_"):
+            from test_access_http import access_request, bearer
+
+            from agent_platform_api.authentication import (
+                AuthenticatedExternalIdentity,
+                AuthenticationError,
+            )
+            from agent_platform_api.authorization.application import AccessApplication
+            from agent_platform_api.capability.operations import CapabilityOperations
+            from agent_platform_api.main import create_app
+            from agent_platform_api.persistence.capability_operation_repository import (
+                PostgresCapabilityOperationRepository,
+            )
+
+            operations = CapabilityOperations(PostgresCapabilityOperationRepository(dsn), runtime)
+            actor = Subject(owner.id, SubjectKind.HUMAN)
+            request_id = uuid4()
+
+            class OperatorVerifier:
+                def verify(self, token: str) -> AuthenticatedExternalIdentity:
+                    if token != "operator-token":
+                        raise AuthenticationError()
+                    return AuthenticatedExternalIdentity(issuer, "owner")
+
+            monkeypatch.setenv("PLATFORM_DATABASE_URL", dsn)
+            monkeypatch.setenv("PLATFORM_CAPABILITY_RUNTIME", "enabled")
+            monkeypatch.setenv(
+                "PLATFORM_INTEGRATION_SETTINGS",
+                json.dumps(
+                    {
+                        "network_permits": [
+                            {
+                                "source_id": str(source.id),
+                                "environment": "TEST",
+                                "host": "127.0.0.1",
+                                "port": urlsplit(reconciliation_server).port,
+                                "addresses": ["127.0.0.1"],
+                            }
+                        ]
+                    }
+                ),
+            )
+            app = create_app(
+                access_application=AccessApplication(
+                    access,
+                    PostgresPrincipalDirectory(dsn),
+                    OperatorVerifier(),
+                    AuthorizationService(CasbinAuthorizationEngine()),
+                )
+            )
+            path = "/v1/capability-invocations/" + str(held.id)
+            body = {"request_id": str(request_id), "expected_revision": held.revision}
+            assert access_request(app, "POST", path + "/reconcile", body)[0] == 401
+            assert (
+                access_request(app, "POST", path + "/compensate", body, bearer("operator-token"))[0]
+                == 403
+            )
+            status, response = access_request(
+                app, "POST", path + "/reconcile", body, bearer("operator-token")
+            )
+            assert status == 202, response
+            from agent_platform_api.capability.operations import CapabilityOperation
+
+            queued_operation = CapabilityOperation.model_validate(response)
+            assert queued_operation.actor == actor
+            assert queued_operation.state == "queued"
+            assert access_request(
+                app, "POST", path + "/reconcile", body, bearer("operator-token")
+            ) == (202, queued_operation.model_dump(mode="json"))
+            assert (
+                access_request(
+                    app,
+                    "POST",
+                    path + "/reconcile",
+                    {**body, "actor": str(owner.id)},
+                    bearer("operator-token"),
+                )[0]
+                == 422
+            )
+            assert (
+                access_request(
+                    app,
+                    "POST",
+                    path + "/reconcile",
+                    {**body, "expected_revision": held.revision + 1},
+                    bearer("operator-token"),
+                )[0]
+                == 409
+            )
+            operation_path = path + "/operations/" + str(queued_operation.id)
+            assert (
+                access_request(app, "GET", operation_path, headers=bearer("operator-token"))[0]
+                == 403
+            )
+            access.replace_role_policies(
+                PermissionDomain.BUSINESS,
+                operator.id,
+                (replace(grant, id=uuid4()), replace(grant, id=uuid4(), action="read")),
+                expected_version=access.policy_snapshot().version,
+                actor_id=owner.id,
+            )
+            assert access_request(app, "GET", operation_path, headers=bearer("operator-token")) == (
+                200,
+                queued_operation.model_dump(mode="json"),
+            )
+            assert (
+                operations.prepare(
+                    held.id,
+                    kind="reconcile",
+                    actor=actor,
+                    expected_revision=held.revision,
+                    request_id=request_id,
+                    trace_id=uuid4(),
+                )
+                == queued_operation
+            )
+            with urlopen(reconciliation_server + "/state", timeout=2) as response:
+                assert json.load(response)["reads"] == 0
+            if scenario == "queued_revoked":
+                access.replace_role_policies(
+                    PermissionDomain.BUSINESS,
+                    operator.id,
+                    (),
+                    expected_version=access.policy_snapshot().version,
+                    actor_id=owner.id,
+                )
+            if scenario == "queued_source_disabled":
+                integrations.disable_source(
+                    source.id, source.revision, actor_id=owner.id, trace_id=uuid4()
+                )
+            if scenario == "queued_machine_revoked":
+                access.replace_role_policies(
+                    PermissionDomain.BUSINESS,
+                    worker.id,
+                    (),
+                    expected_version=access.policy_snapshot().version,
+                    actor_id=owner.id,
+                )
+            import os
+            import subprocess
+            import sys
+
+            worker_process = subprocess.run(
+                [sys.executable, "-m", "agent_platform_api.capability.operation_worker"],
+                env={**os.environ, "PYTHONPATH": "apps/api"},
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert worker_process.returncode == 0, worker_process.stdout + worker_process.stderr
+            completed = operations.repository.get(queued_operation.id)
+            if scenario != "queued_verification":
+                assert completed.state == "rejected" and completed.result_invocation_id is None
+                assert operations.dispatch(queued_operation.id) == completed
+                assert runtime.ledger.get(held.id) == held
+                with urlopen(reconciliation_server + "/state", timeout=2) as response:
+                    assert json.load(response) == {
+                        "writes": 1,
+                        "effects": 1,
+                        "compensated": 0,
+                        "reads": 0,
+                    }
+                return
+            assert completed.state == "completed" and completed.result_state == "verified"
+            assert completed.result_invocation_id == held.id
+            assert operations.dispatch(queued_operation.id) == completed
+            result = runtime.ledger.get(held.id)
+        else:
+            result = runtime.reconcile(
+                held.id,
+                actor=Subject(owner.id, SubjectKind.HUMAN),
+                expected_revision=held.revision,
+                attempt_id=uuid4(),
+                trace_id=uuid4(),
+            )
         if scenario == "query_exhausted":
             assert result == held
         else:
@@ -435,7 +634,7 @@ def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_a
                 item.observation is not None and item.observation.code == "http_rejected"
                 for item in retries
             )
-        if scenario == "compensation":
+        if scenario in ("compensation", "operation_compensation"):
             actor = Subject(owner.id, SubjectKind.HUMAN)
             # The existing Action and reconcile grants do not imply compensate permission.
             with pytest.raises(AccessDeniedError):
@@ -468,9 +667,41 @@ def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_a
                 expected_version=access.policy_snapshot().version,
                 actor_id=owner.id,
             )
-            counter = runtime.compensate(
-                result.id, actor=actor, expected_revision=result.revision, trace_id=uuid4()
-            )
+            if scenario == "operation_compensation":
+                from agent_platform_api.capability.operations import CapabilityOperations
+                from agent_platform_api.persistence.capability_operation_repository import (
+                    PostgresCapabilityOperationRepository,
+                )
+
+                operations = CapabilityOperations(
+                    PostgresCapabilityOperationRepository(dsn), runtime
+                )
+                counter_operation = operations.prepare(
+                    result.id,
+                    kind="compensate",
+                    actor=actor,
+                    expected_revision=result.revision,
+                    request_id=uuid4(),
+                    trace_id=uuid4(),
+                )
+                assert (
+                    counter_operation.state == "queued" and runtime.ledger.get(result.id) == result
+                )
+                with urlopen(reconciliation_server + "/state", timeout=2) as response:
+                    assert json.load(response)["compensated"] == 0
+                (completed_counter,) = operations.run_once()
+                assert completed_counter.id == counter_operation.id
+                assert (
+                    completed_counter.state == "completed"
+                    and completed_counter.result_state == "verified"
+                )
+                assert completed_counter.result_invocation_id is not None
+                counter = runtime.ledger.get(completed_counter.result_invocation_id)
+                assert operations.dispatch(counter_operation.id) == completed_counter
+            else:
+                counter = runtime.compensate(
+                    result.id, actor=actor, expected_revision=result.revision, trace_id=uuid4()
+                )
             assert counter.state == "verified"
             assert counter.command.capability == compensation_ref
             assert (
@@ -482,10 +713,15 @@ def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_a
             assert runtime.ledger.get(result.id) == result
     with urlopen(reconciliation_server + "/state", timeout=2) as response:
         assert json.load(response) == {
-            "writes": 2 if scenario == "compensation" else 1,
+            "writes": 2 if scenario in ("compensation", "operation_compensation") else 1,
             "effects": 1,
-            "compensated": 1 if scenario == "compensation" else 0,
+            "compensated": 1 if scenario in ("compensation", "operation_compensation") else 0,
             "reads": 3
             if scenario in ("query_retry", "query_exhausted")
-            else (1 if scenario in ("verified", "compensation") else 0),
+            else (
+                1
+                if scenario
+                in ("verified", "compensation", "queued_verification", "operation_compensation")
+                else 0
+            ),
         }

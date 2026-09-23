@@ -536,6 +536,33 @@ migration rollback. The new subprocess test failed before the entrypoint existed
 No migration/dependency or S1-S3 changes. API operator intents, field ingestion, Figma integration
 and whole-Epic acceptance remain in progress; continue S4, not S5.
 
+### CP4c — durable authenticated reconciliation/compensation operations
+
+Migration 0025 adds platform-owned immutable operation intents and atomic append-only Outbox,
+with restrictive links to original invocations. HTTP accepts only request ID and original expected
+revision; authenticated actor, exact machine/contract and mapping come from current platform facts.
+One-shot worker claims commit before external I/O. Current independent operator/machine grants,
+source lifecycle and egress are checked again. Operation completion is not external/business success;
+the original/child invocation and its result state remain distinct. Claimed/unknown work is not
+automatically retried. Repeated compensation retains one counter-effect and never erases its original.
+
+Validation: **141 S4 PASS**, serial **73 PASS / 115.84 s + 68 PASS / 80.67 s**. Focused public
+operator/repository/real HTTP tests **15 PASS / 95.23 s**, then operation replay plus existing event
+delivery/worker **14 PASS / 12.07 s**. Actual authenticated HTTP queues work without external reads;
+the actual subprocess performs read-back once. Tests cover separate read/compensate grants, sealed
+actor DTO, request conflicts, post-enqueue operator/machine revocation and source disable, explicit
+real compensation, original retention, immutable intent, abort atomicity and restrictive down/up.
+New operation history joins the installed explicit replay journal without changing historical facts.
+
+Red-before-green evidence includes absent repository/service/HTTP/worker/stream entrypoints.
+One additional negative-case run failed because a fixture used the wrong source-disable method
+(3 PASS / 1 fixture error); the corrected complete runs above passed. Root Ruff PASS, mypy
+**298 files PASS**, baseline PASS, REST boundary **556 files PASS**, unchanged lock **31 packages**.
+No old S1-S3 tests, dependencies, permissions, v1/v2 definitions or protected paths changed.
+This is not final S4, fresh real Flowable or full S1-S3/frontend/browser acceptance. PostgreSQL
+discovery intents, field-source ingestion, real Figma repositories and final cross-business evidence
+remain in progress. No S5 or remote publication.
+
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
 2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.

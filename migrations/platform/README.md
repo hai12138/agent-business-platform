@@ -29,3 +29,13 @@ role assignments and history. Do not apply destructive down to a real installati
 history is durable evidence. Production rollback stops protected access or deploys a compatible
 still-enforcing application while retaining all security tables. Exposing the pre-enforcement
 application, dropping history or reopening bootstrap is not an approved recovery strategy.
+
+## S4 capability operator intents
+
+Apply 0025_capability_operations after 0016_capability_invocations (and the S1-S4 migrations required
+by enabled services). It owns platform_capability_operation only, with RESTRICT links to existing
+invocations, immutable intent, constrained revision/state transitions and atomic append-only Outbox.
+It changes no earlier migration or stored invocation. Roll back 0025 before 0016 in disposable tests;
+unknown foreign references block the entire transactional down. Operational rollback stops admission/
+workers and retains operations, original/child effects and all event history. Never execute destructive
+down on a real installation. Startup and workers do not apply migrations or bootstrap permissions.

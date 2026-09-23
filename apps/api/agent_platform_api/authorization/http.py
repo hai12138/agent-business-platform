@@ -323,6 +323,14 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    if method == "POST" and re.fullmatch(
+        r"/v1/capability-invocations/[^/]+/(?:reconcile|compensate)", path
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/capability-invocations/[^/]+/operations/[^/]+", path
+    ):
+        return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery", path):
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/openapi", path):

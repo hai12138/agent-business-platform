@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from agent_platform_api.authorization.api import get_access
@@ -9,6 +10,8 @@ from agent_platform_api.authorization.api import get_access
 from .callback_types import CallbackEvent, CallbackReceipt
 from .callbacks import CallbackReceiptService
 from .invocation import Invocation
+from .models import ContractModel
+from .operations import CapabilityOperation, CapabilityOperations
 from .runtime import CapabilityRuntime
 from .runtime_application import CapabilityRuntimeApplication
 
@@ -23,10 +26,52 @@ def get_capability_runtime(request: Request) -> CapabilityRuntimeApplication:
         callbacks, CallbackReceiptService
     ):
         raise HTTPException(503, "capability runtime is not configured")
-    return CapabilityRuntimeApplication(access, runtime, callbacks)
+    operations = getattr(request.app.state, "capability_operations", None)
+    return CapabilityRuntimeApplication(
+        access,
+        runtime,
+        callbacks,
+        operations if isinstance(operations, CapabilityOperations) else None,
+    )
 
 
 RuntimeDependency = Annotated[CapabilityRuntimeApplication, Depends(get_capability_runtime)]
+
+
+class OperationRequest(ContractModel):
+    request_id: UUID
+    expected_revision: int = Field(ge=1)
+
+
+@router.post("/{invocation_id}/reconcile", status_code=202, response_model=CapabilityOperation)
+def reconcile(
+    invocation_id: UUID, request: OperationRequest, app: RuntimeDependency
+) -> CapabilityOperation:
+    return app.prepare_operation(
+        invocation_id,
+        kind="reconcile",
+        expected_revision=request.expected_revision,
+        request_id=request.request_id,
+    )
+
+
+@router.post("/{invocation_id}/compensate", status_code=202, response_model=CapabilityOperation)
+def compensate(
+    invocation_id: UUID, request: OperationRequest, app: RuntimeDependency
+) -> CapabilityOperation:
+    return app.prepare_operation(
+        invocation_id,
+        kind="compensate",
+        expected_revision=request.expected_revision,
+        request_id=request.request_id,
+    )
+
+
+@router.get("/{invocation_id}/operations/{operation_id}", response_model=CapabilityOperation)
+def operation(
+    invocation_id: UUID, operation_id: UUID, app: RuntimeDependency
+) -> CapabilityOperation:
+    return app.operation(invocation_id, operation_id)
 
 
 @router.get("/{invocation_id}", response_model=Invocation)

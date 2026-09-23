@@ -14,6 +14,9 @@ from agent_platform_api.persistence.access_facts import PostgresPrincipalDirecto
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository
 from agent_platform_api.persistence.business_resources import PostgresModelingResourceCatalog
 from agent_platform_api.persistence.callback_repository import PostgresCallbackRepository
+from agent_platform_api.persistence.capability_operation_repository import (
+    PostgresCapabilityOperationRepository,
+)
 from agent_platform_api.persistence.capability_repository import PostgresCapabilityRepository
 from agent_platform_api.persistence.capability_test_repository import (
     PostgresCapabilityTestRepository,
@@ -26,6 +29,7 @@ from .authorization import CapabilityAuthorization
 from .callbacks import CallbackReceiptService
 from .invocation import InvocationLedger
 from .modeling_catalog import EnterpriseResourceCatalog
+from .operations import CapabilityOperations
 from .runtime import CapabilityRuntime
 from .service import CapabilityRegistry
 from .testing import ContractTesting
@@ -40,6 +44,7 @@ class CapabilityServices:
     callbacks: CallbackReceiptService
     providers: GovernedProviderFactory
     catalog: EnterpriseResourceCatalog
+    operations: CapabilityOperations
 
 
 def build_capability_services(dsn: str, settings: IntegrationSettings) -> CapabilityServices:
@@ -78,11 +83,12 @@ def build_capability_services(dsn: str, settings: IntegrationSettings) -> Capabi
     )
     test_repository = PostgresCapabilityTestRepository(dsn)
     ledger = InvocationLedger(PostgresInvocationRepository(dsn))
+    runtime = CapabilityRuntime(ledger, registry, authority, providers)
     return CapabilityServices(
         sources,
         registry,
         ContractTesting(test_repository, registry, authority, providers),
-        CapabilityRuntime(ledger, registry, authority, providers),
+        runtime,
         CallbackReceiptService(
             PostgresCallbackRepository(dsn), ledger, registry, authority, providers
         ),
@@ -94,4 +100,5 @@ def build_capability_services(dsn: str, settings: IntegrationSettings) -> Capabi
             authority,
             providers,
         ),
+        CapabilityOperations(PostgresCapabilityOperationRepository(dsn), runtime),
     )

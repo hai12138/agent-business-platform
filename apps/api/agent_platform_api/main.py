@@ -155,6 +155,7 @@ def create_app(
                 application.state.capability_registry = capability_services.registry
                 application.state.capability_testing = capability_services.testing
                 application.state.capability_runtime = capability_services.runtime
+                application.state.capability_operations = capability_services.operations
                 application.state.capability_callbacks = capability_services.callbacks
                 application.state.modeling_service = ModelingService(
                     PostgresBusinessRepository(database_url), catalog=capability_services.catalog

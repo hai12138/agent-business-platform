@@ -122,6 +122,11 @@ A separately authorized invocation of a declared capability to counter a verifie
 without erasing that effect or promising every Action can be reversed.
 _Avoid_: Database rollback, automatic cancellation, deletion of history
 
+**Capability Operation**:
+A separately authorized request to reconcile or compensate an existing Capability Invocation;
+its processing state is distinct from the external effect and the Business outcome.
+_Avoid_: Capability Invocation, Business Status, automatic retry
+
 **Callback Receipt**:
 A retained decision about an external event's source, correlation and admissibility for one
 Capability Invocation; acceptance does not itself establish Business success or workflow authority.
