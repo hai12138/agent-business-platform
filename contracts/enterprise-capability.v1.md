@@ -82,9 +82,10 @@ Finite S4 actions remain independent grants. Current machine facts and policy ar
 admission and dispatch; data egress independently intersects all mandatory policy scopes. Current
 runtime execution is TEST-only; PROD references do not cause PROD execution.
 
-These public Service/Repository contracts are not yet exposed HTTP APIs. Workflow continuation is
-defined in `business-modeling.v3.md`; callbacks and explicit recovery are specified below. No PROD
-promotion is authorized by these TEST service contracts.
+These public Service/Repository contracts are exposed through the authenticated HTTP/worker
+composition in `capability-management.v1.md`. Workflow continuation is defined in
+`business-modeling.v3.md`; callbacks and explicit recovery are specified below. No PROD promotion
+is authorized by these TEST service contracts.
 
 ## Verification, reconciliation and compensation service boundary
 
@@ -117,7 +118,8 @@ neither a successful compensation nor its unknown outcome rewrites or deletes th
 
 These are trusted application/service seams, not anonymous routes. Real HTTP effect/read-back and
 compensation evidence is separate from governed candidate Test/Publish, HTTP API, Workflow and UI
-acceptance. The S4 task record distinguishes completed service/Port checks from pending composition.
+acceptance. The S4 final acceptance record distinguishes service/Port, HTTP/worker, real integration
+and browser evidence from pending human and release gates.
 
 ## Governed candidate contract tests
 

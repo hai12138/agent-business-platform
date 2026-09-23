@@ -23,7 +23,7 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.service import AuthorizationService
-from agent_platform_api.business.domain import Blueprint, ResourceKind
+from agent_platform_api.business.domain import Blueprint, DataField, Metadata, ResourceKind
 from agent_platform_api.business.proposals import Interview, SetMetadata
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import BusinessVersion
@@ -40,6 +40,7 @@ from agent_platform_api.capability.contracts import (
     ResultVerification,
     ValueSchema,
 )
+from agent_platform_api.capability.discovery import CapabilityDiscovery
 from agent_platform_api.capability.domain import Capability, CapabilityKind
 from agent_platform_api.capability.egress import EgressPolicy
 from agent_platform_api.capability.invocation import InvocationLedger
@@ -69,6 +70,7 @@ from agent_platform_api.persistence.capability_repository import PostgresCapabil
 from agent_platform_api.persistence.capability_test_repository import (
     PostgresCapabilityTestRepository,
 )
+from agent_platform_api.persistence.discovery_repository import PostgresDiscoveryRepository
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
 from agent_platform_api.persistence.integration_repository import PostgresIntegrationRepository
@@ -266,6 +268,10 @@ def create_workflow_fixture(
     external_database: tuple[str, str] | None = None,
     action: bool = False,
     event: bool = False,
+    metadata: Metadata | None = None,
+    additional_fields: tuple[DataField, ...] = (),
+    result_name: str = "Count",
+    discover: bool = False,
 ) -> WorkflowFixture:
     assert sum((action, event, external_database is not None)) <= 1
     identities = IdentityService(PostgresIdentityRepository(dsn))
@@ -357,15 +363,40 @@ def create_workflow_fixture(
         protected_databases=("s1_identity_test",),
     )
     registry = CapabilityRegistry(PostgresCapabilityRepository(dsn))
-    candidate = registry.detect(
-        name="Controlled inventory",
-        kind=CapabilityKind.EVENT
-        if event
-        else (CapabilityKind.ACTION if action else CapabilityKind.QUERY),
-        source_id=source.id,
-        actor_id=owner.id,
-        trace_id=uuid4(),
-    )
+    if discover and not event:
+        discovery = CapabilityDiscovery(
+            integrations, registry, PostgresDiscoveryRepository(dsn), providers
+        )
+        discovered = (
+            discovery.discover_database(
+                ProviderReference(source_id=source.id, binding_id=binding.id, revision=1),
+                actor_id=owner.id,
+                trace_id=uuid4(),
+            )
+            if external_database is not None
+            else discovery.discover_openapi(
+                source.id,
+                {
+                    "openapi": "3.0.3",
+                    "paths": {"/apply": {"post": {"operationId": "Controlled inventory"}}},
+                },
+                actor_id=owner.id,
+                trace_id=uuid4(),
+            )
+        )
+        assert len(discovered.candidates) == 1
+        candidate = registry.get(discovered.candidates[0].capability_id, 1)
+        assert discovery.history(source.id) == (discovered,)
+    else:
+        candidate = registry.detect(
+            name="Controlled inventory",
+            kind=CapabilityKind.EVENT
+            if event
+            else (CapabilityKind.ACTION if action else CapabilityKind.QUERY),
+            source_id=source.id,
+            actor_id=owner.id,
+            trace_id=uuid4(),
+        )
     reference = CapabilityReference(capability_id=candidate.id, version=1)
     contract = query_contract(source.id).model_copy(
         update={
@@ -484,6 +515,8 @@ def create_workflow_fixture(
     )
     modeling = ModelingService(PostgresBusinessRepository(dsn), catalog=catalog)
     data = capability_blueprint_payload()
+    if metadata is not None:
+        data["metadata"] = metadata.model_dump(mode="json")
     data["requirements"], data["bindings"] = [], []
     data["workflow"]["nodes"][1].pop("capability_requirement_id")
     data["workflow"]["nodes"][1]["capability_need"] = "Controlled inventory"
@@ -491,11 +524,12 @@ def create_workflow_fixture(
     data["fields"] = [
         {
             "id": str(field),
-            "name": "Count",
+            "name": result_name,
             "field_type": "boolean" if action else "integer",
             "source": {"kind": "PlatformOwned"},
         }
     ]
+    data["fields"].extend(value.model_dump(mode="json") for value in additional_fields)
     data["statuses"] = [{"id": str(uuid4()), "code": "new", "label": "New", "initial": True}]
     node = data["runtime_definition"]["capability_nodes"][0]
     node.update(

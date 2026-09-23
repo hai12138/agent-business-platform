@@ -93,6 +93,21 @@ _Avoid_: Applied binding, created resource
 
 ### Capability and Agent
 
+**Data Source**:
+A platform-identified external system or data origin, independent of any Business and of the
+environment-specific configuration used to reach it.
+_Avoid_: Business binding, connection success, credential
+
+**Provider Binding**:
+An exact reviewed revision of an environment-specific source configuration; it is not a network
+permit, execution grant or proof that a capability has passed verification.
+_Avoid_: Business Resource Binding, secret material, Published Capability
+
+**Capability Discovery Run**:
+A retained observation of source operations or metadata and the resulting Detected capabilities,
+not a confirmed contract or permission to execute them.
+_Avoid_: Candidate Test, publication, Business Fact
+
 **Enterprise Capability**:
 A governed enterprise integration/resource contract independent of one Business.
 _Avoid_: Published Business Capability, raw tool

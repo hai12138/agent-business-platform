@@ -117,10 +117,14 @@ ledger evidence before issuing a separate explicit command. No shutdown/migratio
 The allowlisted capability_operations stream supports explicit local-journal replay, not event-driven
 permission or automatic compensation. Logs contain operation IDs/states only.
 
-## Current incremental limitations
+## Acceptance and bounded limitations
 
-Field-SoT ingestion and real Figma repositories
-and final S4 browser/A–C/three-business acceptance remain separately tracked. This is not S4 completion.
+HTTP/worker, real Figma repositories and S4 browser/A–C/three-business evidence are tracked in
+`docs/tasks/S4-capability-integration-acceptance.md`; this contract alone is not acceptance.
+Source-authoritative field ingestion remains outside this implementation: verified outputs may
+populate explicitly mapped PlatformOwned fields, never silently overwrite ExternalReference,
+Snapshot or ControlledSync authority. Detailed immutable contract authoring/governance uses these
+typed APIs where existing formal boards define no editor, as approved in CR-S4-002 A2.
 
 ## Controlled PostgreSQL discovery worker
 

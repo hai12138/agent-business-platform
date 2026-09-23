@@ -5,8 +5,10 @@
 APPROVED — user explicitly approved option A (A1+A2) on 2026-09-23.
 The exact proposal and original conflict below are retained as decision history. Implementation
 may proceed within A1+A2; alternative B is not selected. Approval is not final S4 acceptance.
-Date: 2026-09-23. Active Epic: Phase 4 / S4. Local implemented checkpoint: `ef912f6`.
-S4 final status remains **FAIL** (incomplete), not a rejection of the implemented runtime gates.
+Date: 2026-09-23. Active Epic: Phase 4 / S4. Pre-decision implemented checkpoint: `ef912f6`.
+Approved implementation: `9772d0c`. S4 final status is **PASS_WITH_LIMITATIONS**; see
+[final acceptance](S4-capability-integration-acceptance.md). Original incomplete/stop evidence
+below is historical, not a rejection of the implemented runtime gates.
 
 ## Exact source conflict
 

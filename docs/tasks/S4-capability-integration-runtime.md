@@ -1,22 +1,45 @@
 # S4 — Capability & Integration Runtime Epic
 
-## Current checkpoint — CR-S4-002 approved; S4 implementation continues
+## Current handoff — S4 TEST acceptance complete with recorded limitations
 
 - TASK: Phase 4 / S4, complete Capability & Integration Runtime Epic.
-- STATUS: FAIL — S4 acceptance is not complete; the approval gate below has been resolved.
+- STATUS: PASS_WITH_LIMITATIONS — final evidence and exact remaining limits are in
+  [S4 final acceptance](S4-capability-integration-acceptance.md). No S5 work is authorized.
 - [CR-S4-002](CR-S4-002-integration-configuration-ui.md) option A (A1+A2) explicitly approved
   on 2026-09-23. Existing I02/I04/I07 dialogs may collect the bounded governed Binding fields;
   no backend DTO/migration, grant, dependency, operator permit or Figma-file changes.
 - Date: 2026-09-23.
 - Starting commit: `c3004cec1b7095cf289a12a0259e4af25c8bfae0` (completed S3).
 - BRANCH: `codex/phase4-s4-capability-integration-runtime`.
-- COMMITS: `c3aea82` start-gate report; `006e7cc` CP1a foundation; `299fd2e` CP1b durable admission.
+- COMMITS: `c3aea82` through `9772d0c` plus the introducing CP7 acceptance commit; complete
+  checkpoint index in the final acceptance record. All commits are local; no push or PR.
 - Decision: CR-S4-001 option A (A1 + A2 + A3 + A4), **explicitly approved on 2026-09-23**.
 - Implementation is authorized within the exact proposal below. The original report/ledger is
   retained as historical start-gate evidence, not current approval status.
 - User confirmed public Service/Repository, HTTP API, Provider/Workflow Port, migration up/down
   and browser-visible test boundaries, with unchanged S1–S3 regression suites. That confirmation
   does not approve the changes below.
+
+### CP7 — final evidence reconciliation
+
+Complete API/guardrail/PostgreSQL suite: **822 PASS**, including unchanged S1–S3; affected public
+catalog regression after the S4 fixture extension: **1 PASS**. Complete actual Flowable/adapter
+suite: **55 PASS / 173.83 s**, including newly authored 采购 / 工单 / 剧场巡演道具交接 through
+the same generic runtime. Frontend **285 PASS / 62 files**, lint/typecheck/build PASS; real browser
+**10 PASS**; F9 **29 PASS** plus negative guard **1 PASS**. Ruff, mypy (304 files), baseline,
+lock consistency and REST-only Workflow boundary (575 files) pass. No pre-S4 test source changed.
+
+Earlier final Workflow attempts had missing owned-container configuration and one five-second
+history-read timeout; unchanged narrow and complete repeats pass. The failures and unestablished
+transient timeout cause are retained in the final report, not hidden or bypassed. No timeout or
+assertion was weakened. All 32 protected SHA-256 values match the task start; index excludes them.
+
+Source-authoritative field ingestion mentioned as pending in earlier checkpoints remains absent:
+explicit PlatformOwned result mapping works, external-authority writes fail closed. No generic
+sync or complete V1 source-SoT claim. Detailed contract governance remains typed API where the
+formal UI has no editor, per CR-S4-002 A2. Human visual approval, owner blind acceptance, customer
+integration, PROD/release and performance gates remain distinct. All earlier checkpoint "pending"
+and "FAIL" statements below describe their historical artifact, not this current handoff.
 
 ## Start gate and protected work
 
@@ -643,8 +666,6 @@ timeouts, duplicate/conflicting requests, unknown/late results, invalid/duplicat
 disabled capabilities, revoked permissions and unavailable credentials/providers. Run PostgreSQL
 resetting harnesses serially. Do not prune retained integration infrastructure to make a gate pass.
 
-## Historical start-gate handoff / evidence ledger (before approval)
-
 ### CP6b — approved real configuration and durable discovery UI
 
 CR-S4-002 A1+A2 is implemented in the existing I02/I04/I07 forms and I05 discovery surface.
@@ -680,6 +701,8 @@ Whole-Epic acceptance is still pending the fresh full regressions and dynamic-bu
 This checkpoint is not S5 authorization, owner blind acceptance, production readiness or human
 visual approval. Earlier CP6a conflict-stop text above is preserved as history and superseded by
 the explicit CR-S4-002 approval at this task's current heading.
+
+## Historical start-gate handoff / evidence ledger (before approval)
 
 | Requested field | Current evidence |
 | --- | --- |
