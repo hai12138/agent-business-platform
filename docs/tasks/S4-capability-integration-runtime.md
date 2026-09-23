@@ -1,9 +1,11 @@
 # S4 — Capability & Integration Runtime Epic
 
-## Current checkpoint — approved implementation in progress
+## Current checkpoint — implementation retained; configuration UI decision required
 
 - TASK: Phase 4 / S4, complete Capability & Integration Runtime Epic.
 - STATUS: FAIL — S4 acceptance is not complete; the approval gate below has been resolved.
+- Current stop: [CR-S4-002](CR-S4-002-integration-configuration-ui.md), mandatory reviewed Binding
+  inputs absent from frozen I02/I04/I07 dialogs. No option applied; CP6a `ef912f6` is retained.
 - Date: 2026-09-23.
 - Starting commit: `c3004cec1b7095cf289a12a0259e4af25c8bfae0` (completed S3).
 - BRANCH: `codex/phase4-s4-capability-integration-runtime`.
@@ -614,6 +616,13 @@ on a locked temporary journal; no cleanup or browser security/OS change was used
 CP6a is not final S4 acceptance. Source/discovery/event frontend completion and full regression /
 dynamic-business evidence remain pending. No dependency, backend contract, migration, protected
 path or old S1-S3 test changes in this checkpoint. Continue S4 only.
+
+Post-checkpoint: F9 anti-drift **29 PASS**, evidence
+`.local/frontend-f9-antidrift/2026-09-23T09-18-01-628Z-55568`. Real creation/configuration cannot
+silently invent the reviewed addresses, database username/columns or callback Service Identity
+missing from frozen form inputs. CR-S4-002 records the exact sources, bounded existing-dialog
+extension and alternative operator-only configuration scope. Implementation is stopped for that
+product/security interaction decision, not an unavailable ordinary backend endpoint. No S5.
 
 1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
    compatibility, migration rollback strategy and fail-closed public-contract tests.
