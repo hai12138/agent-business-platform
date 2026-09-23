@@ -1,0 +1,213 @@
+# S4 — Capability & Integration Runtime Epic
+
+## Current checkpoint — start gate / decision required
+
+- TASK: Phase 4 / S4, complete Capability & Integration Runtime Epic.
+- STATUS: FAIL — a frozen-boundary approval gate prevents completion; this is not a failed test run.
+- Date: 2026-09-23.
+- Starting commit: `c3004cec1b7095cf289a12a0259e4af25c8bfae0` (completed S3).
+- BRANCH: `codex/phase4-s4-capability-integration-runtime`.
+- COMMITS: this report-only checkpoint; no S4 implementation commit yet.
+- Decision: CR-S4-001 option A (A1 + A2 + A3 + A4), proposed, **not approved**.
+- User confirmed public Service/Repository, HTTP API, Provider/Workflow Port, migration up/down
+  and browser-visible test boundaries, with unchanged S1–S3 regression suites. That confirmation
+  does not approve the changes below.
+
+## Start gate and protected work
+
+The repository is the working Source of Truth: P0 frozen baseline/ADR > P1 Figma formal boards >
+P2 contracts/schemas > P3 code > P4 mocks/tests > P5 assumptions. Apply `AGENTS.md` and
+`docs/baseline/EXECUTION_PROTOCOL.md`; ordinary missing implementation is not a new architecture.
+
+Reviewed the canonical baseline set, ADR index/0001–0007, `CONTEXT.md`, current project status,
+relevant S1/S2/S3 task and final acceptance sections, `OUTBOX-follow-up.md`, business modeling,
+workflow and access contracts, authorization/Outbox implementations and frontend resource mapping.
+Live Figma contract/event/publish context was inspected for file `P3nNWP4bZcvk4AezStR52E`, nodes
+`101:1325`, `109:540`, `131:1687`. This is design-source inspection, not browser or visual approval.
+
+The index was empty at entry. Preserve all 32 nonignored protected files byte-for-byte and unstaged:
+
+- Modified `docs/PROJECT_STATUS.md`.
+- Untracked `docs/tasks/PHASE3-SPIKE2-dsh-runtime-adapter.md`.
+- Untracked `docs/tasks/PHASE3-SPIKE3-keycloak-platform-user-casbin.md`.
+- Untracked `spikes/**`.
+
+Do not commit `.local`, credentials, checkouts or generated evidence. No push, PR, destructive
+cleanup, production execution or S5 work. This checkpoint changes only this new task record.
+
+## CONFLICT REPORT — CR-S4-001
+
+S4 explicitly authorizes its registry, providers, API, persistence, tests and frontend integration.
+Those ordinary additions are not blockers. Four narrower frozen decisions require explicit
+extension before implementing the complete requested runtime:
+
+| Item | Current authoritative boundary / implementation evidence | Required S4 outcome |
+| --- | --- | --- |
+| A1 | `contracts/business-modeling.v2.md`, `contracts/workflow-runtime.v1.md`; closed `Blueprint`/`RuntimeDefinition` in `apps/api/agent_platform_api/business/domain.py`; bounded executable elements in `apps/api/agent_platform_api/runtime/graph.py` | Typed capability inputs/results, exact published bindings, machine principal and external wait/resume through the real Workflow Port |
+| A2 | `docs/baseline/ACCESS_CONTROL_BASELINE.md`, ADR 0004 and `contracts/access-control.v1.md`; finite `authorization/catalog.py`, unknown-action denial in `authorization/service.py`; classification/reference fields are not an executable egress policy | Independently granted capability administration/execution, current Service Identity authorization and enforceable data-egress decisions |
+| A3 | `THIRD_PARTY_MANIFEST.yaml` Psycopg entry: use only as platform repository/test driver; access only platform-owned schemas. Same limitation in `docs/baseline/DEPENDENCY_BASELINE.md` | A real PostgreSQL Provider Adapter accessing an explicitly configured external data source |
+| A4 | `docs/tasks/OUTBOX-follow-up.md` explicitly requires a separate approved S1-01/S1-02 retrofit; `docs/baseline/ARCHITECTURE_BASELINE.md` tracks that exception. Existing role/access/business/runtime Outbox facts are immutable | Close the V1 fact-plus-Outbox gap while adding delivery/consumer state without changing immutable historical events |
+
+These are additive changes, not permission to redesign S1–S3. In particular, adding the dispatcher
+is already S4 work; retrofitting older Identity/Organization writes is the separately requested A4.
+
+### Recommended option A1 — versioned workflow capability declarations
+
+Introduce opt-in Blueprint schema v3 and a distinct Enterprise Capability contract. Keep existing
+v1/v2 payloads, hashes, frozen versions and running instances valid and unchanged; do not silently
+upgrade them. New declarations are authored through a new draft/revision and explicit freeze.
+
+The extension declares exact published capability/version, node input/result mappings, Service
+Identity reference, verification and external-wait correlation, plus explicit compensation
+references. It contains no SQL, secrets, connection objects or provider-private types. Preserve
+the Business Capability Query/Action seam in `contracts/business-capability.v1.schema.json` and
+ADR 0007; Enterprise Query/Action/Event is a separate contract, not an Event added to that seam.
+
+Compile controlled capability wait/resume behavior through the existing Workflow Port and public
+Flowable REST API. No private engine tables, arbitrary expressions, new workflow engine or machine
+impersonation of Human Task completion. Verify real engine behavior before claiming acceptance.
+
+Published payloads remain immutable. Lifecycle is separate: Disabled blocks new invocation and
+dispatch; Deprecated blocks new business bindings while existing exact bindings may continue only
+when current authorization, provider and policy checks still allow them. Detection, review, test,
+publish and business binding remain distinct; none automatically grants another.
+
+### Recommended option A2 — bounded permissions, egress and invocation safety
+
+Extend the finite S1 action catalog additively, with independent explicit grants:
+
+- Platform administration: data source/integration read/create/update/disable/discover; capability
+  read/create/update/review/test/publish/disable/deprecate; governed egress-policy read/update.
+- Business-scoped execution: exact capability/version Query, Action and Event subscription;
+  invocation read/reconcile/compensate. Existing generic `execute` is not an implicit grant.
+- Trusted callback receipt has a separately granted service operation, exact provider/capability/
+  invocation correlation and current state checks; it is not an anonymous write route.
+
+Retain the S1 permission-domain separation, explicit Business scope, fail-closed unknown actions,
+disabled identities and revocation. No new implicit Platform Role, Business Role or bootstrap grants.
+Each workflow machine invocation identifies a real S1 Service Identity with explicit current grants;
+Human initiation/causation is retained separately, never borrowed as a machine credential. Check
+permission at enqueue and dispatch, and before any callback-driven workflow advancement.
+
+Enforce the existing Public/Internal/Sensitive/Restricted classifications independently of access
+permission. Governed egress policies match destination/provider/environment and allowed classified
+data; intersect all applicable mandatory policies, with denial prevailing. Unknown classification,
+missing required policy or unresolved destination fails closed. A frozen binding cannot bypass a
+new restriction or revocation. This does not implement Agent, model or Channel Runtime.
+
+Use explicit contract result predicates and/or verification Query references: HTTP success alone
+does not establish the business outcome. An uncertain write holds workflow progression pending
+verification/reconciliation; never blindly retry it. Bind idempotency keys to request fingerprints.
+Callback authentication reuses verified Service Identity and the contract's source/signature and
+freshness checks; duplicate/conflicting/unknown events cannot silently mutate business facts.
+Retain late observations as evidence without bypassing current authority to advance the workflow.
+
+Compensation is a separately authorized explicit command against a verified effect and a declared
+exact compensation capability; retain the original fact. No automatic reversal on cancellation,
+timeout or unknown result. Non-compensatable actions remain explicitly non-compensatable.
+
+### Recommended option A3 — extend the existing driver's purpose only
+
+Allow the already frozen Psycopg 3 `psycopg[binary]==3.3.6` for the dedicated governed external
+PostgreSQL Provider Adapter in addition to its current platform repository/test purpose. Preserve
+the existing lock, artifacts and recorded hashes; no new version, package or download is approved.
+
+Use a separate configured data-source credential and least-privilege external connection, not the
+platform repository connection. Allow only reviewed allowlisted contract operations and metadata
+for explicitly permitted objects; parameterize all input values. Query is controlled read-only;
+DB Action requires explicit reviewed/published capability and current authorization. No runtime DDL,
+arbitrary input/LLM-generated SQL, private Keycloak/Flowable tables, ORM, SQLAlchemy, Alembic,
+psycopg2 or psycopg_pool. Business Runtime never receives a database connection.
+
+After approval, update dependency-baseline/manifest/license usage descriptions without inventing
+hashes, changing dependency pins or weakening reproducible lock/CI checks. This is a usage expansion,
+not approval for a new dependency or production data-source access.
+
+### Recommended option A4 — close the historical Outbox exception safely
+
+Retrofit future S1-01 Identity and S1-02 Organization writes so each new committed platform fact
+and its versioned Outbox event are atomic. Preserve existing public DTOs, stable identifiers,
+memberships and history. Do not fabricate past events or rewrite old business facts.
+
+Add separate delivery/attempt/receipt/inbox records around immutable Outbox facts. Never mutate
+existing immutable event rows merely to mark delivery. Define allowlisted versioned consumers,
+bounded retry/dead-letter-like state, ordering, recovery and idempotent consumption. Consumer state
+and local effects commit atomically; do not promise exactly-once network delivery.
+
+Preserve existing pending events. Historical replay requires an explicit consumer/start policy;
+do not automatically dispatch old events to newly configured external destinations. No Kafka or
+new middleware. This closes only the specified old-S1 exception and S4 dispatcher foundation.
+
+### Alternatives and decision needed
+
+- **A (recommended): approve A1 + A2 + A3 + A4**, then implement the full requested S4 Epic with
+  these bounded contract/security extensions and unchanged acceptance requirements.
+- **B: keep the current frozen boundaries** and explicitly revise the affected S4 scope/acceptance.
+  Mock-only database access or an unconnected workflow boundary cannot count as the requested real
+  integration acceptance. No reduced scope is selected automatically.
+
+Requested response: `批准 CR-S4-001 A（A1+A2+A3+A4）`, or specify which items need revision.
+
+## Impact, evidence updates and rollback after approval
+
+- Domain/API: versioned Enterprise contracts and new Blueprint declarations; update `CONTEXT.md`,
+  relevant contracts/OpenAPI and necessary baseline/ADR records only within the approved changes.
+- Persistence: additive platform-owned S4 tables plus the approved Identity/Organization Outbox
+  retrofit and separate delivery state. Existing immutable facts and S1–S3 public semantics remain.
+- Dependencies: A3 changes use restrictions only. No new production dependency, Secret Platform,
+  broker, DSH integration or middleware is authorized.
+- UI: use existing Figma Data & Integration/Enterprise Capability pages and Service/Repository
+  boundaries; connect S4 to real APIs, retain other Mock/Hybrid modules. No page redesign or secrets
+  in frontend storage. Figma I06/I07/I08 separate candidate/test evidence from publish/binding,
+  require callback signature/correlation and prohibit uncontrolled write retries.
+- Operations/security: TEST-only controlled data sources and credentials; separate TEST/PROD
+  bindings without executing PROD or duplicating Business Versions. Secrets stay in controlled
+  server-side references and never in contracts, Blueprint, logs or committed evidence.
+- Rollback: pause new dispatch/admission, preserve invocations, unknown outcomes, idempotency keys,
+  receipts and pending facts; do not blindly replay external writes. Keep v1/v2 handling and
+  existing instances intact. Destructive down tests are restricted to disposable fixtures; production
+  rollback preserves data and uses compatible application rollback/forward repair. No automatic
+  destructive migration or infrastructure cleanup is approved.
+
+## Planned implementation checkpoints (not started)
+
+1. CP1 — approved versioned contracts, finite permissions/egress policy and additive migrations;
+   compatibility, migration rollback strategy and fail-closed public-contract tests.
+2. CP2 — Data Source/Registry, controlled discovery, review/test/publish and immutable exact bindings.
+3. CP3 — Provider Port, real REST/PostgreSQL adapters, credential/environment isolation and egress.
+4. CP4 — invocation persistence, idempotency, result verification, unknown/reconciliation and
+   separately authorized compensation through public interfaces.
+5. CP5 — atomic Outbox retrofit, dispatcher/consumer, callback dedup/correlation and real Flowable
+   Query/Action/external-wait continuation; preserve old immutable Outbox history.
+6. CP6 — existing Figma S4 UI to real Service/Repository APIs; browser-visible flows and anti-drift.
+7. CP7 — real A/B/C integration, generic procurement/work-order/third-business acceptance, all
+   S1–S3 and frontend regressions, security/rollback evidence, final local acceptance checkpoint.
+
+Test via the user-confirmed public boundaries, not private implementation details. Real external
+state fixtures must prove writes and verification, not merely mocked provider responses. Include
+timeouts, duplicate/conflicting requests, unknown/late results, invalid/duplicate callbacks,
+disabled capabilities, revoked permissions and unavailable credentials/providers. Run PostgreSQL
+resetting harnesses serially. Do not prune retained integration infrastructure to make a gate pass.
+
+## Current handoff / evidence ledger
+
+| Requested field | Current evidence |
+| --- | --- |
+| DATA SOURCE / CAPABILITY REGISTRY / CAPABILITY CONTRACT / DISCOVERY | Proposed scope only; no new runtime implementation |
+| PROVIDER / ADAPTER / API CAPABILITY / DATABASE CAPABILITY | Not implemented in this checkpoint; A3 pending |
+| EVENT / CALLBACK / WORKFLOW INTEGRATION | Not implemented; A1/A2 pending |
+| IDEMPOTENCY / RESULT VERIFICATION / RECONCILIATION / COMPENSATION | Proposed safety rules, not acceptance evidence |
+| OUTBOX | A4 pending; existing immutable facts unchanged |
+| SERVICE IDENTITY / AUTHORIZATION / DATA EGRESS | Existing S1 unchanged; A2 pending |
+| ENVIRONMENT BINDING / FRONTEND INTEGRATION | No environment or frontend changes |
+| MIGRATIONS / API / CONTRACTS | None changed or applied |
+| TEST RESULT | S4 runtime tests not run; S1–S3/frontend regressions not rerun for report-only change |
+| INTEGRATION ACCEPTANCE / DYNAMIC BUSINESS ACCEPTANCE | Not run; no S4 PASS claim |
+| S4 FINAL ACCEPTANCE | FAIL — approval gate prevents completion |
+| BASELINE VALIDATION | PASS — `python tools/validate_baseline.py`; report whitespace check PASS; all 32 protected file hashes unchanged |
+| SECURITY FINDINGS | Frozen driver-purpose, independent authorization/egress and immutable-event boundaries identified; no security fix claimed |
+| FILES | Only `docs/tasks/S4-capability-integration-runtime.md` |
+| ARCHITECTURE DECISIONS | No proposed decision adopted before approval |
+| LIMITATIONS | No implementation/integration/browser evidence in this checkpoint; automated third-business coverage will not imply owner blind acceptance |
+| DEFERRED ITEMS | All implementation checkpoints pending CR; S5/release promotion/PROD execution remain outside S4 |
+| NEXT READY | Owner decision on CR-S4-001; then CP1 without starting another Epic |
