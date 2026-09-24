@@ -3,12 +3,11 @@
 ## TASK / STATUS / BRANCH
 
 - TASK: Phase 4 / S5, complete Agent Runtime Epic, started 2026-09-24.
-- STATUS: FAIL - whole-Epic acceptance is not yet complete. CR-S5-001 A1+A2 was explicitly
-  approved on 2026-09-24. Its authorization foundation is implemented; the newly evidenced
-  CR-S5-002 permission-reference decision now blocks further implementation.
+- STATUS: FAIL - whole-Epic acceptance is not yet complete; implementation continues.
+  CR-S5-001 and CR-S5-002 A1+A2 were explicitly approved on 2026-09-24. Neither is an open
+  decision gate. Approval and foundation tests alone are not final S5 acceptance.
 - BRANCH: `codex/phase4-s5-agent-runtime`, created at requested GATE-DSH-01 `9e419f7`.
-- COMMITS: `51b959d` report; approved authority foundation/decision checkpoint follows locally,
-  with its exact commit supplied in the handoff.
+- COMMITS: `51b959d` report; `6591e9b` authority foundation; subsequent local checkpoints below.
 - No final S5 acceptance claim; no push, PR or next-Epic work.
 
 ## Sources, rules and protected work
@@ -41,7 +40,7 @@ operations; existing S1-S4/Gateway regressions run unchanged. No private-method 
 TDD governs later vertical red-before-green slices. Domain-modeling was used to distinguish
 Frozen content, publication and entry/Business authority without silently changing the glossary.
 Figma design-to-code governs later UI implementation, not an authorization to redesign.
-The pause is required by AGENTS/Execution Protocol, not by an unapproved test seam or model pin.
+Earlier pauses followed AGENTS/Execution Protocol; both reported decisions are now approved.
 
 ## CONFLICT REPORT / decision gate
 
@@ -54,10 +53,38 @@ DSH tools are implementation work, not separate blockers. S3 TEST deployment rem
 During CP1, the mandatory pre-freeze capability authorization reference was traced through the
 actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritative mapping exists.
 [CR-S5-002](CR-S5-002-capability-authorization-requirement.md) records this distinct permission
-definition/activation decision; it remains PROPOSED. Do not implement v4 or its suggested
-authorization requirement before approval. This does not reopen approved A1+A2 or waive them.
+definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
+requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1a — approved current-authority foundation
+## CP1b — approved requirement/grant separation
+
+Implemented opt-in Blueprint v4 with a closed capability authorization requirement, distinct
+from legacy permission references and S1 grants. Existing Business Role references are checked
+at Human proposal confirmation and again at freezing. Direct create/save cannot bypass confirmation.
+Generated OpenAPI includes the new typed requirement and `set_capabilities` interview operation.
+No new endpoint, migration, dependency, global resource or automatic grant is introduced.
+
+The trusted BusinessCapabilityAuthorization application seam intersects current S1 decisions
+with required roles and the existing scope evaluator; it never converts a requirement into a
+permission policy. Rejection evidence survives the service's own transaction. The owning runtime
+must still resolve stored target/version facts and apply current S3/S4 checks before effects.
+S3/S4 recognize explicit v4 while retaining their existing compiler and capability execution rules.
+
+New public checks: proposal/diff/confirmation/freeze over real PostgreSQL and HTTP; no implicit
+grants; direct-save denial; missing/stale/disabled/Platform-role references; unchanged v1-v3 hashes
+captured independently from `6591e9b`; malformed/ambiguous requirements; current revoke/DENY,
+missing scope facts and wrong target/version/PROD denial. 25 focused tests passed. Ruff passed;
+strict mypy passed on 316 files; baseline validator passed. Affected modeling/authorization/compiler
+regression: 182 passed in 40.35 seconds with real isolated PostgreSQL and no skips. Full-Epic
+regression, real engine/Gateway and browser gates remain required before the final S5 handoff.
+
+Contract: `contracts/business-modeling.v4.md`. Runtime availability, TEST publication evidence,
+Agent/Conversation, live Gateway and both full S5 E2Es remain subsequent checkpoints, not implied
+by this definition/authority slice. Frontend has not changed; v4 UI decoding/integration remains
+CP6 and older clients must fail explicitly rather than downgrade. No new visual acceptance claim.
+NEXT READY: continue CP1 TEST publication/runtime mapping under approved CR-S5-001/002.
+
+## CP1a — historical approved current-authority foundation (`6591e9b`)
 
 - Applied only CR-S5-001 A1+A2 to the owning Product/Domain/Architecture/Access baselines and
   baseline index; glossary terms distinguish TEST Publication, Agent Version, Agent Entry Policy

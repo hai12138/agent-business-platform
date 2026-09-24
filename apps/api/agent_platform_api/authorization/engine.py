@@ -1,4 +1,5 @@
 from typing import Protocol
+from uuid import UUID
 
 from .domain import (
     AuthorizationContext,
@@ -39,7 +40,15 @@ def policy_boundaries_match(context: AuthorizationContext, policy: PermissionPol
     )
 
 
-def scope_matches(context: AuthorizationContext, policy: PermissionPolicy) -> bool | None:
+class ScopeConstraint(Protocol):
+    @property
+    def scope(self) -> DataScope: ...
+
+    @property
+    def resource_ids(self) -> tuple[UUID, ...]: ...
+
+
+def scope_matches(context: AuthorizationContext, policy: ScopeConstraint) -> bool | None:
     """None means required facts are unknown, never a nonmatching deny to ignore."""
     resource, principal = context.resource, context.principal
     if policy.scope is DataScope.ALL:

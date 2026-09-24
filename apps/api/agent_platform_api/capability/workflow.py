@@ -138,7 +138,7 @@ class WorkflowCapabilityService:
         trace = uuid4()
         instance = self._instance(instance_id, str(trace))
         version = self.versions.version(instance.business_id, instance.version_id)
-        if version.blueprint.schema_version != "3":
+        if version.blueprint.schema_version not in ("3", "4"):
             return ()
         waits = self._activities(instance, str(trace), finished=False)
         # Read/validate the entire page set before admitting any new provider work.

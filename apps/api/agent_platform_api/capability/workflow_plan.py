@@ -17,7 +17,7 @@ from .mapping import MappingService
 class WorkflowCapabilityPlan:
     def declaration(self, blueprint: Blueprint, node_id: str) -> CapabilityNodeDefinition:
         runtime = blueprint.runtime_definition
-        if blueprint.schema_version != "3" or runtime is None:
+        if blueprint.schema_version not in ("3", "4") or runtime is None:
             raise CapabilityConflict("workflow_capability_definition_required")
         node = next((n for n in runtime.capability_nodes or () if n.node_id == node_id), None)
         if node is None:

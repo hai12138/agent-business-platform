@@ -1,0 +1,65 @@
+# Blueprint v4 — non-granting capability authorization requirements
+
+Authority: approved CR-S5-002 A1+A2, 2026-09-24. Opt-in `schema_version: "4"` retains the
+existing v2/v3 runtime definition and capability-node checks. No existing snapshot is migrated.
+
+## Closed declaration
+
+Each v4 capability carries exactly one of the original `authorization` resource reference or
+`authorization_requirement`. Neither, both, unknown fields, duplicate capability IDs, unknown
+actions/scopes and mismatched Query/Action declarations reject. Legacy v1-v3 reject the new
+requirement and retain exact serialized bytes/hashes. A legacy reference still needs its own
+authoritative resolver; v4 does not make unavailable policy resources resolvable.
+
+The requirement has:
+
+- `resource_type`: exactly `business_capability`;
+- `action`: `query` for Query, `action` for Action;
+- `any_of_roles`: 1..100 unique existing Business Role references (platform UUID + exact version);
+- `scope`: one existing S1 V1 Data Scope, explicitly supplied;
+- `resource_ids`: unique nonempty platform IDs only for `explicit_resources`, empty otherwise;
+- `workflow_operation`: mandatory for Action, absent for Query; `start` or an existing typed S3
+  Human Task action. It does not declare a new task operation or replace its immutable node rules.
+
+These are definition constraints, not allow/deny policies, assignments, scripts or grants. The
+owning publication mapping must resolve an exact supported operation, input/output and target;
+this definition alone is not publication or a runtime dispatch contract.
+
+## Human confirmation and readiness
+
+Existing `/v1/businesses/{id}/proposals` accepts `set_capabilities` in structured interview
+operations. The proposal retains typed values and a section diff; it does not mutate the Draft.
+Existing current S2 propose/confirm grants and verified Human identity govern the HTTP boundary.
+Confirmation checks each new requirement's role against the real enabled exact Business Role.
+Platform Roles, missing/disabled/stale references fail without closing the pending proposal.
+
+Direct create cannot introduce requirements. Direct Draft save cannot add, remove or change
+the capability-to-requirement mapping; use an explicit proposal and confirmation instead. Legacy
+capability authoring remains unchanged. Freeze rechecks current exact role dependencies, pins
+them in dependency edges and the snapshot, and creates no execution grant. Later role disable
+blocks new readiness/dispatch without modifying previously frozen content or historical facts.
+
+Agent Builder cannot edit the requirement. Existing separately authorized S1 policy administration
+must grant actual exact Business/Version execution after freezing; nothing grants automatically.
+
+## Runtime constraint boundary
+
+`BusinessCapabilityAuthorization` is a trusted application service for an already-resolved pinned
+declaration and target, not an HTTP actor/role/facts API. It reads current PostgreSQL-backed S1
+facts and policies. It requires Human, exact Business/Version, capability identity and TEST, then
+intersects a matching live grant with current required roles and the pinned Data Scope constraint.
+It reuses the S1 scope evaluator without converting requirements into permission policies.
+Current DENY, disabled actor, revoked assignment, absent scope facts and version mismatch deny.
+
+The owning runtime must resolve stored publication/instance/task facts and subsequently apply
+current S3/S4 operation, lifecycle and machine/egress checks. This service does not by itself
+implement publication, dispatch, Conversation or Agent execution. Those remain S5 checkpoints.
+
+## Storage, rollout and rollback
+
+The existing versioned Blueprint JSON, revisions, proposals, dependency edges and immutable
+snapshot store are reused; this slice adds no migration, dependency or global registry. OpenAPI
+is generated from the typed models. Adopt v4 explicitly; no old-to-new coercion or automatic
+grant provisioning. Older readers must reject v4, never drop fields or downgrade it. Operational
+rollback stops v4 authoring/admission and retains snapshots, policies, receipts and business facts.
+Destructive schema rollback remains confined to the existing disposable PostgreSQL tests.

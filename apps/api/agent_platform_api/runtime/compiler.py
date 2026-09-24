@@ -16,7 +16,7 @@ class CompiledWorkflow:
 
 def compile_workflow(blueprint: Blueprint, process_key: str) -> CompiledWorkflow:
     workflow, config = blueprint.workflow, blueprint.runtime_definition
-    if blueprint.schema_version not in ("2", "3") or workflow is None or config is None:
+    if blueprint.schema_version not in ("2", "3", "4") or workflow is None or config is None:
         raise DeploymentNotReady("explicit runtime definition required")
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,159}", process_key):
         raise DeploymentNotReady("invalid platform process key")

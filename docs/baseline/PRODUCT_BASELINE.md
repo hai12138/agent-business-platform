@@ -57,6 +57,11 @@ modules, privileged templates or the assumptions used to shape every future Busi
 
 ## Version and runtime truth
 
+Approved CR-S5-002 A1+A2 permits opt-in Blueprint v4 capability authorization requirements as
+Business-owned constraints confirmed through existing modeling proposals. Existing Business Roles
+must resolve before freezing. Actual grants remain a separate authorized operation for the exact
+Frozen version. Agent Builder cannot edit either; no old snapshot or legacy reference is rewritten.
+
 Approved CR-S5-001 A1+A2 adds explicit TEST publication with persisted passing evidence for the
 exact immutable Business Capability mapping/dependencies. Freeze, deploy or test alone never
 publishes. Exact Published capabilities may be assembled into an immutable Agent Version and

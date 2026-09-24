@@ -2,7 +2,9 @@
 
 ## Status
 
-PROPOSED, not approved; 2026-09-24. CR-S5-001 A1+A2 remains approved and is not reopened.
+APPROVED A1+A2 by explicit user decision on 2026-09-24. CR-S5-001 remains approved.
+Option B is not selected. The proposal below is retained as decision history; approval is not
+S5 acceptance and does not authorize automatic execution grants.
 Its finite action catalog/current-authority foundation is implemented; 839 backend/PostgreSQL
 and 285 frontend regression tests passed at this checkpoint.
 This report concerns an additional mandatory dependency inside existing capability declarations.
@@ -114,8 +116,8 @@ permission to invent a future UUID or weaken exact-version validation in S1.
 - No dependencies, middleware, DSH Core change, S6 or PROD release. Test adapters do not resolve
   authoritative permission resources or waive this gate.
 
-## Decision requested
+## Recorded decision
 
 `批准 CR-S5-002 A（A1+A2）` selects the explicit requirement/runtime-grant separation above.
-Until then, no v4 or new permission-definition meaning is implemented. Preserve the approved
-CR-S5-001 authorization checkpoint and existing fail-closed behavior; test seams remain confirmed.
+Implementation may proceed within A1+A2. Preserve the approved CR-S5-001 authorization checkpoint,
+legacy fail-closed behavior and already-confirmed public test seams.

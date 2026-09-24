@@ -29,6 +29,11 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S5-002 A1+A2 was explicitly approved on 2026-09-24. Opt-in Blueprint v4 distinguishes
+Business-owned authorization requirements from exact-version live grants. Confirmation/freeze
+never grants execution; legacy v1-v3 and unresolved references remain unchanged. Exact scope:
+`docs/tasks/CR-S5-002-capability-authorization-requirement.md`.
+
 CR-S5-001 A1+A2 was explicitly approved on 2026-09-24. It permits separate evidence-based TEST
 publication/Agent availability, finite independently granted S5 actions, owner-only Conversation
 and explicit entry policy. Frozen is still not Published; bootstrap grants and PROD gates stay

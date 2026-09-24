@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_platform_api.authorization.domain import DataScope
 from agent_platform_api.capability.contracts import CapabilityContract, CapabilityReference
 from agent_platform_api.capability.mapping import MappingDefinition
 
@@ -355,6 +356,51 @@ TaskActionName = Literal[
 TaskActor = Literal["assignee", "applicant", "candidate", "delegate", "participant"]
 
 
+class CapabilityAuthorizationRequirement(Definition):
+    """Immutable modeling constraint, never a persisted execution grant."""
+
+    resource_type: Literal["business_capability"]
+    action: Literal["query", "action"]
+    any_of_roles: tuple[ResourceReference, ...] = Field(min_length=1, max_length=100)
+    scope: DataScope
+    resource_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
+    workflow_operation: Literal["start"] | TaskActionName | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def explicit_constraints(self) -> Self:
+        if len({role.resource_id for role in self.any_of_roles}) != len(self.any_of_roles):
+            raise ValueError("duplicate required role")
+        if len(set(self.resource_ids)) != len(self.resource_ids):
+            raise ValueError("duplicate resource constraint")
+        if (self.scope is DataScope.EXPLICIT_RESOURCES) != bool(self.resource_ids):
+            raise ValueError("explicit resources require exact nonempty resource IDs only")
+        if (self.action == "action") != (self.workflow_operation is not None):
+            raise ValueError("Action requires an explicit workflow operation; Query forbids it")
+        return self
+
+
+class CapabilityDeclarationV4(Definition):
+    id: UUID
+    version: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=160)
+    kind: Literal["Query", "Action"]
+    input_fields: tuple[UUID, ...] = ()
+    output_fields: tuple[UUID, ...] = ()
+    semantics: str = Field(min_length=1, max_length=2000)
+    side_effects: str = Field(min_length=1, max_length=2000)
+    authorization_requirement: CapabilityAuthorizationRequirement
+    intent: Literal["sync", "async"]
+    capability_requirement_ids: tuple[UUID, ...] = ()
+
+    @model_validator(mode="after")
+    def matching_action(self) -> Self:
+        if self.kind.lower() != self.authorization_requirement.action:
+            raise ValueError("capability kind and required action must match")
+        return self
+
+
 class TaskActionDefinition(Definition):
     action: TaskActionName
     actor: TaskActor
@@ -432,7 +478,7 @@ class RuntimeDefinition(Definition):
 
 
 class Blueprint(Definition):
-    schema_version: str = Field(default="1", pattern="^[123]$")
+    schema_version: str = Field(default="1", pattern="^[1234]$")
     metadata: Metadata
     requirements: tuple[Requirement, ...] = Field(default=(), max_length=300)
     bindings: tuple[ResourceBinding, ...] = Field(default=(), max_length=300)
@@ -443,7 +489,9 @@ class Blueprint(Definition):
     statuses: tuple[BusinessStatus, ...] = Field(default=(), max_length=100)
     transitions: tuple[StatusTransition, ...] = Field(default=(), max_length=300)
     configuration: OperatingConfiguration = Field(default_factory=OperatingConfiguration)
-    capabilities: tuple[CapabilityDeclaration, ...] = Field(default=(), max_length=100)
+    capabilities: tuple[CapabilityDeclaration | CapabilityDeclarationV4, ...] = Field(
+        default=(), max_length=100
+    )
     permission_policies: tuple[ResourceReference, ...] = Field(default=(), max_length=100)
     runtime_definition: RuntimeDefinition | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -453,18 +501,18 @@ class Blueprint(Definition):
     def references_are_explicit(self) -> Self:
         for node in self.workflow.nodes if self.workflow else ():
             if node.kind == "timer" and (
-                self.schema_version not in ("2", "3") or node.timer_duration_seconds is None
+                self.schema_version not in ("2", "3", "4") or node.timer_duration_seconds is None
             ):
                 raise ValueError("timer requires explicit v2 duration")
             if node.kind != "timer" and node.timer_duration_seconds is not None:
                 raise ValueError("duration belongs only to a Timer node")
         if self.schema_version == "1" and "runtime_definition" in self.model_fields_set:
             raise ValueError("runtime definition requires schema version 2")
-        if self.schema_version in ("2", "3") and self.runtime_definition is None:
-            raise ValueError("schema version 2 or 3 requires a runtime definition")
+        if self.schema_version in ("2", "3", "4") and self.runtime_definition is None:
+            raise ValueError("schema version 2, 3 or 4 requires a runtime definition")
         if (
             self.runtime_definition
-            and self.schema_version != "3"
+            and self.schema_version not in ("3", "4")
             and ("capability_nodes" in self.runtime_definition.model_fields_set)
         ):
             raise ValueError("capability runtime declaration requires schema version 3")
@@ -502,7 +550,7 @@ class Blueprint(Definition):
                 if self.workflow
                 else set()
             )
-            if self.schema_version == "3" and (
+            if self.schema_version in ("3", "4") and (
                 set(declared) != actual or len(declared) != len(set(declared))
             ):
                 raise ValueError(
@@ -571,7 +619,13 @@ class Blueprint(Definition):
             if not set(view.field_ids) <= fields or not set(view.status_ids) <= statuses:
                 raise ValueError("unknown view field or status")
         capability_needs = {r.id for r in self.requirements if r.kind == ResourceKind.CAPABILITY}
+        if self.schema_version == "4" and len({c.id for c in self.capabilities}) != len(
+            self.capabilities
+        ):
+            raise ValueError("duplicate capability identity")
         for capability in self.capabilities:
+            if isinstance(capability, CapabilityDeclarationV4) and self.schema_version != "4":
+                raise ValueError("authorization requirement requires schema version 4")
             if not set(capability.input_fields + capability.output_fields) <= fields:
                 raise ValueError("unknown capability field")
             if not set(capability.capability_requirement_ids) <= capability_needs:

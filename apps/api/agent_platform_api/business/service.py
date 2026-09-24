@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from .domain import (
     Blueprint,
     Business,
+    CapabilityDeclarationV4,
     ModelingEvent,
     ResourceBinding,
     ResourceKind,
@@ -35,6 +36,8 @@ class ModelingService:
         self.resolver = ResourceResolver(catalog or UnavailableResourceCatalog())
 
     def create(self, blueprint: Blueprint, *, actor_id: UUID, trace_id: UUID) -> Business:
+        if any(isinstance(c, CapabilityDeclarationV4) for c in blueprint.capabilities):
+            raise ModelingError("authorization_requirement_needs_confirmation")
         if blueprint.requirements or blueprint.bindings:
             raise ModelingError("requirements_must_be_generated")
         return self.repository.create(blueprint, actor_id, trace_id)
@@ -175,6 +178,14 @@ class ModelingService:
                 raise ModelingError("proposal_closed")
             if expected != proposal.base_revision:
                 raise RevisionConflict(expected, proposal.base_revision)
+            for capability in proposal.proposed.capabilities:
+                if isinstance(capability, CapabilityDeclarationV4):
+                    for role in capability.authorization_requirement.any_of_roles:
+                        resolved = self.resolver.confirm(
+                            ResourceKind.ROLE, role.resource_id, role.version
+                        ).resource
+                        if resolved is None or resolved.kind != ResourceKind.ROLE:
+                            raise ModelingError("authorization_role_missing_dependency")
             confirmed = proposal.proposed.model_dump()
             confirmed["requirements"] = [
                 {**r.model_dump(), "confirmed": True} for r in proposal.proposed.requirements
@@ -206,6 +217,18 @@ class ModelingService:
                 or blueprint.bindings != current.blueprint.bindings
             ):
                 raise ModelingError("requirements_must_be_generated")
+            old_requirements = {
+                c.id: c.authorization_requirement
+                for c in current.blueprint.capabilities
+                if isinstance(c, CapabilityDeclarationV4)
+            }
+            new_requirements = {
+                c.id: c.authorization_requirement
+                for c in blueprint.capabilities
+                if isinstance(c, CapabilityDeclarationV4)
+            }
+            if old_requirements != new_requirements:
+                raise ModelingError("authorization_requirement_needs_confirmation")
             if expected != current.revision:
                 raise RevisionConflict(expected, current.revision)
             if blueprint == current.blueprint:

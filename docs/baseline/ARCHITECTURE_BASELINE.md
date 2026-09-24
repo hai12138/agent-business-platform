@@ -100,6 +100,11 @@ automatic dispatch to new destinations. Completion evidence remains in the S4 ta
 
 ## Runtime authorization
 
+CR-S5-002 A1+A2 separates immutable v4 authoring requirements from live S1 grants. Runtime
+intersects the pinned requirement, current authoritative roles/scope and exact-version S1 policy,
+then current S3/S4 rules. Reuse the existing authorization boundary; do not build a second policy
+engine, preallocate a fake Frozen version, or resolve legacy policy references with test fixtures.
+
 Authorization is checked before capability dispatch and again on public command execution using
 current platform state. Platform Role and Business Role are separate. Business Permission Policy,
 data scope, task relationship and Business Rules contribute separately. Unknown state denies.

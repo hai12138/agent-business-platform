@@ -48,6 +48,12 @@ from Business Role and is never encoded in prompts.
 
 ### Runtime Permission and Business Rule
 
+CR-S5-002 A1+A2 defines an opt-in immutable Business Capability Authorization Requirement:
+existing exact Business Role references, an explicit operation and existing V1 Data Scope.
+It is a Business-owned definition, not a live grant or enterprise-global resource. Human
+confirmation applies it to a Draft; freezing pins it without granting execution. Legacy policy
+references retain their original meaning and must resolve independently.
+
 Runtime Permission is the current decision for principal, resource, action and context. Business
 Rule is a domain condition over authoritative Business Facts. Permission and rule evaluation stay
 separate even when both affect an available action.

@@ -80,6 +80,12 @@ synthetic data, not nominating a real person or executing production initializat
 
 ## Compatibility and rollout
 
+Approved CR-S5-002 A1+A2 adds no actions or grants. A v4 capability's pinned authorization
+requirement and current exact-version S1 grant must both permit runtime dispatch; current S3/S4
+checks remain independent. Requirements may narrow but never expand authority. Confirmation,
+freeze, testing and publication do not install grants. Missing scope facts and current revocation
+deny; no new scope, administrator exception or automatic role creation is permitted.
+
 CR-S5-001 A1+A2 (2026-09-24) adds finite Platform actions: `business_publication`
 read/test/publish/disable; `agent_definition` read/create/update/freeze; `agent_test_runtime`
 read/test/deploy/disable. Business `business_capability` query/action uses exact Business/version

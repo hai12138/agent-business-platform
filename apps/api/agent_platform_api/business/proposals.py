@@ -8,6 +8,8 @@ from pydantic import Field
 from .domain import (
     Blueprint,
     BusinessStatus,
+    CapabilityDeclaration,
+    CapabilityDeclarationV4,
     DataField,
     Definition,
     Metadata,
@@ -59,6 +61,11 @@ class SetRules(Definition):
     value: tuple[Rule, ...] = Field(max_length=200)
 
 
+class SetCapabilities(Definition):
+    kind: Literal["set_capabilities"] = "set_capabilities"
+    value: tuple[CapabilityDeclaration | CapabilityDeclarationV4, ...] = Field(max_length=100)
+
+
 class SetConfiguration(Definition):
     kind: Literal["set_configuration"] = "set_configuration"
     value: OperatingConfiguration
@@ -71,7 +78,8 @@ Operation = Annotated[
     | SetDataSchema
     | SetStatusModel
     | SetRules
-    | SetConfiguration,
+    | SetConfiguration
+    | SetCapabilities,
     Field(discriminator="kind"),
 ]
 
@@ -118,6 +126,8 @@ class DeterministicProposalProvider:
                 result.update(operation.model_dump(mode="json", exclude={"kind"}))
             elif isinstance(operation, SetRules):
                 result["rules"] = [rule.model_dump(mode="json") for rule in operation.value]
+            elif isinstance(operation, SetCapabilities):
+                result["capabilities"] = [item.model_dump(mode="json") for item in operation.value]
             else:
                 result[operation.kind.removeprefix("set_")] = operation.value.model_dump(
                     mode="json"

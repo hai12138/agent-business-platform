@@ -3,6 +3,9 @@
 Authority: approved CR-S4-001 A1+A2. Opt-in `schema_version: "3"`; existing v1/v2 snapshots and
 hashes remain unchanged. This contract extends authoring and TEST Runtime, not Release/PROD.
 
+Approved CR-S5-002 adds opt-in [Blueprint v4](business-modeling.v4.md) requirements through the
+same modeling API; v3 itself retains its legacy capability permission-reference contract.
+
 `runtime_definition.capability_nodes` declares each semantic capability node exactly once:
 
 - `node_id`: existing Workflow Node ID.

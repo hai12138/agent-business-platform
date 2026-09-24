@@ -2,7 +2,14 @@ from typing import Literal
 from uuid import UUID
 from xml.etree import ElementTree
 
-from .domain import Blueprint, Definition, ResourceKind, ResourceReference, Workflow
+from .domain import (
+    Blueprint,
+    CapabilityDeclarationV4,
+    Definition,
+    ResourceKind,
+    ResourceReference,
+    Workflow,
+)
 from .resources import ResourceResolver
 
 
@@ -91,11 +98,19 @@ def references(blueprint: Blueprint) -> tuple[Dependency, ...]:
     for notification in blueprint.configuration.notifications:
         add(ResourceKind.CHANNEL, notification.channel, "configuration/notifications")
     for capability in blueprint.capabilities:
-        add(
-            ResourceKind.POLICY,
-            capability.authorization,
-            f"capabilities/{capability.id}/permission",
-        )
+        if isinstance(capability, CapabilityDeclarationV4):
+            for role in capability.authorization_requirement.any_of_roles:
+                add(
+                    ResourceKind.ROLE,
+                    role,
+                    f"capabilities/{capability.id}/roles/{role.resource_id}",
+                )
+        else:
+            add(
+                ResourceKind.POLICY,
+                capability.authorization,
+                f"capabilities/{capability.id}/permission",
+            )
     return tuple(result)
 
 
@@ -286,7 +301,7 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
     test = design and all(
         f.state in ("Confirmed", "Ready", "NotApplicable") for f in facts if f.mandatory
     )
-    if blueprint.schema_version == "3" and blueprint.runtime_definition:
+    if blueprint.schema_version in ("3", "4") and blueprint.runtime_definition:
         for declaration in blueprint.runtime_definition.capability_nodes or ():
             resource = resolver.confirm(
                 ResourceKind.CAPABILITY,

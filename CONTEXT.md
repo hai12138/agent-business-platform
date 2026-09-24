@@ -39,6 +39,11 @@ _Avoid_: Business Role, prompt guardrail
 The current authorization decision for a principal, resource, action and context.
 _Avoid_: Hidden button, prompt instruction
 
+**Business Capability Authorization Requirement**:
+An immutable Business-owned constraint on the roles, operation and scope needed to run a capability,
+separate from the current execution grants that must also permit it.
+_Avoid_: Permission grant, role assignment, Agent entry policy
+
 **Data Scope**:
 The set of resources to which an explicit permission applies within its platform or Business boundary.
 _Avoid_: Organization membership, frontend filter, superuser
