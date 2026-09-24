@@ -3,6 +3,7 @@ from uuid import UUID
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 
+from .admission import DispatchAdmissionPort, require_admission
 from .authorization import RuntimeAuthorization
 from .domain import CommandReceipt
 from .engine import WorkflowEnginePort
@@ -21,8 +22,11 @@ class RuntimeDispatcher:
         repository: RuntimeRepository,
         engine: WorkflowEnginePort,
         authorization: RuntimeAuthorization,
+        *,
+        admission: DispatchAdmissionPort | None = None,
     ) -> None:
         self.repository, self.engine, self.authorization = repository, engine, authorization
+        self.admission = admission
         self._after_id: UUID | None = None
 
     def dispatch(self, command_id: UUID) -> CommandReceipt:
@@ -82,6 +86,7 @@ class RuntimeDispatcher:
         return result
 
     def _authorize(self, receipt: CommandReceipt) -> None:
+        require_admission(self.repository.admission(receipt.id), receipt, self.admission)
         subject = Subject(receipt.actor_id, SubjectKind.HUMAN)
         if receipt.kind == "deploy":
             self.authorization.require_deployment(subject, receipt.business_id, receipt.trace_id)

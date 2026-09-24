@@ -2,6 +2,7 @@ from uuid import UUID
 
 from agent_platform_api.authorization.errors import AccessDeniedError
 
+from .admission import DispatchAdmissionPort, require_admission
 from .domain import CommandReceipt, RuntimeConflict, RuntimeValidationError
 from .engine import EngineActionRecord, EngineActionResult, TaskActionEnginePort
 from .task_action_service import TaskActionService
@@ -11,8 +12,15 @@ from .task_commands import TaskCommand
 class TaskDispatcher:
     """Durable single-attempt external actions and read-only recovery, never HTTP-side writes."""
 
-    def __init__(self, service: TaskActionService, engine: TaskActionEnginePort) -> None:
+    def __init__(
+        self,
+        service: TaskActionService,
+        engine: TaskActionEnginePort,
+        *,
+        admission: DispatchAdmissionPort | None = None,
+    ) -> None:
         self.service, self.engine = service, engine
+        self.admission = admission
         self.commands, self.runtime = service.commands, service.human.runtime
         self._after_id: UUID | None = None
 
@@ -23,12 +31,14 @@ class TaskDispatcher:
             if receipt.kind != "task" or receipt.state != "pending":
                 return receipt
             try:
+                require_admission(self.runtime.admission(receipt.id), receipt, self.admission)
                 self.service.revalidate(receipt)
             except (AccessDeniedError, RuntimeConflict, RuntimeValidationError):
                 return self.commands.advance(receipt, "failed", error_code="current_action_denied")
             receipt = self.commands.advance(receipt, "dispatching")
         with self.commands.transaction():
             try:
+                require_admission(self.runtime.admission(receipt.id), receipt, self.admission)
                 self.service.revalidate(receipt)
             except (AccessDeniedError, RuntimeConflict, RuntimeValidationError):
                 return self.commands.advance(receipt, "failed", error_code="current_action_denied")
@@ -233,6 +243,8 @@ class TaskDispatcher:
             if record.delegation_state == "pending":
                 return receipt
             try:
+                # This branch commits a local effect, unlike read-only external reconciliation.
+                require_admission(self.runtime.admission(receipt.id), receipt, self.admission)
                 self.service.revalidate(receipt)
             except (AccessDeniedError, RuntimeConflict, RuntimeValidationError):
                 return (

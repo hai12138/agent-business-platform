@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.runtime.admission import DispatchAdmission
 from agent_platform_api.runtime.domain import (
     BusinessInstance,
     CommandReceipt,
@@ -58,6 +59,30 @@ class PostgresRuntimeRepository:
                 (after_id, after_id, 100),
             ).fetchall()
         return tuple(CommandReceipt.model_validate(row) for row in rows)
+
+    def admission(self, command_id: UUID) -> DispatchAdmission | None:
+        with platform_connection(self._dsn) as connection:
+            installed = connection.execute(
+                "SELECT to_regclass(%s)", ("platform_runtime.command_admissions",)
+            ).fetchone()
+            if installed is None or installed[0] is None:
+                # Pre-S5 schemas cannot enqueue guarded intents; legacy S3 remains compatible.
+                return None
+            row = connection.execute(
+                "SELECT authority,reference_id FROM platform_runtime.command_admissions "
+                "WHERE command_id=%s",
+                (command_id,),
+            ).fetchone()
+        return DispatchAdmission(authority=row[0], reference_id=row[1]) if row else None
+
+    def bind_admission(self, command_id: UUID, admission: DispatchAdmission) -> None:
+        """Trusted enqueue transaction only; not exposed in the public HTTP contract."""
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_runtime.command_admissions "
+                "(command_id,authority,reference_id) VALUES (%s,%s,%s)",
+                (command_id, admission.authority, admission.reference_id),
+            )
 
     def deployment(self, deployment_id: UUID) -> WorkflowDeployment:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:

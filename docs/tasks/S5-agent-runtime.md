@@ -56,7 +56,29 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1d — exact-target Query runtime (implementation continues)
+## CP1e — durable dispatch admission (implementation continues)
+
+Added migration 0028 with immutable command-to-admission associations, and a trusted additional
+admission Port in both existing S3 dispatchers. Guarded commands fail closed without that Port;
+current checks run before durable dispatch reservation and again under the security transaction
+before an effect. Existing unbound S3 commands preserve their original behavior and authority.
+Unknown external effects still recover through read-only observations, never blind replay;
+local participant-action recovery requires admission because it commits an unperformed effect.
+
+This slice supplies dispatch infrastructure only, not S5 Action publication or Conversation
+confirmation. The owning S5 service must atomically persist its intent/binding and implement
+current candidate/publication, capability, Human and context checks. No dependency, public S3
+HTTP DTO, old migration or original S1-S4 regression test was changed. Operational rollback pauses
+workers and retains associations; it must never expose guarded commands to pre-enforcement code.
+Contract: `contracts/runtime-dispatch-admission.v1.md`. Public PostgreSQL dispatch/migration and
+unchanged S3 dispatch/task/aggregation regressions: **41 passed in 110.06 seconds**. Ruff passed;
+strict mypy passed on 332 files; baseline validator passed. Tests cover missing Port, first and
+last admission denial, single external attempt, uncertain-outcome recovery, local-effect recovery,
+atomic enqueue rollback, immutable association and restrictive down/up. Synthetic external Ports
+are explicitly test-only; no fresh Flowable/Gateway/browser or whole-Epic acceptance is claimed.
+NEXT READY: CP1 Action intent/evidence service integration, then the remaining CP2-CP7 checkpoints.
+
+## CP1d — exact-target Query runtime (`b1d949b`)
 
 Added a trusted shared Query Service for published execution and independently authorized
 candidate testing, supporting collection summaries, exact instance detail and exact task
