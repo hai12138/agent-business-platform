@@ -56,6 +56,24 @@ one immutable publication exists for an exact Business Version/capability pair.
 
 ## HTTP
 
+### Runtime dependency and Action projection seams
+
+Resolving an already-published exact Business Version uses current runtime dependency facts,
+not the consumer's Control Plane catalog-management permissions or the publisher's identity.
+The Frozen hash, exact role/service references, genuine matching S4 contract-test evidence and
+current governed source/binding/permit are checked. Deprecated Enterprise Capability versions may
+serve existing bindings; Disabled or missing trusted composition denies. This availability check
+creates no grant and does not replace Human capability/S3 or machine/egress execution checks.
+Authoring, new binding, candidate testing and publication retain their independent authoring gates.
+
+The trusted read-only BusinessActionProjection accepts an exact stored deployment or task target.
+It checks the published mapping, current Human capability requirement/grants and current S3 start
+or mapped task-action eligibility. Target Business/Version/node must match. Task self-owned facts
+come only from its unique current original participant, never the Conversation owner or applicant.
+It returns only declared input fields and the single enabled mapped task action; absent/invisible
+fields, output contracts without a supported mapping and unavailable actions reject. A projection
+is neither a confirmation nor an execution receipt and creates no command or Business fact.
+
 Candidate Action testing uses a separate `ActionInput` discriminated by `kind`: `start` carries
 the exact TEST deployment ID, fields, idempotency key and explicit `confirmed: true`;
 `task_action` carries an exact platform task ID and the existing typed S3 request including

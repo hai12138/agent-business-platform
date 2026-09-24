@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.business.service import ModelingService
+from agent_platform_api.capability.modeling_catalog import EnterpriseResourceCatalog
 from agent_platform_api.persistence.action_evidence_repository import (
     PostgresActionEvidenceRepository,
 )
@@ -21,6 +22,7 @@ from .action_evidence import BusinessCapabilityActionTesting
 from .authorization import AgentAuthorization, BusinessCapabilityAuthorization
 from .capability_actions import BusinessCapabilityActions
 from .publication import BusinessPublicationService
+from .runtime_dependencies import RuntimeDependencyValidator
 from .testing import BusinessCapabilityTesting
 
 
@@ -38,10 +40,22 @@ def build_publication_services(
     access: AccessApplication,
 ) -> PublicationServices:
     """Construction does not migrate, grant, test or publish anything."""
+    catalog = modeling.resolver.catalog
+    runtime_dependencies = (
+        RuntimeDependencyValidator(
+            catalog.base,
+            registry=catalog.registry,
+            tests=catalog.tests,
+            providers=catalog.providers,
+        )
+        if isinstance(catalog, EnterpriseResourceCatalog)
+        else RuntimeDependencyValidator(catalog)
+    )
     publications = BusinessPublicationService(
         PostgresPublicationRepository(dsn),
         modeling,
         AgentAuthorization(access.repository, access.directory, access.authorization),
+        runtime_dependencies=runtime_dependencies,
     )
     queries = RuntimeQueries(
         TaskActionService(

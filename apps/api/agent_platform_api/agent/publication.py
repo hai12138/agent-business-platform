@@ -20,6 +20,7 @@ from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage
 
 from .authorization import AgentAuthorization
 from .errors import PublicationError
+from .runtime_dependencies import RuntimeDependencyValidator
 
 
 class CapabilityMapping(Definition):
@@ -139,8 +140,13 @@ class BusinessPublicationService:
         repository: PublicationRepository,
         modeling: ModelingService,
         authority: AgentAuthorization,
+        *,
+        runtime_dependencies: RuntimeDependencyValidator | None = None,
     ) -> None:
         self.repository, self.modeling, self.authority = repository, modeling, authority
+        self.runtime_dependencies = runtime_dependencies or RuntimeDependencyValidator(
+            modeling.resolver.catalog
+        )
 
     def prepare(
         self, mapping: CapabilityMapping, *, subject: Subject, trace_id: UUID
@@ -258,13 +264,9 @@ class BusinessPublicationService:
             version = self.modeling.version(
                 candidate.mapping.business_id, candidate.mapping.business_version_id
             )
-            readiness = evaluate(version.blueprint, self.modeling.resolver)
-            if (
-                version.integrity_hash != candidate.business_hash
-                or not readiness.test_ready
-                or readiness.evidence_origin != "authoritative"
-            ):
+            if version.integrity_hash != candidate.business_hash:
                 raise PublicationError("authoritative_dependencies_required")
+            self.runtime_dependencies.require(version)
             if candidate.declaration.kind == "Query":
                 validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)
             return candidate

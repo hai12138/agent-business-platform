@@ -56,7 +56,34 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP5 prerequisite — atomic runtime-definition interview (implementation continues)
+## CP3c — current-authority projections and Query routing (implementation continues)
+
+Runtime dependency lookup now resolves exact published S4 bindings from current registry/test/
+source/binding/permit facts, separately from consumer catalog-management permissions. Authoring gates
+are unchanged; no publisher identity or grant is borrowed. Existing Deprecated bindings remain
+eligible, Disabled dependencies deny, and the Frozen source hash is revalidated. A genuine S4
+publication/composition tracer first failed at the authoring lookup, then passed with the runtime
+dependency Port; unavailable composition and revoked source/service facts fail closed.
+
+The ephemeral Query Router filters exact assembled/currently authorized collections before the
+model sees names/data, validates closed choices and distinguishes single/ambiguous/no-match/
+clarification. A new tracer exposed the in-transaction model call; it now executes outside the
+security transaction and rechecks entry/dependencies/Business authority afterward. The first
+public read-only Action projections return exact currently permitted start/task fields and the
+single mapped enabled task action, without creating intent, command or Business effects.
+
+Query Router/security/transaction and real S4 dependency/composition tests: **19 passed in 51.12
+seconds**. These are PostgreSQL/public Model or Workflow Port tests, not real model quality or
+Flowable/Gateway E2Es. Durable routing/clarification, confirmation, runtime availability and dispatch
+remain unfinished S5 work. No HTTP routing bypass, dependency, migration or old regression edit.
+Action projection scenarios: **8 passed in 22.17 seconds**, including exact-version/kind mismatch,
+Service/disabled Human/publication rejection, current grant revocation, actual task-owner scope and
+invisible input fields. The initial disabled-Human fixture attempted to disable the last access
+administrator and was correctly rejected by S1; it was corrected to an ordinary explicitly assigned
+Human without altering that invariant or any production guard. Ruff and strict mypy passed at the
+400-file checkpoint; baseline and whitespace validation passed.
+
+## CP5 prerequisite — atomic runtime-definition interview (`dd407e6`)
 
 The existing S2 proposal contract now accepts `set_runtime_definition` using its unchanged typed
 RuntimeDefinition. It is applied with the other operations before final Blueprint validation, so

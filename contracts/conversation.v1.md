@@ -88,6 +88,21 @@ network effect, model generation, permission engine or context-to-fact write exi
 
 ## Persistence and rollback
 
+### Ephemeral Query routing
+
+The trusted AgentRouter currently admits only assembled, exact, available collection Query
+capabilities whose current Human Business authorization and S3 projections pass. Filtering occurs
+before the model Port receives capability names or data. Empty eligibility returns no_match without
+calling the model. A closed model classification can nominate only those exact publication IDs;
+unassembled or unauthorized selections reject. Single, ambiguous, no-match and explicit clarification
+remain distinct; no model text or classification confirms an Action or becomes a Business fact.
+
+The model runs outside platform transactions/security locks. Current owner/entry, dependencies and
+Business eligibility are checked again before returning choices; revocation during generation cannot
+retain access. The convenience route operation rejects an ambient transaction rather than performing
+network work under its security latch. This ephemeral result has no execution authority. Persisted
+Turn integration, Action/target routing, confirmation and HTTP dispatch remain separate slices.
+
 Migration 0033_conversation owns platform_conversation heads, immutable revisions and atomic Outbox.
 Restrictive Human/Agent/version/entry-history references and source guards protect exact associations;
 initial creation must match the then-current entry head. Archive preserves all source fields; later
@@ -104,7 +119,8 @@ downstream references block the complete rollback transaction.
 
 ## Current slice
 
-This includes Conversation identity/admission/history, accepted user Messages/Turns and ephemeral
-context construction. Deterministic routing, clarification, stored Human confirmation, Invocation dispatch/results,
+This includes Conversation identity/admission/history, accepted user Messages/Turns, ephemeral
+context construction and current-authority collection Query routing. Durable routing/clarification,
+stored Human confirmation, Invocation dispatch/results,
 Agent test evidence/availability and Business Analyst integration remain following S5 slices.
 No positive default runtime availability, real model quality or end-to-end execution is implied.

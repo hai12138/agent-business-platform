@@ -220,6 +220,11 @@ One version-bound response attempt for an accepted Human message, with its own l
 correlation separate from the Business operations it may later reference.
 _Avoid_: Workflow Instance, Human Task, Business Status
 
+**Routing Decision**:
+A non-authoritative interpretation of a Conversation input against currently eligible selected
+capabilities, distinct from Human confirmation and permission to execute.
+_Avoid_: Authorization decision, Business command, confirmed intent
+
 **Generic Plugin**:
 Reusable infrastructure with no embedded Business semantics.
 _Avoid_: Business module, Business Capability
