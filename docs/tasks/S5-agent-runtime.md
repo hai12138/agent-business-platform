@@ -3,10 +3,13 @@
 ## TASK / STATUS / BRANCH
 
 - TASK: Phase 4 / S5, complete Agent Runtime Epic, started 2026-09-24.
-- STATUS: FAIL — start-gate decision prevents completion; not a failed runtime test.
+- STATUS: FAIL - whole-Epic acceptance is not yet complete. CR-S5-001 A1+A2 was explicitly
+  approved on 2026-09-24. Its authorization foundation is implemented; the newly evidenced
+  CR-S5-002 permission-reference decision now blocks further implementation.
 - BRANCH: `codex/phase4-s5-agent-runtime`, created at requested GATE-DSH-01 `9e419f7`.
-- COMMITS: report-only local checkpoint; exact commit is supplied in the handoff.
-- No S5 implementation or acceptance claim; no push, PR or next-Epic work.
+- COMMITS: `51b959d` report; approved authority foundation/decision checkpoint follows locally,
+  with its exact commit supplied in the handoff.
+- No final S5 acceptance claim; no push, PR or next-Epic work.
 
 ## Sources, rules and protected work
 
@@ -42,11 +45,52 @@ The pause is required by AGENTS/Execution Protocol, not by an unapproved test se
 
 ## CONFLICT REPORT / decision gate
 
-[CR-S5-001](CR-S5-001-test-publication-and-authority.md) proposes A1 TEST publication/assembly
+[CR-S5-001](CR-S5-001-test-publication-and-authority.md) records A1 TEST publication/assembly
 eligibility and A2 finite independent authority plus owner-only Conversation/Agent entry rules.
-Status: PROPOSED, awaiting explicit approval. No proposal is recorded as accepted architecture.
+Status: APPROVED A1+A2 on 2026-09-24. Only that bounded decision is accepted.
 Ordinary new APIs, additive S5 persistence, the permitted test model adapter and Platform-forwarding
 DSH tools are implementation work, not separate blockers. S3 TEST deployment remains valid.
+
+During CP1, the mandatory pre-freeze capability authorization reference was traced through the
+actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritative mapping exists.
+[CR-S5-002](CR-S5-002-capability-authorization-requirement.md) records this distinct permission
+definition/activation decision; it remains PROPOSED. Do not implement v4 or its suggested
+authorization requirement before approval. This does not reopen approved A1+A2 or waive them.
+
+## CP1a — approved current-authority foundation
+
+- Applied only CR-S5-001 A1+A2 to the owning Product/Domain/Architecture/Access baselines and
+  baseline index; glossary terms distinguish TEST Publication, Agent Version, Agent Entry Policy
+  and Conversation. These are decisions, not claims that all their runtime behavior is implemented.
+- Added the exact 14 approved finite catalog actions without changing ADMIN_ACTIONS, roles,
+  assignments, Data Scope, Casbin model or the old S1 policy shape.
+- Added a trusted AgentAuthorization application Service that reads current PostgreSQL-backed
+  S1 facts/policies, requires Human identity and TEST, records decisions and fails closed. It
+  expects an owning application to resolve the target first; it is not a public actor-ID API.
+- Public AuthorizationService tests first failed on all 14 unknown actions, then passed with
+  the bounded catalog change. Real PostgreSQL AgentAuthorization test first failed on the absent
+  module, then passed with explicit grants, wrong target, Service denial and immediate revocation.
+- Added two public prerequisite guards: unresolved capability permission prevents freezing and
+  cannot create a version; a Business execution grant cannot omit an exact Business Version.
+  These preserve the current failure boundary; they do not implement the proposed CR-S5-002 fix.
+- No new S5 HTTP route, migration, database schema, publication record, Gateway artifact, model
+  adapter or frontend wiring yet. No existing regression test source or assertion was edited.
+
+Validation: 17 focused S5 cases PASS (including real PostgreSQL), backend Ruff PASS and strict
+mypy 312 files PASS; offline uv consistency 31 packages PASS; baseline validator PASS. Frontend
+unchanged: lint/typecheck/build PASS, 285 tests / 62 files PASS, existing >500 kB bundle warning.
+Full backend/PostgreSQL regression: 839 passed, no skips, in 607.99 seconds on 2026-09-24
+(`apps/api/tests` plus root `tests`, using the isolated PostgreSQL fixture database). All 32
+protected path hashes match the start snapshot and remain unstaged. Real
+Gateway/Flowable/browser/H5/anti-drift gates have not been rerun at this stopped foundation;
+no whole-Epic, real-Agent E2E, visual or production acceptance is claimed.
+
+ARCHITECTURE DECISIONS: CR-S5-001 accepted; CR-S5-002 only proposed. SECURITY FINDINGS: authority
+foundation preserves denial/revocation and domain separation, but this is not a security audit.
+MIGRATIONS: none. API / CONTRACTS: additive access catalog documentation only, no endpoint/DTO change.
+BUSINESS ANALYST E2E / RUNTIME AGENT E2E / DYNAMIC AGENT ACCEPTANCE: not run.
+LIMITATIONS / DEFERRED ITEMS: CP1 publication and CP2-CP7 incomplete; no S6/S7/PROD.
+NEXT READY: user decision on CR-S5-002 A1+A2; continue the same S5 Epic, not another task.
 
 ## CHECKPOINTS — implementation plan after approval
 
@@ -69,7 +113,7 @@ Migrations will use the next available ordered IDs after 0026; exact names/order
 implemented vertical slice, not speculative migration files. Schema/contract changes are additive
 under S5 and the approved CR only. Operational rollback retains facts; down is fixture-only.
 
-## Current evidence ledger
+## Historical report-checkpoint evidence ledger (before approval)
 
 | Required handoff field | Current result |
 | --- | --- |

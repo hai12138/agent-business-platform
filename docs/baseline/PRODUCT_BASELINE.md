@@ -57,6 +57,11 @@ modules, privileged templates or the assumptions used to shape every future Busi
 
 ## Version and runtime truth
 
+Approved CR-S5-001 A1+A2 adds explicit TEST publication with persisted passing evidence for the
+exact immutable Business Capability mapping/dependencies. Freeze, deploy or test alone never
+publishes. Exact Published capabilities may be assembled into an immutable Agent Version and
+separately admitted to TEST after matching tests. Neither step grants PROD readiness or S7 release.
+
 - Frozen and Published Business Version payloads are immutable. Editing creates new draft revisions
   and candidates. Approved CR-S2-001 A1+A2 separates pre-test freezing from later publication.
 - Freezing requires Design Ready plus all mandatory test dependencies resolved, version-pinned and

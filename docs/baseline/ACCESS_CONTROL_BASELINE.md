@@ -80,6 +80,16 @@ synthetic data, not nominating a real person or executing production initializat
 
 ## Compatibility and rollout
 
+CR-S5-001 A1+A2 (2026-09-24) adds finite Platform actions: `business_publication`
+read/test/publish/disable; `agent_definition` read/create/update/freeze; `agent_test_runtime`
+read/test/deploy/disable. Business `business_capability` query/action uses exact Business/version
+and capability identity. No ADMIN_ACTIONS/bootstrap expansion; these are additional gates, not
+aliases for old permissions. S3 Human actions and S4 machine/egress checks remain independent.
+Agent entry intersects explicit current Human/Business Role selectors, TEST audience and Web/H5
+channel. It grants no Business action. Conversation is owner-only with current entry checks;
+no administrator read-all, shared conversation or Service-as-Human access. Explicit confirmation
+binds actor/object/action/revision/versions/idempotency; a model cannot manufacture consent.
+
 CR-S4-001 A2 (2026-09-23) adds independently granted, finite capability permissions:
 Platform `data_source` read/create/update/disable/discover; `enterprise_capability`
 read/create/update/review/test/publish/disable/deprecate; `data_egress_policy` read/update.

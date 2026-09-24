@@ -2,9 +2,10 @@
 
 ## Decision state
 
-PROPOSED, not approved; 2026-09-24. S5 start point: `9e419f7`.
-The user approved the S5 Epic and its public test seams, not the choices below.
-No baseline, contract, schema, permission or runtime change has been applied.
+APPROVED - user explicitly approved `CR-S5-001 A (A1+A2)` on 2026-09-24.
+S5 start point: `9e419f7`; report checkpoint: `51b959d`. The proposal below is retained as
+decision history. A1 and A2 may now be implemented; alternative B is not selected.
+Approval is not S5 acceptance and does not expand the stated TEST boundary.
 
 ## CONFLICT REPORT / exact sources
 
@@ -165,9 +166,9 @@ actual Gateway, PostgreSQL, authorization and Workflow execution; no real-model 
   Rollback pauses admission/dispatch and retains data/evidence. Never expose a pre-enforcement
   build or replay/undo an uncertain external Action as rollback.
 
-## Decision requested
+## Recorded decision
 
 `批准 CR-S5-001 A（A1+A2）` authorizes only the above TEST publication/entry/permission semantics
 and corresponding baseline/contract implementation. It does not approve PROD, S6, new dependencies,
-Figma redesign, destructive operations, push or PR. Until approval, S5 remains stopped before
-implementation; the test-seam confirmation is retained and does not need repeating.
+Figma redesign, destructive operations, push or PR. The approval resolves this stop;
+implementation resumes with the already-confirmed public test seams.

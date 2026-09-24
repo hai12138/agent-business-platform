@@ -1,5 +1,11 @@
 # Architecture Baseline
 
+CR-S5-001 A1+A2 (approved 2026-09-24) adds separate TEST publication/evidence and Agent runtime
+availability records without rewriting Frozen payloads/hashes. Current platform authorization
+still gates DSH Tool -> Platform BusinessCapabilityRuntime -> S3/S4. Conversation start uses a
+stored, explicitly confirmed Human intent; no Service impersonation or tool-private business write.
+New Gateway artifacts retain wire v1 compatibility and historical artifact provenance/Core pins.
+
 ## System shape
 
 V1 is an independently deployed customer installation. The architecture separates a platform

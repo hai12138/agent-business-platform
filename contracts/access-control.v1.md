@@ -76,6 +76,16 @@ not a production server. No request parameter or environment switch disables enf
 
 ## Writes, version and rollback
 
+Approved CR-S5-001 A1+A2 adds finite Platform catalog entries `business_publication`
+read/test/publish/disable, `agent_definition` read/create/update/freeze and `agent_test_runtime`
+read/test/deploy/disable; Business `business_capability` query/action remains exact
+Business/Version-scoped. None is a bootstrap grant or alias of an old action. Current S1 policy
+administration may explicitly grant them; catalog membership does not implement a target endpoint.
+The initial S5 AgentAuthorization Service is a trusted application seam for already-resolved
+Platform targets in TEST, not an authentication API or proof that an arbitrary target exists.
+No Agent/publication/Conversation HTTP operation is added in that checkpoint. Full entry and
+runtime composition/evidence remain tracked in `docs/tasks/S5-agent-runtime.md`.
+
 Approved CR-S3-001 A2 adds Business-domain `human_task` actions `submit`, `release`, `transfer`,
 `delegate`, `add_participant`, `withdraw`, `cancel` alongside read/claim/complete/approve/reject/
 return. An old complete/execute grant authorizes none of these new actions. They are independently

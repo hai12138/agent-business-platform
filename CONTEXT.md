@@ -162,6 +162,25 @@ A governed composition of Published Business Capabilities, interaction settings,
 model policy.
 _Avoid_: Business Definition, workflow editor
 
+**TEST Publication**:
+An explicit evidence-backed eligibility record for an immutable Business Capability in TEST,
+separate from its Frozen source and from any future PROD release approval.
+_Avoid_: Freeze, test success alone, Production Ready
+
+**Agent Version**:
+An immutable snapshot of an Agent configuration and its exact Published Business Capability
+and knowledge/model policy references, separate from environment-specific availability.
+_Avoid_: Editable Agent Draft, latest dependency
+
+**Agent Entry Policy**:
+The current audience, access and channel conditions for entering an Agent, never a grant to
+execute its Business Capabilities.
+_Avoid_: Business Permission, administrator ownership
+
+**Conversation**:
+An owner-bound interaction history referencing one Agent Version and shared Runtime facts.
+_Avoid_: Business Instance, copied task, authoritative Business Fact
+
 **Generic Plugin**:
 Reusable infrastructure with no embedded Business semantics.
 _Avoid_: Business module, Business Capability

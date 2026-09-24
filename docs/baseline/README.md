@@ -29,6 +29,11 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S5-001 A1+A2 was explicitly approved on 2026-09-24. It permits separate evidence-based TEST
+publication/Agent availability, finite independently granted S5 actions, owner-only Conversation
+and explicit entry policy. Frozen is still not Published; bootstrap grants and PROD gates stay
+unchanged. Exact scope: `docs/tasks/CR-S5-001-test-publication-and-authority.md`.
+
 CR-S4-002 A1+A2 was explicitly approved on 2026-09-23. Existing I02/I04/I07 dialogs may collect
 bounded mandatory governed Binding fields; no new navigation, backend DTO, migration, dependency,
 permission or operator-network admission. See UI Baseline and `docs/tasks/CR-S4-002-integration-configuration-ui.md`.

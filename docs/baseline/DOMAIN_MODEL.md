@@ -113,6 +113,11 @@ permissions, input/output and dependencies remain visible.
 
 ### Agent and Agent Version
 
+Approved CR-S5-001 distinguishes an evidence-backed TEST publication from both a Frozen candidate
+and future PROD eligibility. TEST publication pins immutable Business Capability mappings and
+dependencies; separate TEST Agent runtime availability pins an immutable Agent Version. Disable
+blocks new dispatch without erasing history, cancelling workflows or removing independent My Work.
+
 Agent composes Published Business Capabilities with interaction instructions, Extra Knowledge,
 model policy and channel/access configuration. An immutable Agent Version references exact
 capability and dependency versions; it does not own or redefine the underlying Business.
