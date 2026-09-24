@@ -1,0 +1,81 @@
+# Agent assembly — v1
+
+Authority: S5 and approved CR-S5-001 A1+A2. This is TEST authoring, not runtime availability,
+PROD release or S6 model/knowledge governance. Business definitions and S1 grants are unchanged.
+
+## Content and identity
+
+An Agent has a platform-generated stable ID and a revisioned active configuration. Each accepted
+revision is retained. Configuration is closed: name, description, instruction, an exact model
+policy reference, individually selected TEST publication IDs, extra knowledge references, Web/H5
+channel intent and a bounded authorized-intent router configuration. Ambiguity and no-match require
+clarification; the configuration cannot turn off server authorization or introduce a business rule.
+Duplicate references reject. Drafts may be incomplete; freezing requires at least one exact
+published capability, a model policy reference and nonempty channel intent.
+
+Selected Businesses are a grouping of selected capabilities, not a second authoring source or a
+whole-Business wildcard. A builder cannot supply dependency hashes, authoritative snapshots,
+Workflow, Rule, Permission, Data/UI Schema, SLA, Trigger, Enterprise Binding or Business Status.
+Business-owned capability mappings remain owned by the publication service.
+
+Freeze resolves every selected publication server-side with current availability and authoritative
+Business dependency checks. Frozen candidates, unpublished versions and Enterprise Capability IDs
+are not publication IDs. The immutable Agent Version includes the configuration and exact
+publication/candidate/digest, Business ID/Version/hash and capability ID/version. Repeat freeze of
+the current revision returns the same version only after current checks. Editing the active draft
+never rewrites an older version. Optimistic revision conflicts reject without partial history.
+
+Model policy and knowledge references pin platform IDs and explicit versions only. Saving or
+freezing them does not assert that a registry, provider, RAG result or test adapter is available.
+Runtime testing/admission must separately resolve that boundary and deny unresolved references.
+This slice creates no model/knowledge resources and supplies no fabricated S6 evidence.
+
+## Authority and separation
+
+All application commands require a current verified Human and independent TEST
+`agent_definition/create`, `read`, `update` or `freeze`. Creation has no pre-existing target;
+other commands resolve the stable Agent ID. Reads/history/versions use read authority. Listing
+filters each row by current read authority without exposing an unfiltered total. Creator status
+and bootstrap administrator status confer no implicit grant, entry policy or Business execution.
+
+Channel intent is immutable configuration intent, not an active channel/audience grant. Mutable
+TEST availability, access/exposure/audience policy and its own matching execution test evidence
+remain separate runtime records. A Frozen Agent Version or a passing Business publication test
+cannot enable an Agent. No deployment/enable command is provided by this authoring slice.
+
+## HTTP
+
+Base: `/v1/agents`. All routes use the existing verified Human HTTP boundary and generated OpenAPI.
+
+| Method/path | Closed input | Independent action |
+| --- | --- | --- |
+| POST base | AgentConfiguration | `agent_definition/create` |
+| GET base | bounded limit/offset | per-row `agent_definition/read` |
+| GET `/{id}` | None | `agent_definition/read` |
+| PUT `/{id}/draft` | expected_revision, configuration | `agent_definition/update` |
+| GET `/{id}/revisions` | None | `agent_definition/read` |
+| POST `/{id}/versions` | expected_revision, confirmed: true | `agent_definition/freeze` |
+| GET `/{id}/versions` | None | `agent_definition/read` |
+| GET `/{id}/versions/{version_id}` | None | `agent_definition/read` |
+
+Unauthenticated requests return 401; denied authority 403; missing objects 404; closed-input
+violations 422; stale revisions or unavailable dependencies 409. Unconfigured services fail 503.
+No public route accepts an actor, dependency snapshot, successful test flag or runtime activation.
+
+## Persistence and rollback
+
+Migration `0031_agent_assembly` owns `platform_agent`: current drafts, immutable revisions,
+versions and exact dependency references, plus atomic Outbox events. All SQL uses bound parameters
+and the existing shared platform transaction/security latch. Source guards prevent arbitrary
+version/configuration/publication substitutions; restrictive references retain Human and source
+Business/publication history. No provider-private database or new dependency is accessed.
+
+Operational rollback stops Agent admission and retains history. Down is disposable-fixture-only,
+transactional and restrictive, with no CASCADE; future downstream references must block it.
+Application construction does not migrate, grant permissions, create an Agent or activate runtime.
+
+## Checkpoint limitation
+
+This contract initially covers authoring and exact assembly only. Agent execution test evidence,
+TEST runtime configuration, entry policy, Conversation/Router and Gateway execution belong to
+following S5 slices; their absence is not represented as a successful runtime deployment.

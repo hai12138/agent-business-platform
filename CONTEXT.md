@@ -191,6 +191,11 @@ An immutable snapshot of an Agent configuration and its exact Published Business
 and knowledge/model policy references, separate from environment-specific availability.
 _Avoid_: Editable Agent Draft, latest dependency
 
+**Agent Draft**:
+The revisioned editable composition of selected Published Business Capabilities and interaction
+configuration; it does not redefine any selected Business or grant runtime availability.
+_Avoid_: Business Draft, deployed Agent, whole-Business capability
+
 **Agent Entry Policy**:
 The current audience, access and channel conditions for entering an Agent, never a grant to
 execute its Business Capabilities.

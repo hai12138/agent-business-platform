@@ -1,0 +1,97 @@
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import Field
+
+from agent_platform_api.authorization.api import get_access
+from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.business.domain import Definition
+
+from .assembly import AgentAssemblyService
+from .domain import Agent, AgentConfiguration, AgentRevision, AgentVersion
+from .errors import AgentError
+
+router = APIRouter(prefix="/v1/agents", tags=["agents"])
+
+
+class UpdateAgent(Definition):
+    expected_revision: int = Field(ge=1)
+    configuration: AgentConfiguration
+
+
+class FreezeAgent(Definition):
+    expected_revision: int = Field(ge=1)
+    confirmed: Literal[True]
+
+
+def get_service(request: Request) -> AgentAssemblyService:
+    get_access(request)
+    service = getattr(request.app.state, "agent_assembly", None)
+    if not isinstance(service, AgentAssemblyService):
+        raise HTTPException(503, "agent service is not configured")
+    return service
+
+
+def get_subject(request: Request) -> Subject:
+    return get_access(request).current_subject()
+
+
+Service = Annotated[AgentAssemblyService, Depends(get_service)]
+Actor = Annotated[Subject, Depends(get_subject)]
+
+
+@router.post("", response_model=Agent, status_code=201)
+def create(body: AgentConfiguration, service: Service, actor: Actor) -> Agent:
+    return service.create(body, subject=actor, trace_id=uuid4())
+
+
+@router.get("", response_model=tuple[Agent, ...])
+def agents(
+    service: Service,
+    actor: Actor,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[Agent, ...]:
+    return service.list_agents(subject=actor, trace_id=uuid4(), limit=limit, offset=offset)
+
+
+@router.get("/{agent_id}", response_model=Agent)
+def agent(agent_id: UUID, service: Service, actor: Actor) -> Agent:
+    return service.get(agent_id, subject=actor, trace_id=uuid4())
+
+
+@router.put("/{agent_id}/draft", response_model=Agent)
+def update(agent_id: UUID, body: UpdateAgent, service: Service, actor: Actor) -> Agent:
+    return service.update(
+        agent_id, body.expected_revision, body.configuration, subject=actor, trace_id=uuid4()
+    )
+
+
+@router.get("/{agent_id}/revisions", response_model=tuple[AgentRevision, ...])
+def history(agent_id: UUID, service: Service, actor: Actor) -> tuple[AgentRevision, ...]:
+    return service.history(agent_id, subject=actor, trace_id=uuid4())
+
+
+@router.post("/{agent_id}/versions", response_model=AgentVersion, status_code=201)
+def freeze(agent_id: UUID, body: FreezeAgent, service: Service, actor: Actor) -> AgentVersion:
+    return service.freeze(agent_id, body.expected_revision, subject=actor, trace_id=uuid4())
+
+
+@router.get("/{agent_id}/versions", response_model=tuple[AgentVersion, ...])
+def versions(agent_id: UUID, service: Service, actor: Actor) -> tuple[AgentVersion, ...]:
+    return service.versions(agent_id, subject=actor, trace_id=uuid4())
+
+
+@router.get("/{agent_id}/versions/{version_id}", response_model=AgentVersion)
+def version(agent_id: UUID, version_id: UUID, service: Service, actor: Actor) -> AgentVersion:
+    return service.version(agent_id, version_id, subject=actor, trace_id=uuid4())
+
+
+async def agent_error(_request: Request, error: Exception) -> JSONResponse:
+    code = str(error) if isinstance(error, AgentError) else "agent_unavailable"
+    return JSONResponse(
+        status_code=404 if code.endswith("_not_found") else 409,
+        content={"code": code, "detail": "Agent operation rejected."},
+    )

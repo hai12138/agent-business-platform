@@ -56,7 +56,45 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1g — durable Action publication evidence (implementation continues)
+## CP2a — Agent authoring and exact assembly (local checkpoint)
+
+Added a stable Agent aggregate, closed editable configuration, immutable revision history and exact
+Agent Versions. The assembly unit is an individual TEST publication: a single Agent can select
+multiple capabilities from one Business and multiple Businesses without implicitly expanding the
+remaining capabilities. Freeze reloads current publication/dependency facts and stores exact
+IDs/hashes. Matching current-revision freezes return one stable version; later draft edits do not
+rewrite it. Disabled dependencies prevent another freeze while historical reads remain intact.
+
+Agent management requires independent current agent_definition actions. Bootstrap/ownership grants
+nothing; Service and disabled Human cannot author/read/list. HTTP inputs reject actor nomination,
+Business definitions, authoritative snapshots and test/availability flags. Model/knowledge refs are
+exact content references only (moving aliases reject), not proof of provider or S6 availability.
+Runtime availability/entry policy and Agent-specific execution evidence remain separate, not yet
+implemented by this checkpoint; no Agent deploy/enable API or automatic activation is present.
+
+Migration 0031 owns platform_agent drafts/revisions/versions, exact dependency edges and Outbox.
+Source guards and restrictive references bind immutable content to accepted revisions and actual
+published capabilities. Public tests verify optimistic revision conflict, cross-Business selection,
+forged associations, stale/disabled authority, create/update/freeze Outbox rollback, up/down/up source
+preservation and atomic rollback refusal with downstream references. Contract: agent-assembly.v1.md;
+OpenAPI derives from closed Agent DTOs. No old migration, original regression assertion, dependency,
+Business contract, frontend page or protected work changed.
+
+Combined Agent unit/PostgreSQL/HTTP/migration and publication/current-authority regression:
+**49 passed in 38.31 seconds**, no skips. Ruff and strict mypy (355 files), baseline validator and
+offline uv consistency (31 packages) passed. Frontend lint/typecheck/build and
+285 tests / 62 files passed during this checkpoint; existing >500 kB warning remains. Complete
+backend and guardrail regression: **951 passed in 683.43 seconds**, real isolated PostgreSQL,
+no failures/skips. The unchanged frozen Gateway suite passed **25 tests in 17.73 seconds** and,
+serially afterward, **2 S4/PostgreSQL compatibility tests in 6.22 seconds**; original artifact
+hash and source pin are unchanged. All 32 protected paths match this continuation's captured hashes
+and remain unstaged. These are regression results, not the new S5 forwarding/Agent E2Es. Formal Figma
+A03 (28:343) design context and screenshot were read live for later integration; no UI edit or
+browser visual comparison was performed. No S5 Gateway/Flowable E2E, human visual approval or
+whole-Epic acceptance is claimed.
+NEXT READY: separate Agent TEST runtime/entry and Conversation-bound execution, then CP3-CP7.
+
+## CP1g — durable Action publication evidence (`d927373`)
 
 Added explicit server-recorded Start/task Action evidence and migration 0030. The owning service
 reloads a succeeded S3 command under current owner/TEST/capability/S3 authority, including after

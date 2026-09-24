@@ -4,8 +4,11 @@ from typing import Literal, TypedDict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .agent.api import agent_error
+from .agent.api import router as agent_router
+from .agent.assembly import AgentAssemblyService
 from .agent.composition import build_publication_services
-from .agent.errors import PublicationError
+from .agent.errors import AgentError, PublicationError
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
 from .authorization.api import router as access_router
@@ -43,6 +46,7 @@ from .organization.errors import (
 )
 from .organization.service import OrganizationService
 from .persistence.access_machine import PostgresMachineDirectory
+from .persistence.agent_repository import PostgresAgentRepository
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
@@ -121,6 +125,8 @@ def create_app(
     application.include_router(capability_runtime_router)
     application.include_router(egress_router)
     application.include_router(publication_router)
+    application.include_router(agent_router)
+    application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
     if database_url:
@@ -184,6 +190,10 @@ def create_app(
             )
             application.state.publication_services = build_publication_services(
                 database_url, application.state.modeling_service, access_application
+            )
+            application.state.agent_assembly = AgentAssemblyService(
+                PostgresAgentRepository(database_url),
+                application.state.publication_services.publications,
             )
         application.add_middleware(AccessMiddleware, access=access_application)
         if machine_administration is None and database_url:
