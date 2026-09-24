@@ -56,7 +56,40 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP2b — current TEST entry configuration (implementation continues)
+## CP3a — owner-bound Conversation and context foundation (implementation continues)
+
+Added Conversation Service/Repository/HTTP and migration 0033 with fixed Human owner, exact
+Agent Version/hash, immutable creation mode/request and retained creation-time entry policy reference.
+Current entry is rechecked on create/retry/read/list/history/archive; old policy snapshots grant
+nothing. Owner-filtered listing exposes no cross-owner total. Archive retains all source/history
+facts and does not undo Business execution. Normal entry remains unavailable until matching Agent
+runtime evidence is implemented. Explicit candidate-test creation is separately authenticated and
+requires current agent_test_runtime/test plus selector/audience/channel; it is not a denied-runtime
+fallback or a worker/tool endpoint. No caller may supply owner, mode or successful-test fields.
+
+ContextBuilder emits agent-context/1 with seven typed immutable provenance/trust layers. It verifies
+the exact Agent snapshot, selected capability subset and Runtime Business/version/task associations.
+All text remains subordinate to platform policy and cannot grant permissions, confirm Human intent
+or become a Business Fact. There is no model/Provider call, secret storage, implicit capability
+selection or S6 feature. Contract: conversation.v1.md. Eligibility, sensitive-data filtering/egress,
+messages, routing and execution integration remain subsequent slices.
+
+Public Conversation Service/HTTP/repository/migration scenarios: **14 passed in 39.15 seconds** with
+real isolated PostgreSQL, no skips. ContextBuilder: **23 unit tests passed in 0.16 seconds**.
+Both service and HTTP tracers first failed on missing implementation/routes. Source forgery,
+Service owner, stale entry snapshot, mode rewriting, Outbox failure, immutable history and restrictive
+rollback are covered. Ruff and full-target mypy passed (374 files). Previous entry/Agent/S1 HTTP
+regression was **32 passed in 24.25 seconds**; full S5 regression/real execution/browser gates remain.
+
+The first HTTP patch was blocked by automatic safety review over perceived candidate-test scope.
+Read-only checks of the already-approved CR (independent TEST action, existing Agent test UI and
+ordinary APIs) and the actual Human/entry call chain supplied missing authority evidence. Re-review
+allowed the same bounded patch; no bypass or new permission decision was introduced. Protected
+paths and the old Gateway artifact remain untouched. This is not whole-Epic acceptance.
+NEXT READY: persisted Messages/Turns, deterministic prefilter/router/clarification and Human intent,
+then real forwarding and matching runtime availability plus remaining CP4-CP7 acceptance.
+
+## CP2b — current TEST entry configuration (`da9c295`)
 
 Added a separate revisioned runtime configuration for an exact Agent Version/hash, with closed
 Human-or-Business-Role selectors intersected with explicit TEST Human audience and Web/H5 channels.
