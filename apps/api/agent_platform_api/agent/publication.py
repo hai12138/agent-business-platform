@@ -1,0 +1,257 @@
+from contextlib import AbstractContextManager
+from datetime import UTC, datetime
+from typing import Literal, Protocol, Self
+from uuid import UUID, uuid4
+
+from pydantic import Field, model_validator
+
+from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.business.domain import CapabilityDeclarationV4, Definition, TaskActionName
+from agent_platform_api.business.readiness import evaluate
+from agent_platform_api.business.service import ModelingService
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.runtime.query_models import InstancePage
+
+from .authorization import AgentAuthorization
+from .errors import PublicationError
+
+
+class CapabilityMapping(Definition):
+    business_id: UUID
+    business_version_id: UUID
+    capability_id: UUID
+    operation: Literal["instances", "instance", "task", "start", "task_action"]
+    node_id: str | None = Field(default=None, min_length=1, max_length=160)
+    task_action: TaskActionName | None = None
+
+    @model_validator(mode="after")
+    def explicit_target(self) -> Self:
+        if (self.operation in ("task", "task_action")) != (self.node_id is not None):
+            raise ValueError("task_mapping_requires_exact_node")
+        if (self.operation == "task_action") != (self.task_action is not None):
+            raise ValueError("task_mapping_requires_exact_action")
+        return self
+
+
+class PublicationCandidate(Definition):
+    id: UUID
+    mapping: CapabilityMapping
+    declaration: CapabilityDeclarationV4
+    business_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+    created_by: UUID
+    created_at: datetime
+
+
+class PublicationTest(Definition):
+    id: UUID
+    candidate_id: UUID
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+    state: Literal["passed", "failed"]
+    execution_ref: UUID
+    actor_id: UUID
+    trace_id: UUID
+    created_at: datetime
+
+
+class QueryExecutionEvidence(Definition):
+    id: UUID
+    candidate_id: UUID
+    digest: str = Field(pattern="^[a-f0-9]{64}$")
+    actor_id: UUID
+    trace_id: UUID
+    result: InstancePage
+    created_at: datetime
+
+
+class TestPublication(Definition):
+    id: UUID
+    candidate_id: UUID
+    test_id: UUID
+    enabled: bool = True
+    revision: int = Field(default=1, ge=1)
+    published_by: UUID
+    published_at: datetime
+
+
+class PublicationEvent(Definition):
+    id: UUID
+    aggregate_id: UUID
+    operation: str
+    actor_id: UUID
+    trace_id: UUID
+    occurred_at: datetime
+
+
+class PublicationRepository(Protocol):
+    def transaction(self) -> AbstractContextManager[None]: ...
+    def candidate(self, identifier: UUID) -> PublicationCandidate: ...
+    def find_candidate(self, digest: str) -> PublicationCandidate | None: ...
+    def add_candidate(self, candidate: PublicationCandidate, trace_id: UUID) -> None: ...
+    def passing_test(self, candidate_id: UUID, digest: str) -> PublicationTest | None: ...
+    def record_query_test(
+        self, evidence: QueryExecutionEvidence, test: PublicationTest
+    ) -> None: ...
+    def publications(self) -> tuple[TestPublication, ...]: ...
+    def publication(self, identifier: UUID) -> TestPublication: ...
+    def disable(self, identifier: UUID, actor_id: UUID, trace_id: UUID) -> TestPublication: ...
+    def add_publication(self, publication: TestPublication, trace_id: UUID) -> None: ...
+    def events(self, aggregate_id: UUID) -> tuple[PublicationEvent, ...]: ...
+
+
+class BusinessPublicationService:
+    def __init__(
+        self,
+        repository: PublicationRepository,
+        modeling: ModelingService,
+        authority: AgentAuthorization,
+    ) -> None:
+        self.repository, self.modeling, self.authority = repository, modeling, authority
+
+    def prepare(
+        self, mapping: CapabilityMapping, *, subject: Subject, trace_id: UUID
+    ) -> PublicationCandidate:
+        with self.repository.transaction():
+            self.authority.require_platform(
+                subject, "business_publication", "test", mapping.business_version_id, trace_id
+            )
+            version = self.modeling.version(mapping.business_id, mapping.business_version_id)
+            readiness = evaluate(version.blueprint, self.modeling.resolver)
+            if not readiness.test_ready or readiness.evidence_origin != "authoritative":
+                raise PublicationError("authoritative_dependencies_required")
+            declaration = next(
+                (c for c in version.blueprint.capabilities if c.id == mapping.capability_id), None
+            )
+            if not isinstance(declaration, CapabilityDeclarationV4):
+                raise PublicationError("resolved_capability_requirement_required")
+            requirement = declaration.authorization_requirement
+            query = mapping.operation in ("instances", "instance", "task")
+            if query != (declaration.kind == "Query"):
+                raise PublicationError("mapping_kind_mismatch")
+            if not query and requirement.workflow_operation != (
+                mapping.task_action or mapping.operation
+            ):
+                raise PublicationError("mapping_action_mismatch")
+            if mapping.node_id:
+                runtime = version.blueprint.runtime_definition
+                node = (
+                    next((t for t in runtime.human_tasks if t.node_id == mapping.node_id), None)
+                    if runtime
+                    else None
+                )
+                if node is None or (
+                    mapping.task_action
+                    and not any(a.action == mapping.task_action for a in node.actions)
+                ):
+                    raise PublicationError("mapping_task_not_declared")
+            digest = snapshot_hash(
+                {
+                    "mapping": mapping.model_dump(mode="json"),
+                    "business_hash": version.integrity_hash,
+                    "declaration": declaration.model_dump(mode="json"),
+                }
+            )
+            previous = self.repository.find_candidate(digest)
+            if previous:
+                return previous
+            candidate = PublicationCandidate(
+                id=uuid4(),
+                mapping=mapping,
+                declaration=declaration,
+                business_hash=version.integrity_hash,
+                digest=digest,
+                created_by=subject.id,
+                created_at=datetime.now(UTC),
+            )
+            self.repository.add_candidate(candidate, trace_id)
+            return candidate
+
+    def publish(self, candidate_id: UUID, *, subject: Subject, trace_id: UUID) -> TestPublication:
+        with self.repository.transaction():
+            candidate = self.repository.candidate(candidate_id)
+            self.authority.require_platform(
+                subject,
+                "business_publication",
+                "publish",
+                candidate.mapping.business_version_id,
+                trace_id,
+            )
+            version = self.modeling.version(
+                candidate.mapping.business_id, candidate.mapping.business_version_id
+            )
+            readiness = evaluate(version.blueprint, self.modeling.resolver)
+            if (
+                version.integrity_hash != candidate.business_hash
+                or not readiness.test_ready
+                or readiness.evidence_origin != "authoritative"
+            ):
+                raise PublicationError("authoritative_dependencies_required")
+            evidence = self.repository.passing_test(candidate.id, candidate.digest)
+            if evidence is None:
+                raise PublicationError("passing_execution_evidence_required")
+            existing = next(
+                (p for p in self.repository.publications() if p.candidate_id == candidate.id), None
+            )
+            if existing:
+                return existing
+            publication = TestPublication(
+                id=uuid4(),
+                candidate_id=candidate.id,
+                test_id=evidence.id,
+                published_by=subject.id,
+                published_at=datetime.now(UTC),
+            )
+            self.repository.add_publication(publication, trace_id)
+            return publication
+
+    def resolve_available(self, publication_id: UUID) -> PublicationCandidate:
+        """Trusted runtime lookup; callers must independently authorize the Human and action."""
+        with self.repository.transaction():
+            publication = self.repository.publication(publication_id)
+            if not publication.enabled:
+                raise PublicationError("publication_disabled")
+            candidate = self.repository.candidate(publication.candidate_id)
+            version = self.modeling.version(
+                candidate.mapping.business_id, candidate.mapping.business_version_id
+            )
+            readiness = evaluate(version.blueprint, self.modeling.resolver)
+            if (
+                version.integrity_hash != candidate.business_hash
+                or not readiness.test_ready
+                or readiness.evidence_origin != "authoritative"
+            ):
+                raise PublicationError("authoritative_dependencies_required")
+            return candidate
+
+    def disable(self, publication_id: UUID, *, subject: Subject, trace_id: UUID) -> TestPublication:
+        with self.repository.transaction():
+            publication = self.repository.publication(publication_id)
+            candidate = self.repository.candidate(publication.candidate_id)
+            self.authority.require_platform(
+                subject,
+                "business_publication",
+                "disable",
+                candidate.mapping.business_version_id,
+                trace_id,
+            )
+            return self.repository.disable(publication_id, subject.id, trace_id)
+
+    def read_candidate(
+        self, candidate_id: UUID, *, subject: Subject, trace_id: UUID
+    ) -> PublicationCandidate:
+        with self.repository.transaction():
+            candidate = self.repository.candidate(candidate_id)
+            self.authority.require_platform(
+                subject,
+                "business_publication",
+                "read",
+                candidate.mapping.business_version_id,
+                trace_id,
+            )
+            return candidate
+
+    def read(self, publication_id: UUID, *, subject: Subject, trace_id: UUID) -> TestPublication:
+        with self.repository.transaction():
+            publication = self.repository.publication(publication_id)
+            self.read_candidate(publication.candidate_id, subject=subject, trace_id=trace_id)
+            return publication

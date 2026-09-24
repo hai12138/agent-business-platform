@@ -4,6 +4,10 @@ from typing import Literal, TypedDict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .agent.composition import build_publication_services
+from .agent.errors import PublicationError
+from .agent.publication_api import publication_error
+from .agent.publication_api import router as publication_router
 from .authorization.api import router as access_router
 from .authorization.application import AccessApplication
 from .authorization.configuration import build_access_application_from_environment
@@ -116,6 +120,8 @@ def create_app(
     application.include_router(capability_router)
     application.include_router(capability_runtime_router)
     application.include_router(egress_router)
+    application.include_router(publication_router)
+    application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
     if database_url:
         application.state.egress_repository = PostgresEgressRepository(database_url)
@@ -175,6 +181,9 @@ def create_app(
                     ),
                 ),
                 PostgresTaskCommandRepository(database_url),
+            )
+            application.state.publication_services = build_publication_services(
+                database_url, application.state.modeling_service, access_application
             )
         application.add_middleware(AccessMiddleware, access=access_application)
         if machine_administration is None and database_url:

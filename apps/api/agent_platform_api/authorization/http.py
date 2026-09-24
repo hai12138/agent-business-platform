@@ -390,6 +390,16 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/(?:workflow-deployments|runtime-commands|business-instances)/[^/]+", path
     ):
         return _Route(None)
+    # Exact S5 routes authenticate here; application services enforce independent TEST grants.
+    if method == "POST" and re.fullmatch(
+        r"/v1/business-capability-publications/(?:candidates(?:/[^/]+/(?:tests|publish))?|[^/]+/disable)",
+        path,
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/business-capability-publications/(?:candidates/[^/]+|[^/]+)", path
+    ):
+        return _Route(None)
     # S2 commands have their own typed Application boundary, reusing this verified transaction.
     if path == "/v1/businesses" and method in ("GET", "POST"):
         return _Route(None)

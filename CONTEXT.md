@@ -170,6 +170,8 @@ _Avoid_: Business Definition, workflow editor
 **TEST Publication**:
 An explicit evidence-backed eligibility record for an immutable Business Capability in TEST,
 separate from its Frozen source and from any future PROD release approval.
+Its current availability is separate from immutable publication content and execution evidence;
+disabling availability preserves the source version and historical facts.
 _Avoid_: Freeze, test success alone, Production Ready
 
 **Agent Version**:

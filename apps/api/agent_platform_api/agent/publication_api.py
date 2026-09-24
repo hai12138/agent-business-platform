@@ -1,0 +1,83 @@
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from agent_platform_api.authorization.api import get_access
+from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.business.domain import Definition
+
+from .composition import PublicationServices
+from .errors import PublicationError
+from .publication import CapabilityMapping, PublicationCandidate, PublicationTest, TestPublication
+
+router = APIRouter(prefix="/v1/business-capability-publications", tags=["business-publication"])
+
+
+class TestQueryRequest(Definition):
+    """No client-supplied evidence, authority, target facts or success flag."""
+
+
+class PublicationConfirmation(Definition):
+    confirmed: Literal[True]
+
+
+def get_services(request: Request) -> PublicationServices:
+    get_access(request)
+    services = getattr(request.app.state, "publication_services", None)
+    if not isinstance(services, PublicationServices):
+        raise HTTPException(503, "publication service is not configured")
+    return services
+
+
+def get_subject(request: Request) -> Subject:
+    return get_access(request).current_subject()
+
+
+Services = Annotated[PublicationServices, Depends(get_services)]
+Actor = Annotated[Subject, Depends(get_subject)]
+
+
+@router.post("/candidates", response_model=PublicationCandidate, status_code=201)
+def prepare(body: CapabilityMapping, services: Services, actor: Actor) -> PublicationCandidate:
+    return services.publications.prepare(body, subject=actor, trace_id=uuid4())
+
+
+@router.get("/candidates/{candidate_id}", response_model=PublicationCandidate)
+def candidate(candidate_id: UUID, services: Services, actor: Actor) -> PublicationCandidate:
+    return services.publications.read_candidate(candidate_id, subject=actor, trace_id=uuid4())
+
+
+@router.post("/candidates/{candidate_id}/tests", response_model=PublicationTest, status_code=201)
+def test_query(
+    candidate_id: UUID, body: TestQueryRequest, services: Services, actor: Actor
+) -> PublicationTest:
+    return services.testing.query(candidate_id, subject=actor, trace_id=uuid4())
+
+
+@router.post("/candidates/{candidate_id}/publish", response_model=TestPublication, status_code=201)
+def publish(
+    candidate_id: UUID, body: PublicationConfirmation, services: Services, actor: Actor
+) -> TestPublication:
+    return services.publications.publish(candidate_id, subject=actor, trace_id=uuid4())
+
+
+@router.get("/{publication_id}", response_model=TestPublication)
+def publication(publication_id: UUID, services: Services, actor: Actor) -> TestPublication:
+    return services.publications.read(publication_id, subject=actor, trace_id=uuid4())
+
+
+@router.post("/{publication_id}/disable", response_model=TestPublication)
+def disable(
+    publication_id: UUID, body: PublicationConfirmation, services: Services, actor: Actor
+) -> TestPublication:
+    return services.publications.disable(publication_id, subject=actor, trace_id=uuid4())
+
+
+async def publication_error(_request: Request, error: Exception) -> JSONResponse:
+    code = str(error) if isinstance(error, PublicationError) else "publication_unavailable"
+    return JSONResponse(
+        status_code=404 if code.endswith("_not_found") else 409,
+        content={"code": code, "detail": "Publication operation rejected."},
+    )

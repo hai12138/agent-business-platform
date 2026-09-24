@@ -56,7 +56,43 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1b — approved requirement/grant separation
+## CP1c — query TEST publication checkpoint (implementation continues)
+
+Added owned `platform_publication` migration 0027 and Domain/Service/Repository/HTTP layers.
+Candidates pin exact immutable Business/Version/declaration/mapping hashes; current dependency
+validation and independently granted TEST authority are mandatory. Existing S3 PostgreSQL
+instance queries produce durable execution results and matching test receipts. Client-supplied
+success flags reject. Explicit publish is evidence-backed and idempotent; separate disable state
+immediately prevents new resolution while preserving all immutable content and prior facts.
+
+Source guards reject cross-Business version substitution; restrictive/composite references bind
+actors, exact candidate digests and passing receipts. Lifecycle changes and events are atomic,
+including tested Outbox failure rollback. Disabling a required role prevents new resolution or
+publication; explicit administrative disable remains possible when dependencies are unavailable.
+The API uses the current verified Human boundary and adds no bootstrap grant or unauthenticated
+execution seam. No dependency or old migration/test file changed.
+
+Public tests: 4 PostgreSQL/HTTP/migration scenarios passed (6.46 seconds), covering admission,
+missing evidence, wrong source association, request-flag rejection, current dependency failure,
+duplicate publication/disable, atomic Outbox failure and up/down/up with downstream-reference
+protection. Ruff and strict mypy passed (326 files). Frontend lint/typecheck/build passed;
+285 tests / 62 files passed, with the existing >500 kB bundle warning. Complete unchanged backend
+and guardrail suite plus S5 tests: **868 passed in 566.86 seconds**, real isolated PostgreSQL,
+no failures/skips. Frozen Gateway regression: **25 passed in 20.45 seconds**, followed serially
+by **2 S4/PostgreSQL compatibility cases passed in 5.41 seconds**. The original fixed artifact
+hash, source pin and existing assertions are unchanged. Offline uv consistency: 31 packages;
+baseline validator passed. Dependency validator retains only its two prior mirror/candidate-pin
+limitations. All 32 protected hashes match the start snapshot and remain unstaged. Real Flowable,
+new S5 Gateway forwarding and browser/visual/anti-drift gates remain later CP7 work; these prior
+Gateway conformance tests do not prove Agent runtime or Business Action execution.
+
+Contract: `contracts/business-publication.v1.md`. Implemented execution evidence is currently
+`instances` Query only; actual empty query results are not Flowable Action or end-to-end Agent
+evidence. Remaining query targets, Action evidence, Agent/Conversation/Gateway/frontend and full
+CP7 gates remain required. This is not whole-Epic acceptance or a new approval stop.
+NEXT READY: continue CP1 exact-target queries and durable Action execution evidence, then CP2-CP7.
+
+## CP1b — approved requirement/grant separation (`f92ebdc`)
 
 Implemented opt-in Blueprint v4 with a closed capability authorization requirement, distinct
 from legacy permission references and S1 grants. Existing Business Role references are checked
