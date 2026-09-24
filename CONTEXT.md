@@ -181,6 +181,11 @@ It references Runtime facts and receipts; enqueue or command success alone is no
 evidence. Candidate TEST authority is separate from Conversation entry and normal Agent use.
 _Avoid_: Conversation confirmation, passing test receipt, copied Business Instance
 
+**Business Capability Action Evidence**:
+An immutable observation of a successful Runtime command matching one confirmed candidate TEST
+Action intent, distinct from the command itself and from explicit TEST publication.
+_Avoid_: Client success flag, enqueue receipt, automatic publication
+
 **Agent Version**:
 An immutable snapshot of an Agent configuration and its exact Published Business Capability
 and knowledge/model policy references, separate from environment-specific availability.

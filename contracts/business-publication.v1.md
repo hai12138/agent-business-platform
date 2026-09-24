@@ -3,9 +3,9 @@
 Authority: S5 and approved CR-S5-001/002 A1+A2. This is additive platform-owned publication
 state, not a change to Frozen Business payloads, legacy grants or the S7 PROD gate.
 Current implementation supports executed `instances`, `instance` and `task` Query evidence.
-Start/task candidate TEST Actions have durable intent/dispatch and receipt APIs. Converting those
-receipts into passing publication evidence remains a subsequent slice; Action publication still
-fails closed without it.
+Start/task candidate TEST Actions have durable intent/dispatch, receipt and explicit evidence APIs.
+Only a stored succeeded S3 command can supply matching Action publication evidence; pending,
+failed and unresolved commands fail closed. Recording evidence and publishing remain separate.
 
 ## Candidate and evidence
 
@@ -77,7 +77,11 @@ candidate/digest, dependency readiness, target and capability authority before e
 S3's independent checks remain mandatory. The trusted Port is not exposed over HTTP.
 
 An ActionIntent or succeeded S3 receipt alone does not create a `PublicationTest`, publish a
-capability or enable any Agent. Matching durable publication evidence remains a separate step.
+capability or enable any Agent. Explicit evidence recording reloads the stored receipt under the
+same current owner/TEST/Business/S3 checks, including after task completion and on retries. It
+atomically stores immutable Action execution evidence, a matching passing test and Outbox event.
+It never retries an external effect or accepts a caller-supplied receipt/success assertion.
+Unknown commands must first reconcile through S3; recording evidence itself is observation only.
 
 All routes require the existing verified Human HTTP boundary. Resource authority is the exact
 stored Business Version and environment is always TEST. ADMIN/bootstrap has no implicit grant.
@@ -92,6 +96,7 @@ Base: `/v1/business-capability-publications`.
 | POST `/candidates/{id}/tests` | QueryInput; no evidence flags | `business_publication/test`, plus current Business/S3 authority |
 | POST `/candidates/{id}/action-tests` | ActionInput; returns ActionIntent, 202 | `business_publication/test`, plus current Business/S3 authority |
 | GET `/action-tests/{id}` | None; returns current S3 CommandReceipt | Owner plus current TEST/Business/S3 authority |
+| POST `/action-tests/{id}/evidence` | Empty closed object; returns PublicationTest, 201 | Owner plus current TEST/Business/S3 authority |
 | POST `/candidates/{id}/publish` | `confirmed: true` | `business_publication/publish` |
 | GET `/{id}` | None | `business_publication/read` |
 | POST `/{id}/disable` | `confirmed: true` | `business_publication/disable` |
@@ -126,6 +131,15 @@ records linked to the exact command/admission, candidate digest and Human. Sourc
 S3 command kind, actor, Business/Version, TEST start fields/deployment or exact task request/node.
 No copy of authoritative task/instance state is introduced. Down is fixture-only and restrictive;
 operational rollback pauses workers and retains every command, binding and intent.
+
+`0030_capability_action_evidence` adds immutable Action execution receipts and a normalized
+Query/Action evidence index. Composite foreign keys bind tests to their exact candidate/digest;
+source guards compare every stored Action receipt field to its succeeded S3 command and bind the
+evidence/test actor. Existing Query payloads, tests and publication identities are unchanged;
+index backfill and subsequent Query registration preserve their original public contracts.
+Down is allowed only before any Action evidence exists, restoring the prior Query-only reference.
+Once Action evidence exists it refuses, even without publication; operational rollback pauses
+admission/dispatch and retains evidence. Unknown downstream references also block down atomically.
 
 ## Evidence limits at this checkpoint
 

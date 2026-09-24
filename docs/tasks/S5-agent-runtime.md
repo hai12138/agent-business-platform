@@ -56,7 +56,33 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1f — candidate TEST Action intents (implementation continues)
+## CP1g — durable Action publication evidence (implementation continues)
+
+Added explicit server-recorded Start/task Action evidence and migration 0030. The owning service
+reloads a succeeded S3 command under current owner/TEST/capability/S3 authority, including after
+task completion and on repeated requests. Evidence, passing test and Outbox event commit together;
+failure rolls all three back without changing the already successful Business effect. Pending,
+failed, unknown, forged or mismatched receipts cannot supply proof. Reconciliation remains S3's
+read-only recovery; evidence recording never replays an external Action or publishes automatically.
+
+HTTP POST action-tests/{id}/evidence accepts only an empty closed object and returns the matching
+PublicationTest. Database guards compare the complete receipt to the stored succeeded command;
+composite references preserve candidate/digest/actor. Query evidence/publications remain unchanged
+through normalized index backfill and subsequent registration. Down restores Query-only references
+only before any Action evidence exists; afterward it refuses and operational rollback retains all
+facts while pausing admission/dispatch. Downstream references block rollback atomically.
+
+Public tests cover Start/task success, explicit/idempotent evidence and publication, pending/failed/
+unknown denial, current permission revocation after completion, forged receipts and mismatched
+candidate/digest/actor, Outbox rollback, Query history compatibility and guarded migration down/up.
+External Workflow Ports are synthetic, not real Flowable or Agent/DSH E2E evidence. No new dependency,
+old migration rewrite, original regression assertion change or automatic grant was introduced.
+Ruff passed; strict mypy passed on 345 files; baseline validator and offline uv consistency passed.
+Combined real PostgreSQL/HTTP/migration/publication/query and unchanged S3 workflow/task regression:
+**48 passed in 129.27 seconds**, no skips. This is checkpoint evidence, not the full S5 acceptance.
+NEXT READY: CP2 Agent aggregate/assembly, then Conversation-bound runtime Actions and CP3-CP7.
+
+## CP1f — candidate TEST Action intents (`5818d8a`)
 
 Added Start/task Action input, immutable intent Service/Repository and migration 0029. A verified
 Human's explicit request pins the candidate, exact version/deployment/task, action, fields,

@@ -31,6 +31,10 @@ class PublicationConfirmation(Definition):
     confirmed: Literal[True]
 
 
+class ActionEvidenceRequest(Definition):
+    """Evidence is resolved server-side; no receipt, actor or result may be supplied."""
+
+
 def get_services(request: Request) -> PublicationServices:
     get_access(request)
     services = getattr(request.app.state, "publication_services", None)
@@ -83,6 +87,13 @@ def test_action(
 @router.get("/action-tests/{intent_id}", response_model=CommandReceipt)
 def action_test(intent_id: UUID, services: Services, actor: Actor) -> CommandReceipt:
     return services.actions.read(intent_id, subject=actor, trace_id=uuid4())
+
+
+@router.post("/action-tests/{intent_id}/evidence", response_model=PublicationTest, status_code=201)
+def action_evidence(
+    intent_id: UUID, body: ActionEvidenceRequest, services: Services, actor: Actor
+) -> PublicationTest:
+    return services.action_testing.record(intent_id, subject=actor, trace_id=uuid4())
 
 
 @router.get("/{publication_id}", response_model=TestPublication)

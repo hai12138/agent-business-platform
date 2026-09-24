@@ -2,6 +2,9 @@ from dataclasses import dataclass
 
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.business.service import ModelingService
+from agent_platform_api.persistence.action_evidence_repository import (
+    PostgresActionEvidenceRepository,
+)
 from agent_platform_api.persistence.action_intent_repository import PostgresActionIntentRepository
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
 from agent_platform_api.persistence.publication_repository import PostgresPublicationRepository
@@ -14,6 +17,7 @@ from agent_platform_api.runtime.queries import RuntimeQueries
 from agent_platform_api.runtime.task_action_service import TaskActionService
 from agent_platform_api.runtime.task_service import HumanTaskService
 
+from .action_evidence import BusinessCapabilityActionTesting
 from .authorization import AgentAuthorization, BusinessCapabilityAuthorization
 from .capability_actions import BusinessCapabilityActions
 from .publication import BusinessPublicationService
@@ -25,6 +29,7 @@ class PublicationServices:
     publications: BusinessPublicationService
     testing: BusinessCapabilityTesting
     actions: BusinessCapabilityActions
+    action_testing: BusinessCapabilityActionTesting
 
 
 def build_publication_services(
@@ -50,6 +55,12 @@ def build_publication_services(
             PostgresTaskCommandRepository(dsn),
         )
     )
+    actions = BusinessCapabilityActions(
+        PostgresActionIntentRepository(dsn),
+        publications,
+        queries.actions,
+        BusinessCapabilityAuthorization(access.repository, access.directory, access.authorization),
+    )
     return PublicationServices(
         publications,
         BusinessCapabilityTesting(
@@ -59,12 +70,6 @@ def build_publication_services(
                 access.repository, access.directory, access.authorization
             ),
         ),
-        BusinessCapabilityActions(
-            PostgresActionIntentRepository(dsn),
-            publications,
-            queries.actions,
-            BusinessCapabilityAuthorization(
-                access.repository, access.directory, access.authorization
-            ),
-        ),
+        actions,
+        BusinessCapabilityActionTesting(actions, PostgresActionEvidenceRepository(dsn)),
     )
