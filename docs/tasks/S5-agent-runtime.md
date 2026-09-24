@@ -56,7 +56,36 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP2a — Agent authoring and exact assembly (local checkpoint)
+## CP2b — current TEST entry configuration (implementation continues)
+
+Added a separate revisioned runtime configuration for an exact Agent Version/hash, with closed
+Human-or-Business-Role selectors intersected with explicit TEST Human audience and Web/H5 channels.
+Independent agent_test_runtime/deploy configures entry; read and test remain distinct actions.
+Role/assignment revocation, disabled Human, Service identity, absent audience and unavailable
+channels deny current candidate-test entry. Entry never grants a Business permission or alters an
+immutable Agent. Saving configuration is not enabling it: normal entry fails closed until a later
+trusted matching Agent-execution-evidence availability implementation is installed. Candidate
+testing is an explicit trusted seam, not an HTTP fallback or a successful runtime acceptance claim.
+
+Migration 0032 owns configuration heads/revisions, normalized Human/Business Role selector references
+and atomic Outbox. Exact source guards, digest validation, complete selector references and immutable
+history reject forged sources or partial saves. Operational rollback retains facts; fixture down
+is restrictive/transactional and blocks unknown downstream references. The verified-Human HTTP API
+provides exact-version PUT configuration and GET configuration/history only; closed DTOs reject
+actor nomination, evidence IDs and passed/enabled flags. Contract: agent-entry.v1.md.
+
+Public entry/configuration/HTTP/migration tests: **20 passed in 45.04 seconds**; current-role,
+independent grant, identity and closed-policy tests: **27 passed in 32.66 seconds**, with real isolated
+PostgreSQL and no skips. HTTP tracer first failed at the authenticated missing route after an
+explicit grant, then passed with the minimal route/application wiring. Ruff and full-target strict
+mypy passed. The preceding CP2a 951-test full regression and 25+2 frozen Gateway results remain
+prior-checkpoint evidence, not new S5 execution or whole-Epic acceptance. Frontend is unchanged.
+No new dependency, original regression assertion, old migration, provider-private data or protected
+file changed. CP2 runtime evidence/explicit availability closes after stored Conversation execution;
+it is not waived by this configuration slice. NEXT READY: owner-only Conversation/context/router,
+stored Human confirmation, real Gateway dispatch and remaining CP2/CP4-CP7 gates.
+
+## CP2a — Agent authoring and exact assembly (`ee7d2ff`)
 
 Added a stable Agent aggregate, closed editable configuration, immutable revision history and exact
 Agent Versions. The assembly unit is an individual TEST publication: a single Agent can select

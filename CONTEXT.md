@@ -201,6 +201,11 @@ The current audience, access and channel conditions for entering an Agent, never
 execute its Business Capabilities.
 _Avoid_: Business Permission, administrator ownership
 
+**Agent Runtime Configuration**:
+The revisioned environment-specific entry policy for one exact Agent Version, distinct from
+evidence-backed runtime availability and from the immutable Agent content.
+_Avoid_: Agent Version, successful test, deployment, Business authorization
+
 **Conversation**:
 An owner-bound interaction history referencing one Agent Version and shared Runtime facts.
 _Avoid_: Business Instance, copied task, authoritative Business Fact

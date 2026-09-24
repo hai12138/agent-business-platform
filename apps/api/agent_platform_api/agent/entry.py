@@ -1,0 +1,189 @@
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import UUID, uuid4
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.events.context import event_context
+from agent_platform_api.identity.domain import LifecycleStatus
+from agent_platform_api.role.domain import BusinessRole, BusinessRoleAssignment, RoleStatus
+from agent_platform_api.role.repository import RoleRepository
+
+from .authorization import AgentAuthorization
+from .domain import AgentRepository, AgentVersion
+from .entry_domain import (
+    AgentAvailability,
+    AgentEntryContext,
+    AgentEntryPolicy,
+    AgentEntryRepository,
+    AgentRuntimeConfiguration,
+    HumanEntrySelector,
+)
+from .errors import AgentError
+
+
+class AgentRuntimeAdministration:
+    """A revised TEST entry policy is not runtime deployment or Business authorization."""
+
+    def __init__(
+        self,
+        repository: AgentEntryRepository,
+        agents: AgentRepository,
+        authority: AgentAuthorization,
+        roles: RoleRepository[BusinessRole, BusinessRoleAssignment],
+    ) -> None:
+        self.repository, self.agents, self.authority, self.roles = (
+            repository,
+            agents,
+            authority,
+            roles,
+        )
+
+    def configure(
+        self,
+        agent_id: UUID,
+        version_id: UUID,
+        expected: int,
+        policy: AgentEntryPolicy,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> AgentRuntimeConfiguration:
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            self.authority.require_platform(
+                subject, "agent_test_runtime", "deploy", version_id, trace_id
+            )
+            version = self.agents.version(agent_id, version_id)
+            previous = self.repository.find(version_id)
+            if expected < 0 or expected != (previous.revision if previous else 0):
+                raise AgentError("agent_runtime_revision_conflict")
+            self.validate_policy(policy, version)
+            config = AgentRuntimeConfiguration(
+                id=previous.id if previous else uuid4(),
+                agent_id=agent_id,
+                agent_version_id=version_id,
+                agent_hash=version.integrity_hash,
+                revision=expected + 1,
+                policy=policy,
+                digest="0" * 64,
+                actor_id=subject.id,
+                trace_id=trace_id,
+                configured_at=datetime.now(UTC),
+            )
+            config = config.model_copy(
+                update={"digest": snapshot_hash(config.model_dump(mode="json", exclude={"digest"}))}
+            )
+            self.repository.save(config, expected)
+            return config
+
+    def validate_policy(self, policy: AgentEntryPolicy, version: AgentVersion) -> None:
+        if not set(policy.channels) <= set(version.configuration.channel_intent):
+            raise AgentError("agent_channel_not_declared")
+        users = set(policy.test_audience_user_ids)
+        if isinstance(policy.access, HumanEntrySelector):
+            users.update(policy.access.user_ids)
+        else:
+            for identifier in policy.access.role_ids:
+                role = self.roles.get_role(identifier)
+                if role is None or role.status is not RoleStatus.ACTIVE:
+                    raise AgentError("agent_entry_selector_unavailable")
+        for identifier in users:
+            human = self.authority.repository.user(identifier)
+            if human is None or human.status is not LifecycleStatus.ENABLED:
+                raise AgentError("agent_entry_selector_unavailable")
+
+    def read(
+        self, identifier: UUID, *, subject: Subject, trace_id: UUID
+    ) -> AgentRuntimeConfiguration:
+        with self.repository.transaction():
+            config = self.repository.get(identifier)
+            self.authority.require_platform(
+                subject, "agent_test_runtime", "read", config.agent_version_id, trace_id
+            )
+            return config
+
+    def history(
+        self, identifier: UUID, *, subject: Subject, trace_id: UUID
+    ) -> tuple[AgentRuntimeConfiguration, ...]:
+        with self.repository.transaction():
+            self.read(identifier, subject=subject, trace_id=trace_id)
+            return self.repository.history(identifier)
+
+
+class AgentEntryService:
+    """Current Human/selector intersection; an entry is never a Business execution grant."""
+
+    def __init__(
+        self,
+        administration: AgentRuntimeAdministration,
+        availability: AgentAvailability | None = None,
+    ) -> None:
+        self.administration, self.availability = administration, availability
+
+    def require_entry(
+        self,
+        identifier: UUID,
+        channel: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> AgentEntryContext:
+        with self.administration.repository.transaction():
+            config = self.administration.repository.get(identifier)
+            if self.availability is None:
+                raise AccessDeniedError()
+            self.availability.require(config)
+            return self._context(config, channel, subject, "runtime")
+
+    def require_test_entry(
+        self,
+        identifier: UUID,
+        channel: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> AgentEntryContext:
+        """Trusted candidate-test boundary; independently granted TEST, never an end-user bypass."""
+        with self.administration.repository.transaction():
+            config = self.administration.repository.get(identifier)
+            self.administration.authority.require_platform(
+                subject, "agent_test_runtime", "test", config.agent_version_id, trace_id
+            )
+            return self._context(config, channel, subject, "candidate_test")
+
+    def _context(
+        self,
+        config: AgentRuntimeConfiguration,
+        channel: str,
+        subject: Subject,
+        mode: Literal["candidate_test", "runtime"],
+    ) -> AgentEntryContext:
+        principal = self.administration.authority.directory.principal(subject)
+        version = self.administration.agents.version(config.agent_id, config.agent_version_id)
+        if (
+            subject.kind is not SubjectKind.HUMAN
+            or not principal.enabled
+            or not principal.facts_complete
+            or version.integrity_hash != config.agent_hash
+            or config.environment != "TEST"
+            or channel not in ("web", "h5")
+            or channel not in config.policy.channels
+            or channel not in version.configuration.channel_intent
+            or subject.id not in config.policy.test_audience_user_ids
+        ):
+            raise AccessDeniedError()
+        selector = config.policy.access
+        permitted = (
+            subject.id in selector.user_ids
+            if isinstance(selector, HumanEntrySelector)
+            else bool(set(selector.role_ids).intersection(principal.business_roles))
+        )
+        if not permitted:
+            raise AccessDeniedError()
+        return AgentEntryContext(
+            config, version, subject, "web" if channel == "web" else "h5", mode
+        )

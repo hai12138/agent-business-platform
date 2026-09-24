@@ -8,6 +8,8 @@ from .agent.api import agent_error
 from .agent.api import router as agent_router
 from .agent.assembly import AgentAssemblyService
 from .agent.composition import build_publication_services
+from .agent.entry import AgentEntryService, AgentRuntimeAdministration
+from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
@@ -46,6 +48,7 @@ from .organization.errors import (
 )
 from .organization.service import OrganizationService
 from .persistence.access_machine import PostgresMachineDirectory
+from .persistence.agent_entry_repository import PostgresAgentEntryRepository
 from .persistence.agent_repository import PostgresAgentRepository
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
@@ -126,6 +129,7 @@ def create_app(
     application.include_router(egress_router)
     application.include_router(publication_router)
     application.include_router(agent_router)
+    application.include_router(agent_entry_router)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
@@ -194,6 +198,15 @@ def create_app(
             application.state.agent_assembly = AgentAssemblyService(
                 PostgresAgentRepository(database_url),
                 application.state.publication_services.publications,
+            )
+            application.state.agent_runtime_administration = AgentRuntimeAdministration(
+                PostgresAgentEntryRepository(database_url),
+                application.state.agent_assembly.repository,
+                application.state.publication_services.publications.authority,
+                PostgresBusinessRoleRepository(database_url),
+            )
+            application.state.agent_entry = AgentEntryService(
+                application.state.agent_runtime_administration
             )
         application.add_middleware(AccessMiddleware, access=access_application)
         if machine_administration is None and database_url:
