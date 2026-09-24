@@ -210,6 +210,16 @@ _Avoid_: Agent Version, successful test, deployment, Business authorization
 An owner-bound interaction history referencing one Agent Version and shared Runtime facts.
 _Avoid_: Business Instance, copied task, authoritative Business Fact
 
+**Conversation Message**:
+A retained interaction contribution with explicit provenance in an owner-bound Conversation;
+its text is not an authorization decision, Human confirmation or Business Fact.
+_Avoid_: Business command, system policy, approval receipt
+
+**Conversation Turn**:
+One version-bound response attempt for an accepted Human message, with its own lifecycle and
+correlation separate from the Business operations it may later reference.
+_Avoid_: Workflow Instance, Human Task, Business Status
+
 **Generic Plugin**:
 Reusable infrastructure with no embedded Business semantics.
 _Avoid_: Business module, Business Capability

@@ -15,6 +15,8 @@ from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
+from .agent.turn import ConversationTurns
+from .agent.turn_api import router as conversation_turn_router
 from .authorization.api import router as access_router
 from .authorization.application import AccessApplication
 from .authorization.configuration import build_access_application_from_environment
@@ -70,6 +72,7 @@ from .persistence.runtime_people import PostgresRuntimePeople
 from .persistence.runtime_repository import PostgresRuntimeRepository
 from .persistence.task_command_repository import PostgresTaskCommandRepository
 from .persistence.task_repository import PostgresTaskRepository
+from .persistence.turn_repository import PostgresTurnRepository
 from .role.api import role_error
 from .role.api import router as role_router
 from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
@@ -134,6 +137,7 @@ def create_app(
     application.include_router(agent_router)
     application.include_router(agent_entry_router)
     application.include_router(conversation_router)
+    application.include_router(conversation_turn_router)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
@@ -214,6 +218,9 @@ def create_app(
             )
             application.state.conversation_service = ConversationService(
                 PostgresConversationRepository(database_url), application.state.agent_entry
+            )
+            application.state.conversation_turns = ConversationTurns(
+                PostgresTurnRepository(database_url), application.state.conversation_service
             )
         application.add_middleware(AccessMiddleware, access=access_application)
         if machine_administration is None and database_url:

@@ -45,6 +45,30 @@ mode, Agent hash/version nomination, prompt role, passed/enabled and authority f
 Creating history does not execute a model, DSH tool or Business capability. There is no HTTP worker
 bypass or caller assertion of a successful test. New requests cannot nominate privileged message roles.
 
+## Messages and Turns
+
+Sending one nonblank bounded text message creates one immutable `user` Message and one accepted
+Turn atomically with its revision and Outbox event. Actor, Conversation/Agent references and message
+provenance are server-resolved. An assertion of approval inside text remains untrusted text; it is
+not a confirmation, tool call or Business command. The input hash binds text, idempotency key and
+expected Conversation revision. Within that Conversation, matching retries return the same Turn;
+changed input conflicts. Current owner/entry, active Conversation and expected revision are checked
+before either accepting a new message or returning an existing retry.
+
+| Method/path | Closed input | Output |
+| --- | --- | --- |
+| POST /v1/conversations/{id}/messages | expected_conversation_revision, idempotency_key, text | accepted Turn |
+| GET /v1/conversations/{id}/messages | bounded limit/offset | ordered owner-visible messages |
+| GET /v1/conversations/{id}/turns/{turn_id} | None | exact associated Turn |
+| POST /v1/conversations/{id}/turns/{turn_id}/cancel | expected_revision | retained cancelled Turn |
+
+Every read/cancel rechecks the current enabled owner and stored-mode entry. A turn from a different
+Conversation rejects even if both Conversations have the same owner. Archive prevents sending but
+does not erase messages. This slice cancels only accepted, undispatched work. It preserves the user
+message and both lifecycle revisions, and never cancels an S3/S4 command or compensates an effect.
+Later running/unknown execution cancellation must be implemented separately before dispatch is wired.
+There is no client-supplied assistant/system/tool role, result, confirmation or successful outcome.
+
 ## Context construction
 
 ContextBuilder is a trusted, pure application seam; provenance is not authorization evidence.
@@ -71,9 +95,16 @@ application admission uses current policy, not the source trigger as an authoriz
 All writes are parameterized and share the platform security transaction. Operational rollback
 pauses admission and retains history; fixture down is atomic/restrictive, never CASCADE.
 
+Migration 0034_conversation_turn adds owned turns, immutable user messages, turn revisions and atomic
+turn Outbox in the same schema. Creation pins the then-active Conversation revision/owner/exact Agent
+Version/hash. Deferred exact message/current-revision references reject partial records. Writes and
+reads validate message association and input hash. Cancellation cannot rewrite creation sources.
+0034 fixture down owns only those new objects and retains all 0033/Agent/Business facts; unknown
+downstream references block the complete rollback transaction.
+
 ## Current slice
 
-This is Conversation identity/admission/history and ephemeral context construction. Messages/Turns,
-deterministic routing, clarification, stored Human confirmation, Invocation dispatch/results,
+This includes Conversation identity/admission/history, accepted user Messages/Turns and ephemeral
+context construction. Deterministic routing, clarification, stored Human confirmation, Invocation dispatch/results,
 Agent test evidence/availability and Business Analyst integration remain following S5 slices.
 No positive default runtime availability, real model quality or end-to-end execution is implied.

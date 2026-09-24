@@ -56,7 +56,29 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP3a — owner-bound Conversation and context foundation (implementation continues)
+## CP3b — retained Messages and accepted Turns (implementation continues)
+
+Added owner/current-entry Message/Turn Service, Repository and HTTP interfaces. A send binds one
+immutable user message to its exact Conversation revision and Agent Version/hash; matching retries
+return the same Turn only after current admission, while changed input conflicts. Text cannot claim
+an assistant/system/tool role, supply a result or stand in for Human confirmation. Bounded ordered
+history and exact-conversation reads preserve owner isolation. Pre-dispatch cancellation retains
+messages/revisions and has no Business effect; running execution cancellation is a later slice.
+
+Migration 0034 adds only owned message/turn/history/Outbox objects with restrictive source references,
+exact deferred message/head-history associations, immutable evidence and atomic mutation/events.
+Fixture up/down/up retains 0033/Agent sources; unknown downstream FKs block rollback atomically.
+Operational rollback retains all history. No existing migration or S1-S4 contract was rewritten.
+
+Public Service/HTTP/Repository/migration tests: **18 passed in 47.54 seconds**, real isolated
+PostgreSQL and no skips. First Service tracer failed on the missing module; HTTP failed at the
+authenticated missing route before minimal wiring. Current Human/audience/channel revocation,
+forged source/owner/message/hash, injected system role, Outbox failure, immutable history and rollback
+are covered. Original Conversation HTTP plus S1/Agent HTTP regression at CP3a: **32 passed in
+28.34 seconds**. This is not final S5 or Agent/Gateway/Workflow end-to-end acceptance. Router and
+runtime dependency validation are parallel unfinished work, excluded from this checkpoint.
+
+## CP3a — owner-bound Conversation and context foundation (`207bdb3`)
 
 Added Conversation Service/Repository/HTTP and migration 0033 with fixed Human owner, exact
 Agent Version/hash, immutable creation mode/request and retained creation-time entry policy reference.

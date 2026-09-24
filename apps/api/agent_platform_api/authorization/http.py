@@ -391,6 +391,12 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     # Exact S5 routes authenticate here; application services enforce independent TEST grants.
+    if method in ("GET", "POST") and re.fullmatch(r"/v1/conversations/[^/]+/messages", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/conversations/[^/]+/turns/[^/]+", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/conversations/[^/]+/turns/[^/]+/cancel", path):
+        return _Route(None)
     if method == "POST" and path in ("/v1/conversations", "/v1/agent-test-conversations"):
         return _Route(None)
     if method == "GET" and (
