@@ -17,6 +17,7 @@ from .domain import (
     Requirement,
     ResourceKind,
     Rule,
+    RuntimeDefinition,
     StatusTransition,
     UiField,
     Workflow,
@@ -31,6 +32,11 @@ class SetMetadata(Definition):
 class SetWorkflow(Definition):
     kind: Literal["set_workflow"] = "set_workflow"
     value: Workflow
+
+
+class SetRuntimeDefinition(Definition):
+    kind: Literal["set_runtime_definition"] = "set_runtime_definition"
+    value: RuntimeDefinition
 
 
 class ResourceNeed(Definition):
@@ -74,6 +80,7 @@ class SetConfiguration(Definition):
 Operation = Annotated[
     SetMetadata
     | SetWorkflow
+    | SetRuntimeDefinition
     | DetectNeed
     | SetDataSchema
     | SetStatusModel

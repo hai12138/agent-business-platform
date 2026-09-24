@@ -56,7 +56,22 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP3b — retained Messages and accepted Turns (implementation continues)
+## CP5 prerequisite — atomic runtime-definition interview (implementation continues)
+
+The existing S2 proposal contract now accepts `set_runtime_definition` using its unchanged typed
+RuntimeDefinition. It is applied with the other operations before final Blueprint validation, so
+new workflow nodes and their interaction definitions can be proposed atomically. No accepted Draft
+fact changes until explicit Human confirmation; no implicit schema upgrade, permission, deployment,
+binding, freeze, global resource or migration is introduced. Legacy v1 rejects the operation's
+runtime payload; missing configuration and dangling nodes reject the complete proposal.
+
+The public PostgreSQL tracer first failed at the unknown operation discriminator, then passed after
+the additive type/union change. Four new Service scenarios plus unchanged v4 HTTP and runtime
+Blueprint regressions: **18 passed in 4.42 seconds**, no skips. This is a prerequisite for the
+Business Analyst Conversation, not proof of a model or full Analyst E2E. Other CP3/CP4/CP5 work
+continues independently and is excluded from this checkpoint.
+
+## CP3b — retained Messages and accepted Turns (`fc72f07`)
 
 Added owner/current-entry Message/Turn Service, Repository and HTTP interfaces. A send binds one
 immutable user message to its exact Conversation revision and Agent Version/hash; matching retries

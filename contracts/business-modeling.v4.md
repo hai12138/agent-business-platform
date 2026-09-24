@@ -57,6 +57,18 @@ implement publication, dispatch, Conversation or Agent execution. Those remain S
 
 ## Storage, rollout and rollback
 
+### S5 dynamic interview runtime definition
+
+The existing proposal endpoint additionally accepts the closed `set_runtime_definition` operation,
+whose `value` is the existing typed RuntimeDefinition. Workflow, data/status schema and runtime
+definition operations are validated together as one final Blueprint, permitting a dynamically
+discovered Human Task to be proposed without an invalid intermediate Draft. Missing, dangling or
+ambiguous node/field/action references still reject. This operation cannot change schema_version;
+legacy v1 rejects runtime definitions and no existing version is upgraded or rewritten. The diff
+remains pending until the independently authorized Human confirmation. It does not deploy, execute,
+grant, bind or freeze anything. The generated OpenAPI includes this operation; no migration or
+new Business state/action is introduced.
+
 The existing versioned Blueprint JSON, revisions, proposals, dependency edges and immutable
 snapshot store are reused; this slice adds no migration, dependency or global registry. OpenAPI
 is generated from the typed models. Adopt v4 explicitly; no old-to-new coercion or automatic
