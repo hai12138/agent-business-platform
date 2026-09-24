@@ -3,7 +3,9 @@
 Authority: S5 and approved CR-S5-001/002 A1+A2. This is additive platform-owned publication
 state, not a change to Frozen Business payloads, legacy grants or the S7 PROD gate.
 Current implementation supports executed `instances`, `instance` and `task` Query evidence.
-Start/task Actions remain subsequent S5 slices; unsupported testing fails closed.
+Start/task candidate TEST Actions have durable intent/dispatch and receipt APIs. Converting those
+receipts into passing publication evidence remains a subsequent slice; Action publication still
+fails closed without it.
 
 ## Candidate and evidence
 
@@ -54,6 +56,29 @@ one immutable publication exists for an exact Business Version/capability pair.
 
 ## HTTP
 
+Candidate Action testing uses a separate `ActionInput` discriminated by `kind`: `start` carries
+the exact TEST deployment ID, fields, idempotency key and explicit `confirmed: true`;
+`task_action` carries an exact platform task ID and the existing typed S3 request including
+action/revision/confirmation and any required reason/target Human. Source, actor, roles and
+evidence flags are not accepted. Only declared capability input fields may be submitted and
+S3 still validates their types, task writeability, modeled actions and current relationships.
+These bounded asynchronous mappings return command receipts; declarations requiring Business
+output fields currently reject instead of silently discarding their contract.
+
+The service requires independent current `business_publication/test`, current exact capability
+requirements/grants and S3 start/task authority. It persists an immutable ActionIntent, the S3
+command, the dispatch admission binding and Outbox event in one shared transaction. The stored
+TEST start uses `admin_test`; this is not the future Conversation start command. Request hashing
+pins candidate and input. Matching actor/key retries return the same intent only after current
+checks; changed input rejects, unknown effects are never replayed. Current receipt reads are
+owner-only and recheck the same independent authority. Workers must install the S5 admission Port;
+the default worker denies a guarded command, and the installed Port reloads exact stored identity,
+candidate/digest, dependency readiness, target and capability authority before each effect.
+S3's independent checks remain mandatory. The trusted Port is not exposed over HTTP.
+
+An ActionIntent or succeeded S3 receipt alone does not create a `PublicationTest`, publish a
+capability or enable any Agent. Matching durable publication evidence remains a separate step.
+
 All routes require the existing verified Human HTTP boundary. Resource authority is the exact
 stored Business Version and environment is always TEST. ADMIN/bootstrap has no implicit grant.
 Request and response schemas are generated in OpenAPI from closed platform models.
@@ -65,6 +90,8 @@ Base: `/v1/business-capability-publications`.
 | POST `/candidates` | CapabilityMapping | `business_publication/test` |
 | GET `/candidates/{id}` | None | `business_publication/read` |
 | POST `/candidates/{id}/tests` | QueryInput; no evidence flags | `business_publication/test`, plus current Business/S3 authority |
+| POST `/candidates/{id}/action-tests` | ActionInput; returns ActionIntent, 202 | `business_publication/test`, plus current Business/S3 authority |
+| GET `/action-tests/{id}` | None; returns current S3 CommandReceipt | Owner plus current TEST/Business/S3 authority |
 | POST `/candidates/{id}/publish` | `confirmed: true` | `business_publication/publish` |
 | GET `/{id}` | None | `business_publication/read` |
 | POST `/{id}/disable` | `confirmed: true` | `business_publication/disable` |
@@ -92,6 +119,13 @@ Operational rollback stops admission/dispatch and preserves data. Destructive do
 the guarded disposable PostgreSQL test fixture: up/down/up retains prior S1-S3 facts, and unknown
 downstream references block down atomically (no CASCADE). Subsequent S5 tables must retain the
 same restrictive-reference discipline.
+
+`0028_dispatch_admission` supplies the independent last-chance dispatch gate (see
+`runtime-dispatch-admission.v1.md`). `0029_capability_action_intents` adds immutable owned intent
+records linked to the exact command/admission, candidate digest and Human. Source guards verify
+S3 command kind, actor, Business/Version, TEST start fields/deployment or exact task request/node.
+No copy of authoritative task/instance state is introduced. Down is fixture-only and restrictive;
+operational rollback pauses workers and retains every command, binding and intent.
 
 ## Evidence limits at this checkpoint
 

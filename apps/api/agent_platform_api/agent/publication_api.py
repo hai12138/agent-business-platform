@@ -7,7 +7,9 @@ from fastapi.responses import JSONResponse
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.runtime.domain import CommandReceipt
 
+from .action_intents import ActionInput, ActionIntent
 from .composition import PublicationServices
 from .errors import PublicationError
 from .publication import (
@@ -67,6 +69,20 @@ def publish(
     candidate_id: UUID, body: PublicationConfirmation, services: Services, actor: Actor
 ) -> TestPublication:
     return services.publications.publish(candidate_id, subject=actor, trace_id=uuid4())
+
+
+@router.post(
+    "/candidates/{candidate_id}/action-tests", response_model=ActionIntent, status_code=202
+)
+def test_action(
+    candidate_id: UUID, body: ActionInput, services: Services, actor: Actor
+) -> ActionIntent:
+    return services.actions.enqueue_test(candidate_id, body, subject=actor, trace_id=uuid4())
+
+
+@router.get("/action-tests/{intent_id}", response_model=CommandReceipt)
+def action_test(intent_id: UUID, services: Services, actor: Actor) -> CommandReceipt:
+    return services.actions.read(intent_id, subject=actor, trace_id=uuid4())
 
 
 @router.get("/{publication_id}", response_model=TestPublication)

@@ -176,6 +176,11 @@ class PostgresPublicationRepository:
             self._event(candidate.id, "candidate.tested", test.actor_id, test.trace_id)
 
     def _event(self, aggregate_id: UUID, operation: str, actor_id: UUID, trace_id: UUID) -> None:
+        self.record_event(aggregate_id, operation, actor_id, trace_id)
+
+    def record_event(
+        self, aggregate_id: UUID, operation: str, actor_id: UUID, trace_id: UUID
+    ) -> None:
         event = PublicationEvent(
             id=uuid4(),
             aggregate_id=aggregate_id,

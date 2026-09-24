@@ -56,7 +56,37 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1e — durable dispatch admission (implementation continues)
+## CP1f — candidate TEST Action intents (implementation continues)
+
+Added Start/task Action input, immutable intent Service/Repository and migration 0029. A verified
+Human's explicit request pins the candidate, exact version/deployment/task, action, fields,
+revision and idempotency input. Enqueue atomically stores the existing S3 command, additional
+dispatch admission, immutable intent and publication Outbox event. Typed fields cannot exceed
+the declaration; S3 retains its validation and task authority. TEST starts correctly remain
+admin_test; no Conversation source or actor nomination is accepted. Matching retries recheck
+current authority and do not repeat external effects; different input conflicts.
+
+The S5 worker Port re-resolves stored Human/candidate/digest/target, independent TEST authority,
+current capability requirements/grants and readiness, followed by S3's own current checks.
+Default workers deny guarded intents. Owner-only current receipt reads also enforce TEST and
+Business/S3 authority. HTTP POST candidates/{id}/action-tests returns 202 ActionIntent;
+GET action-tests/{id} returns the associated current S3 receipt. No HTTP worker bypass exists.
+
+This checkpoint does not yet convert succeeded Action commands into PublicationTest evidence;
+Action publication remains closed. No automatic evidence, publication or Agent availability.
+Bounded Action receipt mappings reject declared Business output fields until an explicit output
+mapping is implemented. Query mappings and prior schemas remain compatible. Contract and domain
+glossary distinguish intent, execution receipt and evidence. No dependency or old migration was
+changed. Final focused PostgreSQL/HTTP/migration/Query/admission and unchanged S3 task regression:
+**36 passed in 101.70 seconds**. Ruff passed; strict mypy passed on 339 files; baseline and offline
+uv consistency (31 packages) passed. Frontend lint/typecheck/build passed and all 285 tests in
+62 files passed; the existing >500 kB bundle warning remains. Outbox-failure testing proves command,
+instance, admission and intent roll back together; up/down/up preserves prior version/candidate
+facts, and a downstream reference blocks down. External Workflow Ports remain synthetic; full
+S1-S4/Gateway, real Flowable, browser and complete S5 E2Es remain CP7 obligations, not claimed here.
+NEXT READY: matching durable Action publication evidence, then CP2-CP7.
+
+## CP1e — durable dispatch admission (`73b3a7d`)
 
 Added migration 0028 with immutable command-to-admission associations, and a trusted additional
 admission Port in both existing S3 dispatchers. Guarded commands fail closed without that Port;

@@ -99,22 +99,30 @@ def publication_scenario(
         actor_id=user.id,
         trace_id=uuid4(),
     )
+    action = operation in ("start", "task_action")
     cap = CapabilityDeclarationV4.model_validate(
         {
             "id": str(uuid4()),
             "version": "1",
-            "name": "Generic query",
-            "kind": "Query",
-            "semantics": "Read exact-version platform facts",
-            "side_effects": "None",
-            "intent": "sync",
-            "input_fields": [str(draft.blueprint.fields[0].id)] if unmapped_input else [],
+            "name": "Generic action" if action else "Generic query",
+            "kind": "Action" if action else "Query",
+            "semantics": "Execute one exact-version command"
+            if action
+            else "Read exact-version platform facts",
+            "side_effects": "Changes workflow or task state" if action else "None",
+            "intent": "async" if action else "sync",
+            "input_fields": [str(draft.blueprint.fields[0].id)] if unmapped_input or action else [],
             "output_fields": [str(draft.blueprint.fields[0].id)]
-            if operation != "instances" or collection_fields
+            if (not action and operation != "instances") or collection_fields
             else [],
             "authorization_requirement": {
                 "resource_type": "business_capability",
-                "action": "query",
+                "action": "action" if action else "query",
+                **(
+                    {"workflow_operation": "start" if operation == "start" else "complete"}
+                    if action
+                    else {}
+                ),
                 "scope": scope.value,
                 "any_of_roles": [
                     {"resource_id": str(role_id), "version": role.updated_at.isoformat()}
@@ -147,7 +155,7 @@ def publication_scenario(
             PermissionDomain.BUSINESS,
             role_id,
             [
-                ("business_capability", "query"),
+                ("business_capability", "action" if action else "query"),
                 ("business_resource", "execute"),
                 ("business_resource", "read"),
                 ("human_task", "read"),
@@ -192,7 +200,8 @@ def publication_scenario(
                 "business_version_id": str(version.id),
                 "capability_id": str(cap.id),
                 "operation": operation,
-                **({"node_id": "review"} if operation == "task" else {}),
+                **({"node_id": "review"} if operation in ("task", "task_action") else {}),
+                **({"task_action": "complete"} if operation == "task_action" else {}),
             }
         ),
         subject=subject,

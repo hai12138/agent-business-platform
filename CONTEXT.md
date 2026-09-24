@@ -174,6 +174,13 @@ Its current availability is separate from immutable publication content and exec
 disabling availability preserves the source version and historical facts.
 _Avoid_: Freeze, test success alone, Production Ready
 
+**Business Capability TEST Action Intent**:
+An immutable, explicitly confirmed Human request for one exact candidate Action mapping,
+atomically linked to an existing S3 command and its additional current-authority dispatch gate.
+It references Runtime facts and receipts; enqueue or command success alone is not publication
+evidence. Candidate TEST authority is separate from Conversation entry and normal Agent use.
+_Avoid_: Conversation confirmation, passing test receipt, copied Business Instance
+
 **Agent Version**:
 An immutable snapshot of an Agent configuration and its exact Published Business Capability
 and knowledge/model policy references, separate from environment-specific availability.

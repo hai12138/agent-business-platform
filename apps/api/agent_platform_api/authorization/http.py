@@ -392,12 +392,12 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     # Exact S5 routes authenticate here; application services enforce independent TEST grants.
     if method == "POST" and re.fullmatch(
-        r"/v1/business-capability-publications/(?:candidates(?:/[^/]+/(?:tests|publish))?|[^/]+/disable)",
+        r"/v1/business-capability-publications/(?:candidates(?:/[^/]+/(?:tests|action-tests|publish))?|[^/]+/disable)",
         path,
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/business-capability-publications/(?:candidates/[^/]+|[^/]+)", path
+        r"/v1/business-capability-publications/(?:(?:candidates|action-tests)/[^/]+|[^/]+)", path
     ):
         return _Route(None)
     # S2 commands have their own typed Application boundary, reusing this verified transaction.

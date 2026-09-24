@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.business.service import ModelingService
+from agent_platform_api.persistence.action_intent_repository import PostgresActionIntentRepository
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
 from agent_platform_api.persistence.publication_repository import PostgresPublicationRepository
 from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
@@ -14,6 +15,7 @@ from agent_platform_api.runtime.task_action_service import TaskActionService
 from agent_platform_api.runtime.task_service import HumanTaskService
 
 from .authorization import AgentAuthorization, BusinessCapabilityAuthorization
+from .capability_actions import BusinessCapabilityActions
 from .publication import BusinessPublicationService
 from .testing import BusinessCapabilityTesting
 
@@ -22,6 +24,7 @@ from .testing import BusinessCapabilityTesting
 class PublicationServices:
     publications: BusinessPublicationService
     testing: BusinessCapabilityTesting
+    actions: BusinessCapabilityActions
 
 
 def build_publication_services(
@@ -52,6 +55,14 @@ def build_publication_services(
         BusinessCapabilityTesting(
             publications,
             queries,
+            BusinessCapabilityAuthorization(
+                access.repository, access.directory, access.authorization
+            ),
+        ),
+        BusinessCapabilityActions(
+            PostgresActionIntentRepository(dsn),
+            publications,
+            queries.actions,
             BusinessCapabilityAuthorization(
                 access.repository, access.directory, access.authorization
             ),
