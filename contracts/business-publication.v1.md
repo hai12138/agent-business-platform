@@ -2,8 +2,8 @@
 
 Authority: S5 and approved CR-S5-001/002 A1+A2. This is additive platform-owned publication
 state, not a change to Frozen Business payloads, legacy grants or the S7 PROD gate.
-Current implementation checkpoint supports executed `instances` Query evidence. Instance/task
-queries and start/task Actions remain subsequent S5 slices; unsupported testing fails closed.
+Current implementation supports executed `instances`, `instance` and `task` Query evidence.
+Start/task Actions remain subsequent S5 slices; unsupported testing fails closed.
 
 ## Candidate and evidence
 
@@ -15,8 +15,8 @@ cannot be interpreted as requirements or grants; this slice accepts explicit v4 
 
 Mappings are closed values: `instances`, `instance`, `task`, `start`, `task_action`. Only task
 mappings carry an exact modeled Human node; task Actions additionally select one declared S3
-action. Query/Action mismatch and undeclared task actions reject. This catalog is not evidence
-that every mapping has an implemented executor.
+action. Query/Action mismatch and undeclared task actions reject. Declaring an Action mapping is
+not evidence that its executor is implemented or that it is available for publication.
 
 Candidate Query testing invokes the existing S3 current-authority PostgreSQL query and filters
 to the exact pinned Business Version. It first requires independent publication TEST authority
@@ -26,6 +26,26 @@ invented for a collection. An actual empty query is valid query evidence, not Ac
 The immutable execution result, matching test receipt and event are committed atomically.
 Failed admission does not manufacture a passing receipt. No HTTP request accepts `passed`,
 an execution receipt, actor ID, role list or authorization facts.
+
+`QueryInput` accepts only optional platform `target_id` and opaque page `after_id`. Collection
+queries forbid a target; exact instance/task queries require a target and forbid a cursor. The
+owning service resolves the stored instance/task, exact Business/Version and task node before
+authorization and delegates to the existing S3 detail/interaction Service. Actual instance
+applicant or single current task owner supplies self-owned facts; an absent/ambiguous owner denies
+that scope. Current Business Capability permission never replaces S3 read/task relationship checks.
+
+Collection mappings return S3 summary metadata and do not accept declared Business input/output
+fields. Exact instance/task projections return only declared output fields visible in the frozen
+S3 UI schema. Unmapped inputs, collection field outputs or invisible/missing output fields reject
+preparation/dispatch rather than being silently ignored. These bounded mappings are not arbitrary
+SQL, inferred filters or prompt-defined semantics. Stored Query evidence retains the validated
+target input and typed result; a newly constructed repository restores the same association.
+
+The trusted `BusinessCapabilityQueries.query` seam requires an enabled TEST publication, verified
+current Human and current capability/S3 checks under the shared transaction. It has no public HTTP
+bypass of future Conversation/Agent entry checks. Candidate execution is a separate `test_candidate`
+operation requiring the independently granted Platform TEST permission; publication never follows
+automatically. No new Query, Task or My Work source of truth is introduced.
 
 Explicit publication requires matching persisted passing execution evidence and revalidates
 current authoritative dependencies. Test success does not publish automatically. Repeated
@@ -44,7 +64,7 @@ Base: `/v1/business-capability-publications`.
 | --- | --- | --- |
 | POST `/candidates` | CapabilityMapping | `business_publication/test` |
 | GET `/candidates/{id}` | None | `business_publication/read` |
-| POST `/candidates/{id}/tests` | Empty object; no evidence flags | `business_publication/test`, plus current Business/S3 authority |
+| POST `/candidates/{id}/tests` | QueryInput; no evidence flags | `business_publication/test`, plus current Business/S3 authority |
 | POST `/candidates/{id}/publish` | `confirmed: true` | `business_publication/publish` |
 | GET `/{id}` | None | `business_publication/read` |
 | POST `/{id}/disable` | `confirmed: true` | `business_publication/disable` |
@@ -77,5 +97,7 @@ same restrictive-reference discipline.
 
 No Agent/Conversation/DSH dispatch, real Flowable Action execution, UI integration or production
 readiness is claimed. Current Query result evidence is actual platform PostgreSQL execution,
-not a synthetic resource catalog. Later slices must supply their own exact runtime evidence and
+not a synthetic resource catalog. Exact-task integration fixtures use explicitly controlled
+external Workflow Port observations; they do not claim real Flowable execution. Later slices
+must supply their own exact runtime evidence and
 recheck publication, identity, grants, dependencies and target facts immediately before dispatch.

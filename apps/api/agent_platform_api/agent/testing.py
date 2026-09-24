@@ -1,12 +1,11 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from agent_platform_api.authorization.domain import PermissionDomain, ResourceFacts, Subject
-from agent_platform_api.business.readiness import evaluate
+from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.runtime.queries import RuntimeQueries
 
 from .authorization import BusinessCapabilityAuthorization
-from .errors import PublicationError
+from .capability_queries import BusinessCapabilityQueries, QueryInput
 from .publication import BusinessPublicationService, PublicationTest, QueryExecutionEvidence
 
 
@@ -21,46 +20,21 @@ class BusinessCapabilityTesting:
     ) -> None:
         self.publications, self.queries, self.authorization = publications, queries, authorization
 
-    def query(self, candidate_id: UUID, *, subject: Subject, trace_id: UUID) -> PublicationTest:
+    def query(
+        self,
+        candidate_id: UUID,
+        request: QueryInput | None = None,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> PublicationTest:
         service = self.publications
         with service.repository.transaction():
             candidate = service.repository.candidate(candidate_id)
-            mapping = candidate.mapping
-            service.authority.require_platform(
-                subject, "business_publication", "test", mapping.business_version_id, trace_id
-            )
-            version = service.modeling.version(mapping.business_id, mapping.business_version_id)
-            readiness = evaluate(version.blueprint, service.modeling.resolver)
-            if (
-                version.integrity_hash != candidate.business_hash
-                or not readiness.test_ready
-                or readiness.evidence_origin != "authoritative"
-            ):
-                raise PublicationError("authoritative_dependencies_required")
-            if mapping.operation != "instances" or candidate.declaration.kind != "Query":
-                raise PublicationError("instance_query_test_required")
-            self.authorization.require(
-                subject,
-                candidate.declaration,
-                ResourceFacts(
-                    "business_capability",
-                    PermissionDomain.BUSINESS,
-                    candidate.declaration.id,
-                    environment="TEST",
-                    business_id=mapping.business_id,
-                    business_version_id=mapping.business_version_id,
-                ),
-                trace_id,
-            )
-            result = self.queries.instances(subject, business_id=mapping.business_id)
-            result = result.model_copy(
-                update={
-                    "items": tuple(
-                        item
-                        for item in result.items
-                        if item.version_id == mapping.business_version_id
-                    )
-                }
+            result = BusinessCapabilityQueries(
+                service, self.queries, self.authorization
+            ).test_candidate(
+                candidate_id, request or QueryInput(), subject=subject, trace_id=trace_id
             )
             now = datetime.now(UTC)
             execution = QueryExecutionEvidence(
@@ -70,6 +44,7 @@ class BusinessCapabilityTesting:
                 actor_id=subject.id,
                 trace_id=trace_id,
                 result=result,
+                input=request,
                 created_at=now,
             )
             tested = PublicationTest(

@@ -69,6 +69,16 @@ class PostgresPublicationRepository:
             ).fetchone()
         return PublicationTest.model_validate(row[0]) if row else None
 
+    def query_execution(self, identifier: UUID) -> QueryExecutionEvidence:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload FROM platform_publication.query_executions WHERE id=%s",
+                (identifier,),
+            ).fetchone()
+        if row is None:
+            raise PublicationError("publication_execution_not_found")
+        return QueryExecutionEvidence.model_validate(row[0])
+
     def publications(self) -> tuple[TestPublication, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(

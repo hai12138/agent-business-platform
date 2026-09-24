@@ -56,7 +56,34 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP1c — query TEST publication checkpoint (implementation continues)
+## CP1d — exact-target Query runtime (implementation continues)
+
+Added a trusted shared Query Service for published execution and independently authorized
+candidate testing, supporting collection summaries, exact instance detail and exact task
+interaction. It uses existing S3 facts/services, not copied task state. Target Business/Version
+and node must match the immutable mapping; caller-supplied scope/owner facts are impossible.
+Current Human, capability requirements/live grants, actual self-owned facts and independent S3
+read/relationship decisions are rechecked. Output fields are the declared/currently visible S3
+projection. Unmapped contract fields fail explicitly instead of disappearing during execution.
+
+Closed target input and typed execution result are stored together; a restarted repository restores
+the same candidate/digest/input/result association. Candidate testing and runtime share execution
+logic, but only the former accepts Frozen candidates under explicit Platform TEST authority.
+Existing query-test HTTP bodies remain valid and now accept bounded target/cursor fields. No
+public end-user invocation bypass, dependency, new migration or S1-S4 change was introduced.
+
+New PostgreSQL tests cover collection publication/disable/current authority, instance/task exact
+targets under all/self-owned scopes, S3 revocation despite capability permission, immutable old
+version rejection, field projection, unmapped field rejection and evidence restoration. External
+Workflow observations are explicitly synthetic Provider Port evidence; platform authorization,
+repositories, services and facts are real. They are not fresh Flowable or S5 Gateway E2Es.
+Validation: **36 focused tests passed in 47.71 seconds**, including the unchanged S3 query,
+v4 legacy-hash and current-authority regression. Ruff passed; strict mypy passed on 329 files;
+baseline validator and whitespace check passed. The previous CP1c full backend/frontend/Gateway
+results remain historical checkpoint evidence, not a fresh full-suite or whole-S5 claim.
+NEXT READY: durable start/task Action test evidence and dispatch-time admission, then CP2-CP7.
+
+## CP1c — query TEST publication checkpoint (`3807bb8`)
 
 Added owned `platform_publication` migration 0027 and Domain/Service/Repository/HTTP layers.
 Candidates pin exact immutable Business/Version/declaration/mapping hashes; current dependency

@@ -6,11 +6,17 @@ from uuid import UUID, uuid4
 from pydantic import Field, model_validator
 
 from agent_platform_api.authorization.domain import Subject
-from agent_platform_api.business.domain import CapabilityDeclarationV4, Definition, TaskActionName
+from agent_platform_api.business.domain import (
+    Blueprint,
+    CapabilityDeclarationV4,
+    Definition,
+    TaskActionName,
+)
 from agent_platform_api.business.readiness import evaluate
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.runtime.query_models import InstancePage
+from agent_platform_api.events.context import event_context
+from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage, TaskInteraction
 
 from .authorization import AgentAuthorization
 from .errors import PublicationError
@@ -43,6 +49,24 @@ class PublicationCandidate(Definition):
     created_at: datetime
 
 
+def validate_query_mapping(
+    mapping: CapabilityMapping, declaration: CapabilityDeclarationV4, blueprint: Blueprint
+) -> None:
+    """Bound S3 projections only; never silently drop a declared input/output contract."""
+    visible = {
+        field.field_id
+        for field in blueprint.ui_fields
+        if field.visible
+        and (mapping.operation != "task" or not field.node_ids or mapping.node_id in field.node_ids)
+    }
+    if (
+        declaration.input_fields
+        or (mapping.operation == "instances" and declaration.output_fields)
+        or not set(declaration.output_fields) <= visible
+    ):
+        raise PublicationError("query_field_mapping_required")
+
+
 class PublicationTest(Definition):
     id: UUID
     candidate_id: UUID
@@ -54,13 +78,22 @@ class PublicationTest(Definition):
     created_at: datetime
 
 
+class QueryInput(Definition):
+    target_id: UUID | None = None
+    after_id: UUID | None = None
+
+
+type QueryResult = InstancePage | InstanceDetail | TaskInteraction
+
+
 class QueryExecutionEvidence(Definition):
     id: UUID
     candidate_id: UUID
     digest: str = Field(pattern="^[a-f0-9]{64}$")
     actor_id: UUID
     trace_id: UUID
-    result: InstancePage
+    result: QueryResult
+    input: QueryInput | None = Field(default=None, exclude_if=lambda value: value is None)
     created_at: datetime
 
 
@@ -89,6 +122,7 @@ class PublicationRepository(Protocol):
     def find_candidate(self, digest: str) -> PublicationCandidate | None: ...
     def add_candidate(self, candidate: PublicationCandidate, trace_id: UUID) -> None: ...
     def passing_test(self, candidate_id: UUID, digest: str) -> PublicationTest | None: ...
+    def query_execution(self, identifier: UUID) -> QueryExecutionEvidence: ...
     def record_query_test(
         self, evidence: QueryExecutionEvidence, test: PublicationTest
     ) -> None: ...
@@ -111,7 +145,10 @@ class BusinessPublicationService:
     def prepare(
         self, mapping: CapabilityMapping, *, subject: Subject, trace_id: UUID
     ) -> PublicationCandidate:
-        with self.repository.transaction():
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
             self.authority.require_platform(
                 subject, "business_publication", "test", mapping.business_version_id, trace_id
             )
@@ -128,6 +165,8 @@ class BusinessPublicationService:
             query = mapping.operation in ("instances", "instance", "task")
             if query != (declaration.kind == "Query"):
                 raise PublicationError("mapping_kind_mismatch")
+            if query:
+                validate_query_mapping(mapping, declaration, version.blueprint)
             if not query and requirement.workflow_operation != (
                 mapping.task_action or mapping.operation
             ):
@@ -167,7 +206,10 @@ class BusinessPublicationService:
             return candidate
 
     def publish(self, candidate_id: UUID, *, subject: Subject, trace_id: UUID) -> TestPublication:
-        with self.repository.transaction():
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
             candidate = self.repository.candidate(candidate_id)
             self.authority.require_platform(
                 subject,
@@ -186,6 +228,8 @@ class BusinessPublicationService:
                 or readiness.evidence_origin != "authoritative"
             ):
                 raise PublicationError("authoritative_dependencies_required")
+            if candidate.declaration.kind == "Query":
+                validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)
             evidence = self.repository.passing_test(candidate.id, candidate.digest)
             if evidence is None:
                 raise PublicationError("passing_execution_evidence_required")
@@ -221,6 +265,8 @@ class BusinessPublicationService:
                 or readiness.evidence_origin != "authoritative"
             ):
                 raise PublicationError("authoritative_dependencies_required")
+            if candidate.declaration.kind == "Query":
+                validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)
             return candidate
 
     def disable(self, publication_id: UUID, *, subject: Subject, trace_id: UUID) -> TestPublication:

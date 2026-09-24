@@ -10,12 +10,18 @@ from agent_platform_api.business.domain import Definition
 
 from .composition import PublicationServices
 from .errors import PublicationError
-from .publication import CapabilityMapping, PublicationCandidate, PublicationTest, TestPublication
+from .publication import (
+    CapabilityMapping,
+    PublicationCandidate,
+    PublicationTest,
+    QueryInput,
+    TestPublication,
+)
 
 router = APIRouter(prefix="/v1/business-capability-publications", tags=["business-publication"])
 
 
-class TestQueryRequest(Definition):
+class TestQueryRequest(QueryInput):
     """No client-supplied evidence, authority, target facts or success flag."""
 
 
@@ -53,7 +59,7 @@ def candidate(candidate_id: UUID, services: Services, actor: Actor) -> Publicati
 def test_query(
     candidate_id: UUID, body: TestQueryRequest, services: Services, actor: Actor
 ) -> PublicationTest:
-    return services.testing.query(candidate_id, subject=actor, trace_id=uuid4())
+    return services.testing.query(candidate_id, body, subject=actor, trace_id=uuid4())
 
 
 @router.post("/candidates/{candidate_id}/publish", response_model=TestPublication, status_code=201)
