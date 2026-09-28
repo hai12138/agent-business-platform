@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from runtime_fixtures import freeze_human_workflow
+from test_access_http import SyntheticVerifier
+
 from agent_platform_api.agent.composition import PublicationServices, build_publication_services
 from agent_platform_api.agent.publication import CapabilityMapping, PublicationCandidate
 from agent_platform_api.authorization.application import AccessApplication
@@ -31,8 +34,6 @@ from agent_platform_api.persistence.role_repository import (
     PostgresPlatformRoleRepository,
 )
 from agent_platform_api.role.service import BusinessRoleService, PlatformRoleService
-from runtime_fixtures import freeze_human_workflow
-from test_access_http import SyntheticVerifier
 
 
 @dataclass(frozen=True)

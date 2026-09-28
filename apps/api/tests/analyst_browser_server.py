@@ -15,6 +15,9 @@ from uuid import UUID, uuid4
 
 import uvicorn
 from access_browser_server import fixture_application, reset_disposable_database
+from test_access_postgres import validated_test_dsn
+from test_analyst_resources import RoleWorkflowModel
+
 from agent_platform_api.analyst.application import AnalystApplication
 from agent_platform_api.analyst.domain import AnalystResponse, Questions
 from agent_platform_api.analyst.model import AnalystGenerationContext
@@ -40,8 +43,6 @@ from agent_platform_api.persistence.role_repository import (
     PostgresPlatformRoleRepository,
 )
 from agent_platform_api.role.service import BusinessRoleService, PlatformRoleService
-from test_access_postgres import validated_test_dsn
-from test_analyst_resources import RoleWorkflowModel
 
 ROLE_NAME = "Existing reviewer"
 
