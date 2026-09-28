@@ -7,7 +7,11 @@ from uuid import UUID, uuid4
 from psycopg.types.json import Jsonb
 
 from agent_platform_api.agent.errors import AgentError
-from agent_platform_api.agent.invocation_domain import AgentInvocation, AgentInvocationReceipt
+from agent_platform_api.agent.invocation_domain import (
+    AgentInvocation,
+    AgentInvocationReceipt,
+    TargetedQueryInvocationRequest,
+)
 from agent_platform_api.business.version import snapshot_hash
 
 from .connection import platform_connection
@@ -70,6 +74,13 @@ class PostgresAgentInvocationRepository:
         )
         reference = invocation.capability
         with platform_connection(self._dsn) as connection:
+            if isinstance(invocation.request, TargetedQueryInvocationRequest):
+                installed = connection.execute(
+                    "SELECT to_regprocedure(%s) IS NOT NULL",
+                    ("platform_agent.invocation_target_guard()",),
+                ).fetchone()
+                if not installed or not installed[0]:
+                    raise AgentError("targeted_invocation_migration_required")
             if self.existing(invocation.conversation_id, invocation.request.idempotency_key):
                 raise AgentError("agent_invocation_idempotency_conflict")
             if connection.execute(

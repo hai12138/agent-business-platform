@@ -6,8 +6,11 @@ Enterprise Capability Invocation, Human confirmation, permission grant or Busine
 
 ## Query admission and retained result
 
-The current slice admits only collection Query mappings. The closed request contains
-`publication_id` and `idempotency_key`; the application loads the completed routing response,
+Collection Query mappings keep their original closed request containing `publication_id` and
+`idempotency_key`. Exact `instance` / `task` mappings use the additive closed
+`TargetedQueryInvocationRequest`, requiring a platform `target_id` as well. The legacy request
+serialization, stored integrity hashes and response wire are unchanged. The application loads the
+completed routing response,
 original Human owner, exact Agent Version/hash and all exact capability source references.
 The selected reference must occur in that response's single/ambiguous choices. Current enabled
 Human, active Conversation, entry, runtime dependency, Business Capability and S3 query authority
@@ -22,11 +25,19 @@ Revocation denies return of old data without rewriting the retained result. Arch
 execution while independently authorized history can remain readable. No Query creates a Business
 Instance, Runtime command, task or Business status change.
 
+Exact-target routing enumerates currently visible platform instances or the same My Work tasks,
+then applies the selected Query mapping's exact Business Version/node, declared output fields,
+capability requirement/live grant and existing S3 visibility checks to each target. It neither
+chooses the first target nor accepts an engine ID or model-invented object as authoritative.
+The same bounded context limit applies. The selected target is re-resolved at preparation,
+dispatch, callback and receipt reads. Retained detail fields/task references that are no longer
+visible deny the entire historical receipt rather than rewriting it or leaking a partial old view.
+
 ## HTTP
 
 | Method/path | Closed request / admission | Result |
 | --- | --- | --- |
-| POST /v1/conversations/{id}/turns/{turn_id}/query-invocations | publication_id, idempotency_key; verified current Human | 201 retained Invocation |
+| POST /v1/conversations/{id}/turns/{turn_id}/query-invocations | publication_id, idempotency_key; target_id required only for exact instance/task Query; verified current Human | 201 retained Invocation |
 | GET /v1/agent-invocations/{id}/receipt | verified owner and current visibility | 200 retained typed receipt |
 | POST /internal/agent-invocations/execute | independently signed Gateway transport; only invocation_ref | 200 correlated typed receipt |
 
@@ -54,6 +65,13 @@ foreign keys/source guards bind retained response/Turn/owner, exact Agent and se
 candidate and Business version. Closed typed reads/writes revalidate request and integrity hashes.
 Unique request keys and execution/result IDs, immutable source/receipt/events and atomic Outbox
 preserve history. All SQL parameters remain separate from statements. No engine-private DB access.
+
+0043 adds nullable restrictive Runtime target references derived from the retained request and
+immutable mapping. Its guards reject unknown/wrong-version/wrong-node targets and mismatched
+receipt instance/task references even when a caller recomputes the payload hashes. Earlier 0037
+payloads are not rewritten. Targeted writes fail closed unless the additive migration is installed;
+legacy collection writes retain compatibility. Populated targeted history rejects 0043 down before
+any guard is removed; empty up/down/up and unknown downstream-reference refusal are tested.
 
 Operational rollback stops admission/dispatch and retains all facts. Disposable fixture down owns
 only these three new tables/functions, never CASCADE; unknown downstream references block the

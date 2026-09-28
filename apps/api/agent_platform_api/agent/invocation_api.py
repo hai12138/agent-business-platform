@@ -14,7 +14,7 @@ from .action_execution_domain import ConversationActionReceipt
 from .api import Actor
 from .errors import AgentError, PublicationError
 from .gateway_authentication import ForwardingAuthenticationError, GatewayForwardVerifier
-from .invocation_domain import AgentInvocation, AgentInvocationReceipt, QueryInvocationRequest
+from .invocation_domain import AgentInvocation, AgentInvocationReceipt, QueryPreparation
 from .invocations import AgentInvocationService
 
 router = APIRouter(tags=["agent invocations"])
@@ -43,7 +43,7 @@ Service = Annotated[AgentInvocationService, Depends(get_service)]
 def prepare_query(
     conversation_id: UUID,
     turn_id: UUID,
-    body: QueryInvocationRequest,
+    body: QueryPreparation,
     service: Service,
     actor: Actor,
 ) -> AgentInvocation:

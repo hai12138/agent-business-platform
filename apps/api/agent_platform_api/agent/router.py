@@ -185,6 +185,21 @@ class AgentRouter:
                                 publication_id=reference.publication_id, projection=projection
                             ),
                         )
+                    elif (
+                        mapping.operation in ("instance", "task")
+                        and candidate.declaration.kind == "Query"
+                    ):
+                        projections = self._query_targets(
+                            reference.publication_id,
+                            reference.business_id,
+                            reference.business_version_id,
+                            mapping.operation,
+                            mapping.node_id,
+                            subject,
+                            trace_id,
+                        )
+                        if not projections:
+                            continue
                     elif mapping.operation == "start" and candidate.declaration.kind == "Action":
                         projections = self._starts(
                             reference.publication_id,
@@ -229,6 +244,54 @@ class AgentRouter:
                 runtime=tuple(runtime),
                 user_input=text,
             )
+
+    def _query_targets(
+        self,
+        publication_id: UUID,
+        business_id: UUID,
+        version_id: UUID,
+        operation: str,
+        node_id: str | None,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> tuple[RuntimeContext, ...]:
+        contexts: list[RuntimeContext] = []
+        after: UUID | None = None
+        while True:
+            if operation == "instance":
+                instances = self.queries.queries.instances(
+                    subject, business_id=business_id, after_id=after
+                )
+                targets = tuple(
+                    item.id for item in instances.items if item.version_id == version_id
+                )
+                next_cursor = instances.next_cursor
+            else:
+                tasks = self.queries.queries.my_work(
+                    subject, business_id=business_id, after_id=after
+                )
+                targets = tuple(item.id for item in tasks.items if item.node_id == node_id)
+                next_cursor = tasks.next_cursor
+            for target in targets:
+                try:
+                    # Enumeration grants nothing: the shared Query module re-resolves the
+                    # exact version, owner and capability/S3 permissions for every target.
+                    projection = self.queries.query(
+                        publication_id,
+                        QueryInput(target_id=target),
+                        subject=subject,
+                        trace_id=trace_id,
+                    )
+                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                    continue
+                contexts.append(
+                    RuntimeContext(publication_id=publication_id, projection=projection)
+                )
+                if len(contexts) > 100:
+                    raise AgentError("router_context_limit_exceeded")
+            if next_cursor is None:
+                return tuple(contexts)
+            after = next_cursor
 
     def _starts(
         self,

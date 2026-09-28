@@ -3,11 +3,13 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter
+
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
-from agent_platform_api.runtime.query_models import InstancePage
+from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage, TaskInteraction
 
 from .capability_queries import BusinessCapabilityQueries, QueryInput
 from .domain import AssembledCapability
@@ -17,7 +19,9 @@ from .invocation_domain import (
     AgentInvocation,
     AgentInvocationReceipt,
     AgentInvocationRepository,
+    QueryPreparation,
     QueryReceiptData,
+    TargetedQueryInvocationRequest,
 )
 from .invocation_domain import QueryInvocationRequest as QueryInvocationRequest
 from .publication import QueryResult
@@ -39,12 +43,12 @@ class AgentInvocationService:
         self,
         conversation_id: UUID,
         turn_id: UUID,
-        request: QueryInvocationRequest,
+        request: QueryPreparation,
         *,
         subject: Subject,
         trace_id: UUID,
     ) -> AgentInvocation:
-        request = QueryInvocationRequest.model_validate(request.model_dump())
+        request = TypeAdapter(QueryPreparation).validate_python(request.model_dump())
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
@@ -69,7 +73,7 @@ class AgentInvocationService:
             )
             if choice is None or choice.kind != "Query":
                 raise AgentError("invocation_selection_invalid")
-            self._query(choice.reference, subject, trace_id)
+            self._query(choice.reference, request, subject, trace_id)
             request_hash = snapshot_hash(
                 {
                     "turn_id": str(turn_id),
@@ -125,7 +129,7 @@ class AgentInvocationService:
                 current = self._current(invocation, subject, invocation.trace_id, active=True)
                 previous = self.repository.receipt(invocation.id)
                 if previous is not None:
-                    self._visible(previous, subject)
+                    self._visible(previous, current, subject)
                     return previous
                 result = AgentInvocationReceipt(
                     invocation_ref=invocation.id,
@@ -142,10 +146,10 @@ class AgentInvocationService:
         with self.repository.transaction():
             invocation = self.repository.get(identifier)
             subject = Subject(invocation.owner_id, SubjectKind.HUMAN)
-            self._current(invocation, subject, invocation.trace_id, active=True)
+            current = self._current(invocation, subject, invocation.trace_id, active=True)
             previous = self.repository.receipt(invocation.id)
             if previous is not None:
-                self._visible(previous, subject)
+                self._visible(previous, current, subject)
             return invocation
 
     def receipt(
@@ -156,11 +160,11 @@ class AgentInvocationService:
             self.repository.transaction(),
         ):
             invocation = self.repository.get(identifier)
-            self._current(invocation, subject, trace_id, active=False)
+            current = self._current(invocation, subject, trace_id, active=False)
             result = self.repository.receipt(identifier)
             if result is None:
                 raise AgentError("invocation_receipt_unavailable")
-            self._visible(result, subject)
+            self._visible(result, current, subject)
             return result
 
     def _current(
@@ -189,10 +193,14 @@ class AgentInvocationService:
             for item in response.decision.choices
         ):
             raise AgentError("invocation_source_mismatch")
-        return self._query(invocation.capability, subject, trace_id)
+        return self._query(invocation.capability, invocation.request, subject, trace_id)
 
     def _query(
-        self, reference: AssembledCapability, subject: Subject, trace_id: UUID
+        self,
+        reference: AssembledCapability,
+        request: QueryPreparation,
+        subject: Subject,
+        trace_id: UUID,
     ) -> QueryResult:
         candidate = self.queries.publications.resolve_available(reference.publication_id)
         if (
@@ -214,19 +222,46 @@ class AgentInvocationService:
                 reference.capability_id,
                 reference.capability_version,
             )
-            or candidate.mapping.operation != "instances"
+            or candidate.mapping.operation not in ("instances", "instance", "task")
             or candidate.declaration.kind != "Query"
         ):
             raise AgentError("invocation_source_mismatch")
         return self.queries.query(
-            reference.publication_id, QueryInput(), subject=subject, trace_id=trace_id
+            reference.publication_id,
+            QueryInput(
+                target_id=request.target_id
+                if isinstance(request, TargetedQueryInvocationRequest)
+                else None
+            ),
+            subject=subject,
+            trace_id=trace_id,
         )
 
-    def _visible(self, receipt: AgentInvocationReceipt, subject: Subject) -> None:
+    def _visible(
+        self, receipt: AgentInvocationReceipt, current: QueryResult, subject: Subject
+    ) -> None:
         # A historical collection cannot expose rows that disappeared from current permission.
         # The receipt remains immutable; a denied row denies its read rather than rewriting it.
         data = receipt.result.data
-        if not isinstance(data, InstancePage):
+        if isinstance(data, InstancePage) and isinstance(current, InstancePage):
+            for summary in data.items:
+                self.queries.queries.instance_detail(summary.id, subject)
+            return
+        if not isinstance(data, (InstanceDetail, TaskInteraction)) or type(data) is not type(
+            current
+        ):
             raise AgentError("invocation_result_mismatch")
-        for summary in data.items:
-            self.queries.queries.instance_detail(summary.id, subject)
+        if not isinstance(current, (InstanceDetail, TaskInteraction)) or (
+            data.summary.id,
+            data.summary.business_id,
+            data.summary.version_id,
+        ) != (current.summary.id, current.summary.business_id, current.summary.version_id):
+            raise AgentError("invocation_result_mismatch")
+        if not {field.id for field in data.fields}.issubset(field.id for field in current.fields):
+            raise AccessDeniedError()
+        if isinstance(data, TaskInteraction) and isinstance(current, TaskInteraction):
+            if data.task.id != current.task.id:
+                raise AgentError("invocation_result_mismatch")
+        elif isinstance(data, InstanceDetail) and isinstance(current, InstanceDetail):
+            if not {task.id for task in data.tasks}.issubset(task.id for task in current.tasks):
+                raise AccessDeniedError()

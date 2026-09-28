@@ -16,6 +16,15 @@ class QueryInvocationRequest(Definition):
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
 
 
+class TargetedQueryInvocationRequest(QueryInvocationRequest):
+    """An explicit platform target; never inferred from model text or an external engine ID."""
+
+    target_id: UUID
+
+
+QueryPreparation = TargetedQueryInvocationRequest | QueryInvocationRequest
+
+
 class AgentInvocation(Definition):
     """A stored admitted request, not an execution result or Business fact."""
 
@@ -29,7 +38,7 @@ class AgentInvocation(Definition):
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
     capability: AssembledCapability
     mode: Literal["query"] = "query"
-    request: QueryInvocationRequest
+    request: QueryPreparation
     request_hash: str = Field(pattern="^[a-f0-9]{64}$")
     execution_id: UUID
     request_id: UUID

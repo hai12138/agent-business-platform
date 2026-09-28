@@ -56,7 +56,28 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP4c — explicit Conversation Start Action (implementation continues)
+## CP4d — exact-target Conversation Query (implementation continues)
+
+The Router now presents permitted instance detail and the same task projection used by My Work,
+not only collection summaries. The additive closed Query preparation requires an explicit stable
+target ID. Source, exact version/node, declared fields and current capability plus S3 authority
+are checked at preparation, transport admission, callback and historical receipt reads. An old
+receipt cannot expose a newly forbidden target or field. Query performs no workflow/task command.
+
+0043 adds restrictive target references and independent source/receipt guards without rewriting
+0037 or any stored legacy request/hash. Red tests demonstrated that recomputed hashes alone could
+attach nonexistent targets or mismatched receipt summaries; the new guards reject both. Targeted
+writes require the migration, populated target history refuses down, and empty up/down/up plus
+unknown downstream-reference rollback refusal preserve prior guards. No new dependency or grant.
+
+Fresh 2026-09-28 PostgreSQL/public HTTP targeted Query, unchanged Invocation/integrity/HTTP, Router
+security and task-projection regression: **37 passed in 143.70 seconds**, no skips. Scoped Ruff and
+strict mypy (7 files), baseline validation and protected-path SHA-256 check passed. All 32 protected
+paths remain unchanged and unstaged. Contract: `contracts/agent-invocation.v1.md`. Workflow/model
+Ports here are explicitly synthetic; this is not new actual Gateway/Flowable or browser evidence.
+Task execution, runtime availability, frontend and full Epic acceptance continue separately.
+
+## CP4c — explicit Conversation Start Action (`00b59f9`)
 
 Start offers retain an exact routed/current projection and explicit Human fields. Confirmation
 is a separate owner action bound to offer hash and Conversation revision; neither operation causes
@@ -89,6 +110,8 @@ Outbox passed **3 tests in 19.49 seconds**: each failing transaction leaves no n
 idempotency key. Ruff, full strict mypy (461 files) and baseline validation passed. Full staged
 source inspection and independent Action HTTP/dispatch/test inspection found no blocking issue;
 these bounded checks are not a whole-S5 security review or final acceptance.
+The final combined actual pinned Gateway Query + Action regression passed **2 tests in 18.20
+seconds** before the scoped local commit. All 32 protected paths remained unchanged and unstaged.
 
 No new dependency, DSH Core change, engine-private access, protected-file change or push.
 Task Action confirmation, Agent runtime evidence/availability, actual Flowable E2E, frontend and
