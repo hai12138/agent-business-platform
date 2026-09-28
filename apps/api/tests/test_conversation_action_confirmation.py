@@ -64,6 +64,7 @@ from agent_platform_api.persistence.turn_repository import PostgresTurnRepositor
 from agent_platform_api.role.domain import RoleStatus
 from agent_platform_api.role.service import BusinessRoleService, PlatformRoleService
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher
+from agent_platform_api.runtime.engine import WorkflowEnginePort
 from agent_platform_api.runtime.service import RuntimeService
 
 pytestmark = [
@@ -95,11 +96,9 @@ class StartActionScenario:
     projection: BusinessActionProjection
 
 
-@pytest.fixture
-def start_action_scenario(
-    action_confirmation_database: str,
+def build_start_action_scenario(
+    dsn: str, *, engine: WorkflowEnginePort | None = None
 ) -> StartActionScenario:
-    dsn = action_confirmation_database
     source = publication_scenario(dsn, operation="start")
     services, owner = source.services, source.other
     human = services.testing.queries.human
@@ -111,7 +110,8 @@ def start_action_scenario(
         key="confirmation-publication-deploy",
         trace_id=uuid4(),
     )
-    engine = ExternalEngine(runtime.deployment(deployment.target_id).process_key)
+    if engine is None:
+        engine = ExternalEngine(runtime.deployment(deployment.target_id).process_key)
     worker = RuntimeDispatcher(runtime, engine, human.authorization, admission=services.actions)
     assert worker.dispatch(deployment.id).state == "succeeded"
     candidate_test = services.actions.enqueue_test(
@@ -236,6 +236,12 @@ def start_action_scenario(
         routing,
         projection,
     )
+
+
+@pytest.fixture
+def start_action_scenario(action_confirmation_database: str) -> StartActionScenario:
+    """Synthetic engine. Real Flowable acceptance uses build_start_action_scenario directly."""
+    return build_start_action_scenario(action_confirmation_database)
 
 
 def test_start_action_requires_a_separate_retained_human_confirmation_without_business_effect(

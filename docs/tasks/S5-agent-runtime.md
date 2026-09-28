@@ -64,7 +64,16 @@ minimal implementation, then continue the already authorized S5 Epic. No Backend
 permission, binding semantic, dependency or architecture expansion follows from this approval.
 The historical evidence below is retained; whole-Epic acceptance remains incomplete.
 
-## 2026-09-28 Cursor takeover — node sync and callback admission
+## 2026-09-28 Cursor continuation — real Flowable start and task effect
+
+`build_start_action_scenario` accepts an engine. The existing fixture still uses the synthetic
+ExternalEngine. A separate gate, `test_agent_runtime_flowable_e2e.py`, deploys and starts through
+`WorkflowEngineAdapter` against the already running loopback Flowable, then completes the observed
+Human Task once. Gateway pending is not the success assertion. The current S3 receipt, process
+instance, My Work interaction and timeline are. Replay does not create a second effect.
+This is one minimal business, candidate TEST conversation, `test_adapter` routing and a synthetic
+OIDC verifier. It is not availability-enabled Portal entry, three-business reuse, Analyst E2E or
+whole-Epic PASS.
 
 Local continuation on `b5df682`. Protected paths stayed unstaged. The previously reported
 node round-trip was already green. The remaining structured-mock failure was a role-reference

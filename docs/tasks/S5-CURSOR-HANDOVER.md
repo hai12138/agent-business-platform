@@ -82,7 +82,17 @@ This is not Flowable E2E or whole-Epic acceptance.
 
 1. Typed Designer node-field sync for the approved Mock command is in the working tree and unit-tested.
 2. Trusted callback admission for the confirmed Action TEST path passed on the pinned Gateway.
-   Matching publication evidence, Portal/Conversation/freeze UI and both E2Es are still open.
+3. One real Flowable Runtime Agent gate is in
+   `services/dsh-gateway/forwarding/test_agent_runtime_flowable_e2e.py`.
+   It keeps the synthetic Port tests unchanged. It requires `S3_FLOWABLE_URL` exactly
+   `http://127.0.0.1:18090/flowable-rest/service` plus user/password, and `S5_FORWARDING_INSTALL`
+   pointing at the pinned 1.1.0 install. It does not start or delete Compose.
+   Verified once: **1 passed in 11.45 seconds**. The path is published start capability, exact
+   Agent version, candidate TEST conversation, router, Human confirmation, pinned Gateway,
+   real Flowable start, My Work task, one complete action, current receipt and timeline.
+   Replay of the Gateway callback and both engine commands does not add another instance or task
+   effect. Explicit availability/normal Portal entry, the other two businesses, Analyst browser
+   E2E and full regression are still open.
 3. Real frontend wiring for Agent TEST/availability, Portal, Conversation, Analyst,
    and Designer freeze/version.
 4. Business Analyst E2E, Runtime Agent E2E, and three-business reuse.
