@@ -83,6 +83,15 @@ class AnalystRejectionRequest(AnalystRevisionRequest):
     proposal_id: UUID
 
 
+class AnalystCancellationRequest(Definition):
+    expected_conversation_revision: int = Field(ge=1, strict=True)
+    expected_turn_revision: int = Field(ge=1, strict=True)
+
+
+class AnalystArchiveRequest(Definition):
+    expected_conversation_revision: int = Field(ge=1, strict=True)
+
+
 class AnalystBindingRequest(AnalystRevisionRequest):
     requirement_id: UUID
     resource_id: UUID
@@ -117,6 +126,9 @@ class AnalystEvent(Definition):
         "analyst.questions",
         "analyst.proposal",
         "analyst.confirmed",
+        "analyst.cancelled",
+        "analyst.failed",
+        "analyst.archived",
     ]
     trace_id: UUID
     occurred_at: datetime
@@ -159,7 +171,9 @@ class AnalystTurn(Definition):
     input_hash: str = Field(pattern="^[a-f0-9]{64}$")
     message_id: UUID
     revision: int = Field(ge=1)
-    status: Literal["accepted", "generating", "questions", "proposal"] = "accepted"
+    status: Literal["accepted", "generating", "questions", "proposal", "cancelled", "failed"] = (
+        "accepted"
+    )
     evidence_kind: Literal["test_adapter"] = "test_adapter"
     job: AnalystGenerationJob | None = None
     questions: tuple[QuestionText, ...] = ()
@@ -175,6 +189,8 @@ class AnalystRepository(Protocol):
     def get(self, identifier: UUID) -> AnalystConversation: ...
     def existing(self, owner_id: UUID, key: str) -> AnalystConversation | None: ...
     def create(self, conversation: AnalystConversation) -> None: ...
+    def archive(self, conversation: AnalystConversation, expected: int) -> None: ...
+    def archive_record(self, conversation_id: UUID) -> AnalystConversation | None: ...
     def turn(self, conversation_id: UUID, identifier: UUID) -> AnalystTurn: ...
     def existing_turn(self, conversation_id: UUID, key: str) -> AnalystTurn | None: ...
     def save_turn(

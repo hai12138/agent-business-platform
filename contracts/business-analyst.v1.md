@@ -42,9 +42,11 @@ extra actor/result/authority fields. Each operation applies its S2 grant, not me
 | --- | --- |
 | POST root | name, goal, web/h5 channel, idempotency_key → retained Conversation |
 | GET /{id} | current owner-visible Conversation |
+| POST /{id}/archive | expected_conversation_revision; retain history, deny further mutation |
 | POST /{id}/messages | text, both expected revisions, idempotency_key → accepted Turn |
 | GET /{id}/messages | ordered retained messages |
 | GET /{id}/turns/{turn_id} | exact Conversation's Turn |
+| POST /{id}/turns/{turn_id}/cancel | expected_conversation_revision, expected_turn_revision |
 | GET /{id}/turns/{turn_id}/proposal | referenced S2 Proposal, validation and diff |
 | POST /{id}/turns/{turn_id}/confirm | proposal_id, both expected revisions, idempotency_key |
 | POST /{id}/turns/{turn_id}/reject | proposal_id, both expected revisions |
@@ -55,10 +57,30 @@ extra actor/result/authority fields. Each operation applies its S2 grant, not me
 
 Message history queries are currently unpaginated; only generation context is bounded to the
 latest 100 retained messages through the accepted input. The existing S2 error mapping is retained:
-stale revision/conflicting state denies; rejected or
-otherwise closed proposals cannot be confirmed. Missing configured services fail closed, not into
-a mock. UI/worker composition, model-fault/cancel recovery and whole-Epic browser/E2E evidence are
+Business Draft revision conflicts return 409; Analyst lifecycle/revision conflicts return 422
+with their bounded error code. Rejected or otherwise closed proposals cannot be confirmed.
+Missing configured services fail closed, not into a mock. UI/worker composition and whole-Epic browser/E2E evidence are
 recorded separately; the presence of these routes is not full S5 acceptance.
+
+## Cancellation, failure and archive
+
+Cancellation requires the current owner and current S2 propose authority. Only accepted or
+generating Turns may become cancelled; the exact expected Conversation and Turn revisions are
+required. The accepted message and any claimed job remain. A late model result cannot create a
+Proposal after cancellation. Completed questions/proposals cannot be cancelled or erased.
+
+Only the trusted worker records model/response-contract failures against its exact retained job.
+It returns the bounded `analyst_generation_failed` code, without arbitrary provider/storage
+diagnostics. Failed attempts do not automatically run again. If recording failure itself fails,
+the original generating claim remains, also without automatic retry. Cancellation or completion
+that already won is never overwritten; completion-time authority rejection is not model failure.
+
+Archive requires owner, current S2 propose authority and exact Conversation revision. It changes
+active revision 1 to archived revision 2 with one immutable archive snapshot and atomic event.
+Reads still require current S2 read authority. Messages, Turns, accepted Business facts and S2
+history remain intact; further generation, confirmation, rejection, binding or freeze through the
+archived Conversation deny. Archive does not implicitly cancel or reset an in-flight job. A
+matching current-revision archive retry returns the retained snapshot; an old revision conflicts.
 
 ## Persistence and rollback
 
@@ -66,6 +88,10 @@ Migration 0035 adds owned Analyst heads, Turns, revisions, messages, confirmatio
 platform_business. Stable Human and Business foreign keys, immutable source associations, exact
 deferred Turn/message links and event guards preserve cause/history. All mutation events commit
 atomically. SQL is parameterized; no engine-private schema, credential or model token is stored.
+Additive migration 0041 preserves 0035's original guards and adds finite cancellation/failure
+guards plus immutable archive snapshots and their deferred event association. It does not change
+Business lifecycle semantics. Empty up/down/up is supported; any cancellation, failure or archive
+history blocks down before guards are removed.
 
 Operational rollback stops admission and retains all modeling and historical facts. Down is only
 for isolated disposable fixtures; it owns only the new tables/functions and never uses CASCADE.

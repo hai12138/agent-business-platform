@@ -11,7 +11,9 @@ from agent_platform_api.business.resources import Resolution
 from agent_platform_api.business.version import BusinessVersion
 
 from .domain import (
+    AnalystArchiveRequest,
     AnalystBindingRequest,
+    AnalystCancellationRequest,
     AnalystConfirmation,
     AnalystConfirmationRequest,
     AnalystConversation,
@@ -64,6 +66,13 @@ class AnalystApplication:
             lambda conversation, trace: self.service.send(conversation, request, trace),
         )
 
+    def archive(self, identifier: UUID, request: AnalystArchiveRequest) -> AnalystConversation:
+        return self._perform(
+            identifier,
+            "propose",
+            lambda conversation, trace: self.service.archive(conversation, request, trace),
+        )
+
     def get_turn(self, identifier: UUID, turn_id: UUID) -> AnalystTurn:
         return self._perform(
             identifier,
@@ -93,6 +102,15 @@ class AnalystApplication:
             identifier,
             "propose",
             lambda conversation, trace: self.service.complete(conversation, turn_id, result, trace),
+        )
+
+    def cancel(
+        self, identifier: UUID, turn_id: UUID, request: AnalystCancellationRequest
+    ) -> AnalystTurn:
+        return self._perform(
+            identifier,
+            "propose",
+            lambda conversation, trace: self.service.cancel(conversation, turn_id, request, trace),
         )
 
     def get_proposal(self, identifier: UUID, turn_id: UUID) -> Proposal:

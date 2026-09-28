@@ -56,7 +56,29 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP4d — exact-target Conversation Query (implementation continues)
+## CP5b — Analyst cancellation, safe failure and archive (implementation continues)
+
+Owner/current-propose cancellation and archive now retain original messages, jobs, proposals and
+accepted S2 facts. Late results cannot reopen a cancelled Turn or archived Conversation. Model
+faults retain a safe failed attempt without provider diagnostics, auto-retry or inferred Business
+failure; a failure-recording storage fault leaves the existing generating claim intact. Completion
+authority rejection is kept distinct. The Human HTTP surface adds only typed cancel/archive,
+never model-output/failure submission. Existing S2 error mapping remains unchanged.
+
+0041 preserves 0035 source guards and adds finite transitions, an immutable archive snapshot and
+atomic Outbox association. Tests cover current owner/revision/authority, in-flight cancellation
+and archive, rehashed source forgery, failed-event rollback, immutable history and down refusal.
+Fresh 2026-09-28 complete Analyst plus two Task execution checks: **52 passed in 98.67 seconds**,
+no skips, real isolated PostgreSQL. This comprises 50 Analyst tests and two separate Task tests;
+the latter remain part of the uncommitted Task checkpoint. The new lifecycle HTTP test initially
+expected generic 409, then was corrected to the existing S2 422 Analyst error mapping with exact
+codes; no existing assertion or production error mapping changed. No browser or real-model claim.
+
+Contract: `contracts/business-analyst.v1.md`. Frontend/worker composition, bounded message query,
+full real E2Es and whole-S5 gates remain unfinished. No new dependency, global resource, permission,
+publication, protected-file edit or push.
+
+## CP4d — exact-target Conversation Query (`fb73e30`)
 
 The Router now presents permitted instance detail and the same task projection used by My Work,
 not only collection summaries. The additive closed Query preparation requires an explicit stable

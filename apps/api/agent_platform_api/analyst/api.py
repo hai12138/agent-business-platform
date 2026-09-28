@@ -12,7 +12,9 @@ from agent_platform_api.business.version import BusinessVersion
 
 from .application import AnalystApplication
 from .domain import (
+    AnalystArchiveRequest,
     AnalystBindingRequest,
+    AnalystCancellationRequest,
     AnalystConfirmation,
     AnalystConfirmationRequest,
     AnalystConversation,
@@ -48,6 +50,15 @@ def get(identifier: UUID, app: AnalystDependency) -> AnalystConversation:
     return app.get(identifier)
 
 
+@router.post("/{identifier}/archive", response_model=AnalystConversation)
+def archive(
+    identifier: UUID,
+    body: AnalystArchiveRequest,
+    app: AnalystDependency,
+) -> AnalystConversation:
+    return app.archive(identifier, body)
+
+
 @router.post("/{identifier}/messages", status_code=202, response_model=AnalystTurn)
 def send(identifier: UUID, body: AnalystMessageRequest, app: AnalystDependency) -> AnalystTurn:
     return app.send(identifier, body)
@@ -61,6 +72,16 @@ def messages(identifier: UUID, app: AnalystDependency) -> tuple[AnalystMessage, 
 @router.get("/{identifier}/turns/{turn_id}", response_model=AnalystTurn)
 def turn(identifier: UUID, turn_id: UUID, app: AnalystDependency) -> AnalystTurn:
     return app.get_turn(identifier, turn_id)
+
+
+@router.post("/{identifier}/turns/{turn_id}/cancel", response_model=AnalystTurn)
+def cancel(
+    identifier: UUID,
+    turn_id: UUID,
+    body: AnalystCancellationRequest,
+    app: AnalystDependency,
+) -> AnalystTurn:
+    return app.cancel(identifier, turn_id, body)
 
 
 @router.get("/{identifier}/turns/{turn_id}/proposal", response_model=Proposal)

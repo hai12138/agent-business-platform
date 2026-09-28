@@ -8,7 +8,9 @@ from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import BusinessVersion, snapshot_hash
 
 from .domain import (
+    AnalystArchiveRequest,
     AnalystBindingRequest,
+    AnalystCancellationRequest,
     AnalystConfirmation,
     AnalystConfirmationRequest,
     AnalystConversation,
@@ -72,6 +74,28 @@ class AnalystService:
             raise AnalystError("analyst_conversation_not_active")
         if expected is not None and conversation.revision != expected:
             raise AnalystError("analyst_conversation_revision_conflict")
+
+    def archive(
+        self, conversation: AnalystConversation, request: AnalystArchiveRequest, trace: UUID
+    ) -> AnalystConversation:
+        request = AnalystArchiveRequest.model_validate(request.model_dump())
+        if conversation.revision != request.expected_conversation_revision:
+            raise AnalystError("analyst_conversation_revision_conflict")
+        if conversation.status == "archived":
+            if self.repository.archive_record(conversation.id) != conversation:
+                raise AnalystError("analyst_integrity_conflict")
+            return conversation
+        self.active(conversation)
+        archived = conversation.model_copy(
+            update={
+                "status": "archived",
+                "revision": conversation.revision + 1,
+                "trace_id": trace,
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        self.repository.archive(archived, conversation.revision)
+        return archived
 
     def send(
         self, conversation: AnalystConversation, request: AnalystMessageRequest, trace: UUID
@@ -163,6 +187,8 @@ class AnalystService:
         result = AnalystGenerationResult.model_validate(result.model_dump())
         turn = self.repository.turn(conversation.id, turn_id)
         job = turn.job
+        if turn.status == "cancelled":
+            raise AnalystError("analyst_turn_cancelled")
         if (
             job is None
             or result.job_id != job.id
@@ -219,6 +245,59 @@ class AnalystService:
             ),
         )
         return completed
+
+    def cancel(
+        self,
+        conversation: AnalystConversation,
+        turn_id: UUID,
+        request: AnalystCancellationRequest,
+        trace: UUID,
+    ) -> AnalystTurn:
+        request = AnalystCancellationRequest.model_validate(request.model_dump())
+        self.active(conversation, request.expected_conversation_revision)
+        turn = self.repository.turn(conversation.id, turn_id)
+        if turn.revision != request.expected_turn_revision:
+            raise AnalystError("analyst_turn_revision_conflict")
+        if turn.status == "cancelled":
+            return turn
+        if turn.status not in ("accepted", "generating"):
+            raise AnalystError("analyst_turn_not_cancellable")
+        cancelled = turn.model_copy(
+            update={
+                "status": "cancelled",
+                "revision": turn.revision + 1,
+                "trace_id": trace,
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        self.repository.save_turn(cancelled, turn.revision)
+        return cancelled
+
+    def fail(
+        self,
+        conversation: AnalystConversation,
+        turn_id: UUID,
+        job: AnalystGenerationJob,
+        trace: UUID,
+    ) -> AnalystTurn:
+        """Trusted claim-only technical outcome; not a Human command or Business mutation."""
+        job = AnalystGenerationJob.model_validate(job.model_dump())
+        turn = self.repository.turn(conversation.id, turn_id)
+        if turn.job != job:
+            raise AnalystError("analyst_generation_correlation_conflict")
+        if turn.status != "generating":
+            # A cancellation or successful completion that already won remains authoritative.
+            return turn
+        failed = turn.model_copy(
+            update={
+                "status": "failed",
+                "revision": turn.revision + 1,
+                "trace_id": trace,
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        self.repository.save_turn(failed, turn.revision)
+        return failed
 
     def proposal(self, conversation: AnalystConversation, turn_id: UUID) -> Proposal:
         turn = self.repository.turn(conversation.id, turn_id)

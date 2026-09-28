@@ -99,6 +99,57 @@ class PostgresAnalystRepository:
                 ),
             )
 
+    def archive(self, conversation: AnalystConversation, expected: int) -> None:
+        self._conversation(conversation.model_dump())
+        if conversation.status != "archived" or conversation.revision != expected + 1:
+            raise AnalystError("analyst_conversation_revision_conflict")
+        with platform_connection(self._dsn) as connection:
+            changed = connection.execute(
+                "UPDATE platform_business.analyst_conversations "
+                "SET revision=%s,status=%s,payload=%s WHERE id=%s AND revision=%s AND status=%s",
+                (
+                    conversation.revision,
+                    conversation.status,
+                    Jsonb(conversation.model_dump(mode="json")),
+                    conversation.id,
+                    expected,
+                    "active",
+                ),
+            )
+            if changed.rowcount != 1:
+                raise AnalystError("analyst_conversation_revision_conflict")
+            connection.execute(
+                "INSERT INTO platform_business.analyst_archives "
+                "(conversation_id,owner_id,revision,payload) VALUES (%s,%s,%s,%s)",
+                (
+                    conversation.id,
+                    conversation.owner_id,
+                    conversation.revision,
+                    Jsonb(conversation.model_dump(mode="json")),
+                ),
+            )
+            connection.execute(
+                "INSERT INTO platform_business.analyst_outbox "
+                "(id,conversation_id,owner_id,revision,operation,trace_id) "
+                "VALUES (%s,%s,%s,%s,%s,%s)",
+                (
+                    uuid4(),
+                    conversation.id,
+                    conversation.owner_id,
+                    conversation.revision,
+                    "analyst.archived",
+                    conversation.trace_id,
+                ),
+            )
+
+    def archive_record(self, conversation_id: UUID) -> AnalystConversation | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload FROM platform_business.analyst_archives WHERE conversation_id=%s",
+                (conversation_id,),
+            ).fetchone()
+        return self._conversation(row[0]) if row else None
+
     def turn(self, conversation_id: UUID, identifier: UUID) -> AnalystTurn:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(

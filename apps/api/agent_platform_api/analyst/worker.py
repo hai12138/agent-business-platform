@@ -48,7 +48,27 @@ class AnalystGenerationWorker:
                     job = self.service.prepare(conversation, turn.id, turn.trace_id)
             # The retained generating job commits before potentially billed model latency.
             # An interrupted/failed attempt is never reset to accepted or automatically retried.
-            result = AnalystModelRunner().generate(job, self.model)
+            try:
+                result = AnalystModelRunner().generate(job, self.model)
+            except Exception:
+                # Only Model Port/response-contract faults terminate the retained claim.
+                # This is technical history, not new propose authority after a revocation.
+                # Never persist or expose arbitrary provider diagnostics, nor replace a cancel.
+                try:
+                    with self.access_repository.transaction():
+                        current = repository.get(conversation_id)
+                        current_turn = repository.turn(current.id, turn_id)
+                        with event_context(
+                            actor_id=current.owner_id,
+                            actor_kind="human",
+                            trace_id=current_turn.trace_id,
+                        ):
+                            self.service.fail(current, turn_id, job, current_turn.trace_id)
+                except Exception:
+                    # Persistence failure keeps the committed generating claim, not a retry.
+                    # Neither the storage exception nor the provider exception chain is public.
+                    raise AnalystError("analyst_generation_failed") from None
+                raise AnalystError("analyst_generation_failed") from None
             with self.access_repository.transaction():
                 current = repository.get(conversation_id)
                 current_turn = repository.turn(current.id, turn_id)
