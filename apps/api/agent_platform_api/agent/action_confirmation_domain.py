@@ -1,0 +1,92 @@
+"""Conversation-owned Human confirmation, never candidate publication TEST intent."""
+
+from contextlib import AbstractContextManager
+from datetime import datetime
+from typing import Literal, Protocol
+from uuid import UUID
+
+from pydantic import Field
+
+from agent_platform_api.business.domain import Definition
+from agent_platform_api.runtime.domain import FieldValue
+
+from .action_projection import StartTarget
+from .domain import AssembledCapability
+
+
+class StartActionPreparation(Definition):
+    publication_id: UUID
+    target: StartTarget
+    fields: dict[str, FieldValue] = Field(default_factory=dict, max_length=200)
+    expected_conversation_revision: int = Field(ge=1)
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
+
+
+class ActionOffer(Definition):
+    id: UUID
+    conversation_id: UUID
+    conversation_revision: int = Field(ge=1)
+    turn_id: UUID
+    response_id: UUID
+    response_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    owner_id: UUID
+    agent_version_id: UUID
+    agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    capability: AssembledCapability
+    request: StartActionPreparation
+    request_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    projection_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class ActionConfirmationRequest(Definition):
+    offer_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    expected_conversation_revision: int = Field(ge=1)
+    confirmed: Literal[True]
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
+
+
+class ConfirmedActionInvocation(Definition):
+    """A retained explicit Human cause. No command has been enqueued by confirmation."""
+
+    id: UUID
+    offer_id: UUID
+    offer_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    conversation_id: UUID
+    turn_id: UUID
+    owner_id: UUID
+    agent_version_id: UUID
+    agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    capability: AssembledCapability
+    mode: Literal["action"] = "action"
+    request: ActionConfirmationRequest
+    request_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    execution_id: UUID
+    request_id: UUID
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class ActionConfirmationEvent(Definition):
+    id: UUID
+    offer_id: UUID
+    invocation_id: UUID | None
+    operation: Literal["conversation_action.offered", "conversation_action.confirmed"]
+    actor_id: UUID
+    trace_id: UUID
+    occurred_at: datetime
+
+
+class ActionConfirmationRepository(Protocol):
+    def transaction(self) -> AbstractContextManager[None]: ...
+    def offer(self, identifier: UUID) -> ActionOffer: ...
+    def existing_offer(self, conversation_id: UUID, key: str) -> ActionOffer | None: ...
+    def add_offer(self, offer: ActionOffer) -> None: ...
+    def get(self, identifier: UUID) -> ConfirmedActionInvocation: ...
+    def confirmation(self, offer_id: UUID) -> ConfirmedActionInvocation | None: ...
+    def existing(self, conversation_id: UUID, key: str) -> ConfirmedActionInvocation | None: ...
+    def add_confirmation(self, invocation: ConfirmedActionInvocation) -> None: ...
+    def events(self, offer_id: UUID) -> tuple[ActionConfirmationEvent, ...]: ...

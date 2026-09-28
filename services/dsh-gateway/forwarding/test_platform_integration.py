@@ -19,6 +19,14 @@ from uuid import uuid4
 
 import pytest
 import uvicorn
+from agent_platform_api.agent.action_confirmation_domain import (
+    ConfirmedActionInvocation,
+)
+from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
+from agent_platform_api.agent.invocation_dispatch import AgentInvocationDispatcher
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.main import create_app
+from agent_platform_api.runtime.query_models import InstancePage
 from fastapi import FastAPI
 from test_access_http import SyntheticVerifier
 from test_access_postgres import database as database
@@ -28,19 +36,15 @@ from test_agent_entry_authority import entry_authority as entry_authority
 from test_agent_entry_configuration import entry_database as entry_database
 from test_agent_invocation_integrity import InvocationScenario
 from test_agent_invocation_integrity import stored_invocation as stored_invocation
-from test_agent_invocations import agent_invocation_database as agent_invocation_database
+from test_agent_invocations import (
+    agent_invocation_database as agent_invocation_database,
+)
 from test_business_postgres import modeling_database as modeling_database
 from test_business_publication import publication_database as publication_database
 from test_conversation_routing import routing_database as routing_database
 from test_conversation_service import conversation_database as conversation_database
 from test_conversation_turns import turn_database as turn_database
 from test_runtime_postgres import runtime_database as runtime_database
-
-from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
-from agent_platform_api.agent.invocation_dispatch import AgentInvocationDispatcher
-from agent_platform_api.authorization.application import AccessApplication
-from agent_platform_api.main import create_app
-from agent_platform_api.runtime.query_models import InstancePage
 
 pytestmark = pytest.mark.integration
 
@@ -142,10 +146,11 @@ def live_gateway(
     platform_endpoint: str,
     context_key: bytes,
     forward_key: bytes,
-    scenario: InvocationScenario,
+    scenario: InvocationScenario | ConfirmedActionInvocation,
 ) -> Iterator[str]:
     configuration = temporary / "gateway.json"
-    reference = scenario.invocation.capability
+    invocation = scenario.invocation if isinstance(scenario, InvocationScenario) else scenario
+    reference = invocation.capability
     configuration.write_text(
         json.dumps(
             {
@@ -153,8 +158,8 @@ def live_gateway(
                     {
                         "capability_id": str(reference.publication_id),
                         "capability_version": reference.capability_version,
-                        "mode": "query",
-                        "tool": "platform_query",
+                        "mode": invocation.mode,
+                        "tool": f"platform_{invocation.mode}",
                     }
                 ],
                 "platform_callback_url": platform_endpoint + "/internal/agent-invocations/execute",
@@ -164,7 +169,13 @@ def live_gateway(
         encoding="utf-8",
     )
     process = subprocess.Popen(
-        ["node", str(installed / "gateway.mjs"), "0", str(configuration), str(temporary / "state")],
+        [
+            "node",
+            str(installed / "gateway.mjs"),
+            "0",
+            str(configuration),
+            str(temporary / "state"),
+        ],
         cwd=temporary,
         env={
             "SystemRoot": os.environ.get("SystemRoot", ""),
@@ -225,7 +236,10 @@ def test_real_gateway_dispatch_reaches_authorized_platform_query_and_retains_pg_
     )
     app = create_app(
         access_application=AccessApplication(
-            authority.repository, authority.directory, SyntheticVerifier(), authority.authorization
+            authority.repository,
+            authority.directory,
+            SyntheticVerifier(),
+            authority.authorization,
         )
     )
     context_key, forward_key = secrets.token_bytes(32), secrets.token_bytes(32)
@@ -257,11 +271,16 @@ def test_real_gateway_dispatch_reaches_authorized_platform_query_and_retains_pg_
         assert isinstance(receipt.result.data, InstancePage) and receipt.result.data.items == ()
         assert scenario.service.receipt(original.id, subject=owner, trace_id=uuid4()) == receipt
         assert http_json(
-            platform_endpoint + f"/v1/agent-invocations/{original.id}/receipt", token="admin-token"
+            platform_endpoint + f"/v1/agent-invocations/{original.id}/receipt",
+            token="admin-token",
         ) == receipt.model_dump(mode="json")
         assert dispatcher.dispatch(original.id) == result
         assert scenario.repository.receipt(original.id) == receipt
-        assert (runtime.list_instances(), runtime.pending_commands(), runtime.outbox()) == facts
+        assert (
+            runtime.list_instances(),
+            runtime.pending_commands(),
+            runtime.outbox(),
+        ) == facts
         assert http_json(gateway_endpoint + "/health")["active_executions"] == 0
     assert scenario.repository.get(original.id) == original
     assert scenario.routing.repository.response(original.turn_id) == scenario.response

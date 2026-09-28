@@ -11,7 +11,12 @@ from pydantic import ConfigDict, Field
 
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage, TaskInteraction
+from agent_platform_api.runtime.query_models import (
+    InstanceDetail,
+    InstancePage,
+    StartInteraction,
+    TaskInteraction,
+)
 
 from .domain import AgentVersion, AssembledCapability
 from .errors import AgentError
@@ -34,7 +39,7 @@ class RuntimeContext(_ContextData):
     """Current authorized S3 projection, not copied task storage or executable field content."""
 
     publication_id: UUID
-    projection: InstancePage | InstanceDetail | TaskInteraction
+    projection: InstancePage | InstanceDetail | TaskInteraction | StartInteraction
 
 
 class ConversationContent(_ContextData):
@@ -177,6 +182,13 @@ class ContextBuilder:
         for item in runtime:
             reference = eligible.get(item.publication_id)
             projection = item.projection
+            if isinstance(projection, StartInteraction):
+                if reference is None or (
+                    projection.deployment.business_id,
+                    projection.deployment.version_id,
+                ) != (reference.business_id, reference.business_version_id):
+                    raise AgentError("agent_context_runtime_mismatch")
+                continue
             summaries = (
                 projection.items if isinstance(projection, InstancePage) else (projection.summary,)
             )

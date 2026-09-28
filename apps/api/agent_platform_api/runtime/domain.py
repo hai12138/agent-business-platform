@@ -51,7 +51,7 @@ class BusinessInstance(Definition):
     definition_id: str
     process_instance_id: str | None = None
     applicant_id: UUID
-    source: Literal["api", "admin_test"]
+    source: Literal["api", "admin_test", "conversation"]
     fields: dict[str, FieldValue]
     business_status_id: UUID
     workflow_state: Literal[

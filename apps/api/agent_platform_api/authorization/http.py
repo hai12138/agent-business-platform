@@ -405,8 +405,12 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "POST" and re.fullmatch(
-        r"/v1/conversations/[^/]+/turns/[^/]+/query-invocations", path
+        r"/v1/conversations/[^/]+/turns/[^/]+/(?:query-invocations|action-offers)", path
     ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/conversation-action-offers/[^/]+/confirm", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/conversation-action-invocations/[^/]+/receipt", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/agent-invocations/[^/]+/receipt", path):
         return _Route(None)

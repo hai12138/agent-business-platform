@@ -1,0 +1,81 @@
+# Conversation Action admission v1
+
+S5 / CR-S5-001. TEST only. This slice implements published **Start Actions**. Current task
+Actions are read-only Router projections; their confirmation/execution is not implemented here.
+No new role, grant, Business state, dependency or PROD release is created.
+
+## Human cause and command ownership
+
+An ActionOffer records one currently authorized routed choice, immutable Agent/capability source,
+exact deployment, editable input fields, Conversation revision and current projection hash.
+An explicit owner confirmation pins the offer hash and revision. Neither creation nor confirmation
+enqueues a command. Chat text, model choices and a guessed Turn ID cannot confirm an Action.
+
+The independently authenticated Gateway callback carries only the retained invocation reference.
+Platform resolves its original Human, rechecks current entry, exact publication/dependencies,
+Business Capability grant and S3 start authority. First admission commits one immutable execution
+link, original S3 start command, dispatch admission, `conversation` Instance source and Outbox
+atomically. The S3 worker repeats current authorization immediately before the external effect.
+
+The narrow trusted S3 `start_from_conversation` method requires the owning confirmation/execution
+association in the same transaction. A deferred database guard rejects orphan starts even with
+a real confirmation ID. The original public S3 start route still refuses `source=conversation`.
+No `admin_test` alias, copied task state or direct DSH-to-engine path is introduced.
+
+## HTTP
+
+All Human routes require the current verified Human, exact owner and application-level authority.
+DTOs are closed: caller actor, result, command ID and execution correlation fields reject.
+
+| Method and route | Input / result |
+| --- | --- |
+| POST `/v1/conversations/{id}/turns/{turn}/action-offers` | `StartActionPreparation` -> immutable `ActionOffer` (201) |
+| POST `/v1/conversation-action-offers/{offer}/confirm` | offer hash, expected Conversation revision, literal `confirmed:true`, idempotency key -> `ConfirmedActionInvocation` (201) |
+| GET `/v1/conversation-action-invocations/{id}/receipt` | current-authorized `ConversationActionReceipt` |
+| POST `/internal/agent-invocations/execute` | independent signed Gateway callback; verified `mode=action` selects Action execution |
+
+Preparation includes the exact publication ID, typed `start` deployment target, bounded input
+fields, expected Conversation revision and idempotency key. The server generates all execution,
+request and trace correlations. Matching retries recheck current authority before returning retained
+references; changed input/key associations conflict. Disabled Humans, revoked roles/grants, wrong
+owner or invalid current entry fail closed. Unconfigured services return 503, never mock success.
+
+The internal callback uses the same closed body, size bound, independent HMAC, freshness and
+correlation rules as [Query invocation v1](agent-invocation.v1.md). A Bearer token alone cannot
+invoke it. Current authority denial is 403; correlation/source conflicts are 409; malformed or
+unauthenticated callbacks reject. Provider/database diagnostics do not cross this boundary.
+
+## Transport versus Business outcome
+
+`ConversationActionDispatcher` uses the explicitly pinned forwarding Gateway profile, fixed
+`platform_action` tool and only `invocation_ref` input. All admission transactions commit before
+network I/O. There is no user-supplied endpoint, key, actor, authority or target.
+
+Gateway `success` means a typed forwarding acknowledgment, not Workflow or Business success.
+Its durable journal may retain an earlier `pending` receipt after S3 advances. Dispatch compares
+immutable invocation/execution/trace/result/command references, not the cached command state.
+The authenticated receipt API reads the current original S3 command (`pending`, `dispatching`,
+`succeeded`, `failed`, `outcome_unknown`) and never infers success from natural language.
+
+The receipt contains references and command state only. Instance fields, tasks and timelines must
+still use existing current-authorized Runtime read projections; start authority is not read authority.
+Transport cancellation/timeout does not roll back a committed command or Business fact. Existing
+Gateway unknown-effect/no-replay semantics and S3 reconciliation remain authoritative.
+
+## Persistence and rollback
+
+0038 owns immutable offers, confirmations and their Outbox. 0039 owns execution associations and
+Outbox and additively extends the owned Runtime source constraint under the approved CR.
+Composite/restrictive foreign keys, exact-source guards and immutable/truncate guards retain causes.
+SQL request values are parameterized; only fixed owned metadata identifiers are quoted in DDL.
+
+0039 down refuses any Conversation start/execution fact before removing a guard. Empty-fixture
+up/down/up restores the old source constraint; unknown downstream references refuse rollback
+atomically. Operational rollback disables admission and retains all Business/confirmation facts.
+
+## Evidence boundary
+
+Real PostgreSQL tests cover owner confirmation, source forgery, revocation before dispatch,
+idempotency, current receipts, orphan rejection and restrictive migrations. The standalone pinned
+Gateway test uses actual DSH/HTTP/PostgreSQL; its Workflow effect is an explicitly synthetic Port.
+It is not a real Flowable, whole Runtime Agent, browser or full-S5 acceptance claim.

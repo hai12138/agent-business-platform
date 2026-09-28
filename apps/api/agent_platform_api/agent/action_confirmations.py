@@ -1,0 +1,231 @@
+"""Offer and confirm a specific published Start Action without enqueuing Business effects."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.events.context import event_context
+from agent_platform_api.runtime.fields import validate_fields
+from agent_platform_api.runtime.query_models import StartInteraction
+
+from .action_confirmation_domain import (
+    ActionConfirmationRepository,
+    ActionConfirmationRequest,
+    ActionOffer,
+    ConfirmedActionInvocation,
+    StartActionPreparation,
+)
+from .action_projection import BusinessActionProjection
+from .conversation_domain import Conversation
+from .domain import AssembledCapability
+from .errors import AgentError
+from .routing import ConversationRouting
+from .routing_domain import AssistantResponse
+
+
+class ConversationActions:
+    def __init__(
+        self,
+        repository: ActionConfirmationRepository,
+        routing: ConversationRouting,
+        projections: BusinessActionProjection,
+    ) -> None:
+        self.repository, self.routing, self.projections = repository, routing, projections
+
+    def prepare(
+        self,
+        conversation_id: UUID,
+        turn_id: UUID,
+        request: StartActionPreparation,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> ActionOffer:
+        request = StartActionPreparation.model_validate(request.model_dump(mode="json"))
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            conversation, response, reference, projection_hash = self._selection(
+                conversation_id, turn_id, request, subject, trace_id
+            )
+            request_hash = snapshot_hash(
+                {
+                    "turn_id": str(turn_id),
+                    "response_hash": response.integrity_hash,
+                    "request": request.model_dump(mode="json"),
+                }
+            )
+            previous = self.repository.existing_offer(conversation_id, request.idempotency_key)
+            if previous is not None:
+                if previous.request_hash != request_hash:
+                    raise AgentError("action_offer_idempotency_conflict")
+                self._current(previous, subject, trace_id)
+                return previous
+            offer = ActionOffer(
+                id=uuid4(),
+                conversation_id=conversation.id,
+                conversation_revision=conversation.revision,
+                turn_id=turn_id,
+                response_id=response.id,
+                response_hash=response.integrity_hash,
+                owner_id=subject.id,
+                agent_version_id=conversation.agent_version_id,
+                agent_hash=conversation.agent_hash,
+                capability=reference,
+                request=request,
+                request_hash=request_hash,
+                projection_hash=projection_hash,
+                trace_id=trace_id,
+                created_at=datetime.now(UTC),
+                integrity_hash="0" * 64,
+            )
+            offer = offer.model_copy(
+                update={"integrity_hash": snapshot_hash(offer.model_dump(mode="json"))}
+            )
+            self.repository.add_offer(offer)
+            return offer
+
+    def confirm(
+        self,
+        offer_id: UUID,
+        request: ActionConfirmationRequest,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> ConfirmedActionInvocation:
+        request = ActionConfirmationRequest.model_validate(request.model_dump(mode="json"))
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            offer = self.repository.offer(offer_id)
+            self._current(offer, subject, trace_id)
+            if (
+                request.offer_hash != offer.integrity_hash
+                or request.expected_conversation_revision != offer.conversation_revision
+            ):
+                raise AgentError("action_confirmation_revision_conflict")
+            request_hash = snapshot_hash(
+                {"offer_id": str(offer.id), "request": request.model_dump(mode="json")}
+            )
+            previous = self.repository.existing(offer.conversation_id, request.idempotency_key)
+            confirmed = self.repository.confirmation(offer.id)
+            if previous is not None or confirmed is not None:
+                existing = previous or confirmed
+                assert existing is not None
+                if existing.request_hash != request_hash or existing.offer_id != offer.id:
+                    raise AgentError("action_confirmation_idempotency_conflict")
+                return existing
+            invocation = ConfirmedActionInvocation(
+                id=uuid4(),
+                offer_id=offer.id,
+                offer_hash=offer.integrity_hash,
+                conversation_id=offer.conversation_id,
+                turn_id=offer.turn_id,
+                owner_id=offer.owner_id,
+                agent_version_id=offer.agent_version_id,
+                agent_hash=offer.agent_hash,
+                capability=offer.capability,
+                request=request,
+                request_hash=request_hash,
+                execution_id=uuid4(),
+                request_id=uuid4(),
+                trace_id=trace_id,
+                created_at=datetime.now(UTC),
+                integrity_hash="0" * 64,
+            )
+            invocation = invocation.model_copy(
+                update={"integrity_hash": snapshot_hash(invocation.model_dump(mode="json"))}
+            )
+            self.repository.add_confirmation(invocation)
+            return invocation
+
+    def get(
+        self, identifier: UUID, *, subject: Subject, trace_id: UUID
+    ) -> ConfirmedActionInvocation:
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            invocation = self.repository.get(identifier)
+            self._current(self.repository.offer(invocation.offer_id), subject, trace_id)
+            return invocation
+
+    def _current(self, offer: ActionOffer, subject: Subject, trace_id: UUID) -> None:
+        if subject.kind is not SubjectKind.HUMAN or subject.id != offer.owner_id:
+            raise AccessDeniedError()
+        conversation, response, reference, projection_hash = self._selection(
+            offer.conversation_id, offer.turn_id, offer.request, subject, trace_id
+        )
+        if (
+            conversation.agent_version_id != offer.agent_version_id
+            or conversation.agent_hash != offer.agent_hash
+            or conversation.revision != offer.conversation_revision
+            or (response.id, response.integrity_hash) != (offer.response_id, offer.response_hash)
+            or reference != offer.capability
+            or projection_hash != offer.projection_hash
+        ):
+            raise AgentError("action_offer_source_conflict")
+
+    def _selection(
+        self,
+        conversation_id: UUID,
+        turn_id: UUID,
+        request: StartActionPreparation,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> tuple[Conversation, AssistantResponse, AssembledCapability, str]:
+        conversation = self.routing.turns.conversations.get(
+            conversation_id, subject=subject, trace_id=trace_id
+        )
+        if conversation.status != "active":
+            raise AgentError("conversation_not_active")
+        if conversation.revision != request.expected_conversation_revision:
+            raise AgentError("conversation_revision_conflict")
+        response = self.routing.get(conversation_id, turn_id, subject=subject, trace_id=trace_id)
+        if response.decision.outcome not in ("single_match", "ambiguous"):
+            raise AgentError("action_selection_required")
+        reference = next(
+            (
+                item.reference
+                for item in response.decision.choices
+                if item.kind == "Action" and item.reference.publication_id == request.publication_id
+            ),
+            None,
+        )
+        if reference is None or not response.decision.requires_confirmation:
+            raise AgentError("action_selection_invalid")
+        projection = self.projections.inspect(
+            request.publication_id, request.target, subject=subject, trace_id=trace_id
+        )
+        candidate, interaction = projection.candidate, projection.interaction
+        if not isinstance(interaction, StartInteraction) or (
+            candidate.id,
+            candidate.digest,
+            candidate.business_hash,
+            candidate.mapping.business_id,
+            candidate.mapping.business_version_id,
+            candidate.declaration.id,
+            candidate.declaration.version,
+        ) != (
+            reference.candidate_id,
+            reference.digest,
+            reference.business_hash,
+            reference.business_id,
+            reference.business_version_id,
+            reference.capability_id,
+            reference.capability_version,
+        ):
+            raise AgentError("action_offer_source_conflict")
+        if not set(request.fields) <= {
+            str(field.id) for field in interaction.fields if not field.readonly
+        }:
+            raise AgentError("action_field_mapping_required")
+        version = self.projections.queries.human.versions.version(
+            reference.business_id, reference.business_version_id
+        )
+        validate_fields(version.blueprint.fields, request.fields)
+        return conversation, response, reference, snapshot_hash(interaction.model_dump(mode="json"))

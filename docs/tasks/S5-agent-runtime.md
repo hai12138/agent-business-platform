@@ -56,7 +56,45 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP4b / CP5a — retained Query invocation and Analyst application (implementation continues)
+## CP4c — explicit Conversation Start Action (implementation continues)
+
+Start offers retain an exact routed/current projection and explicit Human fields. Confirmation
+is a separate owner action bound to offer hash and Conversation revision; neither operation causes
+Business effects. Signed Gateway callbacks derive the stored owner and recheck current entry,
+published capability/dependencies and S3 authority before atomically creating the original Runtime
+command, `conversation` Instance and execution link. S3 dispatch rechecks current authority again.
+The old public start route remains api/admin_test-only. A real stored confirmation alone cannot
+commit an orphan trusted start; 0039's deferred association guard rejects it.
+
+The Router now presents current start targets and the same exact Human Task projections used by
+My Work. An enabled read projection is not confirmation; task Action execution remains unfinished.
+The Action HTTP contract separates offer, explicit confirmation, signed forwarding and current
+receipt. Gateway journal replay may retain pending after S3 succeeds; only immutable references
+are compared and current Runtime outcome remains separately readable. See
+`contracts/conversation-action.v1.md`. Normal runtime composition still defaults to unavailable.
+
+0038/0039 add owned immutable causes and execution associations with atomic Outbox. Populated
+Conversation effects refuse down before any guard is removed; the original source constraint
+round-trips in empty fixtures. Rejected authority and retained history are not erased.
+
+Fresh 2026-09-28 evidence: HTTP Action admission plus unchanged Query HTTP regression **2 passed
+in 12.92 seconds**. The actual pinned Gateway -> Platform HTTP -> PostgreSQL Action test **1 passed
+in 10.06 seconds**, preserving one command across transport replay and reading its current outcome.
+The external Workflow Port in that test is synthetic, not real Flowable. An initial fixture reused
+an engine's fixed process ID from its earlier publication test and correctly hit the unique guard;
+using the existing distinct-ID external Port fixture fixed that premise without weakening production.
+The expanded Start/Router/HTTP/migration plus unchanged S3 command/Repository regression passed
+**24 tests in 107.98 seconds**. Independent fault injection across offer, confirmation and execution
+Outbox passed **3 tests in 19.49 seconds**: each failing transaction leaves no new effect or consumed
+idempotency key. Ruff, full strict mypy (461 files) and baseline validation passed. Full staged
+source inspection and independent Action HTTP/dispatch/test inspection found no blocking issue;
+these bounded checks are not a whole-S5 security review or final acceptance.
+
+No new dependency, DSH Core change, engine-private access, protected-file change or push.
+Task Action confirmation, Agent runtime evidence/availability, actual Flowable E2E, frontend and
+browser/visual acceptance remain required for the same S5 Epic.
+
+## CP4b / CP5a — retained Query invocation and Analyst application (`b47a443`)
 
 Query invocation now pins the exact routed Conversation/Turn/Agent/capability and server-generated
 correlation IDs. The independently authenticated callback rechecks current stored-Human authority;

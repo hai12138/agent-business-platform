@@ -10,6 +10,7 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.runtime.domain import RuntimeConflict, RuntimeNotFound
 
+from .action_projection import BusinessActionProjection, StartTarget, TaskTarget
 from .capability_queries import BusinessCapabilityQueries, QueryInput
 from .context import CapabilityContext, ContextBuilder, LayeredContext, RuntimeContext
 from .conversation import ConversationService
@@ -48,8 +49,11 @@ class AgentRouter:
         conversations: ConversationService,
         queries: BusinessCapabilityQueries,
         intent: IntentProvider,
+        *,
+        actions: BusinessActionProjection | None = None,
     ) -> None:
         self.conversations, self.queries, self.intent = conversations, queries, intent
+        self.actions = actions
 
     def route(
         self, conversation_id: UUID, text: str, *, subject: Subject, trace_id: UUID
@@ -116,7 +120,7 @@ class AgentRouter:
             return RoutingDecision(
                 outcome=outcome,
                 choices=choices,
-                requires_confirmation=False,
+                requires_confirmation=any(choice.kind == "Action" for choice in choices),
                 clarification=response.clarification,
             )
 
@@ -142,7 +146,8 @@ class AgentRouter:
             agent = self.conversations.entry.administration.agents.version(
                 conversation.agent_id, conversation.agent_version_id
             )
-            capabilities, runtime = [], []
+            capabilities: list[CapabilityContext] = []
+            runtime: list[RuntimeContext] = []
             for reference in agent.capabilities:
                 try:
                     candidate = self.queries.publications.resolve_available(
@@ -167,12 +172,44 @@ class AgentRouter:
                         reference.capability_version,
                     ):
                         raise AgentError("router_capability_source_mismatch")
-                    # A target-less first slice admits only independently authorized collections.
-                    if mapping.operation != "instances" or candidate.declaration.kind != "Query":
+                    projections: tuple[RuntimeContext, ...]
+                    if mapping.operation == "instances" and candidate.declaration.kind == "Query":
+                        projection = self.queries.query(
+                            reference.publication_id,
+                            QueryInput(),
+                            subject=subject,
+                            trace_id=trace_id,
+                        )
+                        projections = (
+                            RuntimeContext(
+                                publication_id=reference.publication_id, projection=projection
+                            ),
+                        )
+                    elif mapping.operation == "start" and candidate.declaration.kind == "Action":
+                        projections = self._starts(
+                            reference.publication_id,
+                            reference.business_id,
+                            reference.business_version_id,
+                            subject,
+                            trace_id,
+                        )
+                        if not projections:
+                            continue
+                    elif (
+                        mapping.operation == "task_action"
+                        and candidate.declaration.kind == "Action"
+                    ):
+                        projections = self._tasks(
+                            reference.publication_id,
+                            reference.business_id,
+                            mapping.node_id,
+                            subject,
+                            trace_id,
+                        )
+                        if not projections:
+                            continue
+                    else:
                         continue
-                    projection = self.queries.query(
-                        reference.publication_id, QueryInput(), subject=subject, trace_id=trace_id
-                    )
                 except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
                     continue
                 capabilities.append(
@@ -183,12 +220,86 @@ class AgentRouter:
                         description=candidate.declaration.semantics,
                     )
                 )
-                runtime.append(
-                    RuntimeContext(publication_id=reference.publication_id, projection=projection)
-                )
+                runtime.extend(projections)
+                if len(runtime) > 100:
+                    raise AgentError("router_context_limit_exceeded")
             return ContextBuilder().build(
                 agent=agent,
                 capabilities=tuple(capabilities),
                 runtime=tuple(runtime),
                 user_input=text,
             )
+
+    def _starts(
+        self,
+        publication_id: UUID,
+        business_id: UUID,
+        version_id: UUID,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> tuple[RuntimeContext, ...]:
+        if self.actions is None:
+            return ()
+        contexts: list[RuntimeContext] = []
+        after: UUID | None = None
+        while True:
+            page = self.actions.queries.deployments(
+                subject, business_id=business_id, after_id=after
+            )
+            for deployment in page.items:
+                if deployment.version_id != version_id or not deployment.ready:
+                    continue
+                try:
+                    projected = self.actions.inspect(
+                        publication_id,
+                        StartTarget(deployment_id=deployment.id),
+                        subject=subject,
+                        trace_id=trace_id,
+                    )
+                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                    continue
+                contexts.append(
+                    RuntimeContext(publication_id=publication_id, projection=projected.interaction)
+                )
+                if len(contexts) > 100:
+                    raise AgentError("router_context_limit_exceeded")
+            if page.next_cursor is None:
+                return tuple(contexts)
+            after = page.next_cursor
+
+    def _tasks(
+        self,
+        publication_id: UUID,
+        business_id: UUID,
+        node_id: str | None,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> tuple[RuntimeContext, ...]:
+        if self.actions is None:
+            return ()
+        contexts: list[RuntimeContext] = []
+        after: UUID | None = None
+        while True:
+            page = self.actions.queries.my_work(subject, business_id=business_id, after_id=after)
+            for task in page.items:
+                if task.node_id != node_id:
+                    continue
+                try:
+                    # The shared projection verifies exact version, original owner, current
+                    # task state and the independently granted mapped action before any model.
+                    projected = self.actions.inspect(
+                        publication_id,
+                        TaskTarget(task_id=task.id),
+                        subject=subject,
+                        trace_id=trace_id,
+                    )
+                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                    continue
+                contexts.append(
+                    RuntimeContext(publication_id=publication_id, projection=projected.interaction)
+                )
+                if len(contexts) > 100:
+                    raise AgentError("router_context_limit_exceeded")
+            if page.next_cursor is None:
+                return tuple(contexts)
+            after = page.next_cursor

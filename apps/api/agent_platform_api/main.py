@@ -4,6 +4,7 @@ from typing import Literal, TypedDict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .agent.action_api import router as conversation_action_router
 from .agent.api import agent_error
 from .agent.api import router as agent_router
 from .agent.assembly import AgentAssemblyService
@@ -144,6 +145,7 @@ def create_app(
     application.include_router(conversation_router)
     application.include_router(conversation_turn_router)
     application.include_router(agent_invocation_router)
+    application.include_router(conversation_action_router)
     application.include_router(analyst_router)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)

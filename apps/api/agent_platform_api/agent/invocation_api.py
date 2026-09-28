@@ -9,6 +9,8 @@ from starlette.concurrency import run_in_threadpool
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.errors import AccessDeniedError
 
+from .action_api import configured_action_execution
+from .action_execution_domain import ConversationActionReceipt
 from .api import Actor
 from .errors import AgentError, PublicationError
 from .gateway_authentication import ForwardingAuthenticationError, GatewayForwardVerifier
@@ -53,8 +55,11 @@ def receipt(invocation_id: UUID, service: Service, actor: Actor) -> AgentInvocat
     return service.receipt(invocation_id, subject=actor, trace_id=uuid4())
 
 
-@router.post("/internal/agent-invocations/execute", response_model=AgentInvocationReceipt)
-async def execute(request: Request) -> AgentInvocationReceipt:
+@router.post(
+    "/internal/agent-invocations/execute",
+    response_model=AgentInvocationReceipt | ConversationActionReceipt,
+)
+async def execute(request: Request) -> AgentInvocationReceipt | ConversationActionReceipt:
     # This path does not accept a Bearer principal. The callback key proves transport only;
     # the service derives the original Human and all current authority from retained facts.
     verifier = getattr(request.app.state, "gateway_forward_verifier", None)
@@ -69,9 +74,14 @@ async def execute(request: Request) -> AgentInvocationReceipt:
         forward = verifier.verify(bytes(body), request.headers)
     except ForwardingAuthenticationError as error:
         raise HTTPException(401, "gateway forwarding authentication required") from error
-    service = _configured_service(request)
     try:
-        return await run_in_threadpool(service.execute, forward)
+        if forward.mode == "action":
+            action = configured_action_execution(request)
+            return await run_in_threadpool(action.execute, forward)
+        query = _configured_service(request)
+        return await run_in_threadpool(query.execute, forward)
+    except HTTPException:
+        raise
     except AccessDeniedError as error:
         raise HTTPException(403, "gateway invocation denied") from error
     except (AgentError, PublicationError) as error:

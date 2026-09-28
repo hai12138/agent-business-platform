@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from agent_platform_api.business.repository import BusinessRepository
 from agent_platform_api.business.version import snapshot_hash
 
+from .admission import DispatchAdmission
 from .compiler import compile_workflow
 from .domain import (
     BusinessInstance,
@@ -77,6 +78,39 @@ class RuntimeService:
 
     def start(self, request: BusinessStart, *, actor_id: UUID, trace_id: UUID) -> CommandReceipt:
         if request.source not in ("api", "admin_test"):
+            raise RuntimeValidationError("start_source_not_enabled")
+        return self._start(request, actor_id=actor_id, trace_id=trace_id)
+
+    def start_from_conversation(
+        self,
+        request: BusinessStart,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+        confirmation_ref: UUID,
+    ) -> CommandReceipt:
+        """Trusted owning transaction only, never the public start route.
+
+        The owning application must retain its exact stored Human confirmation association
+        in this same transaction. The additive database guard rejects standalone/orphaned
+        conversation starts; the dispatch binding supplies a second current-authority gate.
+        """
+        if request.source != "conversation":
+            raise RuntimeValidationError("conversation_start_source_required")
+        with self.repository.transaction():
+            receipt = self._start(request, actor_id=actor_id, trace_id=trace_id)
+            expected = DispatchAdmission(
+                authority="conversation_action", reference_id=confirmation_ref
+            )
+            existing = self.repository.admission(receipt.id)
+            if existing is None:
+                self.repository.bind_admission(receipt.id, expected)
+            elif existing != expected:
+                raise RuntimeConflict("conversation_start_admission_conflict")
+            return receipt
+
+    def _start(self, request: BusinessStart, *, actor_id: UUID, trace_id: UUID) -> CommandReceipt:
+        if request.source not in ("api", "admin_test", "conversation"):
             raise RuntimeValidationError("start_source_not_enabled")
         request_hash = snapshot_hash({"kind": "start", "request": request.model_dump(mode="json")})
         with self.repository.transaction():
