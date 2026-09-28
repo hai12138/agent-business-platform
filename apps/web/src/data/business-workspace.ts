@@ -13,6 +13,12 @@ export interface Blueprint { nodes: BusinessNode[]; fields: BusinessField[]; req
 export interface ReadinessFact { label: string; state: string; detail: string }
 export interface BusinessReadiness { facts: ReadinessFact[]; confirmed: number; total: number; design: boolean; test: boolean; production: boolean }
 export interface BusinessCapabilityDeclaration {name:string;code:string;version:string;kind:'Query'|'Action'|'Event';input:string;output:string;permission:string;precondition:string;executionBinding:string}
+const draftIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Location of the current Active Draft designer. Navigation only: no draft, blueprint, or revision write. */
+export function existingDraftDesignerPath(draftId:string){
+  if(!draftIdPattern.test(draftId))throw new DataError('validation','请选择已有草稿');
+  return '/businesses/'+draftId+'/designer';
+}
 
 /** Frontend-only Business workspace commands; no Backend domain contract changes. */
 export class BusinessWorkspaceService {

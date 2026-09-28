@@ -75,7 +75,7 @@ async function main() {
     await page.getByRole('dialog', { name: '业务变更提案' }).getByText(revision, { exact: true }).waitFor();
     await page.getByRole('button', { name: '接受变更', exact: true }).click();
     await page.getByRole('dialog', { name: '业务变更提案' }).waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: '继续生成蓝图', exact: true }).click();
+    await page.locator('.page-header').getByRole('button', { name: '打开业务设计器', exact: true }).click();
     await page.waitForURL(value => /\/businesses\/[^/]+\/designer$/.test(value.pathname));
     const businessId = page.url().split('/businesses/')[1].split('/')[0];
     const freeze = page.getByRole('button', { name: '冻结用于测试', exact: true });

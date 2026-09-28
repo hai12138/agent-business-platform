@@ -113,6 +113,9 @@ This is not Flowable E2E or whole-Epic acceptance.
 8. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
    Historical green reports are not this round's regression.
 
+B02 header entry now says 「打开业务设计器」 and only navigates to the current draft. The
+behavior test is `apps/web/src/data/business-designer-entry.test.ts`.
+
 Live Figma for this continuation was read for B02 `9:9` and B03 `9:10` in
 `P3nNWP4bZcvk4AezStR52E`, with screenshots. No page or Figma file was edited. Next action:
 drive the existing ordinary Portal, runtime Conversation, two confirmations, and Timeline in

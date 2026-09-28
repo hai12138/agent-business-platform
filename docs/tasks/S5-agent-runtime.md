@@ -106,6 +106,12 @@ shows Frozen, and the same `?analyst=` conversation still shows the retained mes
 API node save rejects role, capability and node-kind changes; `business-api.test.ts` is 19 passed.
 `npm run build` typecheck passed. No product entry or Figma edit was added.
 
+The B02 header action that opens the current Active Draft designer now uses the formal label
+「打开业务设计器」. It calls `existingDraftDesignerPath` and does not save, generate a blueprint,
+or create a draft or revision. `business-designer-entry.test.ts` covers that path and the
+rendered interview page. The page-bottom designer action uses the same function. The Analyst
+browser harness selector matches the header; that browser loop was not re-run for the label.
+
 Next action: browser evidence for the ordinary Portal runtime loop already proved by
 `test_agent_runtime_ordinary_flowable_e2e.py`, recorded separately from that API test. Then the
 three-business and negative matrix, then this round's full regression. STATUS remains FAIL.
