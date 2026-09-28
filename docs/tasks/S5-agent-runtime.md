@@ -64,6 +64,26 @@ minimal implementation, then continue the already authorized S5 Epic. No Backend
 permission, binding semantic, dependency or architecture expansion follows from this approval.
 The historical evidence below is retained; whole-Epic acceptance remains incomplete.
 
+## 2026-09-28 ordinary Portal entry — real Flowable Start and Conversation Task Action
+
+`test_agent_runtime_ordinary_flowable_e2e.py` reuses the running loopback Flowable and the pinned
+forwarding Gateway. It does not replace `test_agent_runtime_flowable_e2e.py`.
+
+The ordinary gate records selected-query TEST evidence for the exact Agent version, then an
+explicit availability deployment. Before that deployment, `POST /v1/conversations` is denied.
+The starter has no Agent TEST administration and cannot open a candidate TEST conversation.
+After deployment, Portal `POST`/`GET /v1/conversations` opens normal `runtime` conversations.
+Start offer, a separate Human confirmation, Gateway delivery and `RuntimeDispatcher` create one
+Flowable instance. Gateway pending is asserted and is not success. My Work and the reviewer's
+ordinary Conversation reference the same Human Task. A second offer and confirmation go through
+the Gateway to `TaskDispatcher`. Query, Start and Task receipts stay distinct. Replay does not
+add another instance or task effect.
+
+Real: PostgreSQL, Platform, pinned Gateway 1.1.0, Flowable. Substitutes in this test only:
+SyntheticVerifier and a marker `test_adapter`. Natural-language quality remains NOT_VALIDATED.
+Verified: **1 passed in 34.40 seconds**. Analyst Frozen E2E, three-business reuse, the negative
+matrix and full regression are still open. STATUS remains FAIL.
+
 ## 2026-09-28 Cursor continuation — real Flowable start and task effect
 
 `build_start_action_scenario` accepts an engine. The existing fixture still uses the synthetic

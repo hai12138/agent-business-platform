@@ -173,6 +173,27 @@ def live_gateway_for_capability(
     mode: Literal["query", "action"],
 ) -> Iterator[str]:
     """A configured exact binding does not require fabricating an execution before startup."""
+    with live_gateway_for_bindings(
+        installed,
+        temporary,
+        platform_endpoint,
+        context_key,
+        forward_key,
+        ((reference, mode),),
+    ) as endpoint:
+        yield endpoint
+
+
+@contextmanager
+def live_gateway_for_bindings(
+    installed: Path,
+    temporary: Path,
+    platform_endpoint: str,
+    context_key: bytes,
+    forward_key: bytes,
+    bindings: tuple[tuple[AssembledCapability, Literal["query", "action"]], ...],
+) -> Iterator[str]:
+    """One pinned Gateway process; each binding stays an exact capability and mode."""
     configuration = temporary / "gateway.json"
     configuration.write_text(
         json.dumps(
@@ -184,6 +205,7 @@ def live_gateway_for_capability(
                         "mode": mode,
                         "tool": f"platform_{mode}",
                     }
+                    for reference, mode in bindings
                 ],
                 "platform_callback_url": platform_endpoint + "/internal/agent-invocations/execute",
                 "callback_timeout_ms": 5000,

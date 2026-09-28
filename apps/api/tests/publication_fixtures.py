@@ -3,9 +3,6 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from runtime_fixtures import freeze_human_workflow
-from test_access_http import SyntheticVerifier
-
 from agent_platform_api.agent.composition import PublicationServices, build_publication_services
 from agent_platform_api.agent.publication import CapabilityMapping, PublicationCandidate
 from agent_platform_api.authorization.application import AccessApplication
@@ -34,6 +31,8 @@ from agent_platform_api.persistence.role_repository import (
     PostgresPlatformRoleRepository,
 )
 from agent_platform_api.role.service import BusinessRoleService, PlatformRoleService
+from runtime_fixtures import freeze_human_workflow
+from test_access_http import SyntheticVerifier
 
 
 @dataclass(frozen=True)
@@ -45,6 +44,7 @@ class PublicationScenario:
     version: BusinessVersion
     access: PostgresAccessRepository
     role_id: UUID
+    companions: tuple[PublicationCandidate, ...] = ()
 
 
 def publication_scenario(
@@ -54,6 +54,7 @@ def publication_scenario(
     scope: DataScope = DataScope.ALL,
     unmapped_input: bool = False,
     collection_fields: bool = False,
+    operations: tuple[str, ...] | None = None,
 ) -> PublicationScenario:
     identities = IdentityService(PostgresIdentityRepository(dsn))
     user, other = identities.create_platform_user(), identities.create_platform_user()
@@ -65,10 +66,14 @@ def publication_scenario(
     )
     access = PostgresAccessRepository(dsn)
     access.bootstrap(user.id, trusted_issuer="https://http.example.test")
+    # The designated reviewer stays the publishing subject. A second audience member can
+    # start, so forbid_self_approval still separates the starter from the assignee.
     old, role_id = freeze_human_workflow(dsn, user.id, user.id)
     roles = BusinessRoleService(PostgresBusinessRoleRepository(dsn))
     role = roles.get_role(role_id)
     roles.assign_user(role_id, user.id)
+    if operations is not None:
+        roles.assign_user(role_id, other.id)
     modeling = ModelingService(
         PostgresBusinessRepository(dsn), catalog=PostgresModelingResourceCatalog(dsn)
     )
@@ -99,41 +104,56 @@ def publication_scenario(
         actor_id=user.id,
         trace_id=uuid4(),
     )
-    action = operation in ("start", "task_action")
-    cap = CapabilityDeclarationV4.model_validate(
-        {
-            "id": str(uuid4()),
-            "version": "1",
-            "name": "Generic action" if action else "Generic query",
-            "kind": "Action" if action else "Query",
-            "semantics": "Execute one exact-version command"
-            if action
-            else "Read exact-version platform facts",
-            "side_effects": "Changes workflow or task state" if action else "None",
-            "intent": "async" if action else "sync",
-            "input_fields": [str(draft.blueprint.fields[0].id)] if unmapped_input or action else [],
-            "output_fields": [str(draft.blueprint.fields[0].id)]
-            if (not action and operation != "instances") or collection_fields
-            else [],
-            "authorization_requirement": {
-                "resource_type": "business_capability",
-                "action": "action" if action else "query",
-                **(
-                    {"workflow_operation": "start" if operation == "start" else "complete"}
+    selected = (operation,) if operations is None else operations
+    names = {
+        "instances": "Portal query",
+        "start": "Start workflow",
+        "task_action": "Complete review",
+    }
+    caps = []
+    for item in selected:
+        action = item in ("start", "task_action")
+        generic = "Generic action" if action else "Generic query"
+        caps.append(
+            CapabilityDeclarationV4.model_validate(
+                {
+                    "id": str(uuid4()),
+                    "version": "1",
+                    "name": names[item] if operations is not None else generic,
+                    "kind": "Action" if action else "Query",
+                    "semantics": "Execute one exact-version command"
                     if action
-                    else {}
-                ),
-                "scope": scope.value,
-                "any_of_roles": [
-                    {"resource_id": str(role_id), "version": role.updated_at.isoformat()}
-                ],
-            },
-        }
-    )
+                    else "Read exact-version platform facts",
+                    "side_effects": "Changes workflow or task state" if action else "None",
+                    "intent": "async" if action else "sync",
+                    "input_fields": [str(draft.blueprint.fields[0].id)]
+                    if unmapped_input or action
+                    else [],
+                    "output_fields": [str(draft.blueprint.fields[0].id)]
+                    if (not action and item != "instances") or collection_fields
+                    else [],
+                    "authorization_requirement": {
+                        "resource_type": "business_capability",
+                        "action": "action" if action else "query",
+                        **(
+                            {"workflow_operation": "start" if item == "start" else "complete"}
+                            if action
+                            else {}
+                        ),
+                        "scope": scope.value,
+                        "any_of_roles": [
+                            {"resource_id": str(role_id), "version": role.updated_at.isoformat()}
+                        ],
+                    },
+                }
+            )
+        )
     proposal = modeling.propose(
         draft.id,
         draft.revision,
-        Interview(statement="Propose exact query", operations=(SetCapabilities(value=(cap,)),)),
+        Interview(
+            statement="Propose exact query", operations=(SetCapabilities(value=tuple(caps)),)
+        ),
         actor_id=user.id,
         trace_id=uuid4(),
     )
@@ -155,7 +175,16 @@ def publication_scenario(
             PermissionDomain.BUSINESS,
             role_id,
             [
-                ("business_capability", "action" if action else "query"),
+                *(
+                    [("business_capability", "action")]
+                    if any(item in ("start", "task_action") for item in selected)
+                    else []
+                ),
+                *(
+                    [("business_capability", "query")]
+                    if any(item not in ("start", "task_action") for item in selected)
+                    else []
+                ),
                 ("business_resource", "execute"),
                 ("business_resource", "read"),
                 ("human_task", "read"),
@@ -193,20 +222,30 @@ def publication_scenario(
     )
     services = build_publication_services(dsn, modeling, app)
     subject = Subject(user.id, SubjectKind.HUMAN)
-    candidate = services.publications.prepare(
-        CapabilityMapping.model_validate(
-            {
-                "business_id": str(version.business_id),
-                "business_version_id": str(version.id),
-                "capability_id": str(cap.id),
-                "operation": operation,
-                **({"node_id": "review"} if operation in ("task", "task_action") else {}),
-                **({"task_action": "complete"} if operation == "task_action" else {}),
-            }
-        ),
-        subject=subject,
-        trace_id=uuid4(),
+    candidates = tuple(
+        services.publications.prepare(
+            CapabilityMapping.model_validate(
+                {
+                    "business_id": str(version.business_id),
+                    "business_version_id": str(version.id),
+                    "capability_id": str(cap.id),
+                    "operation": item,
+                    **({"node_id": "review"} if item in ("task", "task_action") else {}),
+                    **({"task_action": "complete"} if item == "task_action" else {}),
+                }
+            ),
+            subject=subject,
+            trace_id=uuid4(),
+        )
+        for cap, item in zip(caps, selected, strict=True)
     )
     return PublicationScenario(
-        subject, Subject(other.id, SubjectKind.HUMAN), services, candidate, version, access, role_id
+        subject,
+        Subject(other.id, SubjectKind.HUMAN),
+        services,
+        candidates[0],
+        version,
+        access,
+        role_id,
+        candidates[1:],
     )

@@ -7,9 +7,12 @@ Whole-Epic acceptance remains incomplete. No push, PR or S6.
 
 - Branch: `codex/phase4-s5-agent-runtime`
 - HEAD at takeover: `b5df682e131e3a21df2e541e13a01a2cac792758`
+- Later HEAD before the ordinary-entry checkpoint: `2dc0198`
 - Local checkpoints after takeover, not pushed:
   - `ee37053` Analyst Designer node sync
   - `47f9c27` signed Action callback claim admission
+  - `e9bcc99` takeover record
+  - `2dc0198` candidate-TEST Flowable start and My Work complete
 - Subject: `docs(s5): record verified progress and node-sync approval stop`
 - Index: empty at takeover. No reset, clean, or blanket stage.
 
@@ -91,12 +94,19 @@ This is not Flowable E2E or whole-Epic acceptance.
    Agent version, candidate TEST conversation, router, Human confirmation, pinned Gateway,
    real Flowable start, My Work task, one complete action, current receipt and timeline.
    Replay of the Gateway callback and both engine commands does not add another instance or task
-   effect. Explicit availability/normal Portal entry, the other two businesses, Analyst browser
-   E2E and full regression are still open.
-3. Real frontend wiring for Agent TEST/availability, Portal, Conversation, Analyst,
-   and Designer freeze/version.
-4. Business Analyst E2E, Runtime Agent E2E, and three-business reuse.
-5. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
+   effect. That file is still the candidate-TEST plus My Work complete path.
+4. Ordinary Portal entry is a separate gate,
+   `services/dsh-gateway/forwarding/test_agent_runtime_ordinary_flowable_e2e.py`.
+   It requires the same Flowable URL, credentials and pinned forwarding install.
+   Verified after lint: **1 passed in 34.40 seconds**. Matching selected-query TEST evidence
+   and explicit availability precede normal `runtime` conversations. The starter cannot use
+   candidate TEST entry. Start and Task Action are separate confirmations, Gateway deliveries
+   and Flowable commands. My Work and the reviewer Conversation share one Human Task.
+   Query, Start and Task receipts are distinct. Model quality remains NOT_VALIDATED.
+5. Business Analyst frontend and formal API through Frozen Version.
+6. Procurement, work-order and a third later business, plus the negative matrix.
+7. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
+   Historical green reports are not this round's regression.
 
 UI edits that depend on live Figma Design Context stay blocked until that context is read
 in this session. Figma files are not modified. Backend work does not wait on that.
