@@ -56,7 +56,64 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP5c — independent Analyst HTTP delivery (implementation continues)
+## 2026-09-28 continuation — write-approval stop, not S5 acceptance
+
+STATUS: FAIL — whole-Epic work is incomplete. Local checkpoints `47f1de0` (ordinary Runtime
+composition/readback) and `0ca4656` (independent Analyst delivery) were committed; no push or PR.
+Existing protected paths remain unchanged and unstaged. Frontend and Action-only work described
+below remains uncommitted; it must not be mistaken for a finished release.
+
+The environment's permission reviewer twice rejected the proposed Analyst-origin Mock
+`saveNode` implementation, interpreting the earlier field-only slice as a remaining restriction
+and requiring explicit user approval. No alternate tool, path or parent-agent write was used to
+bypass that refusal. The new public round-trip test is retained and failing at
+`apps/web/src/data/business-structured-mock.test.ts:26`: the displayed node edit has not updated
+the typed S2-shaped Draft. No assertion was removed, skipped or weakened. This is a tool-authority
+stop, not a newly chosen architecture or permission model.
+
+Requested approval is limited to synchronizing an Analyst-created Mock Draft's existing node
+name, execution mode and existing Rule reference with the typed definition, BPMN name and
+display projection in one revision-checked atomic save. Preserve stable IDs, Human bindings,
+UI references and immutable historical versions. Do not infer a Rule from text, grant a role,
+change Backend contracts/schema, add dependencies or extend S6. User-facing approval phrase:
+"批准节点同步：仅同步 Analyst-origin Mock Draft 既有节点字段，不扩展 Backend、权限或绑定语义。"
+
+Fresh evidence at this stop:
+
+- Analyst real PostgreSQL regressions: **52 PASS / 79.06 seconds**.
+- Action-only TEST delivery: **6 PASS / 44.94 seconds**, actual pinned Gateway plus PostgreSQL.
+  Cases cover explicit Human confirmation, no effect before confirmation, claim/source
+  substitution denial, confirmed-Outbox atomic rollback, current pre-dispatch grant/config
+  checks and restrictive migration 0045 rollback. These are delivery facts, not passing Action
+  execution evidence or Agent availability. No Flowable E2E is claimed.
+- Ordinary HTTP/factory tests passed as recorded in CP3d below. Backend CI Ruff passed; mypy
+  passed on **489 files**; baseline validation passed.
+- Frontend full unit suite: **370 passed, 1 failed / 67 files**. The failure is the blocked
+  node-sync tracer above. Frontend lint/typecheck/build passed separately. The existing >500 kB
+  bundle warning remains. Full CI is therefore not green.
+- Four browser-visible Mock/Hybrid scenarios passed: retained questions after reload; pending
+  Proposal with no Draft mutation until explicit accept; explicit Role binding and refreshed
+  TEST-only readiness; formal Designer typed field edit returning to the same Analyst Draft.
+  Browser field-options tracer was RED before the narrow control correction and GREEN after.
+- Independent frontend public tests repaired stable UI node references across repeated proposals
+  and cross-workspace Start/Send key races. Five new concurrency checks passed three repeated
+  runs. These controlled Storage/Web Locks tests are not a real two-tab browser race claim.
+- Live formal Figma B02/B03/B05/B11 context/screenshots were read. B05 and B11 renders were
+  inspected; existing native multi-select/copy/density differences remain documented scope, not
+  a new full visual acceptance. Generated evidence stays under ignored `.local/s5-browser/`.
+
+Additional unfinished tracer: `test_agent_runtime_action_admission_integration.py` was written
+but not executed; its new trusted admission module is not implemented. Its purpose is exact
+claim admission again at the signed callback after in-flight configuration drift. It is retained
+as unfinished work, not counted as a passing/full Gateway regression. Existing delivery-only
+fixtures and production Action execution files were not modified for that new test.
+
+NEXT READY: explicit node-sync write approval, then resume the same S5 Epic. Complete typed
+Designer parity, freeze/version UI, trusted callback admission and Action evidence, Agent TEST/
+deployment management and Portal/Conversation wiring, both real bounded E2Es/three Businesses,
+full S1-S4/Gateway regressions, H5 and full browser/visual/anti-drift gates. Do not start S6.
+
+## CP5c — independent Analyst HTTP delivery (`0ca4656`)
 
 The trusted generation worker can discover committed accepted requests using a bounded
 Repository query and their matching request events. HTTP returns accepted without calling the
