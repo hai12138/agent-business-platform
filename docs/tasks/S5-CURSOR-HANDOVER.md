@@ -104,16 +104,20 @@ This is not Flowable E2E or whole-Epic acceptance.
    candidate TEST entry. Start and Task Action are separate confirmations, Gateway deliveries
    and Flowable commands. My Work and the reviewer Conversation share one Human Task.
    Query, Start and Task receipts are distinct. Model quality remains NOT_VALIDATED.
-5. Business Analyst frontend and formal API through Frozen Version.
+5. Business Analyst browser through Frozen Version. Done for this isolated API-mode build on
+   `http://127.0.0.1:18083` by `tools/frontend-s5-analyst-api.cjs`. Synthetic reader, disposable
+   PostgreSQL, and `test_adapter` only. Model quality remains NOT_VALIDATED. The 5173 preview
+   was not this proof. Ordinary API node editing rejects role, capability and node kind.
 6. Procurement, work-order and a third later business, plus the negative matrix.
-7. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
+7. Ordinary Runtime Agent browser evidence, separate from the passing Flowable API test.
+8. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
    Historical green reports are not this round's regression.
 
 Live Figma for this continuation was read for B02 `9:9` and B03 `9:10` in
-`P3nNWP4bZcvk4AezStR52E`, with screenshots. No page was edited from that read, and Figma was
-not modified. Next action: drive the existing Analyst surfaces through the formal API to the
-same S2 Frozen Version. Do not add a CTA. Then run the three-business and negative matrix,
-then the full regression. Historical green reports are not that regression.
+`P3nNWP4bZcvk4AezStR52E`, with screenshots. No page or Figma file was edited. Next action:
+drive the existing ordinary Portal, runtime Conversation, two confirmations, and Timeline in
+the browser against the already passing Flowable gate. Record that browser run separately from
+the API test. Then the three-business and negative matrix, then the full regression.
 
 ## Acceptance checklist still required
 

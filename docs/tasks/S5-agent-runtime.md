@@ -86,9 +86,29 @@ reuse, the negative matrix and full regression are still open. STATUS remains FA
 
 Live Figma was read after that checkpoint, before any further page edit: B02 创建业务 `9:9` and
 B03 业务设计器 `9:10` in file `P3nNWP4bZcvk4AezStR52E`, including screenshots. No page or Figma
-file was changed. Next action is to run the existing interview, diff, accept/reject/revise,
-explicit bind, Designer field/node edit, readiness and freeze path through the current frontend
-and formal API. Do not add a product entry.
+file was changed.
+
+## 2026-09-28 Analyst browser through the formal API
+
+The isolated server `apps/api/tests/analyst_browser_server.py` serves the current frontend build
+and the formal API on `http://127.0.0.1:18083`. `VITE_DATA_MODE=api`. OIDC issuer is that
+origin's `/synthetic-oidc`, public client `access-browser-public`, loopback HTTP allowed only
+for this build. The browser logs in as synthetic `reader`. This identity is not a deployment
+default. The generation worker uses the existing `test_adapter`; model quality remains
+NOT_VALIDATED. PostgreSQL is the disposable `s1_identity_test` database. Port 5173 was not used.
+
+`tools/frontend-s5-analyst-api.cjs` drove the existing pages: interview question, proposal diff,
+reject, a later proposal, explicit accept, the same conversation id and Active Draft, an approved
+field edit, a node execution-mode edit returned to platform-internal execution, and the dedicated
+role-binding dialog. Freeze stayed unavailable until server test readiness, then created a Frozen
+Version. Reload clears the memory token. After signing in again, the same version path still
+shows Frozen, and the same `?analyst=` conversation still shows the retained messages. Ordinary
+API node save rejects role, capability and node-kind changes; `business-api.test.ts` is 19 passed.
+`npm run build` typecheck passed. No product entry or Figma edit was added.
+
+Next action: browser evidence for the ordinary Portal runtime loop already proved by
+`test_agent_runtime_ordinary_flowable_e2e.py`, recorded separately from that API test. Then the
+three-business and negative matrix, then this round's full regression. STATUS remains FAIL.
 
 ## 2026-09-28 Cursor continuation — real Flowable start and task effect
 

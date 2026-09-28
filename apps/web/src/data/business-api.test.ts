@@ -269,3 +269,17 @@ it('stores a node execution intent as typed definition without attempting an ext
   expect(realBlueprint(saved).workflow?.revision).toBe(2);
   expect(paths.every(p=>p.startsWith('/api/v1/businesses/'))).toBe(true);
 });
+
+it('rejects role, capability and node-kind changes from ordinary node editing',async()=>{
+  const source={...receipt,blueprint:{...blueprint,workflow:{id:'a1100000-0000-4000-8000-000000000010',revision:1,bpmn_xml:workflowXml(['Review'],['review']),nodes:[
+    {id:'review',name:'Review',kind:'human_task',role_requirement_id:null,capability_requirement_id:null,permission_policy:null,knowledge_needs:[],role_need:'Reviewer',capability_need:null},
+  ]}}};
+  const paths:string[]=[];
+  const http=new HttpRepository('/api',async input=>{paths.push(String(input));return Response.json(source);});
+  const workspace=new BusinessWorkspaceService(new PlatformService(new MockRepository(),http,'mock',{businesses:'api'})),draft=await http.get('businesses',id);
+  const node=workspace.blueprint(draft).nodes[0],before=paths.length;
+  await expect(workspace.saveNode(draft,{...node,roleRef:'a1100000-0000-4000-8000-000000000099'})).rejects.toMatchObject({code:'unsupported'});
+  await expect(workspace.saveNode(draft,{...node,capabilityRef:'a1100000-0000-4000-8000-000000000098'})).rejects.toMatchObject({code:'unsupported'});
+  await expect(workspace.saveNode(draft,{...node,kind:'action'})).rejects.toMatchObject({code:'unsupported'});
+  expect(paths).toHaveLength(before);
+});

@@ -76,7 +76,12 @@ export class RealBusinessWorkspace {
  }
  async saveNode(record:RecordModel,node:BusinessNode){
   const blueprint=realBlueprint(record),workflow=blueprint.workflow;
-  if(!workflow||!workflow.nodes.some(n=>n.id===node.id)||!node.name.trim())throw new DataError('validation','节点定义不存在');
+  const current=workflow?.nodes.find(n=>n.id===node.id);
+  if(!workflow||!current||!node.name.trim())throw new DataError('validation','节点定义不存在');
+  if(current.kind!=='human_task'&&current.kind!=='capability')throw new DataError('unsupported','当前节点编辑不能改写角色、能力或节点种类');
+  const reference=(kind:string)=>{const need=blueprint.requirements.find(r=>r.source_node_id===node.id&&r.kind===kind);return need?blueprint.bindings.find(b=>b.requirement_id===need.id):undefined;};
+  const role=reference('business_role'),capability=reference('enterprise_capability'),kind=current.kind==='human_task'?'human':'action';
+  if(kind!==node.kind||(role?.reference.resource_id??'')!==node.roleRef||!!role!==!!node.roleConfirmed||(capability?.reference.resource_id??'')!==node.capabilityRef)throw new DataError('unsupported','当前节点编辑不能改写角色、能力或节点种类');
   const rule=node.precondition.trim()||null;
   if(rule&&!blueprint.rules.some(r=>r.id===rule))throw new DataError('validation','前置条件必须引用当前 Blueprint 中已定义的 Business Rule ID');
   const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
