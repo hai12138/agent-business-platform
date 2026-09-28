@@ -7,6 +7,12 @@ from pydantic import Field
 
 from agent_platform_api.business.domain import Definition
 
+from .action_confirmation_domain import ConfirmedActionInvocation
+
+
+class ActionTestAdmission(Protocol):
+    def require(self, claim_id: UUID, invocation: ConfirmedActionInvocation) -> None: ...
+
 
 class ConversationActionExecutionLink(Definition):
     """An immutable reference to the original S3 command, not a copy of its mutable outcome."""
@@ -53,6 +59,7 @@ class ActionExecutionEvent(Definition):
 
 class ActionExecutionRepository(Protocol):
     def transaction(self) -> AbstractContextManager[None]: ...
+    def test_claim(self, invocation_id: UUID) -> UUID | None: ...
     def get(self, invocation_id: UUID) -> ConversationActionExecutionLink: ...
     def find(self, invocation_id: UUID) -> ConversationActionExecutionLink | None: ...
     def add(self, link: ConversationActionExecutionLink) -> None: ...

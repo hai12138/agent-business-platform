@@ -27,6 +27,7 @@ from .action_confirmations import ConversationActions
 from .action_execution_domain import (
     ActionCommandResult,
     ActionExecutionRepository,
+    ActionTestAdmission,
     ConversationActionExecutionLink,
     ConversationActionReceipt,
 )
@@ -36,9 +37,14 @@ from .gateway_authentication import VerifiedForward
 
 class ConversationActionExecution:
     def __init__(
-        self, repository: ActionExecutionRepository, confirmations: ConversationActions
+        self,
+        repository: ActionExecutionRepository,
+        confirmations: ConversationActions,
+        *,
+        test_admission: ActionTestAdmission | None = None,
     ) -> None:
         self.repository, self.confirmations = repository, confirmations
+        self.test_admission = test_admission
         self.projections = confirmations.projections
         self.runtime = self.projections.queries.human.runtime
 
@@ -173,6 +179,11 @@ class ConversationActionExecution:
     ) -> ActionOffer:
         if subject.kind is not SubjectKind.HUMAN or subject.id != invocation.owner_id:
             raise AccessDeniedError()
+        claim_id = self.repository.test_claim(invocation.id)
+        if claim_id is not None:
+            if self.test_admission is None:
+                raise AccessDeniedError()
+            self.test_admission.require(claim_id, invocation)
         conversation = self.confirmations.routing.turns.conversations.get(
             invocation.conversation_id, subject=subject, trace_id=trace_id
         )

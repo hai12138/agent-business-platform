@@ -14,6 +14,9 @@ from agent_platform_api.persistence.agent_availability_repository import (
 from agent_platform_api.persistence.agent_invocation_repository import (
     PostgresAgentInvocationRepository,
 )
+from agent_platform_api.persistence.agent_runtime_action_test_repository import (
+    PostgresAgentRuntimeActionTestRepository,
+)
 from agent_platform_api.persistence.agent_runtime_evidence_repository import (
     PostgresAgentRuntimeEvidenceRepository,
 )
@@ -34,6 +37,7 @@ from .invocations import AgentInvocationService
 from .model_policy import AgentTestModelPolicies
 from .router import AgentRouter, IntentClassification
 from .routing import ConversationRouting
+from .runtime_action_test_admission import AgentRuntimeActionTestAdmission
 from .runtime_evidence import AgentRuntimeTesting
 from .runtime_interaction import ConversationInteractionService
 from .runtime_worker import ConversationRuntimeWorker
@@ -117,6 +121,16 @@ def build_agent_runtime_services(
     confirmations = ConversationActions(
         PostgresActionConfirmationRepository(dsn), routing, projections
     )
+    testing = AgentRuntimeTesting(
+        evidence_repository, entry, publications.publications, model_policies
+    )
+    execution = ConversationActionExecution(
+        PostgresActionExecutionRepository(dsn),
+        confirmations,
+        test_admission=AgentRuntimeActionTestAdmission(
+            testing, PostgresAgentRuntimeActionTestRepository(dsn)
+        ),
+    )
     return AgentRuntimeServices(
         availability=availability,
         entry=entry,
@@ -130,10 +144,6 @@ def build_agent_runtime_services(
         ),
         invocations=invocations,
         confirmations=confirmations,
-        execution=ConversationActionExecution(
-            PostgresActionExecutionRepository(dsn), confirmations
-        ),
-        testing=AgentRuntimeTesting(
-            evidence_repository, entry, publications.publications, model_policies
-        ),
+        execution=execution,
+        testing=testing,
     )

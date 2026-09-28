@@ -46,6 +46,21 @@ class PostgresActionExecutionRepository:
             raise AgentError("action_execution_not_found")
         return link
 
+    def test_claim(self, invocation_id: UUID) -> UUID | None:
+        with platform_connection(self._dsn) as connection:
+            available = connection.execute(
+                "SELECT to_regclass(%s)", ("platform_agent.runtime_action_test_confirmations",)
+            ).fetchone()
+            if available is None or available[0] is None:
+                # Pre-0045 installations have no Agent TEST associations to admit.
+                return None
+            row = connection.execute(
+                "SELECT claim_id FROM platform_agent.runtime_action_test_confirmations "
+                "WHERE invocation_id=%s",
+                (invocation_id,),
+            ).fetchone()
+        return UUID(str(row[0])) if row else None
+
     def add(self, link: ConversationActionExecutionLink) -> None:
         link = self._link(link.model_dump(mode="json"), link.integrity_hash)
         with platform_connection(self._dsn) as connection:
