@@ -1,0 +1,93 @@
+"""Explicit TEST adapter composition; not an S6 registry, grant or model-quality claim."""
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import Field
+
+from agent_platform_api.business.domain import Definition, ResourceReference
+
+from .context import LayeredContext
+from .errors import AgentError
+from .router import IntentClassification, IntentProvider
+
+
+class AgentTestModelEvidence(Definition):
+    """Resolved binding metadata, not evidence of Gateway delivery or successful execution."""
+
+    policy: ResourceReference
+    pool: Literal["agent_runtime"] = "agent_runtime"
+    task: Literal["intent_classification"] = "intent_classification"
+    environment: Literal["TEST"] = "TEST"
+    evidence_kind: Literal["test_adapter"] = "test_adapter"
+    adapter_id: str = Field(min_length=1, max_length=200)
+    adapter_version: str = Field(min_length=1, max_length=200)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentTestModelBinding:
+    """Trusted application configuration only; never deserialize this from an HTTP request."""
+
+    policy: ResourceReference
+    adapter_id: str
+    adapter_version: str
+    provider: IntentProvider = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        policy = ResourceReference.model_validate(self.policy.model_dump(mode="json"))
+        metadata = AgentTestModelEvidence(
+            policy=policy, adapter_id=self.adapter_id, adapter_version=self.adapter_version
+        )
+        if any(
+            value.lower() in ("latest", "current") or "*" in value or "?" in value
+            for value in (policy.version, metadata.adapter_version)
+        ):
+            raise AgentError("exact_agent_model_reference_required")
+        object.__setattr__(self, "policy", metadata.policy)
+        object.__setattr__(self, "adapter_id", metadata.adapter_id)
+        object.__setattr__(self, "adapter_version", metadata.adapter_version)
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedAgentTestModel:
+    _binding: AgentTestModelBinding
+
+    @property
+    def evidence(self) -> AgentTestModelEvidence:
+        return AgentTestModelEvidence(
+            policy=self._binding.policy,
+            adapter_id=self._binding.adapter_id,
+            adapter_version=self._binding.adapter_version,
+        )
+
+    def classify(self, context: LayeredContext) -> IntentClassification:
+        context = LayeredContext.model_validate(context.model_dump(mode="json"))
+        if context.layers[1].model_policy != self._binding.policy:
+            raise AgentError("agent_model_policy_context_mismatch")
+        if context.layers[1].extra_knowledge or any(
+            item.kind == "knowledge" for item in context.layers[6].items
+        ):
+            # S5 has no separately resolved knowledge port. Model selection cannot supply it.
+            raise AgentError("agent_knowledge_policy_unresolved")
+        result = self._binding.provider.classify(context)
+        return IntentClassification.model_validate(result.model_dump(mode="json"))
+
+
+class AgentTestModelPolicies:
+    """Resolve explicit exact TEST mappings; absence never selects an implicit model."""
+
+    def __init__(self, bindings: tuple[AgentTestModelBinding, ...]) -> None:
+        self._bindings = tuple(bindings)
+        references = {(binding.policy.resource_id, binding.policy.version) for binding in bindings}
+        if len(references) != len(self._bindings):
+            raise AgentError("duplicate_agent_model_binding")
+
+    def resolve(
+        self, policy: ResourceReference | None, *, pool: str, task: str, environment: str
+    ) -> _ResolvedAgentTestModel:
+        if (pool, task, environment) != ("agent_runtime", "intent_classification", "TEST"):
+            raise AgentError("agent_model_policy_scope_mismatch")
+        for binding in self._bindings:
+            if binding.policy == policy:
+                return _ResolvedAgentTestModel(binding)
+        raise AgentError("agent_model_policy_unresolved")

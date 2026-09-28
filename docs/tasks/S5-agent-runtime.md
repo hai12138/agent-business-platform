@@ -56,7 +56,30 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP4e — Conversation Human Task Actions (implementation continues)
+## CP4f — actual Agent Query TEST evidence and explicit availability (implementation continues)
+
+Exact TEST model bindings now feed retained claim/attempt/dispatch/result facts, with one actual
+pinned Gateway Query scenario and full assembled dependency validation. Passing evidence does not
+activate an Agent. A separate currently authorized deployment binds the exact result/configuration;
+normal entry never borrows the historical tester's permissions. Current disable preserves history
+and remains possible when model/publication/configuration dependencies drift. Contracts:
+`contracts/agent-runtime-test.v1.md` and the additive entry contract reference.
+
+0040 and 0044 add owned restrictive sources, immutable history and atomic Outbox. Tests reject
+rehashed source substitutions and rollback partial result/availability events. 0044 down is
+disposable-fixture-only and may remove populated owned availability; it is not operational history
+rollback. Unknown downstream references fail atomically. No old migration, dependency or DSH Core
+changed. Existing forwarding tests only extract a shared fixture helper; their assertions remain.
+
+Public model/context checks: 49 passed. Complete application evidence/rollback checks: 14 passed
+with real PostgreSQL. Fresh complete pinned Gateway evidence regression: **11 passed in 99.02
+seconds** on 2026-09-28, including explicit deploy/disable, stale sources, revoked authority,
+Outbox rollback, actual receipt recovery, source substitution and migration roundtrip.
+Coverage remains selected Query, not Action-only Agent evidence or a complete real Flowable E2E.
+Model/OIDC/Workflow test substitutes are explicit. HTTP composition, ordinary runtime, Action-only
+proof, UI and all whole-Epic gates continue. This is not final S5 acceptance.
+
+## CP4e — Conversation Human Task Actions (`37f014d`)
 
 Task offers pin the original Task, revision, declared input and immutable selected capability;
 only a separate explicit owner confirmation authorizes admission. The signed pinned Gateway

@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from queue import Empty, Queue
 from threading import Event, Thread
-from typing import Any
+from typing import Any, Literal
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
@@ -22,6 +22,7 @@ import uvicorn
 from agent_platform_api.agent.action_confirmation_domain import (
     ConfirmedActionInvocation,
 )
+from agent_platform_api.agent.domain import AssembledCapability
 from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
 from agent_platform_api.agent.invocation_dispatch import AgentInvocationDispatcher
 from agent_platform_api.authorization.application import AccessApplication
@@ -148,9 +149,31 @@ def live_gateway(
     forward_key: bytes,
     scenario: InvocationScenario | ConfirmedActionInvocation,
 ) -> Iterator[str]:
-    configuration = temporary / "gateway.json"
     invocation = scenario.invocation if isinstance(scenario, InvocationScenario) else scenario
-    reference = invocation.capability
+    with live_gateway_for_capability(
+        installed,
+        temporary,
+        platform_endpoint,
+        context_key,
+        forward_key,
+        invocation.capability,
+        invocation.mode,
+    ) as endpoint:
+        yield endpoint
+
+
+@contextmanager
+def live_gateway_for_capability(
+    installed: Path,
+    temporary: Path,
+    platform_endpoint: str,
+    context_key: bytes,
+    forward_key: bytes,
+    reference: AssembledCapability,
+    mode: Literal["query", "action"],
+) -> Iterator[str]:
+    """A configured exact binding does not require fabricating an execution before startup."""
+    configuration = temporary / "gateway.json"
     configuration.write_text(
         json.dumps(
             {
@@ -158,8 +181,8 @@ def live_gateway(
                     {
                         "capability_id": str(reference.publication_id),
                         "capability_version": reference.capability_version,
-                        "mode": invocation.mode,
-                        "tool": f"platform_{invocation.mode}",
+                        "mode": mode,
+                        "tool": f"platform_{mode}",
                     }
                 ],
                 "platform_callback_url": platform_endpoint + "/internal/agent-invocations/execute",

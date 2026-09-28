@@ -57,6 +57,7 @@ does not run migrations, create grants, nominate an audience or activate an Agen
 
 ## Slice boundary
 
-This slice installs no positive availability implementation and no runtime execution endpoint.
-Persisted Agent test evidence, explicit availability, Conversation/Router and Gateway execution are
-subsequent S5 slices. Neither this API nor a successful Business capability test proves Agent runtime.
+The initial configuration slice installs no runtime execution endpoint. The additive
+`agent-runtime-test.v1.md` application contract now provides persisted Agent test evidence and
+explicit availability; composition must inject that trusted port before normal entry can succeed.
+Neither this configuration API nor a successful Business capability test proves Agent runtime.
