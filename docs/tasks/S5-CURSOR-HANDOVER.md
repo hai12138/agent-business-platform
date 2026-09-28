@@ -110,6 +110,8 @@ This is not Flowable E2E or whole-Epic acceptance.
    was not this proof. Ordinary API node editing rejects role, capability and node kind.
 6. Procurement, work-order and a third later business, plus the negative matrix.
 7. Ordinary Runtime Agent browser evidence, separate from the passing Flowable API test.
+   The API-mode Portal, Conversation and H5 routes now call the existing conversation action
+   contract. Browser/H5 operation against Flowable is still open.
 8. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
    Historical green reports are not this round's regression.
 
@@ -118,9 +120,9 @@ behavior test is `apps/web/src/data/business-designer-entry.test.ts`.
 
 Live Figma for this continuation was read for B02 `9:9` and B03 `9:10` in
 `P3nNWP4bZcvk4AezStR52E`, with screenshots. No page or Figma file was edited. Next action:
-drive the existing ordinary Portal, runtime Conversation, two confirmations, and Timeline in
-the browser against the already passing Flowable gate. Record that browser run separately from
-the API test. Then the three-business and negative matrix, then the full regression.
+serve the API-mode build beside the ordinary Flowable composition and drive Portal, both
+confirmations, the same Human Task and Timeline in the browser. Record that run separately
+from the API test. Then the three-business and negative matrix, then the full regression.
 
 ## Acceptance checklist still required
 

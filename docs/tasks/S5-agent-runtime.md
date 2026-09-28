@@ -112,9 +112,21 @@ or create a draft or revision. `business-designer-entry.test.ts` covers that pat
 rendered interview page. The page-bottom designer action uses the same function. The Analyst
 browser harness selector matches the header; that browser loop was not re-run for the label.
 
-Next action: browser evidence for the ordinary Portal runtime loop already proved by
-`test_agent_runtime_ordinary_flowable_e2e.py`, recorded separately from that API test. Then the
-three-business and negative matrix, then this round's full regression. STATUS remains FAIL.
+API mode now uses the existing Portal, Conversation and H5 routes for ordinary runtime
+conversations. `ConversationRuntimeClient` calls only `/v1/conversations`, messages, the single
+current interaction, action offers, confirm and receipt. It does not call candidate TEST entry
+or My Work submit. Send, offer preparation and confirm are separate requests. A pending receipt
+throws from `completedActionReceipt`. Unit tests: `conversation-runtime.test.ts` and
+`RealOrdinaryConversation.test.ts`, 5 passed. `npm run typecheck` passed. This is not the
+Flowable browser proof. The ordinary Flowable API test was not re-run for this wiring.
+
+Next action: host that frontend on an isolated loopback server that reuses the ordinary Flowable
+composition through explicit availability, synthetic OIDC bound to the scenario starter and
+reviewer, and the existing routing, Gateway, RuntimeDispatcher and TaskDispatcher workers.
+Playwright must complete both confirmations until the current receipt is succeeded and Timeline
+has events, with My Work showing the same Human Task. Record that run separately from the API
+test. Then the three-business and negative matrix, then this round's full regression. STATUS
+remains FAIL.
 
 ## 2026-09-28 Cursor continuation — real Flowable start and task effect
 
