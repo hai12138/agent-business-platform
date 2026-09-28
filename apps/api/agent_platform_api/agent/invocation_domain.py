@@ -1,0 +1,64 @@
+from contextlib import AbstractContextManager
+from datetime import datetime
+from typing import Literal, Protocol
+from uuid import UUID
+
+from pydantic import Field
+
+from agent_platform_api.business.domain import Definition
+
+from .domain import AssembledCapability
+from .publication import QueryResult
+
+
+class QueryInvocationRequest(Definition):
+    publication_id: UUID
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
+
+
+class AgentInvocation(Definition):
+    """A stored admitted request, not an execution result or Business fact."""
+
+    id: UUID
+    conversation_id: UUID
+    turn_id: UUID
+    response_id: UUID
+    response_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    owner_id: UUID
+    agent_version_id: UUID
+    agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    capability: AssembledCapability
+    mode: Literal["query"] = "query"
+    request: QueryInvocationRequest
+    request_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    execution_id: UUID
+    request_id: UUID
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class QueryReceiptData(Definition):
+    kind: Literal["query"] = "query"
+    data: QueryResult
+
+
+class AgentInvocationReceipt(Definition):
+    """Exact callback wire; successful delivery is not Business completion."""
+
+    contract: Literal["platform-agent-invocation/1"] = "platform-agent-invocation/1"
+    invocation_ref: UUID
+    execution_id: UUID
+    trace_id: UUID
+    mode: Literal["query"] = "query"
+    result_ref: UUID
+    result: QueryReceiptData
+
+
+class AgentInvocationRepository(Protocol):
+    def transaction(self) -> AbstractContextManager[None]: ...
+    def get(self, identifier: UUID) -> AgentInvocation: ...
+    def existing(self, conversation_id: UUID, key: str) -> AgentInvocation | None: ...
+    def save(self, invocation: AgentInvocation) -> None: ...
+    def receipt(self, identifier: UUID) -> AgentInvocationReceipt | None: ...
+    def save_receipt(self, receipt: AgentInvocationReceipt) -> None: ...

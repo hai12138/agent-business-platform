@@ -331,9 +331,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/capability-invocations/[^/]+/(?:reconcile|compensate)", path
     ):
         return _Route(None)
-    if method == "GET" and re.fullmatch(
-        r"/v1/capability-invocations/[^/]+/operations/[^/]+", path
-    ):
+    if method == "GET" and re.fullmatch(r"/v1/capability-invocations/[^/]+/operations/[^/]+", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery", path):
         return _Route(None)
@@ -391,6 +389,27 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     # Exact S5 routes authenticate here; application services enforce independent TEST grants.
+    # Analyst ownership does not grant modeling authority; each operation applies its S2 action.
+    if method == "POST" and path == "/v1/analyst-conversations":
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/analyst-conversations/[^/]+(?:/(?:messages|readiness)|/resources/[^/]+"
+        r"|/turns/[^/]+(?:/proposal)?)?",
+        path,
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/analyst-conversations/[^/]+/(?:(?:messages|bindings|versions)"
+        r"|turns/[^/]+/(?:confirm|reject))",
+        path,
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/conversations/[^/]+/turns/[^/]+/query-invocations", path
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/agent-invocations/[^/]+/receipt", path):
+        return _Route(None)
     if method in ("GET", "POST") and re.fullmatch(r"/v1/conversations/[^/]+/messages", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/conversations/[^/]+/turns/[^/]+", path):

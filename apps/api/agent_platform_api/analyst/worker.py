@@ -1,0 +1,93 @@
+from dataclasses import replace
+from uuid import UUID
+
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
+from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.events.context import event_context
+from agent_platform_api.persistence.connection import require_standalone_dispatch
+
+from .domain import AnalystConversation, AnalystError, AnalystTurn
+from .model import AnalystModelPort, AnalystModelRunner
+from .service import AnalystService
+
+
+class AnalystGenerationWorker:
+    """Trusted stored-Human work; no login session, actor parameter or HTTP model upload."""
+
+    def __init__(
+        self,
+        service: AnalystService,
+        access_repository: AccessRepository,
+        directory: PrincipalDirectory,
+        authorization: AuthorizationService,
+        model: AnalystModelPort,
+        *,
+        environment: str,
+    ) -> None:
+        self.service, self.access_repository = service, access_repository
+        self.directory, self.authorization = directory, authorization
+        self.model, self.environment = model, environment
+
+    def run(self, conversation_id: UUID, turn_id: UUID) -> AnalystTurn:
+        require_standalone_dispatch()
+        repository = self.service.repository
+        try:
+            with self.access_repository.transaction():
+                conversation = repository.get(conversation_id)
+                turn = repository.turn(conversation.id, turn_id)
+                subject = self._require(conversation, turn)
+                with event_context(
+                    actor_id=subject.id, actor_kind="human", trace_id=turn.trace_id
+                ):
+                    job = self.service.prepare(conversation, turn.id, turn.trace_id)
+            # The retained generating job commits before potentially billed model latency.
+            # An interrupted/failed attempt is never reset to accepted or automatically retried.
+            result = AnalystModelRunner().generate(job, self.model)
+            with self.access_repository.transaction():
+                current = repository.get(conversation_id)
+                current_turn = repository.turn(current.id, turn_id)
+                subject = self._require(current, current_turn)
+                with event_context(
+                    actor_id=subject.id, actor_kind="human", trace_id=current_turn.trace_id
+                ):
+                    return self.service.complete(current, turn_id, result, current_turn.trace_id)
+        except AccessDeniedError as error:
+            # The denied application transaction rolls back; retain only its denial audit.
+            if error.decision is not None:
+                self.access_repository.append_audit(error.decision)
+            raise
+
+    def _require(self, conversation: AnalystConversation, turn: AnalystTurn) -> Subject:
+        if (
+            turn.conversation_id != conversation.id
+            or turn.business_id != conversation.business_id
+            or turn.owner_id != conversation.owner_id
+        ):
+            raise AnalystError("analyst_turn_source_conflict")
+        self.service.active(conversation, turn.request.expected_conversation_revision)
+        subject = Subject(conversation.owner_id, SubjectKind.HUMAN)
+        snapshot = self.access_repository.policy_snapshot()
+        principal = self.directory.principal(subject)
+        if not snapshot.initialized:
+            principal = replace(principal, facts_complete=False)
+        resource = self.directory.resource(
+            "business_definition", conversation.business_id, self.environment
+        )
+        if resource.owner != subject:
+            raise AccessDeniedError()
+        decision = self.authorization.authorize(
+            AuthorizationContext(principal, "propose", resource),
+            snapshot.policies,
+            policy_version=snapshot.version,
+            trace_id=str(turn.trace_id),
+        )
+        self.access_repository.append_audit(decision)
+        if not decision.allowed:
+            raise AccessDeniedError(decision)
+        return subject

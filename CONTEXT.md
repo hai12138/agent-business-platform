@@ -96,6 +96,11 @@ _Avoid_: Confirmed binding
 A proposed versioned relationship between a Business and an existing resource.
 _Avoid_: Applied binding, created resource
 
+**Business Analyst Conversation**:
+An owner-bound modeling dialogue tied to one Business Draft, retaining questions and proposals
+separately from the Human-confirmed changes to that Draft.
+_Avoid_: Runtime Conversation, accepted Business Fact, permission to model
+
 ### Capability and Agent
 
 **Data Source**:
@@ -224,6 +229,21 @@ _Avoid_: Workflow Instance, Human Task, Business Status
 A non-authoritative interpretation of a Conversation input against currently eligible selected
 capabilities, distinct from Human confirmation and permission to execute.
 _Avoid_: Authorization decision, Business command, confirmed intent
+
+**Agent Invocation**:
+A retained request to use one exact selected Business Capability for an owner-bound Conversation
+Turn; its transport receipt is distinct from the referenced Runtime result and Business outcome.
+_Avoid_: Enterprise Capability Invocation, model tool call, Business success
+
+**Conversation Action Offer**:
+An exact, current-state proposal for a selected Business Action and its target/input, awaiting
+the Conversation owner's explicit confirmation.
+_Avoid_: Routing Decision, confirmed command, Business effect
+
+**Confirmed Action Invocation**:
+A retained Human confirmation of one exact Conversation Action Offer, distinct from its later
+execution admission, Runtime command and Business outcome.
+_Avoid_: Model-inferred consent, candidate TEST intent, successful execution
 
 **Generic Plugin**:
 Reusable infrastructure with no embedded Business semantics.

@@ -56,6 +56,52 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
+## CP4b / CP5a — retained Query invocation and Analyst application (implementation continues)
+
+Query invocation now pins the exact routed Conversation/Turn/Agent/capability and server-generated
+correlation IDs. The independently authenticated callback rechecks current stored-Human authority;
+the Query result and Outbox commit atomically. Historical results are immutable but every row remains
+subject to current visibility. Disabled Human/role/grant, cross-owner access, forged source/hash,
+ambient-transaction dispatch and signature/correlation tampering deny. This is collection Query
+only, not Action admission or inferred Business success. See contracts/agent-invocation.v1.md.
+
+The Analyst application retains owner-bound modeling dialogue, messages, generation jobs and explicit
+confirmation against S2 Drafts. Questions/proposals are not accepted facts. Resource resolution,
+bindings/readiness/freeze reuse S2; explicit reject retains the rejected Proposal and permits a new
+message to request a revision. Typed HTTP routes do not accept model output. The trusted worker
+derives the original Human from stored cause, checks current S1 propose authority before and after
+model latency, and never fabricates a login session or holds a platform transaction across it.
+No implicit confirmation, resource creation, runtime publication or PROD release is introduced.
+See contracts/business-analyst.v1.md. All language evidence is explicitly test_adapter.
+
+Migrations 0035 and 0037 add only owned Analyst/Invocation history, restrictive source associations
+and atomic Outbox. Up/down/up, unknown downstream rollback denial, immutable history, forged sources,
+event correlation and failure atomicity are tested at the agreed public seams. Operational rollback
+retains all facts. Existing migrations, S1-S4 contracts/grants and protected paths are unchanged.
+
+2026-09-28 fresh PostgreSQL results: Analyst Service/HTTP/resource/confirmation/rejection/migration
+suite **26 passed in 37.60 seconds**; Query invocation/integrity/HTTP/dispatch security **26 passed in
+124.84 seconds**. Analyst worker and in-flight revocation checks passed in a later combined **5 passed
+in 17.43 seconds** run (the other three checks cover the separate unfinished Action-confirmation
+slice). An initial worker fixture was mistakenly started before another PostgreSQL run exited and
+hit a fixture teardown deadlock; after waiting for completion, serial reruns passed without code
+or test-assertion changes. PostgreSQL runs remain serialized. Ruff and strict mypy (440 files) passed
+at this checkpoint boundary; later additive work receives its own checks.
+
+Normal Query worker/model composition, Agent availability evidence, Action/Flowable execution and
+frontend/browser acceptance remain unfinished. Unconfigured runtime routes fail closed rather than
+silently using mocks. The real pinned Gateway-to-Platform/PostgreSQL Query test was rerun separately:
+**1 passed in 13.84 seconds**; its actual HTTP/DSH/PG path uses only model/IdP test Ports and does not
+write Workflow facts. This is not full Agent/Workflow acceptance. Analyst message history is ordered
+but not yet paginated; model context is bounded separately. No push or whole-S5 completion claim.
+
+The complete staged Analyst review found a repository-level confirmation association gap: a
+rehashed nested proposal ID or Conversation revision could disagree with its retained source.
+Both public Repository tracers first failed on PostgreSQL. The uncommitted 0035 guard now binds
+the request to the exact S2 proposal and original accepted Turn revision, not a later mutable
+Conversation revision. The focused integrity/normal-confirmation/migration rerun passed
+**13 tests in 22.29 seconds**. No S2 behavior, legacy migration or existing assertion changed.
+
 ## CP4a — separately pinned Platform-forwarding Gateway (implementation continues)
 
 Gateway 1.1.0 preserves wire v1 and the frozen DSH Core/source while exposing only fixed

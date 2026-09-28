@@ -13,10 +13,13 @@ from .agent.conversation_api import router as conversation_router
 from .agent.entry import AgentEntryService, AgentRuntimeAdministration
 from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
+from .agent.invocation_api import router as agent_invocation_router
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
 from .agent.turn import ConversationTurns
 from .agent.turn_api import router as conversation_turn_router
+from .analyst.api import router as analyst_router
+from .analyst.application import AnalystApplication
 from .authorization.api import router as access_router
 from .authorization.application import AccessApplication
 from .authorization.configuration import build_access_application_from_environment
@@ -25,6 +28,7 @@ from .authorization.machine import MachineAdministration
 from .authorization.machine_api import router as machine_router
 from .business.api import modeling_error
 from .business.api import router as modeling_router
+from .business.application import ModelingApplication
 from .business.errors import ModelingError
 from .business.service import ModelingService
 from .capability.api import router as capability_router
@@ -54,6 +58,7 @@ from .organization.service import OrganizationService
 from .persistence.access_machine import PostgresMachineDirectory
 from .persistence.agent_entry_repository import PostgresAgentEntryRepository
 from .persistence.agent_repository import PostgresAgentRepository
+from .persistence.analyst_repository import PostgresAnalystRepository
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
@@ -138,6 +143,8 @@ def create_app(
     application.include_router(agent_entry_router)
     application.include_router(conversation_router)
     application.include_router(conversation_turn_router)
+    application.include_router(agent_invocation_router)
+    application.include_router(analyst_router)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
@@ -221,6 +228,10 @@ def create_app(
             )
             application.state.conversation_turns = ConversationTurns(
                 PostgresTurnRepository(database_url), application.state.conversation_service
+            )
+            application.state.analyst_application = AnalystApplication(
+                ModelingApplication(access_application, application.state.modeling_service),
+                PostgresAnalystRepository(database_url),
             )
         application.add_middleware(AccessMiddleware, access=access_application)
         if machine_administration is None and database_url:
