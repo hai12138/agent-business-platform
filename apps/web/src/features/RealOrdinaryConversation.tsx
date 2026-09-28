@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn } from '../data/conversation-runtime';
+import { DataError } from '../data/contracts';
 import { platform } from '../data/service';
 import { Alert, Button, Card, Empty, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
@@ -48,6 +49,7 @@ export function RealOrdinaryConversation({ mobile = false, client }: { mobile?: 
   const [interaction, setInteraction] = useState<OrdinaryInteraction>();
   const [values, setValues] = useState<Record<string, string>>({});
   const [offer, setOffer] = useState<PreparedActionOffer>();
+  const [pendingInvocation, setPendingInvocation] = useState('');
   const [receipt, setReceipt] = useState<RuntimeActionReceipt>();
   const [timeline, setTimeline] = useState('');
   const [error, setError] = useState('');
@@ -60,13 +62,14 @@ export function RealOrdinaryConversation({ mobile = false, client }: { mobile?: 
     return () => { active = false; window.clearInterval(timer); };
   }, [runtime, turn]);
   useEffect(() => {
-    if (!receipt || receipt.state === 'succeeded' || receipt.state === 'failed') return; let active = true;
-    const timer = window.setInterval(() => { runtime.receipt(receipt.invocationId).then(value => { if (active) setReceipt(value); }).catch(reason => { if (active) setError(messageOf(reason)); }); }, 1000);
+    if (!pendingInvocation || receipt?.state === 'succeeded' || receipt?.state === 'failed') return; let active = true;
+    const read = () => runtime.receipt(pendingInvocation).then(value => { if (active) setReceipt(value); }).catch(reason => { if (!active || (reason instanceof DataError && reason.code === 'not_found')) return; setError(messageOf(reason)); });
+    void read(); const timer = window.setInterval(() => void read(), 1000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [receipt, runtime]);
+  }, [pendingInvocation, receipt?.state, runtime]);
   async function send(event: { preventDefault(): void }) {
     event.preventDefault(); if (!conversation || !text.trim() || busy) return; setBusy(true); setError('');
-    try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setOffer(undefined); setReceipt(undefined); const fresh = await runtime.get(conversation.id); setConversation(fresh); }
+    try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setOffer(undefined); setPendingInvocation(''); setReceipt(undefined); const fresh = await runtime.get(conversation.id); setConversation(fresh); }
     catch (reason) { setError(messageOf(reason)); } finally { setBusy(false); }
   }
   async function prepare() {
@@ -75,10 +78,10 @@ export function RealOrdinaryConversation({ mobile = false, client }: { mobile?: 
     catch (reason) { setError(messageOf(reason)); } finally { setBusy(false); }
   }
   async function confirm() {
-    if (!offer || receipt) return; setBusy(true); setError('');
+    if (!offer || receipt || pendingInvocation) return; setBusy(true); setError('');
     try {
       const invocation = await runtime.confirm(offer.id, { offerHash: offer.integrityHash, expectedConversationRevision: offer.conversationRevision, idempotencyKey: keyFor('confirm') });
-      setReceipt(await runtime.receipt(invocation.id));
+      setPendingInvocation(invocation.id);
     } catch (reason) { setError(messageOf(reason)); } finally { setBusy(false); }
   }
   async function readTimeline() {
@@ -91,7 +94,7 @@ export function RealOrdinaryConversation({ mobile = false, client }: { mobile?: 
       {sent.map(item => <p key={item}>你：{item}</p>)}
       <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={busy} /><Button type="submit" disabled={!text.trim() || busy}>发送</Button></form>
       {interaction && <Card title={interaction.kind === 'start' ? '发起前核对' : '任务前核对'}>{interaction.taskId && <p>Human Task {interaction.taskId}</p>}{interaction.fields.map(field => <Field key={field.id} label={field.label}><Input aria-label={field.label} value={values[field.id] ?? ''} onChange={event => setValues(current => ({ ...current, [field.id]: event.target.value }))} /></Field>)}<Button type="button" variant="secondary" disabled={Boolean(offer) || busy} onClick={() => void prepare()}>生成动作确认</Button></Card>}
-      <Button type="button" disabled={!offer || Boolean(receipt) || busy} onClick={() => void confirm()}>确认执行</Button>
+      <Button type="button" disabled={!offer || Boolean(receipt) || Boolean(pendingInvocation) || busy} onClick={() => void confirm()}>确认执行</Button>
       {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : 'amber'} title={receiptLabel(receipt)}>{offer?.taskId && <p>同一 Human Task {offer.taskId}</p>}</Alert>}
       {interaction?.instanceId && <Button type="button" variant="secondary" onClick={() => void readTimeline()}>查看 Timeline</Button>}
       {timeline && <p>{timeline}</p>}
