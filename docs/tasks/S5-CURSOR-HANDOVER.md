@@ -1,0 +1,109 @@
+# S5 Cursor handover
+
+Takeover date: 2026-09-28. Tool switch only. Same Epic, branch and approved decisions.
+Whole-Epic acceptance remains incomplete. No push, PR or S6.
+
+## Current HEAD
+
+- Branch: `codex/phase4-s5-agent-runtime`
+- HEAD at takeover: `b5df682e131e3a21df2e541e13a01a2cac792758`
+- Local checkpoints after takeover, not pushed:
+  - `ee37053` Analyst Designer node sync
+  - `47f9c27` signed Action callback claim admission
+- Subject: `docs(s5): record verified progress and node-sync approval stop`
+- Index: empty at takeover. No reset, clean, or blanket stage.
+
+## Conflicting writers
+
+No pytest or vitest process was running against this repository.
+Unrelated processes remain: a Vite dev server for `apps/web` on `127.0.0.1:5173`,
+idle Codex computer-use Node processes, and Python services for a different project.
+They were not stopped. Shared PostgreSQL tests stay serial with existing fixtures.
+
+## Workspace classification
+
+Protected, leave unstaged:
+
+- `docs/PROJECT_STATUS.md`
+- `docs/tasks/PHASE3-SPIKE2-dsh-runtime-adapter.md`
+- `docs/tasks/PHASE3-SPIKE3-keycloak-platform-user-casbin.md`
+- all 29 untracked paths under `spikes/`
+
+These are the original 32 protected paths. Do not stage, overwrite or discard them.
+
+S5 work already in the tree, not yet a finished release:
+
+- Modified Action execution/domain/repository wiring for TEST-claim admission.
+- Untracked Agent runtime Action test domain, admission, worker, repository and migration `0045`.
+- Untracked Gateway forwarding tracers, including the admission integration test.
+- Untracked Analyst frontend data/features and the typed Designer sync module.
+- Small unstaged Blueprint v3/v4 frontend decoding, Mock lock callback and Designer/Analyst UI hooks.
+- `docs/tasks/S5-agent-runtime.md` already records the approval stop. It is task evidence, not one of the 32 protected paths.
+
+## Approved decisions already in force
+
+- CR-S5-001 A1+A2, 2026-09-24. TEST publication, finite actions, owner-only Conversation.
+- CR-S5-002 A1+A2, 2026-09-24. Opt-in Blueprint v4 authorization requirements are not grants.
+- Node sync, 2026-09-28: synchronize an Analyst-origin Mock Draft's existing node name,
+  execution mode and existing Rule reference into the typed definition, BPMN name and display
+  projection. Do not grant a role, infer a Rule, or expand Backend, permission or binding semantics.
+
+## Gateway pins
+
+- Gateway 1.0.0 artifact `5cfca802049b97a5decf147d247efb6d099cc40847fd6e60f787509cd5ec27a9`
+  stays in `services/dsh-gateway/artifact.lock.json`.
+- Forwarding 1.1.0 artifact `49faffa334389029be1de42946a1ae73fe130cd08ea509bc01384555461163fc`
+  and payload `fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05`
+  stay in `services/dsh-gateway/forwarding/artifact.lock.json`.
+- DSH Core source pin remains `ddefc45fbc7f8e46dd73185e68295696d1297887`. Do not edit DSH Core.
+
+## Verified red and green at takeover
+
+`apps/web/src/data/business-structured-mock.test.ts` was re-run. It is not the previously
+reported round-trip failure.
+
+- GREEN: explicit Designer node name/mode round-trip through the next Analyst confirmation.
+- RED at takeover: changing `roleRef` through the bounded node-edit command resolved and
+  wrote a new revision. The approved command must reject that with `unsupported` and leave
+  the Draft unchanged.
+- After the bounded rejection was added, the frontend unit suite passed:
+  **372 tests / 67 files**. `tsc --noEmit` passed. Browser/H5 was not re-run in this takeover.
+
+`services/dsh-gateway/forwarding/test_agent_runtime_action_admission_integration.py`
+was executed against disposable PostgreSQL and the pinned forwarding install
+`.local/s5-forwarding-review-fixed-install` (payload hash matches 1.1.0; not committed).
+Result: **1 passed in 14.86 seconds**. The Action-only delivery file's confirmed dispatch
+then required the same admission port. After wiring that port into the success path and the
+opt-in runtime graph, a serial rerun passed **9 tests in 73.50 seconds**: 6 delivery,
+1 admission, 2 runtime composition. The Workflow port in those tests remains synthetic.
+This is not Flowable E2E or whole-Epic acceptance.
+
+## Unfinished Epic path
+
+1. Typed Designer node-field sync for the approved Mock command is in the working tree and unit-tested.
+2. Trusted callback admission for the confirmed Action TEST path passed on the pinned Gateway.
+   Matching publication evidence, Portal/Conversation/freeze UI and both E2Es are still open.
+3. Real frontend wiring for Agent TEST/availability, Portal, Conversation, Analyst,
+   and Designer freeze/version.
+4. Business Analyst E2E, Runtime Agent E2E, and three-business reuse.
+5. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
+
+UI edits that depend on live Figma Design Context stay blocked until that context is read
+in this session. Figma files are not modified. Backend work does not wait on that.
+
+## Acceptance checklist still required
+
+- Public tests keep their assertions.
+- `test_adapter` language output is not model-quality acceptance.
+- Gateway transport success is not Business Action success.
+- Mock browser flow is not real Agent or Flowable E2E.
+- Lifecycle SSE is not token streaming.
+- Approval, configuration, a passing test, publication and enablement stay separate.
+- Final handoff is `PASS`, `PASS_WITH_LIMITATIONS` or `FAIL`. Incomplete work stays `FAIL`.
+
+## Isolation
+
+- Disposable PostgreSQL fixture only. No production database, down migration or customer data.
+- PostgreSQL suites run one at a time.
+- Gateway 1.0.0 and forwarding 1.1.0 artifacts stay distinct.
+- No secrets, `.local` evidence or machine-specific paths are committed.

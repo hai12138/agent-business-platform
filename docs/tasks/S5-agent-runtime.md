@@ -56,7 +56,30 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## 2026-09-28 continuation — write-approval stop, not S5 acceptance
+## 2026-09-28 node-sync approval — implementation resumed
+
+The user explicitly replied **批准节点同步**. This authorizes only the node-sync scope described
+below and closes that write-approval stop. Resume its retained failing public test before the
+minimal implementation, then continue the already authorized S5 Epic. No Backend contract,
+permission, binding semantic, dependency or architecture expansion follows from this approval.
+The historical evidence below is retained; whole-Epic acceptance remains incomplete.
+
+## 2026-09-28 Cursor takeover — node sync and callback admission
+
+Local continuation on `b5df682`. Protected paths stayed unstaged. The previously reported
+node round-trip was already green. The remaining structured-mock failure was a role-reference
+edit being saved; the bounded command now rejects role, capability and node-kind changes
+with `unsupported` and leaves the Draft unchanged. Frontend unit suite: **372 passed / 67 files**.
+
+The unexecuted Action admission tracer was run against the pinned forwarding 1.1.0 install
+and disposable PostgreSQL. It passed. The Action-only delivery file then failed its confirmed
+dispatch because that execution omitted the new admission port; the port is now installed for
+that success path and in the opt-in runtime graph. Serial rerun: delivery **6 passed**,
+admission **1 passed**, runtime composition **2 passed**, 73.50 seconds. Gateway 1.0.0 pin
+was not modified. This is callback admission and pending Action delivery, not Flowable E2E,
+model quality, browser acceptance or whole-Epic PASS.
+
+## 2026-09-28 continuation — historical write-approval stop, not S5 acceptance
 
 STATUS: FAIL — whole-Epic work is incomplete. Local checkpoints `47f1de0` (ordinary Runtime
 composition/readback) and `0ca4656` (independent Analyst delivery) were committed; no push or PR.
