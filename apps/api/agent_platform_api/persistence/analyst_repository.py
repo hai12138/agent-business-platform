@@ -170,6 +170,22 @@ class PostgresAnalystRepository:
             ).fetchone()
         return self._turn(row[0]) if row else None
 
+    def pending(self, limit: int = 100) -> tuple[AnalystTurn, ...]:
+        """Trusted delivery input, not an owner-visible cross-conversation listing."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise AnalystError("analyst_invalid_delivery_limit")
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT t.payload FROM platform_business.analyst_turns AS t "
+                "JOIN platform_business.analyst_conversations AS c ON c.id=t.conversation_id "
+                "JOIN platform_business.analyst_outbox AS e ON e.turn_id=t.id "
+                "AND e.conversation_id=t.conversation_id AND e.owner_id=t.owner_id "
+                "AND e.revision=t.revision AND e.operation=%s "
+                "WHERE t.status=%s AND c.status=%s ORDER BY e.sequence LIMIT %s",
+                ("analyst.accepted", "accepted", "active", limit),
+            ).fetchall()
+        return tuple(self._turn(row[0]) for row in rows)
+
     def save_turn(
         self, turn: AnalystTurn, expected: int, message: AnalystMessage | None = None
     ) -> None:

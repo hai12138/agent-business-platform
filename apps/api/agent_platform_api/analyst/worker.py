@@ -34,6 +34,12 @@ class AnalystGenerationWorker:
         self.directory, self.authorization = directory, authorization
         self.model, self.environment = model, environment
 
+    def run_once(self, limit: int = 100) -> tuple[AnalystTurn, ...]:
+        """Poll committed requests outside HTTP/event-delivery transactions."""
+        require_standalone_dispatch()
+        pending = self.service.repository.pending(limit)
+        return tuple(self.run(turn.conversation_id, turn.id) for turn in pending)
+
     def run(self, conversation_id: UUID, turn_id: UUID) -> AnalystTurn:
         require_standalone_dispatch()
         repository = self.service.repository
@@ -42,9 +48,7 @@ class AnalystGenerationWorker:
                 conversation = repository.get(conversation_id)
                 turn = repository.turn(conversation.id, turn_id)
                 subject = self._require(conversation, turn)
-                with event_context(
-                    actor_id=subject.id, actor_kind="human", trace_id=turn.trace_id
-                ):
+                with event_context(actor_id=subject.id, actor_kind="human", trace_id=turn.trace_id):
                     job = self.service.prepare(conversation, turn.id, turn.trace_id)
             # The retained generating job commits before potentially billed model latency.
             # An interrupted/failed attempt is never reset to accepted or automatically retried.

@@ -62,6 +62,19 @@ with their bounded error code. Rejected or otherwise closed proposals cannot be 
 Missing configured services fail closed, not into a mock. UI/worker composition and whole-Epic browser/E2E evidence are
 recorded separately; the presence of these routes is not full S5 acceptance.
 
+## Independent delivery
+
+`AnalystGenerationWorker.run_once(limit)` discovers only committed accepted Turns with their
+matching request event and active owner Conversation. Limits are integers from 1 to 100.
+It runs outside HTTP/security transactions and uses the original stored Human with current
+propose authority before claiming and again before completing. HTTP accepts input and returns
+202; it neither calls the model inside authentication middleware nor exposes a worker endpoint.
+
+Completed, cancelled, failed, generating and archived work is not automatically requeued.
+A failed batch stops at its first error; remaining durable requests are preserved. Trusted
+operator scheduling and explicit model wiring are separate from the public API. This polling
+seam does not provide automatic recovery for interrupted generating claims.
+
 ## Cancellation, failure and archive
 
 Cancellation requires the current owner and current S2 propose authority. Only accepted or

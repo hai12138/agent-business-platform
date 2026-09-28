@@ -56,7 +56,23 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP3d — ordinary Runtime delivery and current interaction readback (implementation continues)
+## CP5c — independent Analyst HTTP delivery (implementation continues)
+
+The trusted generation worker can discover committed accepted requests using a bounded
+Repository query and their matching request events. HTTP returns accepted without calling the
+model or inheriting authentication across model latency. Current original-Human authority is
+checked before claim and completion; completed/failed/generating/cancelled/archived jobs are not
+silently replayed. No new endpoint, migration, dependency, background HTTP task or S6 provider.
+
+Two public HTTP/worker tracers passed, including idempotent readback, no Draft/proposal effects
+from questions, independent current revoke checks, ambient transaction rejection and retained
+failed attempts. All Analyst regression files: **52 passed in 79.06 seconds**, isolated real
+PostgreSQL, no skips. Root CI Ruff and mypy **489 files** passed; baseline validator passed.
+The batch stops on its first rejection/failure. Scheduling, provider configuration, browser
+freeze and whole-Epic real E2Es are still required; this is not final acceptance. Contract:
+`contracts/business-analyst.v1.md`.
+
+## CP3d — ordinary Runtime delivery and current interaction readback (`47f1de0`)
 
 An independent worker now consumes retained ordinary messages using exact TEST model bindings;
 the authenticated interaction GET returns only selected current S3 projections. A historical
