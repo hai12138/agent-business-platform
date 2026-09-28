@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn } from '../data/conversation-runtime';
 import { DataError } from '../data/contracts';
 import { platform } from '../data/service';
-import { Alert, Button, Card, Empty, ErrorState, Field, Input, Skeleton, Textarea } from '../ui/components';
+import { Alert, Button, Card, Empty, Field, Input, Skeleton, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
 import { EndUserShell } from './EndUser';
 
