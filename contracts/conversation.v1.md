@@ -60,6 +60,7 @@ before either accepting a new message or returning an existing retry.
 | POST /v1/conversations/{id}/messages | expected_conversation_revision, idempotency_key, text | accepted Turn |
 | GET /v1/conversations/{id}/messages | bounded limit/offset | ordered owner-visible messages |
 | GET /v1/conversations/{id}/turns/{turn_id} | None | exact associated Turn |
+| GET /v1/conversations/{id}/turns/{turn_id}/interaction | None | retained response and selected current projections |
 | POST /v1/conversations/{id}/turns/{turn_id}/cancel | expected_revision | retained cancelled Turn |
 
 Every read/cancel rechecks the current enabled owner and stored-mode entry. A turn from a different
@@ -137,10 +138,34 @@ and an additive accepted/routing/completed/failed/cancelled Turn lifecycle. It d
 Fixture down restores the prior lifecycle only when no expanded lifecycle evidence exists; otherwise
 it fails closed and retains all facts. Up is repeatable. No downgrade erases a completed/failed claim.
 
-## Current slice
+## Ordinary Runtime delivery and composition
 
-This includes Conversation identity/admission/history, retained user Messages/Turns, layered
-context and durable current-authority collection Query routing/assistant responses. Action target
-routing, stored Human confirmation and full Invocation dispatch/results,
-Agent test evidence/availability and Business Analyst integration remain following S5 slices.
-No positive default runtime availability, real model quality or end-to-end execution is implied.
+`ConversationRuntimeWorker` polls at most 100 committed accepted ordinary-runtime Turns ordered by
+their creation Outbox, excluding archived Conversations, candidate-test mode and existing routing
+claims. It derives the stored original Human, checks current evidence-backed availability and
+resolves that Agent's exact TEST model policy before using the existing durable routing worker.
+It never resets failed/in-flight attempts, borrows tester grants, selects a default model or
+dispatches Business effects. Repeating a completed Turn rechecks admission without model replay.
+The bounded batch currently stops at its first rejected/failed item; operators can address an
+individual retained Turn, but this is not a resilient queue scheduler or automatic retry policy.
+
+The interaction GET is owner-only and ordinary-runtime-only. It conservatively rechecks original
+response visibility and returns only selected capabilities plus their current authorized S3
+instance/task/start projections. Plural targets remain plural; no first target or model text is
+treated as Human intent. Disabled availability immediately denies even a completed response read,
+without deleting history. The closed response omits private layered context and model instructions.
+No GET, message POST or browser-submitted result starts a worker or confirms/dispatches an Action.
+
+`build_agent_runtime_services` composes one consistent entry/Conversation/Turn/worker/interaction/
+Query/Action graph from explicit operator-supplied services and exact TEST model bindings.
+`create_app(..., agent_runtime_services=...)` installs that complete graph only alongside an
+authenticated AccessApplication. Construction does not read/write a database, migrate, grant,
+test or enable anything. Missing model bindings stay missing; the default production composition
+still does not select a model. Gateway dispatch endpoint/signing and callback verifier keys are
+separate trusted configuration, never HTTP body fields or inferred from this graph.
+
+Query dispatch, explicit Human Action preparation/confirmation and receipt contracts are documented
+in `agent-invocation.v1.md` and `conversation-action.v1.md`; evidence/explicit availability in
+`agent-runtime-test.v1.md`. Ordinary polling/interaction tests use real PostgreSQL and actual pinned
+Gateway prerequisite evidence, with explicit model/OIDC/Workflow test substitutes. They do not
+prove a real Flowable end-to-end run, production activation or model quality.

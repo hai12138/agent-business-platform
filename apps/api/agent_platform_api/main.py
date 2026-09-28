@@ -17,6 +17,8 @@ from .agent.errors import AgentError, PublicationError
 from .agent.invocation_api import router as agent_invocation_router
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
+from .agent.runtime_composition import AgentRuntimeServices
+from .agent.runtime_interaction_api import router as conversation_interaction_router
 from .agent.turn import ConversationTurns
 from .agent.turn_api import router as conversation_turn_router
 from .analyst.api import router as analyst_router
@@ -104,8 +106,11 @@ def create_app(
     *,
     access_application: AccessApplication | None = None,
     machine_administration: MachineAdministration | None = None,
+    agent_runtime_services: AgentRuntimeServices | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
+    if agent_runtime_services is not None and access_application is None:
+        raise ValueError("Agent Runtime composition requires an authenticated access application")
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
     if identity_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
@@ -144,6 +149,7 @@ def create_app(
     application.include_router(agent_entry_router)
     application.include_router(conversation_router)
     application.include_router(conversation_turn_router)
+    application.include_router(conversation_interaction_router)
     application.include_router(agent_invocation_router)
     application.include_router(conversation_action_router)
     application.include_router(analyst_router)
@@ -241,6 +247,17 @@ def create_app(
                 access_application,
                 PostgresMachineDirectory(database_url),
             )
+    if agent_runtime_services is not None:
+        # Trusted operator injection is one complete graph, not HTTP input or implicit activation.
+        # Network dispatcher/verifier credentials remain independently configured and absent here.
+        application.state.agent_runtime_services = agent_runtime_services
+        application.state.agent_entry = agent_runtime_services.entry
+        application.state.conversation_service = agent_runtime_services.conversations
+        application.state.conversation_turns = agent_runtime_services.turns
+        application.state.conversation_interactions = agent_runtime_services.interactions
+        application.state.agent_invocations = agent_runtime_services.invocations
+        application.state.conversation_actions = agent_runtime_services.confirmations
+        application.state.conversation_action_execution = agent_runtime_services.execution
     if machine_administration is not None:
         application.state.machine_administration = machine_administration
     application.add_exception_handler(IdentityNotFoundError, identity_not_found)

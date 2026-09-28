@@ -66,6 +66,26 @@ class PostgresTurnRepository:
             raise AgentError("turn_not_found")
         return self._turn(row[0], row[1], row[2])
 
+    def pending_runtime(self, limit: int) -> tuple[ConversationTurn, ...]:
+        """Trusted bounded poll of committed ordinary messages; not a user listing."""
+        if not 1 <= limit <= 100:
+            raise AgentError("invalid_runtime_turn_batch")
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT turn.payload,turn.input_hash,message.payload "
+                "FROM platform_conversation.turns turn "
+                "JOIN platform_conversation.heads conversation "
+                "ON conversation.id=turn.conversation_id "
+                "JOIN platform_conversation.messages message ON message.id=turn.message_id "
+                "JOIN platform_conversation.turn_outbox event "
+                "ON event.turn_id=turn.id AND event.revision=1 "
+                "WHERE conversation.mode=%s AND conversation.status=%s AND turn.status=%s "
+                "AND NOT EXISTS (SELECT 1 FROM platform_conversation.routing_claims claim "
+                "WHERE claim.turn_id=turn.id) ORDER BY event.sequence LIMIT %s",
+                ("runtime", "active", "accepted", limit),
+            ).fetchall()
+        return tuple(self._turn(row[0], row[1], row[2]) for row in rows)
+
     def existing(self, conversation_id: UUID, key: str) -> ConversationTurn | None:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(

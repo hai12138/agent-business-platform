@@ -1,0 +1,139 @@
+"""Opt-in TEST Runtime graph; construction never migrates, grants, tests or enables anything."""
+
+from dataclasses import dataclass
+
+from agent_platform_api.persistence.action_confirmation_repository import (
+    PostgresActionConfirmationRepository,
+)
+from agent_platform_api.persistence.action_execution_repository import (
+    PostgresActionExecutionRepository,
+)
+from agent_platform_api.persistence.agent_availability_repository import (
+    PostgresAgentAvailabilityRepository,
+)
+from agent_platform_api.persistence.agent_invocation_repository import (
+    PostgresAgentInvocationRepository,
+)
+from agent_platform_api.persistence.agent_runtime_evidence_repository import (
+    PostgresAgentRuntimeEvidenceRepository,
+)
+from agent_platform_api.persistence.conversation_repository import PostgresConversationRepository
+from agent_platform_api.persistence.routing_repository import PostgresRoutingRepository
+from agent_platform_api.persistence.turn_repository import PostgresTurnRepository
+
+from .action_confirmations import ConversationActions
+from .action_execution import ConversationActionExecution
+from .action_projection import BusinessActionProjection
+from .availability import AgentRuntimeAvailability
+from .capability_queries import BusinessCapabilityQueries
+from .composition import PublicationServices
+from .context import LayeredContext
+from .conversation import ConversationService
+from .entry import AgentEntryService, AgentRuntimeAdministration
+from .invocations import AgentInvocationService
+from .model_policy import AgentTestModelPolicies
+from .router import AgentRouter, IntentClassification
+from .routing import ConversationRouting
+from .runtime_evidence import AgentRuntimeTesting
+from .runtime_interaction import ConversationInteractionService
+from .runtime_worker import ConversationRuntimeWorker
+from .turn import ConversationTurns
+
+
+@dataclass(frozen=True)
+class AgentRuntimeServices:
+    availability: AgentRuntimeAvailability
+    entry: AgentEntryService
+    conversations: ConversationService
+    turns: ConversationTurns
+    worker: ConversationRuntimeWorker
+    interactions: ConversationInteractionService
+    invocations: AgentInvocationService
+    confirmations: ConversationActions
+    execution: ConversationActionExecution
+    testing: AgentRuntimeTesting
+
+
+class _ExactPolicyIntent:
+    """Resolve the trusted context's exact binding; never pick the first configured model."""
+
+    def __init__(self, policies: AgentTestModelPolicies) -> None:
+        self.policies = policies
+
+    def classify(self, context: LayeredContext) -> IntentClassification:
+        model = self.policies.resolve(
+            context.layers[1].model_policy,
+            pool="agent_runtime",
+            task="intent_classification",
+            environment="TEST",
+        )
+        return model.classify(context)
+
+
+def build_agent_runtime_services(
+    dsn: str,
+    publications: PublicationServices,
+    administration: AgentRuntimeAdministration,
+    model_policies: AgentTestModelPolicies,
+) -> AgentRuntimeServices:
+    """Compose API/worker services from explicit operator configuration, without any I/O.
+
+    The caller installs this complete graph rather than changing one entry object underneath
+    existing Conversation services. Empty bindings stay empty; availability and permissions
+    are resolved from current persistent facts on every operation, never manufactured here.
+    Gateway dispatch/verifier configuration remains a separate trusted operator composition.
+    """
+    invocation_repository = PostgresAgentInvocationRepository(dsn)
+    evidence_repository = PostgresAgentRuntimeEvidenceRepository(dsn)
+    availability = AgentRuntimeAvailability(
+        PostgresAgentAvailabilityRepository(dsn),
+        administration,
+        evidence_repository,
+        invocation_repository,
+        publications.publications,
+        model_policies,
+    )
+    entry = AgentEntryService(administration, availability)
+    conversations = ConversationService(PostgresConversationRepository(dsn), entry)
+    turns = ConversationTurns(PostgresTurnRepository(dsn), conversations)
+    queries = BusinessCapabilityQueries(
+        publications.publications,
+        publications.testing.queries,
+        publications.testing.authorization,
+    )
+    projections = BusinessActionProjection(
+        publications.publications, queries.queries, queries.authority
+    )
+    routing_repository = PostgresRoutingRepository(dsn)
+    routing = ConversationRouting(
+        routing_repository,
+        turns,
+        AgentRouter(
+            conversations, queries, _ExactPolicyIntent(model_policies), actions=projections
+        ),
+        model_evidence="test_adapter",
+    )
+    invocations = AgentInvocationService(invocation_repository, routing, queries)
+    confirmations = ConversationActions(
+        PostgresActionConfirmationRepository(dsn), routing, projections
+    )
+    return AgentRuntimeServices(
+        availability=availability,
+        entry=entry,
+        conversations=conversations,
+        turns=turns,
+        worker=ConversationRuntimeWorker(
+            routing_repository, turns, queries, model_policies, actions=projections
+        ),
+        interactions=ConversationInteractionService(
+            routing_repository, turns, queries, model_policies, actions=projections
+        ),
+        invocations=invocations,
+        confirmations=confirmations,
+        execution=ConversationActionExecution(
+            PostgresActionExecutionRepository(dsn), confirmations
+        ),
+        testing=AgentRuntimeTesting(
+            evidence_repository, entry, publications.publications, model_policies
+        ),
+    )

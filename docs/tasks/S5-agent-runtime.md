@@ -56,7 +56,25 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP4f — actual Agent Query TEST evidence and explicit availability (implementation continues)
+## CP3d — ordinary Runtime delivery and current interaction readback (implementation continues)
+
+An independent worker now consumes retained ordinary messages using exact TEST model bindings;
+the authenticated interaction GET returns only selected current S3 projections. A historical
+response is denied immediately after availability disable without erasing history. Candidate
+tests and normal Runtime remain distinct. A typed operator factory and explicit `create_app`
+injection install one consistent graph, never an implicit model, grant or availability. No HTTP
+worker endpoint, BackgroundTask network call, automatic Action confirmation or dispatch is added.
+
+Public ordinary worker test passed with actual pinned Gateway prerequisite evidence. HTTP owner/
+denial/disable tests: **2 passed in 21.98 seconds**. Factory plus main opt-in injection tests:
+**2 passed in 17.45 seconds**. Anonymous/other owner and forged HTTP worker/confirmation requests
+deny; an unconfigured callback still returns 503. Source model/OIDC/Workflow Ports are test
+substitutes, not real Flowable E2E or model-quality evidence. No new migration or dependency.
+The bounded worker batch currently stops on its first rejection/failure; durable facts remain and
+no attempt is silently reset. Full delivery scheduling, Agent-only Action proof, frontend and the
+whole-Epic gates remain unfinished. Contract: `contracts/conversation.v1.md`.
+
+## CP4f — actual Agent Query TEST evidence and explicit availability (`7aeba55`)
 
 Exact TEST model bindings now feed retained claim/attempt/dispatch/result facts, with one actual
 pinned Gateway Query scenario and full assembled dependency validation. Passing evidence does not

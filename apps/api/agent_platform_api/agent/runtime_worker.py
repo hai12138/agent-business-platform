@@ -1,0 +1,88 @@
+"""Trusted ordinary-Conversation routing; no HTTP model upload or Business dispatch."""
+
+from uuid import UUID
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.persistence.connection import require_standalone_dispatch
+
+from .action_projection import BusinessActionProjection
+from .capability_queries import BusinessCapabilityQueries
+from .errors import AgentError
+from .model_policy import AgentTestModelPolicies
+from .router import AgentRouter
+from .routing import ConversationRouting
+from .routing_domain import AssistantResponse, RoutingRepository
+from .turn import ConversationTurns
+
+
+def _runtime_routing(
+    repository: RoutingRepository,
+    turns: ConversationTurns,
+    queries: BusinessCapabilityQueries,
+    policies: AgentTestModelPolicies,
+    conversation_id: UUID,
+    turn_id: UUID,
+    subject: Subject,
+    trace_id: UUID,
+    actions: BusinessActionProjection | None,
+) -> ConversationRouting:
+    """Internal composition shared by the worker and owner-bound read projection."""
+    turn = turns.get(conversation_id, turn_id, subject=subject, trace_id=trace_id)
+    conversation = turns.conversations.get(conversation_id, subject=subject, trace_id=trace_id)
+    if conversation.mode != "runtime":
+        raise AgentError("ordinary_runtime_conversation_required")
+    version = turns.conversations.entry.administration.agents.version(
+        conversation.agent_id, turn.agent_version_id
+    )
+    model = policies.resolve(
+        version.configuration.model_policy,
+        pool="agent_runtime",
+        task="intent_classification",
+        environment="TEST",
+    )
+    return ConversationRouting(
+        repository,
+        turns,
+        AgentRouter(turns.conversations, queries, model, actions=actions),
+        model_evidence="test_adapter",
+    )
+
+
+class ConversationRuntimeWorker:
+    """Derive the original Human and exact model binding only from committed platform facts."""
+
+    def __init__(
+        self,
+        repository: RoutingRepository,
+        turns: ConversationTurns,
+        queries: BusinessCapabilityQueries,
+        policies: AgentTestModelPolicies,
+        *,
+        actions: BusinessActionProjection | None = None,
+    ) -> None:
+        self.repository, self.turns = repository, turns
+        self.queries, self.policies, self.actions = queries, policies, actions
+
+    def run_once(self, limit: int = 100) -> tuple[AssistantResponse, ...]:
+        require_standalone_dispatch()
+        pending = self.turns.repository.pending_runtime(limit)
+        return tuple(self.run(turn.id) for turn in pending)
+
+    def run(self, turn_id: UUID) -> AssistantResponse:
+        require_standalone_dispatch()
+        with self.repository.transaction():
+            turn = self.turns.repository.get(turn_id)
+            routing = _runtime_routing(
+                self.repository,
+                self.turns,
+                self.queries,
+                self.policies,
+                turn.conversation_id,
+                turn.id,
+                Subject(turn.owner_id, SubjectKind.HUMAN),
+                turn.trace_id,
+                self.actions,
+            )
+        # Routing commits its unique claim before any potentially billed model latency.
+        # Failed/routing attempts remain retained; this worker never resets or retries them.
+        return routing.run(turn_id)
