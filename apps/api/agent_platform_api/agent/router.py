@@ -55,18 +55,40 @@ class AgentRouter:
         self, conversation_id: UUID, text: str, *, subject: Subject, trace_id: UUID
     ) -> RoutingDecision:
         require_standalone_dispatch()
-        context = self._context(conversation_id, text, subject=subject, trace_id=trace_id)
+        context = self.prepare(conversation_id, text, subject=subject, trace_id=trace_id)
+        response = self.classify(context)
+        return self.complete(
+            conversation_id, text, context, response, subject=subject, trace_id=trace_id
+        )
+
+    def classify(self, context: LayeredContext) -> IntentClassification:
+        """Provider dispatch outside platform transactions; never an HTTP result-input API."""
+        require_standalone_dispatch()
         allowed = {item.reference.publication_id: item for item in context.layers[2].items}
         if not allowed:
-            return RoutingDecision(outcome="no_match", choices=(), requires_confirmation=False)
+            return IntentClassification()
         response = self.intent.classify(context)
+        return IntentClassification.model_validate(response.model_dump())
+
+    def complete(
+        self,
+        conversation_id: UUID,
+        text: str,
+        prepared: LayeredContext,
+        response: IntentClassification,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> RoutingDecision:
+        """Trusted application completion, not authorization inferred from model output."""
         response = IntentClassification.model_validate(response.model_dump())
+        allowed = {item.reference.publication_id: item for item in prepared.layers[2].items}
         if any(identifier not in allowed for identifier in response.matching_publication_ids):
             raise AgentError("router_selection_invalid")
         # Model latency never holds the security latch. Recheck current entry and dependencies
         # before returning any selection; the result remains non-executable context.
         with self.conversations.repository.transaction():
-            current = self._context(conversation_id, text, subject=subject, trace_id=trace_id)
+            current = self.prepare(conversation_id, text, subject=subject, trace_id=trace_id)
             available = {item.reference.publication_id: item for item in current.layers[2].items}
             choices = tuple(
                 available[identifier]
@@ -75,6 +97,13 @@ class AgentRouter:
             )
             if not available:
                 return RoutingDecision(outcome="no_match", choices=(), requires_confirmation=False)
+            current_references = {choice.reference for choice in available.values()}
+            if response.clarification and any(
+                choice.reference not in current_references for choice in allowed.values()
+            ):
+                # Free-form model text may echo any context it saw, not just chosen refs.
+                # Keep only current exact choices; never persist text derived from revoked input.
+                response = response.model_copy(update={"clarification": None})
             outcome: Literal["single_match", "ambiguous", "no_match", "clarification_required"] = (
                 "clarification_required"
                 if response.clarification
@@ -91,9 +120,16 @@ class AgentRouter:
                 clarification=response.clarification,
             )
 
-    def _context(
-        self, conversation_id: UUID, text: str, *, subject: Subject, trace_id: UUID
+    def prepare(
+        self,
+        conversation_id: UUID,
+        text: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+        require_active: bool = True,
     ) -> LayeredContext:
+        """Trusted prefilter; historical reads may retain archived, currently authorized context."""
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.conversations.repository.transaction(),
@@ -101,7 +137,7 @@ class AgentRouter:
             conversation = self.conversations.get(
                 conversation_id, subject=subject, trace_id=trace_id
             )
-            if conversation.status != "active":
+            if require_active and conversation.status != "active":
                 raise AgentError("conversation_not_active")
             agent = self.conversations.entry.administration.agents.version(
                 conversation.agent_id, conversation.agent_version_id

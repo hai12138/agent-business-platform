@@ -7,6 +7,10 @@ from pydantic import Field
 
 from agent_platform_api.business.domain import Definition
 
+type TurnOperation = Literal[
+    "turn.accepted", "turn.routing", "turn.completed", "turn.failed", "turn.cancelled"
+]
+
 
 class MessageRequest(Definition):
     expected_conversation_revision: int = Field(ge=1)
@@ -34,7 +38,7 @@ class ConversationTurn(Definition):
     message_id: UUID
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
     input_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    status: Literal["accepted", "cancelled"] = "accepted"
+    status: Literal["accepted", "routing", "completed", "failed", "cancelled"] = "accepted"
     revision: int = Field(ge=1)
     trace_id: UUID
     created_at: datetime
@@ -45,7 +49,7 @@ class TurnEvent(Definition):
     id: UUID
     turn_id: UUID
     revision: int = Field(ge=1)
-    operation: Literal["turn.accepted", "turn.cancelled"]
+    operation: TurnOperation
     actor_id: UUID
     trace_id: UUID
     occurred_at: datetime
@@ -54,6 +58,7 @@ class TurnEvent(Definition):
 class TurnRepository(Protocol):
     def transaction(self) -> AbstractContextManager[None]: ...
     def get(self, identifier: UUID) -> ConversationTurn: ...
+    def message(self, identifier: UUID) -> ConversationMessage: ...
     def existing(self, conversation_id: UUID, key: str) -> ConversationTurn | None: ...
     def accept(self, turn: ConversationTurn, message: ConversationMessage) -> None: ...
     def save(self, turn: ConversationTurn, expected: int) -> None: ...

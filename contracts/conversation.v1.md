@@ -64,9 +64,10 @@ before either accepting a new message or returning an existing retry.
 
 Every read/cancel rechecks the current enabled owner and stored-mode entry. A turn from a different
 Conversation rejects even if both Conversations have the same owner. Archive prevents sending but
-does not erase messages. This slice cancels only accepted, undispatched work. It preserves the user
-message and both lifecycle revisions, and never cancels an S3/S4 command or compensates an effect.
-Later running/unknown execution cancellation must be implemented separately before dispatch is wired.
+does not erase messages. Cancellation accepts an accepted Turn or a routing attempt still awaiting
+model completion, with exact current revision. A cancellation that wins during model latency retains
+the user message and claim, prevents an assistant response, and never cancels an S3/S4 command or
+compensates an effect. Gateway/command cancellation remains a separately governed execution operation.
 There is no client-supplied assistant/system/tool role, result, confirmation or successful outcome.
 
 ## Context construction
@@ -88,7 +89,7 @@ network effect, model generation, permission engine or context-to-fact write exi
 
 ## Persistence and rollback
 
-### Ephemeral Query routing
+### Query routing and retained assistant responses
 
 The trusted AgentRouter currently admits only assembled, exact, available collection Query
 capabilities whose current Human Business authorization and S3 projections pass. Filtering occurs
@@ -100,8 +101,22 @@ remain distinct; no model text or classification confirms an Action or becomes a
 The model runs outside platform transactions/security locks. Current owner/entry, dependencies and
 Business eligibility are checked again before returning choices; revocation during generation cannot
 retain access. The convenience route operation rejects an ambient transaction rather than performing
-network work under its security latch. This ephemeral result has no execution authority. Persisted
-Turn integration, Action/target routing, confirmation and HTTP dispatch remain separate slices.
+network work under its security latch. This interpretation has no execution authority.
+
+The trusted ConversationRouting worker derives original owner/input from one accepted Turn. It
+commits a unique immutable claim (exact source, input/context hashes and all presented references)
+with the routing lifecycle before the model call. On return it rechecks owner/current entry,
+Conversation revision, exact claim and current capability visibility, then atomically retains one
+assistant response and completed Turn. Completed means a response is ready, never Business success.
+Model clarification text is untrusted; if any presented reference loses visibility during latency,
+that free text is discarded. Current exact selections alone may survive.
+
+Completed retry returns the stored response after current admission without another model call.
+History reads conservatively revalidate every original presented capability, including unselected
+ones potentially echoed in model text; revocation denies return but does not rewrite history.
+Provider faults mark the attempt failed without storing raw diagnostics. Routing/failed attempts
+are not silently redispatched: a retained claim may represent an already billed provider request.
+The current evidence kind is explicitly test_adapter, not real-model quality evidence.
 
 Migration 0033_conversation owns platform_conversation heads, immutable revisions and atomic Outbox.
 Restrictive Human/Agent/version/entry-history references and source guards protect exact associations;
@@ -117,10 +132,15 @@ reads validate message association and input hash. Cancellation cannot rewrite c
 0034 fixture down owns only those new objects and retains all 0033/Agent/Business facts; unknown
 downstream references block the complete rollback transaction.
 
+0036 adds routing claims and assistant responses with exact source associations, immutable history
+and an additive accepted/routing/completed/failed/cancelled Turn lifecycle. It does not edit 0034.
+Fixture down restores the prior lifecycle only when no expanded lifecycle evidence exists; otherwise
+it fails closed and retains all facts. Up is repeatable. No downgrade erases a completed/failed claim.
+
 ## Current slice
 
-This includes Conversation identity/admission/history, accepted user Messages/Turns, ephemeral
-context construction and current-authority collection Query routing. Durable routing/clarification,
-stored Human confirmation, Invocation dispatch/results,
+This includes Conversation identity/admission/history, retained user Messages/Turns, layered
+context and durable current-authority collection Query routing/assistant responses. Action target
+routing, stored Human confirmation and full Invocation dispatch/results,
 Agent test evidence/availability and Business Analyst integration remain following S5 slices.
 No positive default runtime availability, real model quality or end-to-end execution is implied.

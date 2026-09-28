@@ -11,6 +11,7 @@ from agent_platform_api.agent.turn_domain import (
     ConversationTurn,
     MessageRequest,
     TurnEvent,
+    TurnOperation,
 )
 from agent_platform_api.business.version import snapshot_hash
 
@@ -76,6 +77,20 @@ class PostgresTurnRepository:
             ).fetchone()
         return self._turn(row[0], row[1], row[2]) if row else None
 
+    def message(self, identifier: UUID) -> ConversationMessage:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT turn.payload,turn.input_hash,message.payload "
+                "FROM platform_conversation.messages message "
+                "JOIN platform_conversation.turns turn ON turn.id=message.turn_id "
+                "WHERE message.id=%s",
+                (identifier,),
+            ).fetchone()
+        if row is None:
+            raise AgentError("message_not_found")
+        self._turn(row[0], row[1], row[2])
+        return ConversationMessage.model_validate(row[2])
+
     def accept(self, turn: ConversationTurn, message: ConversationMessage) -> None:
         self._turn(turn.model_dump(mode="json"), turn.input_hash, message.model_dump(mode="json"))
         if turn.revision != 1 or turn.status != "accepted":
@@ -131,8 +146,14 @@ class PostgresTurnRepository:
             mutable = {"status", "revision", "trace_id", "updated_at"}
             if (
                 previous.revision != expected
-                or previous.status != "accepted"
-                or turn.status != "cancelled"
+                or (previous.status, turn.status)
+                not in (
+                    ("accepted", "routing"),
+                    ("accepted", "cancelled"),
+                    ("routing", "completed"),
+                    ("routing", "failed"),
+                    ("routing", "cancelled"),
+                )
                 or previous.model_dump(exclude=mutable) != turn.model_dump(exclude=mutable)
             ):
                 raise AgentError("turn_revision_conflict")
@@ -166,11 +187,18 @@ class PostgresTurnRepository:
                     Jsonb(turn.model_dump(mode="json")),
                 ),
             )
+            operations: dict[str, TurnOperation] = {
+                "accepted": "turn.accepted",
+                "routing": "turn.routing",
+                "completed": "turn.completed",
+                "failed": "turn.failed",
+                "cancelled": "turn.cancelled",
+            }
             event = TurnEvent(
                 id=uuid4(),
                 turn_id=turn.id,
                 revision=turn.revision,
-                operation="turn.accepted" if turn.status == "accepted" else "turn.cancelled",
+                operation=operations[turn.status],
                 actor_id=turn.owner_id,
                 trace_id=turn.trace_id,
                 occurred_at=datetime.now(UTC),

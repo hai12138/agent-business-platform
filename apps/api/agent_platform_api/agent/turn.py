@@ -107,7 +107,7 @@ class ConversationTurns:
         subject: Subject,
         trace_id: UUID,
     ) -> ConversationTurn:
-        """This slice cancels accepted (not dispatched) work only; no Business effect is undone."""
+        """Cancel the response attempt; never undo a Business effect or confirm another action."""
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
@@ -117,6 +117,8 @@ class ConversationTurns:
                 raise AgentError("turn_revision_conflict")
             if previous.status == "cancelled":
                 return previous
+            if previous.status not in ("accepted", "routing"):
+                raise AgentError("turn_not_cancellable")
             changed = previous.model_copy(
                 update={
                     "status": "cancelled",

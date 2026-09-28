@@ -56,6 +56,28 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
+## CP3d — durable routing attempts and current-visible responses (implementation continues)
+
+Migration 0036 adds immutable source-bound routing claims/responses and the additive Turn lifecycle,
+without modifying 0034. The claim and routing revision commit before model latency; completion is
+atomic with its response. Cancellation can win while the model runs. Faults retain a failed attempt
+without provider diagnostics or automatic potentially billed retry. Completed retries reuse the
+same response, never call the model again, and still enforce current owner/entry and visibility.
+
+Public tests exposed two distinct clarification leaks: history with empty selected choices still
+contained model text about a revoked candidate, and partial revocation during model latency left
+another candidate available. Reads now recheck the full presented claim; completion discards model
+clarification if any presented exact reference is no longer visible. History remains immutable.
+Only authorized collection Queries are routed here; no Action target, confirmation, Business effect,
+real model, successful Agent test or normal runtime enablement is inferred from Turn completion.
+
+Router/history/revocation and prior transaction regressions: **4 passed in 16.65 seconds**.
+Cancellation, provider fault, empty migration down/up and populated-history rollback denial:
+**4 passed** in the later combined **5 passed in 18.47 seconds** run (the fifth case separately
+verified real Gateway Query integration). Ruff and strict mypy remain part of checkpoint validation.
+Whole-Epic acceptance is incomplete. Current model evidence is explicitly test_adapter; claimed
+routing/failed-attempt recovery remains non-automatic and must not be disguised as retry success.
+
 ## CP3c — current-authority projections and Query routing (implementation continues)
 
 Runtime dependency lookup now resolves exact published S4 bindings from current registry/test/
