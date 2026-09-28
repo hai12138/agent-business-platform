@@ -1,0 +1,275 @@
+"""Confirmed Conversation task actions use the original My Work command and task."""
+
+from dataclasses import replace
+from uuid import uuid4
+
+import pytest
+from test_access_postgres import DSN
+from test_conversation_task_action_confirmation import TaskActionScenario
+from test_conversation_task_action_confirmation import (
+    action_confirmation_database as action_confirmation_database,
+)
+from test_conversation_task_action_confirmation import (
+    action_execution_database as action_execution_database,
+)
+from test_conversation_task_action_confirmation import agent_database as agent_database
+from test_conversation_task_action_confirmation import (
+    conversation_database as conversation_database,
+)
+from test_conversation_task_action_confirmation import database as database
+from test_conversation_task_action_confirmation import entry_database as entry_database
+from test_conversation_task_action_confirmation import modeling_database as modeling_database
+from test_conversation_task_action_confirmation import publication_database as publication_database
+from test_conversation_task_action_confirmation import routing_database as routing_database
+from test_conversation_task_action_confirmation import runtime_database as runtime_database
+from test_conversation_task_action_confirmation import task_action_database as task_action_database
+from test_conversation_task_action_confirmation import task_action_scenario as task_action_scenario
+from test_conversation_task_action_confirmation import turn_database as turn_database
+from test_runtime_task_effects import Record, TaskEngine
+
+from agent_platform_api.agent.action_confirmation_domain import (
+    ActionConfirmationRequest,
+    ActionOffer,
+    ConfirmedActionInvocation,
+    TaskActionPreparation,
+)
+from agent_platform_api.agent.action_confirmations import ConversationActions
+from agent_platform_api.agent.action_execution import ConversationActionExecution
+from agent_platform_api.agent.action_projection import TaskTarget
+from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.agent.gateway_authentication import VerifiedForward
+from agent_platform_api.authorization.domain import PermissionDomain
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.persistence.action_confirmation_repository import (
+    PostgresActionConfirmationRepository,
+)
+from agent_platform_api.persistence.action_execution_repository import (
+    PostgresActionExecutionRepository,
+)
+from agent_platform_api.runtime.admission import DispatchAdmission
+from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(DSN is None, reason="isolated DB required"),
+]
+
+
+def confirmed_task(
+    scenario: TaskActionScenario,
+) -> tuple[ConversationActions, ActionOffer, ConfirmedActionInvocation]:
+    confirmations = ConversationActions(
+        PostgresActionConfirmationRepository(scenario.dsn), scenario.routing, scenario.projection
+    )
+    scenario.routing.run(scenario.turn.id)
+    offer = confirmations.prepare(
+        scenario.conversation.id,
+        scenario.turn.id,
+        TaskActionPreparation(
+            publication_id=scenario.publication_id,
+            target=TaskTarget(task_id=scenario.task.id),
+            expected_task_revision=scenario.task.revision,
+            fields={str(scenario.source.version.blueprint.fields[0].id): "Confirmed task input"},
+            comment="Human explicitly reviewed the task",
+            expected_conversation_revision=scenario.conversation.revision,
+            idempotency_key="task-confirmed-offer",
+        ),
+        subject=scenario.source.subject,
+        trace_id=uuid4(),
+    )
+    invocation = confirmations.confirm(
+        offer.id,
+        ActionConfirmationRequest(
+            offer_hash=offer.integrity_hash,
+            expected_conversation_revision=scenario.conversation.revision,
+            confirmed=True,
+            idempotency_key="task-confirmed-invocation",
+        ),
+        subject=scenario.source.subject,
+        trace_id=uuid4(),
+    )
+    return confirmations, offer, invocation
+
+
+def test_confirmed_action_completes_the_original_task_through_shared_s3_command(
+    task_action_scenario: TaskActionScenario,
+) -> None:
+    scenario = task_action_scenario
+    owner = scenario.source.subject
+    queries = scenario.source.services.testing.queries
+    runtime = queries.human.runtime
+    repository = PostgresActionExecutionRepository(scenario.dsn)
+    confirmations = ConversationActions(
+        PostgresActionConfirmationRepository(scenario.dsn), scenario.routing, scenario.projection
+    )
+    execution = ConversationActionExecution(repository, confirmations)
+    original = queries.human.tasks.task(scenario.task.id)
+    original_instance = runtime.instance(original.instance_id)
+    instance_ids = tuple(instance.id for instance in runtime.list_instances())
+    before = (runtime.pending_commands(), runtime.outbox())
+    with pytest.raises(AgentError, match="action_confirmation_not_found"):
+        execution.execute(
+            VerifiedForward(
+                invocation_ref=scenario.turn.id,
+                execution_id=uuid4(),
+                trace_id=uuid4(),
+                mode="action",
+            )
+        )
+    scenario.routing.run(scenario.turn.id)
+    offer = confirmations.prepare(
+        scenario.conversation.id,
+        scenario.turn.id,
+        TaskActionPreparation(
+            publication_id=scenario.publication_id,
+            target=TaskTarget(task_id=original.id),
+            expected_task_revision=original.revision,
+            fields={
+                str(scenario.source.version.blueprint.fields[0].id): "Reviewed in Conversation"
+            },
+            comment="Human reviewed the exact existing task",
+            expected_conversation_revision=scenario.conversation.revision,
+            idempotency_key="task-execution-offer",
+        ),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    invocation = confirmations.confirm(
+        offer.id,
+        ActionConfirmationRequest(
+            offer_hash=offer.integrity_hash,
+            expected_conversation_revision=scenario.conversation.revision,
+            confirmed=True,
+            idempotency_key="task-execution-confirmation",
+        ),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    assert (runtime.pending_commands(), runtime.outbox()) == before
+    assert queries.human.tasks.task(original.id) == original
+    callback = VerifiedForward(
+        invocation_ref=invocation.id,
+        execution_id=invocation.execution_id,
+        trace_id=invocation.trace_id,
+        mode="action",
+    )
+    pending = execution.execute(callback)
+    assert pending.result.state == "pending"
+    link = repository.get(invocation.id)
+    command = runtime.receipt(link.command_id)
+    task_command = queries.actions.commands.command(command.id)
+    assert command.id == pending.result.command_ref and command.kind == "task"
+    assert command.actor_id == owner.id and command.target_id == original.id
+    assert command.trace_id == invocation.trace_id
+    assert link.instance_id == original.instance_id
+    assert task_command.before == original
+    assert task_command.request.action == "complete" and task_command.request.confirmed
+    assert task_command.request.expected_revision == original.revision
+    assert task_command.request.fields == offer.request.fields
+    assert isinstance(offer.request, TaskActionPreparation)
+    assert task_command.request.comment == offer.request.comment
+    assert task_command.request.target_user_id == offer.request.target_user_id
+    assert runtime.admission(command.id) == DispatchAdmission(
+        authority="conversation_action", reference_id=invocation.id
+    )
+    reserved = queries.human.tasks.task(original.id)
+    assert reserved.pending_command_id == command.id
+    assert reserved in queries.my_work(owner).items
+    assert runtime.instance(original.instance_id) == original_instance
+    assert tuple(instance.id for instance in runtime.list_instances()) == instance_ids
+    assert execution.execute(callback) == pending
+    engine = TaskEngine()
+    engine.record = Record(
+        id=scenario.observation.engine_task_id,
+        definition_id=scenario.observation.definition_id,
+        instance_id=scenario.observation.process_instance_id,
+    )
+    completed = TaskDispatcher(queries.actions, engine, admission=execution).dispatch(command.id)
+    assert completed.state == "succeeded" and engine.writes == 1
+    task = queries.human.tasks.task(original.id)
+    assert task.id == original.id and task.state == "completed" and task.pending_command_id is None
+    # TaskPage retains readable history; consumers group the same public state facts.
+    work = queries.my_work(owner).items
+    assert task in tuple(item for item in work if item.state == "completed")
+    assert original.id not in {
+        item.id for item in work if item.state in ("unclaimed", "assigned", "in_progress")
+    }
+    interaction = queries.interaction(task.id, owner)
+    assert interaction.task == task and all(not action.enabled for action in interaction.actions)
+    instance = runtime.instance(original.instance_id)
+    assert instance.source == original_instance.source
+    assert instance.fields == {**original_instance.fields, **offer.request.fields}
+    assert tuple(instance.id for instance in runtime.list_instances()) == instance_ids
+    current = execution.execute(callback)
+    assert current.result.state == "succeeded" and current.result.command_ref == command.id
+    assert current.result_ref == pending.result_ref
+    assert execution.receipt(invocation.id, subject=owner, trace_id=uuid4()) == current
+    assert repository.get(invocation.id) == link
+    assert len(repository.events(invocation.id)) == 1
+    assert (
+        TaskDispatcher(queries.actions, engine, admission=execution).dispatch(command.id)
+        == completed
+    )
+    assert engine.writes == 1
+
+
+def test_revoked_current_capability_blocks_queued_task_action_before_external_effect(
+    task_action_scenario: TaskActionScenario,
+) -> None:
+    scenario = task_action_scenario
+    owner = scenario.source.subject
+    queries = scenario.source.services.testing.queries
+    runtime = queries.human.runtime
+    confirmations, offer, invocation = confirmed_task(scenario)
+    repository = PostgresActionExecutionRepository(scenario.dsn)
+    execution = ConversationActionExecution(repository, confirmations)
+    original = queries.human.tasks.task(scenario.task.id)
+    original_instance = runtime.instance(original.instance_id)
+    instances = runtime.list_instances()
+    callback = VerifiedForward(
+        invocation_ref=invocation.id,
+        execution_id=invocation.execution_id,
+        trace_id=invocation.trace_id,
+        mode="action",
+    )
+    pending = execution.execute(callback)
+    link, events = repository.get(invocation.id), repository.events(invocation.id)
+    snapshot = scenario.source.access.policy_snapshot()
+    scenario.source.access.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        scenario.source.role_id,
+        tuple(
+            replace(policy, id=uuid4())
+            for policy in snapshot.policies
+            if policy.domain is PermissionDomain.BUSINESS
+            and policy.role_id == scenario.source.role_id
+            and policy.resource_type != "business_capability"
+        ),
+        expected_version=snapshot.version,
+        actor_id=owner.id,
+    )
+    with pytest.raises(AccessDeniedError):
+        execution.execute(callback)
+    with pytest.raises(AccessDeniedError):
+        execution.receipt(invocation.id, subject=owner, trace_id=uuid4())
+    assert runtime.receipt(pending.result.command_ref).state == "pending"
+    assert runtime.list_instances() == instances
+    engine = TaskEngine()
+    engine.record = Record(
+        id=scenario.observation.engine_task_id,
+        definition_id=scenario.observation.definition_id,
+        instance_id=scenario.observation.process_instance_id,
+    )
+    denied = TaskDispatcher(queries.actions, engine, admission=execution).dispatch(link.command_id)
+    assert denied.state == "failed" and denied.error_code == "current_action_denied"
+    assert engine.writes == 0
+    retained = queries.human.tasks.task(original.id)
+    assert retained.id == original.id and retained.instance_id == original.instance_id
+    assert retained.state == original.state and retained.participants == original.participants
+    assert retained.pending_command_id is None
+    assert retained.revision > original.revision
+    assert runtime.instance(original.instance_id) == original_instance
+    assert runtime.list_instances() == instances
+    assert confirmations.repository.offer(offer.id) == offer
+    assert confirmations.repository.get(invocation.id) == invocation
+    assert repository.get(invocation.id) == link and repository.events(invocation.id) == events

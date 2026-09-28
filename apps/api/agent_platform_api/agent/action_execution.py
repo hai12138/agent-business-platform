@@ -15,8 +15,14 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.admission import DispatchAdmission
 from agent_platform_api.runtime.domain import BusinessStart, CommandReceipt
 from agent_platform_api.runtime.service import RuntimeService
+from agent_platform_api.runtime.tasks import TaskActionRequest
 
-from .action_confirmation_domain import ActionOffer, ConfirmedActionInvocation
+from .action_confirmation_domain import (
+    ActionOffer,
+    ConfirmedActionInvocation,
+    StartActionPreparation,
+    TaskActionPreparation,
+)
 from .action_confirmations import ConversationActions
 from .action_execution_domain import (
     ActionCommandResult,
@@ -76,19 +82,36 @@ class ConversationActionExecution:
                     self.confirmations.get(
                         invocation.id, subject=subject, trace_id=invocation.trace_id
                     )
-                    command = RuntimeService(
-                        self.runtime, self.projections.queries.human.versions
-                    ).start_from_conversation(
-                        BusinessStart(
-                            deployment_id=offer.request.target.deployment_id,
-                            source="conversation",
-                            fields=offer.request.fields,
-                            idempotency_key="conversation-action:" + str(invocation.id),
-                        ),
-                        actor_id=invocation.owner_id,
-                        trace_id=invocation.trace_id,
-                        confirmation_ref=invocation.id,
-                    )
+                    if isinstance(offer.request, StartActionPreparation):
+                        command = RuntimeService(
+                            self.runtime, self.projections.queries.human.versions
+                        ).start_from_conversation(
+                            BusinessStart(
+                                deployment_id=offer.request.target.deployment_id,
+                                source="conversation",
+                                fields=offer.request.fields,
+                                idempotency_key="conversation-action:" + str(invocation.id),
+                            ),
+                            actor_id=invocation.owner_id,
+                            trace_id=invocation.trace_id,
+                            confirmation_ref=invocation.id,
+                        )
+                        instance_id = command.target_id
+                    else:
+                        actions = self.projections.queries.actions
+                        command = actions.submit(
+                            offer.request.target.task_id,
+                            self._task_request(offer, invocation.id),
+                            subject=subject,
+                            trace_id=invocation.trace_id,
+                        )
+                        self.runtime.bind_admission(
+                            command.id,
+                            DispatchAdmission(
+                                authority="conversation_action", reference_id=invocation.id
+                            ),
+                        )
+                        instance_id = actions.commands.command(command.id).instance_id
                     link = ConversationActionExecutionLink(
                         id=uuid4(),
                         invocation_id=invocation.id,
@@ -97,7 +120,7 @@ class ConversationActionExecution:
                         owner_id=invocation.owner_id,
                         command_id=command.id,
                         command_hash=command.request_hash,
-                        instance_id=command.target_id,
+                        instance_id=instance_id,
                         trace_id=invocation.trace_id,
                         created_at=datetime.now(UTC),
                         integrity_hash="0" * 64,
@@ -186,9 +209,53 @@ class ConversationActionExecution:
             reference.business_version_id,
             reference.capability_id,
             reference.capability_version,
-            "start",
+            offer.request.target.kind,
         ) or candidate.declaration.kind != "Action":
             raise AgentError("action_execution_source_conflict")
+        if isinstance(offer.request, StartActionPreparation):
+            deployment = self.runtime.deployment(offer.request.target.deployment_id)
+            owner: Subject | None = subject
+            self.projections.queries.human.authorization.require_start(
+                subject, deployment, trace_id
+            )
+        else:
+            actions = self.projections.queries.actions
+            link = self.repository.find(invocation.id)
+            task = (
+                actions.commands.command(link.command_id).before
+                if link is not None
+                else actions.human.tasks.task(offer.request.target.task_id)
+            )
+            instance = self.runtime.instance(task.instance_id)
+            deployment = self.runtime.deployment(instance.deployment_id)
+            if (
+                task.id != offer.request.target.task_id
+                or task.revision != offer.request.expected_task_revision
+                or task.node_id != candidate.mapping.node_id
+                or (instance.business_id, instance.version_id)
+                != (reference.business_id, reference.business_version_id)
+            ):
+                raise AgentError("action_execution_source_conflict")
+            owners = tuple(
+                participant.user_id
+                for participant in task.participants
+                if participant.placement == "original"
+                and participant.state not in ("completed", "closed")
+            )
+            owner = Subject(owners[0], SubjectKind.HUMAN) if len(owners) == 1 else None
+            if link is None:
+                actions.validate(
+                    task,
+                    instance,
+                    self._task_request(offer, invocation.id),
+                    subject,
+                    trace_id,
+                    validate_inputs=False,
+                )
+            else:
+                # Recheck current authority against the command's retained before-state,
+                # not a new executable projection of an already completed task.
+                actions.receipt(link.command_id, subject=subject, trace_id=trace_id)
         self.projections.authority.require(
             subject,
             candidate.declaration,
@@ -199,19 +266,34 @@ class ConversationActionExecution:
                 environment="TEST",
                 business_id=reference.business_id,
                 business_version_id=reference.business_version_id,
-                owner=subject,
+                owner=owner,
             ),
             trace_id,
         )
-        deployment = self.runtime.deployment(offer.request.target.deployment_id)
         if (deployment.business_id, deployment.version_id, deployment.snapshot_hash) != (
             reference.business_id,
             reference.business_version_id,
             reference.business_hash,
         ):
             raise AgentError("action_execution_source_conflict")
-        self.projections.queries.human.authorization.require_start(subject, deployment, trace_id)
         return offer
+
+    def _task_request(self, offer: ActionOffer, invocation_id: UUID) -> TaskActionRequest:
+        if not isinstance(offer.request, TaskActionPreparation):
+            raise AgentError("action_execution_source_conflict")
+        candidate = self.projections.publications.resolve_available(offer.capability.publication_id)
+        action = candidate.mapping.task_action
+        if candidate.mapping.operation != "task_action" or action is None:
+            raise AgentError("action_execution_source_conflict")
+        return TaskActionRequest(
+            action=action,
+            expected_revision=offer.request.expected_task_revision,
+            idempotency_key="conversation-action:" + str(invocation_id),
+            confirmed=True,
+            target_user_id=offer.request.target_user_id,
+            comment=offer.request.comment,
+            fields=offer.request.fields,
+        )
 
     def _receipt(
         self,
@@ -221,6 +303,24 @@ class ConversationActionExecution:
     ) -> ConversationActionReceipt:
         command = self.runtime.receipt(link.command_id)
         instance = self.runtime.instance(link.instance_id)
+        if isinstance(offer.request, StartActionPreparation):
+            kind, target_id = "start", instance.id
+            if (instance.source, instance.applicant_id, instance.deployment_id) != (
+                "conversation",
+                invocation.owner_id,
+                offer.request.target.deployment_id,
+            ):
+                raise AgentError("action_execution_source_conflict")
+        else:
+            kind, target_id = "task", offer.request.target.task_id
+            saved = self.projections.queries.actions.commands.command(command.id)
+            if (
+                saved.instance_id != instance.id
+                or saved.before.id != target_id
+                or saved.before.revision != offer.request.expected_task_revision
+                or saved.request != self._task_request(offer, invocation.id)
+            ):
+                raise AgentError("action_execution_source_conflict")
         if (
             link.invocation_id != invocation.id
             or link.invocation_hash != invocation.integrity_hash
@@ -237,16 +337,14 @@ class ConversationActionExecution:
                 command.trace_id,
             )
             != (
-                "start",
+                kind,
                 invocation.owner_id,
-                link.instance_id,
+                target_id,
                 link.command_hash,
                 invocation.capability.business_id,
                 invocation.capability.business_version_id,
                 invocation.trace_id,
             )
-            or (instance.source, instance.applicant_id, instance.deployment_id)
-            != ("conversation", invocation.owner_id, offer.request.target.deployment_id)
             or self.runtime.admission(command.id)
             != DispatchAdmission(authority="conversation_action", reference_id=invocation.id)
         ):

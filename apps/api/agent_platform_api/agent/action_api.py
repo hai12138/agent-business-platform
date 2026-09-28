@@ -10,8 +10,8 @@ from agent_platform_api.authorization.api import get_access
 from .action_confirmation_domain import (
     ActionConfirmationRequest,
     ActionOffer,
+    ActionPreparation,
     ConfirmedActionInvocation,
-    StartActionPreparation,
 )
 from .action_confirmations import ConversationActions
 from .action_execution import ConversationActionExecution
@@ -53,7 +53,7 @@ Execution = Annotated[ConversationActionExecution, Depends(get_execution)]
 def offer(
     conversation_id: UUID,
     turn_id: UUID,
-    body: StartActionPreparation,
+    body: ActionPreparation,
     service: Confirmations,
     actor: Actor,
 ) -> ActionOffer:

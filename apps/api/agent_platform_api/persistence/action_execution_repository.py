@@ -49,11 +49,25 @@ class PostgresActionExecutionRepository:
     def add(self, link: ConversationActionExecutionLink) -> None:
         link = self._link(link.model_dump(mode="json"), link.integrity_hash)
         with platform_connection(self._dsn) as connection:
-            connection.execute(
+            command = connection.execute(
+                "SELECT kind FROM platform_runtime.commands WHERE id=%s", (link.command_id,)
+            ).fetchone()
+            # Start remains compatible with the frozen 0039 schema and serialized link.
+            statement = (
                 "INSERT INTO platform_agent.action_executions "
                 "(id,invocation_id,offer_id,owner_id,command_id,instance_id,"
                 "integrity_hash,payload) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)"
+            )
+            if command is not None and command[0] == "task":
+                statement = (
+                    "INSERT INTO platform_agent.action_executions "
+                    "(id,invocation_id,offer_id,owner_id,command_id,instance_id,"
+                    "integrity_hash,payload,operation) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'task_action')"
+                )
+            connection.execute(
+                statement,
                 (
                     link.id,
                     link.invocation_id,

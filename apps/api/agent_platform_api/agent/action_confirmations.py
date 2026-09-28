@@ -1,21 +1,25 @@
-"""Offer and confirm a specific published Start Action without enqueuing Business effects."""
+"""Offer and confirm one published Action without enqueuing Business effects."""
 
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
+
+from pydantic import TypeAdapter
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.fields import validate_fields
-from agent_platform_api.runtime.query_models import StartInteraction
+from agent_platform_api.runtime.query_models import StartInteraction, TaskInteraction
 
 from .action_confirmation_domain import (
     ActionConfirmationRepository,
     ActionConfirmationRequest,
     ActionOffer,
+    ActionPreparation,
     ConfirmedActionInvocation,
     StartActionPreparation,
+    TaskActionPreparation,
 )
 from .action_projection import BusinessActionProjection
 from .conversation_domain import Conversation
@@ -38,12 +42,12 @@ class ConversationActions:
         self,
         conversation_id: UUID,
         turn_id: UUID,
-        request: StartActionPreparation,
+        request: ActionPreparation,
         *,
         subject: Subject,
         trace_id: UUID,
     ) -> ActionOffer:
-        request = StartActionPreparation.model_validate(request.model_dump(mode="json"))
+        request = TypeAdapter(ActionPreparation).validate_python(request.model_dump(mode="json"))
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
@@ -174,7 +178,7 @@ class ConversationActions:
         self,
         conversation_id: UUID,
         turn_id: UUID,
-        request: StartActionPreparation,
+        request: ActionPreparation,
         subject: Subject,
         trace_id: UUID,
     ) -> tuple[Conversation, AssistantResponse, AssembledCapability, str]:
@@ -202,7 +206,7 @@ class ConversationActions:
             request.publication_id, request.target, subject=subject, trace_id=trace_id
         )
         candidate, interaction = projection.candidate, projection.interaction
-        if not isinstance(interaction, StartInteraction) or (
+        if (
             candidate.id,
             candidate.digest,
             candidate.business_hash,
@@ -220,6 +224,24 @@ class ConversationActions:
             reference.capability_version,
         ):
             raise AgentError("action_offer_source_conflict")
+        if isinstance(request, StartActionPreparation):
+            if not isinstance(interaction, StartInteraction):
+                raise AgentError("action_offer_source_conflict")
+        else:
+            if not isinstance(interaction, TaskInteraction):
+                raise AgentError("action_offer_source_conflict")
+            if interaction.task.revision != request.expected_task_revision:
+                raise AgentError("action_task_revision_conflict")
+            action = interaction.actions[0]
+            if action.requires_reason and not request.comment.strip():
+                raise AgentError("action_reason_required")
+            if (action.action in ("transfer", "delegate", "add_participant")) != (
+                request.target_user_id is not None
+            ) or (
+                request.target_user_id is not None
+                and request.target_user_id not in action.eligible_target_ids
+            ):
+                raise AgentError("action_target_invalid")
         if not set(request.fields) <= {
             str(field.id) for field in interaction.fields if not field.readonly
         }:
@@ -227,5 +249,9 @@ class ConversationActions:
         version = self.projections.queries.human.versions.version(
             reference.business_id, reference.business_version_id
         )
-        validate_fields(version.blueprint.fields, request.fields)
+        values = request.fields
+        if isinstance(request, TaskActionPreparation) and isinstance(interaction, TaskInteraction):
+            instance = self.projections.queries.human.runtime.instance(interaction.task.instance_id)
+            values = {**instance.fields, **request.fields}
+        validate_fields(version.blueprint.fields, values)
         return conversation, response, reference, snapshot_hash(interaction.model_dump(mode="json"))

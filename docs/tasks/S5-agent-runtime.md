@@ -56,7 +56,31 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
-## CP5b — Analyst cancellation, safe failure and archive (implementation continues)
+## CP4e — Conversation Human Task Actions (implementation continues)
+
+Task offers pin the original Task, revision, declared input and immutable selected capability;
+only a separate explicit owner confirmation authorizes admission. The signed pinned Gateway
+callback enqueues the existing S3 Task Action and atomically retains its reservation, command,
+dispatch admission, immutable association and Outbox. Current entry/capability/S3 authority is
+rechecked before effects and receipt reads. Existing Instance source and Task identity remain;
+My Work retains the same completed Task. No model/chat text is treated as consent.
+
+0042 extends owned source guards additively, rejects orphan Task admissions and forged associations,
+and leaves old 0038/0039 files and Start payload/hash serialization unchanged. Rollback refuses
+retained Task history before changing guards. A pre-existing Start executes under 0042, survives
+down/up unchanged and still produces one effect. Task Outbox failure rolls back the original S3
+reservation/command and new linkage together. Contract: `contracts/conversation-action.v1.md`.
+
+Fresh 2026-09-28 Task/Start/projection and original S3 dispatch/Task regression: **54 passed in
+232.12 seconds**, real isolated PostgreSQL, no skips. The actual pinned Gateway + Human HTTP Task
+test separately passed; its Workflow Port and OIDC verifier are explicitly synthetic. This is not
+real Flowable or the complete Runtime Agent E2E. Existing assertions remain intact; the old shared
+Start fixture only gained an explicit type-narrowing assertion for the additive DTO union.
+Repository CI typecheck (479 files), backend lint and baseline checks passed. The broader optional
+strict invocation from the API directory reports pre-existing import-export/annotation issues;
+it is not reported as a passing whole-project strict check. No dependency or protected work changed.
+
+## CP5b — Analyst cancellation, safe failure and archive (`da9618d`)
 
 Owner/current-propose cancellation and archive now retain original messages, jobs, proposals and
 accepted S2 facts. Late results cannot reopen a cancelled Turn or archived Conversation. Model

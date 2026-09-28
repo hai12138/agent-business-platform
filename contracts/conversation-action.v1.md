@@ -1,7 +1,6 @@
 # Conversation Action admission v1
 
-S5 / CR-S5-001. TEST only. This slice implements published **Start Actions**. Current task
-Actions are read-only Router projections; their confirmation/execution is not implemented here.
+S5 / CR-S5-001. TEST only. This slice implements published **Start and Human Task Actions**.
 No new role, grant, Business state, dependency or PROD release is created.
 
 ## Human cause and command ownership
@@ -29,7 +28,7 @@ DTOs are closed: caller actor, result, command ID and execution correlation fiel
 
 | Method and route | Input / result |
 | --- | --- |
-| POST `/v1/conversations/{id}/turns/{turn}/action-offers` | `StartActionPreparation` -> immutable `ActionOffer` (201) |
+| POST `/v1/conversations/{id}/turns/{turn}/action-offers` | closed `StartActionPreparation` or `TaskActionPreparation` -> immutable `ActionOffer` (201) |
 | POST `/v1/conversation-action-offers/{offer}/confirm` | offer hash, expected Conversation revision, literal `confirmed:true`, idempotency key -> `ConfirmedActionInvocation` (201) |
 | GET `/v1/conversation-action-invocations/{id}/receipt` | current-authorized `ConversationActionReceipt` |
 | POST `/internal/agent-invocations/execute` | independent signed Gateway callback; verified `mode=action` selects Action execution |
@@ -62,6 +61,25 @@ still use existing current-authorized Runtime read projections; start authority 
 Transport cancellation/timeout does not roll back a committed command or Business fact. Existing
 Gateway unknown-effect/no-replay semantics and S3 reconciliation remain authoritative.
 
+## Human Task Actions
+
+Task preparation uses `target.kind=task_action`, an exact platform Task ID and expected Task
+revision, declared editable fields, optional target Human/comment, expected Conversation revision
+and idempotency key. The published immutable capability mapping supplies the action; clients cannot
+nominate an action, actor, command or consent in preparation. Router eligibility and preparation
+reuse the current S3 interaction projection; they do not create a new task or implicit confirmation.
+
+After explicit owner confirmation, current entry, exact capability requirements/live grants and
+S3 eligibility are rechecked. First Gateway admission uses the existing S3 TaskActionService and
+atomically retains its command, original Task reservation, guarded admission, execution association
+and Outbox. Existing Instance source/applicant and Task identity remain unchanged. Both dispatch
+admission and S3's current-authority check run before the effect. Revocation fails closed.
+
+Idempotent reads use the retained command's original before-state for exact mapping/scope checks,
+then current authority and the current command receipt. A successfully completed task need not
+remain executable to read that receipt; completion does not restore a revoked grant. My Work keeps
+the same completed Task history instead of a copied Conversation task.
+
 ## Persistence and rollback
 
 0038 owns immutable offers, confirmations and their Outbox. 0039 owns execution associations and
@@ -72,6 +90,14 @@ SQL request values are parameterized; only fixed owned metadata identifiers are 
 0039 down refuses any Conversation start/execution fact before removing a guard. Empty-fixture
 up/down/up restores the old source constraint; unknown downstream references refuse rollback
 atomically. Operational rollback disables admission and retains all Business/confirmation facts.
+
+0042 additively extends the offer and execution source guards with a Task operation discriminator,
+Task references and immutable input/command checks. It leaves 0038/0039 files and stored Start
+payloads/hashes unchanged. A deferred guard rejects a Task admission without its owning execution
+association. The migration recognizes the actual PostgreSQL-canonical prior constraints and refuses
+unknown variants. Down refuses retained Task offers/executions before dropping enforcement; it can
+retain old Start associations while restoring the original Start-only constraints. Up/down/up with
+pre-existing Start history, orphan rejection and Outbox rollback are publicly tested.
 
 ## Evidence boundary
 

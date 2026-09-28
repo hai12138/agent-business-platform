@@ -10,6 +10,7 @@ from agent_platform_api.agent.action_confirmation_domain import (
     ActionConfirmationEvent,
     ActionOffer,
     ConfirmedActionInvocation,
+    TaskActionPreparation,
 )
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.business.version import snapshot_hash
@@ -88,6 +89,37 @@ class PostgresActionConfirmationRepository:
         with platform_connection(self._dsn) as connection:
             if self.existing_offer(offer.conversation_id, offer.request.idempotency_key):
                 raise AgentError("action_offer_idempotency_conflict")
+            if isinstance(offer.request, TaskActionPreparation):
+                row = connection.execute(
+                    "INSERT INTO platform_agent.action_offers "
+                    "(id,conversation_id,conversation_revision,turn_id,response_id,response_hash,"
+                    "owner_id,agent_version_id,agent_hash,publication_id,deployment_id,task_id,key,"
+                    "integrity_hash,payload) "
+                    "SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,instance.deployment_id,task.id,%s,%s,%s "
+                    "FROM platform_runtime.human_tasks task "
+                    "JOIN platform_runtime.instances instance ON instance.id=task.instance_id "
+                    "WHERE task.id=%s RETURNING id",
+                    (
+                        offer.id,
+                        offer.conversation_id,
+                        offer.conversation_revision,
+                        offer.turn_id,
+                        offer.response_id,
+                        offer.response_hash,
+                        offer.owner_id,
+                        offer.agent_version_id,
+                        offer.agent_hash,
+                        offer.capability.publication_id,
+                        offer.request.idempotency_key,
+                        offer.integrity_hash,
+                        Jsonb(offer.model_dump(mode="json")),
+                        offer.request.target.task_id,
+                    ),
+                ).fetchone()
+                if row is None:
+                    raise AgentError("action_offer_target_not_found")
+                self._event(offer, "conversation_action.offered", trace_id=offer.trace_id)
+                return
             connection.execute(
                 "INSERT INTO platform_agent.action_offers "
                 "(id,conversation_id,conversation_revision,turn_id,response_id,response_hash,"

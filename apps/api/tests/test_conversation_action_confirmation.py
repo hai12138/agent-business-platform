@@ -266,6 +266,7 @@ def test_start_action_requires_a_separate_retained_human_confirmation_without_bu
     assert offer.owner_id == owner.id and offer.conversation_revision == conversation.revision
     assert offer.response_id == response.id and offer.response_hash == response.integrity_hash
     assert offer.capability == version.capabilities[0]
+    assert isinstance(offer.request, StartActionPreparation)
     assert offer.request.target.deployment_id == scenario.deployment_id
     assert offer.request.fields == {
         str(source.version.blueprint.fields[0].id): "User-entered reference"

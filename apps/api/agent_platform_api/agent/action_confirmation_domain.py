@@ -10,7 +10,7 @@ from pydantic import Field
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.runtime.domain import FieldValue
 
-from .action_projection import StartTarget
+from .action_projection import StartTarget, TaskTarget
 from .domain import AssembledCapability
 
 
@@ -20,6 +20,20 @@ class StartActionPreparation(Definition):
     fields: dict[str, FieldValue] = Field(default_factory=dict, max_length=200)
     expected_conversation_revision: int = Field(ge=1)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
+
+
+class TaskActionPreparation(Definition):
+    publication_id: UUID
+    target: TaskTarget
+    expected_task_revision: int = Field(ge=1)
+    fields: dict[str, FieldValue] = Field(default_factory=dict, max_length=200)
+    target_user_id: UUID | None = None
+    comment: str = Field(default="", max_length=500, pattern=r"^[^\x00]*$")
+    expected_conversation_revision: int = Field(ge=1)
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
+
+
+type ActionPreparation = StartActionPreparation | TaskActionPreparation
 
 
 class ActionOffer(Definition):
@@ -33,7 +47,7 @@ class ActionOffer(Definition):
     agent_version_id: UUID
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
     capability: AssembledCapability
-    request: StartActionPreparation
+    request: ActionPreparation
     request_hash: str = Field(pattern="^[a-f0-9]{64}$")
     projection_hash: str = Field(pattern="^[a-f0-9]{64}$")
     trace_id: UUID
