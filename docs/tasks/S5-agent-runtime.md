@@ -81,8 +81,14 @@ add another instance or task effect.
 
 Real: PostgreSQL, Platform, pinned Gateway 1.1.0, Flowable. Substitutes in this test only:
 SyntheticVerifier and a marker `test_adapter`. Natural-language quality remains NOT_VALIDATED.
-Verified: **1 passed in 34.40 seconds**. Analyst Frozen E2E, three-business reuse, the negative
-matrix and full regression are still open. STATUS remains FAIL.
+Verified: **1 passed in 34.40 seconds**. Checkpoint `1dc337c`. Analyst Frozen E2E, three-business
+reuse, the negative matrix and full regression are still open. STATUS remains FAIL.
+
+Live Figma was read after that checkpoint, before any further page edit: B02 创建业务 `9:9` and
+B03 业务设计器 `9:10` in file `P3nNWP4bZcvk4AezStR52E`, including screenshots. No page or Figma
+file was changed. Next action is to run the existing interview, diff, accept/reject/revise,
+explicit bind, Designer field/node edit, readiness and freeze path through the current frontend
+and formal API. Do not add a product entry.
 
 ## 2026-09-28 Cursor continuation — real Flowable start and task effect
 

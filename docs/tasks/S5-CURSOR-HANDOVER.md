@@ -7,7 +7,8 @@ Whole-Epic acceptance remains incomplete. No push, PR or S6.
 
 - Branch: `codex/phase4-s5-agent-runtime`
 - HEAD at takeover: `b5df682e131e3a21df2e541e13a01a2cac792758`
-- Later HEAD before the ordinary-entry checkpoint: `2dc0198`
+- Ordinary Portal checkpoint: `1dc337c`
+- Prior Flowable candidate-TEST checkpoint: `2dc0198`
 - Local checkpoints after takeover, not pushed:
   - `ee37053` Analyst Designer node sync
   - `47f9c27` signed Action callback claim admission
@@ -108,8 +109,11 @@ This is not Flowable E2E or whole-Epic acceptance.
 7. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
    Historical green reports are not this round's regression.
 
-UI edits that depend on live Figma Design Context stay blocked until that context is read
-in this session. Figma files are not modified. Backend work does not wait on that.
+Live Figma for this continuation was read for B02 `9:9` and B03 `9:10` in
+`P3nNWP4bZcvk4AezStR52E`, with screenshots. No page was edited from that read, and Figma was
+not modified. Next action: drive the existing Analyst surfaces through the formal API to the
+same S2 Frozen Version. Do not add a CTA. Then run the three-business and negative matrix,
+then the full regression. Historical green reports are not that regression.
 
 ## Acceptance checklist still required
 
