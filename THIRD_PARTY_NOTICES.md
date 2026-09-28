@@ -12,6 +12,9 @@ This engineering baseline records direct third-party dependencies and their prov
   versions are in the archive provenance and `services/dsh-gateway/artifact.lock.json`; the full
   upstream notices also describe optional components NOT shipped in this bounded artifact.
   Build-only esbuild 0.28.1 / @esbuild/win32-x64 0.28.1 are MIT and not runtime dependencies.
+  S5's separate forwarding Gateway 1.1.0 retains the same exact licensed closure and original
+  notices; its source/blob/artifact provenance is in `services/dsh-gateway/forwarding/artifact.lock.json`
+  and the packaged provenance.json. The original 1.0.0 pin and license record remain unchanged.
 - **Keycloak 26.7.4** — Apache License 2.0. Configuration belongs to the platform deployment; no upstream core fork is created.
 - **PyCasbin 1.43.0** — Apache License 2.0. The platform owns its authorization model, policy, interface, and tests.
 - **SimpleEval 1.0.8** — MIT License. Verified PyCasbin transitive dependency; preserve its MIT notice. Only the adapter's fixed model is evaluated, never user-supplied matcher expressions.

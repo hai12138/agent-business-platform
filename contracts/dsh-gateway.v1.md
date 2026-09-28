@@ -63,6 +63,16 @@ wire contract, gateway version 1.0.0, DSH version/commit, Node version, streamin
 payload manifest SHA256. Adapter verifies lifecycle order, correlation, pinned runtime metadata,
 size bounds and terminal EOF. Malformed results normalize to protocol_error, never success.
 
+S5 adds a separately pinned, explicit `PLATFORM_FORWARDING` profile, Gateway 1.1.0, preserving the
+default 1.0.0 profile and its immutable Gate artifact. It registers only `platform_query` and
+`platform_action`, with input exactly one stored `invocation_ref`. Independent reverse-direction
+authentication and closed correlated Query/Action receipts are defined in
+[the forwarding contract](../services/dsh-gateway/forwarding/README.md). The adapter requires the
+reviewed payload hash as well as all existing DSH/Node/wire pins; it never accepts an arbitrary
+Gateway version. `success` means a valid delivery receipt, not Business or command success. Action
+pending/failed/unknown state remains explicit in the receipt. Candidate TEST availability and Human
+confirmation remain Platform decisions, not tool registration or transport facts.
+
 `CapabilityResult` exposes platform fields only: status, data, code, outcome_unknown,
 execution_id and trace_id. Worker exception text/stack are not returned.
 

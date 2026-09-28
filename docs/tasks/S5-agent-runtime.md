@@ -56,6 +56,34 @@ actual S2/S4 resource catalog and S1 exact-version grant contract. No authoritat
 definition/activation decision; A1+A2 is now APPROVED. Implement opt-in v4 and its non-granting
 requirements without reopening CR-S5-001 or changing legacy reference meanings.
 
+## CP4a — separately pinned Platform-forwarding Gateway (implementation continues)
+
+Gateway 1.1.0 preserves wire v1 and the frozen DSH Core/source while exposing only fixed
+platform_query/platform_action tools carrying a stored Invocation reference. Parent-owned IPC and
+independently signed loopback callbacks cannot nominate actors, targets, grants or confirmation.
+The explicit adapter profile checks the new payload pin; default 1.0.0 and its accepted artifact
+remain unchanged. Typed Action command receipts preserve pending/failed/unknown states independently
+of transport success. Durable lifecycle SSE is not token streaming or Business completion.
+
+Two fresh offline builds reproduce archive 49faffa334389029be1de42946a1ae73fe130cd08ea509bc01384555461163fc
+and payload fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05. Exact provenance and
+license closure are recorded in forwarding/artifact.lock.json and the three root manifests; no
+new dependency, frozen Core edit or original Gate pin change. Generated artifacts stay ignored.
+
+2026-09-28 independent no-PostgreSQL verification: **87 passed in 55.24 seconds**, comprising
+25 unchanged Gate cases, 3 forwarding build/adapter cases, 44 profile cases and 15 callback-signature
+cases. A subsequent wrapper repeat exposed a 300 ms startup assumption in its deadline test:
+the deadline could expire before forwarding, correctly yielding no unknown external effect. The
+test now explicitly observes callback admission with a separated deadline budget, preserving all
+original outcome assertions. That case passed **5 consecutive repeats**, and the complete rebuilt
+forwarding wrapper passed **31 Node tests**, zero skips. Production artifact bytes were unchanged.
+
+This checkpoint covers transport/build/profile, not complete Agent Runtime. Gateway-level callbacks
+are test stubs; the separate Platform/Query integration is retained for its next checkpoint.
+Real Conversation Action/Workflow dispatch, Agent runtime evidence, browser journeys and final S5
+acceptance remain unfinished. Baseline/dependency static validation retains only the existing mirror
+and S6-candidate limitations. No push or protected-file changes.
+
 ## CP3d — durable routing attempts and current-visible responses (implementation continues)
 
 Migration 0036 adds immutable source-bound routing claims/responses and the additive Turn lifecycle,
@@ -74,7 +102,9 @@ real model, successful Agent test or normal runtime enablement is inferred from 
 Router/history/revocation and prior transaction regressions: **4 passed in 16.65 seconds**.
 Cancellation, provider fault, empty migration down/up and populated-history rollback denial:
 **4 passed** in the later combined **5 passed in 18.47 seconds** run (the fifth case separately
-verified real Gateway Query integration). Ruff and strict mypy remain part of checkpoint validation.
+verified real Gateway Query integration). Resumed combined Conversation/Turn/Routing/HTTP regression:
+**27 passed in 110.67 seconds** on isolated PostgreSQL. Ruff, strict mypy (428 files) and baseline
+validation passed. Local checkpoint: `8e26a84`; no push.
 Whole-Epic acceptance is incomplete. Current model evidence is explicitly test_adapter; claimed
 routing/failed-attempt recovery remains non-automatic and must not be disguised as retry success.
 

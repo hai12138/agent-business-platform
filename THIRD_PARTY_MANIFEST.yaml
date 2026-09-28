@@ -42,11 +42,18 @@ components:
     gateway_sha256: 5cfca802049b97a5decf147d247efb6d099cc40847fd6e60f787509cd5ec27a9
     gateway_provenance: services/dsh-gateway/artifact.lock.json
     gateway_evidence: docs/tasks/GATE-DSH-01-reproducible-gateway.md
+    forwarding_gateway_artifact: platform-dsh-gateway-1.1.0-dsh-0.1.6-alpha.2.zip
+    forwarding_gateway_sha256: 49faffa334389029be1de42946a1ae73fe130cd08ea509bc01384555461163fc
+    forwarding_gateway_payload_sha256: fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05
+    forwarding_gateway_provenance: services/dsh-gateway/forwarding/artifact.lock.json
+    forwarding_gateway_evidence: services/dsh-gateway/forwarding/README.md
     constraints:
       - Do not modify DSH Core.
       - Consume it only behind the platform-owned DSH Gateway contract.
       - Reproducible Gateway packaging is bounded by GATE-DSH-01; not full Agent Runtime or PROD approval.
       - Bundled MIT workspace closure and exact build-only archives are in services/dsh-gateway/artifact.lock.json.
+      - S5 forwarding profile is separately pinned; it preserves the same source/13-package MIT closure and wire v1, not the old conformance artifact identity.
+      - Forwarding transport success is not Business success; Platform owns current authority, persisted confirmation, execution and result facts.
 
   - name: Keycloak
     status: hard_frozen

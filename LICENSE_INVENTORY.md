@@ -49,3 +49,14 @@ lock. Their actual downloaded archive SHA256 values are recorded in
 Both are MIT, excluded from the runtime ZIP. Preserve their packaged licenses if redistributing
 the offline build kit. The SDK-only test dependency tree is likewise not bundled. Node's own
 distribution/third-party notices remain required when delivering Node alongside this ZIP.
+
+## S5 forwarding Gateway 1.1.0
+
+The separately built forwarding artifact retains all 13 exact packages and licenses above, the same
+frozen DSH Core commit and existing build-only archives. No npm/Python dependency is added or upgraded.
+Its actual package/source/blob/license closure is embedded in provenance.json and pinned by
+`services/dsh-gateway/forwarding/artifact.lock.json`. Two independently restored offline builds were
+byte-identical: archive SHA-256 `49faffa334389029be1de42946a1ae73fe130cd08ea509bc01384555461163fc`;
+content-manifest SHA-256 `fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05`.
+The 1.0.0 archive/provenance remain retained separately. Distribution must preserve the same DSH,
+vendor and Node license/notice obligations; this TEST integration artifact is not PROD approval.

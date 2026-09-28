@@ -20,6 +20,12 @@ from uuid import UUID, uuid4
 from pydantic import Field, JsonValue, model_validator
 
 from agent_platform_api.capability.models import ContractModel
+from agent_platform_api.dsh.profile import (
+    FORWARDING_PAYLOAD_SHA256,
+    DshGatewayProfile,
+    require_forwarding_input,
+    require_forwarding_receipt,
+)
 
 DSH_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
 WIRE = "platform-dsh-gateway/1"
@@ -77,6 +83,12 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class DshRuntimeAdapter:
+    """Pinned transport: forwarding success is a receipt, never Business completion.
+
+    Callers retain the full correlated envelope and inspect its Query/Command result;
+    Command state is not promoted into a Business outcome by this adapter.
+    """
+
     def __init__(
         self,
         endpoint: str,
@@ -84,7 +96,11 @@ class DshRuntimeAdapter:
         *,
         bindings: tuple[ToolBinding, ...],
         authorize: Callable[[BusinessCapabilityRequest], AuthorizedExecution],
+        profile: DshGatewayProfile = DshGatewayProfile.CONFORMANCE,
     ) -> None:
+        if not isinstance(profile, DshGatewayProfile):
+            raise ValueError("unrecognized_gateway_profile")
+        self._profile = profile
         parsed = urlsplit(endpoint)
         if (
             parsed.scheme != "http"
@@ -102,6 +118,11 @@ class DshRuntimeAdapter:
         self._bindings = {(b.capability_id, b.capability_version): b for b in bindings}
         if len(self._bindings) != len(bindings):
             raise ValueError("duplicate binding")
+        if profile is DshGatewayProfile.PLATFORM_FORWARDING and any(
+            binding.mode not in ("query", "action") or binding.tool != f"platform_{binding.mode}"
+            for binding in bindings
+        ):
+            raise ValueError("invalid_forwarding_binding")
         self._http = build_opener(ProxyHandler({}), NoRedirect())
 
     def _request(self, path: str, body: dict[str, Any]) -> Request:
@@ -190,6 +211,12 @@ class DshRuntimeAdapter:
         if binding is None or binding.mode != request.mode:
             yield terminal("error", "unbound_capability")
             return
+        if self._profile is DshGatewayProfile.PLATFORM_FORWARDING:
+            try:
+                require_forwarding_input(request.input)
+            except ValueError:
+                yield terminal("error", "malformed_input")
+                return
         body = {
             "contract_version": "1",
             "execution_id": str(identity),
@@ -274,7 +301,11 @@ class DshRuntimeAdapter:
                         or metadata["contract"] != WIRE
                         or metadata["streaming"] != "lifecycle"
                         or metadata["runtime"] != "v24.13.0"
-                        or metadata["gateway_version"] != "1.0.0"
+                        or metadata["gateway_version"] != self._profile.value
+                        or (
+                            self._profile is DshGatewayProfile.PLATFORM_FORWARDING
+                            and metadata["payload_sha256"] != FORWARDING_PAYLOAD_SHA256
+                        )
                     ):
                         raise ValueError("runtime_pin_mismatch")
                     status = raw["status"]
@@ -287,6 +318,17 @@ class DshRuntimeAdapter:
                         error is not None or raw["outcome_unknown"]
                     ):
                         raise ValueError("invalid_result")
+                    if self._profile is DshGatewayProfile.PLATFORM_FORWARDING:
+                        if status == "success":
+                            require_forwarding_receipt(
+                                raw["data"],
+                                invocation_ref=request.input.get("invocation_ref"),
+                                execution_id=identity,
+                                trace_id=context.trace_id,
+                                mode=request.mode,
+                            )
+                        elif status == "empty" or raw["data"] is not None:
+                            raise ValueError("invalid_forwarding_result")
                     final = terminal(
                         status,
                         error["code"] if error else None,
