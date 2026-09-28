@@ -24,7 +24,7 @@ export class MockRepository implements Repository {
     return (await this.commit({updates:records,creates:[]})).updated;
   }
   async commit(mutation:RepositoryMutation){
-    if(this.storage&&typeof navigator!=='undefined'&&navigator.locks)return navigator.locks.request(KEY,()=>this.commitLocked(mutation));
+    if(this.storage&&typeof navigator!=='undefined'&&navigator.locks)return navigator.locks.request(KEY,async()=>this.commitLocked(mutation));
     return this.commitLocked(mutation);
   }
   private commitLocked({updates:records,creates,checks=[]}:RepositoryMutation){

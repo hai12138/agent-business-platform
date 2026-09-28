@@ -2,6 +2,7 @@ import { DataError, type Module, type RecordModel } from './contracts';
 import { realBlueprint } from './business-api';
 import type { ResourceKind } from './business-modeling-contract';
 import { RealBusinessWorkspace } from './business-workspace-real';
+import { isAnalystMockDraft,StructuredMockBusinessWorkspace } from './business-structured-mock';
 import { PlatformService, platform } from './service';
 import {appendReminderXml,projectBpmnXml,workflowXml} from './business';
 
@@ -113,6 +114,7 @@ export class BusinessWorkspaceService {
   }
   async saveField(record: RecordModel, field: BusinessField) {
     if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).saveField(record,field);
+    if(this.data.modeFor('businesses')!=='api'&&isAnalystMockDraft(record))return new StructuredMockBusinessWorkspace(this.data.mock).saveField(record,field);
     await this.editable(record);
     const blueprint = this.blueprint(record);
     if (!field.name.trim() || !/^[A-Za-z][A-Za-z0-9_]*$/.test(field.code) || blueprint.fields.some(item => item.id !== field.id && item.code === field.code)) throw new DataError('validation', '字段名称必填，编码须有效且唯一');
@@ -143,6 +145,7 @@ export class BusinessWorkspaceService {
   }
   async saveNode(record:RecordModel,node:BusinessNode) {
     if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).saveNode(record,node);
+    if(this.data.modeFor('businesses')!=='api'&&isAnalystMockDraft(record))return new StructuredMockBusinessWorkspace(this.data.mock).saveNode(record,node);
     await this.editable(record);const blueprint=this.blueprint(record);
     if(!node.name.trim()||!blueprint.nodes.some(item=>item.id===node.id))throw new DataError('validation','有效节点名称必填');
     blueprint.nodes=blueprint.nodes.map(item=>item.id===node.id?{...item,name:node.name,mode:node.mode,precondition:node.precondition}:item);

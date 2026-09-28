@@ -1,0 +1,206 @@
+import { expect, it } from 'vitest';
+import { AnalystHttpRepository } from './analyst-api';
+import { HttpRepository } from './http';
+import { AnalystWorkspaceService } from './analyst-workspace';
+
+const conversationId='a5100000-0000-4000-8000-000000000001';
+const businessId='a5100000-0000-4000-8000-000000000002';
+const ownerId='a5100000-0000-4000-8000-000000000003';
+const turnId='a5100000-0000-4000-8000-000000000004';
+const messageId='a5100000-0000-4000-8000-000000000005';
+const traceId='a5100000-0000-4000-8000-000000000006';
+const timestamp='2026-09-28T00:00:00Z';
+const startRequest={name:'Independent service',goal:'Clarify an independently described process',channel:'web' as const,idempotency_key:'start-one'};
+const messageRequest={expected_conversation_revision:1,expected_business_revision:1,idempotency_key:'message-one',text:'First ask which information is required'};
+const conversation={id:conversationId,owner_id:ownerId,business_id:businessId,request:startRequest,request_hash:'a'.repeat(64),revision:1,status:'active',trace_id:traceId,created_at:timestamp,updated_at:timestamp};
+const accepted={id:turnId,conversation_id:conversationId,owner_id:ownerId,business_id:businessId,request:messageRequest,input_hash:'b'.repeat(64),message_id:messageId,revision:1,status:'accepted',evidence_kind:'test_adapter',job:null,questions:[],proposal_id:null,result_hash:null,trace_id:traceId,created_at:timestamp,updated_at:timestamp};
+const message={id:messageId,conversation_id:conversationId,turn_id:turnId,owner_id:ownerId,role:'user',text:messageRequest.text,created_at:timestamp};
+const proposalId='a5100000-0000-4000-8000-000000000007';
+const draftBlueprint={schema_version:'4',metadata:{name:startRequest.name,purpose:startRequest.goal},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};
+const generatedJob={id:'a5100000-0000-4000-8000-000000000008',turn_id:turnId,context_hash:'c'.repeat(64),context:{pool_kind:'platform_ai',task:'business_modeling',model_policy_ref:'s5-platform-modeling-test@1',evidence_kind:'test_adapter',business_id:businessId,business_revision:1,authoritative_draft:draftBlueprint,message,conversation_history:[message]}};
+const proposalTurn={...accepted,status:'proposal',revision:3,job:generatedJob,proposal_id:proposalId,result_hash:'d'.repeat(64)};
+const pendingProposal={id:proposalId,business_id:businessId,base_revision:1,interview:{statement:'A proposed clarification',operations:[{kind:'set_metadata',value:{name:startRequest.name,purpose:'Human-reviewed purpose'}}]},proposed:{...draftBlueprint,metadata:{name:startRequest.name,purpose:'Human-reviewed purpose'}},diff:[{section:'metadata',before:startRequest.goal,after:'Human-reviewed purpose'}],actor_id:ownerId,created_at:timestamp,trace_id:traceId,status:'pending',provider:'deterministic'};
+
+it('starts an owned Analyst conversation and retains an accepted turn and message without claiming generation or Draft confirmation',async()=>{
+ const requests:{path:string;method:string;body:unknown}[]=[];
+ const http=new HttpRepository('/api',async(input,init)=>{
+  const path=String(input),method=init?.method??'GET';
+  requests.push({path,method,body:init?.body?JSON.parse(String(init.body)):undefined});
+  if(path==='/api/v1/analyst-conversations')return Response.json(conversation,{status:201});
+  if(path.endsWith('/messages'))return Response.json(method==='POST'?accepted:[message],{status:method==='POST'?202:200});
+  if(path.endsWith('/turns/'+turnId))return Response.json(accepted);
+  return Response.json(conversation);
+ });
+ const repository=new AnalystHttpRepository(http);
+ const started=await repository.start(startRequest);
+ expect(started).toEqual(conversation);
+ expect(await repository.get(started.id)).toEqual(conversation);
+ const turn=await repository.send(started,messageRequest);
+ expect(turn).toEqual(accepted);
+ expect(turn.status).toBe('accepted');
+ expect(turn.proposal_id).toBeNull();
+ expect(await repository.turn(started,turn.id)).toEqual(accepted);
+ expect(await repository.messages(started)).toEqual([message]);
+ expect(requests.filter(request=>request.method!=='GET')).toEqual([
+  {path:'/api/v1/analyst-conversations',method:'POST',body:startRequest},
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/messages',method:'POST',body:messageRequest},
+ ]);
+});
+
+it.each(['changed creation request','changed message request','accepted proposal claim'])('rejects the mismatched Analyst receipt: %s',async mismatch=>{
+ const changedConversation=structuredClone(conversation),changedTurn=structuredClone(accepted);
+ if(mismatch==='changed creation request')changedConversation.request.goal='A different intent with the same key';
+ if(mismatch==='changed message request')changedTurn.request.text='A different input with the same key';
+ if(mismatch==='accepted proposal claim')Object.assign(changedTurn,{proposal_id:'a5100000-0000-4000-8000-000000000007'});
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async input=>Response.json(String(input).endsWith('/messages')?changedTurn:changedConversation)));
+ if(mismatch==='changed creation request')await expect(repository.start(startRequest)).rejects.toMatchObject({code:'validation'});
+ else await expect(repository.send(await repository.get(conversationId),messageRequest)).rejects.toMatchObject({code:'validation'});
+});
+
+it.each([401,403,503])('keeps real API status %s as a safe error without preview fallback',async status=>{
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async()=>Response.json({detail:'synthetic private provider diagnostic'},{status})));
+ await expect(repository.start(startRequest)).rejects.toMatchObject({status});
+ await expect(repository.start(startRequest)).rejects.not.toThrow('synthetic private provider diagnostic');
+});
+
+it('prepares a message from retained conversation and business revisions through the public service',async()=>{
+ let sent:unknown;
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{
+  if(String(input).endsWith('/messages')){sent=JSON.parse(String(init?.body));return Response.json(accepted,{status:202});}
+  return Response.json(conversation,{status:201});
+ }));
+ const service=new AnalystWorkspaceService(repository);
+ const owner=await service.start(startRequest);
+ const turn=await service.send(owner,1,messageRequest.text,messageRequest.idempotency_key);
+ expect(sent).toEqual(messageRequest);
+ expect(turn.status).toBe('accepted');
+ expect(owner.revision).toBe(1);
+ expect(owner.business_id).toBe(businessId);
+});
+
+it('explicitly cancels a retained turn and archives its conversation while keeping readable input history',async()=>{
+ const writes:{path:string;body:unknown}[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{
+  const path=String(input);
+  if(init?.method==='POST')writes.push({path,body:JSON.parse(String(init.body))});
+  if(path.endsWith('/cancel'))return Response.json({...accepted,status:'cancelled',revision:2});
+  if(path.endsWith('/archive'))return Response.json({...conversation,status:'archived',revision:2});
+  if(path.endsWith('/messages'))return Response.json([message]);
+  if(path.endsWith('/turns/'+turnId))return Response.json(accepted);
+  return Response.json(conversation);
+ }));
+ const service=new AnalystWorkspaceService(repository),owner=await service.get(conversationId),turn=await service.turn(owner,turnId);
+ const cancelled=await service.cancel(owner,turn);
+ expect(cancelled).toMatchObject({id:turnId,status:'cancelled',revision:2,message_id:messageId,proposal_id:null});
+ const archived=await service.archive(owner);
+ expect(archived).toMatchObject({id:conversationId,business_id:businessId,status:'archived',revision:2});
+ expect(await service.messages(archived)).toEqual([message]);
+ expect(writes).toEqual([
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/turns/'+turnId+'/cancel',body:{expected_conversation_revision:1,expected_turn_revision:1}},
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/archive',body:{expected_conversation_revision:1}},
+ ]);
+});
+
+it('reads a pending structured proposal and confirms only the explicitly selected proposal and base revisions',async()=>{
+ let submitted:unknown;
+ const confirmationRequest={proposal_id:proposalId,expected_conversation_revision:1,expected_business_revision:1,idempotency_key:'confirm-one'};
+ const confirmation={id:'a5100000-0000-4000-8000-000000000009',conversation_id:conversationId,turn_id:turnId,business_id:businessId,proposal_id:proposalId,actor_id:ownerId,request:confirmationRequest,request_hash:'e'.repeat(64),business_revision:2,trace_id:traceId,created_at:timestamp};
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{
+  const path=String(input);
+  if(path.endsWith('/proposal'))return Response.json(pendingProposal);
+  if(path.endsWith('/confirm')){submitted=JSON.parse(String(init?.body));return Response.json(confirmation);}
+  if(path.endsWith('/turns/'+turnId))return Response.json(proposalTurn);
+  return Response.json(conversation);
+ }));
+ const service=new AnalystWorkspaceService(repository),owner=await service.get(conversationId),turn=await service.turn(owner,turnId);
+ const proposal=await service.proposal(owner,turn);
+ expect(proposal.status).toBe('pending');
+ expect(proposal.proposed.metadata.purpose).toBe('Human-reviewed purpose');
+ expect(turn.job?.context.authoritative_draft.metadata.purpose).toBe(startRequest.goal);
+ expect(await service.confirm(owner,turn,proposal,1,'confirm-one')).toEqual(confirmation);
+ expect(submitted).toEqual(confirmationRequest);
+ expect(proposal.status).toBe('pending');
+});
+
+it('rejects a pending proposal without confirmation and sends a revised request as a separate retained turn',async()=>{
+ const requests:{path:string;body:unknown}[]=[];
+ const revisedRequest={...messageRequest,idempotency_key:'message-two',text:'Please revise the proposal before I decide'};
+ const revisedTurn={...accepted,id:'a5100000-0000-4000-8000-000000000011',message_id:'a5100000-0000-4000-8000-000000000012',request:revisedRequest};
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{
+  const path=String(input);if(init?.method==='POST')requests.push({path,body:JSON.parse(String(init.body))});
+  if(path.endsWith('/reject'))return Response.json({...pendingProposal,status:'rejected'});
+  if(path.endsWith('/messages'))return Response.json(revisedTurn,{status:202});
+  if(path.endsWith('/proposal'))return Response.json(pendingProposal);
+  if(path.endsWith('/turns/'+turnId))return Response.json(proposalTurn);
+  return Response.json(conversation);
+ }));
+ const service=new AnalystWorkspaceService(repository),owner=await service.get(conversationId),turn=await service.turn(owner,turnId),proposal=await service.proposal(owner,turn);
+ expect(await service.reject(owner,turn,proposal,1)).toMatchObject({id:proposalId,status:'rejected',base_revision:1});
+ expect(await service.send(owner,1,revisedRequest.text,revisedRequest.idempotency_key)).toMatchObject({id:revisedTurn.id,status:'accepted',proposal_id:null});
+ expect(requests).toEqual([
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/turns/'+turnId+'/reject',body:{proposal_id:proposalId,expected_conversation_revision:1,expected_business_revision:1}},
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/messages',body:revisedRequest},
+ ]);
+});
+
+it('binds an exact existing resource and reads server readiness before receiving a separate Frozen version',async()=>{
+ const roleId='a5100000-0000-4000-8000-000000000013',requirementId='a5100000-0000-4000-8000-000000000014';
+ const resource={id:roleId,kind:'business_role',name:'Existing reviewer',version:'7',usable:true,published:false,coverage:[],validity_verified:false,access_verified:false,evidence_origin:'authoritative'};
+ const readiness={facts:[{key:'requirement/'+requirementId,state:'Confirmed',detail:'Exact existing role binding',mandatory:true,requirement_state:'bound'}],design_ready:true,test_ready:true,production_ready:false,evidence_origin:'authoritative'};
+ const blueprint={...draftBlueprint,requirements:[{id:requirementId,kind:'business_role',description:'Reviewer',source_node_id:null,origin:'business_interview',mandatory:true,confirmed:true}],bindings:[{requirement_id:requirementId,reference:{resource_id:roleId,version:'7'},confirmed_by:ownerId,confirmed_at:timestamp}]};
+ const business={id:businessId,draft_id:'a5100000-0000-4000-8000-000000000015',owner_id:ownerId,revision:3,blueprint,created_at:timestamp,updated_at:timestamp};
+ const frozen={id:'a5100000-0000-4000-8000-000000000016',business_id:businessId,revision:3,blueprint,dependencies:[{kind:'business_role',resource_id:roleId,version:'7',path:'requirements/'+requirementId}],readiness,actor_id:ownerId,trace_id:traceId,frozen_at:timestamp,integrity_hash:'f'.repeat(64),status:'Frozen'};
+ const requests:{path:string;body:unknown}[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{
+  const path=String(input);if(init?.method==='POST')requests.push({path,body:JSON.parse(String(init.body))});
+  if(path.includes('/resources/'))return Response.json({state:'candidate',candidates:[resource],resource:null});
+  if(path.endsWith('/bindings'))return Response.json(business);
+  if(path.endsWith('/readiness'))return Response.json(readiness);
+  if(path.endsWith('/versions'))return Response.json(frozen,{status:201});
+  return Response.json(conversation);
+ }));
+ const service=new AnalystWorkspaceService(repository),owner=await service.get(conversationId);
+ const candidates=await service.resources(owner,'business_role','reviewer');
+ expect(candidates.candidates).toEqual([resource]);
+ const bound=await service.bind(owner,2,requirementId,candidates.candidates[0]);
+ expect(bound).toEqual(business);
+ expect(await service.readiness(owner)).toEqual(readiness);
+ const version=await service.freeze(owner,bound.revision);
+ expect(version).toEqual(frozen);
+ expect(version.status).toBe('Frozen');
+ expect(version.readiness.production_ready).toBe(false);
+ expect(requests).toEqual([
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/bindings',body:{expected_conversation_revision:1,expected_business_revision:2,requirement_id:requirementId,resource_id:roleId,resource_version:'7'}},
+  {path:'/api/v1/analyst-conversations/'+conversationId+'/versions',body:{expected_conversation_revision:1,expected_business_revision:3}},
+ ]);
+});
+
+it.each(['job turn','job business','input message owner','history conversation'])('rejects a generating context with a mismatched %s',async mismatch=>{
+ const job=structuredClone(generatedJob);
+ if(mismatch==='job turn')job.turn_id=proposalId;
+ if(mismatch==='job business')job.context.business_id=proposalId;
+ if(mismatch==='input message owner')job.context.message.owner_id=proposalId;
+ if(mismatch==='history conversation')job.context.conversation_history[0].conversation_id=proposalId;
+ const response={...accepted,status:'generating',revision:2,job};
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async input=>Response.json(String(input).includes('/turns/')?response:conversation)));
+ await expect(repository.turn(await repository.get(conversationId),turnId)).rejects.toMatchObject({code:'validation'});
+});
+
+it.each(['operation grant','metadata grant'])('rejects unknown proposal evidence fields instead of silently dropping a %s',async mismatch=>{
+ const response=structuredClone(pendingProposal),operation=response.interview.operations[0];
+ if(mismatch==='operation grant')Object.assign(operation,{grant_user_role:ownerId});
+ else Object.assign(operation.value,{grant_user_role:ownerId});
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async input=>Response.json(String(input).endsWith('/proposal')?response:conversation)));
+ await expect(repository.proposal(await repository.get(conversationId),turnId)).rejects.toMatchObject({code:'validation'});
+});
+
+it('uses the existing server whitespace normalization without changing the retained idempotent intent',async()=>{
+ const writes:unknown[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{
+  writes.push(JSON.parse(String(init?.body)));
+  return Response.json(String(input).endsWith('/messages')?accepted:conversation);
+ }));
+ const owner=await repository.start({...startRequest,name:'  '+startRequest.name+'  ',goal:'  '+startRequest.goal+'  ',idempotency_key:'  '+startRequest.idempotency_key+'  '});
+ expect(await repository.send(owner,{...messageRequest,text:'  '+messageRequest.text+'  ',idempotency_key:'  '+messageRequest.idempotency_key+'  '})).toEqual(accepted);
+ expect(writes).toEqual([startRequest,messageRequest]);
+});

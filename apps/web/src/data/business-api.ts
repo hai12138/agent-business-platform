@@ -8,12 +8,60 @@ function object(value:unknown):Record<string,unknown>{
  if(!value||typeof value!=='object'||Array.isArray(value))throw new DataError('validation','业务响应格式无效');
  return value as Record<string,unknown>;
 }
+function authorizationReference(value:unknown):string{
+ const reference=object(value),id=platformId(reference.resource_id);
+ if(Object.keys(reference).some(key=>!['resource_id','version'].includes(key))||typeof reference.version!=='string'||!reference.version.trim()||reference.version.length>200)throw new DataError('validation','业务能力授权引用无效');
+ return id.toLowerCase();
+}
+function capabilityDeclarations(value:unknown,version:unknown):void{
+ if(!Array.isArray(value))throw new DataError('validation','业务能力声明无效');
+ const identities=new Set<string>();
+ for(const item of value){
+  const capability=object(item),id=platformId(capability.id).toLowerCase();
+  if(version==='4'&&identities.has(id))throw new DataError('validation','重复业务能力身份');
+  identities.add(id);
+  if(Object.keys(capability).some(key=>!['id','version','name','kind','input_fields','output_fields','semantics','side_effects','intent','capability_requirement_ids','authorization','authorization_requirement'].includes(key)))throw new DataError('validation','业务能力声明含未知字段');
+  const hasReference=Object.hasOwn(capability,'authorization'),hasRequirement=Object.hasOwn(capability,'authorization_requirement');
+  if(hasReference===hasRequirement||hasRequirement&&version!=='4')throw new DataError('validation','业务能力授权声明无效');
+  if(hasReference){authorizationReference(capability.authorization);continue;}
+  const requirement=object(capability.authorization_requirement);
+  if(Object.keys(requirement).some(key=>!['resource_type','action','any_of_roles','scope','resource_ids','workflow_operation'].includes(key))||requirement.resource_type!=='business_capability'||requirement.action!==(capability.kind==='Query'?'query':capability.kind==='Action'?'action':null)||!['all','organization','organization_unit','organization_subtree','self_owned','explicit_resources'].includes(String(requirement.scope)))throw new DataError('validation','业务能力授权要求无效');
+  if(!Array.isArray(requirement.any_of_roles)||!requirement.any_of_roles.length||requirement.any_of_roles.length>100)throw new DataError('validation','业务能力要求明确的已有角色');
+  const roles=requirement.any_of_roles.map(authorizationReference);
+  if(new Set(roles).size!==roles.length)throw new DataError('validation','重复业务能力角色要求');
+  if(!Array.isArray(requirement.resource_ids)||requirement.resource_ids.length>200)throw new DataError('validation','业务能力资源范围无效');
+  const resources=requirement.resource_ids.map(value=>platformId(value).toLowerCase());
+  if(new Set(resources).size!==resources.length||(requirement.scope==='explicit_resources')!==(resources.length>0))throw new DataError('validation','业务能力资源范围无效');
+  const operation=requirement.workflow_operation??null;
+  if((requirement.action==='action')!==(operation!==null)||operation!==null&&!['start','complete','submit','approve','reject','return','claim','release','transfer','delegate','add_participant','withdraw','cancel'].includes(String(operation)))throw new DataError('validation','业务能力工作流操作无效');
+ }
+}
+function runtimeDeclaration(row:Record<string,unknown>):void{
+ if(row.schema_version==='1'){
+  if(Object.hasOwn(row,'runtime_definition'))throw new DataError('validation','v1 不接受未声明的 Runtime 扩展');
+  return;
+ }
+ const runtime=object(row.runtime_definition);
+ if(!Array.isArray(runtime.human_tasks)||!Array.isArray(runtime.status_mappings))throw new DataError('validation','Runtime 定义无效');
+ if(row.schema_version==='2'){
+  if(Object.hasOwn(runtime,'capability_nodes'))throw new DataError('validation','v2 不接受能力运行节点扩展');
+  return;
+ }
+ const declarations=runtime.capability_nodes??[];
+ if(!Array.isArray(declarations)||declarations.length>300)throw new DataError('validation','能力运行节点定义无效');
+ const declared=declarations.map(value=>object(value).node_id);
+ if(declared.some(id=>typeof id!=='string'||!id.trim()||id.length>160)||new Set(declared).size!==declared.length)throw new DataError('validation','能力运行节点身份无效');
+ const nodes=row.workflow===null?[]:object(row.workflow).nodes;
+ if(!Array.isArray(nodes))throw new DataError('validation','流程节点定义无效');
+ const actual=nodes.map(object).filter(node=>node.kind==='capability').map(node=>node.id);
+ if(new Set(actual).size!==declared.length||actual.some(id=>!declared.includes(id)))throw new DataError('validation','能力运行节点必须逐一匹配流程节点');
+}
 export function decodeBlueprint(value:unknown):BusinessBlueprint{
  const row=object(value),metadata=object(row.metadata);
- if((row.schema_version!=='1'&&row.schema_version!=='2')||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
- if(row.schema_version==='1'&&Object.hasOwn(row,'runtime_definition'))throw new DataError('validation','v1 不接受未声明的 Runtime 扩展');
- if(row.schema_version==='2'){const runtime=object(row.runtime_definition);if(!Array.isArray(runtime.human_tasks)||!Array.isArray(runtime.status_mappings))throw new DataError('validation','Runtime 定义无效');}
+ if(!['1','2','3','4'].includes(String(row.schema_version))||typeof row.schema_version!=='string'||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
+ runtimeDeclaration(row);
  for(const key of ['requirements','bindings','fields','ui_fields','rules','statuses','transitions','capabilities','permission_policies'])if(!Array.isArray(row[key]))throw new DataError('validation','业务蓝图缺少结构化定义');
+ capabilityDeclarations(row.capabilities,row.schema_version);
  object(row.configuration);
  if(row.workflow!==null){const workflow=object(row.workflow);if(typeof workflow.bpmn_xml!=='string'||!Array.isArray(workflow.nodes))throw new DataError('validation','流程定义无效');}
  return row as unknown as BusinessBlueprint;

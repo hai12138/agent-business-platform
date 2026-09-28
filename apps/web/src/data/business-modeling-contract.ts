@@ -20,14 +20,36 @@ export interface Configuration {
  metrics:{id:string;name:string;aggregate:'count'|'sum'|'average'|'minimum'|'maximum';field_id:string|null}[];
  views:{id:string;name:string;field_ids:string[];status_ids:string[]}[];
 }
-export interface CapabilityDeclaration {id:string;version:string;name:string;kind:'Query'|'Action';input_fields:string[];output_fields:string[];semantics:string;side_effects:string;authorization:ResourceReference;intent:'sync'|'async';capability_requirement_ids:string[]}
+interface CapabilityDeclarationFields {id:string;version:string;name:string;kind:'Query'|'Action';input_fields:string[];output_fields:string[];semantics:string;side_effects:string;intent:'sync'|'async';capability_requirement_ids:string[]}
+export interface CapabilityDeclaration extends CapabilityDeclarationFields {authorization:ResourceReference;authorization_requirement?:never}
+/** Immutable definition requirements do not confer an S1 execution grant. */
+export interface CapabilityAuthorizationRequirement {resource_type:'business_capability';action:'query'|'action';any_of_roles:ResourceReference[];scope:import('./access').DataScope;resource_ids:string[];workflow_operation?:'start'|import('./workflow-runtime-contract').RuntimeActionName}
+export interface CapabilityDeclarationV4 extends CapabilityDeclarationFields {authorization?:never;authorization_requirement:CapabilityAuthorizationRequirement}
+export interface CapabilityReference {capability_id:string;version:number}
+export interface ProviderReference {source_id:string;binding_id:string;revision:number}
+export interface MappingDefinition {fields:{source:(string|number)[];target:string;transform:'identity'|'trim'|'mask_phone';required:boolean}[]}
+export interface CapabilityValueSchema {type:'object'|'array'|'string'|'integer'|'number'|'boolean'|'null';properties:Record<string,CapabilityValueSchema>;required:string[];items:CapabilityValueSchema|null;additionalProperties:false;maxLength:number;maxItems:number}
+export interface CapabilityContract {
+ schema_version:'1';kind:'Query'|'Action'|'Event';semantics:string;side_effect:'none'|'external_write'|'external_event';risk:'low'|'medium'|'high';classification:'Public'|'Internal'|'Sensitive'|'Restricted';authorization_action:'query'|'action'|'subscribe';provider:ProviderReference;environment:'TEST'|'PROD';input_schema:CapabilityValueSchema;output_schema:CapabilityValueSchema;intent:'sync'|'async';idempotency:'none'|'provider_key'|'verify_before_retry';timeout_seconds:number;max_query_retries:number;
+ verification:{field_path:string[];expected:string|number|boolean;query:CapabilityReference|null;query_input?:MappingDefinition;query_output?:MappingDefinition;query_correlation_path?:string[]}|null;
+ event:{name:string;signature_required:true;freshness_seconds:number;correlation:'invocation_id';callback_provider?:ProviderReference}|null;
+ compensatable:boolean;compensation:CapabilityReference|null;compensation_input?:MappingDefinition;
+}
+export interface CapabilityNodeDefinition {node_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null;result_mapping:MappingDefinition|null}
 export interface HumanScope {role_ids:string[];organization_unit_ids:string[]}
 export type TaskActor='assignee'|'applicant'|'candidate'|'delegate'|'participant';
 export interface RuntimeDefinition {
  human_tasks:{node_id:string;assignment:{mode:'designated'|'rule_based'|'pool'|'multi_person'|'any_one';user_ids:string[];applicant?:true;scope?:HumanScope;selections?:{rule_id:string;user_id:string}[]};actions:{action:import('./workflow-runtime-contract').RuntimeActionName;actor:TaskActor;outcome:string|null;target_node_id:string|null;confirmation:true;additional_actors?:TaskActor[];target_scope?:HumanScope;placement?:'before'|'after'|'parallel';rule_id?:string}[];forbid_self_approval:boolean;editable_field_ids:string[]}[];
  status_mappings:(Transition&{event:'instance.started'|'task.created'|'task.assigned'|'task.claimed'|'task.action_executed'|'task.completed'|'timer.fired'|'instance.completed'|'instance.failed'|'intervention.required';outcome:string|null})[];
+ capability_nodes?:CapabilityNodeDefinition[]|null;
 }
-export interface BusinessBlueprint {schema_version:'1'|'2';metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;capabilities:CapabilityDeclaration[];permission_policies:ResourceReference[];runtime_definition?:RuntimeDefinition}
+interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[]}
+export type BusinessBlueprint = BlueprintFields & (
+ | {schema_version:'1';capabilities:CapabilityDeclaration[];runtime_definition?:never}
+ | {schema_version:'2';capabilities:CapabilityDeclaration[];runtime_definition:Omit<RuntimeDefinition,'capability_nodes'> & {capability_nodes?:never}}
+ | {schema_version:'3';capabilities:CapabilityDeclaration[];runtime_definition:RuntimeDefinition}
+ | {schema_version:'4';capabilities:(CapabilityDeclaration|CapabilityDeclarationV4)[];runtime_definition:RuntimeDefinition}
+);
 export interface BusinessDto {id:string;draft_id:string;owner_id:string;revision:number;blueprint:BusinessBlueprint;created_at:string;updated_at:string}
 export type ModelingOperation =
  | {kind:'set_metadata';value:Metadata}

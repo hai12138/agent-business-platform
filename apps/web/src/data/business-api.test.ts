@@ -50,7 +50,7 @@ const receipt={id,draft_id:'a1100000-0000-4000-8000-000000000002',owner_id:'a110
 it('reads v2 runtime declarations without reinterpreting v1 or discarding timer metadata',async()=>{
  const v2={...blueprint,schema_version:'2',runtime_definition:{human_tasks:[],status_mappings:[]},workflow:{id,revision:1,bpmn_xml:'<definitions/>',nodes:[{id:'wait',name:'Wait',kind:'timer',timer_duration_seconds:3}]}};
  expect(decodeBlueprint(v2)).toEqual(v2);expect(decodeBlueprint(blueprint)).toEqual(blueprint);
- expect(()=>decodeBlueprint({...v2,schema_version:'3'})).toThrow();
+ expect(()=>decodeBlueprint({...v2,schema_version:'5'})).toThrow();
  expect(()=>decodeBlueprint({...v2,schema_version:2})).toThrow();
  expect(()=>decodeBlueprint({...v2,runtime_definition:null})).toThrow();
  expect(()=>decodeBlueprint({...blueprint,runtime_definition:{human_tasks:[],status_mappings:[]}})).toThrow();
