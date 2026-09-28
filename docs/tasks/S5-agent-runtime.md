@@ -3,7 +3,9 @@
 ## TASK / STATUS / BRANCH
 
 - TASK: Phase 4 / S5, complete Agent Runtime Epic, started 2026-09-24.
-- STATUS: FAIL - whole-Epic acceptance is not yet complete; implementation continues.
+- STATUS: PASS_WITH_LIMITATIONS - the ordinary Runtime browser loop, Analyst-to-Frozen
+  browser path, three-business reuse, exception matrix and this round's regression passed
+  on snapshot `5ba2ae5`. Real model quality remains NOT_VALIDATED. This is not PROD.
   CR-S5-001 and CR-S5-002 A1+A2 were explicitly approved on 2026-09-24. Neither is an open
   decision gate. Approval and foundation tests alone are not final S5 acceptance.
 - BRANCH: `codex/phase4-s5-agent-runtime`, created at requested GATE-DSH-01 `9e419f7`.
@@ -116,17 +118,72 @@ API mode now uses the existing Portal, Conversation and H5 routes for ordinary r
 conversations. `ConversationRuntimeClient` calls only `/v1/conversations`, messages, the single
 current interaction, action offers, confirm and receipt. It does not call candidate TEST entry
 or My Work submit. Send, offer preparation and confirm are separate requests. A pending receipt
-throws from `completedActionReceipt`. Unit tests: `conversation-runtime.test.ts` and
-`RealOrdinaryConversation.test.ts`, 5 passed. `npm run typecheck` passed. This is not the
-Flowable browser proof. The ordinary Flowable API test was not re-run for this wiring.
+throws from `completedActionReceipt`. After confirm, the page keeps reading the same invocation
+until the worker writes the receipt; a not-yet-stored receipt is not shown as business success.
+Unit tests: `conversation-runtime.test.ts` and `RealOrdinaryConversation.test.ts`, 5 passed.
 
-Next action: host that frontend on an isolated loopback server that reuses the ordinary Flowable
-composition through explicit availability, synthetic OIDC bound to the scenario starter and
-reviewer, and the existing routing, Gateway, RuntimeDispatcher and TaskDispatcher workers.
-Playwright must complete both confirmations until the current receipt is succeeded and Timeline
-has events, with My Work showing the same Human Task. Record that run separately from the API
-test. Then the three-business and negative matrix, then this round's full regression. STATUS
-remains FAIL.
+## This-round acceptance, snapshot `5ba2ae5`
+
+Commits after `345acfa`: `b236008` ordinary Runtime browser proof and receipt retry; `de60ee4`
+unused import removed so frontend lint passes; `5ba2ae5` import order only. No push or PR.
+
+Runtime desktop browser, `services/dsh-gateway/forwarding/test_ordinary_runtime_browser.py` and
+`tools/frontend-s5-runtime-browser.cjs`, isolated origin `http://127.0.0.1:18084`, pinned
+forwarding install, real Flowable `http://127.0.0.1:18090/flowable-rest/service`, disposable
+PostgreSQL. Dedicated run before the import-only commit: **1 passed in 83.58s**. Starter
+receipts were `pending`, `pending`, `pending`, `succeeded`. Visible labels were
+`当前回执尚未成功：pending` then `当前回执已成功`. Reviewer used a second browser context.
+My Work and Conversation showed Human Task `1bf39dcc-afab-45fd-b21d-454b5c892bc0`. Task
+receipts included `pending` and `dispatching` before `succeeded`. Timeline showed events.
+No `/human-tasks/.../actions` submit. The same gateway regression later collected this test
+and it was not among the failures. H5 on the same server opened channel `h5`, showed the
+start offer, and did not confirm. Evidence: `.local/s5-browser/runtime-api/result.json`.
+
+Analyst to Frozen, this round, on `5ba2ae5`: isolated server port 18083, synthetic reader,
+`test_adapter`, disposable PostgreSQL. Playwright `tools/frontend-s5-analyst-api.cjs` printed
+PASS. Conversation `9072dc96-b96d-4b43-aa3b-6f7d889733f3`, business
+`3af46f56-2087-4a8b-a265-df3e7b5cc17b`, versions path recorded. Model quality NOT_VALIDATED.
+
+Three businesses, one generic capability runtime, no business-specific Core, router, table or
+page: `test_newly_authored_businesses_share_real_capability_runtime` for 采购/query, 工单/action
+and 剧场巡演道具交接/event. **3 passed** inside the 34-test matrix run, **69.91s**, real Flowable.
+The same names' designated runtime case later passed when `S3_GATE_PROJECT` named the existing
+`wf-gate-7e20ebcbbabd` gate. The browser loop itself is one generic human workflow, not three
+separate browser businesses.
+
+Exception coverage from that same 34-pass run, plus the later full regression:
+
+| Case | Layer | Assertion |
+| --- | --- | --- |
+| No confirmation | `test_start_action_requires_a_separate_retained_human_confirmation_without_business_effect` | Routing and the offer do not create an instance or command; another subject cannot confirm |
+| Duplicate confirm | same test | A repeated confirm returns the same invocation and does not add a business effect |
+| In-flight revoke | `test_confirmed_start_cannot_be_replayed_after_current_authority_revocation` | user, role and capability-grant revocation block replay |
+| Expired callback | `test_callback_is_durably_correlated_and_duplicate_cannot_advance_twice[expired]` | Expired callback is not a second effect |
+| Duplicate callback | same test, `accepted` plus `conflict` | Duplicate delivery does not advance twice |
+| Unknown result | same test, `unknown` and `action_unknown`; `test_task_intent_reserves_revision_and_preserves_plan_across_restart` | Unknown correlation or engine outcome stays unknown |
+| Late result after cancel | same callback test, `late`; `test_cancellation_during_model_latency_preserves_claim_without_response_or_redispatch` | Late or cancelled work does not complete the claim |
+| Configuration change | `test_action_test_dispatch_rechecks_test_authority_and_exact_configuration_after_confirmation` | Dispatch rechecks the exact configuration after confirmation |
+
+Regression on this snapshot, disposable PostgreSQL and the existing Flowable, no volume delete:
+`pytest apps/api/tests tests` **1296 passed, 2 setup errors** in 925.53s. Both errors were
+Windows `10048` on port 55432 and **passed on immediate rerun**. `pytest -m integration` **638
+passed, 1 setup error** in 858.47s; that error **passed on rerun**. Workflow adapter **54 passed,
+1 failed** for missing `S3_GATE_PROJECT`; the designated 采购 case **passed** after pointing that
+variable at the existing gate. Gateway with `services/workflow-adapter` on `PYTHONPATH`: the
+non-artifact tests passed, including the Runtime browser test; artifact tests then **30 passed
+in 31.65s** with `DSH_GATE_SOURCE` at `.local/dsh-gate-01/rebuild-source` commit `ddefc45` and
+`DSH_GATE_TOOLS` at `.local/dsh-gate-01/offline-tools`. Frontend lint, typecheck and **381 tests
+passed**. Production build passed with the existing chunk-size warning. F9 self-test passed.
+F9 product **29/29 passed** only after the build process set `VITE_DATA_MODE=mock`; the ignored
+`apps/web/.env.production.local` otherwise bakes API mode and the mock preview cannot load.
+`mypy` 491 files passed. `tools/validate_baseline.py` passed. `tools/validate_s0.py` returned
+`PASS_WITH_LIMITATIONS` for the two already recorded mirror and candidate-pin limits. `uv lock
+--check --offline` passed. Ruff `apps/api tests tools` passed after `5ba2ae5`.
+
+Real components: platform API, pinned Gateway forwarding 1.1.0, real Flowable, disposable
+PostgreSQL, approved worker/dispatcher calls. Substitutes: `test_adapter` / `MarkerIntent`,
+synthetic OIDC, `BrowserTokenVerifier` mapped to the existing trusted issuer. Those substitutes
+are test-process only. Model quality is NOT_VALIDATED.
 
 ## 2026-09-28 Cursor continuation — real Flowable start and task effect
 

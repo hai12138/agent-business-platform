@@ -104,25 +104,30 @@ This is not Flowable E2E or whole-Epic acceptance.
    candidate TEST entry. Start and Task Action are separate confirmations, Gateway deliveries
    and Flowable commands. My Work and the reviewer Conversation share one Human Task.
    Query, Start and Task receipts are distinct. Model quality remains NOT_VALIDATED.
-5. Business Analyst browser through Frozen Version. Done for this isolated API-mode build on
-   `http://127.0.0.1:18083` by `tools/frontend-s5-analyst-api.cjs`. Synthetic reader, disposable
-   PostgreSQL, and `test_adapter` only. Model quality remains NOT_VALIDATED. The 5173 preview
-   was not this proof. Ordinary API node editing rejects role, capability and node kind.
-6. Procurement, work-order and a third later business, plus the negative matrix.
-7. Ordinary Runtime Agent browser evidence, separate from the passing Flowable API test.
-   The API-mode Portal, Conversation and H5 routes now call the existing conversation action
-   contract. Browser/H5 operation against Flowable is still open.
-8. Unchanged S1–S4, Gateway, PostgreSQL, Flowable, browser/H5, F9 anti-drift and static gates.
-   Historical green reports are not this round's regression.
+5. Business Analyst browser through Frozen Version. Re-run this round on snapshot `5ba2ae5`
+   at `http://127.0.0.1:18083` by `tools/frontend-s5-analyst-api.cjs`. Synthetic reader,
+   disposable PostgreSQL, and `test_adapter` only. Model quality remains NOT_VALIDATED.
+   Conversation `9072dc96-b96d-4b43-aa3b-6f7d889733f3`, business
+   `3af46f56-2087-4a8b-a265-df3e7b5cc17b`. The 5173 preview was not this proof.
+6. Procurement, work-order and 剧场巡演道具交接 share
+   `test_newly_authored_businesses_share_real_capability_runtime`. The exception matrix is
+   recorded in `docs/tasks/S5-agent-runtime.md`. This round: 34 passed in 69.91s.
+7. Ordinary Runtime Agent browser evidence is
+   `services/dsh-gateway/forwarding/test_ordinary_runtime_browser.py`. Desktop starter and
+   reviewer are separate browser contexts. Start and Task confirmations are page requests.
+   The dedicated run passed in 83.58s with pending labels before succeeded, one shared Human
+   Task, and Timeline events. H5 shows the start offer and does not confirm. The page retries
+   the receipt until the worker stores it.
+8. This round's regression is recorded in the task file. Historical greens are not that run.
+   STATUS is PASS_WITH_LIMITATIONS. No S6, push or PR.
 
 B02 header entry now says 「打开业务设计器」 and only navigates to the current draft. The
 behavior test is `apps/web/src/data/business-designer-entry.test.ts`.
 
 Live Figma for this continuation was read for B02 `9:9` and B03 `9:10` in
-`P3nNWP4bZcvk4AezStR52E`, with screenshots. No page or Figma file was edited. Next action:
-serve the API-mode build beside the ordinary Flowable composition and drive Portal, both
-confirmations, the same Human Task and Timeline in the browser. Record that run separately
-from the API test. Then the three-business and negative matrix, then the full regression.
+`P3nNWP4bZcvk4AezStR52E`, with screenshots. No page or Figma file was edited. The Runtime
+browser loop, three-business matrix and this round's regression are recorded on `5ba2ae5`.
+Do not start S6.
 
 ## Acceptance checklist still required
 
