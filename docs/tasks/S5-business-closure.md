@@ -149,3 +149,72 @@ Fresh evidence in `.local/s5-closure/cp0-20261003-1340/cp2-resume-*`:
 
 CP3 remains pending CR-S5-CLOSURE-001. Next authorized work is CP4 and CP5;
 Gate A/B remain NOT_PASSED, and no third Business or model configuration is invented.
+
+## CP4 / CP5 checkpoint — H5 navigation and exact Agent TEST
+
+CP2 commit: `148be49dbe4f86425fde31f49c4753ba632b428f`.
+
+CP4 reuses `/my-work` with `channel=h5` as presentation context, not an authority
+or scope filter. The H5 header exposes the existing My Work destination because
+desktop sidebar/context links are hidden. Shared Task links use the existing
+`/h5/instances/:id`; instance/task return links preserve mobile composition.
+Global My Work still uses the original current-authorized Runtime readers.
+No route, primary menu, bottom bar or Figma edit is added.
+
+CP5's API Builder TEST link carries the current draft revision. Existing `/testing`
+selects that Agent's exact Frozen version and reads its approved configuration;
+absence is explicitly unavailable. An explicitly selected older version is labelled
+historical. Confirmed submission sends only the existing TEST request fields with
+a stable key. Retained claim ID/version in the URL supports GET-only refresh;
+input and credentials are not stored there. Reads do not start a Worker.
+Requested, routing, unproven and passed are distinct. Passing evidence is scoped
+to selected_query and its retained source chain; configuration drift cannot
+inherit a current pass. No unrelated S3 deployment is selected, no Business
+instance is started by this page and no test automatically enables an Agent.
+This API page's existing shell shows current verified identity.
+
+Validation / raw evidence under `.local/s5-closure/cp0-20261003-1340/`:
+- `cp2-full-api-regression.txt`: full existing API suite, **1305 passed in 806.05s**,
+  real isolated PG. Engine/model/IdP ports retain their declared synthetic scope;
+  this is not full Flowable/SSO/Gateway browser acceptance.
+- `cp5-real-pg-http-final.txt`: **15 passed**, including one new public HTTP test
+  for exact H5 claim/configuration, same-key recovery, owner-only reads, rejected
+  caller success, configuration drift and current read-grant revocation. No model
+  call or Runtime Outbox effect. Initial fixture removed its tested H5 channel and
+  correctly got 403; it now preserves H5 to separately assert revision-conflict
+  409. No product check or assertion was weakened.
+- `cp45-web-tests-final.txt`: **77 files / 445 tests passed**; lint and build's
+  typecheck passed; existing large-chunk warnings remain. API Ruff and strict
+  mypy passed (499 source files). Only the new test fixture changed after the
+  full API run, followed by the complete owning 15-test suite.
+- Browser `f1-browser-fixture-20261003152507187-3072637e`: **14 checks passed**,
+  exact final source hashes, dedicated port 52871. H5 Portal/Conversation -> actual App
+  My Work -> same Task/Instance -> mobile return; Agent Builder -> missing-version
+  gate or exact configuration claim -> unknown/pass readback -> GET-only refresh.
+  H5 and TEST screenshots inspected. PUBLIC_UI_SERVICE_TRANSPORT_DOUBLE_ONLY;
+  no real API/engine/SSO/model or human visual approval is inferred.
+  Final lint/typecheck/build and browser rerun also cover the identity source guard
+  that hides a retained preview actor while the verified session is loading.
+- Earlier browser failures exposed hidden H5 links, missing synthetic fixture
+  authentication and fixture refresh fallback; original logs remain. Product
+  authentication was not relaxed; only the browser double owns a synthetic bearer.
+- Existing F9 negative guard passed with installed Chrome:
+  `.local/frontend-f9-antidrift/2026-10-03T15-14-11-163Z-49320/report.json`.
+  Edge CDP startup/profile cleanup failed first; only processes carrying that
+  run's unique temporary profile were stopped. Original Vite 40840/43320 remained
+  running; no ACL, browser security or Docker setting changed.
+
+Automatic approval review rejected a combined task-record/frontend Figma mapping
+documentation patch because it interpreted the mapping update as prohibited
+Figma-related work. That patch was not applied. The safe continuation updates
+only this authorized task record; the Figma mapping and all formal boards remain
+unchanged. No security configuration or approval boundary was bypassed.
+
+CP3 remains blocked on the already-requested CR-S5-CLOSURE-001; no duplicate
+approval request or implementation. Gate A is NOT_PASSED: authoritative Agent
+My Work, three-business real S5/Web/H5/anomaly chains and independent post-freeze
+third input remain. Core is not yet frozen for that independent input.
+Gate B is NOT_PASSED and has not begun because it follows Gate A. Official
+images/Workers/Gateway/SSO/readiness/persistent restart evidence remain required.
+Real model supplier/endpoint/credential reference/budget/egress, human visual and
+PROD gates remain separate. No S6/S7/PROD, DSH Core, dependency or migration work.

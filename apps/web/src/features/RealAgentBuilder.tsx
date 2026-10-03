@@ -68,7 +68,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   });
   return <div className="formal-workspace agent-assembly">
     <PageHeader title={draft.configuration.name} description="以 Business 为入口，装配 Published Business Capability，形成可测试、可发布的 Agent。"
-      actions={<><Button variant="secondary" onClick={() => navigate('/testing?agent=' + id)}>测试草稿</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
+      actions={<><Button variant="secondary" onClick={() => navigate('/testing?agent=' + id + '&revision=' + draft.revision)}>测试草稿</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
     <AgentTabs id={id} view="builder" />
     {error && <Alert tone="red">{error}</Alert>}{notice && <Alert>{notice}</Alert>}
     <Alert title={draft.configuration.name + ' · 草稿修订 ' + draft.revision}>{selected.length} 个 Business / {owned.size} 个 Published Business Capability · 歧义与无匹配必须澄清</Alert>

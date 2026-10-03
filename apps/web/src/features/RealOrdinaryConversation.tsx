@@ -9,6 +9,7 @@ import type { RetainedMessage, RetainedOperation } from '../data/conversation-re
 import { platform } from '../data/service';
 import { Alert, Button, Card, Empty, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
+import { globalWorkHref } from '../ui/runtime-navigation';
 import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
@@ -75,7 +76,7 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
         {rows?.filter(row => row.agentId === selected.agentId).map(row => <p className="spaced" key={row.id}><Link href={(mobile ? '/h5' : '/conversation/' + row.agentId) + '?conversation=' + row.id}>{row.title}</Link></p>)}
         <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button></Card>}
       <small className="muted spaced">候选 TEST 会话不会出现在普通入口。入口可见不代表业务授权。执行时重新核验当前主体、目标、版本和任务状态。</small>
-    </Card><aside className="user-context"><Card title="Agent Portal"><p>当前页可用 Agent {entries.length}</p><p>全局 My Work 与会话共用同一 Runtime Task / Business Instance，不复制业务事实。</p><Link className="button button-secondary" href={mobile ? '/h5/my-work' : '/my-work'}>打开全局 My Work</Link></Card>
+    </Card><aside className="user-context"><Card title="Agent Portal"><p>当前页可用 Agent {entries.length}</p><p>全局 My Work 与会话共用同一 Runtime Task / Business Instance，不复制业务事实。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开全局 My Work</Link></Card>
       <Card title="访问规则"><ol className="user-flow"><li><strong>Deployment Audience</strong><small>当前 TEST 受众</small></li><li><strong>Agent Access Policy</strong><small>实时核验入口</small></li><li><strong>User Permission / Channel</strong><small>业务请求独立授权</small></li><li><strong>进入 Agent</strong><small>执行前再次核验</small></li></ol></Card>
       <Card title="当前主体"><p>Platform User：{subjectId ?? '核验中'}</p><p>稳定主体 ID 与外部身份绑定分离。Agent 可见不等于 Business Capability 授权。</p></Card></aside></div>}
   </RuntimeEndUserFrame>;
@@ -284,6 +285,6 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       {error && <Alert tone="red">{error}</Alert>}
       {!historyReady && error && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => setHistoryRead(value => value + 1)}>重新读取会话历史</Button>}
       <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={!historyReady || busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!historyReady || !text.trim() || busy || actionOpen}>发送</Button></div></form>
-    </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={mobile ? '/h5/my-work' : '/my-work'}>打开 My Work</Link></Card></aside></div>}
+    </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开 My Work</Link></Card></aside></div>}
   </RuntimeEndUserFrame>;
 }

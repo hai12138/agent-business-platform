@@ -7,6 +7,8 @@ import {realRuntimeEnabled} from './data/runtime-client';
 import {RealRuntimeDetail,RealRuntimeList,RealWorkItems} from './features/RealRuntime';
 import {RealUserRuntime} from './features/RealUserRuntime';
 import {RealRuntimeTest} from './features/RealRuntimeTest';
+import {RealAgentRuntimeTest} from './features/RealAgentRuntimeTest';
+import {platform} from './data/service';
 import { ReleaseWorkspace as Releases } from './features/ReleaseWorkspace';
 import { TestingWorkspace as Testing } from './features/TestingWorkspace';
 import { Models, ModelPolicy } from './features/System';
@@ -39,7 +41,7 @@ export function App() {
   if(path==='/security/identity-bindings') return <AppShell><IdentityBindings/></AppShell>;
   if(path==='/portal') return realRuntimeEnabled()?<RealOrdinaryPortal/>:<Portal/>;
   if(path==='/h5') return realRuntimeEnabled()?(location.includes('conversation=')?<RealOrdinaryConversation mobile/>:<RealOrdinaryPortal mobile/>):<H5Entry/>;
-  if(path==='/my-work') return realRuntimeEnabled()?<RealUserRuntime/>:<EndUserWork/>;
+  if(path==='/my-work') return realRuntimeEnabled()?<RealUserRuntime mobile={new URLSearchParams(location.split('?')[1]).get('channel')==='h5'}/>:<EndUserWork/>;
   const userInstance=matchRoute('/my-work/instances/:id',path)??matchRoute('/h5/instances/:id',path);
   if(userInstance)return realRuntimeEnabled()?<RealUserRuntime instanceId={userInstance.id} mobile={path.startsWith('/h5/')}/>:<EndUserInstance id={userInstance.id} mobile={path.startsWith('/h5/')}/>;
   const conversation=matchRoute('/conversation/:agentId',path);const agentWork=matchRoute('/agents/:agentId/my-work',path);
@@ -50,6 +52,7 @@ export function App() {
   if(path==='/settings/models'||path.startsWith('/settings/models/')) return <AppShell><Models id={matchRoute('/settings/models/:id',path)?.id} actorId={actorId}/></AppShell>;
   if(path==='/settings/model-policy') return <AppShell><ModelPolicy/></AppShell>;
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
+  if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;
   if(path==='/testing'||path==='/testing/regression') return <AppShell>{path==='/testing'&&realRuntimeEnabled()?<RealRuntimeTest/>:<Testing regression={path.endsWith('regression')}/>}</AppShell>;
   if(path.startsWith('/releases')) return <AppShell><Releases channels={path.endsWith('channels')} versions={path.endsWith('versions')}/></AppShell>;
   if(path==='/runtime/approvals'||path==='/my-work') return <AppShell>{realRuntimeEnabled()?<RealWorkItems/>:<MyWork actorId={actorId}/>}</AppShell>;

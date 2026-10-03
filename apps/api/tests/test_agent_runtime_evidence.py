@@ -1,11 +1,13 @@
 """Claim-only tracer: a TEST request is neither Gateway delivery nor runtime availability."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
 import psycopg
 import pytest
+from test_access_http import SyntheticVerifier, access_request, bearer
 from test_access_postgres import DSN
 from test_access_postgres import database as database
 from test_agent_assembly import agent_database as agent_database
@@ -27,11 +29,13 @@ from test_runtime_postgres import runtime_database as runtime_database
 from agent_platform_api.agent.entry_domain import AgentEntryPolicy, HumanEntrySelector
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.model_policy import AgentTestModelBinding, AgentTestModelPolicies
+from agent_platform_api.agent.runtime_composition import build_agent_runtime_services
 from agent_platform_api.agent.runtime_evidence import AgentRuntimeTesting
 from agent_platform_api.agent.runtime_evidence_domain import (
     AgentRuntimeTestAttempt,
     AgentRuntimeTestRequest,
 )
+from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import (
     DecisionEffect,
     PermissionDomain,
@@ -40,6 +44,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.main import create_app
 from agent_platform_api.persistence.agent_runtime_evidence_migrations import (
     AgentRuntimeEvidenceMigrationRunner,
 )
@@ -157,6 +162,93 @@ def test_test_request_pins_current_sources_without_claiming_execution_or_enablin
         scenario.entry.require_entry(configured.id, "web", subject=actor, trace_id=uuid4())
     assert scenario.administration.repository.get(configured.id) == configured
     assert scenario.assembly.service.repository.version(version.agent_id, version.id) == version
+
+
+def test_exact_agent_test_http_claim_readback_drift_owner_and_revocation(
+    agent_runtime_evidence_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    scenario = entry_authority
+    source, version = scenario.assembly.source, scenario.assembly.frozen
+    owner = source.subject
+    configured = scenario.configure(AgentEntryPolicy(
+        access=HumanEntrySelector(user_ids=(owner.id,)),
+        test_audience_user_ids=(owner.id,), channels=("web", "h5"),
+    ))
+    scenario.identities.bind_identity(
+        platform_user_id=source.other.id, issuer="https://http.example.test", subject="admin"
+    )
+    policy = version.configuration.model_policy
+    assert policy is not None
+    model = RecordingTestModel()
+    services = build_agent_runtime_services(
+        agent_runtime_evidence_database, source.services, scenario.administration,
+        AgentTestModelPolicies((AgentTestModelBinding(policy, "http-test-adapter", "1", model),)),
+    )
+    authority = source.services.publications.authority
+    app = create_app(
+        access_application=AccessApplication(
+            authority.repository, authority.directory, SyntheticVerifier(), authority.authorization
+        ),
+        agent_runtime_services=services,
+    )
+    request = AgentRuntimeTestRequest(
+        expected_configuration_revision=configured.revision, channel="h5",
+        user_input="Read my retained work", idempotency_key="http-exact-test",
+    )
+    path = f"/v1/agent-runtime-configurations/{configured.id}/tests"
+    status, body = access_request(
+        app, "POST", path, request.model_dump(mode="json"), headers=bearer("reader-token")
+    )
+    assert status == 202 and isinstance(body, dict)
+    assert (body["agent_id"], body["agent_version_id"], body["configuration_id"]) == (
+        str(version.agent_id), str(version.id), str(configured.id)
+    )
+    assert body["channel"] == "h5" and body["configuration_revision"] == configured.revision
+    read_path = "/v1/agent-runtime-tests/" + str(body["id"])
+    before = source.services.testing.queries.human.runtime.outbox()
+    read_status, read_body = access_request(
+        app, "GET", read_path, headers=bearer("reader-token")
+    )
+    assert read_status == 200 and isinstance(read_body, dict)
+    assert read_body["claim"] == body
+    assert read_body["state"] == "requested"
+    assert read_body["source_matches_current_configuration"] is True
+    assert all(read_body[name] is None for name in ("attempt", "dispatch", "result"))
+    assert access_request(app, "GET", read_path)[0] == 401
+    assert access_request(app, "GET", read_path, headers=bearer("admin-token"))[0] == 403
+    assert access_request(
+        app, "POST", path, request.model_dump(mode="json"), headers=bearer("reader-token")
+    ) == (status, body)
+    assert access_request(
+        app, "POST", path, {**request.model_dump(mode="json"), "passed": True},
+        headers=bearer("reader-token"),
+    )[0] == 422
+    changed = scenario.administration.configure(
+        version.agent_id, version.id, configured.revision,
+        configured.policy.model_copy(update={"channels": ("h5",)}),
+        subject=owner, trace_id=uuid4(),
+    )
+    changed_status, changed_body = access_request(
+        app, "GET", read_path, headers=bearer("reader-token")
+    )
+    assert changed_status == 200 and isinstance(changed_body, dict)
+    assert changed_body["source_matches_current_configuration"] is False
+    assert changed_body["claim"] == body and changed_body["result"] is None
+    assert changed.revision == configured.revision + 1
+    assert access_request(
+        app, "POST", path, request.model_dump(mode="json"), headers=bearer("reader-token")
+    )[0] == 409
+    snapshot = source.access.policy_snapshot()
+    source.access.replace_role_policies(
+        PermissionDomain.PLATFORM, scenario.manager_id,
+        tuple(replace(item, id=uuid4()) for item in snapshot.policies
+              if item.domain is PermissionDomain.PLATFORM and item.role_id == scenario.manager_id
+              and item.action != "read"),
+        expected_version=snapshot.version, actor_id=owner.id,
+    )
+    assert access_request(app, "GET", read_path, headers=bearer("reader-token"))[0] == 403
+    assert source.services.testing.queries.human.runtime.outbox() == before
+    assert model.contexts == []
 
 
 def test_config_revision_change_rejects_old_claim_replay_and_same_key_rebinding(
