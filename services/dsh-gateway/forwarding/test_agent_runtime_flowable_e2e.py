@@ -57,7 +57,12 @@ from test_conversation_action_execution import routing_database as routing_datab
 from test_conversation_action_execution import runtime_database as runtime_database
 from test_conversation_action_execution import turn_database as turn_database
 from test_conversation_action_migrations import confirmed_start
-from test_platform_integration import http_json, live_gateway, live_platform
+from test_platform_integration import (
+    configured_gateway_profile,
+    http_json,
+    live_gateway,
+    live_platform,
+)
 from test_platform_integration import (
     installed_forwarding_gateway as installed_forwarding_gateway,
 )
@@ -123,7 +128,9 @@ def test_runtime_agent_start_and_task_action_use_real_flowable_once(
             invocation,
         ) as gateway_endpoint,
     ):
-        dispatcher = ConversationActionDispatcher(execution, gateway_endpoint, context_key)
+        dispatcher = ConversationActionDispatcher(
+            execution, gateway_endpoint, context_key, profile=configured_gateway_profile()
+        )
         transport = dispatcher.dispatch(invocation.id)
         assert transport.status == "success" and transport.outcome_unknown is False
         pending = execution.receipt(invocation.id, subject=owner, trace_id=uuid4())
@@ -136,7 +143,9 @@ def test_runtime_agent_start_and_task_action_use_real_flowable_once(
         instance = runtime.instance(link.instance_id)
         assert instance.process_instance_id and instance.workflow_state == "running"
         assert worker.dispatch(link.command_id) == started
-        assert runtime.instance(link.instance_id).process_instance_id == instance.process_instance_id
+        assert (
+            runtime.instance(link.instance_id).process_instance_id == instance.process_instance_id
+        )
         assert len(runtime.list_instances()) == instances_before + 1
         (task,) = TaskObserver(human, engine).synchronize(instance.id)
         assert task.node_id == "review" and task.engine_task_id
@@ -168,7 +177,9 @@ def test_runtime_agent_start_and_task_action_use_real_flowable_once(
         current = execution.receipt(invocation.id, subject=owner, trace_id=uuid4())
         assert current.result.state == "succeeded" and current.result.command_ref == link.command_id
         assert dispatcher.dispatch(invocation.id) == transport
-        assert runtime.instance(link.instance_id).process_instance_id == instance.process_instance_id
+        assert (
+            runtime.instance(link.instance_id).process_instance_id == instance.process_instance_id
+        )
         assert http_json(
             platform_endpoint + f"/v1/conversation-action-invocations/{invocation.id}/receipt",
             token="admin-token",

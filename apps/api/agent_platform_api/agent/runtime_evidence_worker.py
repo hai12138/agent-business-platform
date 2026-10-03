@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.dsh.profile import DshGatewayProfile
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
@@ -35,10 +36,14 @@ class AgentRuntimeTestWorker:
         invocations: AgentInvocationService,
         gateway_endpoint: str,
         context_key: bytes,
+        *,
+        profile: DshGatewayProfile = DshGatewayProfile.PLATFORM_FORWARDING,
     ) -> None:
         self.testing, self.invocations = testing, invocations
         self.repository = testing.repository
-        self.dispatcher = AgentInvocationDispatcher(invocations, gateway_endpoint, context_key)
+        self.dispatcher = AgentInvocationDispatcher(
+            invocations, gateway_endpoint, context_key, profile=profile
+        )
 
     def run(self, identifier: UUID) -> AgentRuntimeTestResult:
         require_standalone_dispatch()

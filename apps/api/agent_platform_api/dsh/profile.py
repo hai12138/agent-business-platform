@@ -12,9 +12,25 @@ from agent_platform_api.capability.models import ContractModel
 class DshGatewayProfile(Enum):
     CONFORMANCE = "1.0.0"
     PLATFORM_FORWARDING = "1.1.0"
+    PLATFORM_FORWARDING_LINUX = "1.1.0-linux-x64"
+
+    @property
+    def forwarding(self) -> bool:
+        return self in (self.PLATFORM_FORWARDING, self.PLATFORM_FORWARDING_LINUX)
+
+    @property
+    def gateway_version(self) -> str:
+        return "1.1.0" if self.forwarding else "1.0.0"
+
+    @property
+    def payload_sha256(self) -> str | None:
+        if self is self.PLATFORM_FORWARDING_LINUX:
+            return LINUX_FORWARDING_PAYLOAD_SHA256
+        return FORWARDING_PAYLOAD_SHA256 if self.forwarding else None
 
 
 FORWARDING_PAYLOAD_SHA256 = "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
+LINUX_FORWARDING_PAYLOAD_SHA256 = "e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672"
 
 type UuidReference = Annotated[
     str,

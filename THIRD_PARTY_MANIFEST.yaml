@@ -47,6 +47,11 @@ components:
     forwarding_gateway_payload_sha256: fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05
     forwarding_gateway_provenance: services/dsh-gateway/forwarding/artifact.lock.json
     forwarding_gateway_evidence: services/dsh-gateway/forwarding/README.md
+    linux_forwarding_gateway_artifact: platform-dsh-gateway-1.1.0-linux-x64-dsh-0.1.6-alpha.2.zip
+    linux_forwarding_gateway_sha256: 7b905a64af355cc0c61318289b2f41be138c90b3d538b114e095680f72927ba7
+    linux_forwarding_gateway_payload_sha256: e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672
+    linux_forwarding_gateway_provenance: services/dsh-gateway/forwarding/linux/artifact.lock.json
+    linux_forwarding_gateway_evidence: services/dsh-gateway/forwarding/linux/README.md
     constraints:
       - Do not modify DSH Core.
       - Consume it only behind the platform-owned DSH Gateway contract.

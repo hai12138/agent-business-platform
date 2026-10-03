@@ -1,0 +1,29 @@
+{
+  "format": "platform-dsh-gateway-artifact-lock/1",
+  "gateway_version": "1.1.0",
+  "target_platform": "linux-x64",
+  "bundle_platform": "linux-x64",
+  "packaging_platform": "win32",
+  "artifact": "platform-dsh-gateway-1.1.0-linux-x64-dsh-0.1.6-alpha.2.zip",
+  "sha256": "7b905a64af355cc0c61318289b2f41be138c90b3d538b114e095680f72927ba7",
+  "payload_sha256": "e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672",
+  "source_url": "https://github.com/deepseek-ai/deepseek-harness.git",
+  "source_tag": "dsh-v0.1.6-alpha.2",
+  "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+  "runtime": "node@24.13.0",
+  "python": "3.12.7",
+  "bundle_image": "docker.io/library/node:24.13.0-bookworm-slim@sha256:46feb5752989c05b8606e6323fbbc3db667d14ade1c24f5d0d44d9ca9909d607",
+  "source_package_manager": "pnpm@11.7.0",
+  "source_lock_sha256": "72523ca50bd34e3e21d07c82e1cedfdb91b17e1bcd83006c645e8dc6e0786fe0",
+  "builds_utc": ["2026-10-03T15:55:03.366986+00:00", "2026-10-03T15:56:16.385155+00:00"],
+  "rebuild": "byte-identical; network-disabled Linux esbuild; clean frozen source; host Git and ZIP packaging",
+  "build_tools": [
+    {"package":"esbuild", "version":"0.28.1", "license":"MIT", "archive":"esbuild-0.28.1.tgz", "sha256":"eb8ef756f8299d16d5c8b35678606d715ba29923f500db7b37c181310eed40a5"},
+    {"package":"@esbuild/linux-x64", "version":"0.28.1", "license":"MIT", "archive":"linux-x64-0.28.1.tgz", "sha256":"9ed00ab5330c94386f3273eda99a1fb0e8f37cfd6cb5270e4ad2fe3527da3546"}
+  ],
+  "runtime_external_packages": [],
+  "tools": ["platform_query", "platform_action"],
+  "windows_artifact": "../artifact.lock.json",
+  "authority": "docs/tasks/CR-S5-RMD-001-public-surfaces-target-and-model.md A2",
+  "evidence": "services/dsh-gateway/forwarding/linux/README.md"
+}

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import time
@@ -26,6 +27,7 @@ from agent_platform_api.agent.domain import AssembledCapability
 from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
 from agent_platform_api.agent.invocation_dispatch import AgentInvocationDispatcher
 from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.dsh.profile import DshGatewayProfile
 from agent_platform_api.main import create_app
 from agent_platform_api.runtime.query_models import InstancePage
 from fastapi import FastAPI
@@ -50,6 +52,14 @@ from test_runtime_postgres import runtime_database as runtime_database
 pytestmark = pytest.mark.integration
 
 
+def configured_gateway_profile() -> DshGatewayProfile:
+    target = os.environ.get("S5_GATEWAY_TARGET", "win32-x64")
+    if target not in ("win32-x64", "linux-x64"):
+        pytest.fail("Unknown explicit test Gateway target")
+    return (DshGatewayProfile.PLATFORM_FORWARDING_LINUX if target == "linux-x64"
+            else DshGatewayProfile.PLATFORM_FORWARDING)
+
+
 @pytest.fixture(scope="session")
 def installed_forwarding_gateway() -> Path:
     configured = os.environ.get("S5_FORWARDING_INSTALL")
@@ -57,15 +67,19 @@ def installed_forwarding_gateway() -> Path:
         pytest.fail("S5_FORWARDING_INSTALL required: this real Gateway gate must not skip")
     installed = Path(configured).resolve(strict=True)
     root = Path(__file__).resolve().parents[3]
-    lock = json.loads(
-        (root / "services/dsh-gateway/forwarding/artifact.lock.json").read_text(encoding="utf-8")
-    )
+    linux = configured_gateway_profile() is DshGatewayProfile.PLATFORM_FORWARDING_LINUX
+    lock_path = root / "services/dsh-gateway/forwarding"
+    lock = json.loads((lock_path / ("linux/artifact.lock.json" if linux else "artifact.lock.json"))
+                      .read_text(encoding="utf-8"))
     assert lock["gateway_version"] == "1.1.0"
-    assert lock["sha256"] == "49faffa334389029be1de42946a1ae73fe130cd08ea509bc01384555461163fc"
+    assert lock["sha256"] == (
+        "7b905a64af355cc0c61318289b2f41be138c90b3d538b114e095680f72927ba7" if linux else
+        "49faffa334389029be1de42946a1ae73fe130cd08ea509bc01384555461163fc"
+    )
     manifest_bytes = (installed / "contents.sha256.json").read_bytes()
     assert hashlib.sha256(manifest_bytes).hexdigest() == lock["payload_sha256"]
     assert (
-        lock["payload_sha256"] == "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
+        lock["payload_sha256"] == configured_gateway_profile().payload_sha256
     )
     manifest = json.loads(manifest_bytes)
     assert isinstance(manifest, dict)
@@ -88,6 +102,8 @@ def installed_forwarding_gateway() -> Path:
     assert provenance["source_tag"] == "dsh-v0.1.6-alpha.2"
     assert provenance["dsh_version"] == "0.1.6-alpha.2"
     assert provenance["runtime"] == "node@24.13.0" and provenance["core_clean"] is True
+    if linux:
+        assert provenance["target_platform"] == provenance["bundle_platform"] == "linux-x64"
     return installed
 
 
@@ -213,9 +229,11 @@ def live_gateway_for_bindings(
         ),
         encoding="utf-8",
     )
+    node = shutil.which("node")
+    assert node is not None, "Explicit Node runtime required"
     process = subprocess.Popen(
         [
-            "node",
+            node,
             str(installed / "gateway.mjs"),
             "0",
             str(configuration),
@@ -253,7 +271,7 @@ def live_gateway_for_bindings(
         assert health["gateway_version"] == "1.1.0" and health["streaming"] == "lifecycle"
         assert (
             health["payload_sha256"]
-            == "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
+            == configured_gateway_profile().payload_sha256
         )
         yield endpoint
     finally:
@@ -305,7 +323,9 @@ def test_real_gateway_dispatch_reaches_authorized_platform_query_and_retains_pg_
             scenario,
         ) as gateway_endpoint,
     ):
-        dispatcher = AgentInvocationDispatcher(scenario.service, gateway_endpoint, context_key)
+        dispatcher = AgentInvocationDispatcher(
+            scenario.service, gateway_endpoint, context_key, profile=configured_gateway_profile()
+        )
         result = dispatcher.dispatch(original.id)
         assert result.status == "success" and result.code is None
         assert result.execution_id == original.execution_id and result.trace_id == original.trace_id

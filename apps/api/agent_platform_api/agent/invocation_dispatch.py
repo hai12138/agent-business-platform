@@ -20,8 +20,14 @@ from .invocations import AgentInvocationService
 class AgentInvocationDispatcher:
     """The Gateway key/configuration is operator-supplied, never a user request field."""
 
-    def __init__(self, service: AgentInvocationService, endpoint: str, context_key: bytes) -> None:
+    def __init__(
+        self, service: AgentInvocationService, endpoint: str, context_key: bytes, *,
+        profile: DshGatewayProfile = DshGatewayProfile.PLATFORM_FORWARDING,
+    ) -> None:
+        if not isinstance(profile, DshGatewayProfile) or not profile.forwarding:
+            raise ValueError("forwarding_gateway_profile_required")
         self.service, self.endpoint, self._context_key = service, endpoint, context_key
+        self._profile = profile
 
     def dispatch(self, invocation_id: UUID) -> CapabilityResult:
         require_standalone_dispatch()
@@ -61,7 +67,7 @@ class AgentInvocationDispatcher:
                 ),
             ),
             authorize=authorize,
-            profile=DshGatewayProfile.PLATFORM_FORWARDING,
+            profile=self._profile,
         )
         # Both admission transactions have committed before network IO. The callback opens its
         # own transaction and repeats current Human/Agent/Business checks against retained IDs.

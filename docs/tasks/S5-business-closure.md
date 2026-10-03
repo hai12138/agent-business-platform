@@ -269,3 +269,68 @@ the approved additive boundary; do not relabel existing evidence or select a
 provider/protocol/credential/budget/egress implicitly. Missing operator composition
 continues to fail closed. The approved Linux Gateway target is also still pending.
 Gate B has not started, and real model/SSO/human visual/PROD gates remain separate.
+
+## A2 continuation — separately pinned Linux Gateway TEST target
+
+Base checkpoint: `3dae1c64f4468967a4cb0257e9b932df1bc72893`. This is independent
+approved A2 work while CP3 remains pending, not Gate B deployment. No DSH Core,
+old Windows build/lock, application image, shared resource or formal design changes.
+
+The new `services/dsh-gateway/forwarding/linux/` build keeps host Git/ZIP packaging
+and runs actual esbuild in the approved Node Linux image, with network disabled,
+read-only source/tools and a fresh output mount. It verifies clean exact upstream
+source and approved tool integrity, bundles the unchanged forwarding sources, and
+retains the original 13-package MIT source/license closure. The Linux-only launcher
+and separately measured artifact identity do not impersonate the Windows payload.
+Two final builds were byte-identical:
+- archive `7b905a64af355cc0c61318289b2f41be138c90b3d538b114e095680f72927ba7`;
+- content manifest `e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672`.
+
+The approved linux-x64 esbuild archive passed its specified SHA-512; actual SHA-256
+is recorded in the target lock. Root source/license inventories reference this
+separate artifact. The image digest and all original Windows pins are unchanged.
+Trusted dispatchers/workers accept an explicit closed Linux profile; original
+Windows forwarding remains their default. No HTTP caller selects a profile/hash.
+Both profiles preserve reference-only input, current authorization, correlated
+receipt and pending/unknown semantics. Wrong-target payloads fail closed.
+
+Fresh evidence under the same ignored closure directory:
+- `a2-linux-red.txt`: missing target build reproduced before implementation.
+  `a2-linux-pin-final.txt`: final two-build/pin/install/platform-refusal gate PASS.
+- `a2-linux-build-a.txt` and `a2-linux-build-b.txt`: matching final measured hashes.
+- `a2-linux-public-tests-final.txt`: **31 passed**, actual pinned Linux image and
+  Gateway, HTTP/SSE/signature/closed IPC/cancel/timeout/unknown/replay/process-restart.
+  Initial 9 failures were the shared test launcher resolving `node` with no PATH;
+  it now uses the exact current Node executable. All assertions remain unchanged.
+- `a2-profile-regression.txt`: **49 passed**, Windows and Linux exact profile
+  admission at the public HTTP/SSE seam. Initial missing-profile failures retained.
+- `a2-linux-pg-flowable-initial.txt`: **3 passed in 22.06s**, actual Linux Gateway,
+  Platform HTTP, isolated PG and Flowable: Query receipt, candidate Start, ordinary
+  availability/Conversation Start and Task confirmation with shared My Work facts.
+  SyntheticVerifier and marker test_adapter remain explicitly test-only. This does
+  not establish three-business/H5/SSO/real model or CP3 acceptance.
+- `a2-windows-linux-artifact-regression.txt`: **29 passed in 58.50s**, unchanged
+  Windows 1.0/1.1 artifacts and public behavior plus Linux build/install. The final
+  pin assertion was subsequently added and its owning build test rerun PASS.
+- `a2-agent-action-regression.txt`: **37 passed in 119.23s**, real isolated PG
+  evidence/dependency/Action/owner/current-authority/atomicity/migration regressions.
+- `a2-api-mypy.txt`: strict **500 files PASS**. API and scoped build/integration
+  Ruff PASS; baseline PASS; REST-only boundary PASS (892 code files). S0 validator
+  retains only its prior organization-mirror and unrelated candidate-pin limits.
+
+The approved Node image's exact runtime binary was copied into the disposable
+Python runner for the combined integration test; its SHA-256 matched source and
+runner. It uses existing runner libraries. An unnecessary library-copy attempt
+failed on Docker symlink resolution before the successful Node check; no package
+installation, host runtime, ACL or security setting was changed. This test runner
+is not a normal delivery image. A transient exec transport disconnect recovered;
+HEAD/ownership/protected hashes were rechecked before continuation.
+
+Required image inventory/security evidence was collected. Installed Docker Scout
+1.18.3 indexed 324 packages and reported 131 findings for the approved Node digest,
+including 3 critical and 56 high (`a2-node-security.md`, original command log retained).
+This is scanner evidence, not an exploitability conclusion or security clearance.
+Formal image delivery requires triage; no silent upgrade or acceptance waiver was
+performed. No real model/provider call, original service stop or volume deletion.
+Gate A/B remain NOT_PASSED; A3, CP3, integrated three-business/Web/H5/anomaly closure,
+independent post-freeze input and formal system delivery remain outstanding.

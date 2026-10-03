@@ -21,7 +21,6 @@ from pydantic import Field, JsonValue, model_validator
 
 from agent_platform_api.capability.models import ContractModel
 from agent_platform_api.dsh.profile import (
-    FORWARDING_PAYLOAD_SHA256,
     DshGatewayProfile,
     require_forwarding_input,
     require_forwarding_receipt,
@@ -118,7 +117,7 @@ class DshRuntimeAdapter:
         self._bindings = {(b.capability_id, b.capability_version): b for b in bindings}
         if len(self._bindings) != len(bindings):
             raise ValueError("duplicate binding")
-        if profile is DshGatewayProfile.PLATFORM_FORWARDING and any(
+        if profile.forwarding and any(
             binding.mode not in ("query", "action") or binding.tool != f"platform_{binding.mode}"
             for binding in bindings
         ):
@@ -211,7 +210,7 @@ class DshRuntimeAdapter:
         if binding is None or binding.mode != request.mode:
             yield terminal("error", "unbound_capability")
             return
-        if self._profile is DshGatewayProfile.PLATFORM_FORWARDING:
+        if self._profile.forwarding:
             try:
                 require_forwarding_input(request.input)
             except ValueError:
@@ -301,10 +300,10 @@ class DshRuntimeAdapter:
                         or metadata["contract"] != WIRE
                         or metadata["streaming"] != "lifecycle"
                         or metadata["runtime"] != "v24.13.0"
-                        or metadata["gateway_version"] != self._profile.value
+                        or metadata["gateway_version"] != self._profile.gateway_version
                         or (
-                            self._profile is DshGatewayProfile.PLATFORM_FORWARDING
-                            and metadata["payload_sha256"] != FORWARDING_PAYLOAD_SHA256
+                            self._profile.forwarding
+                            and metadata["payload_sha256"] != self._profile.payload_sha256
                         )
                     ):
                         raise ValueError("runtime_pin_mismatch")
@@ -318,7 +317,7 @@ class DshRuntimeAdapter:
                         error is not None or raw["outcome_unknown"]
                     ):
                         raise ValueError("invalid_result")
-                    if self._profile is DshGatewayProfile.PLATFORM_FORWARDING:
+                    if self._profile.forwarding:
                         if status == "success":
                             require_forwarding_receipt(
                                 raw["data"],

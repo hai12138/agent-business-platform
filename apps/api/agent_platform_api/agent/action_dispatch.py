@@ -20,9 +20,13 @@ from .errors import AgentError
 
 class ConversationActionDispatcher:
     def __init__(
-        self, service: ConversationActionExecution, endpoint: str, context_key: bytes
+        self, service: ConversationActionExecution, endpoint: str, context_key: bytes, *,
+        profile: DshGatewayProfile = DshGatewayProfile.PLATFORM_FORWARDING,
     ) -> None:
+        if not isinstance(profile, DshGatewayProfile) or not profile.forwarding:
+            raise ValueError("forwarding_gateway_profile_required")
         self.service, self.endpoint, self._context_key = service, endpoint, context_key
+        self._profile = profile
 
     def dispatch(self, invocation_id: UUID) -> CapabilityResult:
         require_standalone_dispatch()
@@ -61,7 +65,7 @@ class ConversationActionDispatcher:
                 ),
             ),
             authorize=authorize,
-            profile=DshGatewayProfile.PLATFORM_FORWARDING,
+            profile=self._profile,
         )
         result = adapter.execute(request, execution_id=invocation.execution_id)
         if result.status == "success":

@@ -15,6 +15,11 @@ This engineering baseline records direct third-party dependencies and their prov
   S5's separate forwarding Gateway 1.1.0 retains the same exact licensed closure and original
   notices; its source/blob/artifact provenance is in `services/dsh-gateway/forwarding/artifact.lock.json`
   and the packaged provenance.json. The original 1.0.0 pin and license record remain unchanged.
+  The approved Linux x64 forwarding target has a separate artifact/payload pin in
+  `services/dsh-gateway/forwarding/linux/artifact.lock.json`, preserving the same DSH
+  notices and MIT workspace closure. Its build-only @esbuild/linux-x64 0.28.1 package
+  is MIT and is not included in the runtime ZIP. Node and Debian notices belong to
+  their separate pinned image; no image-security acceptance is implied by this notice.
 - **Keycloak 26.7.4** — Apache License 2.0. Configuration belongs to the platform deployment; no upstream core fork is created.
 - **PyCasbin 1.43.0** — Apache License 2.0. The platform owns its authorization model, policy, interface, and tests.
 - **SimpleEval 1.0.8** — MIT License. Verified PyCasbin transitive dependency; preserve its MIT notice. Only the adapter's fixed model is evaluated, never user-supplied matcher expressions.

@@ -30,7 +30,7 @@ async function fixture(handler, { callbackTimeoutMs = 2000 } = {}) {
   callback_timeout_ms: callbackTimeoutMs }));
   const children = [];
   async function start() {
-    const child = spawn('node', [process.env.DSH_FORWARD_GATEWAY, '0', config, join(directory, 'state')], {
+    const child = spawn(process.execPath, [process.env.DSH_FORWARD_GATEWAY, '0', config, join(directory, 'state')], {
       windowsHide: true, cwd: directory, stdio: ['ignore', 'pipe', 'pipe'],
       env: { SystemRoot: process.env.SystemRoot ?? '', TEMP: process.env.TEMP ?? '',
         DSH_GATEWAY_CONTEXT_KEY: contextKey, DSH_PLATFORM_FORWARD_KEY: forwardKey },

@@ -42,7 +42,10 @@ from agent_platform_api.agent.entry import AgentEntryService, AgentRuntimeAdmini
 from agent_platform_api.agent.entry_domain import AgentEntryPolicy, HumanEntrySelector
 from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
 from agent_platform_api.agent.invocations import AgentInvocationService
-from agent_platform_api.agent.model_policy import AgentTestModelBinding, AgentTestModelPolicies
+from agent_platform_api.agent.model_policy import (
+    AgentTestModelBinding,
+    AgentTestModelPolicies,
+)
 from agent_platform_api.agent.router import AgentRouter, IntentClassification
 from agent_platform_api.agent.routing import ConversationRouting
 from agent_platform_api.agent.runtime_evidence import AgentRuntimeTesting
@@ -72,7 +75,9 @@ from agent_platform_api.persistence.agent_availability_migrations import (
 from agent_platform_api.persistence.agent_availability_repository import (
     PostgresAgentAvailabilityRepository,
 )
-from agent_platform_api.persistence.agent_entry_repository import PostgresAgentEntryRepository
+from agent_platform_api.persistence.agent_entry_repository import (
+    PostgresAgentEntryRepository,
+)
 from agent_platform_api.persistence.agent_invocation_migrations import (
     AgentInvocationMigrationRunner,
 )
@@ -85,17 +90,23 @@ from agent_platform_api.persistence.agent_runtime_evidence_migrations import (
 from agent_platform_api.persistence.agent_runtime_evidence_repository import (
     PostgresAgentRuntimeEvidenceRepository,
 )
-from agent_platform_api.persistence.conversation_repository import PostgresConversationRepository
+from agent_platform_api.persistence.conversation_repository import (
+    PostgresConversationRepository,
+)
 from agent_platform_api.persistence.conversation_task_action_migrations import (
     ConversationTaskActionMigrationRunner,
 )
-from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
+from agent_platform_api.persistence.identity_repository import (
+    PostgresIdentityRepository,
+)
 from agent_platform_api.persistence.role_repository import (
     PostgresBusinessRoleRepository,
     PostgresPlatformRoleRepository,
 )
 from agent_platform_api.persistence.routing_repository import PostgresRoutingRepository
-from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+from agent_platform_api.persistence.runtime_diagnostics import (
+    PostgresRuntimeDiagnostics,
+)
 from agent_platform_api.persistence.turn_repository import PostgresTurnRepository
 from agent_platform_api.role.service import PlatformRoleService
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher
@@ -126,7 +137,12 @@ from test_conversation_action_execution import (
 from test_conversation_action_execution import routing_database as routing_database
 from test_conversation_action_execution import runtime_database as runtime_database
 from test_conversation_action_execution import turn_database as turn_database
-from test_platform_integration import http_json, live_gateway_for_bindings, live_platform
+from test_platform_integration import (
+    configured_gateway_profile,
+    http_json,
+    live_gateway_for_bindings,
+    live_platform,
+)
 from test_platform_integration import (
     installed_forwarding_gateway as installed_forwarding_gateway,
 )
@@ -480,7 +496,10 @@ def test_ordinary_portal_start_and_task_action_use_real_flowable(
             ),
         ) as gateway_endpoint,
     ):
-        evidence = AgentRuntimeTestWorker(testing, invocations, gateway_endpoint, context_key).run(
+        evidence = AgentRuntimeTestWorker(
+            testing, invocations, gateway_endpoint, context_key,
+            profile=configured_gateway_profile(),
+        ).run(
             claim.id
         )
         assert evidence.state == "passed" and evidence.coverage.kind == "selected_query"
@@ -607,7 +626,9 @@ def test_ordinary_portal_start_and_task_action_use_real_flowable(
             subject=starter,
             trace_id=uuid4(),
         )
-        dispatcher = ConversationActionDispatcher(execution, gateway_endpoint, context_key)
+        dispatcher = ConversationActionDispatcher(
+            execution, gateway_endpoint, context_key, profile=configured_gateway_profile()
+        )
         start_transport = dispatcher.dispatch(start_invocation.id)
         assert start_transport.status == "success" and start_transport.outcome_unknown is False
         pending_start = execution.receipt(start_invocation.id, subject=starter, trace_id=uuid4())

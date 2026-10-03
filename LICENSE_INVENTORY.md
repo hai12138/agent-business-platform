@@ -60,3 +60,14 @@ byte-identical: archive SHA-256 `49faffa334389029be1de42946a1ae73fe130cd08ea509b
 content-manifest SHA-256 `fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05`.
 The 1.0.0 archive/provenance remain retained separately. Distribution must preserve the same DSH,
 vendor and Node license/notice obligations; this TEST integration artifact is not PROD approval.
+
+## S5 approved Linux forwarding target
+
+CR-S5-RMD-001 A2 approves the separate Linux x64 target. Its 13-package DSH MIT
+closure and original notices are retained; the original Windows pins stay intact.
+`services/dsh-gateway/forwarding/linux/artifact.lock.json` records the actual two-build
+archive/payload hashes. Build-only @esbuild/linux-x64 0.28.1 declares MIT, is checked
+against the approved SHA-512 and measured SHA-256, and is excluded from the runtime ZIP.
+Preserve esbuild/Node/image license materials when distributing their separate build
+or runtime packages. The pinned Node image's OS inventory and security scan are retained
+in the S5 task evidence; vulnerability findings are not a clean-security or PROD claim.
