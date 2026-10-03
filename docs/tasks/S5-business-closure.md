@@ -467,3 +467,73 @@ This independent regression consolidation is PASS_WITH_LIMITATIONS. Overall S5
 closure remains FAIL: Gate A NOT_PASSED, Gate B NOT_STARTED; CP3 approval, independent
 third Business, final S5 Web/H5/anomaly E2E, A3 transport/composition and the named
 external/visual gates remain outstanding. No acceptance criterion was waived.
+
+## A3 offline client and local mapping continuation
+
+The coordinator supplied the user's 2026-10-03 17:32:26 consolidated approval.
+One retry each successfully created `provider_http.py` and appended the already
+implemented CP4/CP5 route/evidence facts to the local implementation map. No Figma
+tool/file or product design was changed. A separate CP3 patch was rejected by
+automatic approval review, which treated the relayed approval as untrusted and
+continued applying the earlier pending-CR restriction. The entire CP3 patch was
+not applied: no My Work service/endpoint/auth routing/CR status change exists.
+The coordinator requested direct user confirmation and explicitly instructed no
+CP3 retry; only independent A3/mapping verification continued.
+
+The A3 client now has explicit configuration admission, exact canonical evidence,
+non-secret credential references, HTTPS-only destination, bounded input/response,
+correlated request/context/evidence hashes and closed Router/Analyst output checks.
+It performs one attempt per call, with no redirect/retry/proxy default. Cancellation,
+elapsed read deadline, malformed/unknown response and post-dispatch failure cannot
+be promoted to success. Credential faults and cleanup diagnostics are redacted;
+invalid header tokens, duplicate JSON keys and non-finite JSON fail closed.
+
+This is an offline-tested transport implementation, not production composition:
+no route/worker imports or installs it, no real secret or operator model configuration
+was read, no model endpoint was contacted and no fee/egress approval was inferred.
+The candidate `s5-structured-json/1` seam is not a claim of supplier compatibility.
+Budget metadata/limits are transmitted and returned usage is checked; real upstream
+hard-budget enforcement remains unverified. Caller-owned durable claims and current
+authority remain necessary before any future potentially billed dispatch. Existing
+test_adapter serialization, stored evidence and SQL constraints remain unchanged;
+full persisted real_provider discrimination/Port composition is still outstanding.
+
+Fresh evidence under the same ignored closure directory:
+- `a3-http-offline-red.txt`: **7 failed / 21 passed**, exposing missing task-output
+  validation, EOF cancellation/deadline races and credential/cleanup diagnostic leaks.
+- `a3-http-header-red.txt`: **2 failed / 3 passed**, exposing Unicode/DEL header tokens.
+- `a3-http-offline-final.txt`: **103 passed**, 35 HTTP-boundary and 68 configuration
+  checks. HTTP tests replace HTTPS with in-memory doubles and make any DNS/socket
+  attempt a test failure. All credentials/data/usage figures are synthetic.
+- `a3-http-offline-regression.txt`: **130 passed in 1.77s**, including unchanged exact
+  model-policy and absent-runtime-composition HTTP checks at final client source.
+- `a3-http-lint.txt`: full API/tests Ruff PASS; `a3-http-mypy.txt`: **504 files PASS**.
+  Baseline, whitespace and REST-only Workflow boundary (901 code files) PASS.
+
+All 1014 inputs recorded for the prior 1379-test API/445-test Web/18-test Gateway
+validation still match. The added isolated client/tests have the fresh evidence
+above; existing production paths did not change, so costly suites/browser/build
+were not repeated. No new full-suite combined count is claimed. The current 37
+protected paths remain unchanged and unstaged. Only verified client/tests, the local
+mapping appendix and this task record are included in the checkpoint.
+
+## Product-wide progress — bounded implementation versus acceptance
+
+This summary follows the current S1 closure, S2/S3/S4 acceptance records, S5 active
+closure and frozen baselines. Historical deferred entries superseded by later
+phases are not treated as current defects. No percentage or whole-product PASS.
+
+| Module | Implemented / verified | Remaining boundary |
+| --- | --- | --- |
+| Engineering foundation | Repository, locked dependencies, build/test baseline and isolated engines implemented and checked | Organization mirror, image security triage and normal persistent system delivery remain external/delivery work |
+| Identity / organization / roles / permissions (S1) | Core identities, bindings, roles, current authorization/data scopes and scoped UI implemented; staged PG/API acceptance exists | Customer SSO/realm/browser acceptance and full Audit Center are not established |
+| Dynamic Business modeling (S2) | Generic Draft, structured proposals, Human confirmation, dependency requirements and immutable Frozen versions implemented; PG/API/browser vertical verified | Real-language/model quality and complete product editor/catalog coverage remain limited |
+| Workflow / Tasks / Instances (S3) | Shared Runtime facts, task actions, events, exceptions and fixed-version workflows implemented; isolated real Flowable/PG acceptance exists | Production release, capacity, persistence/backup/restart and complete cross-entry product acceptance remain separate |
+| Capability / external integration (S4) | Governed API/DB capabilities, bindings, TEST evidence, callbacks/reconciliation and Outbox paths implemented; controlled HTTP/PG/Flowable tests passed | Customer-system acceptance, general external-source synchronization and complete admin surfaces are not claimed |
+| Agent / Analyst / Web-H5 (S5) | Assembly, TEST availability, conversations, confirmations/recovery, global My Work/H5 navigation and exact Agent TEST implemented with scoped evidence; model HTTPS boundary offline-tested | Agent-scoped My Work CP3 remains blocked; real-provider persistence/composition, independent third Business and final three-business/Web/H5/anomaly E2E remain incomplete |
+| Later stages (S6/S7 and related V1 gates) | Some design/preview surfaces exist; no complete runtime or production acceptance claim | Full knowledge/RAG/model governance, generic plugin/multichannel runtime, release/PROD and complete cost/quota/audit capabilities are future scope, not this checkpoint's regression defects |
+
+Overall S5 closure remains FAIL. Gate A is NOT_PASSED and Gate B NOT_STARTED.
+Next required decision is trusted direct CP3 authorization; independent third-Business
+input is requested only after Core freeze. Real provider/protocol/endpoint/credential/
+budget/data-egress, SSO and human visual acceptance remain separately gated.

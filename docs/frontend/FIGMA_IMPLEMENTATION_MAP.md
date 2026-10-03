@@ -443,3 +443,20 @@ screenshots is not human approval, real SSO, persistence/restart proof or full A
 Remaining Agent detail/model-policy/version/TEST/availability screens, complete discovery paging,
 directory source density, Portal/My Work/Timeline/H5 and real API visual validation remain OPEN.
 No old Mock/Hybrid or protected audit evidence is rewritten as a real-integration pass.
+
+### S5 business closure CP4/CP5 — implemented route connections
+
+Checkpoint `8b69c7d` connects the existing H5 Portal and Conversation to
+`/my-work?channel=h5` and shared `/h5/instances/:id` facts, preserving mobile return
+navigation. There is no new `/h5/my-work` route or separate mobile Task store.
+Agent Builder TEST opens `/testing?agent=<id>&revision=<draft revision>` and
+`RealAgentRuntimeTest`, which uses the exact frozen Agent version/configuration and
+retained TEST claim/result. Missing configuration/version blocks submission;
+refresh reads retained evidence and never repeats a test automatically.
+
+Evidence: `.local/s5-remediation/f1-browser-fixture-20261003152507187-3072637e`
+contains 14 passing HTTP transport-double checks and scoped screenshots, including
+H5 shared work/navigation and exact Agent TEST. This is not formal API/SSO/model,
+human visual approval, full S5 E2E or a blanket replacement of the prior rows.
+Agent-scoped My Work remains separately tracked under CR-S5-CLOSURE-001.
+This entry records implementation state only; no Figma design or product meaning changes.
