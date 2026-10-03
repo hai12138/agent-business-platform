@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.dsh.profile import DshGatewayProfile
+from agent_platform_api.dsh.profile import DshGatewayProfile, forwarding_payload
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
@@ -41,6 +41,7 @@ class AgentRuntimeTestWorker:
     ) -> None:
         self.testing, self.invocations = testing, invocations
         self.repository = testing.repository
+        self._gateway_payload = forwarding_payload(profile)
         self.dispatcher = AgentInvocationDispatcher(
             invocations, gateway_endpoint, context_key, profile=profile
         )
@@ -162,6 +163,7 @@ class AgentRuntimeTestWorker:
                 receipt_ref=receipt.result_ref,
                 receipt_hash=snapshot_hash(receipt.model_dump(mode="json")),
                 model_evidence_hash=claim.model_evidence_hash,
+                gateway_payload_sha256=self._gateway_payload,
                 gateway_result_hash=snapshot_hash(delivered.model_dump(mode="json")),
                 coverage=AgentRuntimeQueryCoverage(capability=selected, channel=claim.channel),
                 actor_id=claim.actor_id,

@@ -11,6 +11,7 @@ class AgentRuntimeActionTestMigrationRunner:
 
     def up(self) -> None:
         self._execute("0045_agent_runtime_action_test.up.sql")
+        self._execute("0047_action_test_linux_target.up.sql")
 
     def down(self) -> None:
         """Refuse retained Action test causes; operational rollback closes admission only."""

@@ -50,6 +50,7 @@ from agent_platform_api.persistence.agent_runtime_evidence_repository import (
     PostgresAgentRuntimeEvidenceRepository,
 )
 from fastapi import Request, Response
+from gateway_evidence_assertions import assert_retained_target_migration
 from test_access_http import SyntheticVerifier
 from test_access_postgres import DSN, validated_test_dsn
 from test_agent_router_security import RecordingIntent
@@ -71,9 +72,13 @@ from test_conversation_action_execution import runtime_database as runtime_datab
 from test_conversation_action_execution import start_action_scenario as start_action_scenario
 from test_conversation_action_execution import turn_database as turn_database
 from test_platform_integration import (
+    configured_gateway_profile,
+    live_gateway_for_capability,
+    live_platform,
+)
+from test_platform_integration import (
     installed_forwarding_gateway as installed_forwarding_gateway,
 )
-from test_platform_integration import live_gateway_for_capability, live_platform
 
 pytestmark = pytest.mark.integration
 
@@ -201,7 +206,8 @@ def test_action_only_agent_test_requires_explicit_confirmation_and_retains_real_
         ) as gateway_endpoint,
     ):
         worker = AgentRuntimeActionTestWorker(
-            action_testing, execution, gateway_endpoint, context_key
+            action_testing, execution, gateway_endpoint, context_key,
+            profile=configured_gateway_profile(),
         )
         attempt = worker.route(claim.id)
         assert attempt.claim_id == claim.id and attempt.claim_hash == claim.integrity_hash
@@ -265,6 +271,7 @@ def test_action_only_agent_test_requires_explicit_confirmation_and_retains_real_
         assert delivery.invocation_hash == invocation.integrity_hash
         assert delivery.actor_id == owner.id and delivery.trace_id == claim.trace_id
         assert delivery.gateway_version == "1.1.0"
+        assert delivery.gateway_payload_sha256 == configured_gateway_profile().payload_sha256
         assert delivery.receipt == execution.receipt(invocation.id, subject=owner, trace_id=uuid4())
         assert delivery.receipt.result.state == "pending"
         assert delivery.receipt_hash == snapshot_hash(delivery.receipt.model_dump(mode="json"))
@@ -279,6 +286,7 @@ def test_action_only_agent_test_requires_explicit_confirmation_and_retains_real_
         assert runtime.receipt(link.command_id).state == "pending"
         assert repository.delivery(claim.id) == delivery
         assert PostgresAgentRuntimeActionTestRepository(scenario.dsn).delivery(claim.id) == delivery
+        assert_retained_target_migration(scenario.dsn, "action")
         assert worker.dispatch(claim.id) == delivery
         assert len(forwarded) == 1
         assert testing.repository.result(claim.id) is None

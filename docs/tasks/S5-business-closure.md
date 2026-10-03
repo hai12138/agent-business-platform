@@ -334,3 +334,33 @@ Formal image delivery requires triage; no silent upgrade or acceptance waiver wa
 performed. No real model/provider call, original service stop or volume deletion.
 Gate A/B remain NOT_PASSED; A3, CP3, integrated three-business/Web/H5/anomaly closure,
 independent post-freeze input and formal system delivery remain outstanding.
+
+## A2 follow-up — truthful retained target evidence
+
+Post-checkpoint review found a coverage gap in `8323cf1`: the actual transport
+validated the Linux pin, but Query TEST result and Action TEST delivery constructors
+still inherited the Windows-only retained default. The earlier three engine tests
+passed without asserting this field; they did not establish truthful retained target
+identity. A new assertion reproduced the wrong pin (`a2-retained-pin-red.txt`).
+
+The workers now persist their closed trusted forwarding profile's exact pin. The
+unchanged Windows default remains readable with unchanged JSON/hash semantics.
+Approved A2 target admission is extended through additive migrations 0046/0047;
+old migrations and every other source/receipt/authority constraint are unchanged.
+No existing row is rewritten. Downgrade validates the old constraint atomically and
+refuses retained Linux facts. The owning runtime TEST contract records these pins.
+
+Validation in the same labelled isolated runner/database:
+- `a2-retained-pin-final.txt`: **2 passed, 5 deselected in 14.96s** — actual Linux
+  Gateway/Platform/PG Query evidence followed by ordinary real-Flowable work, and
+  Action-only TEST Human confirmation/delivery. Both assert exact persisted pin
+  and repository readback. Both exercise idempotent migration, unchanged JSON,
+  failed downgrade preserving history, and unknown/null pin SQL refusal through
+  copied constraints without immutable-row triggers masking the result.
+- `a2-retained-pin-regression.txt`: **25 passed in 32.28s** — existing retained
+  claim/dependency/migration/current-authority and both-target profile regressions.
+- `a2-retained-pin-mypy.txt`: **500 files PASS**; scoped Ruff, diff whitespace and
+  baseline validator PASS. No full-suite or browser rerun is claimed for this
+  backend-only correction; prior evidence retains its original source scope.
+
+This correction does not reopen CP3 or pass Gate A/B, real-model, SSO or visual gates.

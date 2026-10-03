@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.dsh.profile import DshGatewayProfile
+from agent_platform_api.dsh.profile import DshGatewayProfile, forwarding_payload
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
@@ -34,6 +34,7 @@ class AgentRuntimeActionTestWorker:
     ) -> None:
         self.actions, self.execution = actions, execution
         self.testing, self.repository = actions.testing, actions.repository
+        self._gateway_payload = forwarding_payload(profile)
         self.dispatcher = ConversationActionDispatcher(
             execution, gateway_endpoint, context_key, profile=profile
         )
@@ -136,6 +137,7 @@ class AgentRuntimeActionTestWorker:
                 execution_link_hash=link.integrity_hash,
                 receipt=forwarded,
                 receipt_hash=snapshot_hash(forwarded.model_dump(mode="json")),
+                gateway_payload_sha256=self._gateway_payload,
                 gateway_result_hash=snapshot_hash(delivered.model_dump(mode="json")),
                 actor_id=claim.actor_id,
                 trace_id=claim.trace_id,

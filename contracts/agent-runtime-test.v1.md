@@ -65,6 +65,15 @@ CASCADE. Tested up/down/up restores the guards. No startup migration or automati
 
 ## Evidence boundary
 
+Approved A2 target admission also retains the actual trusted forwarding profile's payload pin.
+Query results and Action deliveries admit only the frozen Windows 1.1.0 payload
+`fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05` or separately
+reviewed Linux payload `e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672`.
+Wire version remains 1.1.0. The operator selects the profile; request DTOs cannot select it.
+Additive migrations 0046/0047 preserve previous constraints and all retained JSON/hashes.
+Their downgrade rejects existing Linux evidence atomically instead of relabelling/deleting it.
+Reading an existing result preserves its original target even if worker composition later changes.
+
 Integration checks use real isolated PostgreSQL, the pinned built Gateway and signed Platform
 HTTP forwarding. Test OIDC/model/Workflow Ports remain explicit substitutes; these checks do not
 claim the complete real Flowable E2E, human visual approval or S5 acceptance.

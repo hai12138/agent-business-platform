@@ -11,6 +11,7 @@ class AgentRuntimeEvidenceMigrationRunner:
 
     def up(self) -> None:
         self._execute("0040_agent_runtime_evidence.up.sql")
+        self._execute("0046_runtime_evidence_linux_target.up.sql")
 
     def down(self) -> None:
         """Disposable fixture only; operational rollback retains TEST claims and evidence."""

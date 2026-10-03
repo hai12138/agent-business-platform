@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import Field
 
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.dsh.profile import ForwardingPayload
 
 from .action_execution_domain import ConversationActionReceipt
 
@@ -46,9 +47,9 @@ class AgentRuntimeActionDelivery(Definition):
     receipt: ConversationActionReceipt
     receipt_hash: str = Field(pattern="^[a-f0-9]{64}$")
     gateway_version: Literal["1.1.0"] = "1.1.0"
-    gateway_payload_sha256: Literal[
+    gateway_payload_sha256: ForwardingPayload = (
         "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
-    ] = "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
+    )
     gateway_result_hash: str = Field(pattern="^[a-f0-9]{64}$")
     actor_id: UUID
     trace_id: UUID

@@ -32,6 +32,20 @@ class DshGatewayProfile(Enum):
 FORWARDING_PAYLOAD_SHA256 = "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
 LINUX_FORWARDING_PAYLOAD_SHA256 = "e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672"
 
+type ForwardingPayload = Literal[
+    "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05",
+    "e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672",
+]
+
+
+def forwarding_payload(profile: DshGatewayProfile) -> ForwardingPayload:
+    """Closed persisted identity of an admitted forwarding target."""
+    if profile is DshGatewayProfile.PLATFORM_FORWARDING:
+        return "fd1dab0ecf95de844cab0b2b474a2fba14d8653ca311e070fb02d32183404c05"
+    if profile is DshGatewayProfile.PLATFORM_FORWARDING_LINUX:
+        return "e12d9dba1c8c28c2fe27a88defbb13383845a4946cf0625af304904d6224f672"
+    raise ValueError("forwarding_gateway_profile_required")
+
 type UuidReference = Annotated[
     str,
     Field(pattern=r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),

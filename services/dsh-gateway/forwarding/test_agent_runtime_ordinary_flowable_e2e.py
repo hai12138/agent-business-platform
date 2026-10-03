@@ -114,6 +114,7 @@ from agent_platform_api.runtime.queries import RuntimeQueries
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
 from agent_platform_api.runtime.task_observer import TaskObserver
+from gateway_evidence_assertions import assert_retained_target_migration
 from publication_fixtures import publication_scenario
 from test_access_http import SyntheticVerifier, access_request, bearer
 from test_access_postgres import DSN, validated_test_dsn
@@ -503,6 +504,9 @@ def test_ordinary_portal_start_and_task_action_use_real_flowable(
             claim.id
         )
         assert evidence.state == "passed" and evidence.coverage.kind == "selected_query"
+        assert evidence.gateway_payload_sha256 == configured_gateway_profile().payload_sha256
+        assert PostgresAgentRuntimeEvidenceRepository(dsn).result(claim.id) == evidence
+        assert_retained_target_migration(dsn, "query")
         assert evidence.coverage.capability == capabilities[query_publication.id]
         assert claim.agent_version_id == version.id and evidence.claim_id == claim.id
         evidence_conversation = conversations.get(
