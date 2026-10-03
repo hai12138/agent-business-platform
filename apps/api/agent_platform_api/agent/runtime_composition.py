@@ -20,6 +20,9 @@ from agent_platform_api.persistence.agent_runtime_action_test_repository import 
 from agent_platform_api.persistence.agent_runtime_evidence_repository import (
     PostgresAgentRuntimeEvidenceRepository,
 )
+from agent_platform_api.persistence.conversation_operations_repository import (
+    PostgresConversationOperationsRepository,
+)
 from agent_platform_api.persistence.conversation_repository import PostgresConversationRepository
 from agent_platform_api.persistence.routing_repository import PostgresRoutingRepository
 from agent_platform_api.persistence.turn_repository import PostgresTurnRepository
@@ -35,6 +38,7 @@ from .conversation import ConversationService
 from .entry import AgentEntryService, AgentRuntimeAdministration
 from .invocations import AgentInvocationService
 from .model_policy import AgentTestModelPolicies
+from .operations import ConversationOperationRecovery
 from .router import AgentRouter, IntentClassification
 from .routing import ConversationRouting
 from .runtime_action_test_admission import AgentRuntimeActionTestAdmission
@@ -56,6 +60,7 @@ class AgentRuntimeServices:
     confirmations: ConversationActions
     execution: ConversationActionExecution
     testing: AgentRuntimeTesting
+    operations: ConversationOperationRecovery
 
 
 class _ExactPolicyIntent:
@@ -146,4 +151,7 @@ def build_agent_runtime_services(
         confirmations=confirmations,
         execution=execution,
         testing=testing,
+        operations=ConversationOperationRecovery(
+            PostgresConversationOperationsRepository(dsn), confirmations, execution, invocations
+        ),
     )

@@ -421,7 +421,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if method in ("GET", "POST") and re.fullmatch(r"/v1/conversations/[^/]+/messages", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/conversations/[^/]+/turns/[^/]+(?:/interaction)?", path
+        r"/v1/conversations/[^/]+/turns/[^/]+(?:/(?:interaction|operations))?", path
     ):
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/conversations/[^/]+/turns/[^/]+/cancel", path):

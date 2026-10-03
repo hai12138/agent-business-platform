@@ -163,6 +163,16 @@ class ConversationActions:
             self._confirmed_current(invocation, subject, trace_id)
             return invocation
 
+    def read_offer(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> ActionOffer:
+        with self.repository.transaction():
+            offer = self.repository.offer(identifier)
+            confirmation = self.repository.confirmation(offer.id)
+            if confirmation is None:
+                self._current(offer, subject, trace_id)
+            else:
+                self._confirmed_current(confirmation, subject, trace_id)
+            return offer
+
     def _confirmed_current(
         self, invocation: ConfirmedActionInvocation, subject: Subject, trace_id: UUID
     ) -> None:

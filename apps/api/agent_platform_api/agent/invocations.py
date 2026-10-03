@@ -152,6 +152,12 @@ class AgentInvocationService:
                 self._visible(previous, current, subject)
             return invocation
 
+    def get(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> AgentInvocation:
+        with self.repository.transaction():
+            invocation = self.repository.get(identifier)
+            self._current(invocation, subject, trace_id, active=False)
+            return invocation
+
     def receipt(
         self, identifier: UUID, *, subject: Subject, trace_id: UUID
     ) -> AgentInvocationReceipt:

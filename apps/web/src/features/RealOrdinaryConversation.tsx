@@ -5,6 +5,7 @@ import { DataError } from '../data/contracts';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
 import type { RuntimeProjection } from '../data/workflow-runtime';
 import type { ConversationInteractionChoice, ConversationInteractionView } from '../data/conversation-interaction';
+import type { RetainedMessage, RetainedOperation } from '../data/conversation-recovery';
 import { platform } from '../data/service';
 import { Alert, Button, Card, Empty, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
@@ -95,6 +96,11 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const [subjectId, setSubjectId] = useState<string>();
   const [text, setText] = useState('');
   const [sent, setSent] = useState<string[]>([]);
+  const [history, setHistory] = useState<RetainedMessage[]>([]);
+  const [recovered, setRecovered] = useState<RetainedOperation[]>([]);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [historyRead, setHistoryRead] = useState(0);
+  const recoveryGeneration = useRef(0);
   const [turn, setTurn] = useState<RuntimeTurn>();
   const [interaction, setInteraction] = useState<OrdinaryInteraction>();
   const [view, setView] = useState<ConversationInteractionView>();
@@ -116,7 +122,52 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const [busy, setBusy] = useState(false);
   useEffect(() => { active.current = true; return () => { active.current = false; submission.current?.close(); }; }, []);
   const actionOpen = Boolean(offer) && receipt?.state !== 'succeeded' && receipt?.state !== 'failed';
-  useEffect(() => { if (!conversationId) return; let active = true; Promise.all([runtime.subject(), runtime.get(conversationId)]).then(([subject, value]) => { if (active) { if (value.ownerId !== subject) throw new DataError('permission', '会话不属于当前主体'); setSubjectId(subject); setConversation(value); } }).catch(reason => { if (active) setError(messageOf(reason)); }); return () => { active = false; }; }, [conversationId, runtime]);
+  useEffect(() => {
+    if (!conversationId) return; let valid = true;
+    setHistoryReady(false);
+    Promise.all([runtime.subject(), runtime.get(conversationId)]).then(async ([subject, value]) => {
+      if (!valid) return;
+      if (value.ownerId !== subject) throw new DataError('permission', '会话不属于当前主体');
+      setSubjectId(subject); setConversation(value);
+      const messages = await runtime.messages(conversationId, subject);
+      if (!valid) return;
+      setHistory(messages); setSent([]);
+      const latest = messages.at(-1);
+      if (latest) {
+        const [current, operations] = await Promise.all([runtime.turnStatus(conversationId, latest.turnId), runtime.operations(conversationId, latest.turnId, subject)]);
+        if (!valid) return;
+        setTurn(current); setRecovered(operations);
+      }
+      setHistoryReady(true);
+    }).catch(reason => { if (valid) setError(messageOf(reason)); });
+    return () => { valid = false; };
+  }, [conversationId, runtime, historyRead]);
+  async function restoreTurn(turnId: string) {
+    if (!subjectId || busy || actionOpen) return;
+    const generation = ++recoveryGeneration.current;
+    setBusy(true); setError('');
+    try {
+      const [current, operations] = await Promise.all([runtime.turnStatus(conversationId, turnId), runtime.operations(conversationId, turnId, subjectId)]);
+      if (!active.current || generation !== recoveryGeneration.current) return;
+      submission.current?.close(); submission.current = undefined;
+      setView(undefined); setInteraction(undefined); setQueryResult(undefined); setOffer(undefined); setOfferView(undefined);
+      setPendingInvocation(''); setReceipt(undefined); setConfirmationStarted(false); setTimeline('');
+      setTurn(current); setRecovered(operations);
+    } catch (reason) { if (active.current && generation === recoveryGeneration.current) { setRecovered([]); setError(messageOf(reason)); } }
+    finally { if (active.current && generation === recoveryGeneration.current) setBusy(false); }
+  }
+  function restoreOffer(operation: Extract<RetainedOperation, { kind: 'action' }>) {
+    if (!view || busy || actionOpen || operation.confirmationId) return;
+    try {
+      const choice = view.choices.find(item => item.publicationId === operation.offer.request.publication_id);
+      if (!choice) throw new DataError('permission', '该动作当前不可办理，请重新读取');
+      const target = operation.offer.request.target;
+      const index = choice.projections.findIndex(item => target.kind === 'start' ? item.kind === 'start' && item.value.deployment.id === target.deployment_id : item.kind === 'task' && item.value.task.id === target.task_id);
+      const selected = runtime.actionSelection(choice, index);
+      submission.current?.close(); submission.current = new ConversationActionSubmission(runtime, operation.offer);
+      setInteraction(selected); setOfferView(structuredClone(selected)); setOffer(submission.current.snapshot); setConfirmationStarted(false); setError('');
+    } catch (reason) { setError(messageOf(reason)); }
+  }
   useEffect(() => {
     if (!turn) return; let valid = true, attempts = 0;
     let timer: number | undefined;
@@ -171,7 +222,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
     return () => { valid = false; window.clearTimeout(timer); };
   }, [pendingInvocation, receipt?.state === 'succeeded' || receipt?.state === 'failed' || receipt?.state === 'outcome_unknown', runtime, receiptRead]);
   async function send(event: { preventDefault(): void }) {
-    event.preventDefault(); if (!conversation || !text.trim() || busy || actionOpen) return; setBusy(true); setError('');
+    event.preventDefault(); if (!conversation || !historyReady || !text.trim() || busy || actionOpen) return; setBusy(true); setError(''); setRecovered([]); ++recoveryGeneration.current;
     try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); if (!active.current) return; submission.current?.close(); submission.current = undefined; setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setView(undefined); setQueryResult(undefined); queryKeys.current.clear(); setOfferView(undefined); setOffer(undefined); setValues({}); setComment(''); setTarget(''); setConfirmationStarted(false); setPendingInvocation(''); setReceipt(undefined); setTimeline(''); const fresh = await runtime.get(conversation.id); if (active.current) setConversation(fresh); }
     catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
   }
@@ -216,10 +267,12 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   }
   return <RuntimeEndUserFrame mobile={mobile} title="Agent 对话" subjectId={subjectId} agentId={conversation?.agentId}><header className="user-heading"><div><h1>{conversation?.title || 'Agent 对话'}</h1><p>发送只提交消息。业务动作需要单独核对并确认，待处理回执不是办理成功。</p></div></header>
     {!conversationId ? <Empty title="请从 Portal 进入" description="普通入口只打开 runtime 会话。" action={<Link href={mobile ? '/h5' : '/portal'}>返回 Portal</Link>} /> : !conversation && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-conversation" title={conversation?.title || '会话'}>
-      <div className="user-message-list">{sent.map((item, index) => <div className="user-message from-user" key={index}><strong>你</strong><p>{item}</p></div>)}
+      <div className="user-message-list">{history.map(item => <div className="user-message from-user" key={item.id}><strong>你</strong><p>{item.text}</p><Button variant="ghost" disabled={busy || actionOpen} onClick={() => void restoreTurn(item.turnId)}>查看本轮记录</Button></div>)}{sent.map((item, index) => <div className="user-message from-user" key={index}><strong>你</strong><p>{item}</p></div>)}
       {view && <div className="user-message"><strong>Agent</strong><p>{view.response.text}</p>{view.response.clarification && view.response.clarification !== view.response.text && <p>{view.response.clarification}</p>}</div>}</div>
       {view && <div className="user-task-actions">{view.choices.flatMap(choice => choice.projections.map((projection, index) => <Button key={choice.publicationId + ':' + index} variant="secondary" disabled={busy || actionOpen} onClick={() => void select(choice, index)}>{choice.name} · {projection.kind === 'instances' ? '查询记录' : projection.kind === 'instance' ? projection.value.summary.id : projection.kind === 'task' ? projection.value.task.id : projection.value.deployment.id}</Button>))}</div>}
       {queryResult && <ConversationQueryResult projection={queryResult} />}
+      {recovered.map(operation => operation.kind === 'query' ? <Card key={operation.id} title="已保留的查询">{operation.result ? <ConversationQueryResult projection={operation.result} /> : <p>查询结果尚待核实；读取记录不会重新发起查询。</p>}</Card> : <Card key={operation.offer.id} title={operation.confirmationId ? '已确认的动作' : '待确认的动作'}>{operation.receipt ? <Alert tone={operation.receipt.state === 'succeeded' ? 'green' : 'amber'}>{receiptLabel(operation.receipt)}</Alert> : <p>{operation.confirmationId ? '确认已保留，执行结果尚待核实。' : '服务端保留了准备输入，尚未确认执行。'}</p>}{operation.offer.taskId && <p>Human Task {operation.offer.taskId}</p>}{!operation.confirmationId && <Button variant="secondary" disabled={!view || busy || actionOpen} onClick={() => restoreOffer(operation)}>核对已准备的输入</Button>}</Card>)}
+      {!!recovered.length && turn && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => void restoreTurn(turn.id)}>重新读取本轮记录</Button>}
       {interaction && <ConversationActionPanel view={offerView ?? interaction} values={values} comment={comment} target={target} offer={offer} busy={busy} confirmationStarted={confirmationStarted} onChange={(id, value) => { if (!offer && !busy) setValues(current => ({ ...current, [id]: value })); }} onComment={setComment} onTarget={setTarget} onPrepare={() => void prepare()} onEdit={() => { if (busy || confirmationStarted) return; submission.current?.close(); submission.current = undefined; setOfferView(undefined); setOffer(undefined); setError(''); }} />}
       <Button type="button" disabled={!offer || Boolean(receipt) || Boolean(pendingInvocation) || busy} onClick={() => void confirm()}>确认执行</Button>
       {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : 'amber'} title={receiptLabel(receipt)}>{offer?.taskId && <p>同一 Human Task {offer.taskId}</p>}</Alert>}
@@ -229,7 +282,8 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       {interactionError && <Alert tone="amber"><p>{interactionError}</p><Button variant="secondary" className="spaced" disabled={responseWaiting || busy} onClick={() => setResponseRead(value => value + 1)}>重新读取回复</Button></Alert>}
       {pendingInvocation && !receiptWaiting && receipt?.state !== 'succeeded' && receipt?.state !== 'failed' && receipt?.state !== 'outcome_unknown' && <Button variant="secondary" disabled={busy} onClick={() => setReceiptRead(value => value + 1)}>重新读取回执</Button>}
       {error && <Alert tone="red">{error}</Alert>}
-      <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!text.trim() || busy || actionOpen}>发送</Button></div></form>
+      {!historyReady && error && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => setHistoryRead(value => value + 1)}>重新读取会话历史</Button>}
+      <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={!historyReady || busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!historyReady || !text.trim() || busy || actionOpen}>发送</Button></div></form>
     </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={mobile ? '/h5/my-work' : '/my-work'}>打开 My Work</Link></Card></aside></div>}
   </RuntimeEndUserFrame>;
 }

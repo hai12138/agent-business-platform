@@ -36,9 +36,28 @@ selection, rejects source/hash/revision mismatch and refuses a set beyond the ex
 Agent configuration bound rather than partially assembling it. Freeze/test/execute independently
 revalidate dependencies. UI cancellation never changes the draft; applying is an explicit save.
 
-## Remaining approved surfaces
+## Owner Turn operations recovery (closure CP2)
 
-CR-S5-RMD-001 also authorizes owner Turn operations recovery. That surface remains unimplemented.
+GET `/v1/conversations/{conversation_id}/turns/{turn_id}/operations` accepts bounded
+`limit=1..100` and `offset>=0`. Its closed response contains the exact Conversation/Turn,
+authorized retained Action offers with optional confirmation/current command receipt, and Query
+invocations with optional currently visible receipt. `next_offset` advances over the underlying
+stable operation page, including omitted ineligible rows; there is no inaccessible total.
+Current enabled owner and stored-mode entry are checked before listing. Each operation reuses
+its current capability/target authorization; executed Actions validate the retained command's
+original source and current authority without requiring a completed Task to be executable.
+Denied operations are omitted; changed or unknown source associations fail closed. GET does not
+prepare, confirm, enqueue, dispatch, call a model or grant authority. Existing authorization audit
+writes remain. No migration or new permission is introduced.
+
+The ordinary client reads persisted messages and the latest original Turn/operations after
+remount. Older Turns are read explicitly. Retained unconfirmed offers require a fresh explicit
+Human confirmation; confirmed/unknown operations are only read, never automatically replayed.
+Reads are bounded, correlate owner/Conversation/Turn/offer/invocation and reject partial recovery
+at the page ceiling. Browser state and authentication changes isolate late results.
+
+## TEST status evidence boundary
+
 Safe Agent TEST status readback is implemented at CP3, but positive PostgreSQL/HTTP verification
 remains NOT_RUN. Its states are projections of existing records, not a new durable state machine.
 `routing_completed` is not proof of Query/Gateway completion; a dispatch without trusted result is

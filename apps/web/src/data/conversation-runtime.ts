@@ -3,6 +3,7 @@ import { platformId } from './access';
 import { decodeRuntimeField, decodeRuntimeProjection } from './workflow-runtime';
 import type { RuntimeAction, RuntimeField, RuntimeValue } from './workflow-runtime-contract';
 import { decodeConversationInteraction, type ConversationInteractionChoice } from './conversation-interaction';
+import { readRetainedMessages, readRetainedOperations } from './conversation-recovery';
 
 export interface RuntimeConversation {
   id: string;
@@ -60,6 +61,8 @@ const object = (value: unknown) => {
 /** Ordinary runtime conversations only. Candidate TEST entry is a different API and is not used here. */
 export class ConversationRuntimeClient {
   constructor(private readonly transport: Transport) {}
+  messages(conversationId: string, ownerId: string) { return readRetainedMessages(this.transport, conversationId, ownerId); }
+  operations(conversationId: string, turnId: string, ownerId: string) { return readRetainedOperations(this.transport, conversationId, turnId, ownerId); }
   async subject(): Promise<string> {
     const row = object(await this.transport.request('/access/session'));
     if (row.subject_type !== 'human') throw new DataError('permission', '普通入口仅接受当前已认证 Human User');

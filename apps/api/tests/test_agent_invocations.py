@@ -20,18 +20,34 @@ from test_conversation_service import conversation_database as conversation_data
 from test_conversation_turns import turn_database as turn_database
 from test_runtime_postgres import runtime_database as runtime_database
 
+from agent_platform_api.agent.action_confirmations import ConversationActions
+from agent_platform_api.agent.action_execution import ConversationActionExecution
+from agent_platform_api.agent.action_projection import BusinessActionProjection
 from agent_platform_api.agent.gateway_authentication import VerifiedForward
 from agent_platform_api.agent.invocations import AgentInvocationService, QueryInvocationRequest
+from agent_platform_api.agent.operations import ConversationOperationRecovery, RetainedQuery
 from agent_platform_api.agent.router import AgentRouter
 from agent_platform_api.agent.routing import ConversationRouting
 from agent_platform_api.agent.turn import ConversationTurns
 from agent_platform_api.agent.turn_domain import MessageRequest
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.persistence.action_confirmation_migrations import (
+    ActionConfirmationMigrationRunner,
+)
+from agent_platform_api.persistence.action_confirmation_repository import (
+    PostgresActionConfirmationRepository,
+)
+from agent_platform_api.persistence.action_execution_repository import (
+    PostgresActionExecutionRepository,
+)
 from agent_platform_api.persistence.agent_invocation_migrations import (
     AgentInvocationMigrationRunner,
 )
 from agent_platform_api.persistence.agent_invocation_repository import (
     PostgresAgentInvocationRepository,
+)
+from agent_platform_api.persistence.conversation_operations_repository import (
+    PostgresConversationOperationsRepository,
 )
 from agent_platform_api.persistence.routing_repository import PostgresRoutingRepository
 from agent_platform_api.persistence.turn_repository import PostgresTurnRepository
@@ -115,3 +131,35 @@ def test_query_forwarding_uses_one_owner_bound_persisted_intent_and_retained_res
     with pytest.raises(AccessDeniedError):
         service.receipt(intent.id, subject=source.subject, trace_id=uuid4())
     assert (runtime.list_instances(), runtime.pending_commands(), runtime.outbox()) == facts
+    migration = ActionConfirmationMigrationRunner(agent_invocation_database)
+    migration.up()
+    try:
+        actions = ConversationActions(
+            PostgresActionConfirmationRepository(agent_invocation_database),
+            routing,
+            BusinessActionProjection(
+                source.services.publications, scenario.queries.queries, scenario.queries.authority
+            ),
+        )
+        recovery = ConversationOperationRecovery(
+            PostgresConversationOperationsRepository(agent_invocation_database),
+            actions,
+            ConversationActionExecution(
+                PostgresActionExecutionRepository(agent_invocation_database), actions
+            ),
+            service,
+        )
+        recovered = recovery.list(
+            scenario.conversation.id, turn.id, subject=owner, trace_id=uuid4()
+        )
+        assert recovered.next_offset is None and len(recovered.items) == 1
+        operation = recovered.items[0]
+        assert isinstance(operation, RetainedQuery)
+        assert operation.invocation == intent and operation.receipt == result
+        with pytest.raises(AccessDeniedError):
+            recovery.list(
+                scenario.conversation.id, turn.id, subject=source.subject, trace_id=uuid4()
+            )
+        assert (runtime.list_instances(), runtime.pending_commands(), runtime.outbox()) == facts
+    finally:
+        migration.down()

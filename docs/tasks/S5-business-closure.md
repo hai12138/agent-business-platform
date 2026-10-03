@@ -112,3 +112,40 @@ CP3's missing authoritative Agent My Work transport requires an additional bound
 public interface decision. `CR-S5-CLOSURE-001-agent-my-work-read.md` contains the
 reviewable proposal; approval was requested. Do not implement it while pending.
 CP2/CP4/CP5 continue within existing approvals.
+
+## CP2 checkpoint — retained Conversation recovery
+
+Continuation verified HEAD `4d4d8816d93925731097744543c00876c5dde7af`, the 17
+existing implementation paths, and all 37 protected hashes unchanged. The CP1
+checkpoint is `4d4d881`; its earlier "no checkpoint" sentence is historical.
+The original PG/runner IDs, run labels, namespace, readonly source, tmpfs data,
+no host ports and database/user identity were rechecked before fixture writes.
+No shared process, container, volume or security setting was changed.
+
+Approved A1 owner Turn operations now reads retained offers, confirmations, Query
+invocations and current receipts with current owner/entry/capability/target checks.
+Executed Task reads retain original command/Task identity and current authority.
+The ordinary Conversation restores persisted messages/latest Turn after remount,
+reads older Turns explicitly, and requires Human confirmation for an unconfirmed
+retained offer. Recovery GETs never send messages, call models or execute Actions.
+No schema, migration, dependency, permission or Figma change.
+
+Fresh evidence in `.local/s5-closure/cp0-20261003-1340/cp2-resume-*`:
+- Real isolated PostgreSQL: 18 recovery/confirmation/execution/HTTP tests plus
+  15 original atomicity/integrity/migration/Start compatibility tests passed.
+  Workflow and identity ports are synthetic; not real Flowable or SSO evidence.
+- Web full suite: 75 files / 428 tests passed; lint, typecheck and build passed.
+  Existing large bundle warnings remain. API strict mypy: 499 source files passed.
+- Ruff passed after correcting one existing uncommitted test's line length.
+  The first Ruff command could not cache on the readonly source mount; the rerun
+  used `--no-cache`. No mount or security setting was relaxed.
+- Baseline validator and REST-only Workflow boundary passed (881 code files).
+- Browser `f1-browser-fixture-20261003144328373-2a551308`: all 10 checks passed,
+  including refresh GET-only recovery and explicit confirmation of retained input.
+  Source hashes/result/screenshots retained; dedicated port 52863, owned browser
+  and server closed. Scoped recovery screenshot inspected. This is explicitly
+  PUBLIC_UI_SERVICE_TRANSPORT_DOUBLE_ONLY, not formal API/SSO/Gateway/model proof
+  or human visual approval.
+
+CP3 remains pending CR-S5-CLOSURE-001. Next authorized work is CP4 and CP5;
+Gate A/B remain NOT_PASSED, and no third Business or model configuration is invented.

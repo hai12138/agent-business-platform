@@ -15,6 +15,7 @@ from .agent.entry import AgentEntryService, AgentRuntimeAdministration
 from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
 from .agent.invocation_api import router as agent_invocation_router
+from .agent.operations_api import router as conversation_operations_router
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
 from .agent.runtime_administration_api import router as agent_runtime_administration_router
@@ -154,6 +155,7 @@ def create_app(
     application.include_router(conversation_interaction_router)
     application.include_router(agent_invocation_router)
     application.include_router(conversation_action_router)
+    application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
@@ -260,6 +262,7 @@ def create_app(
         application.state.agent_invocations = agent_runtime_services.invocations
         application.state.conversation_actions = agent_runtime_services.confirmations
         application.state.conversation_action_execution = agent_runtime_services.execution
+        application.state.conversation_operations = agent_runtime_services.operations
     if machine_administration is not None:
         application.state.machine_administration = machine_administration
     application.add_exception_handler(IdentityNotFoundError, identity_not_found)

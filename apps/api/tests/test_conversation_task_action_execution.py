@@ -4,6 +4,8 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+from starlette.types import Receive, Scope, Send
+from test_access_http import SyntheticVerifier, access_request, bearer
 from test_access_postgres import DSN
 from test_conversation_task_action_confirmation import TaskActionScenario
 from test_conversation_task_action_confirmation import (
@@ -36,17 +38,31 @@ from agent_platform_api.agent.action_confirmation_domain import (
 from agent_platform_api.agent.action_confirmations import ConversationActions
 from agent_platform_api.agent.action_execution import ConversationActionExecution
 from agent_platform_api.agent.action_projection import TaskTarget
+from agent_platform_api.agent.capability_queries import BusinessCapabilityQueries
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.gateway_authentication import VerifiedForward
+from agent_platform_api.agent.invocations import AgentInvocationService
+from agent_platform_api.agent.operations import ConversationOperationRecovery, RetainedAction
+from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import PermissionDomain
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.main import create_app
 from agent_platform_api.persistence.action_confirmation_repository import (
     PostgresActionConfirmationRepository,
 )
 from agent_platform_api.persistence.action_execution_repository import (
     PostgresActionExecutionRepository,
+)
+from agent_platform_api.persistence.agent_invocation_migrations import (
+    AgentInvocationMigrationRunner,
+)
+from agent_platform_api.persistence.agent_invocation_repository import (
+    PostgresAgentInvocationRepository,
+)
+from agent_platform_api.persistence.conversation_operations_repository import (
+    PostgresConversationOperationsRepository,
 )
 from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
 from agent_platform_api.persistence.role_repository import PostgresPlatformRoleRepository
@@ -347,6 +363,7 @@ def test_matching_confirmation_retry_recovers_retained_task_without_another_effe
     assert (
         queries.human.runtime.outbox(), repository.events(invocation.id), engine.writes
     ) == before
+
     for changed in (
         {"offer_hash": "0" * 64},
         {"expected_conversation_revision": invocation.request.expected_conversation_revision + 1},
@@ -402,3 +419,113 @@ def test_matching_confirmation_retry_recovers_retained_task_without_another_effe
     assert (
         queries.human.runtime.outbox(), repository.events(invocation.id), engine.writes
     ) == before
+
+
+def test_owner_operation_recovery_reads_original_completed_task_and_omits_revoked_operations(
+    task_action_scenario: TaskActionScenario,
+) -> None:
+    scenario = task_action_scenario
+    owner = scenario.source.subject
+    migration = AgentInvocationMigrationRunner(scenario.dsn)
+    migration.up()
+    try:
+        confirmations, offer, invocation = confirmed_task(scenario)
+        execution = ConversationActionExecution(
+            PostgresActionExecutionRepository(scenario.dsn), confirmations
+        )
+        queries = scenario.source.services.testing.queries
+        recovery = ConversationOperationRecovery(
+            PostgresConversationOperationsRepository(scenario.dsn), confirmations, execution,
+            AgentInvocationService(
+                PostgresAgentInvocationRepository(scenario.dsn), scenario.routing,
+                BusinessCapabilityQueries(
+                    scenario.source.services.publications, queries,
+                    scenario.source.services.testing.authorization,
+                ),
+            ),
+        )
+        extra = confirmations.prepare(
+            scenario.conversation.id, scenario.turn.id,
+            offer.request.model_copy(update={"idempotency_key": "another-unconfirmed-offer"}),
+            subject=owner, trace_id=uuid4(),
+        )
+        before = (queries.human.runtime.outbox(), queries.human.runtime.pending_commands())
+        first = recovery.list(
+            scenario.conversation.id, scenario.turn.id,
+            subject=owner, trace_id=uuid4(), limit=1,
+        )
+        assert first.next_offset == 1 and len(first.items) == 1
+        second = recovery.list(
+            scenario.conversation.id, scenario.turn.id,
+            subject=owner, trace_id=uuid4(), limit=1, offset=1,
+        )
+        assert second.next_offset is None and len(second.items) == 1
+        assert {item.offer.id for item in (*first.items, *second.items)
+                if isinstance(item, RetainedAction)} == {offer.id, extra.id}
+        assert (queries.human.runtime.outbox(), queries.human.runtime.pending_commands()) == before
+        with pytest.raises(AccessDeniedError):
+            recovery.list(
+                scenario.conversation.id, scenario.turn.id,
+                subject=scenario.source.other, trace_id=uuid4(),
+            )
+        pending = execution.execute(VerifiedForward(
+            invocation_ref=invocation.id, execution_id=invocation.execution_id,
+            trace_id=invocation.trace_id, mode="action",
+        ))
+        engine = TaskEngine()
+        engine.record = Record(
+            id=scenario.observation.engine_task_id,
+            definition_id=scenario.observation.definition_id,
+            instance_id=scenario.observation.process_instance_id,
+        )
+        assert TaskDispatcher(queries.actions, engine, admission=execution).dispatch(
+            pending.result.command_ref
+        ).state == "succeeded"
+        authority = scenario.source.services.publications.authority
+        app = create_app(access_application=AccessApplication(
+            authority.repository, authority.directory, SyntheticVerifier(), authority.authorization
+        ))
+        app.state.conversation_operations = recovery
+        path = f"/v1/conversations/{scenario.conversation.id}/turns/{scenario.turn.id}/operations"
+        execution_before = (
+            queries.human.runtime.outbox(),
+            execution.repository.events(invocation.id),
+            engine.writes,
+        )
+        status, body = access_request(app, "GET", path, headers=bearer("reader-token"))
+        assert status == 200 and isinstance(body, dict)
+        expected = recovery.list(
+            scenario.conversation.id, scenario.turn.id, subject=owner, trace_id=uuid4()
+        )
+        assert body == expected.model_dump(mode="json")
+        assert len(expected.items) == 1
+        item = expected.items[0]
+        assert isinstance(item, RetainedAction)
+        assert item.offer == offer and item.confirmation == invocation
+        assert item.receipt is not None and item.receipt.result.state == "succeeded"
+        assert item.receipt.result.command_ref == pending.result.command_ref
+        assert access_request(app, "GET", path)[0] == 401
+        async def with_query(scope: Scope, receive: Receive, send: Send) -> None:
+            route, _, query = str(scope["path"]).partition("?")
+            await app({**scope, "path": route, "query_string": query.encode()}, receive, send)
+
+        assert access_request(
+            with_query, "GET", path + "?limit=101", headers=bearer("reader-token")
+        )[0] == 422
+        snapshot = scenario.source.access.policy_snapshot()
+        scenario.source.access.replace_role_policies(
+            PermissionDomain.BUSINESS, scenario.source.role_id,
+            tuple(replace(policy, id=uuid4()) for policy in snapshot.policies
+                  if policy.domain is PermissionDomain.BUSINESS
+                  and policy.role_id == scenario.source.role_id
+                  and policy.resource_type != "business_capability"),
+            expected_version=snapshot.version, actor_id=owner.id,
+        )
+        hidden = recovery.list(
+            scenario.conversation.id, scenario.turn.id, subject=owner, trace_id=uuid4()
+        )
+        assert hidden.items == ()
+        assert (queries.human.runtime.outbox(), execution.repository.events(invocation.id),
+                engine.writes) == execution_before
+    finally:
+        migration.down()

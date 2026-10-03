@@ -2,6 +2,7 @@
 import { createRoot } from 'react-dom/client';
 import { ConversationRuntimeClient } from '../src/data/conversation-runtime';
 import { DataError } from '../src/data/contracts';
+import { accessToken } from '../src/data/access';
 import { RealOrdinaryConversation, RealOrdinaryPortal } from '../src/features/RealOrdinaryConversation';
 import { useLocation } from '../src/ui/router';
 import { AgentDetail, Agents } from '../src/features/Agents';
@@ -64,6 +65,13 @@ const runtime = new ConversationRuntimeClient({ async request(path, method = 'GE
   if (path.startsWith('/agent-runtime-entries?')) return [{ configuration_id: id, configuration_revision: 1,
     agent_id: id, name: '隔离目录 Agent', description: '合成公开契约，只验证界面与客户端', agent_version_id: id,
     agent_hash: 'a'.repeat(64), capabilities: [{ publication_id: id, name: '合成 Start', kind: 'Action' }] }];
+  if (path.includes('/messages?')) return new URLSearchParams(window.location.search).has('recover') && current === id ? [{ id, conversation_id: id, turn_id: id, owner_id: id, role: 'user', text: '刷新前已保存的申请' }] : [];
+  if (path.includes('/operations?')) {
+    const recovering = new URLSearchParams(window.location.search).get('recover');
+    const offer = { id, conversation_id: id, turn_id: id, owner_id: id, conversation_revision: 2, integrity_hash: 'ab'.repeat(32), request: { publication_id: id, target: { kind: 'start', deployment_id: id }, expected_conversation_revision: 2, idempotency_key: 'retained-offer', fields: { [field]: '刷新前准备的输入' } } };
+    const confirmation = { id, offer_id: id, offer_hash: offer.integrity_hash, conversation_id: id, turn_id: id, owner_id: id, execution_id: id, request: { offer_hash: offer.integrity_hash, expected_conversation_revision: 2, idempotency_key: 'retained-confirmation', confirmed: true } };
+    return { conversation_id: current, turn_id: current, next_offset: null, items: recovering && current === id ? [{ kind: 'action', offer, confirmation: recovering === 'offered' ? null : confirmation, receipt: recovering === 'offered' ? null : { invocation_ref: id, execution_id: id, mode: 'action', result: { kind: 'action', state: 'succeeded' } } }] : [] };
+  }
   if (path.endsWith('/messages')) return { id: current, conversation_id: current, conversation_revision: 2 };
   if (/\/turns\/[^/]+$/.test(path)) return { id: current, conversation_id: current, conversation_revision: 2,
     revision: 3, status: new URLSearchParams(window.location.search).get('scenario') === 'failed' ? 'failed' : 'completed' };
@@ -95,8 +103,9 @@ const runtime = new ConversationRuntimeClient({ async request(path, method = 'GE
   return { id: current, owner_id: id, agent_id: id, mode: 'runtime', channel: 'web', title: current === id ? '隔离会话 A' : '隔离会话 B', revision: 2 };
 } });
 
-declare global { interface Window { s5FixtureCalls: typeof calls } }
+declare global { interface Window { s5FixtureCalls: typeof calls; s5FixtureReauthenticate(): void } }
 window.s5FixtureCalls = calls;
+window.s5FixtureReauthenticate = () => accessToken.recheck();
 function FixtureRoot() {
   const location = useLocation();
   if (location.includes('agent-centre=1')) {
