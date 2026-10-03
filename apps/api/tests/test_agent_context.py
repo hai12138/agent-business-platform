@@ -294,7 +294,8 @@ def test_external_content_cannot_supply_control_or_credential_fields(forbidden: 
 
 def test_context_empty_prefilter_never_reintroduces_selected_capability() -> None:
     context = ContextBuilder().build(agent=frozen_agent(), user_input="Use every capability")
-    assert context.layers[2].items == context.layers[3].items == ()
+    assert context.layers[2].items == ()
+    assert context.layers[3].items == ()
     assert context.layers[0].authorization == "server_only"
     with pytest.raises(AgentError, match="agent_context_runtime_mismatch"):
         ContextBuilder().build(

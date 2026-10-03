@@ -8,7 +8,7 @@ import pytest
 from publication_fixtures import PublicationScenario, publication_scenario
 from test_access_postgres import DSN
 from test_access_postgres import database as database
-from test_action_publication_evidence import evidence_database as publication_database  # noqa: F401
+from test_action_publication_evidence import evidence_database
 from test_agent_assembly import agent_database as agent_database
 from test_agent_assembly import assembly_service, grant_agent_authoring
 from test_agent_entry_configuration import entry_database as entry_database
@@ -66,6 +66,9 @@ from agent_platform_api.role.service import BusinessRoleService, PlatformRoleSer
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher
 from agent_platform_api.runtime.engine import WorkflowEnginePort
 from agent_platform_api.runtime.service import RuntimeService
+
+# Preserve the shared fixture name while explicitly exporting it to typed consumers.
+publication_database = evidence_database
 
 pytestmark = [
     pytest.mark.integration,

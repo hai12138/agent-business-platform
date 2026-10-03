@@ -24,8 +24,8 @@ from agent_platform_api.integrations.credentials import EnvironmentCredentialRes
 
 @pytest.mark.parametrize("kind", ["Event", "Action"])
 def test_signed_callback_binds_exact_source_capability_service_and_freshness(
-    monkeypatch, kind: Literal["Event", "Action"]
-):
+    monkeypatch: pytest.MonkeyPatch, kind: Literal["Event", "Action"]
+) -> None:
     service_id, secret_ref = uuid4(), uuid4()
     binding = CallbackBinding(
         id=uuid4(),

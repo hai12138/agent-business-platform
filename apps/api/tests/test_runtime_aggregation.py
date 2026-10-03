@@ -16,7 +16,12 @@ from agent_platform_api.business.domain import TaskActionName
 from agent_platform_api.organization.domain import OrganizationStatus
 from agent_platform_api.organization.service import OrganizationService
 from agent_platform_api.persistence.organization_repository import PostgresOrganizationRepository
-from agent_platform_api.runtime.domain import BusinessStart, FieldValue, RuntimeConflict
+from agent_platform_api.runtime.domain import (
+    BusinessStart,
+    CommandReceipt,
+    FieldValue,
+    RuntimeConflict,
+)
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
 from agent_platform_api.runtime.tasks import HumanTask, TaskObservation
 
@@ -158,7 +163,7 @@ def test_concurrent_opposite_results_reserve_only_one_round(runtime_database: st
     scenario = aggregation_scenario(runtime_database, "any_one")
     task = observe_synthetic_engine(scenario)
 
-    def submit(index: int):
+    def submit(index: int) -> CommandReceipt | None:
         try:
             return scenario.submit(
                 task.id,

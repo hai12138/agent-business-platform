@@ -5,7 +5,8 @@ from dataclasses import dataclass
 
 from agent_platform_api.business.domain import Blueprint, ResourceKind
 
-from .graph import ControlledGraph, DeploymentNotReady
+from .graph import ControlledGraph
+from .graph import DeploymentNotReady as DeploymentNotReady
 
 
 @dataclass(frozen=True)

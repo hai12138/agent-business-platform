@@ -1,5 +1,7 @@
 import { DataError } from './contracts';
 import { platformId } from './access';
+import { decodeRuntimeField } from './workflow-runtime';
+import type { RuntimeAction, RuntimeField, RuntimeValue } from './workflow-runtime-contract';
 
 export interface RuntimeConversation {
   id: string;
@@ -18,13 +20,27 @@ export interface RuntimeTurn { id: string; conversationId: string; revision: num
 export interface OrdinaryInteraction {
   kind: 'start' | 'task';
   publicationId: string;
-  fields: { id: string; label: string }[];
+  fields: RuntimeField[];
   deploymentId?: string;
   taskId?: string;
   instanceId?: string;
   expectedTaskRevision?: number;
+  action?: RuntimeAction;
 }
-export interface PreparedActionOffer { id: string; integrityHash: string; conversationRevision: number; taskId?: string }
+export interface ActionPreparation {
+  publication_id: string;
+  target: { kind: 'start'; deployment_id: string } | { kind: 'task_action'; task_id: string };
+  fields: Record<string, RuntimeValue>;
+  expected_conversation_revision: number;
+  idempotency_key: string;
+  expected_task_revision?: number;
+  target_user_id?: string | null;
+  comment?: string;
+}
+export interface PreparedActionOffer {
+  id: string; integrityHash: string; conversationRevision: number; taskId?: string;
+  conversationId: string; turnId: string; request: ActionPreparation;
+}
 interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
 const object = (value: unknown) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new DataError('validation', '会话回执无效');
@@ -74,19 +90,34 @@ export class ConversationRuntimeClient {
       const task = object(projection.task);
       const revision = task.revision;
       if (!Number.isInteger(revision)) throw new DataError('validation', '任务版本无效');
-      return { kind: 'task', publicationId, taskId: platformId(String(task.id)), instanceId: platformId(String(task.instance_id)), expectedTaskRevision: Number(revision), fields };
+      const actions = projection.actions;
+      if (!Array.isArray(actions) || actions.length !== 1) throw new DataError('conflict', '需要唯一的当前任务动作');
+      const action = readAction(actions[0]);
+      return { kind: 'task', publicationId, taskId: platformId(String(task.id)), instanceId: platformId(String(task.instance_id)), expectedTaskRevision: Number(revision), fields, action };
     }
     throw new DataError('validation', '当前投影不是发起或任务动作');
   }
-  async prepareOffer(conversationId: string, turnId: string, interaction: OrdinaryInteraction, request: { expectedRevision: number; idempotencyKey: string; fields: Record<string, string> }): Promise<PreparedActionOffer> {
-    const shared = { publication_id: interaction.publicationId, fields: request.fields, expected_conversation_revision: request.expectedRevision, idempotency_key: request.idempotencyKey };
-    const body = interaction.kind === 'start'
-      ? { ...shared, target: { kind: 'start', deployment_id: interaction.deploymentId } }
-      : { ...shared, target: { kind: 'task_action', task_id: interaction.taskId }, expected_task_revision: interaction.expectedTaskRevision, comment: '' };
+  async prepareOffer(conversationId: string, turnId: string, interaction: OrdinaryInteraction, request: { expectedRevision: number; idempotencyKey: string; fields: Record<string, RuntimeValue>; comment?: string; targetUserId?: string | null }): Promise<PreparedActionOffer> {
+    if (interaction.kind === 'task') {
+      const action = interaction.action;
+      if (!action?.enabled) throw new DataError('permission', '当前任务动作不可用，请重新读取');
+      if (action.requires_reason && !request.comment?.trim()) throw new DataError('validation', '请填写处理原因');
+      const requiresTarget = ['transfer', 'delegate', 'add_participant'].includes(action.action);
+      if (requiresTarget ? !request.targetUserId || !action.eligible_target_ids.includes(request.targetUserId) : Boolean(request.targetUserId)) throw new DataError('validation', '请选择当前允许的处理人');
+    }
+    if (Object.keys(request.fields).some(id => !interaction.fields.some(field => field.id === id && !field.readonly))) throw new DataError('validation', '字段不属于当前可编辑范围');
+    for (const field of interaction.fields) if (!field.readonly) validateValue(field, Object.hasOwn(request.fields, field.id) ? request.fields[field.id] : field.value);
+    const defaults = Object.fromEntries(interaction.fields.filter(field => !field.readonly && field.value !== null).map(field => [field.id, field.value]));
+    const shared = { publication_id: interaction.publicationId, fields: { ...defaults, ...request.fields }, expected_conversation_revision: request.expectedRevision, idempotency_key: request.idempotencyKey };
+    const body: ActionPreparation = interaction.kind === 'start'
+      ? { ...shared, target: { kind: 'start', deployment_id: platformId(interaction.deploymentId) } }
+      : { ...shared, target: { kind: 'task_action', task_id: platformId(interaction.taskId) }, expected_task_revision: interaction.expectedTaskRevision, target_user_id: request.targetUserId ? platformId(request.targetUserId) : null, comment: request.comment ?? '' };
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/action-offers', 'POST', body));
     const hash = String(row.integrity_hash);
-    if (!/^[a-f0-9]{64}$/.test(hash) || !Number.isInteger(row.conversation_revision)) throw new DataError('validation', '动作确认摘要无效');
-    return { id: platformId(String(row.id)), integrityHash: hash, conversationRevision: Number(row.conversation_revision), taskId: interaction.taskId };
+    if (!/^[a-f0-9]{64}$/.test(hash) || row.conversation_revision !== request.expectedRevision || row.conversation_id !== conversationId || row.turn_id !== turnId || canonical(row.request) !== canonical(body)) throw new DataError('validation', '动作确认摘要与当前输入不一致');
+    // Retain a detached, server-verified snapshot, not the editor's mutable state.
+    const prepared: ActionPreparation = { ...body, fields: { ...body.fields }, target: { ...body.target } };
+    return { id: platformId(String(row.id)), integrityHash: hash, conversationRevision: Number(row.conversation_revision), taskId: interaction.taskId, conversationId, turnId, request: prepared };
   }
   async timeline(instanceId: string) {
     const row = object(await this.transport.request('/business-instances/' + platformId(instanceId) + '/timeline'));
@@ -116,9 +147,67 @@ export function completedActionReceipt(receipt: RuntimeActionReceipt) {
   return receipt;
 }
 
+/** One explicit Human confirmation. Network retries never generate a new intent/key. */
+export class ConversationActionSubmission {
+  private active = true;
+  private pending?: Promise<{ id: string }>;
+  private result?: { id: string };
+  readonly snapshot: PreparedActionOffer;
+  constructor(private readonly client: ConversationRuntimeClient, offer: PreparedActionOffer) {
+    this.snapshot = Object.freeze({ ...offer, request: Object.freeze({ ...offer.request, fields: Object.freeze({ ...offer.request.fields }), target: Object.freeze({ ...offer.request.target }) }) });
+  }
+  submit(): Promise<{ id: string }> {
+    if (!this.active) return Promise.reject(new DataError('conflict', '会话已变化，请重新读取当前记录'));
+    if (this.result) return Promise.resolve(this.result);
+    this.pending ??= this.client.confirm(this.snapshot.id, {
+      offerHash: this.snapshot.integrityHash,
+      expectedConversationRevision: this.snapshot.conversationRevision,
+      idempotencyKey: 'confirm-' + this.snapshot.id + '-' + this.snapshot.integrityHash,
+    }).then(result => {
+      if (!this.active) throw new DataError('conflict', '会话已变化，请重新读取当前记录');
+      this.result = result; return result;
+    }).finally(() => { this.pending = undefined; });
+    return this.pending;
+  }
+  close(): void { this.active = false; }
+}
+
 function readFields(value: unknown) {
   if (!Array.isArray(value)) throw new DataError('validation', '办理字段无效');
-  return value.map(item => { const field = object(item); return { id: platformId(String(field.id)), label: String(field.label || '字段') }; });
+  return value.map(decodeRuntimeField);
+}
+
+function readAction(value: unknown): RuntimeAction {
+  const row = object(value);
+  const action = row.action;
+  const allowed: RuntimeAction['action'][] = ['claim', 'release', 'complete', 'submit', 'approve', 'reject', 'return', 'transfer', 'delegate', 'add_participant', 'withdraw', 'cancel'];
+  if (!allowed.includes(action as RuntimeAction['action']) || typeof row.enabled !== 'boolean' || row.confirmation !== true || typeof row.requires_reason !== 'boolean' || typeof row.requires_input !== 'boolean' || !Array.isArray(row.eligible_target_ids)) throw new DataError('validation', '任务动作无效');
+  return { action: action as RuntimeAction['action'], enabled: row.enabled, confirmation: true, requires_reason: row.requires_reason, requires_input: row.requires_input, eligible_target_ids: row.eligible_target_ids.map(platformId), failure: null };
+}
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}';
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+/** Input feedback from the public projection only; server admission remains authoritative. */
+function validateValue(field: RuntimeField, value: RuntimeValue): void {
+  const invalid = () => { throw new DataError('validation', '请核对字段：' + field.label); };
+  if (value === null) { if (field.required) invalid(); return; }
+  const bounds = field.validation;
+  if (field.field_type === 'integer' || field.field_type === 'decimal') {
+    if (typeof value !== 'number' || !Number.isFinite(value) || field.field_type === 'integer' && !Number.isSafeInteger(value) || bounds.minimum !== null && value < bounds.minimum || bounds.maximum !== null && value > bounds.maximum) invalid();
+  } else if (field.field_type === 'boolean') {
+    if (typeof value !== 'boolean') invalid();
+  } else {
+    if (typeof value !== 'string') return invalid();
+    if (value.includes('\0') || field.required && !value.trim() || value.length > 100000 || bounds.min_length !== null && value.length < bounds.min_length || bounds.max_length !== null && value.length > bounds.max_length) invalid();
+    if (field.field_type === 'choice' && !bounds.choices.includes(value)) invalid();
+    if (field.field_type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) invalid();
+    if (field.field_type === 'datetime' && (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value)))) invalid();
+    if (field.field_type === 'file') invalid();
+  }
 }
 
 function decodeConversation(value: unknown): RuntimeConversation {

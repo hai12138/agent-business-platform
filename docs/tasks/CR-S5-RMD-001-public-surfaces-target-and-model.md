@@ -1,7 +1,8 @@
 # CR-S5-RMD-001 — public surfaces, isolated target and minimal real model seam
 
-Status: PROPOSED / NOT APPROVED. User's whole-task implementation approval is not approval of
-these new contracts/target dependencies/model evidence. Existing approved CR-S5-001/002 stay intact.
+Status: APPROVED A1+A2+A3 — explicit user decision 2026-10-03 on this CP0 packet.
+Supplier/endpoint/key use, paid calls/budget and data egress remain externally gated as below.
+Existing approved CR-S5-001/002 stay intact.
 
 ## A1 — missing S5 HTTP surfaces (no new business/permission meaning)
 
@@ -111,6 +112,6 @@ must retain the S5 TEST/S6/PROD distinction.
 
 ## Decision requested
 
-Approve A1, A2 and A3 together, or identify a narrower subset. Approval authorizes only this
-packet; paid model calls and new target items outside its exact inventory remain separate.
-Independent authorized F1/F2 existing-contract work continues pending the decision.
+User approved A1+A2+A3 together. Approval authorizes only this packet; paid model calls and
+new target items outside its exact inventory remain separate. Linux engine availability is
+still an environmental gate, not permission to change Docker/WSL global configuration.

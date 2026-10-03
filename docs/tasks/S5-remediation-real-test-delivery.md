@@ -37,15 +37,15 @@ Detailed 45-row mapping: S5-remediation-real-test-delivery-MATRIX.csv (new, not 
 Ordinary test seams remain the previously confirmed Service/Repository/HTTP/migration/Provider Port
 and browser-visible operations. Existing S1–S4 assertions are not weakened or rewritten.
 
-## CP0 — consolidated pending approvals
+## CP0 — consolidated approvals
 
 See [CR-S5-RMD-001](CR-S5-RMD-001-public-surfaces-target-and-model.md).
 A1: bounded missing discovery/recovery/Agent TEST management HTTP.
 A2: isolated Linux/amd64 test execution and later target images/Gateway verification; preserve
 loopback by a shared network namespace, not by removing checks.
 A3: minimal real Provider/evidence extension; does not approve any provider credential or fee.
-Pending areas are not implemented. Independent F1 client fixes and existing Agent assembly wiring
-continue while approval is pending.
+User approved CR-S5-RMD-001 A1+A2+A3 on 2026-10-03. Implement within that exact packet;
+supplier/endpoint/credentials/fees/data egress remain unapproved. Linux engine remains unavailable.
 
 ### Public interface inventory
 
@@ -118,3 +118,46 @@ Missing config must fail closed and report the specific gate; normal Gate B has 
 - Live Figma before F1 UI work: U01 36:807 and G06 366:90, Design Context + screenshots retrieved.
   Reuse existing RuntimeFields/component tokens/assets. Portal/H5/Agent nodes are read before F2.
 - Approval status and each red/green checkpoint will be appended here with exact commits/run IDs.
+
+## CP1 — F1 client confirmation / dynamic fields (partial, not Gate A)
+
+CP0 commit: 92c59100c5f2e90ac4625da52cb87d6a03ba145e.
+CR-S5-RMD-001 A1+A2+A3 explicitly approved; no supplier/key/cost/data approval was inferred.
+
+Implemented in existing public Conversation client and a shared formal action panel:
+- Reuse the S3 RuntimeField decoder/RuntimeFields renderer; preserve declared type/value/readonly/
+  required/validation, editable defaults (including false), Task reason and eligible target.
+- Reject invalid/readonly/unknown input at this feedback seam; server remains final authority.
+- Require the prepare response's exact Conversation/Turn/revision/request correlation. Present
+  the detached server-verified input, not a mutable editor. Explicit edit drops the local offer
+  before preparing another; confirmation locks further edits. UI cancellation never deletes facts.
+- Stable per-offer confirmation key, single-flight concurrent clicks, same-key explicit retry after
+  lost response and immutable detached snapshot. No token or full business input browser persistence.
+- Conversation ID + authentication generation isolate mounted state. Closed submission refuses
+  another write; late send/prepare/confirm/poll results cannot populate the new page. A submitted
+  business fact is not compensated by navigation. Durable server recovery is still pending A1/F2.
+
+Tests and raw evidence (ignored, originals retained):
+- .local/s5-remediation/f1-*-red*.txt: tracer failures; matching green/final logs retained.
+  The first field-validation red log was truncated; f1-field-validation-red-full.txt is the complete
+  rerun before implementation. Earlier unrelated transport assertion masking was corrected at the
+  public seam, and its original failed output retained, not counted as the behavioral reproduction.
+- Web lint/typecheck: PASS. Whole Web suite: 71 files / 400 tests PASS. Web build: PASS with existing
+  >500 kB chunk warnings, not a performance acceptance claim.
+- Strict API mypy from apps/api: first 10 type errors, then 491 files PASS with --no-incremental.
+  Original audit/CI root invocation did not load the nested strict config; do not conflate them.
+  Corrections are annotations/explicit exports only. The empty-prefilter assertion is split into
+  two equivalent empty assertions, not weakened. Runtime or permission behavior was not changed.
+- API Ruff, baseline and REST-only boundary: PASS. Public Context/callback-provider/compilation/
+  graph tests: 47 PASS with S1_TEST_DATABASE_URL absent. PG/migration/engine tests NOT_RUN.
+- Browser run f1-browser-fixture-20261003102513283-23729061: PASS at public UI/Service transport-double
+  seam; records actual HEAD + dirty paths/source hashes, Node target, owned server PID/port and checks.
+  No personal dotenv/proxy/shared endpoint. Owned server/browser closed; existing services untouched.
+  Earlier f1-browser-fixture evidence remains unchanged and is superseded for source provenance.
+  Checks: A locked, explicit B reprepare, readonly exclusion, lost response same key, A late prepare
+  cannot populate B. Synthetic receipt is NOT API/SSO/Workflow/real-model evidence.
+
+R03/R04/R11/R12 now have scoped implementation/unit/transport-UI evidence, not full S5 acceptance.
+R13, durable refresh recovery, formal F2 structure/identity, Query/clarification, three-business/H5
+real-engine chains and full integration remain OPEN. Do not mark them limitations or claim Gate A.
+No normal delivery Dockerfile/Compose/images were made. Engine unavailable remains a real gate.

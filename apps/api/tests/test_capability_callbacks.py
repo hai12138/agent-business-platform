@@ -31,7 +31,7 @@ from agent_platform_api.capability.authorization import (
     CapabilityAuthorization,
     capability_resource_id,
 )
-from agent_platform_api.capability.callback_types import CallbackEvent
+from agent_platform_api.capability.callback_types import CallbackEvent, CallbackReceipt
 from agent_platform_api.capability.callbacks import CallbackReceiptService
 from agent_platform_api.capability.contracts import (
     CapabilityContract,
@@ -412,7 +412,7 @@ def test_callback_is_durably_correlated_and_duplicate_cannot_advance_twice(
     if scenario == "concurrent":
         from concurrent.futures import ThreadPoolExecutor
 
-        def receive_once(_: int):
+        def receive_once(_: int) -> CallbackReceipt:
             return service.receive(
                 waiting.id,
                 body=body,
