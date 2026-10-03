@@ -1,0 +1,125 @@
+"""A3 operator admission, not a provider registry, default, grant or commercial approval."""
+
+from typing import Literal, Self
+from urllib.parse import urlsplit
+
+from pydantic import ConfigDict, Field, ValidationError, model_validator
+
+from agent_platform_api.business.domain import Definition, ResourceReference
+
+
+class ProviderBoundaryError(Exception):
+    """Only bounded technical codes cross this boundary; never provider exception text."""
+
+    def __init__(self, code: str, *, outcome_unknown: bool = False) -> None:
+        self.code, self.outcome_unknown = code, outcome_unknown
+        super().__init__(code)
+
+
+class RealProviderEvidence(Definition):
+    evidence_kind: Literal["real_provider"] = "real_provider"
+    environment: Literal["TEST"] = "TEST"
+    pool: Literal["agent_runtime", "platform_ai"]
+    task: Literal["intent_classification", "business_modeling"]
+    provider: ResourceReference
+    model: ResourceReference
+    policy: ResourceReference
+    destination: ResourceReference
+    credential_reference: ResourceReference
+    egress_classification: str = Field(min_length=1, max_length=200)
+    approval: ResourceReference
+
+    @model_validator(mode="after")
+    def exact_scope(self) -> Self:
+        if (self.pool, self.task) not in (
+            ("agent_runtime", "intent_classification"),
+            ("platform_ai", "business_modeling"),
+        ):
+            raise ValueError("provider_scope_mismatch")
+        for reference in (
+            self.provider,
+            self.model,
+            self.policy,
+            self.destination,
+            self.credential_reference,
+            self.approval,
+        ):
+            if reference.version.lower() in ("latest", "current") or any(
+                mark in reference.version for mark in ("*", "?")
+            ):
+                raise ValueError("exact_provider_reference_required")
+        return self
+
+
+class ProviderOperatorConfiguration(Definition):
+    """Explicit trusted input only; no env lookup or HTTP request can create approval.
+
+    The wire identifier describes the bounded seam that can be contract-tested.
+    Its presence does not select or approve a commercial provider or endpoint.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    evidence: RealProviderEvidence
+    protocol: Literal["s5-structured-json/1"]
+    endpoint: str = Field(min_length=1, max_length=2048, repr=False)
+    budget_reference: ResourceReference
+    currency: str = Field(pattern="^[A-Z]{3}$")
+    max_cost_minor_units: int = Field(gt=0, le=1000000, strict=True)
+    max_input_bytes: int = Field(gt=0, le=1048576, strict=True)
+    max_output_bytes: int = Field(gt=0, le=1048576, strict=True)
+    timeout_seconds: int = Field(gt=0, le=120, strict=True)
+    allowed_context: Literal["agent-context/1", "analyst-context/1"]
+
+    @model_validator(mode="after")
+    def closed_destination(self) -> Self:
+        try:
+            target = urlsplit(self.endpoint)
+            port = target.port
+        except ValueError:
+            raise ValueError("provider_destination_invalid") from None
+        if (
+            target.scheme != "https"
+            or not target.hostname
+            or target.username is not None
+            or target.password is not None
+            or target.query
+            or target.fragment
+            or any(ord(character) <= 32 for character in self.endpoint)
+            or (port is not None and not 1 <= port <= 65535)
+        ):
+            raise ValueError("provider_destination_invalid")
+        expected = (
+            "agent-context/1" if self.evidence.pool == "agent_runtime" else "analyst-context/1"
+        )
+        if self.allowed_context != expected:
+            raise ValueError("provider_egress_scope_mismatch")
+        if self.budget_reference.version.lower() in ("latest", "current") or any(
+            mark in self.budget_reference.version for mark in ("*", "?")
+        ):
+            raise ValueError("exact_provider_budget_reference_required")
+        return self
+
+
+def require_provider_configuration(
+    configured: ProviderOperatorConfiguration | None,
+    *,
+    evidence: RealProviderEvidence,
+    context_kind: str,
+    input_bytes: int,
+) -> ProviderOperatorConfiguration:
+    """Validate before resolving credentials or constructing any network connection."""
+    if configured is None:
+        raise ProviderBoundaryError("provider_configuration_unavailable")
+    try:
+        configured = ProviderOperatorConfiguration.model_validate(configured.model_dump())
+        evidence = RealProviderEvidence.model_validate(evidence.model_dump())
+    except ValidationError:
+        raise ProviderBoundaryError("provider_configuration_invalid") from None
+    if configured.evidence != evidence:
+        raise ProviderBoundaryError("provider_identity_or_policy_mismatch")
+    if configured.allowed_context != context_kind:
+        raise ProviderBoundaryError("provider_egress_scope_mismatch")
+    if input_bytes < 1 or input_bytes > configured.max_input_bytes:
+        raise ProviderBoundaryError("provider_input_limit_exceeded")
+    return configured

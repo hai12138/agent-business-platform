@@ -364,3 +364,50 @@ Validation in the same labelled isolated runner/database:
   backend-only correction; prior evidence retains its original source scope.
 
 This correction does not reopen CP3 or pass Gate A/B, real-model, SSO or visual gates.
+
+## A3 continuation — offline configuration admission; client implementation blocked
+
+Base checkpoint: `3e11a4db430b7e9cca7033cbaea9e78b7f69f402`.
+`provider_boundary.py` adds an internal, immutable operator configuration boundary:
+exact provider/model/policy/destination/credential/approval references, TEST-only
+pool/task pairing, explicit egress classification, budget reference/currency/ceiling,
+input/output bounds and timeout. There is no environment lookup, credential
+resolution, network connection, default supplier or readiness claim. The protocol
+label is a candidate closed seam for provider contract testing, not an approved
+commercial protocol selection or deployment. No actual configuration is supplied.
+
+Missing configuration, unknown/changed identities, cross-pool context, moving
+references, malformed destination, secret/query URL fields and unbounded settings
+deny. Revalidation errors are redacted. Exact destination values are not silently
+trimmed. These types are preparatory internal admission only: existing Router,
+Analyst, retained SQL and old test-adapter hashes remain unchanged. Persisted real
+evidence discrimination, HTTP transport, Port composition and their regression
+tests are still outstanding; do not claim A3 implementation complete.
+
+Evidence under the same ignored directory:
+- `a3-provider-gate-initial.txt`: 67 passed / 1 failed, exposing inherited string
+  normalization accepting a trailing newline in an endpoint. Fixed by preserving
+  the exact configuration strings before destination validation.
+- `a3-provider-gate-final.txt`: **68 passed in 0.16s**, entirely offline metadata
+  validation. Synthetic `.invalid` destinations/reference IDs/currency in these
+  tests are not operator/provider/egress/budget approval or model-quality evidence.
+- `a3-provider-gate-mypy.txt`: **502 files PASS**. Scoped Ruff and whitespace PASS.
+  No old full API suite or browser rerun was needed/claimed for this isolated module.
+
+Automatic approval review rejected the separate `provider_http.py` creation:
+"This adds a live HTTPS client that resolves credentials and can transmit context
+and sensitive evidence to a configured endpoint, while the user explicitly withheld
+approval for the provider, protocol, endpoint, credential reference, budget, and
+outbound data." The file was not created. No alternate tool or indirect write was
+used. A visible request asks for source implementation and completely offline
+transport-double tests only; real credential use/network/fees remain excluded.
+The proposed client scope is one built-in HTTPS adapter, closed correlated JSON,
+explicit hard-budget/egress configuration, bounded timeout/cancellation/unknown,
+no retry/redirect/proxy default and redacted faults. Await that approval before
+continuing this rejected action; preserve the separate external-model gate.
+
+Gate A remains NOT_PASSED: CP3/CR-S5-CLOSURE-001 is still pending, so final Core
+freeze, independently supplied third Business and full three-business Web/H5/error
+matrix have not completed. Gate B remains NOT_STARTED under its dependency on A.
+SSO, human visual, real-model and PROD are separate unpassed gates. The local Figma
+mapping update remains unchanged after its independently recorded review rejection.
