@@ -218,3 +218,54 @@ Gate B is NOT_PASSED and has not begun because it follows Gate A. Official
 images/Workers/Gateway/SSO/readiness/persistent restart evidence remain required.
 Real model supplier/endpoint/credential reference/budget/egress, human visual and
 PROD gates remain separate. No S6/S7/PROD, DSH Core, dependency or migration work.
+
+## Independent Gate A regression checkpoint after CP4 / CP5
+
+CP4 / CP5 commit: `8b69c7d9ae514489343da4bd90b8fe7e0e68f4f1`.
+The working tree after that checkpoint contained only the original protected work.
+
+- `gate-a-gateway-offline.txt`: **28 passed in 43.41s**. Existing frozen Gateway
+  artifact/HTTP/adapter and forwarding build/HTTP/adapter tests, exact existing
+  offline source/tools, Windows Python 3.12.7 and Node 24.13.0. No PostgreSQL or
+  external provider in this run; callback substitutes remain explicit. Original
+  Windows artifact pins and frozen DSH Core are unchanged. This does not validate
+  the separately approved Linux Gateway target or its PG/Flowable chain.
+- Approved Flowable image digest `85fdcc11ef434cd49a4e5e101054390caa740096c5f75feeeecb26bdcc2f81d6`
+  was acquired and reports engine 8.0.0. The task-owned Flowable process shares the
+  existing PG/runner namespace and listens only within it at port 18090. Its new
+  separately owned PG database uses the original approved PG pin and tmpfs data.
+  Run labels, container IDs, network, database/user identity, empty host port
+  bindings and absence of shared data mounts were verified before tests.
+- `gate-a-flowable-regression.txt`: **17 passed, 3 deselected in 71.38s**. Existing
+  public Runtime/Flowable cases cover return/supplement and real Timer, required
+  work aggregation, fixed-version deployment/Start, lost-response recovery,
+  capability waiting/resume markers and distinct loop occurrences. Real isolated
+  PostgreSQL and Flowable REST were used. No engine-private SQL was accessed.
+  The three legacy dynamic-Business cases were explicitly excluded: one assumes
+  an earlier Compose restart owner, and none is the required new independent
+  third S5 Business. No assertion or fixture was weakened.
+
+Exact raw commands/results and sanitized ownership metadata are retained under
+the same ignored closure evidence directory. Owned Flowable/database containers
+remain available for continuation. No shared container, old volume or original
+Vite was stopped; no Docker mode, ACL or security setting was changed. This tmpfs
+test setup does not establish Gate B persistence or restart acceptance.
+
+The coordinator clarified that local implementation-state documentation was within
+the intended scope. One retry of the same mapping update was still rejected by
+automatic approval review, which treated the relay as insufficient to override
+the original Figma restriction. `docs/frontend/FIGMA_IMPLEMENTATION_MAP.md` remains
+unchanged. Pending mapping text would record only CP4's existing H5 destinations,
+CP5's exact Agent TEST route, checkpoint and transport-double limitations. Direct
+confirmation was requested for this documentation item; no alternate write tool
+or indirect execution was used to bypass the rejection.
+
+Remaining work is still substantive, not waived: CP3 awaits its existing CR;
+Gate A requires the integrated S5 chains/anomaly coverage and independently
+supplied third Business after Core freeze. A3's real-provider seam is not yet
+implemented: current Python evidence types and retained SQL checks in 0035/0036/
+0040 accept only test_adapter. Preserve old hashes and migrations when completing
+the approved additive boundary; do not relabel existing evidence or select a
+provider/protocol/credential/budget/egress implicitly. Missing operator composition
+continues to fail closed. The approved Linux Gateway target is also still pending.
+Gate B has not started, and real model/SSO/human visual/PROD gates remain separate.
