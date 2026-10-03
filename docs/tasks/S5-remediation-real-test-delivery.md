@@ -1,0 +1,120 @@
+# S5 Remediation and Real TEST Delivery — active task
+
+## Authority and current state
+
+User approval: 2026-10-03; WORK-S5-REMEDIATION-AND-REAL-TEST-DELIVERY.md.
+Branch: codex/s5-remediation-real-test-delivery.
+Start HEAD: 82bdece45b070f322d43242059012eb05f755f9c.
+STATUS: FAIL — implementation and both gates incomplete. Gate A and Gate B remain independent.
+No push/PR/S6. Local scoped checkpoint commits are authorized.
+
+Read AGENTS, canonical source order, CONTEXT, protected PROJECT_STATUS, complete audit/45-row
+matrix, current S5 task/handover, approved CR-S5-001/002, relevant public contracts, UI/Frozen
+rules and dependency/architecture/acceptance constraints. Prior accepted baseline/ADR reading
+is reused for unchanged sources; task-specific contracts/code and formal UI are read again.
+PROJECT_STATUS is a protected historical Phase 3 record; use this activity record for the current
+task. Do not overwrite it.
+
+Protect all 34 dirty paths at start: original 32 plus the audit Markdown/CSV. Their hashes and
+current source inventory are in ignored .local/s5-remediation/cp0-20261003/. Existing audit evidence
+is immutable. Editors were observed; no product file writer or source changes were detected at the
+start snapshot. Recheck before each commit; do not stage protected paths.
+
+## Checkpoints and acceptance mapping
+
+| Batch | Findings / matrix | Public seams and completion evidence |
+| --- | --- | --- |
+| CP0 | All R01–R13, OBS01/02; S5-01–35, D-01–09, BOUND-01 | This plan, initial hashes, CR packet, resource ownership and registry metadata |
+| F1a | R04; S5-14/15 | Existing ConversationRuntimeClient + RuntimeFields: preserve type/value/required/readonly/validation and Task comment/target; red/green public client tests |
+| F1b | R03/R11/R12; S5-12/16/18/19 | Public action preparation/confirmation service, page-visible lock/snapshot, stable per-offer key, conversation generation isolation; lost response and navigation tests |
+| F1c | R13; S5-17; shared S3 authority | Existing confirm/get/receipt public seams; exact retained retry before/after reservation/completion, current revoke/changed hash/key deny; requires isolated PG |
+| F2 | R01/R02/R07/R10; S5-03/04/08/09/10/18/33 | Existing formal Agent/Portal/Conversation shared UI with real repositories; only approved new HTTP surfaces from CR packet |
+| F3 / Gate A | R05/R06/R08; S5-01–35 | Actual three-business S5 chain, independent post-freeze third input, positive H5, anomaly matrix, full unchanged regressions and API visual checks |
+| D1/D2 / Gate B | D-01–09; OBS01/02 | After A + approvals: official application/worker entry, unified persistent Compose, real SSO, target artifacts, restarts and joint readiness |
+| D3 / boundaries | BOUND-01 | Real model/provider fees/egress only after explicit operator selection; human visual/SSO/PROD separately reported |
+
+Detailed 45-row mapping: S5-remediation-real-test-delivery-MATRIX.csv (new, not the audit original).
+Ordinary test seams remain the previously confirmed Service/Repository/HTTP/migration/Provider Port
+and browser-visible operations. Existing S1–S4 assertions are not weakened or rewritten.
+
+## CP0 — consolidated pending approvals
+
+See [CR-S5-RMD-001](CR-S5-RMD-001-public-surfaces-target-and-model.md).
+A1: bounded missing discovery/recovery/Agent TEST management HTTP.
+A2: isolated Linux/amd64 test execution and later target images/Gateway verification; preserve
+loopback by a shared network namespace, not by removing checks.
+A3: minimal real Provider/evidence extension; does not approve any provider credential or fee.
+Pending areas are not implemented. Independent F1 client fixes and existing Agent assembly wiring
+continue while approval is pending.
+
+### Public interface inventory
+
+Already available, no CR needed to consume:
+- Agent CRUD/draft/revisions/exact versions; exact runtime-configuration PUT/GET/history.
+- Owner Conversation list/get/revisions/archive; messages GET and POST, exact Turn GET/cancel.
+- Current interaction GET including AssistantResponse and plural projections.
+- Query invocation prepare/current receipt; Action prepare/confirm/current receipt.
+- Published Business Capability catalog/testing/publication interfaces.
+
+Missing:
+- End-user authorized Agent/entry discovery (administrative agents list is not an ordinary-user directory).
+- Retained offer/confirmation/query-invocation recovery listing after browser state loss.
+- Agent TEST request/status and explicit availability management/readback HTTP (public Services exist).
+No new permission, grant, schema or migration is required by A1. Current execution authorization
+remains independent from discovery and administration.
+
+### Environment and isolation
+
+Docker client 28.5.1, context desktop-linux. Engine pipe unavailable at CP0; server OS/CPU and cached
+images cannot yet be inspected. Do not infer a working engine or change Docker mode/global config.
+Existing Vite/other processes remain untouched.
+
+Proposed disposable acceptance project prefix s5rmd-<run-id>. Runner and platform-test PG share a
+private network namespace: inside it 127.0.0.1:55432/s1_identity_test, preserving the hard guard.
+No host 55432 publish. The runner must first verify namespace ownership, labels, DB name/user/host,
+and that no host/shared volume is attached. Flowable and its DB, Gateway journal, browser profile,
+synthetic Gate-A identity data and evidence are task-owned; target ports are namespace-local.
+No existing 5173/18083/18090/shared DB is reused. Approved write operations include up/down/up only
+on that verified disposable PG, process/task/browser operations and fault/restart tests there.
+Resource destruction requires exact run labels/volume ownership checks and evidence retention.
+
+The necessary test runner Linux image is the same approved Python base with existing uv.lock
+dev packages. Do not add a privileged VM, WSL install or new middleware. If additional browser
+system packages/image are necessary, report the exact item before acquisition.
+
+### Target inventory (metadata queried only, no pulls/downloads)
+
+- Official node 24.13.0-bookworm-slim linux/amd64:
+  sha256:46feb5752989c05b8606e6323fbbc3db667d14ade1c24f5d0d44d9ca9909d607,
+  compressed layers 79,059,306 bytes. Node MIT plus image bundled Debian/package notices.
+- Official python 3.12.7-slim-bookworm linux/amd64:
+  sha256:1c44018d7eb40488f29e7c6ad4991d3200507e14dca71b94fe61011815e98155,
+  compressed layers 45,174,585 bytes. Python PSF-2.0 plus bundled notices.
+- @esbuild/linux-x64 0.28.1, MIT; npm published integrity
+  sha512-u/anNYF2mmVOEDwLtnQ1wOr3EZ9sTNGLWrsYGYwHWzGA3Si84IOkHXlbWTD1NB+9/1lcnweYKO54uhxZydNzfA==;
+  unpacked 11,407,985 bytes. Actual download SHA256 only after approval, then manifest/license update.
+- Existing pinned PostgreSQL/Keycloak/Flowable images remain unchanged, no latest.
+- Existing Gateway Windows 1.0.0/1.1.0 pins remain unchanged. A Linux build/validation is separately
+  identified; no fabricated ZIP hash. Same DSH source/payload protocol, separate OS/CPU provenance.
+
+Sources: Docker official registry manifests and npm registry metadata; source repositories
+nodejs/docker-node and docker-library/python. Initial manifest parsing caused false 404 on an
+empty target digest; decoded OCI response correctly, recorded actual digests above. No artifact
+was acquired. Python 3.12.7 image is old: target license/security inventory must be reviewed;
+approval does not claim production security, and version bump would require a separate decision.
+
+### Real model configuration
+
+Both Router intent and Analyst structured proposal Ports require exact model policy references,
+explicit provider/model/endpoint/credential reference, TEST-only budget and allowed data/egress.
+Current evidence is test_adapter only; A3 proposes a separately labelled real_provider path.
+No paid endpoint, key, customer data or external model call is authorized by this CP0 plan.
+Missing config must fail closed and report the specific gate; normal Gate B has no mock substitute.
+
+## Evidence ledger
+
+- CP0: read-only inventory/registry queries, engine unavailable; no deployments, dependency pull,
+  DB reset, engine writes or source fixes yet.
+- Live Figma before F1 UI work: U01 36:807 and G06 366:90, Design Context + screenshots retrieved.
+  Reuse existing RuntimeFields/component tokens/assets. Portal/H5/Agent nodes are read before F2.
+- Approval status and each red/green checkpoint will be appended here with exact commits/run IDs.
