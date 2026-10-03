@@ -161,3 +161,64 @@ R03/R04/R11/R12 now have scoped implementation/unit/transport-UI evidence, not f
 R13, durable refresh recovery, formal F2 structure/identity, Query/clarification, three-business/H5
 real-engine chains and full integration remain OPEN. Do not mark them limitations or claim Gate A.
 No normal delivery Dockerfile/Compose/images were made. Engine unavailable remains a real gate.
+
+## CP2 — approved discovery/administration transport and ordinary UI (partial)
+
+Base checkpoint: 10174a7e96c673c9ad69f7403f4b1f3ba905fed6. User approved CR-S5-RMD-002 A
+(two read interfaces) on 2026-10-03. Seven approved method/path surfaces are implemented as listed
+in contracts/agent-remediation-http.v1.md. They reuse existing independent authority/services and
+DTOs; repositories add bounded parameterized reads only. No schema/migration/dependency change.
+OpenAPI registration/closed-request/503 tests do not stand in for positive PG/HTTP integration.
+
+Frontend changes:
+- Typed AgentAssemblyClient consumes existing draft/freeze/history DTOs and the approved published
+  Business directory. Whole-Business hydration uses exact source/version, never Enterprise or
+  preview records; oversize/source changes fail closed. Response Agent/revision correlation rejects
+  wrong-object results. Formal Agent Builder UI is still pending; client tests alone do not close R10.
+- Ordinary Portal reads current authenticated Human session, channel entry discovery and owner
+  runtime conversations. No hand-entered configuration query parameter is required. Explicit entry
+  selection opens a runtime conversation; ordinary and candidate TEST modes remain separate.
+- RuntimeEndUserFrame removes preview actor/department/footer lookups from these two real routes.
+  Static assets and existing user tokens/slots are reused. Portal My Work metrics/Business Timeline,
+  Agent-scoped My Work and the complete Figma visual conformance are not yet closed.
+- Assistant text/clarification is escaped React text, never trusted instructions or business facts.
+  Exact Router capability reference/kind is correlated with current interaction projections; plural
+  targets require explicit selection. Query prepares/reads its own correlated retained receipt and
+  renders readonly S3 facts, not an Action confirmation or fake success. A sole Start projection can
+  present its editor without executing; prepare/independent confirmation remain required.
+- Existing F1 locked snapshot, readonly exclusion, same-key lost-confirmation retry and late-result
+  isolation remain. Persistent message/turn/operation refresh, R13 retained confirmation and finite
+  worker/error recovery are still pending; no durable recovery acceptance is claimed.
+
+Fresh Figma: U07 365:52, U10 150:953, U13 150:1041, A03 28:343, A05 121:511; high-fidelity
+context plus screenshots inspected. U01 36:807 remains the conversation target. A01 9:4 was fetched
+for the next Agent UI slice; its returned code was truncated in the tool output and must be fully
+read before editing that slice. No Figma changes. Visual inspection of ordinary Portal and Query
+screenshots confirms composition only, not full formal fidelity or human visual approval.
+
+Validation at this partial checkpoint:
+- Web suite: 74 files / 412 tests PASS (.local/s5-remediation/f2-web-full-tests.txt).
+- Web lint/typecheck/build PASS (f2-web-lint.txt, f2-web-typecheck.txt, f2-web-build.txt).
+  Build index-1Fr_XpJ0.js; existing >500 kB chunk warnings remain, not performance acceptance.
+- API Ruff PASS; strict mypy --no-incremental 495 source files PASS (f2-api-ruff.txt,
+  f2-api-mypy.txt). Baseline and REST-only boundary PASS; all 34 protected hashes unchanged.
+  Safe public Context/callback-provider/compiler/
+  graph plus new HTTP registration checks: 48 PASS (.local/s5-remediation/f2-api-safe-tests.txt).
+  An initial invocation used a nonexistent callback test filename and did not run; the corrected
+  actual paths produced the 48-test result. It is not counted as a product test failure or pass.
+- New red/green traces exist in the task tool transcript. Earlier full Web red exposed both the
+  new reference substitution failure and an existing Portal explanatory-text regression. Behavior
+  was fixed; no existing assertion was removed or weakened. Only browser logs below are persisted
+  raw red/green evidence; no missing log file is invented.
+- Browser f1-browser-fixture-20261003112243023-fc6becae: PASS. Five checks: no-parameter discovery,
+  current platform-session chrome, F1 lock/edit/readonly/lost-response, A late prepare vs B, visible
+  clarification without execution, explicit Query selection/retained receipt without Action.
+  Result/source hashes/screenshots in .local/s5-remediation/<run-id>; owned browser/server closed.
+  Earlier runs and the clarification red run remain unchanged. All are public UI/Service HTTP
+  transport doubles, NOT formal API/SSO/Gateway/Flowable/real model evidence.
+
+Docker Linux engine pipe remains unavailable at 2026-10-03 CP2. No shared DB/service was touched,
+no images pulled/built, no new deployment or migration run. Gate A and Gate B remain NOT_PASSED.
+Required PG/HTTP/revocation/three-business/H5/engine/full integration tests are NOT_RUN, not waived.
+Next: formal Builder API UI, approved TEST/operation reads, retained confirmation/history recovery,
+then isolated execution once the existing Linux engine is restored. No S6/PROD work.

@@ -17,6 +17,7 @@ from .agent.errors import AgentError, PublicationError
 from .agent.invocation_api import router as agent_invocation_router
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
+from .agent.runtime_administration_api import router as agent_runtime_administration_router
 from .agent.runtime_composition import AgentRuntimeServices
 from .agent.runtime_interaction_api import router as conversation_interaction_router
 from .agent.turn import ConversationTurns
@@ -147,6 +148,7 @@ def create_app(
     application.include_router(publication_router)
     application.include_router(agent_router)
     application.include_router(agent_entry_router)
+    application.include_router(agent_runtime_administration_router)
     application.include_router(conversation_router)
     application.include_router(conversation_turn_router)
     application.include_router(conversation_interaction_router)

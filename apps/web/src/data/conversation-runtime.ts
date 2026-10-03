@@ -1,7 +1,8 @@
 import { DataError } from './contracts';
 import { platformId } from './access';
-import { decodeRuntimeField } from './workflow-runtime';
+import { decodeRuntimeField, decodeRuntimeProjection } from './workflow-runtime';
 import type { RuntimeAction, RuntimeField, RuntimeValue } from './workflow-runtime-contract';
+import { decodeConversationInteraction, type ConversationInteractionChoice } from './conversation-interaction';
 
 export interface RuntimeConversation {
   id: string;
@@ -17,6 +18,12 @@ export interface RuntimeActionReceipt {
   state: 'pending' | 'dispatching' | 'succeeded' | 'failed' | 'outcome_unknown';
 }
 export interface RuntimeTurn { id: string; conversationId: string; revision: number }
+export interface PreparedQueryInvocation { id: string; executionId: string }
+export interface RuntimeAgentEntry {
+  configurationId: string; configurationRevision: number; agentId: string; name: string;
+  description: string; versionId: string; hash: string;
+  capabilities: { publicationId: string; name: string; kind: 'Query' | 'Action' }[];
+}
 export interface OrdinaryInteraction {
   kind: 'start' | 'task';
   publicationId: string;
@@ -50,6 +57,27 @@ const object = (value: unknown) => {
 /** Ordinary runtime conversations only. Candidate TEST entry is a different API and is not used here. */
 export class ConversationRuntimeClient {
   constructor(private readonly transport: Transport) {}
+  async subject(): Promise<string> {
+    const row = object(await this.transport.request('/access/session'));
+    if (row.subject_type !== 'human') throw new DataError('permission', '普通入口仅接受当前已认证 Human User');
+    if (!Number.isSafeInteger(row.policy_version) || Number(row.policy_version) < 0) throw new DataError('validation', '当前主体事实无效');
+    return platformId(row.subject_id);
+  }
+  async entries(channel: 'web' | 'h5', limit = 100, offset = 0): Promise<RuntimeAgentEntry[]> {
+    if (!['web', 'h5'].includes(channel) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new DataError('validation', '入口分页或渠道无效');
+    const rows = await this.transport.request('/agent-runtime-entries?channel=' + channel + '&limit=' + limit + '&offset=' + offset);
+    if (!Array.isArray(rows) || rows.length > limit) throw new DataError('validation', '入口目录无效');
+    return rows.map(value => {
+      const row = object(value);
+      if (!Number.isSafeInteger(row.configuration_revision) || Number(row.configuration_revision) < 1 || typeof row.name !== 'string' || !row.name.trim() || row.name.length > 160 || typeof row.description !== 'string' || row.description.length > 4000 || typeof row.agent_hash !== 'string' || !/^[a-f0-9]{64}$/.test(row.agent_hash) || !Array.isArray(row.capabilities) || row.capabilities.length > 100) throw new DataError('validation', '入口目录无效');
+      return { configurationId: platformId(row.configuration_id), configurationRevision: Number(row.configuration_revision), agentId: platformId(row.agent_id), name: row.name, description: row.description, versionId: platformId(row.agent_version_id), hash: row.agent_hash,
+        capabilities: row.capabilities.map((value): RuntimeAgentEntry['capabilities'][number] => {
+          const cap = object(value);
+          if (typeof cap.name !== 'string' || !cap.name.trim() || cap.name.length > 160 || cap.kind !== 'Query' && cap.kind !== 'Action') throw new DataError('validation', '入口能力标签无效');
+          return { publicationId: platformId(cap.publication_id), name: cap.name, kind: cap.kind };
+        }) };
+    });
+  }
   async list(): Promise<RuntimeConversation[]> {
     const rows = await this.transport.request('/conversations');
     if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');
@@ -66,6 +94,39 @@ export class ConversationRuntimeClient {
     return created;
   }
   async get(conversationId: string) { return decodeConversation(await this.transport.request('/conversations/' + platformId(conversationId))); }
+  async interactionView(conversationId: string, turnId: string) {
+    return decodeConversationInteraction(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/interaction'), conversationId, turnId);
+  }
+  actionSelection(choice: ConversationInteractionChoice, projectionIndex: number): OrdinaryInteraction {
+    const projection = choice.projections[projectionIndex];
+    if (choice.kind !== 'Action' || !Number.isSafeInteger(projectionIndex) || !projection) throw new DataError('validation', '请选择当前 Action 与明确目标');
+    const publicationId = platformId(choice.publicationId);
+    if (projection.kind === 'start' && projection.value.deployment.ready) return {
+      kind: 'start', publicationId, deploymentId: projection.value.deployment.id, fields: structuredClone(projection.value.fields),
+    };
+    if (projection.kind === 'task' && !projection.value.task.pending_command_id && projection.value.actions.length === 1 && projection.value.actions[0].enabled) return {
+      kind: 'task', publicationId, taskId: projection.value.task.id, instanceId: projection.value.summary.id,
+      expectedTaskRevision: projection.value.task.revision, fields: structuredClone(projection.value.fields), action: structuredClone(projection.value.actions[0]),
+    };
+    throw new DataError('permission', '当前目标没有唯一的可办理动作，请重新读取');
+  }
+  async prepareQuery(conversationId: string, turnId: string, choice: ConversationInteractionChoice, projectionIndex: number, key: string): Promise<PreparedQueryInvocation> {
+    const projection = choice.projections[projectionIndex];
+    if (choice.kind !== 'Query' || !Number.isSafeInteger(projectionIndex) || !projection || projection.kind === 'start' || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw new DataError('validation', '请选择当前 Query 与明确目标');
+    const body = { publication_id: platformId(choice.publicationId), idempotency_key: key,
+      ...(projection.kind === 'instance' ? { target_id: projection.value.summary.id } : projection.kind === 'task' ? { target_id: projection.value.task.id } : {}) };
+    const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/query-invocations', 'POST', body));
+    if (row.conversation_id !== conversationId || row.turn_id !== turnId || row.mode !== 'query' || canonical(row.request) !== canonical(body)) throw new DataError('validation', 'Query 回执来源不匹配');
+    return { id: platformId(row.id), executionId: platformId(row.execution_id) };
+  }
+  async queryReceipt(invocation: PreparedQueryInvocation) {
+    const row = object(await this.transport.request('/agent-invocations/' + platformId(invocation.id) + '/receipt'));
+    const result = object(row.result);
+    if (row.contract !== 'platform-agent-invocation/1' || row.invocation_ref !== invocation.id || row.execution_id !== invocation.executionId || row.mode !== 'query' || result.kind !== 'query') throw new DataError('validation', 'Query 结果来源不匹配');
+    const projection = decodeRuntimeProjection(result.data);
+    if (projection.kind === 'start') throw new DataError('validation', 'Query 不接受 Start 投影');
+    return projection;
+  }
   async send(conversationId: string, request: { expectedRevision: number; idempotencyKey: string; text: string }): Promise<RuntimeTurn> {
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/messages', 'POST', { expected_conversation_revision: request.expectedRevision, idempotency_key: request.idempotencyKey, text: request.text }));
     const revision = row.conversation_revision;

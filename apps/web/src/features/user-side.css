@@ -9,6 +9,8 @@
 .user-topbar-account .user-photo { width:32px; height:32px; border-radius:50%; }
 .user-topbar-account strong { display:block; font-size:12px; font-weight:500; }
 .user-topbar-account small { display:block; color:var(--muted); }
+.runtime-account { max-width:180px; }
+.runtime-account strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .user-body { display:flex; min-height:calc(100vh - 56px); }
 .user-sidebar { width:194px; flex:none; background:var(--sidebar); padding:16px; display:flex; flex-direction:column; position:sticky; top:56px; height:calc(100vh - 56px); }
 .user-sidebar nav { display:grid; gap:12px; }

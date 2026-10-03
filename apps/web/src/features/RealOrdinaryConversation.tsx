@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ConversationActionSubmission, ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn } from '../data/conversation-runtime';
+import { ConversationActionSubmission, ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn, type RuntimeAgentEntry } from '../data/conversation-runtime';
 import { accessToken } from '../data/access';
 import { DataError } from '../data/contracts';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
+import type { RuntimeProjection } from '../data/workflow-runtime';
+import type { ConversationInteractionChoice, ConversationInteractionView } from '../data/conversation-interaction';
 import { platform } from '../data/service';
-import { Alert, Button, Card, Empty, Skeleton, Textarea } from '../ui/components';
+import { Alert, Button, Card, Empty, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
-import { EndUserShell } from './EndUser';
+import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 import { ConversationActionPanel } from './ConversationActionPanel';
+import { ConversationQueryResult } from './ConversationQueryResult';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成，请重试';
 const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
@@ -19,26 +22,62 @@ export function receiptLabel(receipt: RuntimeActionReceipt) {
 }
 
 export function RealOrdinaryPortal({ mobile = false, client }: { mobile?: boolean; client?: ConversationRuntimeClient }) {
+  const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
+  return <PortalSession key={generation + ':' + mobile} mobile={mobile} client={client} />;
+}
+
+function PortalSession({ mobile, client }: { mobile: boolean; client?: ConversationRuntimeClient }) {
   const location = useLocation();
-  const configurationId = new URLSearchParams(location.split('?')[1] ?? '').get('configuration') ?? '';
+  const search = new URLSearchParams(location.split('?')[1] ?? '').get('search') ?? '';
   const channel = mobile ? 'h5' : 'web';
   const [runtime] = useState(() => clientFor(client));
   const [rows, setRows] = useState<RuntimeConversation[]>();
+  const [subjectId, setSubjectId] = useState<string>();
+  const [entries, setEntries] = useState<RuntimeAgentEntry[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [offset, setOffset] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { let active = true; runtime.list().then(value => { if (active) setRows(value.filter(row => row.channel === channel)); }).catch(reason => { if (active) setError(messageOf(reason)); }); return () => { active = false; }; }, [channel, runtime]);
-  async function openConversation() {
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    let current = true;
+    Promise.all([runtime.subject(), runtime.list(), runtime.entries(channel, 100, offset)]).then(([subject, conversations, available]) => {
+      if (!current) return;
+      if (conversations.some(row => row.ownerId !== subject)) throw new DataError('permission', '会话目录主体不匹配');
+      setSubjectId(subject); setRows(conversations.filter(row => row.channel === channel)); setEntries(available); setError('');
+    }).catch(reason => { if (current) { setRows(undefined); setEntries([]); setError(messageOf(reason)); } });
+    return () => { current = false; };
+  }, [channel, runtime, offset]);
+  const visible = entries.filter(row => (row.name + row.description).includes(search));
+  const selected = visible.find(row => row.configurationId === selectedId) ?? visible[0];
+  async function openConversation(entry: RuntimeAgentEntry) {
+    if (busy || !subjectId) return;
     setBusy(true); setError('');
     try {
-      const created = await runtime.open({ configurationId, channel, title: '办理', idempotencyKey: keyFor('open') });
+      const created = await runtime.open({ configurationId: entry.configurationId, channel, title: entry.name, idempotencyKey: keyFor('open') });
+      if (!active.current) return;
       navigate((mobile ? '/h5' : '/conversation/' + created.agentId) + '?conversation=' + created.id);
-    } catch (reason) { setError(messageOf(reason)); } finally { setBusy(false); }
+    } catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
   }
-  return <EndUserShell mobile={mobile} title="Agent Portal"><header className="user-heading"><div><h1>Agent Portal</h1><p>选择当前 runtime 会话。候选 TEST 会话不会出现在这个入口。</p></div></header>
+  return <RuntimeEndUserFrame mobile={mobile} title="Agent Portal" subjectId={subjectId} recent={rows}><header className="user-heading"><div><h1>Agent Portal</h1><p>选择当前可访问的 Agent，或从全局 My Work 继续未完成事项。候选 TEST 会话不会出现在普通入口。</p></div><div><span className="user-available">● 当前 Platform User</span><small>{subjectId ?? '正在核验身份'}</small></div></header>
     {error && <Alert tone="red">{error}</Alert>}
-    {rows === undefined && !error ? <Skeleton /> : <Card title="当前会话">{rows?.length ? <ul>{rows.map(row => <li key={row.id}><Link href={(mobile ? '/h5' : '/conversation/' + row.agentId) + '?conversation=' + row.id}>{row.title}</Link></li>)}</ul> : <Empty title="暂无 runtime 会话" description="进入当前 Agent 会打开新的 runtime 会话，不会使用候选 TEST 会话。" />}
-      {configurationId && <Button onClick={() => void openConversation()} busy={busy}>进入对话</Button>}</Card>}
-  </EndUserShell>;
+    {rows === undefined && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-portal-panel" title="可用 Agent">
+      {visible.length ? <Table rows={visible} rowKey={row => row.configurationId} columns={[
+        { key: 'name', title: 'Agent / Version', render: row => <button className="link-button" onClick={() => setSelectedId(row.configurationId)}>{row.name}<small className="muted"> / {row.versionId}</small></button> },
+        { key: 'scope', title: 'Capability 范围', render: row => row.capabilities.map(cap => cap.name).join(' · ') },
+        { key: 'recent', title: '最近使用', render: row => rows?.find(conversation => conversation.agentId === row.agentId)?.title ?? '尚未使用' },
+        { key: 'enter', title: '状态', render: row => <Button variant="ghost" disabled={busy || !subjectId} onClick={() => void openConversation(row)}>可进入</Button> },
+      ]} /> : <Empty title="暂无可用 Agent" description="当前渠道与受众范围内没有可进入的 Agent。" />}
+      <div className="actions spaced"><Button variant="secondary" disabled={!offset || busy} onClick={() => setOffset(value => Math.max(0, value - 100))}>上一页</Button><Button variant="secondary" disabled={busy} onClick={() => setOffset(value => value + 100)}>下一页</Button></div>
+      {selected && <Card className="spaced" title={selected.name}><p>{selected.description}</p><p className="muted spaced">固定 Agent Version {selected.versionId}</p><h3 className="spaced">最近会话</h3>
+        {rows?.filter(row => row.agentId === selected.agentId).map(row => <p className="spaced" key={row.id}><Link href={(mobile ? '/h5' : '/conversation/' + row.agentId) + '?conversation=' + row.id}>{row.title}</Link></p>)}
+        <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button></Card>}
+      <small className="muted spaced">候选 TEST 会话不会出现在普通入口。入口可见不代表业务授权。执行时重新核验当前主体、目标、版本和任务状态。</small>
+    </Card><aside className="user-context"><Card title="Agent Portal"><p>当前页可用 Agent {entries.length}</p><p>全局 My Work 与会话共用同一 Runtime Task / Business Instance，不复制业务事实。</p><Link className="button button-secondary" href={mobile ? '/h5/my-work' : '/my-work'}>打开全局 My Work</Link></Card>
+      <Card title="访问规则"><ol className="user-flow"><li><strong>Deployment Audience</strong><small>当前 TEST 受众</small></li><li><strong>Agent Access Policy</strong><small>实时核验入口</small></li><li><strong>User Permission / Channel</strong><small>业务请求独立授权</small></li><li><strong>进入 Agent</strong><small>执行前再次核验</small></li></ol></Card>
+      <Card title="当前主体"><p>Platform User：{subjectId ?? '核验中'}</p><p>稳定主体 ID 与外部身份绑定分离。Agent 可见不等于 Business Capability 授权。</p></Card></aside></div>}
+  </RuntimeEndUserFrame>;
 }
 
 export function RealOrdinaryConversation({ mobile = false, client }: { mobile?: boolean; client?: ConversationRuntimeClient }) {
@@ -53,10 +92,14 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const active = useRef(true);
   const submission = useRef<ConversationActionSubmission | undefined>(undefined);
   const [conversation, setConversation] = useState<RuntimeConversation>();
+  const [subjectId, setSubjectId] = useState<string>();
   const [text, setText] = useState('');
   const [sent, setSent] = useState<string[]>([]);
   const [turn, setTurn] = useState<RuntimeTurn>();
   const [interaction, setInteraction] = useState<OrdinaryInteraction>();
+  const [view, setView] = useState<ConversationInteractionView>();
+  const [queryResult, setQueryResult] = useState<RuntimeProjection>();
+  const queryKeys = useRef(new Map<string, string>());
   const [offerView, setOfferView] = useState<OrdinaryInteraction>();
   const [values, setValues] = useState<Record<string, RuntimeValue>>({});
   const [comment, setComment] = useState('');
@@ -71,10 +114,15 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const [busy, setBusy] = useState(false);
   useEffect(() => { active.current = true; return () => { active.current = false; submission.current?.close(); }; }, []);
   const actionOpen = Boolean(offer) && receipt?.state !== 'succeeded' && receipt?.state !== 'failed';
-  useEffect(() => { if (!conversationId) return; let active = true; runtime.get(conversationId).then(value => { if (active) setConversation(value); }).catch(reason => { if (active) setError(messageOf(reason)); }); return () => { active = false; }; }, [conversationId, runtime]);
+  useEffect(() => { if (!conversationId) return; let active = true; Promise.all([runtime.subject(), runtime.get(conversationId)]).then(([subject, value]) => { if (active) { if (value.ownerId !== subject) throw new DataError('permission', '会话不属于当前主体'); setSubjectId(subject); setConversation(value); } }).catch(reason => { if (active) setError(messageOf(reason)); }); return () => { active = false; }; }, [conversationId, runtime]);
   useEffect(() => {
     if (!turn) return; let active = true;
-    const read = () => runtime.interaction(turn.conversationId, turn.id).then(value => { if (active) { setInteraction(value); setInteractionError(''); } }).catch(reason => { if (active && !(reason instanceof DataError && reason.code === 'not_found')) setInteractionError(messageOf(reason)); });
+    const read = () => runtime.interactionView(turn.conversationId, turn.id).then(value => { if (active) {
+      setView(value); setInteractionError('');
+      if (value.choices.length === 1 && value.choices[0].kind === 'Action' && value.choices[0].projections.length === 1) {
+        try { setInteraction(runtime.actionSelection(value.choices[0], 0)); } catch (reason) { setInteraction(undefined); setInteractionError(messageOf(reason)); }
+      }
+    } }).catch(reason => { if (active && !(reason instanceof DataError && reason.code === 'not_found')) setInteractionError(messageOf(reason)); });
     void read(); const timer = window.setInterval(() => void read(), 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, [runtime, turn]);
@@ -86,8 +134,27 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   }, [pendingInvocation, receipt?.state, runtime]);
   async function send(event: { preventDefault(): void }) {
     event.preventDefault(); if (!conversation || !text.trim() || busy || actionOpen) return; setBusy(true); setError('');
-    try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); if (!active.current) return; submission.current?.close(); submission.current = undefined; setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setOfferView(undefined); setOffer(undefined); setValues({}); setComment(''); setTarget(''); setConfirmationStarted(false); setPendingInvocation(''); setReceipt(undefined); setTimeline(''); const fresh = await runtime.get(conversation.id); if (active.current) setConversation(fresh); }
+    try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); if (!active.current) return; submission.current?.close(); submission.current = undefined; setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setView(undefined); setQueryResult(undefined); queryKeys.current.clear(); setOfferView(undefined); setOffer(undefined); setValues({}); setComment(''); setTarget(''); setConfirmationStarted(false); setPendingInvocation(''); setReceipt(undefined); setTimeline(''); const fresh = await runtime.get(conversation.id); if (active.current) setConversation(fresh); }
     catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
+  }
+  async function select(choice: ConversationInteractionChoice, index: number) {
+    if (!conversation || !turn || busy || actionOpen) return;
+    setError('');
+    if (choice.kind === 'Action') {
+      try { setInteraction(runtime.actionSelection(choice, index)); setValues({}); setComment(''); setTarget(''); setQueryResult(undefined); }
+      catch (reason) { setError(messageOf(reason)); }
+      return;
+    }
+    setBusy(true);
+    const selection = choice.publicationId + ':' + index;
+    const key = queryKeys.current.get(selection) ?? keyFor('query'); queryKeys.current.set(selection, key);
+    try {
+      const invocation = await runtime.prepareQuery(conversation.id, turn.id, choice, index, key);
+      if (!active.current) return;
+      const result = await runtime.queryReceipt(invocation);
+      if (active.current) { setQueryResult(result); setInteraction(undefined); }
+    } catch (reason) { if (active.current) setError(messageOf(reason)); }
+    finally { if (active.current) setBusy(false); }
   }
   async function prepare() {
     if (!conversation || !turn || !interaction || offer || busy) return; setBusy(true); setError('');
@@ -109,10 +176,12 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
     try { const current = await runtime.timeline(interaction.instanceId); if (active.current) setTimeline(current.instanceId + ' · ' + current.eventCount + ' 条事件'); }
     catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
   }
-  return <EndUserShell mobile={mobile} title="Agent 对话"><header className="user-heading"><div><h1>{conversation?.title || 'Agent 对话'}</h1><p>发送只提交消息。业务动作需要单独核对并确认，待处理回执不是办理成功。</p></div></header>
-    {!conversationId ? <Empty title="请从 Portal 进入" description="普通入口只打开 runtime 会话。" action={<Link href={mobile ? '/h5' : '/portal'}>返回 Portal</Link>} /> : !conversation && !error ? <Skeleton /> : <Card title={conversation?.title || '会话'}>
-      {sent.map(item => <p key={item}>你：{item}</p>)}
-      <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={busy || actionOpen} /><Button type="submit" disabled={!text.trim() || busy || actionOpen}>发送</Button></form>
+  return <RuntimeEndUserFrame mobile={mobile} title="Agent 对话" subjectId={subjectId} agentId={conversation?.agentId}><header className="user-heading"><div><h1>{conversation?.title || 'Agent 对话'}</h1><p>发送只提交消息。业务动作需要单独核对并确认，待处理回执不是办理成功。</p></div></header>
+    {!conversationId ? <Empty title="请从 Portal 进入" description="普通入口只打开 runtime 会话。" action={<Link href={mobile ? '/h5' : '/portal'}>返回 Portal</Link>} /> : !conversation && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-conversation" title={conversation?.title || '会话'}>
+      <div className="user-message-list">{sent.map((item, index) => <div className="user-message from-user" key={index}><strong>你</strong><p>{item}</p></div>)}
+      {view && <div className="user-message"><strong>Agent</strong><p>{view.response.text}</p>{view.response.clarification && view.response.clarification !== view.response.text && <p>{view.response.clarification}</p>}</div>}</div>
+      {view && <div className="user-task-actions">{view.choices.flatMap(choice => choice.projections.map((projection, index) => <Button key={choice.publicationId + ':' + index} variant="secondary" disabled={busy || actionOpen} onClick={() => void select(choice, index)}>{choice.name} · {projection.kind === 'instances' ? '查询记录' : projection.kind === 'instance' ? projection.value.summary.id : projection.kind === 'task' ? projection.value.task.id : projection.value.deployment.id}</Button>))}</div>}
+      {queryResult && <ConversationQueryResult projection={queryResult} />}
       {interaction && <ConversationActionPanel view={offerView ?? interaction} values={values} comment={comment} target={target} offer={offer} busy={busy} confirmationStarted={confirmationStarted} onChange={(id, value) => { if (!offer && !busy) setValues(current => ({ ...current, [id]: value })); }} onComment={setComment} onTarget={setTarget} onPrepare={() => void prepare()} onEdit={() => { if (busy || confirmationStarted) return; submission.current?.close(); submission.current = undefined; setOfferView(undefined); setOffer(undefined); setError(''); }} />}
       <Button type="button" disabled={!offer || Boolean(receipt) || Boolean(pendingInvocation) || busy} onClick={() => void confirm()}>确认执行</Button>
       {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : 'amber'} title={receiptLabel(receipt)}>{offer?.taskId && <p>同一 Human Task {offer.taskId}</p>}</Alert>}
@@ -120,7 +189,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       {timeline && <p>{timeline}</p>}
       {interactionError && <Alert tone="amber">{interactionError}</Alert>}
       {error && <Alert tone="red">{error}</Alert>}
-      <Link href="/my-work">打开 My Work</Link>
-    </Card>}
-  </EndUserShell>;
+      <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!text.trim() || busy || actionOpen}>发送</Button></div></form>
+    </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={mobile ? '/h5/my-work' : '/my-work'}>打开 My Work</Link></Card></aside></div>}
+  </RuntimeEndUserFrame>;
 }

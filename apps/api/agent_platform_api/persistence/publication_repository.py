@@ -101,6 +101,26 @@ class PostgresPublicationRepository:
             raise PublicationError("publication_not_found")
         return TestPublication.model_validate({**row[0], "enabled": row[1], "revision": row[2]})
 
+    def publication_page(
+        self, limit: int, offset: int, business_id: UUID | None, version_id: UUID | None
+    ) -> tuple[TestPublication, ...]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise PublicationError("invalid_page")
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT p.payload,s.enabled,s.revision FROM platform_publication.publications p "
+                "JOIN platform_publication.lifecycle s ON s.publication_id=p.id "
+                "JOIN platform_publication.candidates c ON c.id=p.candidate_id "
+                "WHERE (%s::uuid IS NULL OR c.business_id=%s) "
+                "AND (%s::uuid IS NULL OR c.business_version_id=%s) "
+                "ORDER BY p.id LIMIT %s OFFSET %s",
+                (business_id, business_id, version_id, version_id, limit, offset),
+            ).fetchall()
+        return tuple(
+            TestPublication.model_validate({**row[0], "enabled": row[1], "revision": row[2]})
+            for row in rows
+        )
+
     def disable(self, identifier: UUID, actor_id: UUID, trace_id: UUID) -> TestPublication:
         with platform_connection(self._dsn) as connection:
             publication = self.publication(identifier)

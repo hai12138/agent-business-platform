@@ -389,6 +389,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     # Exact S5 routes authenticate here; application services enforce independent TEST grants.
+    if method == "GET" and path == "/v1/agent-runtime-entries":
+        return _Route(None)
     # Analyst ownership does not grant modeling authority; each operation applies its S2 action.
     if method == "POST" and path == "/v1/analyst-conversations":
         return _Route(None)
@@ -430,12 +432,16 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/conversations/[^/]+/archive", path):
         return _Route(None)
-    if method == "PUT" and re.fullmatch(
+    if method in ("GET", "PUT") and re.fullmatch(
         r"/v1/agents/[^/]+/versions/[^/]+/runtime-configuration", path
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/agent-runtime-configurations/[^/]+(?:/revisions)?", path
+        r"/v1/agent-runtime-configurations/[^/]+(?:/(?:revisions|availability))?", path
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/agent-runtime-configurations/[^/]+/(?:tests|deploy|disable)", path
     ):
         return _Route(None)
     if path == "/v1/agents" and method in ("GET", "POST"):
@@ -460,6 +466,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if method == "GET" and re.fullmatch(
         r"/v1/business-capability-publications/(?:(?:candidates|action-tests)/[^/]+|[^/]+)", path
     ):
+        return _Route(None)
+    if method == "GET" and path == "/v1/business-capability-publications":
         return _Route(None)
     # S2 commands have their own typed Application boundary, reusing this verified transaction.
     if path == "/v1/businesses" and method in ("GET", "POST"):

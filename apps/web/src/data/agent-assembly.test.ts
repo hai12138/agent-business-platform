@@ -1,0 +1,98 @@
+import { expect, it } from 'vitest';
+import { HttpRepository } from './http';
+import { AgentAssemblyClient } from './agent-assembly';
+
+const id = 'a1100000-0000-4000-8000-000000000001';
+const versionId = 'a1100000-0000-4000-8000-000000000002';
+const actor = 'a1100000-0000-4000-8000-000000000003';
+const publication = 'a1100000-0000-4000-8000-000000000004';
+const configuration = {
+  name: 'Independent Agent', description: 'Composition only', instruction: 'Clarify ambiguity',
+  model_policy: null, publication_ids: [publication], extra_knowledge: [],
+  channel_intent: ['web', 'h5'] as ('web' | 'h5')[],
+  router: { mode: 'authorized_intent' as const, ambiguous: 'clarify' as const, no_match: 'clarify' as const },
+};
+const agent = { id, revision: 1, configuration, created_by: actor, created_at: '2026-10-03T00:00:00Z', updated_at: '2026-10-03T00:00:00Z' };
+const frozen = { id: versionId, agent_id: id, revision: 2, configuration,
+  capabilities: [], integrity_hash: 'a'.repeat(64), actor_id: actor, trace_id: actor,
+  frozen_at: '2026-10-03T00:01:00Z' };
+
+it('uses the existing Agent draft and freeze contracts without claiming deployment or preview facts', async () => {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async (input, init) => {
+    const url = String(input), method = init?.method ?? 'GET';
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.endsWith('/versions')) return Response.json(method === 'POST' ? frozen : [frozen]);
+    if (url.endsWith('/draft')) return Response.json({ ...agent, revision: 2 });
+    return Response.json(url.includes('/agents?') && method === 'GET' ? [agent] : agent);
+  }));
+  expect(await client.create(configuration)).toEqual(agent);
+  expect(await client.list()).toEqual([agent]);
+  expect(await client.get(id)).toEqual(agent);
+  const saved = await client.save(id, 1, configuration);
+  expect(saved.revision).toBe(2);
+  expect(await client.freeze(id, saved.revision)).toEqual(frozen);
+  expect(await client.versions(id)).toEqual([frozen]);
+  expect(calls).toEqual([
+    { url: '/api/v1/agents', method: 'POST', body: configuration },
+    { url: '/api/v1/agents?limit=100&offset=0', method: 'GET', body: undefined },
+    { url: '/api/v1/agents/' + id, method: 'GET', body: undefined },
+    { url: '/api/v1/agents/' + id + '/draft', method: 'PUT', body: { expected_revision: 1, configuration } },
+    { url: '/api/v1/agents/' + id + '/versions', method: 'POST', body: { expected_revision: 2, confirmed: true } },
+    { url: '/api/v1/agents/' + id + '/versions', method: 'GET', body: undefined },
+  ]);
+  expect('status' in frozen).toBe(false);
+});
+
+it('groups published Business capabilities by exact version and applies a whole Business without Enterprise or preview data', async () => {
+  const candidateId = 'a1100000-0000-4000-8000-000000000005';
+  const entry = { publication: { id: publication, candidate_id: candidateId, enabled: true, revision: 1 },
+    candidate: { id: candidateId, mapping: { business_id: id, business_version_id: versionId, capability_id: actor, operation: 'instances', node_id: null, task_action: null },
+      declaration: { id: actor, name: '查看记录', version: '1', kind: 'Query', input_fields: [], output_fields: [], semantics: 'Read facts', side_effects: 'None' },
+      digest: 'b'.repeat(64), business_hash: 'c'.repeat(64) },
+    business_name: '独立业务', business_purpose: '授权事实', business_revision: 4, selectable: true };
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async () => Response.json([entry])));
+  const groups = await client.businesses();
+  expect(groups).toMatchObject([{ key: id + ':' + versionId, name: '独立业务', versionId, revision: 4,
+    selectable: true, capabilities: [{ publicationId: publication, name: '查看记录', kind: 'Query' }] }]);
+  expect(client.selectBusinesses(configuration, groups, [id + ':' + versionId])).toEqual(configuration);
+  expect(client.selectBusinesses(configuration, groups, []).publication_ids).toEqual([]);
+  expect(configuration.publication_ids).toEqual([publication]);
+});
+
+it('hydrates the exact whole Business before selection rather than applying a truncated directory page', async () => {
+  const secondPublication = 'a1100000-0000-4000-8000-000000000006';
+  const secondCandidate = 'a1100000-0000-4000-8000-000000000007';
+  const secondCapability = 'a1100000-0000-4000-8000-000000000008';
+  const candidateId = 'a1100000-0000-4000-8000-000000000005';
+  const entry = { publication: { id: publication, candidate_id: candidateId, enabled: true, revision: 1 },
+    candidate: { id: candidateId, mapping: { business_id: id, business_version_id: versionId, capability_id: actor, operation: 'instances' },
+      declaration: { id: actor, name: '查看记录', version: '1', kind: 'Query', input_fields: [], output_fields: [], semantics: 'Read facts', side_effects: 'None' }, digest: 'b'.repeat(64), business_hash: 'c'.repeat(64) },
+    business_name: '独立业务', business_purpose: '授权事实', business_revision: 4, selectable: true };
+  const urls: string[] = [];
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async input => {
+    const url = String(input); urls.push(url);
+    return Response.json(url.includes('business_id=') ? [entry, {
+      ...entry, publication: { ...entry.publication, id: secondPublication, candidate_id: secondCandidate },
+      candidate: { ...entry.candidate, id: secondCandidate,
+        mapping: { ...entry.candidate.mapping, capability_id: secondCapability },
+        declaration: { ...entry.candidate.declaration, id: secondCapability, name: '查看详情' } },
+    }] : [entry]);
+  }));
+  const groups = await client.businesses(1);
+  expect(client.selectBusinesses(configuration, groups, [id + ':' + versionId]).publication_ids).toEqual([publication, secondPublication]);
+  expect(urls).toEqual(['/api/v1/business-capability-publications?limit=1&offset=0',
+    '/api/v1/business-capability-publications?limit=100&offset=0&business_id=' + id + '&business_version_id=' + versionId]);
+});
+
+it('rejects another Agent returned by a get, save, freeze or version-history request', async () => {
+  const foreignId = 'a1100000-0000-4000-8000-000000000099';
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async (input, init) => {
+    if (String(input).endsWith('/versions')) return Response.json(init?.method === 'POST' ? { ...frozen, agent_id: foreignId } : [{ ...frozen, agent_id: foreignId }]);
+    return Response.json({ ...agent, id: foreignId, revision: 2 });
+  }));
+  await expect(client.get(id)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.freeze(id, 2)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.versions(id)).rejects.toMatchObject({ code: 'validation' });
+});

@@ -106,6 +106,21 @@ class AgentRuntimeAdministration:
             )
             return config
 
+    def read_version(
+        self, agent_id: UUID, version_id: UUID, *, subject: Subject, trace_id: UUID
+    ) -> AgentRuntimeConfiguration | None:
+        with self.repository.transaction():
+            self.authority.require_platform(
+                subject, "agent_test_runtime", "read", version_id, trace_id
+            )
+            self.agents.version(agent_id, version_id)
+            config = self.repository.find(version_id)
+            if config is not None and (config.agent_id, config.agent_version_id) != (
+                agent_id, version_id
+            ):
+                raise AgentError("agent_runtime_source_mismatch")
+            return config
+
     def history(
         self, identifier: UUID, *, subject: Subject, trace_id: UUID
     ) -> tuple[AgentRuntimeConfiguration, ...]:

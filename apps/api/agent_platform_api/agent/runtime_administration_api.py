@@ -1,0 +1,83 @@
+"""Additive administration transport; never runs workers or accepts caller success evidence."""
+
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from agent_platform_api.authorization.api import get_access
+
+from .api import Actor
+from .availability_domain import (
+    AgentRuntimeAvailabilityState,
+    AgentRuntimeDeployRequest,
+    AgentRuntimeDisableRequest,
+)
+from .entry_discovery import AgentEntryDiscovery, AgentRuntimeEntryItem
+from .runtime_composition import AgentRuntimeServices
+from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
+
+router = APIRouter(tags=["agent-test-runtime"])
+
+
+def get_services(request: Request) -> AgentRuntimeServices:
+    get_access(request)
+    services = getattr(request.app.state, "agent_runtime_services", None)
+    if not isinstance(services, AgentRuntimeServices):
+        raise HTTPException(503, "agent runtime services are not configured")
+    return services
+
+
+Services = Annotated[AgentRuntimeServices, Depends(get_services)]
+
+
+@router.get("/v1/agent-runtime-entries", response_model=tuple[AgentRuntimeEntryItem, ...])
+def entries(
+    services: Services, actor: Actor, channel: Literal["web", "h5"] = "web",
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[AgentRuntimeEntryItem, ...]:
+    return AgentEntryDiscovery(services.entry, services.invocations.queries.publications).list(
+        channel, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
+    )
+
+
+@router.post(
+    "/v1/agent-runtime-configurations/{identifier}/tests",
+    response_model=AgentRuntimeTestClaim,
+    status_code=202,
+)
+def request_test(
+    identifier: UUID, body: AgentRuntimeTestRequest, services: Services, actor: Actor
+) -> AgentRuntimeTestClaim:
+    return services.testing.request(identifier, body, subject=actor, trace_id=uuid4())
+
+
+@router.get(
+    "/v1/agent-runtime-configurations/{identifier}/availability",
+    response_model=AgentRuntimeAvailabilityState | None,
+)
+def availability(
+    identifier: UUID, services: Services, actor: Actor
+) -> AgentRuntimeAvailabilityState | None:
+    return services.availability.read(identifier, subject=actor, trace_id=uuid4())
+
+
+@router.post(
+    "/v1/agent-runtime-configurations/{identifier}/deploy",
+    response_model=AgentRuntimeAvailabilityState,
+)
+def deploy(
+    identifier: UUID, body: AgentRuntimeDeployRequest, services: Services, actor: Actor
+) -> AgentRuntimeAvailabilityState:
+    return services.availability.deploy(identifier, body, subject=actor, trace_id=uuid4())
+
+
+@router.post(
+    "/v1/agent-runtime-configurations/{identifier}/disable",
+    response_model=AgentRuntimeAvailabilityState,
+)
+def disable(
+    identifier: UUID, body: AgentRuntimeDisableRequest, services: Services, actor: Actor
+) -> AgentRuntimeAvailabilityState:
+    return services.availability.disable(identifier, body, subject=actor, trace_id=uuid4())

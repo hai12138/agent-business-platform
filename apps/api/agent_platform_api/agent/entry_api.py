@@ -30,6 +30,16 @@ def get_service(request: Request) -> AgentRuntimeAdministration:
 Service = Annotated[AgentRuntimeAdministration, Depends(get_service)]
 
 
+@router.get(
+    "/v1/agents/{agent_id}/versions/{version_id}/runtime-configuration",
+    response_model=AgentRuntimeConfiguration | None,
+)
+def version_configuration(
+    agent_id: UUID, version_id: UUID, service: Service, actor: Actor
+) -> AgentRuntimeConfiguration | None:
+    return service.read_version(agent_id, version_id, subject=actor, trace_id=uuid4())
+
+
 @router.put(
     "/v1/agents/{agent_id}/versions/{version_id}/runtime-configuration",
     response_model=AgentRuntimeConfiguration,

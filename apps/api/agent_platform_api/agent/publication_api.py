@@ -1,11 +1,12 @@
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.business.api import ModelingDependency
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.runtime.domain import CommandReceipt
 
@@ -19,6 +20,7 @@ from .publication import (
     QueryInput,
     TestPublication,
 )
+from .publication_catalogue import BusinessPublicationCatalogue, PublicationCatalogueItem
 
 router = APIRouter(prefix="/v1/business-capability-publications", tags=["business-publication"])
 
@@ -49,6 +51,19 @@ def get_subject(request: Request) -> Subject:
 
 Services = Annotated[PublicationServices, Depends(get_services)]
 Actor = Annotated[Subject, Depends(get_subject)]
+
+
+@router.get("", response_model=tuple[PublicationCatalogueItem, ...])
+def catalogue(
+    services: Services, modeling: ModelingDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    business_id: UUID | None = None,
+    business_version_id: UUID | None = None,
+) -> tuple[PublicationCatalogueItem, ...]:
+    return BusinessPublicationCatalogue(services.publications, modeling).list(
+        limit=limit, offset=offset, business_id=business_id, version_id=business_version_id
+    )
 
 
 @router.post("/candidates", response_model=PublicationCandidate, status_code=201)

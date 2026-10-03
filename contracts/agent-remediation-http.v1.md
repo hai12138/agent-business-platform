@@ -1,0 +1,52 @@
+# S5 remediation additive HTTP surfaces — v1
+
+Authority: approved CR-S5-RMD-001 A1 and CR-S5-RMD-002 A. Existing Agent, Business Publication,
+Conversation, TEST evidence and availability DTOs/hashes retain their meanings. No migration,
+permission/action, grant, dependency or automatic activation is added by these routes.
+
+## Implemented transport surfaces (CP2)
+
+| Method / path | Input / response | Admission |
+| --- | --- | --- |
+| GET /v1/agent-runtime-entries | channel=web or h5; limit 1..100; offset >=0; closed public entry items | Current enabled Human, current entry audience/access/channel, matching persisted availability, exact assembled publications and dependencies |
+| GET /v1/business-capability-publications | limit 1..100; offset >=0; optional exact business_id/business_version_id; closed PublicationCatalogueItem array | Current enabled Human; existing business_publication/read on the stored exact Business Version and business_definition/read on its Business |
+| GET /v1/agents/{agent_id}/versions/{version_id}/runtime-configuration | Existing AgentRuntimeConfiguration or null when not configured | Existing agent_test_runtime/read; exact Agent/version pair |
+| POST /v1/agent-runtime-configurations/{identifier}/tests | Existing AgentRuntimeTestRequest; 202 existing AgentRuntimeTestClaim | Existing TEST request service and independent current test authority; does not run a worker |
+| GET /v1/agent-runtime-configurations/{identifier}/availability | Existing persisted AgentRuntimeAvailabilityState or null | Existing administration read authority; a historical enabled state is not current entry admission |
+| POST /v1/agent-runtime-configurations/{identifier}/deploy | Existing AgentRuntimeDeployRequest and persisted state | Existing deployment service, matching trusted retained evidence, expected configuration/availability revisions and independent current authority |
+| POST /v1/agent-runtime-configurations/{identifier}/disable | Existing AgentRuntimeDisableRequest and persisted state | Existing disable service and expected availability revision; retained records are not deleted |
+
+Actor identity is obtained from verified HTTP authentication, never caller JSON. No GET invokes a
+worker, model, Gateway or business Action. Normal existing authorization audit writes are retained.
+Unconfigured composition returns 503; no test composition or preview fallback is installed.
+Generated FastAPI OpenAPI is the owning machine-readable contract and uses closed Pydantic DTOs.
+
+Discovery is bounded underlying-page ordering. Ineligible rows are omitted without inaccessible
+totals. A short page is not proof that later underlying pages contain no visible entries. Ordinary
+entry items disclose only configuration/version identifiers, hashes, names/descriptions and public
+capability labels, not instructions, policy selectors, model context or grants. Discovery does not
+grant Business execution permission; every subsequent request rechecks current authority.
+
+Publication rows contain existing TestPublication/PublicationCandidate plus authorized frozen
+Business name, purpose and revision. A disabled/unavailable administrative fact is not selectable.
+An exact version's publication read admission targets that same version and its owning Business.
+The Builder client separately hydrates each observed exact Business/version before whole-Business
+selection, rejects source/hash/revision mismatch and refuses a set beyond the existing 100-item
+Agent configuration bound rather than partially assembling it. Freeze/test/execute independently
+revalidate dependencies. UI cancellation never changes the draft; applying is an explicit save.
+
+## Remaining approved surfaces
+
+CR-S5-RMD-001 also authorizes owner Turn operations recovery and safe Agent TEST status readback.
+They are not implemented or claimed at CP2. There is no worker HTTP endpoint or caller-submitted
+TEST success/result. These remain required before refresh recovery and formal TEST administration
+can be signed off.
+
+## Verification and rollback boundary
+
+CP2 HTTP tests verify actual route registration, closed requests, safe discovery shape and 503
+without composition. They do not prove positive authorization, PostgreSQL integrity, revocation,
+pagination behavior, TEST processing or deploy/disable effects. Those tests require the task-owned
+isolated PostgreSQL/engine resources; shared host services are prohibited. The scoped frontend
+transport-double and static checks are recorded in the remediation task ledger, not Gate A/B.
+Rollback removes additive routes/reads and retains all existing facts, IDs and hashes.

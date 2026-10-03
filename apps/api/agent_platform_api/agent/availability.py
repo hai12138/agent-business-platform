@@ -42,6 +42,14 @@ class AgentRuntimeAvailability:
         self.evidence, self.invocations = evidence, invocations
         self.publications, self.model_policies = publications, model_policies
 
+    def read(
+        self, configuration_id: UUID, *, subject: Subject, trace_id: UUID
+    ) -> AgentRuntimeAvailabilityState | None:
+        """Authorized persisted facts; enabled history alone is not current entry admission."""
+        with self.repository.transaction():
+            self.administration.read(configuration_id, subject=subject, trace_id=trace_id)
+            return self.repository.find(configuration_id)
+
     def deploy(
         self,
         configuration_id: UUID,

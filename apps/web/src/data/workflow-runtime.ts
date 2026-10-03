@@ -21,6 +21,24 @@ function summary(value:unknown):RuntimeSummary{const row=object(value);return {i
 function field(value:unknown):RuntimeField{const row=object(value),validation=object(row.validation);return {id:id(row.id),label:text(row.label),section:text(row.section),field_type:choice(row.field_type,['text','integer','decimal','boolean','date','datetime','choice','file']),required:boolean(row.required),readonly:boolean(row.readonly),validation:{minimum:numeric(validation.minimum),maximum:numeric(validation.maximum),min_length:numeric(validation.min_length),max_length:numeric(validation.max_length),choices:array(validation.choices,text)},value:scalar(row.value)};}
 /** Shared S3 field contract decoder for ordinary Conversation projections. */
 export function decodeRuntimeField(value:unknown):RuntimeField{return field(value);}
+export type RuntimeProjection =
+ | {kind:'instances';value:RuntimePage<RuntimeSummary>}
+ | {kind:'instance';value:RuntimeDetail}
+ | {kind:'task';value:TaskInteraction}
+ | {kind:'start';value:RuntimeStart};
+/** Reuse the S3 projection contracts without guessing a target from model prose. */
+export function decodeRuntimeProjection(value:unknown):RuntimeProjection{
+ const row=object(value);
+ const shapes=['items','tasks','task','deployment'].filter(key=>Object.hasOwn(row,key));
+ if(shapes.length!==1)return invalid();
+ switch(shapes[0]){
+  case 'items':return {kind:'instances',value:page(value,summary)};
+  case 'tasks':return {kind:'instance',value:detail(value)};
+  case 'task':return {kind:'task',value:interaction(value)};
+  case 'deployment':return {kind:'start',value:start(value)};
+  default:return invalid();
+ }
+}
 function interaction(value:unknown):TaskInteraction{
  const row=object(value),result={task:task(row.task),summary:summary(row.summary),node_name:text(row.node_name),fields:array(row.fields,field),actions:array(row.actions,value=>{
   const a=object(value);if(a.confirmation!==true)return invalid();return {action:choice(a.action,['claim','release','complete','submit','approve','reject','return','transfer','delegate','add_participant','withdraw','cancel']),enabled:boolean(a.enabled),confirmation:true as const,requires_reason:boolean(a.requires_reason),requires_input:boolean(a.requires_input),eligible_target_ids:array(a.eligible_target_ids,id),failure:failure(a.failure)};

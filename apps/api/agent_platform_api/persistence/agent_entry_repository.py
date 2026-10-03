@@ -54,6 +54,16 @@ class PostgresAgentEntryRepository:
             ).fetchone()
         return self._configuration(row[0], row[1]) if row else None
 
+    def list_configurations(self, limit: int, offset: int) -> tuple[AgentRuntimeConfiguration, ...]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise AgentError("invalid_page")
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT payload,digest FROM platform_agent.runtime_configurations "
+                "ORDER BY id LIMIT %s OFFSET %s", (limit, offset)
+            ).fetchall()
+        return tuple(self._configuration(row[0], row[1]) for row in rows)
+
     def save(self, config: AgentRuntimeConfiguration, expected: int) -> None:
         payload = config.model_dump(mode="json")
         self._configuration(payload, config.digest)
