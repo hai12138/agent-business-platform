@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.runtime.domain import FieldValue
 
@@ -104,3 +105,13 @@ class ActionConfirmationRepository(Protocol):
     def existing(self, conversation_id: UUID, key: str) -> ConfirmedActionInvocation | None: ...
     def add_confirmation(self, invocation: ConfirmedActionInvocation) -> None: ...
     def events(self, offer_id: UUID) -> tuple[ActionConfirmationEvent, ...]: ...
+
+
+class ExecutedActionAuthority(Protocol):
+    """Trusted current-authority read of an existing execution, without dispatch."""
+
+    def authorize_retained(
+        self, invocation: ConfirmedActionInvocation, *, subject: Subject, trace_id: UUID
+    ) -> bool:
+        """Return False only when no execution association exists; otherwise authorize or raise."""
+        ...

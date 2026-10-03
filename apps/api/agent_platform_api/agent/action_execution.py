@@ -47,6 +47,20 @@ class ConversationActionExecution:
         self.test_admission = test_admission
         self.projections = confirmations.projections
         self.runtime = self.projections.queries.human.runtime
+        # Trusted graph wiring only; the same current-authority boundary serves recovery.
+        confirmations.executed_authority = self
+
+    def authorize_retained(
+        self, invocation: ConfirmedActionInvocation, *, subject: Subject, trace_id: UUID
+    ) -> bool:
+        """Authorize the original command association without preparing or executing again."""
+        with self.repository.transaction():
+            link = self.repository.find(invocation.id)
+            if link is None:
+                return False
+            offer = self._current(invocation, subject, trace_id, active=False)
+            self._receipt(invocation, offer, link)
+            return True
 
     def admit_dispatch(self, invocation_id: UUID) -> ConfirmedActionInvocation:
         """Trusted dispatch preflight, without enqueuing any command or effect."""

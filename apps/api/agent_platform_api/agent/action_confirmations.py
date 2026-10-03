@@ -18,6 +18,7 @@ from .action_confirmation_domain import (
     ActionOffer,
     ActionPreparation,
     ConfirmedActionInvocation,
+    ExecutedActionAuthority,
     StartActionPreparation,
     TaskActionPreparation,
 )
@@ -37,6 +38,7 @@ class ConversationActions:
         projections: BusinessActionProjection,
     ) -> None:
         self.repository, self.routing, self.projections = repository, routing, projections
+        self.executed_authority: ExecutedActionAuthority | None = None
 
     def prepare(
         self,
@@ -106,7 +108,8 @@ class ConversationActions:
             self.repository.transaction(),
         ):
             offer = self.repository.offer(offer_id)
-            self._current(offer, subject, trace_id)
+            if subject.kind is not SubjectKind.HUMAN or subject.id != offer.owner_id:
+                raise AccessDeniedError()
             if (
                 request.offer_hash != offer.integrity_hash
                 or request.expected_conversation_revision != offer.conversation_revision
@@ -122,7 +125,9 @@ class ConversationActions:
                 assert existing is not None
                 if existing.request_hash != request_hash or existing.offer_id != offer.id:
                     raise AgentError("action_confirmation_idempotency_conflict")
+                self._confirmed_current(existing, subject, trace_id)
                 return existing
+            self._current(offer, subject, trace_id)
             invocation = ConfirmedActionInvocation(
                 id=uuid4(),
                 offer_id=offer.id,
@@ -155,8 +160,21 @@ class ConversationActions:
             self.repository.transaction(),
         ):
             invocation = self.repository.get(identifier)
-            self._current(self.repository.offer(invocation.offer_id), subject, trace_id)
+            self._confirmed_current(invocation, subject, trace_id)
             return invocation
+
+    def _confirmed_current(
+        self, invocation: ConfirmedActionInvocation, subject: Subject, trace_id: UUID
+    ) -> None:
+        if subject.kind is not SubjectKind.HUMAN or subject.id != invocation.owner_id:
+            raise AccessDeniedError()
+        if self.executed_authority is not None and self.executed_authority.authorize_retained(
+            invocation, subject=subject, trace_id=trace_id
+        ):
+            return
+        # Before an execution exists, the original offer must still be executable.
+        # An unconfigured execution reader does not enable a historical bypass.
+        self._current(self.repository.offer(invocation.offer_id), subject, trace_id)
 
     def _current(self, offer: ActionOffer, subject: Subject, trace_id: UUID) -> None:
         if subject.kind is not SubjectKind.HUMAN or subject.id != offer.owner_id:

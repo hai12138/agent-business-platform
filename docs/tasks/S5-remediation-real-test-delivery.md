@@ -1,5 +1,11 @@
 # S5 Remediation and Real TEST Delivery — active task
 
+Continuation on 2026-10-03: user approved the bounded S5 business closure after the
+22d3aec review. See [S5 business closure](S5-business-closure.md) for current
+environment, CP0–CP7 progress and evidence. Docker-unavailable statements below
+are historical checkpoint facts; the existing Linux engine now responds. Gate A/B
+remain unpassed until their independent acceptance is complete.
+
 ## Authority and current state
 
 User approval: 2026-10-03; WORK-S5-REMEDIATION-AND-REAL-TEST-DELIVERY.md.

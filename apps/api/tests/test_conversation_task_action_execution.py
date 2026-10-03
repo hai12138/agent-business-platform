@@ -40,12 +40,17 @@ from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.gateway_authentication import VerifiedForward
 from agent_platform_api.authorization.domain import PermissionDomain
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.identity.domain import LifecycleStatus
+from agent_platform_api.identity.service import IdentityService
 from agent_platform_api.persistence.action_confirmation_repository import (
     PostgresActionConfirmationRepository,
 )
 from agent_platform_api.persistence.action_execution_repository import (
     PostgresActionExecutionRepository,
 )
+from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
+from agent_platform_api.persistence.role_repository import PostgresPlatformRoleRepository
+from agent_platform_api.role.service import PlatformRoleService
 from agent_platform_api.runtime.admission import DispatchAdmission
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
 
@@ -273,3 +278,127 @@ def test_revoked_current_capability_blocks_queued_task_action_before_external_ef
     assert confirmations.repository.offer(offer.id) == offer
     assert confirmations.repository.get(invocation.id) == invocation
     assert repository.get(invocation.id) == link and repository.events(invocation.id) == events
+
+
+@pytest.mark.parametrize("completed", [False, True], ids=["reserved", "completed"])
+@pytest.mark.parametrize("revocation", ["capability", "entry", "user_disabled"])
+def test_matching_confirmation_retry_recovers_retained_task_without_another_effect(
+    task_action_scenario: TaskActionScenario, completed: bool, revocation: str
+) -> None:
+    scenario = task_action_scenario
+    owner = scenario.source.subject
+    if revocation == "user_disabled":
+        # Retain a real recovery administrator through public services; never bypass
+        # the installation's last-administrator guard to construct a disabled actor.
+        identities = IdentityService(PostgresIdentityRepository(scenario.dsn))
+        recovery = identities.create_platform_user()
+        identities.bind_identity(
+            platform_user_id=recovery.id,
+            issuer="https://http.example.test",
+            subject="retained-confirmation-recovery-admin",
+        )
+        administrator_role = next(
+            policy.role_id
+            for policy in scenario.source.access.policy_snapshot().policies
+            if policy.domain is PermissionDomain.PLATFORM
+            and policy.resource_type == "permission_policy"
+            and policy.action == "update"
+        )
+        PlatformRoleService(PostgresPlatformRoleRepository(scenario.dsn)).assign_user(
+            administrator_role, recovery.id
+        )
+    queries = scenario.source.services.testing.queries
+    confirmations, offer, invocation = confirmed_task(scenario)
+    repository = PostgresActionExecutionRepository(scenario.dsn)
+    execution = ConversationActionExecution(repository, confirmations)
+    pending = execution.execute(
+        VerifiedForward(
+            invocation_ref=invocation.id,
+            execution_id=invocation.execution_id,
+            trace_id=invocation.trace_id,
+            mode="action",
+        )
+    )
+    engine = TaskEngine()
+    engine.record = Record(
+        id=scenario.observation.engine_task_id,
+        definition_id=scenario.observation.definition_id,
+        instance_id=scenario.observation.process_instance_id,
+    )
+    if completed:
+        result = TaskDispatcher(queries.actions, engine, admission=execution).dispatch(
+            pending.result.command_ref
+        )
+        assert result.state == "succeeded"
+    task = queries.human.tasks.task(scenario.task.id)
+    assert (task.state == "completed") is completed
+    if not completed:
+        assert task.pending_command_id == pending.result.command_ref
+    before = (queries.human.runtime.outbox(), repository.events(invocation.id), engine.writes)
+    assert confirmations.confirm(
+        offer.id, invocation.request, subject=owner, trace_id=uuid4()
+    ) == invocation
+    assert confirmations.get(invocation.id, subject=owner, trace_id=uuid4()) == invocation
+    receipt = execution.receipt(invocation.id, subject=owner, trace_id=uuid4())
+    assert receipt.result_ref == pending.result_ref
+    assert receipt.result.command_ref == pending.result.command_ref
+    assert receipt.result.state == ("succeeded" if completed else "pending")
+    assert queries.human.tasks.task(scenario.task.id) == task
+    assert (
+        queries.human.runtime.outbox(), repository.events(invocation.id), engine.writes
+    ) == before
+    for changed in (
+        {"offer_hash": "0" * 64},
+        {"expected_conversation_revision": invocation.request.expected_conversation_revision + 1},
+        {"idempotency_key": "another-confirmation"},
+    ):
+        with pytest.raises(AgentError, match="action_confirmation_.*conflict"):
+            confirmations.confirm(
+                offer.id,
+                invocation.request.model_copy(update=changed),
+                subject=owner,
+                trace_id=uuid4(),
+            )
+    with pytest.raises(AccessDeniedError):
+        confirmations.confirm(
+            offer.id, invocation.request, subject=scenario.source.other, trace_id=uuid4()
+        )
+    with pytest.raises(AccessDeniedError):
+        confirmations.get(invocation.id, subject=scenario.source.other, trace_id=uuid4())
+    if revocation == "user_disabled":
+        IdentityService(PostgresIdentityRepository(scenario.dsn)).set_platform_user_status(
+            owner.id, LifecycleStatus.DISABLED
+        )
+    else:
+        snapshot = scenario.source.access.policy_snapshot()
+        domain = (
+            PermissionDomain.BUSINESS if revocation == "capability" else PermissionDomain.PLATFORM
+        )
+        resource = "business_capability" if revocation == "capability" else "agent_test_runtime"
+        role_id = next(
+            policy.role_id
+            for policy in snapshot.policies
+            if policy.domain is domain and policy.resource_type == resource
+        )
+        scenario.source.access.replace_role_policies(
+            domain,
+            role_id,
+            tuple(
+                replace(policy, id=uuid4())
+                for policy in snapshot.policies
+                if policy.domain is domain
+                and policy.role_id == role_id
+                and policy.resource_type != resource
+            ),
+            expected_version=snapshot.version,
+            actor_id=owner.id,
+        )
+    with pytest.raises(AccessDeniedError):
+        confirmations.confirm(offer.id, invocation.request, subject=owner, trace_id=uuid4())
+    with pytest.raises(AccessDeniedError):
+        confirmations.get(invocation.id, subject=owner, trace_id=uuid4())
+    assert confirmations.repository.get(invocation.id) == invocation
+    assert queries.human.tasks.task(scenario.task.id) == task
+    assert (
+        queries.human.runtime.outbox(), repository.events(invocation.id), engine.writes
+    ) == before
