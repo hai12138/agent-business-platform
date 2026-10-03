@@ -411,3 +411,59 @@ freeze, independently supplied third Business and full three-business Web/H5/err
 matrix have not completed. Gate B remains NOT_STARTED under its dependency on A.
 SSO, human visual, real-model and PROD are separate unpassed gates. The local Figma
 mapping update remains unchanged after its independently recorded review rejection.
+
+## Final-source regression consolidation — fbcb6e5
+
+The coordinator requested only independent validation/evidence while CP3, HTTPS
+client source/offline tests and local implementation-map approvals remain pending.
+No retry of those writes, new external model call or Gate B startup is authorized
+by this consolidation. Production sources remain at
+`fbcb6e5a9462adf9647c5984e31168b5f277f430`.
+
+The earlier 1305-test API run predates the Linux profile and retained-pin migration
+changes, so it cannot establish final-source API coverage. A full `apps/api/tests`
+run completed serially in the already verified task-owned Linux PG runner:
+**1379 passed in 764.33s**, no skips or deselections. The raw log is
+`fbcb6e5-full-api-regression.txt`, SHA-256
+`69455129f6592d0662d45f7268f66d72c412e1ef4f3ff0b43442ae8c661713f8`.
+The original label/IDs, exact container namespace, no host-published port, tmpfs PG,
+read-only source mount and database/user/port identity were rechecked before it.
+
+Web tree `ad5c971c4bd453e1177f2e598043007c3e943c5c` and the dependency lock are
+unchanged from `8b69c7d`. However, `cp45-source.json` predates the last AppShell
+identity fix, and the old final lint/test/build/typecheck logs cannot by themselves
+prove that final source. Their stronger earlier characterization is superseded by
+fresh `fbcb6e5-web-*` logs: lint/typecheck/build PASS, **77 files / 445 tests PASS**.
+The build retains its existing >500 kB chunk warning. No browser rerun was needed:
+all **296 source hashes** in the final 14-check browser result match current files.
+That evidence remains transport-double-only, with no SSO/model/visual acceptance.
+
+Fresh API full Ruff, root guardrail (1 test), baseline and REST-only Workflow
+boundary checks PASS. The existing final-code mypy log reports **502 files PASS**;
+its source has not changed. `fbcb6e5-validation-source.json` records 1014 relevant
+file hashes, Git trees and browser reuse verification. Its SHA-256 is
+`0131621dfc1fa835083910f07791a5b1701c7a6bd5554c5fdd15bd897887dc19`.
+All raw evidence is ignored under `.local/s5-closure/cp0-20261003-1340/`.
+
+The affected Gateway suites then ran serially: **18 passed in 67.95s** in
+`fbcb6e5-legacy-pin-evidence-regression.txt`. These cover Query TEST evidence,
+availability/deploy/disable/source borrowing/current authority/outbox failures,
+Action TEST and callback admission with real isolated PG and Platform/Gateway HTTP.
+The unchanged original Windows-built 1.1.0 artifact (exact `fd1dab...04c05` payload)
+ran on the Linux runner's approved Node binary. This validates legacy artifact/pin
+compatibility and 0046/0047 behavior; it is not a new Windows OS acceptance claim
+or a relabelled Linux artifact. IdP/model/Workflow Ports in these suites remain
+explicit substitutes. The previously recorded actual Linux/Flowable two-case
+retained-pin gate remains applicable: all of its production/test inputs are
+unchanged by the isolated A3 metadata module, so it was not rerun.
+
+After execution, all 1014 recorded inputs and all 37 protected paths retained their
+hashes. `fbcb6e5-validation-results.json` records exact commands, original/reused
+logs, SHA-256 values and scope. No source fix, dependency install, browser rerun,
+image rebuild, paid/external model call or pending approval retry was performed.
+Only this activity record is committed; generated evidence remains ignored.
+
+This independent regression consolidation is PASS_WITH_LIMITATIONS. Overall S5
+closure remains FAIL: Gate A NOT_PASSED, Gate B NOT_STARTED; CP3 approval, independent
+third Business, final S5 Web/H5/anomaly E2E, A3 transport/composition and the named
+external/visual gates remain outstanding. No acceptance criterion was waived.
