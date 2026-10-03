@@ -25,6 +25,18 @@ it('opens and lists only ordinary runtime conversations', async () => {
   expect(paths.some(path => path.endsWith('/v1/conversations'))).toBe(true);
 });
 
+it('rejects foreign Conversation, accepted Turn and Action receipt responses before displaying their facts', async () => {
+  const foreignId = 'a1100000-0000-4000-8000-000000000099';
+  const client = new ConversationRuntimeClient(new HttpRepository('/api', async input => {
+    if (String(input).endsWith('/messages')) return Response.json({ id, conversation_id: foreignId, conversation_revision: 2 });
+    if (String(input).endsWith('/receipt')) return Response.json({ invocation_ref: foreignId, result: { state: 'succeeded' } });
+    return Response.json({ ...conversation, id: foreignId });
+  }));
+  await expect(client.get(id)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.send(id, { expectedRevision: 2, idempotencyKey: 'same-turn', text: '当前会话输入' })).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.receipt(id)).rejects.toMatchObject({ code: 'validation' });
+});
+
 it('prepares an offer from the single current projection and confirms it separately', async () => {
   const paths: string[] = [];
   const http = new HttpRepository('/api', async (input, init) => {
@@ -223,4 +235,11 @@ it('requires the declared Task reason and an eligible Human target before prepar
   await expect(client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'no-target', fields: {}, comment: '处理原因' })).rejects.toThrow(/处理人/);
   await expect(client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'wrong-target', fields: {}, comment: '处理原因', targetUserId: 'a1100000-0000-4000-8000-000000000009' })).rejects.toThrow(/处理人/);
   expect(writes).toBe(0);
+});
+
+it('reads terminal Turn facts only for the requested Conversation and Turn', async () => {
+  const client = new ConversationRuntimeClient(new HttpRepository('/api', async () => Response.json({ id, conversation_id: id, conversation_revision: 2, revision: 3, status: 'failed' })));
+  expect(await client.turnStatus(id, id)).toEqual({ id, conversationId: id, revision: 2, turnRevision: 3, status: 'failed' });
+  const foreign = new ConversationRuntimeClient(new HttpRepository('/api', async () => Response.json({ id, conversation_id: 'a1100000-0000-4000-8000-000000000099', conversation_revision: 2, revision: 3, status: 'completed' })));
+  await expect(foreign.turnStatus(id, id)).rejects.toMatchObject({ code: 'validation' });
 });

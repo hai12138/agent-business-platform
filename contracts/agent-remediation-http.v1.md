@@ -12,6 +12,7 @@ permission/action, grant, dependency or automatic activation is added by these r
 | GET /v1/business-capability-publications | limit 1..100; offset >=0; optional exact business_id/business_version_id; closed PublicationCatalogueItem array | Current enabled Human; existing business_publication/read on the stored exact Business Version and business_definition/read on its Business |
 | GET /v1/agents/{agent_id}/versions/{version_id}/runtime-configuration | Existing AgentRuntimeConfiguration or null when not configured | Existing agent_test_runtime/read; exact Agent/version pair |
 | POST /v1/agent-runtime-configurations/{identifier}/tests | Existing AgentRuntimeTestRequest; 202 existing AgentRuntimeTestClaim | Existing TEST request service and independent current test authority; does not run a worker |
+| GET /v1/agent-runtime-tests/{identifier} | Closed AgentRuntimeTestReadback: retained claim/optional attempt/dispatch/result; derived state; source_matches_current_configuration | Existing agent_test_runtime/read and claim owner; current configuration read; current owner/entry Turn read; passing result also requires current Query receipt visibility and exact evidence correlation |
 | GET /v1/agent-runtime-configurations/{identifier}/availability | Existing persisted AgentRuntimeAvailabilityState or null | Existing administration read authority; a historical enabled state is not current entry admission |
 | POST /v1/agent-runtime-configurations/{identifier}/deploy | Existing AgentRuntimeDeployRequest and persisted state | Existing deployment service, matching trusted retained evidence, expected configuration/availability revisions and independent current authority |
 | POST /v1/agent-runtime-configurations/{identifier}/disable | Existing AgentRuntimeDisableRequest and persisted state | Existing disable service and expected availability revision; retained records are not deleted |
@@ -37,10 +38,15 @@ revalidate dependencies. UI cancellation never changes the draft; applying is an
 
 ## Remaining approved surfaces
 
-CR-S5-RMD-001 also authorizes owner Turn operations recovery and safe Agent TEST status readback.
-They are not implemented or claimed at CP2. There is no worker HTTP endpoint or caller-submitted
-TEST success/result. These remain required before refresh recovery and formal TEST administration
-can be signed off.
+CR-S5-RMD-001 also authorizes owner Turn operations recovery. That surface remains unimplemented.
+Safe Agent TEST status readback is implemented at CP3, but positive PostgreSQL/HTTP verification
+remains NOT_RUN. Its states are projections of existing records, not a new durable state machine.
+`routing_completed` is not proof of Query/Gateway completion; a dispatch without trusted result is
+`outcome_unproven`. `passed` describes the exact retained selected-Query result, never all assembled
+Actions, real-model success or current enabled availability. A separate boolean reports exact
+current configuration correlation; changed configuration cannot silently inherit the old pass.
+No GET invokes a worker or fabricates a result. There is no worker HTTP endpoint or caller-submitted
+TEST success/result. Recovery and formal TEST administration cannot yet be signed off.
 
 ## Verification and rollback boundary
 

@@ -4,6 +4,8 @@ import { ConversationRuntimeClient } from '../src/data/conversation-runtime';
 import { DataError } from '../src/data/contracts';
 import { RealOrdinaryConversation, RealOrdinaryPortal } from '../src/features/RealOrdinaryConversation';
 import { useLocation } from '../src/ui/router';
+import { AgentDetail, Agents } from '../src/features/Agents';
+import { platform } from '../src/data/service';
 import '../src/styles.css';
 import '../src/ui/foundation.css';
 import '../src/ui/motion.css';
@@ -18,6 +20,42 @@ let lost = false;
 const validation = { minimum: null, maximum: null, min_length: null, max_length: null, choices: [] };
 const reference = { publication_id: id, candidate_id: id, digest: 'a'.repeat(64), business_id: id,
   business_version_id: id, business_hash: 'b'.repeat(64), capability_id: id, capability_version: '1' };
+// Public HTTP double for the actual API-mode Builder route; no product repository is mocked.
+let agentDraft = { id, revision: 1, configuration: { name: '隔离装配 Agent', description: '浏览器公开契约验证',
+  instruction: '', model_policy: null, publication_ids: [] as string[], extra_knowledge: [], channel_intent: ['web', 'h5'],
+  router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' } },
+  created_by: id, created_at: '2026-10-03T00:00:00Z', updated_at: '2026-10-03T00:00:00Z' };
+const createdId = 'a1100000-0000-4000-8000-000000000004';
+let createdDraft: typeof agentDraft | undefined;
+let createRejected = false;
+const originalFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = new URL(String(input), window.location.origin);
+  if (!url.pathname.startsWith('/api/v1/')) return originalFetch(input, init);
+  const path = url.pathname.slice('/api/v1'.length) + url.search, method = init?.method ?? 'GET';
+  const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+  calls.push({ path, method, body });
+  if (path === '/access/session') return Response.json({ subject_id: id, subject_type: 'human', policy_version: 1 });
+  if (path.startsWith('/agents?') && method === 'GET') return Response.json([agentDraft, ...(createdDraft ? [createdDraft] : [])]);
+  if (path === '/agents' && method === 'POST') {
+    if (!createRejected) { createRejected = true; return Response.json({}, { status: 422 }); }
+    createdDraft = { ...agentDraft, id: createdId, revision: 1, configuration: body };
+    return Response.json(createdDraft);
+  }
+  if (path === '/agents/' + createdId && method === 'GET') return Response.json(createdDraft);
+  if (path === '/agents/' + id && method === 'GET') return Response.json(agentDraft);
+  if (path === '/agents/' + id + '/draft' && method === 'PUT') {
+    if (body.expected_revision !== agentDraft.revision) return Response.json({}, { status: 409 });
+    agentDraft = { ...agentDraft, revision: agentDraft.revision + 1, configuration: body.configuration };
+    return Response.json(agentDraft);
+  }
+  if (path === '/agents/' + id + '/versions') return Response.json([]);
+  if (path.startsWith('/business-capability-publications?')) return Response.json([{ publication: { id: other, candidate_id: other, enabled: true, revision: 1 },
+    candidate: { id: other, mapping: { business_id: other, business_version_id: other, capability_id: field, operation: 'instances' },
+      declaration: { id: field, name: '隔离读取能力', version: '1', kind: 'Query', input_fields: [], output_fields: [], semantics: '读取公开事实', side_effects: '无' },
+      digest: 'a'.repeat(64), business_hash: 'b'.repeat(64) }, business_name: '独立装配业务', business_purpose: '不修改源业务', business_revision: 1, selectable: true }]);
+  return Response.json({}, { status: 404 });
+};
 const runtime = new ConversationRuntimeClient({ async request(path, method = 'GET', body) {
   calls.push({ path, method, body });
   const current = path.includes(other) ? other : id;
@@ -27,6 +65,8 @@ const runtime = new ConversationRuntimeClient({ async request(path, method = 'GE
     agent_id: id, name: '隔离目录 Agent', description: '合成公开契约，只验证界面与客户端', agent_version_id: id,
     agent_hash: 'a'.repeat(64), capabilities: [{ publication_id: id, name: '合成 Start', kind: 'Action' }] }];
   if (path.endsWith('/messages')) return { id: current, conversation_id: current, conversation_revision: 2 };
+  if (/\/turns\/[^/]+$/.test(path)) return { id: current, conversation_id: current, conversation_revision: 2,
+    revision: 3, status: new URLSearchParams(window.location.search).get('scenario') === 'failed' ? 'failed' : 'completed' };
   if (path.endsWith('/interaction')) {
     const scenario = new URLSearchParams(window.location.search).get('scenario');
     const start = { reference, name: '合成 Start', kind: 'Action', description: '只验证公开边界' };
@@ -59,6 +99,15 @@ declare global { interface Window { s5FixtureCalls: typeof calls } }
 window.s5FixtureCalls = calls;
 function FixtureRoot() {
   const location = useLocation();
+  if (location.includes('agent-centre=1')) {
+    platform.overrides.agents = 'api';
+    return <Agents />;
+  }
+  if (location.startsWith('/agents/' + createdId + '/builder')) return <AgentDetail id={createdId} builder />;
+  if (location.includes('builder=1')) {
+    platform.overrides.agents = 'api';
+    return <AgentDetail id={id} builder />;
+  }
   return location.includes('conversation=') ? <RealOrdinaryConversation client={runtime} /> : <RealOrdinaryPortal client={runtime} />;
 }
 createRoot(document.getElementById('root')!).render(<FixtureRoot />);

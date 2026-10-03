@@ -422,3 +422,24 @@ in BACKEND_CONTRACT_GAPS.md; original Mock/Hybrid rows are not blanket real-inte
 | [G04 通用空态与局部加载失败 · 151:979](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=151-979) | Contextual empty/loading/error/permission states (no product route) | ui/components.tsx; feature callers; ui/DesignSystem.tsx (DEV only) | Empty; Skeleton; ErrorState; Alert; Button | useRecords/useRecord; RecordListQuery; public service errors | Mock/Hybrid; API-only missing capability explicit | Shared patterns preserve input and distinguish loading/error/empty; retry and denied states stay contextual<br>Visual: PASS_WITH_MINOR_DIFFERENCE<br>Remaining (Low): Pattern sheet is not reproduced as a product page; samples are implemented in their owning contexts, not nine artificial routes.<br>Evidence: tools/frontend-f8-interactions.cjs; tools/frontend-f9-shared.cjs; tools/frontend-f9-business-filters.cjs |
 | [G05 搜索筛选与分页示例 · 152:1032](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=152-1032) | /businesses (filter dialog and list) | features/BusinessWorkspace.tsx | Modal; Field; Input; Select; Table; Pagination; Empty | queryRecords; RecordListQuery; PlatformService; MockRepository | Mock/Hybrid; API-only missing capability explicit | Combined query/status/owner/sort filters, reset, stable paging/counts and latest-request guard<br>Visual: PASS_WITH_MINOR_DIFFERENCE<br>Remaining (Low): Options and counts derive from records rather than illustrative 128-row dataset.<br>Evidence: tools/frontend-f9-business-filters.cjs; .local/frontend-f9/business-filters/ |
 | [G06 Dynamic Interaction Schema · 366:90](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=366-90) | /conversation/:agentId; /my-work; /h5 (contextual states) | features/EndUser.tsx; features/RuntimeDetail.tsx | InstanceSummary; DynamicInteraction; UserTaskActions; InstanceTimeline; Modal | conversation; interaction-schema; user-workspace; runtime; MockRepository | Mock/Hybrid; API-only missing capability explicit | One public schema for summary, fields, attachment, task, timeline, waiting, retry/denied/confirmation and results across desktop/H5<br>Visual: PASS_WITH_MINOR_DIFFERENCE<br>Remaining (Low): Pattern sheet is not a product route; synthetic callback and metadata-only attachments, no real channel/provider integration.<br>Evidence: tools/frontend-f9-user.cjs; tools/frontend-f9-user-history.cjs; .local/frontend-f9/user/ |
+
+### S5 remediation CP3 — scoped API overlay, not a new blanket conformance claim
+
+Formal A01 `9:4`, A03 `28:343`, A04 `109:489`, A05 `121:511` high-fidelity context and
+screenshots were read completely; existing tokens, PageHeader, Modal, Field, Checkbox and layout
+compositions are reused. No Figma-file change. API Agent centre/create and Builder consume typed
+S5 HTTP contracts, never preview RecordModel data. A05 cancellation does not save; explicit apply
+saves exact whole-Business publication IDs/revision, rejects unknown references, and re-entry reads
+saved selections. A04 uses only the user-approved CR-S5-RMD-003 A readonly field exceptions listed
+in contracts/agent-assembly.v1.md. It adds no code/administrator/inheritance/semver semantics.
+
+Public UI/Service HTTP-double evidence:
+`.local/s5-remediation/f1-browser-fixture-20261003123604950-eb1f945b` (8 checks PASS), including
+actual A04 horizontal field geometry, cancel/error preservation, exact create payload, stable-ID
+navigation to A05, Builder readback, ordinary Portal and Conversation failure/Query/confirmation.
+A04 modal contains no static image/SVG slots; A01 PageHeader reuses the existing local grid asset.
+The fixture does not render the full AppShell or call the formal API. Agent inspection of scoped
+screenshots is not human approval, real SSO, persistence/restart proof or full A01/A03 conformance.
+Remaining Agent detail/model-policy/version/TEST/availability screens, complete discovery paging,
+directory source density, Portal/My Work/Timeline/H5 and real API visual validation remain OPEN.
+No old Mock/Hybrid or protected audit evidence is rewritten as a real-integration pass.

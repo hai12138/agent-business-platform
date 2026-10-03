@@ -18,6 +18,9 @@ export interface RuntimeActionReceipt {
   state: 'pending' | 'dispatching' | 'succeeded' | 'failed' | 'outcome_unknown';
 }
 export interface RuntimeTurn { id: string; conversationId: string; revision: number }
+export interface RuntimeTurnStatus extends RuntimeTurn {
+  turnRevision: number; status: 'accepted' | 'routing' | 'completed' | 'failed' | 'cancelled';
+}
 export interface PreparedQueryInvocation { id: string; executionId: string }
 export interface RuntimeAgentEntry {
   configurationId: string; configurationRevision: number; agentId: string; name: string;
@@ -93,9 +96,18 @@ export class ConversationRuntimeClient {
     if (created.mode !== 'runtime') throw new DataError('validation', '普通入口只打开 runtime 会话');
     return created;
   }
-  async get(conversationId: string) { return decodeConversation(await this.transport.request('/conversations/' + platformId(conversationId))); }
+  async get(conversationId: string) {
+    const result = decodeConversation(await this.transport.request('/conversations/' + platformId(conversationId)));
+    if (result.id !== conversationId) throw new DataError('validation', '会话响应来源不匹配');
+    return result;
+  }
   async interactionView(conversationId: string, turnId: string) {
     return decodeConversationInteraction(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/interaction'), conversationId, turnId);
+  }
+  async turnStatus(conversationId: string, turnId: string): Promise<RuntimeTurnStatus> {
+    const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId)));
+    if (row.id !== turnId || row.conversation_id !== conversationId || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1 || !Number.isSafeInteger(row.conversation_revision) || Number(row.conversation_revision) < 1 || !['accepted', 'routing', 'completed', 'failed', 'cancelled'].includes(String(row.status))) throw new DataError('validation', '当前 Turn 状态来源无效');
+    return { id: turnId, conversationId, revision: Number(row.conversation_revision), turnRevision: Number(row.revision), status: row.status as RuntimeTurnStatus['status'] };
   }
   actionSelection(choice: ConversationInteractionChoice, projectionIndex: number): OrdinaryInteraction {
     const projection = choice.projections[projectionIndex];
@@ -130,7 +142,7 @@ export class ConversationRuntimeClient {
   async send(conversationId: string, request: { expectedRevision: number; idempotencyKey: string; text: string }): Promise<RuntimeTurn> {
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/messages', 'POST', { expected_conversation_revision: request.expectedRevision, idempotency_key: request.idempotencyKey, text: request.text }));
     const revision = row.conversation_revision;
-    if (!Number.isInteger(revision)) throw new DataError('validation', '会话回执无效');
+    if (!Number.isSafeInteger(revision) || Number(revision) < 1 || row.conversation_id !== conversationId) throw new DataError('validation', '会话回执无效');
     return { id: platformId(String(row.id)), conversationId: platformId(String(row.conversation_id)), revision: Number(revision) };
   }
   async interaction(conversationId: string, turnId: string): Promise<OrdinaryInteraction> {
@@ -198,6 +210,7 @@ export class ConversationRuntimeClient {
     const row = object(await this.transport.request('/conversation-action-invocations/' + platformId(invocationId) + '/receipt'));
     const result = object(row.result);
     const state = result.state;
+    if (row.invocation_ref !== invocationId) throw new DataError('validation', '动作回执来源不匹配');
     if (state !== 'pending' && state !== 'dispatching' && state !== 'succeeded' && state !== 'failed' && state !== 'outcome_unknown') throw new DataError('validation', '动作回执状态无效');
     return { invocationId: platformId(String(row.invocation_ref)), state };
   }

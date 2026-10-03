@@ -91,3 +91,12 @@
 .blueprint-edge-label { position:absolute; z-index:3; padding:0 3px; font-size:10px; background:var(--canvas); }
 .formal-workspace > .page-header { margin-bottom:0; }
 .formal-workspace .tabs { margin-bottom:0; }
+/* A04 keeps the formal label/control rows; readonly semantics are approved only for API mode. */
+.agent-create-form { gap:16px; }
+.agent-create-form > .field { display:grid;grid-template-columns:136px minmax(0,1fr);gap:12px;align-items:center; }
+.agent-create-form > .field > label { justify-self:start; }
+.agent-create-form .input { min-width:0;background:var(--surface); }
+.modal:has(.agent-create-form) > .card-header .button { width:112px;border:1px solid var(--line);background:var(--surface); }
+.modal:has(.agent-create-form) > .modal-footer .button-secondary { width:112px; }
+.modal:has(.agent-create-form) > .modal-footer .button-primary { width:180px; }
+@media(max-width:600px) { .agent-create-form > .field { grid-template-columns:1fr;gap:8px; } }

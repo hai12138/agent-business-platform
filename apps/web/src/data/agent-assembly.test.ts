@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { HttpRepository } from './http';
 import { AgentAssemblyClient } from './agent-assembly';
+import { DataError } from './contracts';
 
 const id = 'a1100000-0000-4000-8000-000000000001';
 const versionId = 'a1100000-0000-4000-8000-000000000002';
@@ -95,4 +96,47 @@ it('rejects another Agent returned by a get, save, freeze or version-history req
   await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code: 'validation' });
   await expect(client.freeze(id, 2)).rejects.toMatchObject({ code: 'validation' });
   await expect(client.versions(id)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('recovers a lost save response by reading the exact committed revision without repeating the write', async () => {
+  const writes: unknown[] = [];
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async (_input, init) => {
+    if (init?.method === 'PUT') { writes.push(JSON.parse(String(init.body))); throw new DataError('network', 'response lost after commit'); }
+    return Response.json({ ...agent, revision: 2 });
+  }));
+  expect((await client.save(id, 1, configuration)).revision).toBe(2);
+  expect(writes).toHaveLength(1);
+});
+
+it('normalizes surrounding whitespace like the frozen configuration before lost-response readback', async () => {
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async (_input, init) => {
+    if (init?.method === 'PUT') throw new Error('committed response lost');
+    return Response.json({ ...agent, revision: 2 });
+  }));
+  const saved = await client.save(id, 1, { ...configuration, name: ' Independent Agent ', description: ' Composition only ', instruction: ' Clarify ambiguity ' });
+  expect(saved.configuration.name).toBe('Independent Agent');
+});
+
+it('rejects a create response containing another configuration rather than navigating to it', async () => {
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async () => Response.json({ ...agent, configuration: { ...configuration, name: 'Another operation' } })));
+  await expect(client.create(configuration)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('rejects different content in the normal next-revision save response', async () => {
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async () => Response.json({ ...agent, revision: 2, configuration: { ...configuration, publication_ids: [] } })));
+  await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it.each([
+  { revision: 1, name: 'Independent Agent', code: 'network' },
+  { revision: 2, name: 'Another operation', code: 'conflict' },
+  { revision: 3, name: 'Independent Agent', code: 'conflict' },
+])('does not repeat or claim an unproven lost save at revision $revision with $name', async ({ revision, name, code }) => {
+  let writes = 0;
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async (_input, init) => {
+    if (init?.method === 'PUT') { writes++; throw new Error('uncertain save'); }
+    return Response.json({ ...agent, revision, configuration: { ...configuration, name } });
+  }));
+  await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code });
+  expect(writes).toBe(1);
 });

@@ -41,8 +41,10 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function text(value: unknown, maximum: number, required = false): string {
-  if (typeof value !== 'string' || value.length > maximum || required && !value.trim()) throw invalid();
-  return value;
+  if (typeof value !== 'string') throw invalid();
+  const normalized = value.trim(); // Existing Definition.str_strip_whitespace, not new semantics.
+  if (normalized.length > maximum || required && !normalized) throw invalid();
+  return normalized;
 }
 function revision(value: unknown): number {
   if (!Number.isSafeInteger(value) || Number(value) < 1) throw invalid();
@@ -111,12 +113,25 @@ export class AgentAssemblyClient {
     return result;
   }
   async create(configuration: AgentConfiguration): Promise<AgentDraft> {
-    return decodeDraft(await this.transport.request('/agents', 'POST', decodeAgentConfiguration(configuration)));
+    const input = decodeAgentConfiguration(configuration);
+    const result = decodeDraft(await this.transport.request('/agents', 'POST', input));
+    if (result.revision !== 1 || JSON.stringify(result.configuration) !== JSON.stringify(input)) throw invalid();
+    return result;
   }
   async save(id: string, expected: number, configuration: AgentConfiguration): Promise<AgentDraft> {
-    const result = decodeDraft(await this.transport.request('/agents/' + platformId(id) + '/draft', 'PUT',
-      { expected_revision: revision(expected), configuration: decodeAgentConfiguration(configuration) }));
-    if (result.id !== id || result.revision !== expected + 1) throw invalid();
+    const path = '/agents/' + platformId(id) + '/draft';
+    const input = { expected_revision: revision(expected), configuration: decodeAgentConfiguration(configuration) };
+    let result: AgentDraft;
+    try { result = decodeDraft(await this.transport.request(path, 'PUT', input)); }
+    catch (reason) {
+      if (!(reason instanceof DataError) || reason.code !== 'network') throw reason;
+      // Never blindly repeat a write. Only the exact next revision and exact content prove it.
+      const current = await this.get(id);
+      if (current.revision === expected) throw reason;
+      if (current.revision !== expected + 1 || JSON.stringify(current.configuration) !== JSON.stringify(input.configuration)) throw new DataError('conflict', '保存结果无法确定，当前草稿已变化；请重新读取，输入不会自动覆盖');
+      return current;
+    }
+    if (result.id !== id || result.revision !== expected + 1 || JSON.stringify(result.configuration) !== JSON.stringify(input.configuration)) throw invalid();
     return result;
   }
   async freeze(id: string, expected: number): Promise<FrozenAgentVersion> {

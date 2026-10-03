@@ -110,28 +110,66 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const [receipt, setReceipt] = useState<RuntimeActionReceipt>();
   const [timeline, setTimeline] = useState('');
   const [interactionError, setInteractionError] = useState('');
+  const [responseRead, setResponseRead] = useState(0), [receiptRead, setReceiptRead] = useState(0);
+  const [responseWaiting, setResponseWaiting] = useState(false), [receiptWaiting, setReceiptWaiting] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { active.current = true; return () => { active.current = false; submission.current?.close(); }; }, []);
   const actionOpen = Boolean(offer) && receipt?.state !== 'succeeded' && receipt?.state !== 'failed';
   useEffect(() => { if (!conversationId) return; let active = true; Promise.all([runtime.subject(), runtime.get(conversationId)]).then(([subject, value]) => { if (active) { if (value.ownerId !== subject) throw new DataError('permission', '会话不属于当前主体'); setSubjectId(subject); setConversation(value); } }).catch(reason => { if (active) setError(messageOf(reason)); }); return () => { active = false; }; }, [conversationId, runtime]);
   useEffect(() => {
-    if (!turn) return; let active = true;
-    const read = () => runtime.interactionView(turn.conversationId, turn.id).then(value => { if (active) {
-      setView(value); setInteractionError('');
-      if (value.choices.length === 1 && value.choices[0].kind === 'Action' && value.choices[0].projections.length === 1) {
-        try { setInteraction(runtime.actionSelection(value.choices[0], 0)); } catch (reason) { setInteraction(undefined); setInteractionError(messageOf(reason)); }
-      }
-    } }).catch(reason => { if (active && !(reason instanceof DataError && reason.code === 'not_found')) setInteractionError(messageOf(reason)); });
-    void read(); const timer = window.setInterval(() => void read(), 1000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [runtime, turn]);
+    if (!turn) return; let valid = true, attempts = 0;
+    let timer: number | undefined;
+    setResponseWaiting(true); setInteractionError('');
+    const read = async () => {
+      try {
+        const current = await runtime.turnStatus(turn.conversationId, turn.id);
+        if (!valid) return;
+        if (current.status === 'failed' || current.status === 'cancelled') {
+          setResponseWaiting(false); setView(undefined); setInteraction(undefined);
+          setInteractionError(current.status === 'failed' ? '本轮回复失败，不会自动重试模型调用' : '本轮回复已取消；不撤销已提交的业务事实');
+          return;
+        }
+        if (current.status === 'completed') {
+          const value = await runtime.interactionView(turn.conversationId, turn.id);
+          if (!valid) return;
+          setView(value); setInteractionError(''); setResponseWaiting(false);
+          if (value.choices.length === 1 && value.choices[0].kind === 'Action' && value.choices[0].projections.length === 1) {
+            try { setInteraction(runtime.actionSelection(value.choices[0], 0)); } catch (reason) { setInteraction(undefined); setInteractionError(messageOf(reason)); }
+          }
+          return;
+        }
+        if (++attempts >= 30) {
+          setResponseWaiting(false); setInteractionError('本轮仍在处理中，可重新读取同一 Turn；不会自动重新提交消息或模型调用');
+          return;
+        }
+        timer = window.setTimeout(() => void read(), 1000);
+      } catch (reason) { if (valid) { setResponseWaiting(false); setInteractionError(messageOf(reason)); } }
+    };
+    void read();
+    return () => { valid = false; window.clearTimeout(timer); };
+  }, [runtime, turn, responseRead]);
   useEffect(() => {
-    if (!pendingInvocation || receipt?.state === 'succeeded' || receipt?.state === 'failed' || receipt?.state === 'outcome_unknown') return; let active = true;
-    const read = () => runtime.receipt(pendingInvocation).then(value => { if (active) setReceipt(value); }).catch(reason => { if (!active || (reason instanceof DataError && reason.code === 'not_found')) return; setError(messageOf(reason)); });
-    void read(); const timer = window.setInterval(() => void read(), 1000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [pendingInvocation, receipt?.state, runtime]);
+    if (!pendingInvocation || receipt?.state === 'succeeded' || receipt?.state === 'failed' || receipt?.state === 'outcome_unknown') return;
+    let valid = true, attempts = 0;
+    let timer: number | undefined;
+    setReceiptWaiting(true);
+    const read = async () => {
+      try {
+        const value = await runtime.receipt(pendingInvocation);
+        if (!valid) return;
+        setReceipt(value);
+        if (value.state === 'succeeded' || value.state === 'failed' || value.state === 'outcome_unknown') { setReceiptWaiting(false); return; }
+      } catch (reason) {
+        if (!valid) return;
+        if (!(reason instanceof DataError && reason.code === 'not_found')) { setReceiptWaiting(false); setError(messageOf(reason)); return; }
+      }
+      if (++attempts >= 30) { setReceiptWaiting(false); setError('同一动作的结果仍待核实，请显式重新读取回执；不会重发业务动作'); return; }
+      timer = window.setTimeout(() => void read(), 1000);
+    };
+    void read();
+    return () => { valid = false; window.clearTimeout(timer); };
+  }, [pendingInvocation, receipt?.state === 'succeeded' || receipt?.state === 'failed' || receipt?.state === 'outcome_unknown', runtime, receiptRead]);
   async function send(event: { preventDefault(): void }) {
     event.preventDefault(); if (!conversation || !text.trim() || busy || actionOpen) return; setBusy(true); setError('');
     try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); if (!active.current) return; submission.current?.close(); submission.current = undefined; setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setView(undefined); setQueryResult(undefined); queryKeys.current.clear(); setOfferView(undefined); setOffer(undefined); setValues({}); setComment(''); setTarget(''); setConfirmationStarted(false); setPendingInvocation(''); setReceipt(undefined); setTimeline(''); const fresh = await runtime.get(conversation.id); if (active.current) setConversation(fresh); }
@@ -145,7 +183,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       catch (reason) { setError(messageOf(reason)); }
       return;
     }
-    setBusy(true);
+    setBusy(true); setQueryResult(undefined); setInteraction(undefined);
     const selection = choice.publicationId + ':' + index;
     const key = queryKeys.current.get(selection) ?? keyFor('query'); queryKeys.current.set(selection, key);
     try {
@@ -187,7 +225,9 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : 'amber'} title={receiptLabel(receipt)}>{offer?.taskId && <p>同一 Human Task {offer.taskId}</p>}</Alert>}
       {interaction?.instanceId && <Button type="button" variant="secondary" onClick={() => void readTimeline()}>查看 Timeline</Button>}
       {timeline && <p>{timeline}</p>}
-      {interactionError && <Alert tone="amber">{interactionError}</Alert>}
+      {responseWaiting && <Alert>正在读取同一 Turn 的回复状态；消息不等于业务确认。</Alert>}
+      {interactionError && <Alert tone="amber"><p>{interactionError}</p><Button variant="secondary" className="spaced" disabled={responseWaiting || busy} onClick={() => setResponseRead(value => value + 1)}>重新读取回复</Button></Alert>}
+      {pendingInvocation && !receiptWaiting && receipt?.state !== 'succeeded' && receipt?.state !== 'failed' && receipt?.state !== 'outcome_unknown' && <Button variant="secondary" disabled={busy} onClick={() => setReceiptRead(value => value + 1)}>重新读取回执</Button>}
       {error && <Alert tone="red">{error}</Alert>}
       <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!text.trim() || busy || actionOpen}>发送</Button></div></form>
     </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={mobile ? '/h5/my-work' : '/my-work'}>打开 My Work</Link></Card></aside></div>}

@@ -79,3 +79,17 @@ Application construction does not migrate, grant permissions, create an Agent or
 This contract initially covers authoring and exact assembly only. Agent execution test evidence,
 TEST runtime configuration, entry policy, Conversation/Router and Gateway execution belong to
 following S5 slices; their absence is not represented as a successful runtime deployment.
+
+## Approved A04 API presentation exception — CR-S5-RMD-003 A
+
+User approved the bounded readonly presentation on 2026-10-03. This section changes no backend DTO,
+schema, permission or version semantics. Formal A04 keeps name/purpose, cancel, close and explicit
+creation. In API mode its unsupported semantic slots instead show truthful readonly facts:
+platform-generated stable ID (assigned after create), current verified creator (not administrator
+assignment), existing Conversation/schema interaction, unconfigured/exact model-policy reference
+(not inheritance), and initial draft revision (not a caller-chosen semantic or Published version).
+Creation submits only the existing AgentConfiguration, with no implicit publication/knowledge/model
+reference. It does not freeze, TEST, enable, deploy or grant. The returned Agent ID opens the formal
+Builder's explicit Business chooser. Cancel/rejection preserves input. An uncertain create response
+is not automatically replayed: no create idempotency contract exists, so the UI blocks another POST
+and offers directory inspection without fabricating a recovered ID. Mock/Hybrid is unchanged.

@@ -8,8 +8,14 @@ import { Alert, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, 
 import { Link, navigate } from '../ui/router';
 import { AgentTabs, useWorkspaceCommand } from './BusinessAgentShared';
 import { AgentModelWorkspace } from './AgentModelWorkspace';
+import { RealAgentBuilder } from './RealAgentBuilder';
+import { RealAgents } from './RealAgents';
 import './business-agent.css';
 export function Agents() {
+  if(platform.modeFor('agents')==='api')return <RealAgents/>;
+  return <PreviewAgents/>;
+}
+function PreviewAgents() {
   const agents=useRecords('agents'),caps=useRecords('capabilities'),knowledge=useRecords('knowledge'),deployments=useRecords('deployments'),users=useRecords('users');
   const [query,setQuery]=useState(''),[status,setStatus]=useState(''),[selected,setSelected]=useState(''),[tab,setTab]=useState('overview'),[create,setCreate]=useState(()=>new URLSearchParams(location.search).get('create')==='1'),[name,setName]=useState(''),[code,setCode]=useState(''),[purpose,setPurpose]=useState(''),[owner,setOwner]=useState(''),[interaction,setInteraction]=useState('对话 + 业务表单');
   const command=useWorkspaceCommand(agents.reload);
@@ -21,6 +27,10 @@ export function Agents() {
   </div>;
 }
 export function AgentDetail({id,builder=false,view=builder?'builder':'overview'}:{id:string;builder?:boolean;view?:string}) {
+  if(view==='builder'&&platform.modeFor('agents')==='api')return <RealAgentBuilder id={id}/>;
+  return <PreviewAgentDetail id={id} view={view}/>;
+}
+function PreviewAgentDetail({id,view}:{id:string;view:string}) {
   const agents=useRecords('agents'),caps=useRecords('capabilities'),businesses=useRecords('businesses'),knowledge=useRecords('knowledge'),models=useRecords('models');
   const [dialog,setDialog]=useState(''),[query,setQuery]=useState(''),[selection,setSelection]=useState<string[]>([]),[extra,setExtra]=useState<string[]>([]),[strategy,setStrategy]=useState(''),[contract,setContract]=useState<RecordModel>();
   const row=agents.rows.find(item=>item.id===id),command=useWorkspaceCommand(agents.reload);

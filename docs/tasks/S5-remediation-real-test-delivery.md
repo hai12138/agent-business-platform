@@ -222,3 +222,65 @@ no images pulled/built, no new deployment or migration run. Gate A and Gate B re
 Required PG/HTTP/revocation/three-business/H5/engine/full integration tests are NOT_RUN, not waived.
 Next: formal Builder API UI, approved TEST/operation reads, retained confirmation/history recovery,
 then isolated execution once the existing Linux engine is restored. No S6/PROD work.
+
+## CP3 — formal create/Builder, finite reads and TEST readback (partial)
+
+Base: b47d77e1fee35299d1efc5881d88f87ac332a987. CR-S5-RMD-003 A explicitly approved on
+2026-10-03. Its bounded A04 readonly exceptions are implemented and recorded in the owning
+assembly contract/frontend mapping. No new field/schema/migration/permission/dependency/Figma.
+
+- Formal API Agent centre/list/create uses current verified Human and AgentAssemblyClient, not
+  unsupported generic repositories or preview data. A04 keeps name/purpose and creation/cancel;
+  unsupported slots show approved readonly facts. Exact initial configuration has no implicit
+  model/knowledge/publication references; creation does not TEST/freeze/enable/grant. Returned
+  stable Agent ID opens A05. Rejected/cancelled inputs remain; uncertain create outcome cannot
+  automatically or repeatedly POST because existing create has no idempotency guarantee.
+- A03/A05 explicit whole-Business selection/save and fresh-component readback use exact published
+  source/version IDs. Unknown references fail closed instead of disappearing; cancel does not
+  PUT. The auto-open chooser restores saved selection on re-entry. Full Agent detail/model-policy,
+  versions, runtime configuration/TEST/availability administration and directory paging remain OPEN.
+- Lost save response: read the same Agent, require exactly expected+1 and identical normalized
+  closed configuration; never blindly replay PUT. Unchanged/different/later revision is unproven
+  or conflict, not success. Whitespace normalization follows existing Definition, not new semantics.
+  Create/get/save/version responses are source-correlated; Conversation/Turn/send/receipt reject
+  foreign IDs. These checks do not replace current backend admission or PG integration.
+- Conversation reads current Turn before interaction, displays failed/cancelled states, stops
+  terminal/error polling, and uses sequential bounded reads (30 attempts). Explicit readonly
+  read retry never re-sends a message/model or business Action. Query selection clears the old
+  result before a new request. Receipt terminal/unknown status stops polling, retaining original
+  invocation; full anomaly matrix, durable history and R13 server retry remain OPEN.
+- Approved GET /agent-runtime-tests/{identifier} is registered with a closed derived read DTO.
+  It checks existing owner/read authority, current configuration/Turn and correlated retained
+  evidence. Passing result additionally reads currently visible Query receipt and exact coverage.
+  Routing/dispatch alone never count as pass. No Worker/Gateway/model is run by GET. Positive
+  PostgreSQL/HTTP/revocation/lifecycle tests remain NOT_RUN, not replaced by route/static checks.
+
+Evidence and verification at this partial checkpoint:
+- Web full suite 74 files / 421 tests PASS; lint/typecheck/build PASS. Latest build/static rerun
+  after final scoped CSS/readback changes is recorded in the tool transcript at commit time.
+  Existing >500 kB chunk warning remains; not a performance acceptance claim.
+- API Ruff PASS; strict mypy --no-incremental 496 source files PASS; existing safe public
+  Context/callback/compiler/graph/HTTP checks 48 PASS, without S1_TEST_DATABASE_URL or
+  PLATFORM_DATABASE_URL. No PG/migration/engine test has run in this task.
+- Browser f1-browser-fixture-20261003123604950-eb1f945b: 8 checks PASS, dedicated port 52841,
+  blocked non-own origins, existing bundled Edge/Playwright, no dotenv/proxy. Source hashes,
+  actual HEAD/dirty paths and raw result/screenshots are retained in ignored .local. Own fixture
+  server/browser closed. This is PUBLIC_UI_SERVICE_TRANSPORT_DOUBLE_ONLY, not API/SSO/Gateway.
+  Failed Turn, A04 creation, horizontal geometry and restored-choice red runs were retained;
+  assertions were not weakened. Client whitespace/create-source reds and greens are in the tool
+  transcript; no missing persisted red log is invented.
+- Scoped visual inspection: A04 horizontal label/control rows, readonly source facts and error
+  preservation inspected; fixture has no AppShell and is not full formal conformance or human QA.
+  Protected original audit/45-row matrix/evidence untouched; the remediation matrix conservatively
+  retains OPEN/partial rows until the fuller required verification exists.
+- Baseline validator PASS; REST-only Workflow boundary PASS across 876 code files; all 34 protected
+  hashes unchanged. A first boundary invocation used a nonexistent filename and did not execute;
+  the corrected existing tools/validate_workflow_boundary.py produced the recorded PASS.
+
+Docker Linux engine still unavailable (missing dockerDesktopLinuxEngine pipe) at CP3. No shared
+DB/service/volume touched; no image acquisition, deployment or migration run. Gate A/B NOT_PASSED;
+overall task incomplete. R13, approved owner operations recovery, persistent message/turn/receipt
+restoration, A3 real-provider/evidence composition, three Business/H5/anomaly/full PG integration
+and later real TEST delivery remain required. Resume there; operator restoration of the existing
+Linux engine is needed for isolated PG/Flowable/Gateway validation. Supplier/key/fees/egress remain
+unapproved. This checkpoint is not task acceptance or permission to start S6.

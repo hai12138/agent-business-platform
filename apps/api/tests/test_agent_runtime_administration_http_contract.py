@@ -23,6 +23,7 @@ def test_runtime_administration_routes_fail_closed_without_composition(
         ("GET", f"/v1/agents/{identifier}/versions/{identifier}/runtime-configuration", None),
         ("GET", "/v1/business-capability-publications", None),
         ("GET", "/v1/agent-runtime-entries", None),
+        ("GET", "/v1/agent-runtime-tests/" + identifier, None),
     ):
         assert access_request(app, method, url, body)[0] == 503
     schema = app.openapi()

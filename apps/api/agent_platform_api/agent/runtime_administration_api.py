@@ -16,6 +16,7 @@ from .availability_domain import (
 from .entry_discovery import AgentEntryDiscovery, AgentRuntimeEntryItem
 from .runtime_composition import AgentRuntimeServices
 from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
+from .runtime_test_readback import AgentRuntimeTestReadback, AgentRuntimeTestReadbackService
 
 router = APIRouter(tags=["agent-test-runtime"])
 
@@ -51,6 +52,13 @@ def request_test(
     identifier: UUID, body: AgentRuntimeTestRequest, services: Services, actor: Actor
 ) -> AgentRuntimeTestClaim:
     return services.testing.request(identifier, body, subject=actor, trace_id=uuid4())
+
+
+@router.get("/v1/agent-runtime-tests/{identifier}", response_model=AgentRuntimeTestReadback)
+def read_test(identifier: UUID, services: Services, actor: Actor) -> AgentRuntimeTestReadback:
+    return AgentRuntimeTestReadbackService(
+        services.testing, services.turns, services.invocations
+    ).read(identifier, subject=actor, trace_id=uuid4())
 
 
 @router.get(
