@@ -11,6 +11,10 @@ Start HEAD `d518360`; all 41 protected hashes matched. Nine C0 executable/SQL dr
 remain unverified, unrun and unstaged; no engine installation or migration occurred.
 Older IN_PROGRESS/design-only/pending technical-approval wording is historical.
 Protected provider overlap, real calls/budget, PROD and external sends remain gated.
+Latest scoped implementation: [KnowledgeEngine adapter and qualification](S6-knowledge-engine-adapter.md)
+adds an uncomposed offline contract boundary, fixed RAGFlow public-wire codec and
+49 new tests (121 with existing authorization/egress regression). It does not reuse
+the paused local parser or activate an engine. Candidate admission is still pending.
 
 Task status: S6.1 bounded implementation PASS_WITH_LIMITATIONS; S6 overall incomplete;
 S7 NOT_STARTED. Latest checkpoint details follow at the end of this record.

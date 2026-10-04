@@ -1,6 +1,9 @@
 # Remaining V1 delivery — mature components and platform adapters
 
 Status: **ACTIVE EXECUTION PLAN / V1 NOT ACCEPTED**, revision 1, 2026-10-04.
+Latest executed checkpoint: [S6 KnowledgeEngine adapter](S6-knowledge-engine-adapter.md)
+records fixed source/image observations, license/security/resource gaps and 121 passing
+offline/pure regressions. RAGFlow remains unpromoted and no real model call occurred.
 This plan covers every remaining obligation through the original V1 delivery end,
 including unfinished earlier-stage acceptance, S6/S7, deployment and operations.
 It adds no product features and authorizes no production deployment or external send.
@@ -138,6 +141,11 @@ documentation does not prove behavior of a pinned release.
 | R19 Integration/browser/security/performance/accessibility acceptance | **Direction: existing pytest/Vitest/browser harness and official browser automation**, frozen test locks; existing isolated Playwright source evidence must be qualified for delivery tooling. New load/a11y tools only on measured gap. | pytest 9.1.1 / Vitest 5.0.1 per inventory, MIT; browser/tool licenses and exact binary from retained harness evidence, not guessed. Reuse assertions/scenarios; transport doubles cannot satisfy real integration. |
 | R20 Three-business/final human handoff | **Direction: existing dynamic platform and R19 test tools**, no new engine/component/version. | V1 DoD and frozen UI/Figma. Independent owner supplies the third unknown Business only after Core freeze; human visual/security/operations owners sign actual evidence. No invented blind-test template. |
 
+R01 qualification update: source commit and public image digest are now measured;
+see the executed checkpoint for exact values. Upstream Compose actually uses Valkey
+and PGSTY Silo under its `redis`/`minio` service names. Dependency/license/source-image
+provenance/security/capacity gates remain open; the register's direction is unchanged.
+
 Upstream sources establish research facts, not approved manifests. RAGFlow's
 [1.0.0-rc1 release notes](https://github.com/infiniflow/ragflow/releases/tag/v1.0.0-rc1)
 describe an irreversible 0.27.2 data upgrade and missing Team/Me permission support.
@@ -272,6 +280,10 @@ whole-system delivery are substantial. There is no measured full-system delivery
 velocity yet; estimates are engineering planning ranges, not a guaranteed autonomous
 wall-clock schedule. Re-estimate after the exact RAGFlow qualification spike and first
 real upload→retrieve→cite path.
+The offline adapter slice has now passed; this removes protocol/negative-test preparation
+from the remaining implementation work, but does not shorten the date commitment.
+Newly measured dependency closure and shared-host capacity remain unresolved and can
+lengthen the real-engine path. Dates stay conditional, with no model/engine PASS inferred.
 
 | Milestone / dependency | Engineering effort estimate | Done means |
 | --- | --- | --- |
