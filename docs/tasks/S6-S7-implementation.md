@@ -15,11 +15,12 @@ Latest scoped implementation: [KnowledgeEngine adapter and qualification](S6-kno
 adds an uncomposed offline contract boundary, fixed RAGFlow public-wire codec and
 49 new tests (121 with existing authorization/egress regression). It does not reuse
 the paused local parser or activate an engine. Candidate admission is still pending.
-The next [IndexGeneration/intent persistence design](S6-index-generation-persistence.md)
-identifies the exact five draft edits/four reuse paths needed in the nine paused files.
-Their explicit preservation instruction blocks implementation until disposition; the
-overlap was reported rather than bypassed with a second schema or module. Ordinary
-technical scope itself does not need renewed approval. All 41 protected paths remain.
+The next [IndexGeneration/intent persistence slice](S6-index-generation-persistence.md)
+has explicit release of the nine-draft temporary pause, preserved recoverable originals,
+actual original-path governance persistence and isolated PG/restart/restore evidence.
+Main API/catalog/middleware/Outbox composition remains unapplied after automatic approval
+review rejected its authorization/shared-service risk; the concrete request is pending.
+Ordinary technical scope itself is unchanged. All 41 original protected paths remain.
 
 Task status: S6.1 bounded implementation PASS_WITH_LIMITATIONS; S6 overall incomplete;
 S7 NOT_STARTED. Latest checkpoint details follow at the end of this record.

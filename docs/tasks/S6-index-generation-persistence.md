@@ -1,6 +1,6 @@
 # S6 IndexGeneration and durable processing governance
 
-Status: **DESIGN READY / PERSISTENCE BLOCKED BY PAUSED-PATH OWNERSHIP**.
+Status: **PERSISTENCE IMPLEMENTED / API COMPOSITION BLOCKED BY AUTOMATIC APPROVAL REVIEW**.
 Start HEAD `f24444d45322021412615ac2c38b8f75798082c6`, branch
 `codex/s5-remediation-real-test-delivery`. This is the next slice of the
 [V1 execution plan](V1-reuse-first-execution-plan.md), following the
@@ -23,6 +23,15 @@ Current branch/HEAD and dirty paths were checked before editing. Protected PROJE
 and provider drafts are not current implementation authority and remain untouched.
 
 ## Exact overlap and requested path disposition
+
+Execution update after `67c8ccd`: the coordinator explicitly released the temporary
+nine-draft pause, distinguishing it from the original 41 protected paths. Authorized
+action is recoverable original snapshots/hashes followed by in-place reviewed revision
+and reuse, no duplicate module or permanent snapshot deletion. The old request below
+is decision history, no longer a pending path-ownership approval. All nine originals
+were copied and hash-verified under ignored `.local/s6-generation-20261004/paused-originals/`.
+Six originals are revised because the new source-sealing function requires its paired
+0051 down update; package marker, migration runner and 0050 down are reused unchanged.
 
 There is no content repository, public router, production composition or applied content
 migration yet. The nine paused files already reserve the content package and 0050–0052
@@ -51,6 +60,7 @@ The nominal change is five revised files and four reused files; runner/down deta
 change only when required by verified object ownership. Reuse includes importing/testing
 and staging these formerly unverified paths, so it also needs the pause disposition.
 Until that is explicit, all nine remain byte-identical, unrun and unstaged.
+That historical condition was subsequently met by the explicit release above.
 
 ## Platform contract design
 
@@ -132,7 +142,8 @@ real HTTP and existing-page browser scenarios for save/reload/409/403/blocked/un
 Transport/engine doubles are labeled and never counted as real parsing/RAG/SSO evidence.
 Run focused then applicable regression/static/frontend/build checks; protect all hashes.
 
-No schema or page implementation has begun while paused-path disposition is unresolved.
+Historical design-only checkpoint at `67c8ccd`: no schema or page implementation had
+begun while paused-path disposition was unresolved.
 Design/evidence checkpoint validation: `python tools/validate_baseline.py` PASS;
 `git diff --check` and staged whitespace checks PASS; complete staged diff reviewed;
 41 protected hashes and nine paused hashes all match. Four owned task documents only.
@@ -145,5 +156,93 @@ it never runs schema down, removes File content or resets existing containers/vo
 
 Gate A remains NOT_PASSED, Gate B NOT_STARTED, S6/S7/V1 incomplete. This record is not
 a new full-V1 approval request. The only immediate ownership decision is whether the
-nine specifically listed paused drafts may be reused/revised as above with their original
-bytes preserved. No automatic approval-review rejection occurred.
+nine specifically listed paused drafts could be reused/revised as above with their original
+bytes preserved. No automatic approval-review rejection had occurred at that historical point.
+
+## Executed persistence slice after the pause release
+
+The explicit nine-path release is applied. `content/domain.py` reuses bounded original
+File validation and replaces the local parser/chunks/literal-retrieval declarations with
+platform source/generation/intent/receipt DTOs. The original local engine is preserved
+only in the ignored byte-identical snapshot, never imported or executed. 0050 preserves
+File/quota/Outbox ownership and finite receipts; 0051 seals complete revision source sets
+using immutable source counts and deferred constraints (not transaction IDs); 0052 owns
+generation/blocked intent only. No normalized source/chunk/search-index tables remain.
+
+New repository and uncomposed service reuse platform_connection/security latch and
+current platform identity/authorization interfaces. Low-level repository methods are
+trusted persistence operations; they are not public access endpoints. Main API, action
+catalog, authorization middleware, event dispatch registration and all frontend code
+remain unchanged. Source code for those proposed changes was not applied.
+
+The implemented capture is deliberately narrower than the future lifecycle design above:
+a generation retains exact source facts and candidate artifact identity with processing
+and model configuration explicitly `unconfigured`. This is a planned generation, never
+a ready index. The database accepts only blocked intent, revision 1/attempt 0 and explicit
+admission/configuration blockers. No claim of queued/dispatch/lease/reconciliation,
+successful parsing/retrieval, publication or requirement satisfaction. Later real processing
+needs a new configured generation and its separately verified processing lifecycle; old
+unconfigured captures cannot be changed in place. The owning implemented contract is
+[content-lifecycle.v1](../../contracts/content-lifecycle.v1.md).
+
+### Validation and owned resources
+
+Two newly owned containers, `s6generation-20261004-pg` and
+`s6generation-20261004-runner`, carry task/owner labels `s6generation-20261004` /
+`s6generation`. PG uses the already cached frozen image
+`sha256:1a66d744c1b459e13b05a8fca341da84cb63383e99ce262210efee5a319d4551`,
+dedicated named volume `s6generation-20261004-data`, network `none`, no published
+ports and loopback-only 55432. The runner shares only that network namespace and
+mounts the repository read-only. Its cached Python image is
+`sha256:1c44018d7eb40488f29e7c6ad4991d3200507e14dca71b94fe61011815e98155`.
+Already validated site-packages were copied from the prior runner; `pip check` passed.
+No download/install of a new dependency, candidate engine or image layer occurred.
+
+| Evidence | Actual result / boundary |
+| --- | --- |
+| Isolated PG/domain/adapter regression | 82 PASS in 17.46s: 16 real PG + 17 new domain + 49 existing offline codec cases. Retained `pg-final.txt`. |
+| Offline/domain/current-authority/egress regression | 138 PASS in 0.36s: 17 domain + 49 codec + 72 existing pure authorization/egress cases. This overlaps the preceding command; combined unique count is 154, not 220. |
+| Static | Ruff PASS; strict mypy with `--follow-imports=silent --no-incremental`, 8 scoped files PASS. |
+| Migration | Real up/down in new fixture DB; unknown dependent view prevents down atomically. Immutable File/source/revision/generation/receipt guards, quota race and interrupted-write rollback PASS. |
+| Persistent restart | Seeded owned volume, restarted only the two new task containers, waited for actual PG readiness, then compared probe JSON exactly: PASS. An initial immediate readiness sample rejected connections; it was not treated as ready or a data-loss failure. |
+| Separate restore | Pinned PG logical dump restored into newly created `s6_content_restore` without overwriting source DB: bytes/digests/identities/references/receipts/blocked state/uninitialized permission state match exactly. PASS. |
+| Backup | Ignored `content-backup.dump` SHA-256 `a0215eb6d4b8adb7c3b05ac6c13d988afe8801827557dc1206cdaf62be76dbde`. Recovery probe never reads real credentials or external systems. |
+| Repository guards | Baseline PASS; Workflow REST boundary PASS (948 code files); whitespace checks PASS. 41 original protected hashes and all nine archived-original hashes are verified before checkpoint. |
+
+Commands: `python -m pytest -o addopts= -q -p no:cacheprovider
+tests/test_content_persistence.py tests/test_content_domain.py tests/test_knowledge_engine_contract.py`
+inside the owned runner; scoped Ruff/mypy; `tests/content_recovery_probe.py seed/check`
+with explicit repository/tests PYTHONPATH and the existing strictly validated synthetic
+fixture DSN. External orchestration uses `pg_dump -Fc`, a new `createdb` target,
+`pg_restore --exit-on-error`, and `check --restored`. Raw evidence and sanitized
+`isolation.json` stay in `.local/s6-generation-20261004/`. The first probe invocation
+lacked PYTHONPATH and failed at import before any DDL; this harness error was corrected.
+
+There is no new content HTTP/browser, positive real permission grant, dispatcher,
+engine/model or full capacity acceptance. Repository access is not a public permission
+test. A real authority test confirms current unregistered actions still deny both the
+bootstrap administrator and ordinary Human. Source-disable checks remain strict.
+Recovery uses synthetic bounded data, not a production RPO/RTO, full-disk or Gate B claim.
+
+### Automatic approval-review blocker
+
+The tool rejected the proposed composition patch: registering content routes/service
+in main, adding independent finite action catalog entries, mapping those routes and a
+bounded upload-body envelope in authorization middleware, and registering content Outbox
+in existing delivery. Stated reason: this activates database-backed API behavior and
+changes authorization/event handling; the reviewer found insufficient trusted user
+authorization for that production-impacting scope and possible shared-service risk.
+The patch was atomic and unapplied. A concrete approval request was sent; no reply has
+been received at this checkpoint. No alternative shell or indirect activation bypasses it.
+
+A later proposed read adjustment for disabled-source metadata was also rejected as
+potentially weakening disabled-file enforcement. That adjustment was abandoned. The
+strict existing denial was retained; no exception or relaxed check is requested to
+finish the present persistence slice. Consequently a draft with a disabled source is
+not returned by the service; any future recovery/edit design needs an explicit reviewed
+path that preserves current access rather than silently loosening this behavior.
+
+Next ready: resolve the specifically rejected API/catalog/middleware/Outbox composition,
+then implement existing-page wiring and real HTTP/current-permission/browser matrices.
+Real configured generations/worker unknown/reconcile and mature-engine acceptance remain
+separate unfinished rows. Gate A NOT_PASSED; Gate B NOT_STARTED; S6/S7/V1 incomplete.

@@ -1,0 +1,235 @@
+import base64
+import binascii
+import json
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from agent_platform_api.business.domain import Definition
+from agent_platform_api.knowledge_engine.domain import KnowledgeSource
+
+Environment = Literal["TEST", "PROD"]
+MAX_SOURCES = 20
+State = Literal["blocked", "queued", "dispatching", "pending_verification", "failed", "complete"]
+
+
+class ContentError(Exception):
+    def __init__(self, code: str, status: int = 409) -> None:
+        self.code, self.status = code, status
+        super().__init__(code)
+
+
+@dataclass(frozen=True)
+class ContentSettings:
+    """Finite original-byte test profile, independent from engine format admission."""
+
+    file_max_bytes: int = 2 * 1024 * 1024
+    request_max_bytes: int = 3 * 1024 * 1024
+    stored_bytes_limit: int = 64 * 1024 * 1024
+
+    def __post_init__(self) -> None:
+        for value, maximum in (
+            (self.file_max_bytes, 2097152),
+            (self.request_max_bytes, 3145728),
+            (self.stored_bytes_limit, 67108864),
+        ):
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise ValueError("content_setting_outside_tested_envelope")
+        if self.request_max_bytes < 4 * ((self.file_max_bytes + 2) // 3) + 1024:
+            raise ValueError("content_request_limit_too_small")
+
+
+class Command(Definition):
+    idempotency_key: UUID
+
+
+class Upload(Command):
+    name: str = Field(min_length=1, max_length=160)
+    media_type: Literal["text/plain", "text/markdown"]
+    environment: Environment
+    content_base64: str = Field(repr=False)
+
+    @model_validator(mode="after")
+    def safe_name(self) -> Self:
+        if self.name in (".", "..") or any(
+            c in "/\\:" or unicodedata.category(c).startswith("C") for c in self.name
+        ):
+            raise ValueError("invalid_file_name")
+        return self
+
+
+class Source(Definition):
+    file_id: UUID
+    label: str = Field(min_length=1, max_length=160)
+
+
+class CreateAsset(Command):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=4000)
+    environment: Environment
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class UpdateAsset(Command):
+    expected_revision: int = Field(ge=1, strict=True)
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=4000)
+    sources: tuple[Source, ...] = Field(max_length=MAX_SOURCES)
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def distinct_sources(self) -> Self:
+        if len({s.file_id for s in self.sources}) != len(self.sources):
+            raise ValueError("duplicate_source")
+        return self
+
+
+class StartIngestion(Command):
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+class DisableFile(Command):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class DisableAsset(DisableFile):
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+class FileRecord(Definition):
+    id: UUID
+    owner_id: UUID
+    environment: Environment
+    name: str
+    media_type: str
+    byte_length: int
+    sha256: str
+    disabled: bool
+    created_at: datetime
+    trace_id: UUID
+
+
+class SourceRecord(KnowledgeSource):
+    label: str
+    position: int
+
+
+class AssetRecord(Definition):
+    id: UUID
+    environment: Environment
+    owner_id: UUID
+    revision: int
+    selected_revision: int
+    name: str
+    description: str
+    sources: tuple[SourceRecord, ...]
+    disabled: bool
+    created_at: datetime
+    actor_id: UUID
+    trace_id: UUID
+    reason: str
+    published: Literal[False] = False
+    runtime_eligible: Literal[False] = False
+
+
+class AssetPage(Definition):
+    items: tuple[AssetRecord, ...]
+    next_offset: int | None
+
+
+class IndexGeneration(Definition):
+    """Immutable captured source plan, not proof that an external index exists."""
+
+    id: UUID
+    asset_id: UUID
+    revision: int
+    sources: tuple[SourceRecord, ...]
+    input_digest: str
+    adapter_profile: Literal["ragflow0272.pending_admission.v1"] = (
+        "ragflow0272.pending_admission.v1"
+    )
+    engine_source_commit: str
+    engine_image_digest: str
+    processing_configuration: Literal["unconfigured"] = "unconfigured"
+    model_configuration: Literal["unconfigured"] = "unconfigured"
+    created_at: datetime
+
+
+class ProcessingIntent(Definition):
+    id: UUID
+    generation: IndexGeneration
+    state: State
+    state_revision: int
+    attempt: int
+    blockers: tuple[str, ...]
+    created_at: datetime
+    current_revision: int
+    current: bool
+    published: Literal[False] = False
+    runtime_eligible: Literal[False] = False
+
+
+class IntentPage(Definition):
+    items: tuple[ProcessingIntent, ...]
+
+
+Operation = Literal[
+    "file.create",
+    "file.disable",
+    "knowledge_asset.create",
+    "knowledge_asset.update",
+    "knowledge_asset.ingest",
+    "knowledge_asset.disable",
+]
+
+
+class CommandReceipt(Definition):
+    idempotency_key: UUID
+    operation: Operation
+    resource_id: UUID
+    target_id: UUID
+    accepted_revision: int | None
+    event_id: UUID
+    created_at: datetime
+
+
+class Capabilities(Definition):
+    media_types: tuple[str, ...] = ("text/plain", "text/markdown")
+    file_max_bytes: int
+    request_max_bytes: int
+    stored_bytes_limit: int
+    max_sources: int = MAX_SOURCES
+    processing_available: Literal[False] = False
+    retrieval_available: Literal[False] = False
+    publication_available: Literal[False] = False
+    blockers: tuple[str, ...] = (
+        "engine_not_admitted",
+        "model_not_admitted",
+        "processing_configuration_missing",
+    )
+
+
+def digest(value: object) -> str:
+    return sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
+    ).hexdigest()
+
+
+def decode_file(body: Upload, settings: ContentSettings) -> bytes:
+    if len(body.content_base64) > 4 * ((settings.file_max_bytes + 2) // 3):
+        raise ContentError("file_too_large", 413)
+    try:
+        data = base64.b64decode(body.content_base64, validate=True)
+        value = data.decode("utf-8", errors="strict")
+    except (binascii.Error, UnicodeError, ValueError):
+        raise ContentError("invalid_utf8_content", 422) from None
+    if not data or len(data) > settings.file_max_bytes:
+        raise ContentError("invalid_file_size", 413)
+    if any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in value):
+        raise ContentError("invalid_text_control", 422)
+    return data
