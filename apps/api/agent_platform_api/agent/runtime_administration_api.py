@@ -14,6 +14,13 @@ from .availability_domain import (
     AgentRuntimeDisableRequest,
 )
 from .entry_discovery import AgentEntryDiscovery, AgentRuntimeEntryItem
+from .my_work import (
+    AgentInstancePage,
+    AgentMyWorkPage,
+    AgentMyWorkQuery,
+    AgentMyWorkService,
+    AgentTaskPage,
+)
 from .runtime_composition import AgentRuntimeServices
 from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
 from .runtime_test_readback import AgentRuntimeTestReadback, AgentRuntimeTestReadbackService
@@ -30,6 +37,21 @@ def get_services(request: Request) -> AgentRuntimeServices:
 
 
 Services = Annotated[AgentRuntimeServices, Depends(get_services)]
+
+
+@router.get(
+    "/v1/agent-runtime-configurations/{configuration_id}/my-work",
+    response_model=AgentMyWorkPage,
+    tags=["agent-my-work"],
+)
+def my_work(
+    configuration_id: UUID, query: Annotated[AgentMyWorkQuery, Query()],
+    services: Services, actor: Actor,
+) -> AgentTaskPage | AgentInstancePage:
+    queries = services.invocations.queries
+    return AgentMyWorkService(services.entry, queries.publications, queries.queries).read(
+        configuration_id, query, subject=actor, trace_id=uuid4()
+    )
 
 
 @router.get("/v1/agent-runtime-entries", response_model=tuple[AgentRuntimeEntryItem, ...])

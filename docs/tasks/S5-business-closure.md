@@ -537,3 +537,55 @@ Overall S5 closure remains FAIL. Gate A is NOT_PASSED and Gate B NOT_STARTED.
 Next required decision is trusted direct CP3 authorization; independent third-Business
 input is requested only after Core freeze. Real provider/protocol/endpoint/credential/
 budget/data-egress, SSO and human visual acceptance remain separately gated.
+
+## CP3 direct authorization and scoped checkpoint — 2026-10-04
+
+Direct human approval of CR-S5-CLOSURE-001 A supersedes the earlier CP3 pending /
+relayed-approval blockage in this record only. Actual start HEAD was
+`53b70c2f5236996e80f9d6bb1956c30200958902`, on the same task branch; no rollback.
+The prior writer was idle and ceased writes/tests. Original 37 protected files plus
+four current model-adapter dirty files were snapshotted, preserved and hash-rechecked.
+Model adaptation/testing remains paused; those four files are excluded from this commit.
+
+CP3 adds the approved exact-configuration Agent My Work GET, ordinary authentication
+routing, current entry/source/dependency checks and server-side intersection with
+shared Task/Instance permissions. Original IDs, completed histories/receipts, fixed
+100-row cursors and independent Task Action authorization remain. GET does not call
+a model, enqueue/dispatch execution or write business facts. Typed frontend reads
+ordinary exact configurations, rejects metadata drift, isolates Agent/version/identity
+switches and reuses the shared Web/H5 Runtime UI. Global My Work is unchanged.
+No schema/migration/dependency/grant/state/Figma/DSH Core change or next phase.
+
+Fresh evidence root `.local/s5-cp3-20261004/` belongs to new independent labelled
+PG/runner containers, not previous/shared resources. Namespace, tmpfs/no shared volume,
+readonly source, no host ports and loopback database identity were verified before
+fixture migrations. Previous containers and host Vite remain untouched. No image
+build/pull, existing service stop, container/volume deletion or shared DB reset.
+
+Validation:
+- CP3 real isolated PostgreSQL + real TCP HTTP/OpenAPI: **16 passed**, including
+  exact Business/version union/isolation, revocation, original completed history /
+  receipt, independent denied Action POST, sparse pages and no business side effects.
+  Identity, trusted availability and external Workflow ports are explicit doubles.
+- Existing S1-S5 non-model regression set: **1300 passed**; four dedicated paused
+  model modules explicitly excluded. Final strengthened CP3 assertions reran as the
+  16-test suite. No aggregate including the paused model work is claimed.
+- Web: **78 files / 456 tests PASS**; lint, typecheck and build PASS, existing bundle
+  warning retained. Browser actual App/API-mode + public transport double: **8 groups
+  PASS**, with Web/H5 screenshots inspected, Agent/version late-read isolation,
+  global compatibility, exact Portal links and GET-only refresh.
+- Ruff and strict mypy PASS on non-model direct targets; baseline, dependency policy,
+  original root guardrail, uv offline lock check and REST-only boundary PASS (existing
+  dependency mirror/candidate limitations unchanged).
+
+Full sources, owned files, test boundaries, resource IDs, raw evidence and limitations
+are in `S5-CP3-agent-my-work-verification.md`. Empty drafts retain the frozen prohibition
+on becoming available Agents; positive persisted available-empty HTTP is NOT_RUN,
+while empty projections never fall back to global work. Existing audit/matrix/evidence
+remain untouched, not rewritten as fixes or new acceptance.
+
+CP3: **PASS_WITH_LIMITATIONS**. Overall S5 remains **FAIL**, Gate A **NOT_PASSED**,
+Gate B **NOT_STARTED**. Real model, real SSO, complete browser-to-API/Flowable/Gateway,
+unified-image readiness/restart, human visual and PROD remain NOT_RUN. Independent
+third Business/final S5 acceptance and model/delivery gaps remain outside this checkpoint.
+Stop after the bounded local CP3 commit; no push/PR/S6/S7/PROD or automatic continuation.

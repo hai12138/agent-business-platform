@@ -28,6 +28,25 @@ def test_runtime_administration_routes_fail_closed_without_composition(
     ):
         assert access_request(app, method, url, body)[0] == 503
     schema = app.openapi()
+    my_work = schema["paths"][
+        "/v1/agent-runtime-configurations/{configuration_id}/my-work"
+    ]["get"]
+    required = {p["name"] for p in my_work["parameters"] if p["required"]}
+    assert required == {"configuration_id", "channel", "kind"}
+    assert {p["name"] for p in my_work["parameters"]} == {
+        "configuration_id", "channel", "kind", "after_id"
+    }
+    response = my_work["responses"]["200"]["content"]["application/json"]["schema"]
+    assert response["discriminator"]["propertyName"] == "kind"
+    assert set(response["discriminator"]["mapping"]) == {"tasks", "instances"}
+    for name in ("AgentTaskPage", "AgentInstancePage"):
+        definition = schema["components"]["schemas"][name]
+        assert definition["additionalProperties"] is False
+        assert set(definition["properties"]) == {
+            "configuration_id", "configuration_revision", "agent_id", "agent_version_id",
+            "agent_hash", "kind", "page",
+        }
+    assert access_request(app, "GET", base + "/my-work")[0] == 503
     assert schema["paths"][base.replace(identifier, "{identifier}") + "/tests"]["post"][
         "responses"
     ].get("202") is not None

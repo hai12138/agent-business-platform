@@ -46,7 +46,7 @@ export function App() {
   if(userInstance)return realRuntimeEnabled()?<RealUserRuntime instanceId={userInstance.id} mobile={path.startsWith('/h5/')}/>:<EndUserInstance id={userInstance.id} mobile={path.startsWith('/h5/')}/>;
   const conversation=matchRoute('/conversation/:agentId',path);const agentWork=matchRoute('/agents/:agentId/my-work',path);
   if(conversation) return realRuntimeEnabled()?<RealOrdinaryConversation/>:<Conversation key={conversation.agentId} agentId={conversation.agentId}/>;
-  if(agentWork) return realRuntimeEnabled()?<RealUserRuntime agentId={agentWork.agentId}/>:<EndUserWork agentId={agentWork.agentId}/>;
+  if(agentWork) return realRuntimeEnabled()?<RealUserRuntime agentId={agentWork.agentId} mobile={new URLSearchParams(location.split('?')[1]).get('channel')==='h5'}/>:<EndUserWork agentId={agentWork.agentId}/>;
   if(path==='/'||path==='/dashboard') return <AppShell><Dashboard/></AppShell>;
   if(path==='/search') return <AppShell><Search query={new URLSearchParams(location.split('?')[1]).get('q')||''}/></AppShell>;
   if(path==='/settings/models'||path.startsWith('/settings/models/')) return <AppShell><Models id={matchRoute('/settings/models/:id',path)?.id} actorId={actorId}/></AppShell>;

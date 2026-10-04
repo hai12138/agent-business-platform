@@ -9,7 +9,7 @@ import type { RetainedMessage, RetainedOperation } from '../data/conversation-re
 import { platform } from '../data/service';
 import { Alert, Button, Card, Empty, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
-import { globalWorkHref } from '../ui/runtime-navigation';
+import { agentWorkHref, globalWorkHref } from '../ui/runtime-navigation';
 import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
@@ -74,7 +74,7 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
       <div className="actions spaced"><Button variant="secondary" disabled={!offset || busy} onClick={() => setOffset(value => Math.max(0, value - 100))}>上一页</Button><Button variant="secondary" disabled={busy} onClick={() => setOffset(value => value + 100)}>下一页</Button></div>
       {selected && <Card className="spaced" title={selected.name}><p>{selected.description}</p><p className="muted spaced">固定 Agent Version {selected.versionId}</p><h3 className="spaced">最近会话</h3>
         {rows?.filter(row => row.agentId === selected.agentId).map(row => <p className="spaced" key={row.id}><Link href={(mobile ? '/h5' : '/conversation/' + row.agentId) + '?conversation=' + row.id}>{row.title}</Link></p>)}
-        <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button></Card>}
+        <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button><Link className="button button-secondary spaced" href={agentWorkHref(selected.agentId,mobile,selected.configurationId)}>本 Agent · My Work</Link></Card>}
       <small className="muted spaced">候选 TEST 会话不会出现在普通入口。入口可见不代表业务授权。执行时重新核验当前主体、目标、版本和任务状态。</small>
     </Card><aside className="user-context"><Card title="Agent Portal"><p>当前页可用 Agent {entries.length}</p><p>全局 My Work 与会话共用同一 Runtime Task / Business Instance，不复制业务事实。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开全局 My Work</Link></Card>
       <Card title="访问规则"><ol className="user-flow"><li><strong>Deployment Audience</strong><small>当前 TEST 受众</small></li><li><strong>Agent Access Policy</strong><small>实时核验入口</small></li><li><strong>User Permission / Channel</strong><small>业务请求独立授权</small></li><li><strong>进入 Agent</strong><small>执行前再次核验</small></li></ol></Card>

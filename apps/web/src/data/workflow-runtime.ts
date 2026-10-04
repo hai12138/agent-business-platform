@@ -59,6 +59,9 @@ function task(value:unknown):RuntimeTask{
   candidate_ids:array(row.candidate_ids,id),pending_command_id:optionalId(row.pending_command_id),revision:integer(row.revision,1),error_code:optionalText(row.error_code),created_at:text(row.created_at),updated_at:text(row.updated_at)};
 }
 function page<T>(value:unknown,decode:(v:unknown)=>T):RuntimePage<T>{const row=object(value);return {items:array(row.items,decode),next_cursor:optionalId(row.next_cursor)};}
+/** Agent My Work retains the shared S3 page DTOs; never decode a second task model. */
+export const decodeRuntimeTaskPage=(value:unknown)=>page(value,task);
+export const decodeRuntimeInstancePage=(value:unknown)=>page(value,summary);
 function query(filter:WorkFilter,after?:string):string{
  const result=new URLSearchParams();if(filter.businessId)result.set('business_id',id(filter.businessId));if(filter.instanceId)result.set('instance_id',id(filter.instanceId));if(after)result.set('after_id',id(after));return result.size?'?'+result:'';
 }

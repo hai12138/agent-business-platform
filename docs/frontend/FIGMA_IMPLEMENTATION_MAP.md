@@ -460,3 +460,27 @@ H5 shared work/navigation and exact Agent TEST. This is not formal API/SSO/model
 human visual approval, full S5 E2E or a blanket replacement of the prior rows.
 Agent-scoped My Work remains separately tracked under CR-S5-CLOSURE-001.
 This entry records implementation state only; no Figma design or product meaning changes.
+
+### S5 business closure CP3 — exact Agent shared My Work
+
+Direct approval: CR-S5-CLOSURE-001 A. Formal U03 `50:244` high-fidelity context and
+screenshot were re-read from the existing formal file. The existing user shell,
+metrics, shared Task interaction, Business Timeline, table, selector and Web/H5
+components remain the visual reference; no Figma node, token or asset was changed.
+
+API `/agents/:agentId/my-work` (optional `channel=h5`) now uses ordinary discovery
+and an explicit exact configuration selection, not a caller Business scope or
+global-data fallback. The typed Repository/Service reads the approved CP3 endpoint,
+validates every page's configuration/version/hash, follows sparse cursors and renders
+the unchanged shared Runtime IDs/detail/history/actions. Global My Work is unchanged.
+Agent/version/identity switches clear old reads and isolate late responses. Portal
+links carry the selected configuration. H5 uses the existing shared instance route.
+
+Evidence: `.local/s5-cp3-20261004/browser-20261004004607306-92303740/`, eight passing
+browser check groups plus Web A / Web B instances / H5 B screenshots. The actual App
+and API-mode components ran against a dedicated public HTTP transport fixture;
+synthetic identity/rows exist only in that fixture and are not a normal delivery entry.
+Real isolated PostgreSQL/TCP HTTP evidence is separate in the CP3 task record.
+Screenshots were inspected for scoped layout and H5 overflow, not human visual
+approval, real browser-to-API/SSO/Flowable integration, full Figma conformance or
+Gate A/B acceptance. Previous historical open items are not silently rewritten.

@@ -75,3 +75,46 @@ pagination behavior, TEST processing or deploy/disable effects. Those tests requ
 isolated PostgreSQL/engine resources; shared host services are prohibited. The scoped frontend
 transport-double and static checks are recorded in the remediation task ledger, not Gate A/B.
 Rollback removes additive routes/reads and retains all existing facts, IDs and hashes.
+
+## Exact Agent shared My Work (closure CP3)
+
+Authority: direct user approval of CR-S5-CLOSURE-001 A on 2026-10-04.
+
+GET `/v1/agent-runtime-configurations/{configuration_id}/my-work` accepts only
+required `channel=web|h5`, required `kind=tasks|instances`, and optional UUID
+`after_id`. The underlying shared page size is fixed at 100. Caller Business scope,
+actor, environment and page-size overrides are rejected. Authentication routes this
+exact GET to the service's ordinary Human entry admission, not administration/TEST
+permission. Other routes retain their original admission.
+
+The closed response contains `configuration_id`, `configuration_revision`,
+`agent_id`, `agent_version_id`, `agent_hash`, `kind` and `page`. `kind` discriminates
+the unchanged shared `TaskPage` / `InstancePage`; original IDs, states and cursors
+are retained. No inaccessible total is returned. A sparse or empty page may have
+a non-null cursor; continue that cursor rather than infer exhaustion.
+
+The service requires current ordinary entry/audience/channel/availability, resolves
+each exact publication and dependency against the immutable Agent assembly, derives
+exact `(business_id, business_version_id)` pairs, and intersects shared current
+per-row Runtime read authorization with those pairs in the platform transaction.
+It never borrows the creator's authority, candidate TEST qualification, or extra
+permission from the assembly. Unavailable/mismatched sources fail closed. Completed
+tasks remain visible when shared authority permits. An empty admitted scope selects
+no facts; existing guards still prohibit freezing/activating an empty Agent draft.
+
+GET does not invoke models, enqueue/dispatch commands, mutate tasks/instances or
+alter availability. Existing authorization audit writes are not business writes.
+Missing composition is 503; denial/source/query errors use existing HTTP mapping.
+Task actions remain their original independently authorized command interfaces.
+
+The API-mode user route selects a current exact configuration from ordinary discovery.
+Agent/version/identity changes discard prior reads; late results cannot populate a
+new selection. Every page's source metadata must match that selection. Portal links
+carry selection context only; global My Work remains global. Shared Runtime detail,
+timeline and action components are reused on Web/H5. No stored state, migration,
+permission, dependency, alternative Task system or Figma change is introduced.
+
+CP3 evidence and its explicit identity/availability/engine/transport-double boundaries
+are recorded in `docs/tasks/S5-CP3-agent-my-work-verification.md`. This addition is not
+a claim that earlier remediation TEST surfaces or Gate A/B have passed. Rollback is
+the removal of this additive route/service/client connection, with all facts retained.

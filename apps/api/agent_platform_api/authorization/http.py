@@ -391,6 +391,11 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     # Exact S5 routes authenticate here; application services enforce independent TEST grants.
     if method == "GET" and path == "/v1/agent-runtime-entries":
         return _Route(None)
+    # Ordinary entry + shared per-row read authority, never Agent administration authority.
+    if method == "GET" and re.fullmatch(
+        r"/v1/agent-runtime-configurations/[^/]+/my-work", path
+    ):
+        return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/agent-runtime-tests/[^/]+", path):
         return _Route(None)
     # Analyst ownership does not grant modeling authority; each operation applies its S2 action.

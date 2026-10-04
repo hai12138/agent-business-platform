@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ContentLayout, Input } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
-import { globalWorkHref } from '../ui/runtime-navigation';
+import { agentWorkHref, globalWorkHref } from '../ui/runtime-navigation';
 import './user-side.css';
 
 /** Formal user chrome with explicit current API read models, never a preview actor lookup. */
@@ -11,7 +11,7 @@ export function RuntimeEndUserFrame({ children, title, subjectId, agentId, mobil
 }) {
   const location = useLocation(), [search, setSearch] = useState('');
   const portalHref = mobile ? '/h5' : '/portal';
-  const workHref = mobile ? globalWorkHref(true) : agentId ? '/agents/' + agentId + '/my-work' : '/my-work';
+  const workHref = agentId ? agentWorkHref(agentId,mobile) : globalWorkHref(mobile);
   const conversationHref = (id: string, ownerAgent: string) => (mobile ? '/h5' : '/conversation/' + ownerAgent) + '?conversation=' + id;
   return <div className={'user-root' + (mobile ? ' user-mobile' : '')}>
     <header className="user-topbar">

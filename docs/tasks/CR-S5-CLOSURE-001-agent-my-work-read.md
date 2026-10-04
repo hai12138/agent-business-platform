@@ -1,7 +1,8 @@
 # CR-S5-CLOSURE-001 — exact Agent-scoped shared My Work read
 
-Status: PROPOSED A — approval required before this additive public route is implemented.
-Other authorized S5 closure checkpoints continue independently.
+Status: APPROVED A — direct user approval on 2026-10-04 for CP3 implementation,
+authentication routing, tests and a scoped local commit in this repository.
+Model adaptation and model tests are paused; this approval does not reopen them.
 
 ## Verified gap
 
@@ -64,5 +65,5 @@ global My Work behavior. No data rollback or privilege migration is necessary.
 Alternative B: retain the explicit unconnected-Agent message and global My Work link.
 This avoids adding the route but leaves CP3 and Gate A incomplete; it is not acceptance.
 
-Decision requested: approve A within these boundaries. No implementation of this
-new public route begins until explicit approval is recorded.
+Decision: A approved within the above boundaries. CP3 completion does not establish
+overall S5 acceptance or pass Gate A/B; their independent evidence remains required.
