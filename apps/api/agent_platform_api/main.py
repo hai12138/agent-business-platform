@@ -47,6 +47,8 @@ from .capability.runtime_api import router as capability_runtime_router
 from .capability.service import CapabilityRegistry
 from .content.api import content_error
 from .content.api import router as content_router
+from .content.configuration import LocalKnowledgeConfiguration
+from .content.configuration_service import build_configured_generation_service
 from .content.domain import ContentError, ContentSettings
 from .content.service import ContentService
 from .identity.api import router as identity_router
@@ -121,6 +123,7 @@ def create_app(
     access_application: AccessApplication | None = None,
     machine_administration: MachineAdministration | None = None,
     agent_runtime_services: AgentRuntimeServices | None = None,
+    knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
     if agent_runtime_services is not None and access_application is None:
@@ -225,6 +228,11 @@ def create_app(
                 PostgresContentRepository(database_url),
                 access_application,
                 content_settings,
+            )
+            application.state.configured_generation_service = (
+                build_configured_generation_service(
+                    application.state.content_service, knowledge_configurations
+                )
             )
             application.state.model_governance = ModelGovernanceService(
                 PostgresModelGovernanceRepository(database_url), access_application
@@ -380,10 +388,14 @@ async def organization_conflict(_request: Request, _error: Exception) -> JSONRes
     )
 
 
-def create_production_app() -> FastAPI:
+def create_production_app(
+    *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
+) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
     access = build_access_application_from_environment()
-    application = create_app(access_application=access)
+    application = create_app(
+        access_application=access, knowledge_configurations=knowledge_configurations
+    )
     if access is None:
         application.add_middleware(AccessMiddleware, access=None)
     return application
