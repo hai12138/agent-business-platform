@@ -7,6 +7,8 @@ import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from http.client import RemoteDisconnected
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -21,6 +23,7 @@ from test_access_postgres import DSN
 from test_access_postgres import database as database
 
 from agent_platform_api.authorization.domain import (
+    DataScope,
     DecisionEffect,
     PermissionDomain,
     PermissionPolicy,
@@ -28,6 +31,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.content.service import ContentService
 from agent_platform_api.persistence.content_migrations import ContentMigrationRunner
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
+from agent_platform_api.role.domain import RoleStatus
 
 pytestmark = [
     pytest.mark.integration,
@@ -146,15 +150,23 @@ def test_content_capabilities_are_authenticated_and_honestly_blocked(
     scenario: Scenario,
     origin: str,
 ) -> None:
+    assert request(origin, "content-capabilities")[0] == 403
+    assert request(origin, "content-capabilities", token="admin-token")[0] == 403
+    assert request(origin, "content-capabilities", token="invalid")[0] == 401
+    assert request(origin, "files", "POST", upload_body(), "admin-token")[0] == 403
+    assert request(origin, "files", "POST", upload_body())[0] == 403
+    scenario.grant(tuple(
+        rule for rule in scenario.rules
+        if rule.resource_type == "file" and rule.action == "create"
+    ))
     status, capabilities = request(origin, "content-capabilities")
     assert status == 200
     assert capabilities["processing_available"] is False
     assert capabilities["retrieval_available"] is False
     assert capabilities["publication_available"] is False
     assert "engine_not_admitted" in capabilities["blockers"]
-    assert request(origin, "content-capabilities", token="invalid")[0] == 401
-    assert request(origin, "files", "POST", upload_body(), "admin-token")[0] == 403
-    assert request(origin, "files", "POST", upload_body())[0] == 403
+    scenario.grant(())
+    assert request(origin, "content-capabilities")[0] == 403
 
 
 def create_asset(origin: str) -> str:
@@ -172,6 +184,116 @@ def create_asset(origin: str) -> str:
     )
     assert status == 201
     return str(receipt["resource_id"])
+
+
+@pytest.mark.parametrize(
+    "resource,action,environment,scope,enabled,expected",
+    [
+        ("file", "create", "TEST", DataScope.ALL, True, 200),
+        ("knowledge_asset", "create", "TEST", DataScope.ALL, True, 200),
+        ("file", "create", "PROD", DataScope.ALL, True, 200),
+        ("file", "read", "TEST", DataScope.ALL, True, 403),
+        ("file", "create", "TEST", DataScope.EXPLICIT_RESOURCES, True, 403),
+        ("file", "create", "TEST", DataScope.ALL, False, 403),
+    ],
+)
+def test_capability_requires_current_installation_creation_authority(
+    scenario: Scenario, origin: str, resource: str, action: str,
+    environment: str, scope: DataScope, enabled: bool, expected: int,
+) -> None:
+    rule = next(rule for rule in scenario.rules
+                if rule.resource_type == resource and rule.action == action)
+    ids = (uuid4(),) if scope == DataScope.EXPLICIT_RESOURCES else ()
+    scenario.grant((replace(rule, environment=environment, scope=scope,
+                            resource_ids=ids),))
+    if not enabled:
+        scenario.secured.roles.set_role_status(scenario.role, RoleStatus.DISABLED)
+    assert request(origin, "content-capabilities")[0] == expected
+
+
+def test_capability_deny_does_not_imply_other_independent_create_authority(
+    scenario: Scenario, origin: str,
+) -> None:
+    file = next(rule for rule in scenario.rules
+                if rule.resource_type == "file" and rule.action == "create")
+    denial = replace(file, id=uuid4(), effect=DecisionEffect.DENY)
+    scenario.grant((file, denial))
+    assert request(origin, "content-capabilities")[0] == 403
+    asset = next(rule for rule in scenario.rules
+                 if rule.resource_type == "knowledge_asset" and rule.action == "create")
+    scenario.grant((file, denial, asset))
+    assert request(origin, "content-capabilities")[0] == 200
+    assert request(origin, "files", "POST", upload_body())[0] == 403
+
+
+def test_committed_upload_and_source_association_lost_replies_recover_without_replay(
+    scenario: Scenario, origin: str,
+) -> None:
+    scenario.grant(scenario.rules)
+    identity = create_asset(origin)
+    calls: list[str] = []
+
+    class LostReply(BaseHTTPRequestHandler):
+        def handle_write(self) -> None:
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            upstream = Request(origin + self.path, data=data, method=self.command,
+                               headers={"Authorization": "Bearer reader-token",
+                                        "Content-Type": "application/json"})
+            with urlopen(upstream, timeout=5) as accepted:
+                assert accepted.status in (200, 201)
+                json.load(accepted)
+            calls.append(self.command)
+            # The real upstream response was consumed after commit; this connection
+            # deliberately loses it. No fabricated acceptance or private service mock.
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.connection.close()
+
+        do_POST = handle_write
+        do_PUT = handle_write
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    proxy = ThreadingHTTPServer(("127.0.0.1", 0), LostReply)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    fault_origin = f"http://127.0.0.1:{proxy.server_port}"
+    upload = upload_body()
+    try:
+        with pytest.raises(RemoteDisconnected):
+            request(fault_origin, "files", "POST", upload)
+        scope = "00000000-0000-0000-0000-000000000000"
+        file_receipt = (f"content-command-receipts/{upload['idempotency_key']}"
+                        f"?operation=file.create&scope_id={scope}")
+        scenario.grant(tuple(rule for rule in scenario.rules
+                             if not (rule.resource_type == "file" and rule.action == "create")))
+        assert request(origin, file_receipt)[0] == 403
+        scenario.grant(scenario.rules)
+        status, saved = request(origin, file_receipt)
+        assert status == 200
+        assert request(origin, "knowledge-assets/" + identity)[1]["revision"] == 1
+        association = attach(origin, identity, saved["resource_id"])
+        with pytest.raises(RemoteDisconnected):
+            request(fault_origin, "knowledge-assets/" + identity, "PUT", association)
+        assert calls == ["POST", "PUT"]
+        receipt_path = (f"content-command-receipts/{association['idempotency_key']}"
+                        f"?operation=knowledge_asset.update&scope_id={identity}")
+        status, linked = request(origin, receipt_path)
+        assert status == 200 and linked["accepted_revision"] == 2
+        current = request(origin, "knowledge-assets/" + identity)[1]
+        assert current["revision"] == 2
+        assert len(current["sources"]) == 1
+        assert current["sources"][0]["file_id"] == saved["resource_id"]
+        assert request(origin, receipt_path) == (200, linked)
+        assert request(origin, file_receipt) == (200, saved)
+        assert request(origin, "knowledge-assets/" + identity)[1]["revision"] == 2
+        assert request(origin, "knowledge-assets/" + identity + "/revisions/1")[1]["sources"] == []
+        assert calls == ["POST", "PUT"]
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+        thread.join(5)
+        assert not thread.is_alive()
 
 
 def attach(origin: str, identity: str, file_id: str) -> dict[str, object]:

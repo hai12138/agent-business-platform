@@ -92,6 +92,22 @@ class ContentService:
     def capabilities(self, subject: Subject) -> Capabilities:
         with self.repository.transaction():
             self.human(subject)
+            # CR-S6-002 A3: profile metadata requires independent installation creation
+            # authority. This is an OR, not a new grant or an administrator exception.
+            permitted = False
+            environments: tuple[Environment, ...] = ("TEST", "PROD")
+            for environment in environments:
+                for resource in ("file", "knowledge_asset"):
+                    try:
+                        self.require(subject, resource, "create", None, environment, uuid4())
+                    except AccessDeniedError:
+                        continue
+                    permitted = True
+                    break
+                if permitted:
+                    break
+            if not permitted:
+                raise AccessDeniedError()
             return Capabilities(
                 file_max_bytes=self.settings.file_max_bytes,
                 request_max_bytes=self.settings.request_max_bytes,

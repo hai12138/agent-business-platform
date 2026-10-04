@@ -109,13 +109,17 @@ route. Independent file read/create/disable and knowledge_asset read/create/upda
 disable actions are catalogued, never added to ADMIN_ACTIONS or automatically granted.
 Create checks installation-wide authority for the chosen environment. Resource operations
 check exact resource/environment and selected File authority inside the security latch.
-Capabilities expose only the finite profile to an enabled Human and confer no content grant.
+Capabilities expose only the finite profile to an enabled Human with current installation-wide
+file/create OR knowledge_asset/create authority in TEST or PROD (CR-S6-002 A3). No later
+approval relaxed this gate; f31dc5f's Human-only statement was a deviation corrected by the
+content-wiring closure. Read-only/explicit-resource/disabled/denied create grants do not
+qualify. One permitted independent create alternative suffices; the profile grants nothing.
 Lists omit inaccessible records/counts and may return sparse cursors. Download rejects
 disabled Files and serves exact bytes as attachment/octet-stream, nosniff and no-store.
 
 | Method | Route | Boundary |
 | --- | --- | --- |
-| GET | /v1/content-capabilities | Finite upload/storage limits; processing/retrieval/publication=false and explicit blockers. |
+| GET | /v1/content-capabilities | Current Human plus independent installation create authority above; finite limits and blocked operations, no usage counts. |
 | POST | /v1/files | Closed Upload, independent file/create; atomic original bytes/event/receipt, 201. |
 | GET | /v1/files/{id} | Current file/read; metadata only. |
 | GET | /v1/files/{id}/content | Same read plus enabled File; exact original bytes. |
@@ -141,7 +145,17 @@ editor/read state. Route and token generations reject stale responses. Blocked p
 displays exact source captures, not progress percentages or synthetic success. Full PDF/
 DOCX/Web/FAQ processing, retrieval/verification/publication remain visibly unavailable.
 Pending write recovery stores only actor/key/operation/scope in per-tab sessionStorage,
-not bytes, input text or bearers. Reload requires explicit actor-bound receipt lookup;
-no automatic resend. Upload and source association are separate authorized transactions.
-If association fails the accepted File is retained, and its ID stays in the open editor
-for explicit retry; no file deletion or automatic compensation is performed.
+not bytes, input text or bearers. Upload-to-source recovery additionally retains actor,
+exact target asset, captured draft revision, accepted File ID when known and association
+command key when sent. These are correlation metadata, never grants or content. Reload
+requires explicit actor-bound receipt lookup; no automatic resend. A recovered upload
+retains the same File and requires an explicit continuation to associate with its original
+target/revision, not a second upload. A recovered accepted association clears its pending
+state without repeating the update. Unknown/503/denied receipt lookup retains the pending
+identities; proven 404 clears that command (and preserves an already accepted File for
+explicit association). Current actor/permissions/source disable and revision are checked
+again; drift rejects instead of silently rebasing. Late replies cannot erase a newer
+session's pending state. Losing/corrupting per-tab local metadata is not a server-side
+cross-device upload recovery guarantee. No file deletion or automatic compensation.
+Read-only users may still see independently authorized drafts even when the capabilities
+query returns 403; no preview fallback or inferred upload limit is substituted.

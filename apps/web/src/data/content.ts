@@ -11,9 +11,11 @@ export type ContentOperation='file.create'|'file.disable'|'knowledge_asset.creat
 export interface ContentReceipt {idempotency_key:string;operation:ContentOperation;resource_id:string;target_id:string;accepted_revision:number|null;event_id:string;created_at:string}
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
 interface Pending {actor:string;key:string;operation:ContentOperation;scope:string}
+interface SourceUpload {actor:string;asset_id:string;file_id:string|null;revision:number;association_key:string|null}
 interface ReceiptStorage extends StoragePort {removeItem?(key:string):void}
 const INSTALLATION='00000000-0000-0000-0000-000000000000';
 const KEY='abp.content.receipt.v1';
+const UPLOAD_KEY='abp.content.upload.v1';
 const operations:ContentOperation[]=['file.create','file.disable','knowledge_asset.create','knowledge_asset.update','knowledge_asset.ingest','knowledge_asset.disable'];
 const invalid=()=>new DataError('validation','内容响应无效；未使用预览数据');
 function object(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))throw invalid();return v as Record<string,unknown>;}
@@ -26,8 +28,10 @@ function receipt(v:unknown):ContentReceipt{const row=object(v);for(const k of ['
 /** Platform-owned content commands; no parser, engine, provider or mock fallback. */
 export class ContentClient {
   private pendingWrite:Pending|null=null;
+  private sourceUpload:SourceUpload|null=null;
   constructor(private transport:Transport,private token:MemoryAccessToken=accessToken,private storage?:ReceiptStorage){
     try{const value=storage?.getItem(KEY);if(value){const p=object(JSON.parse(value));for(const k of ['actor','key','scope'])platformId(p[k]);if(Object.keys(p).length!==4||!operations.includes(p.operation as ContentOperation))throw invalid();this.pendingWrite=p as unknown as Pending;}}catch{storage?.setItem(KEY,'');}
+    try{const value=storage?.getItem(UPLOAD_KEY);if(value){const p=object(JSON.parse(value));platformId(p.actor);platformId(p.asset_id);if(p.file_id!==null)platformId(p.file_id);if(p.association_key!==null)platformId(p.association_key);positive(p.revision);if(Object.keys(p).length!==5||p.association_key!==null&&p.file_id===null)throw invalid();this.sourceUpload=p as unknown as SourceUpload;}}catch{storage?.setItem(UPLOAD_KEY,'');}
   }
   private async read(path:string,method='GET',body?:unknown){const generation=this.token.snapshot();const value=await this.transport.request(path,method,body);if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，请重新读取');return value;}
   async capabilities():Promise<ContentCapabilities>{const row=object(await this.read('/content-capabilities'));if(row.processing_available!==false||row.retrieval_available!==false||row.publication_available!==false||!Array.isArray(row.media_types)||!row.media_types.every(t=>t==='text/plain'||t==='text/markdown')||!Array.isArray(row.blockers)||!row.blockers.every(t=>typeof t==='string'))throw invalid();for(const k of ['file_max_bytes','request_max_bytes','stored_bytes_limit','max_sources'])positive(row[k]);return row as unknown as ContentCapabilities;}
@@ -36,22 +40,64 @@ export class ContentClient {
   async file(id:string):Promise<ContentFile>{const row=object(await this.read('/files/'+platformId(id)));if(row.id!==id||typeof row.disabled!=='boolean'||typeof row.name!=='string'||typeof row.media_type!=='string'||typeof row.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(row.sha256))throw invalid();positive(row.byte_length);platformId(row.owner_id);return row as unknown as ContentFile;}
   async intents(id:string):Promise<ContentIntent[]>{const row=object(await this.read('/knowledge-assets/'+platformId(id)+'/ingestions'));if(!Array.isArray(row.items)||row.items.length>100)throw invalid();return row.items.map(v=>{const i=facts(v),g=object(i.generation);platformId(i.id);platformId(g.id);if(g.asset_id!==id||i.state!=='blocked'||i.attempt!==0||i.state_revision!==1||g.adapter_profile!=='ragflow0272.pending_admission.v1'||g.processing_configuration!=='unconfigured'||g.model_configuration!=='unconfigured'||typeof i.current!=='boolean'||!Array.isArray(i.blockers)||!i.blockers.every(b=>typeof b==='string'))throw invalid();positive(g.revision);sources(g.sources);return i as unknown as ContentIntent;});}
   pending(){return this.pendingWrite!==null;}
+  hasUpload(){return this.sourceUpload!==null;}
+  private rememberUpload(value:SourceUpload|null){
+    try{if(value)this.storage?.setItem(UPLOAD_KEY,JSON.stringify(value));else if(this.storage?.removeItem)this.storage.removeItem(UPLOAD_KEY);else this.storage?.setItem(UPLOAD_KEY,'');}
+    catch{throw new DataError('validation','无法保存文件关联恢复标识；未继续写入');}
+    this.sourceUpload=value;
+  }
+  private accepted(result:ContentReceipt){
+    const saved=this.sourceUpload;if(!saved)return;
+    if(result.operation==='file.create'&&saved.file_id===null)this.rememberUpload({...saved,file_id:result.resource_id});
+    else if(result.operation==='knowledge_asset.update'&&result.resource_id===saved.asset_id&&result.idempotency_key===saved.association_key)this.rememberUpload(null);
+  }
   private clear(){this.pendingWrite=null;if(this.storage?.removeItem)this.storage.removeItem(KEY);else this.storage?.setItem(KEY,'');}
   private async actor(){const session=object(await this.read('/access/session'));if(session.subject_type!=='human')throw new DataError('permission','内容操作需要当前 Human');return platformId(session.subject_id);}
-  async command(operation:ContentOperation,id:string|null,body:object,key=crypto.randomUUID()):Promise<ContentReceipt>{
+  async command(operation:ContentOperation,id:string|null,body:object,key:string=crypto.randomUUID()):Promise<ContentReceipt>{
     if(this.pendingWrite)throw new DataError('conflict','先核实上一条未知写入，不能直接重试');
+    const saved=this.sourceUpload;
+    if(saved&&!(operation==='file.create'&&saved.file_id===null)&&!(operation==='knowledge_asset.update'&&id===saved.asset_id&&key===saved.association_key))throw new DataError('conflict','先完成已保存文件的关联核实，不能重复上传或覆盖恢复状态');
     const actor=await this.actor();const scope=operation.endsWith('.create')?INSTALLATION:platformId(id);
+    if(this.pendingWrite||this.sourceUpload!==saved)throw new DataError('conflict','恢复状态已变化，未发送命令');
+    if(saved&&actor!==saved.actor){this.rememberUpload(null);throw new DataError('permission','当前会话不是文件上传的发起者');}
     const pending={actor,key:platformId(key),operation,scope};this.pendingWrite=pending;
     try{this.storage?.setItem(KEY,JSON.stringify(pending));}catch{this.pendingWrite=null;throw new DataError('validation','无法保留命令核实标识，未发送写入');}
     const path=operation==='file.create'?'/files':operation==='knowledge_asset.create'?'/knowledge-assets':operation==='file.disable'?'/files/'+scope+'/disable':'/knowledge-assets/'+scope+(operation.endsWith('.update')?'':operation.endsWith('.ingest')?'/ingestions':'/disable');
-    try{const result=receipt(await this.read(path,operation.endsWith('.update')?'PUT':'POST',{...body,idempotency_key:key}));if(result.operation!==operation||result.idempotency_key!==key||scope!==INSTALLATION&&result.resource_id!==scope)throw invalid();this.clear();return result;}
-    catch(error){if(error instanceof HttpResponseError&&error.status<500)this.clear();throw error;}
+    try{const result=receipt(await this.read(path,operation.endsWith('.update')?'PUT':'POST',{...body,idempotency_key:key}));if(result.operation!==operation||result.idempotency_key!==key||scope!==INSTALLATION&&result.resource_id!==scope)throw invalid();this.accepted(result);this.clear();return result;}
+    catch(error){if(this.pendingWrite===pending&&error instanceof HttpResponseError&&error.status<500)this.clear();throw error;}
   }
   async recover():Promise<ContentReceipt|null>{
-    const p=this.pendingWrite;if(!p)return null;
-    if(await this.actor()!==p.actor){this.clear();throw new DataError('permission','当前会话不是该命令的发起者');}
-    try{const result=receipt(await this.read('/content-command-receipts/'+p.key+'?operation='+p.operation+'&scope_id='+p.scope));if(result.idempotency_key!==p.key||result.operation!==p.operation||p.scope!==INSTALLATION&&result.resource_id!==p.scope)throw invalid();this.clear();return result;}
-    catch(error){if(error instanceof HttpResponseError&&error.status===404)this.clear();throw error;}
+    const p=this.pendingWrite;if(!p)return null;const generation=this.token.snapshot(),actor=await this.actor();
+    if(this.pendingWrite!==p||this.token.snapshot()!==generation)throw new DataError('permission','会话或待核实命令已变化');
+    if(actor!==p.actor){this.rememberUpload(null);this.clear();throw new DataError('permission','当前会话不是该命令的发起者');}
+    try{const result=receipt(await this.read('/content-command-receipts/'+p.key+'?operation='+p.operation+'&scope_id='+p.scope));if(this.pendingWrite!==p||this.token.snapshot()!==generation)throw new DataError('permission','会话或待核实命令已变化');if(result.idempotency_key!==p.key||result.operation!==p.operation||p.scope!==INSTALLATION&&result.resource_id!==p.scope)throw invalid();this.accepted(result);this.clear();return result;}
+    catch(error){if(this.pendingWrite===p&&this.token.snapshot()===generation&&error instanceof HttpResponseError&&error.status===404){if(this.sourceUpload){if(p.operation==='file.create')this.rememberUpload(null);else if(p.key===this.sourceUpload.association_key)this.rememberUpload({...this.sourceUpload,association_key:null});}this.clear();}throw error;}
+  }
+  async uploadSource(file:File,caps:ContentCapabilities,assetId:string){
+    if(this.pendingWrite||this.sourceUpload)throw new DataError('conflict','先核实已有上传或关联，不能重复上传');
+    const generation=this.token.snapshot(),actor=await this.actor(),current=await this.asset(assetId);
+    if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');
+    if(this.pendingWrite||this.sourceUpload)throw new DataError('conflict','已有上传正在恢复，未发送新文件');
+    if(current.disabled)throw new DataError('permission','知识库已禁用，文件未上传');
+    const saved:SourceUpload={actor,asset_id:current.id,file_id:null,revision:current.revision,association_key:null};
+    this.rememberUpload(saved);
+    let uploaded=false;
+    try{await this.upload(file,caps,current.environment);uploaded=true;return await this.associateUploaded();}
+    catch(error){if(!this.pendingWrite&&!uploaded&&this.sourceUpload===saved)this.rememberUpload(null);throw error;}
+  }
+  async associateUploaded():Promise<ContentReceipt|null>{
+    const saved=this.sourceUpload;if(this.pendingWrite)throw new DataError('conflict','先查回执，不能重复关联');
+    if(!saved?.file_id)throw new DataError('conflict','没有已核实文件可关联');
+    const generation=this.token.snapshot();
+    if(await this.actor()!==saved.actor){this.rememberUpload(null);throw new DataError('permission','当前会话不是文件上传的发起者');}
+    const current=await this.asset(saved.asset_id),original=await this.file(saved.file_id);
+    if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，未关联文件');
+    if(this.sourceUpload!==saved||this.pendingWrite)throw new DataError('conflict','文件关联恢复状态已变化');
+    if(current.disabled||original.disabled)throw new DataError('permission','知识库或来源已禁用，未关联文件');
+    if(current.sources.some(source=>source.file_id===saved.file_id)){this.rememberUpload(null);return null;}
+    if(current.revision!==saved.revision)throw new DataError('conflict','草稿修订已变化；文件仍保留，未自动重放或覆盖来源');
+    const key=crypto.randomUUID();this.rememberUpload({...saved,association_key:key});
+    return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
   async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD'){
     const type=file.name.toLowerCase().endsWith('.md')?'text/markdown':'text/plain';

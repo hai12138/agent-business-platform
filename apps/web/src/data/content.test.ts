@@ -50,4 +50,72 @@ describe('content public transport boundary',()=>{
     await expect(client.command('knowledge_asset.update',id,{expected_revision:1})).rejects.toThrow();
     expect(client.pending()).toBe(false);expect(request).toHaveBeenCalledTimes(2);
   });
+  it('recovers a committed upload after reload and explicitly associates the same File',async()=>{
+    const saved=new Map<string,string>();const storage={getItem:(k:string)=>saved.get(k)??null,setItem:(k:string,v:string)=>{saved.set(k,v);},removeItem:(k:string)=>{saved.delete(k);}};
+    const token=new MemoryAccessToken(),fileId='a6600000-0000-4000-8000-000000000003';
+    let uploadKey='',uploadCount=0,updateCount=0;
+    const file={name:'recover.txt',size:6,arrayBuffer:async()=>new TextEncoder().encode('secret').buffer} as File;
+    const caps={media_types:['text/plain'],file_max_bytes:1024,request_max_bytes:2048,stored_bytes_limit:4096,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[]} as const;
+    const accepted=(operation:string,key:string,resource_id:string)=>({idempotency_key:key,operation,resource_id,target_id:resource_id,accepted_revision:operation==='file.create'?null:2,event_id:id,created_at:'now'});
+    const request=vi.fn(async(path:string,method?:string,body?:unknown):Promise<unknown>=>{
+      if(path==='/access/session')return {subject_id:id,subject_type:'human'};
+      if(path==='/knowledge-assets/'+id&&method!=='PUT')return asset;
+      if(path==='/files'&&method==='POST'){uploadCount++;uploadKey=(body as {idempotency_key:string}).idempotency_key;throw new DataError('network','lost accepted reply');}
+      if(path.startsWith('/content-command-receipts/'))return accepted('file.create',uploadKey,fileId);
+      if(path==='/files/'+fileId)return {id:fileId,owner_id:id,name:'recover.txt',media_type:'text/plain',byte_length:6,sha256:'a'.repeat(64),disabled:false};
+      if(method==='PUT'){updateCount++;expect(body).toMatchObject({expected_revision:1,sources:[{file_id:fileId,label:'recover.txt'}]});return accepted('knowledge_asset.update',(body as {idempotency_key:string}).idempotency_key,id);}
+      throw new Error('unexpected public request '+path);
+    });
+    const client=new ContentClient({request},token,storage);
+    await expect(client.uploadSource(file,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow('lost accepted reply');
+    expect([...saved.values()].join('')).not.toContain('secret');
+    const reloaded=new ContentClient({request},token,storage);
+    await reloaded.recover();expect(reloaded.hasUpload()).toBe(true);expect(updateCount).toBe(0);
+    await reloaded.associateUploaded();expect(uploadCount).toBe(1);expect(updateCount).toBe(1);expect(reloaded.hasUpload()).toBe(false);
+  });
+  it('does not let a late rejected request erase a new session pending receipt',async()=>{
+    const token=new MemoryAccessToken();let currentActor=id,rejectOld!:(v:unknown)=>void,resolveNew!:(v:unknown)=>void;
+    let posts=0;const request=vi.fn(async(path:string,method?:string):Promise<unknown>=>{
+      if(path==='/access/session')return {subject_id:currentActor,subject_type:'human'};
+      if(method==='POST'){posts++;return new Promise((resolve,reject)=>{if(posts===1)rejectOld=reject;else resolveNew=resolve;});}
+      throw new Error('unexpected request');
+    });
+    const client=new ContentClient({request},token);const old=client.command('knowledge_asset.create',null,{},id);
+    await vi.waitFor(()=>expect(posts).toBe(1));currentActor='a6600000-0000-4000-8000-000000000002';token.clear();
+    await expect(client.recover()).rejects.toThrow();const newer=client.command('knowledge_asset.create',null,{},currentActor);
+    await vi.waitFor(()=>expect(posts).toBe(2));rejectOld(new HttpResponseError(409,'conflict','late rejection'));await expect(old).rejects.toThrow();expect(client.pending()).toBe(true);
+    resolveNew({operation:'knowledge_asset.create',idempotency_key:currentActor,resource_id:currentActor,target_id:currentActor,accepted_revision:1,event_id:id,created_at:'now'});await newer;
+  });
+  it('recovers a lost association response without another upload or update, after denied lookup',async()=>{
+    const saved=new Map<string,string>();const storage={getItem:(k:string)=>saved.get(k)??null,setItem:(k:string,v:string)=>{saved.set(k,v);},removeItem:(k:string)=>{saved.delete(k);}};
+    const fileId='a6600000-0000-4000-8000-000000000003';let uploads=0,updates=0,key='',denied=true;
+    const ack=(operation:string,idempotency_key:string,resource_id:string)=>({operation,idempotency_key,resource_id,target_id:resource_id,event_id:id,accepted_revision:operation==='file.create'?null:2,created_at:'now'});
+    const request=vi.fn(async(path:string,method?:string,body?:unknown):Promise<unknown>=>{
+      if(path==='/access/session')return {subject_id:id,subject_type:'human'};
+      if(path==='/knowledge-assets/'+id&&method!=='PUT')return asset;
+      if(path==='/files'){uploads++;return ack('file.create',(body as {idempotency_key:string}).idempotency_key,fileId);}
+      if(path==='/files/'+fileId)return {id:fileId,owner_id:id,name:'original.txt',media_type:'text/plain',byte_length:1,sha256:'a'.repeat(64),disabled:false};
+      if(method==='PUT'){updates++;key=(body as {idempotency_key:string}).idempotency_key;throw new HttpResponseError(503,'network','unknown association');}
+      if(path.startsWith('/content-command-receipts/')){if(denied)throw new HttpResponseError(403,'permission','revoked');return ack('knowledge_asset.update',key,id);}
+      throw new Error('unexpected request');
+    });
+    const file={name:'original.txt',size:1,arrayBuffer:async()=>new Uint8Array([120]).buffer} as File;
+    const caps={media_types:['text/plain'],file_max_bytes:10,request_max_bytes:20,stored_bytes_limit:100,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[]} as const;
+    await expect(new ContentClient({request},new MemoryAccessToken(),storage).uploadSource(file,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow('unknown association');
+    const reloaded=new ContentClient({request},new MemoryAccessToken(),storage);await expect(reloaded.recover()).rejects.toThrow('revoked');expect(reloaded.pending()).toBe(true);expect(reloaded.hasUpload()).toBe(true);
+    denied=false;expect(await reloaded.recover()).toMatchObject({operation:'knowledge_asset.update',resource_id:id,accepted_revision:2});expect(reloaded.hasUpload()).toBe(false);expect(reloaded.pending()).toBe(false);expect(uploads).toBe(1);expect(updates).toBe(1);
+  });
+  it.each(['revision drift','disabled source'])('retains the saved File but rejects association after %s',async mode=>{
+    const fileId='a6600000-0000-4000-8000-000000000003';let reads=0,uploads=0,updates=0;
+    const request=vi.fn(async(path:string,method?:string,body?:unknown):Promise<unknown>=>{
+      if(path==='/access/session')return {subject_id:id,subject_type:'human'};
+      if(path==='/knowledge-assets/'+id&&method!=='PUT'){reads++;return {...asset,revision:mode==='revision drift'&&reads>1?2:1};}
+      if(path==='/files'){uploads++;return {operation:'file.create',idempotency_key:(body as {idempotency_key:string}).idempotency_key,resource_id:fileId,target_id:fileId,event_id:id,accepted_revision:null,created_at:'now'};}
+      if(path==='/files/'+fileId)return {id:fileId,owner_id:id,name:'original.txt',media_type:'text/plain',byte_length:1,sha256:'a'.repeat(64),disabled:mode==='disabled source'};
+      if(method==='PUT'){updates++;throw new Error('must not write');}throw new Error('unexpected request');
+    });
+    const client=new ContentClient({request});const file={name:'original.txt',size:1,arrayBuffer:async()=>new Uint8Array([120]).buffer} as File;
+    const caps={media_types:['text/plain'],file_max_bytes:10,request_max_bytes:20,stored_bytes_limit:100,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[]} as const;
+    await expect(client.uploadSource(file,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow();await expect(client.associateUploaded()).rejects.toThrow();expect(client.hasUpload()).toBe(true);expect(uploads).toBe(1);expect(updates).toBe(0);
+  });
 });

@@ -2,6 +2,9 @@
 
 Status: PASS_WITH_LIMITATIONS for the directly authorized bounded platform wiring;
 local checkpoint recorded in Git. Not S6/S7 or Gate A/B acceptance.
+Follow-up at f31dc5f: [content wiring closure](S6-content-wiring-closure.md) corrects
+the capability query's create-authority gate and completes upload/association receipt
+recovery. The original test counts and evidence below are historical, not overwritten.
 Start branch `codex/s5-remediation-real-test-delivery`, complete HEAD
 `245ebda85ab8acdad7cce81a77129d65010c2b17`. The human directly authorized the seven named
 API composition files, existing knowledge pages, isolated tests and local commit. Old
