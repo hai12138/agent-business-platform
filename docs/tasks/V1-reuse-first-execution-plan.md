@@ -344,3 +344,70 @@ explicitly labeled contract boundary under the delegated technical authority; re
 parsing waits for engine resources and embedding admission. Follow with the revised
 content record and its implementation. Real credentials,
 fees, protected overlap and safety gates remain closed until their exact conditions hold.
+
+## 2026-10-04 continuation: processing governance and qualification prerequisites
+
+Latest completed platform closure is `d19e0b1`: capability authority and accepted
+upload/association recovery; 1429 non-model backend, 99 overlapping focused PG/HTTP,
+478 frontend / 80 files and eight browser groups passed. Sources and limitations:
+[S6 closure](S6-content-wiring-closure.md). Do not repeat this wiring.
+Current independent implementation: [S6 processing governance](S6-processing-governance.md).
+G1 closed transition/read-only observation contract -> G2 additive PG journal/CAS/
+Outbox/current-authority negatives -> real configured-generation and admitted engine
+integration only after the gates below. Old unconfigured generations stay blocked.
+
+Fixed candidate source: RAGFlow 0.27.2 at
+`a024bea0cd93f39e6652a42bf84dd20c55bc560b`, not dependency promotion. The
+[default task handler](https://github.com/infiniflow/ragflow/blob/a024bea0cd93f39e6652a42bf84dd20c55bc560b/rag/svr/task_executor_refactor/task_handler.py)
+binds embedding before standard parsing, calls `encode(["ok"])`, then `embed_chunks`.
+The [legacy worker](https://github.com/infiniflow/ragflow/blob/a024bea0cd93f39e6652a42bf84dd20c55bc560b/rag/svr/task_executor.py)
+also integrates embedding. No stable public zero-model PDF+DOCX parse-only route was
+established. Do not call parse/retrieval/provider or split out a custom parsing pipeline.
+DeepSeek generation-model selection is not Embedding admission. Embedding endpoint,
+model identity, credential reference, spend and allowed outbound data remain explicit
+external prerequisites, with real format/provenance/quality evidence still required.
+
+The fixed [base Compose](https://github.com/infiniflow/ragflow/blob/a024bea0cd93f39e6652a42bf84dd20c55bc560b/docker/docker-compose-base.yml)
+uses PGSTY Silo under minio and Valkey under redis, plus MySQL 8.0.40 and selected ES
+8.11.3; Infinity v0.7.3-x64-v3 is an alternative, not a parallel default. Existing
+candidate manifest/config digests remain in the qualification record, unchanged.
+Valkey :8 is mutable; service names are not provenance. [Silo release](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-08-06T00-00-00Z)
+and retained exact LICENSE/NOTICE evidence require AGPLv3-or-later obligations;
+RAGFlow source Apache-2.0 is not a whole-stack license conclusion. Each image/source,
+transitive component, OCR/Tika/browser asset and model weight needs digest/provenance,
+license/NOTICE, SBOM and version-specific vulnerability closure. No pin is guessed.
+
+Future no-model preflight design uses official
+[entrypoint flags](https://github.com/infiniflow/ragflow/blob/a024bea0cd93f39e6652a42bf84dd20c55bc560b/docker/entrypoint.sh)
+`--disable-taskexecutor --disable-datasync`, `USE_DOCLING=false`; the latter prevents
+dynamic Docling installation. Do not enable admin/MCP/sandbox/TEI/Go profiles, mount
+Docker sockets/business directories or use privileged mode. DB initialization still
+requires dedicated owned volumes. These flags are not a verified universal Agent-off
+switch: require private networking, a necessary-API allowlist and no provider settings.
+`include_knowledge_compilation=false` only controls retrieval inclusion; separately
+prohibit compilation templates, RAPTOR, KG and enrichment execution. Empty authorized
+document IDs return locally, and current grants are checked before and after I/O.
+This paragraph is a plan, not authorization to install/pull/start the candidate stack.
+
+Read-only environment recheck now confirms Docker's VHD backing files on drive D,
+about 212.04 GiB free there and 35.48 GiB on C; host free RAM 13.33 GiB / 31.79 GiB,
+Docker VM total 15.51 GiB shared. These are observations, not reservations or full-stack
+capacity proof against the engine's 16 GB minimum plus the platform. Two existing
+recheck containers were running; the sole named volume listed is the existing
+s6generation-20261004-data, with original task ownership. No resource/limit/network/
+credential/security change was made. Prior C-drive-location observations are historical.
+Machine-specific backing paths remain only in ignored local evidence.
+
+Remaining critical path, without invented percentages or refreshed date promises:
+1. Finish independent platform attempt governance and exact version/permission gates.
+2. Close candidate image/license/security and safe full-stack capacity qualification;
+   settle Embedding admission separately from generation-model readiness.
+3. Run real upload -> parse -> index -> retrieve -> cite, then publication/exact binding,
+   contextual Attachment and required source formats with failure/recovery evidence.
+4. Complete required plugin/model/channel/release implementation and real integrations.
+5. Complete three-Business Gate A (third input independently supplied after Core freeze),
+   then Gate B unified images/readiness/persistence/mirror/operator/human acceptance.
+The earlier dated windows were low-confidence historical assumptions, not current
+commitments; no measured integrated throughput supports a new date. Re-estimate after
+steps 2-3 demonstrate an admitted, reproducible real chain. Continue independent work
+while external gates remain explicit rather than relabeling a preview as delivery.

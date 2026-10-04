@@ -231,3 +231,5 @@ Current S5 Gate A NOT_PASSED / Gate B NOT_STARTED remains unchanged.
 This route-correction checkpoint ends after documentation validation and a scoped local
 checkpoint. The cross-stage plan specifies subsequent qualification work. Protected
 41 paths, paused provider/content drafts, Figma and executable code remain untouched here.
+
+Current continuation: [processing governance](S6-processing-governance.md) and the latest qualification/resource/critical-path update in [V1 execution plan](V1-reuse-first-execution-plan.md) supersede historical next-step and date assumptions. No real engine/model gate is waived.
