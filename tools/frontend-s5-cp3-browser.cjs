@@ -91,6 +91,18 @@ async function main() {
     result.checks.push('hash mismatch fail closed / old rows and actions hidden');
 
     await page.reload(); await page.getByRole('button', { name: /版本 A 复核/ }).waitFor();
+    await page.evaluate(() => { window.cp3Fixture.holdA = true; });
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await page.waitForFunction(() => window.cp3Fixture.held.length === 1);
+    assert.equal(await page.getByRole('button', { name: /版本 A 复核/ }).count(), 0, 'refresh must hide stale work before response');
+    assert.equal(await page.getByRole('button', { name: '批准', exact: true }).count(), 0);
+    await page.evaluate(() => { window.cp3Fixture.revoked = true; window.cp3Fixture.holdA = false; window.cp3Fixture.release(); });
+    await page.getByText(/服务请求失败（403）/).first().waitFor();
+    assert.equal(await page.getByRole('button', { name: /版本 A 复核/ }).count(), 0);
+    assert.equal((await page.evaluate(() => window.cp3Fixture.calls)).filter(row => row.method !== 'GET').length, 0);
+    result.checks.push('refresh hides stale rows before delayed revocation response / no business replay');
+
+    await page.reload(); await page.getByRole('button', { name: /版本 A 复核/ }).waitFor();
     await page.evaluate(() => { window.cp3Fixture.revoked = true; });
     await page.getByRole('button', { name: '刷新', exact: true }).click();
     await page.getByText(/服务请求失败（403）/).first().waitFor();

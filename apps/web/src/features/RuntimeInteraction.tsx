@@ -11,10 +11,10 @@ export const actionLabels:Record<RuntimeActionName,string>={claim:'认领',relea
 export const runtimeError=(reason:unknown)=>reason instanceof Error?reason.message:'请求未完成，请重新读取';
 export function useRuntimeRead<T>(read:()=>Promise<T>){
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
- const [revision,setRevision]=useState(0),[state,setState]=useState<{data?:T;error?:string;loading:boolean;generation:number;read?:()=>Promise<T>}>({loading:true,generation:-1});
+ const [revision,setRevision]=useState(0),[state,setState]=useState<{data?:T;error?:string;loading:boolean;generation:number;revision:number;read?:()=>Promise<T>}>({loading:true,generation:-1,revision:-1});
  const reload=useCallback(()=>setRevision(r=>r+1),[]);
- useEffect(()=>{let active=true;void read().then(data=>{if(active)setState({data,loading:false,generation,read});},reason=>{if(active)setState({error:runtimeError(reason),loading:false,generation,read});});return()=>{active=false;};},[read,revision,generation]);
- return {...(state.generation===generation&&state.read===read?state:{data:undefined,error:undefined,loading:true}),reload};
+ useEffect(()=>{let active=true;void read().then(data=>{if(active)setState({data,loading:false,generation,revision,read});},reason=>{if(active)setState({error:runtimeError(reason),loading:false,generation,revision,read});});return()=>{active=false;};},[read,revision,generation]);
+ return {...(state.generation===generation&&state.revision===revision&&state.read===read?state:{data:undefined,error:undefined,loading:true}),reload};
 }
 export function RuntimeFields({fields,values,onChange,disabled=false}:{fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean}){
  return <div className="form-layout">{fields.map(field=>{

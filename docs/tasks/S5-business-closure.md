@@ -589,3 +589,38 @@ Gate B **NOT_STARTED**. Real model, real SSO, complete browser-to-API/Flowable/G
 unified-image readiness/restart, human visual and PROD remain NOT_RUN. Independent
 third Business/final S5 acceptance and model/delivery gaps remain outside this checkpoint.
 Stop after the bounded local CP3 commit; no push/PR/S6/S7/PROD or automatic continuation.
+
+## Non-model continuation after CP3 — 2026-10-04
+
+The user approved CP3 verification, bounded non-model S5 closure and a read-only
+S6 implementation/acceptance plan at 03:55:14 UTC. Product development and final
+real-model integration may proceed in separately approved stages; this does not
+waive S5 evidence or authorize S6/S7/Gate B in this checkpoint. All model adaptation
+and model tests remain paused; the original 37 paths and four paused model drafts
+are preserved as 41 protected files.
+
+Actual start HEAD `85663cc8dfec1c784430b806e9232ec724623268` and its 25-file hashes
+match the CP3 final checkpoint record. The prior final eight-group browser source
+manifest also matched. No CP3 patch was retried or reapplied. The current read-only
+boundary and contract were independently inspected, then 45 existing targeted
+PG/HTTP/Runtime/recovery tests reran successfully in the verified isolated CP3 DB.
+
+A new browser regression exposed stale rows during a pending refresh. The shared
+Runtime reader now binds data to refresh revision as well as current identity and
+reader, hiding old data immediately and rejecting late results. No DTO, permission,
+migration, dependency, Figma or backend product code changed. New CP3 browser run:
+9 groups PASS; existing recovery browser: 14 groups PASS, both transport doubles.
+Full Web lint/typecheck/build and 456 tests PASS; existing bundle warning retained.
+
+The existing model configuration pages are present, with preview persistence,
+synthetic credential references and verification. Their formal API/persistence/
+runtime gaps, alongside Knowledge/Plugin/resource bindings, are mapped in
+[S5 non-model closure and S6 readiness](S5-nonmodel-closure-and-S6-readiness.md).
+It contains proposed S6 batches, concrete acceptance and required CR boundaries;
+none of those batches was implemented. Raw current evidence and hashes are under
+ignored `.local/s5-nonmodel-20261004/`; original evidence remains unchanged.
+
+This checkpoint is PASS_WITH_LIMITATIONS. Overall S5 remains FAIL, Gate A
+NOT_PASSED and Gate B NOT_STARTED. Real-model work, complete system journeys,
+independent third Business, SSO, human visual and delivery recovery remain explicit
+pending gates. No automatic next phase, push or PR.

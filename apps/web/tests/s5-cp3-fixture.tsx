@@ -31,9 +31,9 @@ window.fetch=async(input,init)=>{
  if(match){
   const configuration=match[1]===id(2)?2:3,kind=url.searchParams.get('kind');
   const result={...source(configuration),kind,page:{items:kind==='tasks'?[task(configuration)]:[summary(configuration)],next_cursor:null}};
+  if(configuration===2&&current.holdA)await new Promise<void>(resolve=>current.held.push(resolve));
   if(current.revoked)return Response.json({code:'access_denied'},{status:403});
   if(current.sourceMismatch)return Response.json({...result,agent_hash:'f'.repeat(64)});
-  if(configuration===2&&current.holdA)await new Promise<void>(resolve=>current.held.push(resolve));
   if(configuration===3&&kind==='tasks'&&!url.searchParams.has('after_id'))return Response.json({...result,page:{items:[],next_cursor:id(4)}});
   return Response.json(result);
  }
