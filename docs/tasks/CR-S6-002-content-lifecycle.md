@@ -1,12 +1,19 @@
-# CR-S6-002 — governed content lifecycle and local text retrieval
+# CR-S6-002 — S6 content foundation with complete-delivery gates
 
 Status: **PROPOSED — NOT APPROVED**. Prepared after S6.1 implementation commit
 `8bafc1d2d2f4e04c6ee0aa4e9c59b82d1d7cb723`. No dependent implementation,
 permissions, migration or Figma change has been applied.
 
+Revision 2, 2026-10-04: supersedes the incomplete approval summary in `b71aeb4`.
+This document and [the complete S6 delivery plan](S6-complete-delivery-plan.md)
+form one decision packet. The implementation authorization requested below is only
+checkpoint C0; the complete product scope remains C1–C6 with explicit exit criteria.
+No user approval of either revision has been recorded.
+
 ## Decision requested
 
-Approve **A1+A2+A3** for the next bounded S6 batch:
+Approve **A1+A2+A3** together for foundation checkpoint **C0**, and retain the
+linked full-delivery plan as the required continuation, not an acceptance reduction:
 
 - **A1:** platform-owned PostgreSQL File content and explicit Knowledge source
   ingestion, with immutable bytes, current access and durable processing jobs.
@@ -14,13 +21,21 @@ Approve **A1+A2+A3** for the next bounded S6 batch:
   retrieval with exact citations, draft validation evidence and existing Knowledge
   pages. No model, vector index or external fetch is needed or implied.
 - **A3:** the exact administration permissions, additive schema, public HTTP,
-  isolation, compatibility and validation boundaries below.
+  temporary test-capacity envelope, conditional draft UI, isolation, backup/restore,
+  compatibility and validation boundaries below.
 
 Recommendation: A1+A2+A3 together. This makes the existing upload/process/retrieve
 flow real while provider/RAG gates remain closed. It does **not** complete S6 or
 authorize Knowledge publication, Business requirement satisfaction, runtime retrieval,
 Attachment use in Conversation/Instance, or Generic Plugin execution. Those have
 different contextual permission/contract gates and must not be hidden in this CR.
+They are required follow-on delivery rows with evidence, not optional future ideas.
+Approval does not authorize choosing a dependency without its exact promotion packet,
+or implementing the future public contracts that have not yet been specified.
+Prepare one consolidated C1–C4 content completion/promotion packet while C0 proceeds;
+do not request approval separately for each route, format or table. C5–C6 keep their
+separate plugin/model boundaries. Existing execution permission does not override the
+user's current design-only instruction; implementation starts only after approval.
 
 Alternative B: postpone content implementation until RAGFlow dependency promotion
 and admitted model testing. This avoids an intermediate text implementation but
@@ -49,6 +64,36 @@ Knowledge evidence receipt. This CR deliberately does not reinterpret that contr
 or set its readiness flags from local retrieval. Blueprint v1–v4, Agent versions,
 existing instance facts and frozen dependency hashes remain unchanged.
 
+### Formal entry verification — direct Figma reads on 2026-10-04
+
+Read high-fidelity context plus screenshots from the existing formal file; no
+Figma edit. Raw text contexts: `.local/s6-content-plan-20261004/figma-read.json`;
+returned screenshots were inspected in this session, not human-approved.
+
+| Exact source | Observed design fact / resulting boundary |
+| --- | --- |
+| [H05, 192:11](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=192-11), text 194:10 | Explicitly says “知识库是共享资源，可以独立创建。知识需求来自业务分析或业务变更，不提供手工新增需求入口。” Also separates index, publication, exact binding and current retrieval access. |
+| [K01, 9:5](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=9-5) | Existing header “新建知识库” opens K06; separate “上传文档” opens K04. No new entry is needed. |
+| [K06, 109:436](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=109-436) | Creates enterprise shared Knowledge resource Draft, explicitly not a Knowledge Requirement; new resource satisfies no Business requirement. Vector model/access fields belong to full Knowledge configuration. |
+| [K02, 9:14](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=9-14) | Generated requirement retains source Business/node; existing contextual actions upload, create library, bind existing Knowledge. No create-requirement action. |
+| [K04, 52:249](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=52-249) and [K07, 110:477](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=110-477) | PDF upload example is 2.4 MB; document list includes PDF and DOCX plus FAQ. Therefore 2 MiB UTF-8 support cannot stand for full designed Knowledge delivery. Example sizes are not a global product limit. |
+| [K15, 146:882](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=146-882) | Web/FAQ sources enter Draft and validation; external content gets no execution authority; web scope is bounded, not an unrestricted crawler. |
+| [K16, 147:1024](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=147-1024) and [K03, 36:183](https://www.figma.com/design/P3nNWP4bZcvk4AezStR52E?node-id=36-183) | Publish only the tested exact version; existing Agent bindings stay unchanged; later explicit binding checks coverage, validity and access. |
+
+P0 `FROZEN_UI_RULES.md` / Formal action discipline explicitly preserves library,
+document, FAQ and web-source creation where designed; its generated-only prohibition
+applies to Knowledge Requirement. P0 and P1 agree: separately authorized Human asset
+creation through existing K01/K06 is allowed. It is not arbitrary generic CRUD or an
+AI global-resource creation power. Do not add a new route, sidebar or requirement CTA.
+Contextual K02/K04 entry retains Business/requirement context for return/navigation;
+it never manufactures a requirement or implies binding after upload.
+
+No genuine entry-source conflict remains. The earlier read-only summary's uncertainty
+about independent library creation is resolved by H05 and P0. Requiring every asset
+to have a Business requirement would be a new product change, not this CR's default.
+If explicitly requested later, present keep-existing vs restrict-to-context options
+with UI/contract impact; do not silently remove K01 or invent a required business_id.
+
 ## A1: objects, ownership and content storage
 
 Use the existing approved PostgreSQL/psycopg stack behind a platform File repository.
@@ -63,7 +108,8 @@ endpoint in this batch; disable retains referenced content/history for later ret
 policy. This storage choice is bounded engineering scope, not a production capacity,
 backup or regulatory-retention acceptance claim.
 
-Explicitly proposed limits: one File at most **2 MiB decoded**, a request at most
+**C0 test-envelope defaults, not permanent product limits:** one File at most
+**2 MiB decoded**, a request at most
 **3 MiB**, file name 1–160 characters without path/control characters, strict UTF-8
 `text/plain` or `text/markdown` only. Reject unsupported types/invalid encoding and
 NUL/control payloads (except tab, LF and CR) before accepting source processing.
@@ -74,6 +120,52 @@ the body, not only after Base64 decoding. Return generic validation errors witho
 echoing content. Download uses attachment disposition and nosniff; never execute or
 render uploaded Markdown/HTML. Small textual FAQ can be prepared as explicit text;
 the existing specialized FAQ/URL import actions remain unavailable in this batch.
+
+Rationale: C0 needs bounded request/decode/DB/worker fault tests before a promoted
+document parser or production capacity profile exists. A 2 MiB decoded File becomes
+about 2.67 MiB after Base64 encoding, leaving bounded JSON overhead inside 3 MiB; this is an engineering
+test envelope, not a measured customer requirement. UTF-8 allows real deterministic
+processing without adding unapproved parsers. H05 delegates supported type/size to
+upload-service capability; it does not justify reducing the full PDF/DOCX scope.
+
+Expose server deployment settings `CONTENT_FILE_MAX_BYTES` and
+`CONTENT_REQUEST_MAX_BYTES` with the above defaults; C0 supports lowering them and
+rejects values above this tested envelope at startup. Do not hard-code a permanent
+2 MiB rule in domain schemas or UI. UI obtains/display current capabilities through
+the read-only capability endpoint below, so later promoted profiles can increase
+limits without changing File identity or copying a constant into each client.
+Capability settings are deployment-owned, never caller-supplied permission to bypass
+limits. C1 must select a larger measured format-specific profile, including the
+formal 2.4 MB PDF example, before PDF/DOCX UI acceptance. No guessed final maximum.
+
+### C0 capacity, retention and backup support
+
+- Only fictitious TEST content is validated; no customer/PROD storage acceptance.
+  Add `CONTENT_STORED_BYTES_LIMIT`, default 64 MiB for immutable original File bytes
+  in the isolated installation, lowerable only inside C0. This is another provisional
+  test envelope. Atomic aggregate byte accounting rejects concurrent over-quota
+  uploads; lowering below retained usage blocks new writes, never deletes content.
+  Disabled Files still count. Derived chunks, receipts, WAL and backups need additional
+  disk capacity; do not claim this quota bounds total PG disk use.
+- At most 20 source Files and 2000 chunks per captured index; worker has bounded
+  lease/attempt/input/output and one processing job at a time in the C0 test profile.
+  Measure peak memory, database growth and recovery time, and test capacity/full-disk
+  failure without partial accepted writes. C1 sizes concurrency and indexes from
+  measured PDF/DOCX workloads; raising limits is a reviewed capacity-profile promotion.
+- Retain all accepted original bytes, revisions, indexes and audit/receipt history;
+  no physical delete, auto-expiry, purge or GC. Disabling blocks new use without
+  reclaiming quota. This deliberately limited retention is suitable for the finite
+  test dataset only. Production retention/deletion, access to backups, encryption,
+  capacity alarms and RPO/RTO require the consolidated completion/operations packet.
+- Use existing pinned PG backup tools for an isolated whole-platform-test-DB logical
+  export and restore into another newly owned test DB. Restore File IDs/digests,
+  source/index references, receipt history and access facts together; verify denied
+  reads remain denied. Never restore over the source/shared DB. Backup files and
+  generated evidence stay ignored/local; no host paths or contents in commits.
+- Test both API/worker restart and dedicated persistent-test-PG restart/restore.
+  Existing tmpfs-only evidence does not meet this C0 criterion. Use newly owned isolated
+  resources under the approved test boundary after implementation approval; no older
+  container/volume reset. This scoped storage test is not unified-image Gate B.
 
 Knowledge asset: stable UUID/name/description/environment and positive draft revision.
 A revision owns ordered exact File IDs/digests and source labels; no implicit File-to-
@@ -131,6 +223,11 @@ reasons. This conditional field availability is the proposed bounded UI exceptio
 the formal preview's required embedding selection applies to its vector-index mode,
 not a claim that this local index uses an embedding model. No Figma-file edit,
 new navigation or manual Knowledge Requirement creation. Preview remains separate.
+Do not hide the designed vector/access fields permanently: C0 visibly marks the
+unavailable runtime configuration as pending, and C2/C3 restore the full formally
+designed behavior with authoritative contracts. C0's Platform management scope must
+not be displayed as configured Business retrieval access. This conditional C0 UI
+exception is included in the approval request; no present baseline/Figma edit occurs.
 
 ## A3: exact public contract and independent authority
 
@@ -154,6 +251,7 @@ attempt. Management writes do not create role assignments or new global roles.
 
 | Method/path | Closed input / result |
 | --- | --- |
+| GET `/v1/content-capabilities` | Current allowed types and configured request/file/quota/chunk limits plus `literal_text.v1` and unavailable operations; current Human with file/create or knowledge_asset/create authority; no usage counts or new permission |
 | POST `/v1/files` | name, media_type, environment, content_base64, idempotency_key; immutable metadata, 201 |
 | GET `/v1/files/{id}` | Metadata only, current read |
 | GET `/v1/files/{id}/content` | Authorized raw attachment bytes; current disable blocks |
@@ -181,7 +279,8 @@ mismatch conflicts. No activate/publish/delete/role-grant endpoint.
 Proposed additive migrations after rechecking current numbering:
 
 - `0050_content_files`: new schema, immutable File content/metadata, disable state,
-  command receipts and shared append-only content Outbox.
+  atomic original-byte quota accounting, command receipts and shared append-only
+  content Outbox. Deployment limits themselves remain operator settings, not grants.
 - `0051_knowledge_drafts`: asset/revision/exact source edges with RESTRICT File FKs;
   ownership/environment/revision guards, no published/active pointer.
 - `0052_knowledge_processing`: ingestion job/lease/attempt, normalized source/chunk,
@@ -215,7 +314,9 @@ duplicate/uncertain/conflicting writes; immutable source/revision retention; cra
 between lease and commit plus stale completion/retry/dedup; current revoke/disable
 during ingestion and retrieval; exact citation offsets/text; changed index invalidates
 verification; API/worker restart with PG retention; real isolated migration up/down
-and atomic rollback; API-only browser upload/process/failure/retry/retrieval without
+and atomic rollback; original-byte quota races, capability/config consistency,
+dedicated persistent PG restart and export/restore byte/reference/access equality;
+API-only browser upload/process/failure/retry/retrieval without
 Mock fallback; existing frontend/backend regressions and bounded performance case.
 Browser transport doubles, actual browser-to-API, SSO and human visual checks must
 be reported separately. No local-test report claims Gate A/B or full S6 completion.
@@ -227,3 +328,19 @@ and contextual Business/Agent binding/runtime knowledge access; Attachment lifec
 Generic Plugin manifest/configuration and execution semantics; admitted model/RAG
 integration; S7 release/channels. This request authorizes only the concrete draft
 content lifecycle described above.
+
+## Concentrated decision and non-waiver
+
+Only one user decision is required now: **approve revised A1+A2+A3 for C0 with the
+linked complete-delivery plan, or defer C0 until the consolidated completion packet**.
+Independent asset creation is already designed; do not ask to approve a new entry.
+The 2 MiB/64 MiB values are explicit test-profile protections, not permanent product
+scope. No approval request here covers secrets, model budget, real embedding calls,
+new parser/RAG consumption or future unspecified permission/contract changes.
+
+The following completion packet groups C1–C4 contracts, format/size profiles,
+dependency choice/pins and publication/binding/Attachment/retention changes for one
+review. It must show exact changes before implementation, not use agreement with a
+roadmap as blanket authority. Full S6 cannot pass while any required C1–C6 row or
+model/RAG gate remains missing. See `S6-complete-delivery-plan.md` for the exit matrix,
+dependency alternatives and the sequencing issue around paused real models.

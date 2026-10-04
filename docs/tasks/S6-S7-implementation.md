@@ -191,19 +191,50 @@ its new permissions, storage, ingestion/retrieval or plugin execution in advance
 S6.1 implementation commit: `8bafc1d2d2f4e04c6ee0aa4e9c59b82d1d7cb723`.
 The worktree after that commit contained only the 41 protected paths.
 
-`CR-S6-002-content-lifecycle.md` now proposes A1+A2+A3: independent File storage,
-explicit Knowledge draft ingestion, durable local UTF-8 text processing, literal
-retrieval/exact citations and draft human verification on existing Knowledge pages.
-It names exact routes/actions, 0050–0052 storage ownership, limits, retry/lease,
-current access, UI availability, rollback and real validation. It is NOT APPROVED.
-No dependent source/schema/permission changes were made while preparing it.
+`CR-S6-002-content-lifecycle.md` revision 2 and `S6-complete-delivery-plan.md` now
+form the decision packet. Both remain PROPOSED / NOT APPROVED. Revision 2 supersedes
+the incomplete original proposal summary in `b71aeb4`; current authorization permits
+design/plan edits only, not new source, contracts, grants, migrations or dependencies.
 
-The proposed local text mode does not represent vector/RAG, Knowledge publication,
-Business requirement satisfaction or complete S6. It keeps required follow-ups for
-contextual Attachment, publication/binding/runtime access and Generic Plugin execution
-visible. RAGFlow remains a non-consumable candidate and no real model call is allowed.
-Recommendation: approve this concrete content batch to proceed without dependencies
-or model egress. Alternative: first prepare separate RAGFlow promotion/model-admission
-evidence. Decision is required by EXECUTION_PROTOCOL for the new public contracts,
-permissions, storage and conditional UI availability; there is no automatic-review
-rejection and no request to reauthorize the already completed S6.1 work.
+Direct Figma context/screenshots were re-read for K01/K06/K02/K04/K07/K15/K16/K03
+and H05. H05 `192:11` / text `194:10` explicitly permits independent shared Knowledge
+library creation and prohibits hand-created Knowledge Requirements. P0 Frozen UI Rules
+agrees. Existing K01 → K06 and contextual K02 → K06/K04 remain; no new entry or source
+conflict. The earlier read-only summary's uncertainty is resolved. K04's 2.4 MB PDF
+and K07's PDF/DOCX/FAQ are explicit evidence that a UTF-8-only foundation is insufficient
+for the full product. Exact links and observations are recorded in the CR.
+
+The decision now groups A1+A2+A3 as C0 foundation: File/source/job persistence,
+literal retrieval/exact citation and draft verification; independent Human permissions;
+0050–0052 ownership; current access/idempotency/recovery; conditional existing UI;
+configurable 2 MiB/3 MiB/64 MiB provisional test envelope, capacity accounting,
+retention limitations and dedicated persistent PG plus backup/restore validation.
+These values are neither permanent product limits nor measured production capacity.
+
+The full plan retains C1 mature PDF/DOCX/FAQ/web processing, C2 real index/retrieval,
+C3 immutable publication/confirmed binding, C4 contextual Attachment/runtime access,
+C5 generic plugin execution and C6 remaining model governance. Each has an exit matrix
+and dependency/authority gate. Prepare one grouped C1–C4 completion/promotion packet,
+not one approval per endpoint/format. RAGFlow remains candidate; Apache Tika is only
+a read-only-researched parser alternative, with no selected pin or installation.
+
+Model pause is unchanged. “S6 development ready for model testing” is distinct from
+S6 acceptance: actual embedding/RAG and provider validation remain Real Integration
+Pending until independently admitted. No assumed embedding model from DeepSeek or
+Figma BGE examples, no budget/credential/endpoint/egress approval, no protected draft
+overlap. S5 Gate A/B and S7 status remain unchanged.
+
+Next ready decision: approve revised CR-S6-002 A1+A2+A3/C0 with the required full
+roadmap, or defer C0 until the consolidated content completion packet. No separate
+approval of an invented library entry or permanent 2 MiB policy is requested.
+EXECUTION_PROTOCOL still requires concrete approval of new frozen contracts,
+permissions, storage and conditional UI behavior. There is no tool approval rejection.
+
+Planning revision verification: `python tools/validate_baseline.py` PASS; whitespace
+check PASS; all 41 protected hashes match; three owned task/plan documents only.
+Read formal Figma contexts/screenshots without edits and official dependency sources
+without downloads/installations. No executable code changed, so no new runtime,
+browser, migration or model test is claimed. Full staged names/diff are reviewed
+before the local documentation checkpoint; no push/PR. Planning outcome is
+PASS_WITH_LIMITATIONS: decision packet complete, execution/promotion/external gates
+remain pending as explicitly recorded, and full S6/S7 acceptance is not claimed.
