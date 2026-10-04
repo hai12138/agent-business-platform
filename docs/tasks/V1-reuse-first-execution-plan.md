@@ -4,6 +4,10 @@ Status: **ACTIVE EXECUTION PLAN / V1 NOT ACCEPTED**, revision 1, 2026-10-04.
 Latest executed checkpoint: [S6 KnowledgeEngine adapter](S6-knowledge-engine-adapter.md)
 records fixed source/image observations, license/security/resource gaps and 121 passing
 offline/pure regressions. RAGFlow remains unpromoted and no real model call occurred.
+Next slice: [IndexGeneration and processing persistence](S6-index-generation-persistence.md)
+records the concrete original-path reuse/revision plan. Its dependent implementation is
+blocked by the explicit nine-file pause, reported for disposition; no duplicate content
+module/schema is being created. Independent public artifact qualification continues.
 This plan covers every remaining obligation through the original V1 delivery end,
 including unfinished earlier-stage acceptance, S6/S7, deployment and operations.
 It adds no product features and authorizes no production deployment or external send.

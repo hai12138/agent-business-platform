@@ -128,6 +128,62 @@ or parse call is authorized while the model gate is closed. Child-chunk expansio
 present in the handler and needs actual document/provenance isolation testing before
 production acceptance. Every returned document is checked again by the offline codec.
 
+## Read-only qualification follow-up after f24444d
+
+Public registry metadata was read without pulling image layers, starting services or
+reading local credentials. `docker buildx imagetools inspect --raw` and
+`--format '{{json .Image}}'` resolved the following linux/amd64 artifacts. These are
+candidate evidence, not changes to `infra/images.lock` or dependency admission.
+
+| Upstream image | linux/amd64 manifest digest | Compressed bytes / finding |
+| --- | --- | --- |
+| `infiniflow/infinity:v0.7.3-x64-v3` | `sha256:6640409359e6d515287d6255657ee78a86fdce996196fbb4d371a2e39243309f` | 322516119; 4 layers. No source/revision label. The image version label is `22.04` and must not be mistaken for the Infinity engine version. |
+| `mysql:8.0.40` | `sha256:ed04aca46b6fe0bdc192becc17d358b46eeb82762b81ee65b80feff3d0873e9d` | 170967197; 11 layers. Index annotation identifies Docker-library packaging revision `090eb25ac69bca920fc5320484bc35aac92a8143`, not the MySQL engine source commit. |
+| `pgsty/silo:RELEASE.2026-08-06T00-00-00Z` | `sha256:da1284931914c3de5fc8e8ad0c43b88e4eb930d20064b36867daba4dfd546a00` | 54534076; 10 layers. Config source/revision label matches `pgsty/silo` commit `3be10fcc1a44f6620ded0bd303461f9d688cca23`, independently resolved from the release tag. A matching label is not signature verification. |
+| `valkey/valkey:8` at observation time | `sha256:0f62bfecc0b713dc2111af3ee307d5cd53c6877b7a112c6143c4de20f1325e4c` | 43449746; 7 layers. Public image configuration declares `VALKEY_VERSION=8.1.10`; no source revision label. This observation does not freeze the mutable major tag. |
+
+Index digests (not executable platform manifests): MySQL
+`sha256:d58ac93387f644e4e040c636b8f50494e78e5afc27ca0a87348b2f577da2b7ff`,
+Silo `sha256:29a498b24669cae1fed11c1a2fb2b3d73c68829a0a9c0b14e71b386671d38fac`,
+Valkey `sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2`.
+Raw manifests/configs and `subordinate-artifacts.json` retain separate config digests
+and platform metadata. No optional profile was installed or selected by this lookup.
+
+The [Silo release](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-08-06T00-00-00Z)
+documents SBOM/provenance/signature materials. Their existence is a verification lead;
+no artifact attestation or embedded SBOM was verified here. At the exact source commit,
+LICENSE SHA-256 is `0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0`,
+NOTICE SHA-256 `16026398077eccabc3ca66db98af0a295d42ba3fdb8c0c2ad1339f4bdd33099e`.
+They confirm AGPLv3 terms and additional component notice responsibilities. Full linked
+and image component obligations remain open.
+
+One RAGFlow advisory now has narrower source evidence. A public issue supplied a lead
+to [fix commit 6fdca2d](https://github.com/infiniflow/ragflow/commit/6fdca2d2125edcf9bc91eeb26975314483e9e892).
+Independent official GitHub compare metadata against pinned `a024bea0...` reports
+that fix as the merge base, 3432 commits ahead and zero behind. The fixed snapshot's
+[`rag/prompts/generator.py`](https://github.com/infiniflow/ragflow/blob/a024bea0cd93f39e6652a42bf84dd20c55bc560b/rag/prompts/generator.py)
+uses `SandboxedEnvironment` at line 213 for `citation_prompt`; SHA-256
+`1511b2c0a291191d6f7a01a486135b59b4888e3b4e5502cd78fb27543f23b7f4`.
+This confirms the specific source fix is present, not runtime exploit resistance,
+image-to-source equivalence or closure of the other six advisories. No downloaded
+engine source was imported or executed. Evidence: `prompt-fix-ancestry.json` and the
+fixed source text in the ignored evidence directory.
+
+Physical capacity is now less ambiguous: read-only file metadata locates the Docker
+data VHD on the system volume, with approximately 24.65 GiB available on that volume
+and a 3.42 GiB current VHD length. The workspace volume's larger free space is not
+Docker backing storage. Host available RAM is approximately 6.37 GiB; Docker still
+shares 15.51 GiB. The engine's 50 GB storage / 16 GB RAM prerequisites are not established
+for this shared host. Safe next action remains independent development/qualification,
+not a pull or automatic disk/memory relocation. Any relocation, capacity adjustment or
+separate host needs its applicable owner/safety authority and a reviewed resource plan.
+No existing container, volume, Vite service, security setting or Docker limit changed.
+
+The dependent platform persistence slice is recorded in
+[IndexGeneration and processing governance](S6-index-generation-persistence.md).
+Its exact paused-path overlap was reported for disposition; all nine original drafts
+remain unchanged and unexecuted. No duplicate schema bypasses that boundary.
+
 ## Implemented checkpoint and validation
 
 - New platform types/ports and default-unavailable engine; no endpoint/credential/env
