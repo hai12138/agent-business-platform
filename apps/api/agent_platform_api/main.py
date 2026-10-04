@@ -18,7 +18,9 @@ from .agent.invocation_api import router as agent_invocation_router
 from .agent.operations_api import router as conversation_operations_router
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
-from .agent.runtime_administration_api import router as agent_runtime_administration_router
+from .agent.runtime_administration_api import (
+    router as agent_runtime_administration_router,
+)
 from .agent.runtime_composition import AgentRuntimeServices
 from .agent.runtime_interaction_api import router as conversation_interaction_router
 from .agent.turn import ConversationTurns
@@ -43,6 +45,10 @@ from .capability.egress_api import router as egress_router
 from .capability.errors import CapabilityError
 from .capability.runtime_api import router as capability_runtime_router
 from .capability.service import CapabilityRegistry
+from .content.api import content_error
+from .content.api import router as content_router
+from .content.domain import ContentError, ContentSettings
+from .content.service import ContentService
 from .identity.api import router as identity_router
 from .identity.errors import (
     IdentityConflictError,
@@ -71,6 +77,7 @@ from .persistence.analyst_repository import PostgresAnalystRepository
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
+from .persistence.content_repository import PostgresContentRepository
 from .persistence.conversation_repository import PostgresConversationRepository
 from .persistence.discovery_repository import PostgresDiscoveryRepository
 from .persistence.egress_repository import PostgresEgressRepository
@@ -117,7 +124,9 @@ def create_app(
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
     if agent_runtime_services is not None and access_application is None:
-        raise ValueError("Agent Runtime composition requires an authenticated access application")
+        raise ValueError(
+            "Agent Runtime composition requires an authenticated access application"
+        )
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
     if identity_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
@@ -126,16 +135,22 @@ def create_app(
     if organization_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
         if database_url:
-            organization_service = OrganizationService(PostgresOrganizationRepository(database_url))
+            organization_service = OrganizationService(
+                PostgresOrganizationRepository(database_url)
+            )
     if identity_service is not None:
         application.state.identity_service = identity_service
     if organization_service is not None:
         application.state.organization_service = organization_service
     database_url = os.getenv("PLATFORM_DATABASE_URL")
     if platform_role_service is None and database_url:
-        platform_role_service = PlatformRoleService(PostgresPlatformRoleRepository(database_url))
+        platform_role_service = PlatformRoleService(
+            PostgresPlatformRoleRepository(database_url)
+        )
     if business_role_service is None and database_url:
-        business_role_service = BusinessRoleService(PostgresBusinessRoleRepository(database_url))
+        business_role_service = BusinessRoleService(
+            PostgresBusinessRoleRepository(database_url)
+        )
     if platform_role_service is not None:
         application.state.platform_role_service = platform_role_service
     if business_role_service is not None:
@@ -163,6 +178,8 @@ def create_app(
     application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
     application.include_router(model_governance_router)
+    application.include_router(content_router)
+    application.add_exception_handler(ContentError, content_error)
     application.add_exception_handler(MetadataError, metadata_error)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
@@ -182,7 +199,8 @@ def create_app(
         )
         application.state.runtime_diagnostics = PostgresRuntimeDiagnostics(database_url)
         application.state.runtime_service = RuntimeService(
-            PostgresRuntimeRepository(database_url), PostgresBusinessRepository(database_url)
+            PostgresRuntimeRepository(database_url),
+            PostgresBusinessRepository(database_url),
         )
         application.state.modeling_service = ModelingService(
             PostgresBusinessRepository(database_url),
@@ -194,6 +212,20 @@ def create_app(
     if access_application is not None:
         application.state.access_application = access_application
         if database_url:
+            content_settings = ContentSettings(
+                file_max_bytes=int(os.getenv("CONTENT_FILE_MAX_BYTES", "2097152")),
+                request_max_bytes=int(
+                    os.getenv("CONTENT_REQUEST_MAX_BYTES", "3145728")
+                ),
+                stored_bytes_limit=int(
+                    os.getenv("CONTENT_STORED_BYTES_LIMIT", "67108864")
+                ),
+            )
+            application.state.content_service = ContentService(
+                PostgresContentRepository(database_url),
+                access_application,
+                content_settings,
+            )
             application.state.model_governance = ModelGovernanceService(
                 PostgresModelGovernanceRepository(database_url), access_application
             )
@@ -202,7 +234,9 @@ def create_app(
             except ValueError:
                 integration_settings = None
             if integration_settings is not None:
-                capability_services = build_capability_services(database_url, integration_settings)
+                capability_services = build_capability_services(
+                    database_url, integration_settings
+                )
                 application.state.capability_services = capability_services
                 application.state.integration_registry = capability_services.sources
                 application.state.capability_registry = capability_services.registry
@@ -213,7 +247,8 @@ def create_app(
                 application.state.discovery_jobs = capability_services.discovery_jobs
                 application.state.capability_callbacks = capability_services.callbacks
                 application.state.modeling_service = ModelingService(
-                    PostgresBusinessRepository(database_url), catalog=capability_services.catalog
+                    PostgresBusinessRepository(database_url),
+                    catalog=capability_services.catalog,
                 )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(
@@ -246,16 +281,28 @@ def create_app(
                 application.state.agent_runtime_administration
             )
             application.state.conversation_service = ConversationService(
-                PostgresConversationRepository(database_url), application.state.agent_entry
+                PostgresConversationRepository(database_url),
+                application.state.agent_entry,
             )
             application.state.conversation_turns = ConversationTurns(
-                PostgresTurnRepository(database_url), application.state.conversation_service
+                PostgresTurnRepository(database_url),
+                application.state.conversation_service,
             )
             application.state.analyst_application = AnalystApplication(
-                ModelingApplication(access_application, application.state.modeling_service),
+                ModelingApplication(
+                    access_application, application.state.modeling_service
+                ),
                 PostgresAnalystRepository(database_url),
             )
-        application.add_middleware(AccessMiddleware, access=access_application)
+        application.add_middleware(
+            AccessMiddleware,
+            access=access_application,
+            content_request_limit=(
+                application.state.content_service.settings.request_max_bytes
+                if database_url
+                else 3145728
+            ),
+        )
         if machine_administration is None and database_url:
             machine_administration = MachineAdministration(
                 access_application,
@@ -268,10 +315,14 @@ def create_app(
         application.state.agent_entry = agent_runtime_services.entry
         application.state.conversation_service = agent_runtime_services.conversations
         application.state.conversation_turns = agent_runtime_services.turns
-        application.state.conversation_interactions = agent_runtime_services.interactions
+        application.state.conversation_interactions = (
+            agent_runtime_services.interactions
+        )
         application.state.agent_invocations = agent_runtime_services.invocations
         application.state.conversation_actions = agent_runtime_services.confirmations
-        application.state.conversation_action_execution = agent_runtime_services.execution
+        application.state.conversation_action_execution = (
+            agent_runtime_services.execution
+        )
         application.state.conversation_operations = agent_runtime_services.operations
     if machine_administration is not None:
         application.state.machine_administration = machine_administration
@@ -295,7 +346,10 @@ async def identity_not_found(_request: Request, _error: Exception) -> JSONRespon
 async def identity_conflict(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=409,
-        content={"code": "identity_conflict", "detail": "identity conflicts with existing state"},
+        content={
+            "code": "identity_conflict",
+            "detail": "identity conflicts with existing state",
+        },
     )
 
 
@@ -348,7 +402,9 @@ def secured_openapi() -> dict[str, object]:
     from fastapi.openapi.utils import get_openapi
 
     schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
-    schema.setdefault("components", {}).setdefault("securitySchemes", {})["PlatformBearer"] = {
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})[
+        "PlatformBearer"
+    ] = {
         "type": "http",
         "scheme": "bearer",
     }

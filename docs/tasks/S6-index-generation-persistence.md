@@ -1,6 +1,8 @@
 # S6 IndexGeneration and durable processing governance
 
-Status: **PERSISTENCE IMPLEMENTED / API COMPOSITION BLOCKED BY AUTOMATIC APPROVAL REVIEW**.
+Status: **PLATFORM HTTP/PAGE WIRING IMPLEMENTED / REAL ENGINE PROCESSING BLOCKED**.
+Current direct-user-authorized evidence is in [S6 platform wiring](S6-content-platform-wiring.md).
+Historical review blockers and persistence evidence below remain intact as history.
 Start HEAD `f24444d45322021412615ac2c38b8f75798082c6`, branch
 `codex/s5-remediation-real-test-delivery`. This is the next slice of the
 [V1 execution plan](V1-reuse-first-execution-plan.md), following the

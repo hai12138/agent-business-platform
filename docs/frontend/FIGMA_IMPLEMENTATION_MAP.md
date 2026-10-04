@@ -504,3 +504,21 @@ eight passing check groups and four screenshots of the actual App with public HT
 transport doubles. Scoped screenshots were inspected, not human-approved. Real
 isolated PG/TCP HTTP and API process restart checks are recorded separately in
 `docs/tasks/S6-S7-implementation.md`; browser SSO/provider and Gate A/B are not implied.
+
+### S6 — bounded content platform API wiring
+
+Direct human authorization connects the existing K01/K04/K06/K07 knowledge surfaces
+to the approved content lifecycle HTTP contract in explicit knowledge API mode.
+The existing workspace, layout, modal and source/history structure are reused;
+Mock/Hybrid preview is unchanged. Current file, draft, source and blocked-ingestion
+facts replace preview facts only in API mode. RAGFlow v0.27.2 remains unadmitted:
+retrieval, models, unsupported formats and publication are unavailable, not simulated.
+No new Figma node, navigation item, engine or default permission grant.
+
+Evidence: `.local/v1content-20261004/browser-1791111029985/result.json`, five passing
+browser groups and create/blocked/conflict/denied screenshots. The actual App connects
+to real isolated PostgreSQL/TCP HTTP; the external IdP verifier and deliberately lost
+reply are test fixtures. Create/upload/source capture, exact history, page reload,
+receipt recovery, revision conflict/input retention and actual grant revocation pass.
+Scoped screenshots were inspected, not human-approved or full Figma/SSO/engine/Gate
+acceptance. Details and limits: `docs/tasks/S6-content-platform-wiring.md`.

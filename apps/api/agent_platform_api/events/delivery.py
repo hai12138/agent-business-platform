@@ -10,6 +10,7 @@ from agent_platform_api.capability.errors import CapabilityConflict
 from agent_platform_api.capability.models import ContractModel
 
 Stream = Literal[
+    "content",
     "model_governance",
     "identity_organization",
     "roles",

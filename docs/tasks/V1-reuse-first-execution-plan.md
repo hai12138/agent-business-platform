@@ -10,6 +10,10 @@ persistence implementation, 16 PG/138 offline tests plus persistent restart/sepa
 restore. Main API/catalog/middleware/Outbox composition was rejected by automatic
 approval review and reported with a concrete request; that dependent wiring is blocked.
 No duplicate content module/schema bypasses either protection or the review rejection.
+Current update: the human subsequently directly authorized the seven composition files,
+existing-page wiring, isolated tests and local commit. Current evidence is recorded in
+[S6 platform wiring](S6-content-platform-wiring.md). The historical rejection is preserved;
+it is no longer the authority blocker for those files. Engine/model admission remains pending.
 This plan covers every remaining obligation through the original V1 delivery end,
 including unfinished earlier-stage acceptance, S6/S7, deployment and operations.
 It adds no product features and authorizes no production deployment or external send.

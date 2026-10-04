@@ -40,7 +40,9 @@ class _Route:
 
 
 class _RejectedResponse(AccessDeniedError):
-    def __init__(self, messages: list[Message], decision: AuthorizationDecision | None) -> None:
+    def __init__(
+        self, messages: list[Message], decision: AuthorizationDecision | None
+    ) -> None:
         super().__init__(decision)
         self.messages = messages
 
@@ -52,9 +54,20 @@ class _BodyTooLarge(ValueError):
 class AccessMiddleware:
     """Production HTTP boundary: an unconfigured protected API never falls back to open access."""
 
-    def __init__(self, app: ASGIApp, access: AccessApplication | None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        access: AccessApplication | None,
+        content_request_limit: int = 3145728,
+    ) -> None:
         self.app = app
         self.access = access
+        if (
+            type(content_request_limit) is not int
+            or not 1 <= content_request_limit <= 3145728
+        ):
+            raise ValueError("content_request_limit_outside_tested_envelope")
+        self.content_request_limit = content_request_limit
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = _application_path(scope)
@@ -70,7 +83,12 @@ class AccessMiddleware:
             return
         try:
             token = _bearer(scope)
-            body = await _body(receive)
+            body = await _body(
+                receive,
+                self.content_request_limit
+                if scope["method"] == "POST" and path == "/v1/files"
+                else _REQUEST_LIMIT,
+            )
             messages = await self._protected(scope, body, token)
         except _RejectedResponse as error:
             messages = error.messages
@@ -78,9 +96,14 @@ class AccessMiddleware:
             await _error(scope, receive, send, 401, "authentication_required")
             return
         except AccessDeniedError as error:
-            payload: dict[str, object] = {"code": "access_denied", "detail": "Access denied."}
+            payload: dict[str, object] = {
+                "code": "access_denied",
+                "detail": "Access denied.",
+            }
             if error.decision is not None:
-                payload.update(cast(dict[str, object], jsonable_encoder(error.decision)))
+                payload.update(
+                    cast(dict[str, object], jsonable_encoder(error.decision))
+                )
             await JSONResponse(payload, status_code=403)(scope, receive, send)
             return
         except LastAdministratorError:
@@ -106,7 +129,9 @@ class AccessMiddleware:
         # A contended synchronous PostgreSQL latch must never block the ASGI event loop.
         await run_in_threadpool(context.run, manager.__enter__)
         try:
-            route, admission = await run_in_threadpool(context.run, _admit, access, scope, body)
+            route, admission = await run_in_threadpool(
+                context.run, _admit, access, scope, body
+            )
             messages: list[Message] = []
             sent_body = False
             size = 0
@@ -165,7 +190,11 @@ class AccessMiddleware:
                             "status": 503,
                             "headers": response.raw_headers,
                         },
-                        {"type": "http.response.body", "body": response.body, "more_body": False},
+                        {
+                            "type": "http.response.body",
+                            "body": response.body,
+                            "more_body": False,
+                        },
                     ]
                 raise _RejectedResponse(messages, failed)
             if route.list_filter is not None:
@@ -193,16 +222,26 @@ async def _exit(context: Context, manager: Any, error: BaseException | None) -> 
     )
 
 
-async def _error(scope: Scope, receive: Receive, send: Send, status: int, code: str) -> None:
-    detail = "Authentication required." if status == 401 else "Protected request was not completed."
-    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
-    await JSONResponse({"code": code, "detail": detail}, status_code=status, headers=headers)(
-        scope, receive, send
+async def _error(
+    scope: Scope, receive: Receive, send: Send, status: int, code: str
+) -> None:
+    detail = (
+        "Authentication required."
+        if status == 401
+        else "Protected request was not completed."
     )
+    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+    await JSONResponse(
+        {"code": code, "detail": detail}, status_code=status, headers=headers
+    )(scope, receive, send)
 
 
 def _bearer(scope: Scope) -> str:
-    values = [value for key, value in scope.get("headers", []) if key.lower() == b"authorization"]
+    values = [
+        value
+        for key, value in scope.get("headers", [])
+        if key.lower() == b"authorization"
+    ]
     if len(values) != 1:
         raise AuthenticationError()
     match = re.fullmatch(rb"(?i:Bearer) ([A-Za-z0-9\-._~+/]+=*)", values[0])
@@ -211,25 +250,32 @@ def _bearer(scope: Scope) -> str:
     return match.group(1).decode("ascii")
 
 
-async def _body(receive: Receive) -> bytes:
+async def _body(receive: Receive, limit: int = _REQUEST_LIMIT) -> bytes:
     result = bytearray()
     while True:
         message = await receive()
         if message["type"] != "http.request":
             raise AuthenticationError()
-        result.extend(message.get("body", b""))
-        if len(result) > _REQUEST_LIMIT:
+        chunk = message.get("body", b"")
+        if len(result) + len(chunk) > limit:
             raise _BodyTooLarge()
+        result.extend(chunk)
         if not message.get("more_body", False):
             return bytes(result)
 
 
 def _response(messages: list[Message]) -> tuple[int, bytes]:
-    starts = [message for message in messages if message["type"] == "http.response.start"]
-    bodies = [message for message in messages if message["type"] == "http.response.body"]
+    starts = [
+        message for message in messages if message["type"] == "http.response.start"
+    ]
+    bodies = [
+        message for message in messages if message["type"] == "http.response.body"
+    ]
     if len(starts) != 1 or not bodies or bodies[-1].get("more_body", False):
         raise RuntimeError("incomplete protected response")
-    return cast(int, starts[0]["status"]), b"".join(message.get("body", b"") for message in bodies)
+    return cast(int, starts[0]["status"]), b"".join(
+        message.get("body", b"") for message in bodies
+    )
 
 
 def _admit(
@@ -286,9 +332,15 @@ def _filter_response(
         if access.decide("read", rule.resource_type, target).allowed:
             visible.append(row)
     encoded = json.dumps(visible, separators=(",", ":")).encode("utf-8")
-    start = next(dict(message) for message in messages if message["type"] == "http.response.start")
+    start = next(
+        dict(message)
+        for message in messages
+        if message["type"] == "http.response.start"
+    )
     start["headers"] = [
-        (key, value) for key, value in start.get("headers", []) if key.lower() != b"content-length"
+        (key, value)
+        for key, value in start.get("headers", [])
+        if key.lower() != b"content-length"
     ] + [(b"content-length", str(len(encoded)).encode())]
     return [start, {"type": "http.response.body", "body": encoded, "more_body": False}]
 
@@ -323,8 +375,41 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    # Closed content routes authenticate here; ContentService checks current independent
+    # environment/resource grants and every selected File under the same security latch.
+    if method == "GET" and path == "/v1/content-capabilities":
+        return _Route(None)
+    if method == "POST" and path == "/v1/files":
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/files/[^/]+(?:/content)?", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/files/[^/]+/disable", path):
+        return _Route(None)
+    if method in ("GET", "POST") and path == "/v1/knowledge-assets":
+        return _Route(None)
+    if method in ("GET", "PUT") and re.fullmatch(r"/v1/knowledge-assets/[^/]+", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/knowledge-assets/[^/]+/revisions/[1-9][0-9]*", path
+    ):
+        return _Route(None)
+    if method in ("GET", "POST") and re.fullmatch(
+        r"/v1/knowledge-assets/[^/]+/ingestions", path
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/knowledge-assets/[^/]+/ingestions/[^/]+", path
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/knowledge-assets/[^/]+/disable", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/content-command-receipts/[^/]+", path):
+        return _Route(None)
     # CR-S6-001: authenticated closed routes; service owns current finite grants.
-    if method in ("GET", "POST") and path in ("/v1/model-registry", "/v1/model-policies"):
+    if method in ("GET", "POST") and path in (
+        "/v1/model-registry",
+        "/v1/model-policies",
+    ):
         return _Route(None)
     if method in ("GET", "PUT") and re.fullmatch(
         r"/v1/(?:model-registry|model-policies)/[^/]+", path
@@ -336,34 +421,49 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/model-registry/[^/]+/disable", path):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/model-policies/[^/]+/constraint-projection", path):
+    if method == "GET" and re.fullmatch(
+        r"/v1/model-policies/[^/]+/constraint-projection", path
+    ):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/postgresql", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/data-sources/[^/]+/discovery/postgresql", path
+    ):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/jobs/[^/]+", path):
+    if method == "GET" and re.fullmatch(
+        r"/v1/data-sources/[^/]+/discovery/jobs/[^/]+", path
+    ):
         return _Route(None)
     if method == "POST" and re.fullmatch(
         r"/v1/capability-invocations/[^/]+/(?:reconcile|compensate)", path
     ):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/capability-invocations/[^/]+/operations/[^/]+", path):
+    if method == "GET" and re.fullmatch(
+        r"/v1/capability-invocations/[^/]+/operations/[^/]+", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery", path):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/openapi", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/data-sources/[^/]+/discovery/openapi", path
+    ):
         return _Route(None)
     if method == "GET" and path == "/v1/data-egress-policies":
         return _Route(None)
-    if method in ("GET", "PUT") and re.fullmatch(r"/v1/data-egress-policies/[^/]+", path):
+    if method in ("GET", "PUT") and re.fullmatch(
+        r"/v1/data-egress-policies/[^/]+", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/capability-invocations/[^/]+", path):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/capability-invocations/[^/]+/callbacks", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/capability-invocations/[^/]+/callbacks", path
+    ):
         return _Route(None)
     if method in ("GET", "POST") and path == "/v1/enterprise-capabilities":
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/(?:enterprise-capabilities/[^/]+/versions/[1-9][0-9]*|capability-tests/[^/]+)", path
+        r"/v1/(?:enterprise-capabilities/[^/]+/versions/[1-9][0-9]*|capability-tests/[^/]+)",
+        path,
     ):
         return _Route(None)
     if method == "PUT" and re.fullmatch(
@@ -381,11 +481,14 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+(?:/bindings)?", path):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/(?:bindings|disable)", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/data-sources/[^/]+/(?:bindings|disable)", path
+    ):
         return _Route(None)
     # RuntimeApplication checks stored resources and current S1 policies in this transaction.
     if method == "GET" and (
-        path in ("/v1/human-tasks", "/v1/business-instances", "/v1/workflow-deployments")
+        path
+        in ("/v1/human-tasks", "/v1/business-instances", "/v1/workflow-deployments")
         or re.fullmatch(
             r"/v1/(?:human-tasks/[^/]+/interaction|business-instances/[^/]+/(?:detail|timeline)"
             r"|workflow-deployments/[^/]+/start-interaction)",
@@ -397,7 +500,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/human-tasks/[^/]+", path):
         return _Route(None)
-    if method == "POST" and path in ("/v1/workflow-deployments", "/v1/business-instances"):
+    if method == "POST" and path in (
+        "/v1/workflow-deployments",
+        "/v1/business-instances",
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/(?:workflow-deployments|runtime-commands|business-instances)/[^/]+", path
@@ -432,24 +538,36 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/conversations/[^/]+/turns/[^/]+/(?:query-invocations|action-offers)", path
     ):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/conversation-action-offers/[^/]+/confirm", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/conversation-action-offers/[^/]+/confirm", path
+    ):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/conversation-action-invocations/[^/]+/receipt", path):
+    if method == "GET" and re.fullmatch(
+        r"/v1/conversation-action-invocations/[^/]+/receipt", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/agent-invocations/[^/]+/receipt", path):
         return _Route(None)
-    if method in ("GET", "POST") and re.fullmatch(r"/v1/conversations/[^/]+/messages", path):
+    if method in ("GET", "POST") and re.fullmatch(
+        r"/v1/conversations/[^/]+/messages", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/conversations/[^/]+/turns/[^/]+(?:/(?:interaction|operations))?", path
     ):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/conversations/[^/]+/turns/[^/]+/cancel", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/conversations/[^/]+/turns/[^/]+/cancel", path
+    ):
         return _Route(None)
-    if method == "POST" and path in ("/v1/conversations", "/v1/agent-test-conversations"):
+    if method == "POST" and path in (
+        "/v1/conversations",
+        "/v1/agent-test-conversations",
+    ):
         return _Route(None)
     if method == "GET" and (
-        path == "/v1/conversations" or re.fullmatch(r"/v1/conversations/[^/]+(?:/revisions)?", path)
+        path == "/v1/conversations"
+        or re.fullmatch(r"/v1/conversations/[^/]+(?:/revisions)?", path)
     ):
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/conversations/[^/]+/archive", path):
@@ -486,7 +604,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/business-capability-publications/(?:(?:candidates|action-tests)/[^/]+|[^/]+)", path
+        r"/v1/business-capability-publications/(?:(?:candidates|action-tests)/[^/]+|[^/]+)",
+        path,
     ):
         return _Route(None)
     if method == "GET" and path == "/v1/business-capability-publications":
@@ -518,7 +637,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         _uuid(path.rsplit("/", 1)[-1])
         return _Route(None)
     if method in ("GET", "PUT") and (
-        match := re.fullmatch(r"/v1/access/role-policies/(platform|business)/([^/]+)", path)
+        match := re.fullmatch(
+            r"/v1/access/role-policies/(platform|business)/([^/]+)", path
+        )
     ):
         _uuid(match[2])
         return _Route(None)
@@ -563,14 +684,21 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         ):
             return _Route(
                 Operation(
-                    action, resource, _uuid(match[1]), administrative_lifecycle=action == "update"
+                    action,
+                    resource,
+                    _uuid(match[1]),
+                    administrative_lifecycle=action == "update",
                 )
             )
     if method == "POST" and (
         match := re.fullmatch(r"/v1/platform-users/([^/]+)/identity-bindings", path)
     ):
-        return _Route(_target("create", "identity_binding", "platform_user", _uuid(match[1])))
-    if method == "POST" and (match := re.fullmatch(r"/v1/organizations/([^/]+)/units", path)):
+        return _Route(
+            _target("create", "identity_binding", "platform_user", _uuid(match[1]))
+        )
+    if method == "POST" and (
+        match := re.fullmatch(r"/v1/organizations/([^/]+)/units", path)
+    ):
         organization = _uuid(match[1])
         parent = _json_object(body).get("parent_id")
         return _Route(
@@ -617,14 +745,18 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         )
         return _Route(source, extra=extra)
     if method == "GET" and (
-        match := re.fullmatch(r"/v1/organization-units/([^/]+)/(path|ancestors|descendants)", path)
+        match := re.fullmatch(
+            r"/v1/organization-units/([^/]+)/(path|ancestors|descendants)", path
+        )
     ):
         return _Route(
             Operation("read", "organization_unit", _uuid(match[1])),
             _ListFilter("organization_unit"),
         )
     if method == "GET" and (
-        match := re.fullmatch(r"/v1/platform-users/([^/]+)/organization-memberships", path)
+        match := re.fullmatch(
+            r"/v1/platform-users/([^/]+)/organization-memberships", path
+        )
     ):
         user_id = _uuid(match[1])
         return _Route(
@@ -639,11 +771,17 @@ def _route(method: str, path: str, body: bytes) -> _Route:
                 Operation("read" if method == "GET" else "create", resource),
                 _ListFilter(resource, role_kind=kind) if method == "GET" else None,
             )
-        if method in ("GET", "DELETE") and (match := re.fullmatch(root + r"/([^/]+)", path)):
+        if method in ("GET", "DELETE") and (
+            match := re.fullmatch(root + r"/([^/]+)", path)
+        ):
             return _Route(
-                Operation("read" if method == "GET" else "delete", resource, _uuid(match[1]))
+                Operation(
+                    "read" if method == "GET" else "delete", resource, _uuid(match[1])
+                )
             )
-        if method == "PATCH" and (match := re.fullmatch(root + r"/([^/]+)/lifecycle", path)):
+        if method == "PATCH" and (
+            match := re.fullmatch(root + r"/([^/]+)/lifecycle", path)
+        ):
             return _Route(Operation("update", resource, _uuid(match[1])))
         if method in ("GET", "POST") and (
             match := re.fullmatch(root + r"/([^/]+)/assignments", path)
@@ -659,10 +797,14 @@ def _route(method: str, path: str, body: bytes) -> _Route:
             match := re.fullmatch(root + r"/([^/]+)/assignments/([^/]+)", path)
         ):
             return _Route(
-                Operation("revoke", assignment, _uuid(match[1]), child_id=_uuid(match[2]))
+                Operation(
+                    "revoke", assignment, _uuid(match[1]), child_id=_uuid(match[2])
+                )
             )
         if method == "GET" and (
-            match := re.fullmatch(r"/v1/platform-users/([^/]+)/" + kind + r"-roles", path)
+            match := re.fullmatch(
+                r"/v1/platform-users/([^/]+)/" + kind + r"-roles", path
+            )
         ):
             return _Route(
                 _target("read", resource, "platform_user", _uuid(match[1])),
