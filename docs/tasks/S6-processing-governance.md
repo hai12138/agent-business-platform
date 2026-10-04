@@ -1,6 +1,6 @@
 # S6 processing attempt governance
 
-Status: IN_PROGRESS. Start `d19e0b1c60d1b30fe864177f8dfc6c69df7c65e2`,
+Status: PASS_WITH_LIMITATIONS for the uncomposed G1/G2 governance slice. Start `d19e0b1c60d1b30fe864177f8dfc6c69df7c65e2`,
 branch `codex/s5-remediation-real-test-delivery`. User continuation on
 2026-10-04 22:29:07 UTC delegates ordinary technical implementation and local commits.
 Apply AGENTS and P0 > P1 > P2 > P3 > P4 > P5; original 41 dirty paths and nine
@@ -68,4 +68,68 @@ Evidence goes under ignored `.local/s6-processing-20261004/`; originals are not 
 Real engine/model/SSO/human visual/persistent whole-stack restart and S6/S7/Gate A/B
 remain pending. This is not a delivery-date commitment or a substitute RAG engine.
 
-Exact internal semantics and compatibility: [content-processing.v1](../../contracts/content-processing.v1.md). G1/G2 focused run: 128 PASS in 30.52 seconds, including 29 new cases (16 offline + 13 real PG), overlapping the existing 99 content cases. Ruff and strict mypy (5 files) PASS. First PG run retained 115 PASS / 11 fixture setup errors: reversed Subject arguments, corrected using explicit id/kind; no grant or assertion weakened. Full applicable backend regression is in progress.
+Exact internal semantics and compatibility: [content-processing.v1](../../contracts/content-processing.v1.md). G1/G2 focused run: 128 PASS in 30.52 seconds, including 29 new cases (16 offline + 13 real PG), overlapping the existing 99 content cases. Ruff and strict mypy (5 files) PASS. First PG run retained 115 PASS / 11 fixture setup errors: reversed Subject arguments, corrected using explicit id/kind; no grant or assertion weakened. Full applicable backend regression subsequently passed: 1458 tests in 633.84 seconds (exit 0).
+
+
+## Local handoff and evidence
+
+Plan/contract checkpoint: `9dc83ac78a65b536c018d106e35a3c0d1fcff19f`.
+Implementation checkpoint follows this record on the same task branch; its exact ID
+is in Git and the final handoff. Seven new implementation/test/migration files plus
+this task record form that checkpoint. No push or PR is authorized or performed.
+
+The full backend command inside the existing recheck runner was:
+
+```text
+python -m pytest -o addopts= -q -p no:cacheprovider
+  --ignore=tests/test_provider_boundary.py
+  --ignore=tests/test_provider_http.py
+  --ignore=tests/test_deepseek_protocol.py
+  --ignore=tests/test_agent_model_policy.py
+```
+
+These four paused provider/model groups are excluded, not counted as passes. The
+128 focused cases overlap the 1458 total and must not be added to it. New coverage
+is 16 offline transition cases plus 13 real PostgreSQL cases. Ruff, strict mypy
+(5 files), baseline validator, workflow-boundary checker (963 code files), offline
+uv lock check (31 packages) and whitespace checks passed. Existing frontend,
+browser and old whole-stack evidence was not rerun or relabeled: no UI, public API
+composition, existing content migrations/runner or dependency lock changed.
+
+Current ignored evidence root: `.local/s6-processing-20261004/`. Key files:
+`backend-full.txt` / `backend-full.exit.txt`, `pg-focused-second.txt` / its exit
+file, `pg-focused-first.txt` (retained setup failure), `ruff-final.txt`,
+`mypy-final.txt`, `baseline-final.txt`, `workflow-boundary.txt`, `lock-check.txt`,
+`isolation.json`, `resource-recheck.json`, `capacity-monitor.txt`,
+`implementation-snapshot.json` and protection/commit verification records.
+
+The existing `contentclose-20261004-recheck-pg` and matching recheck runner retain
+owner `content-wiring-closure`, task `contentclose-20261004`; the runner source bind
+is read-only. The PostgreSQL test database is `s1_identity_test`, loopback port
+55432 in the shared container namespace, with no host PostgreSQL publication.
+Only its existing guarded fixtures applied/removed 0053. Its task-owned tmpfs is
+2 GiB; sampled usage reached 853.9 MiB (not a measured peak), without observed
+OOM/restart. No old container, volume, Vite, Docker setting, ACL or limit changed.
+Original 41 protected paths and nine archived originals remain byte-identical.
+
+Read-only resource evidence confirms Docker data placement on drive D, roughly
+212.03 GiB free on D, 13.39 GiB host memory free and 15.51 GiB Docker total at the
+recorded sample. The existing persistent generation volume and stopped container
+were inspected without mutation. This is not proof of sufficient full engine-stack
+capacity and grants no installation/startup authority.
+
+Sources: repository AGENTS; baseline README, product/domain/architecture, access,
+tech/dependency, execution and V1 DoD; ADR 0005/0006; existing content contracts;
+[V1 reuse-first execution plan](V1-reuse-first-execution-plan.md) and
+[S6 complete delivery plan](S6-complete-delivery-plan.md). No unresolved source
+conflict or approval rejection occurred in this slice. Earlier rejected API/full-file
+formatting changes and protected provider/model work were not retried or bypassed.
+
+Next ready: separately scoped configured-generation/admission integration and
+current-authority dispatch/observation composition after the required dependency,
+resource and external model/egress evidence is admitted. The present service exposes
+no queue/claim or write transport; synthetic future-admission tests do not promote
+blocked captures. Repository reconstruction is tested, but persistent worker/stack
+restart is not. Real RAGFlow parsing/retrieval, live provider/Embedding, SSO, human
+visual approval and S6/S7/Gate A/B acceptance remain unproven. No blind third-business
+input, delivery date or completion percentage is invented. Stop at this checkpoint.
