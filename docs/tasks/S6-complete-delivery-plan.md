@@ -1,10 +1,17 @@
 # S6 complete delivery plan — proposed, not implementation authority
 
-Status: **PROPOSED / S6 INCOMPLETE**. Planning revision 1, 2026-10-04.
+Status: **ROUTE CORRECTED / S6 INCOMPLETE**. Planning revision 2, 2026-10-04.
+The user's 07:42–07:45 UTC directions require mature-component reuse throughout
+remaining V1 delivery and delegate ordinary technical selection/design/implementation.
+The controlling cross-stage selection register, exact safety gates and conditional
+delivery estimate are in [V1 reuse-first execution plan](V1-reuse-first-execution-plan.md).
+That plan supersedes the local-engine-first sequence and repetitive technical approval
+requests below. Existing C0 executable drafts are paused and preserved, not accepted.
 Read with [CR-S6-002 revision 2](CR-S6-002-content-lifecycle.md). This plan retains
 the complete product destination while the CR specifies one implementable foundation
-checkpoint. Current instruction permits design/plan documents only. No new endpoint,
-permission, migration, dependency, model call or Figma write is authorized by this text.
+checkpoint. This route-correction checkpoint changes documentation only. Subsequent
+ordinary implementation follows the delegated authority and qualified component gates
+in the cross-stage plan; no model call, secret access or Figma write is implied.
 
 ## Sources and entry decision
 
@@ -43,7 +50,7 @@ visible instead of silently deleting the row. There is no auto-start of S7 or PR
 
 | Checkpoint | Product outcome / existing surfaces | Exit evidence | Gate / authority |
 | --- | --- | --- | --- |
-| C0 — content foundation | Real File storage, explicit Knowledge Draft sources, durable local processing and literal retrieval with exact citations; existing K01/K04/K06/K07/K08 failure/retry contexts. | CR-S6-002 checks: PG/TCP HTTP, quota race, current access, deterministic offsets, crash/retry/stale completion, real browser→API plus separately labeled doubles, isolated persistent-PG restart and backup/restore. | A1+A2+A3 still pending. UTF-8 2 MiB profile only; no complete Knowledge acceptance. |
+| C0 — paused foundation draft | File/Knowledge governance draft retained; stop expanding custom normalization/chunk/index/retrieval. Reconcile governance with the qualified mature engine adapter before implementation resumes. | No C0 tests or migrations ran; exact preserved paths in the cross-stage plan. Future byte/quota/auth/recovery/browser/persistence evidence remains required. | Earlier A1+A2+A3 approved at 07:27 UTC; newer route correction supersedes engine-first execution. Ordinary technical design is delegated, GATE-DEP-01 still required. |
 | C1 — document/source processing | Actual text PDF and Word DOCX ingestion; FAQ and governed single-page web-source drafts via K15; parser stages, stable page/paragraph/table provenance and failed/retry states via K07/K09. | Binary signature/type checks, UTF-8/PDF/DOCX/FAQ corpus, >2 MiB formal-equivalent PDF, malformed/encrypted/truncated/oversized/archive-bomb cases, no script/macro execution or unwanted network, restart and consistent source digests. Explicit unsupported scanner/legacy-format outcomes. | Consolidated completion CR + promoted parser/artifact/capacity profile; external web destinations need governed network approval. No guessed pins. |
 | C2 — real index/retrieval | Platform-owned immutable index revision pins document/parser/chunk/model identities; K06/K07/K08/K10/K11/M14 model/index behavior, genuine authorized retrieval/citations and meaningful validation evidence. | Stable multilingual/Chinese query test set, real embedding/index/retrieval and admitted reranker when selected; empty/ambiguous/denied results, truthful citations and quality evidence, model-change rebuild retains old index; failure/timeout/restart. | GATE-DEP-01 for RAGFlow if selected; model/credential/budget/egress admission. Local literal retrieval and synthetic vectors cannot pass this row. |
 | C3 — publication and exact binding | K16 publishes a tested immutable Knowledge Version; K12 retains earlier versions; K02/K03/K05 confirmation binds a generated requirement; A11 Required vs Extra Knowledge remains distinct. | Revision-bound verification/publication receipts, exact source/index/model/access snapshot, stale/expired/revoked denial, cross-Business isolation, explicit coverage/validity/access confirmation, no automatic upgrade of Business/Agent references, readiness only from valid evidence. | Consolidated knowledge publication/contextual authorization contract; no bootstrap grants. No rewrite of existing frozen hashes or silent widening of closed Blueprint DTOs. |
@@ -82,7 +89,7 @@ facts. Empty retrieval returns no reliable basis; a source citation cannot be fa
 
 ## Mature dependency decision and promotion packet
 
-Recommendation: evaluate the already-recorded **RAGFlow candidate first** for the
+Selected integration direction: qualify the already-recorded **RAGFlow candidate first** for the
 complete indexing/retrieval adapter. Avoid introducing a second knowledge platform
 solely to bypass its gate. Keep platform resource identity, authorization, publication,
 bindings and events outside the adapter; use supported public interfaces only.
@@ -98,12 +105,15 @@ OCR, semantic retrieval, authorization or production safety. The documentation v
 is a source reference only; no package version/artifact is selected by this plan.
 [Official Tika format documentation](https://tika.apache.org/3.2.3/formats.html).
 
-Do not handwrite a general PDF/Office parser, install both systems speculatively,
-reuse fixture-generated embeddings, or promote a mutable default/tag. Read-only
+Do not handwrite a substitute text/PDF/Office parser or chunk/index/retrieval engine,
+install both systems speculatively, reuse fixture-generated embeddings, or promote
+a mutable default/tag. Read-only
 official documentation research is complete enough to name alternatives; a dependency
 Spike/installation is not authorized by this design-only task. The failed direct
 RAGFlow document-format-page fetch is not cited as evidence; repository capability
-claims still require evaluation of the selected exact snapshot.
+claims still require evaluation of the selected exact snapshot. The previous design-only
+restriction above describes that historical research session; current ordinary technical
+execution authority is recorded in the cross-stage plan. It does not waive qualification.
 
 One promotion packet must contain:
 
@@ -118,13 +128,15 @@ One promotion packet must contain:
    tests. No direct engine/private-schema integration or replacing platform PG ownership.
 5. Explicit GATE-DEP-01 promotion for RAGFlow; any new parser dependency follows the
    same evidence discipline and approved architecture CR. Update manifest/locks only
-   after approval; retain immutable artifacts in the organization mirror before private
+   after reviewed qualification under current delegated authority; retain immutable
+   artifacts in the organization mirror before private
    delivery. This plan changes no manifest or dependency status.
 
 ## Publication, access and binding completion design requirements
 
-The C1–C4 contract packet must group these changes rather than request route-by-route
-approval. They are design requirements, not invented approved endpoint names:
+The C1–C4 change record must group these changes and document the owner's technical
+review rather than request route-by-route approval. They remain design requirements;
+write exact contracts before coding, and do not invent already-verified endpoint names:
 
 - Separate immutable Knowledge Version/source/index/model snapshot from current
   availability/access. Independently authorized publish command captures exact tested
@@ -197,15 +209,15 @@ Do not change model timing or spend money to resolve this planning dependency.
 
 ## Minimal approval cadence and final stop condition
 
-- **Now:** one decision on revised CR-S6-002 A1+A2+A3/C0 plus this required roadmap.
-  No separate question about the existing library entry or a permanent 2 MiB policy.
-  Alternative is defer C0 while preparing the consolidated completion/promotion packet.
-- **Next content decision:** one evidence-backed C1–C4 packet grouping mature parser/
+- **Now:** preserve paused C0 code, record all remaining V1 selections and qualify the
+  mature knowledge adapter before dependent implementation. The user has delegated
+  ordinary technical choices; do not request the same authority again.
+- **Next content record:** one evidence-backed C1–C4 packet grouping mature parser/
   RAG selection, format/capacity/retention, publication/binding/runtime/Attachment
-  contracts, exact permissions and migrations. Prepare independent parts while C0
-  proceeds after approval; implementation still requires the detailed packet's approval.
+  contracts, exact permissions and migrations. The implementation owner reviews and
+  records in-scope technical decisions, retaining actual dependency/safety gates.
 - **Other ownership:** group C5 plugin execution and C6 model/secret/admission in their
-  owning concrete packets. Request an additional decision only for a new frozen change,
+  owning concrete packets. Request an additional decision only for new product/authority scope,
   real external authority or unresolved conflict, not ordinary implementation/test failures.
 
 Every checkpoint records Implemented vs Automated PASS vs Human Visual Approval Pending
@@ -216,5 +228,6 @@ search demo. S7/V1 still needs the original three-Business acceptance, independe
 input after Core freeze, actual external/channel acceptance and formal deployment gates.
 Current S5 Gate A NOT_PASSED / Gate B NOT_STARTED remains unchanged.
 
-This planning task stops after documentation validation and local checkpoint. Protected
-41 paths, paused provider drafts, Figma and all executable code remain untouched.
+This route-correction checkpoint ends after documentation validation and a scoped local
+checkpoint. The cross-stage plan specifies subsequent qualification work. Protected
+41 paths, paused provider/content drafts, Figma and executable code remain untouched here.

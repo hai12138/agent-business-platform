@@ -1,5 +1,17 @@
 # S6/S7 implementation and acceptance
 
+Current work: **C0 custom-engine work PAUSED; mature-component route correction**.
+CR-S6-002 revision 2 A1+A2+A3 was approved at 2026-10-04 07:27:23 UTC, but the user's
+07:42–07:45 UTC directions now require reuse-first selection throughout remaining V1.
+Ordinary technical choices/design/implementation are delegated; record evidence and
+changes without repeated approval questions. The controlling register, preserved C0
+inventory, safety boundaries and conditional delivery estimate are in
+[V1 reuse-first execution plan](V1-reuse-first-execution-plan.md).
+Start HEAD `d518360`; all 41 protected hashes matched. Nine C0 executable/SQL drafts
+remain unverified, unrun and unstaged; no engine installation or migration occurred.
+Older IN_PROGRESS/design-only/pending technical-approval wording is historical.
+Protected provider overlap, real calls/budget, PROD and external sends remain gated.
+
 Task status: S6.1 bounded implementation PASS_WITH_LIMITATIONS; S6 overall incomplete;
 S7 NOT_STARTED. Latest checkpoint details follow at the end of this record.
 CR-S6-001 A1+A2+A3 was explicitly approved on 2026-10-04 at 04:51:11 UTC by

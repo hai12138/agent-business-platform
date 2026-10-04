@@ -1,14 +1,26 @@
 # CR-S6-002 — S6 content foundation with complete-delivery gates
 
-Status: **PROPOSED — NOT APPROVED**. Prepared after S6.1 implementation commit
-`8bafc1d2d2f4e04c6ee0aa4e9c59b82d1d7cb723`. No dependent implementation,
-permissions, migration or Figma change has been applied.
+**Current execution override, 2026-10-04:** following the user's 07:42–07:45 UTC
+reuse-first directions, the local parser/chunk/index/retrieval implementation is
+paused and retained unverified. Do not continue its engine-first sequence. Qualify
+the mature RAGFlow adapter and record the revised content design under the delegated
+ordinary technical authority in [the full V1 execution plan](V1-reuse-first-execution-plan.md).
+That plan covers all remaining delivery stages and supersedes renewed per-technical-CR
+approval requests. No dependency gate, protected path, paid-call or safety gate is waived.
+The approval and proposal below are retained as decision history, not current permission
+to expand the local engine. No paused SQL migration has been applied.
+
+Status: **APPROVED A1+A2+A3 / C0**, 2026-10-04 07:27:23 UTC. The user replied
+“批准” to the explicit revised implementation proposal (06:33:45 UTC), relayed by
+the coordinating thread. Actual implementation/validation is recorded separately in
+`S6-S7-implementation.md`. C1–C4 and other future frozen changes are not approved.
 
 Revision 2, 2026-10-04: supersedes the incomplete approval summary in `b71aeb4`.
 This document and [the complete S6 delivery plan](S6-complete-delivery-plan.md)
 form one decision packet. The implementation authorization requested below is only
 checkpoint C0; the complete product scope remains C1–C6 with explicit exit criteria.
-No user approval of either revision has been recorded.
+Revision 2 is the approved decision packet; historical proposal wording below records
+its scope, not a renewed approval gate for C0.
 
 ## Decision requested
 
