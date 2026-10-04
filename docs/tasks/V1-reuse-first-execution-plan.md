@@ -411,3 +411,16 @@ The earlier dated windows were low-confidence historical assumptions, not curren
 commitments; no measured integrated throughput supports a new date. Re-estimate after
 steps 2-3 demonstrate an admitted, reproducible real chain. Continue independent work
 while external gates remain explicit rather than relabeling a preview as delivery.
+
+
+## Configured-generation continuation after G1/G2
+
+G1/G2 checkpoint `487259e` passed 1458 applicable non-model backend cases, including
+29 new cases; 128 focused cases overlap that total. Next independent package is
+[S6 configured generation](S6-configured-generation.md): exact local references, new
+immutable blocked capture/receipt via additive 0054 and actual server factory composition.
+It neither promotes old unconfigured captures nor admits an engine. No protected file
+change, new public route/permission, provider or worker activation is required. The
+configured source identity must later be joined to existing processing governance only
+after the real admission/persistence contract is settled; metadata is not that bridge.
+The external critical path and Gate A NOT_PASSED / Gate B NOT_STARTED remain unchanged.
