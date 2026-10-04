@@ -54,6 +54,10 @@ from .integrations.api import capability_error
 from .integrations.api import router as integration_router
 from .integrations.registry import IntegrationRegistry
 from .integrations.settings import read_integration_settings
+from .model_governance.api import metadata_error
+from .model_governance.api import router as model_governance_router
+from .model_governance.domain import MetadataError
+from .model_governance.service import ModelGovernanceService
 from .organization.api import router as organization_router
 from .organization.errors import (
     OrganizationConflictError,
@@ -72,6 +76,7 @@ from .persistence.discovery_repository import PostgresDiscoveryRepository
 from .persistence.egress_repository import PostgresEgressRepository
 from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.integration_repository import PostgresIntegrationRepository
+from .persistence.model_governance_repository import PostgresModelGovernanceRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
 from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
@@ -157,6 +162,8 @@ def create_app(
     application.include_router(conversation_action_router)
     application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
+    application.include_router(model_governance_router)
+    application.add_exception_handler(MetadataError, metadata_error)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
@@ -187,6 +194,9 @@ def create_app(
     if access_application is not None:
         application.state.access_application = access_application
         if database_url:
+            application.state.model_governance = ModelGovernanceService(
+                PostgresModelGovernanceRepository(database_url), access_application
+            )
             try:
                 integration_settings = read_integration_settings()
             except ValueError:

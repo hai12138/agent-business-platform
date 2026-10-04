@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RealModelPolicy } from './RealModelPolicy';
 import { useRecords } from '../data/hooks';
 import type { RecordModel } from '../data/contracts';
 import { DataError } from '../data/contracts';
@@ -27,6 +28,7 @@ function PreviewAgents() {
   </div>;
 }
 export function AgentDetail({id,builder=false,view=builder?'builder':'overview'}:{id:string;builder?:boolean;view?:string}) {
+  if(view==='model-policy'&&platform.modeFor('agents')==='api')return <RealModelPolicy agentId={id}/>;
   if(view==='builder'&&platform.modeFor('agents')==='api')return <RealAgentBuilder id={id}/>;
   return <PreviewAgentDetail id={id} view={view}/>;
 }

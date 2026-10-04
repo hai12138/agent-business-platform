@@ -1,5 +1,13 @@
 # Access Control Baseline
 
+CR-S6-001 A1+A2+A3 (approved 2026-10-04) adds independent Platform actions
+`model_registry` read/create/update/disable and `model_policy` read/create/update.
+They require a current Human and explicit resource/environment grants; installation
+creation needs all-scope authority. Agent policy also checks exact existing Agent
+read/update authority. ADMIN_ACTIONS/bootstrap/Business grants do not expand.
+Saved metadata grants no provider use, credential access or execution. Exact targets
+and transactions are in `contracts/model-governance.v1.md`.
+
 Accepted on 2026-09-22 by explicit approval of CR-S1-AC-001 **A1+A2**. The originating report,
 alternatives, impact and validation plan remain in `docs/tasks/S1-access-control-closure.md`.
 These rules refine the existing identity/authorization boundary; they do not authorize S2,

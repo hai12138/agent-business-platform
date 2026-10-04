@@ -1,5 +1,20 @@
 # Platform identity migration
 
+## S6 model metadata — approved CR-S6-001
+
+Apply 0048_model_registry then 0049_model_policy after existing platform Identity,
+Access and 0031 Agent dependencies. 0048 owns platform_model_governance, registry /
+registry_revision, shared Outbox and shared guards. 0049 owns policy /
+policy_revision and exact model/parent edges, using the 0048 Outbox. No startup
+auto-migration or grant. Delivery uses explicit subscriptions with existing 0020
+delivery / 0021 journal objects when enabled.
+
+Changes, revisions, exact references and events are one transaction. Down 0049
+before 0048 only on newly owned disposable fixtures. 0049 leaves shared event
+history for 0048; wrong order/unknown dependencies block the entire down.
+Operational rollback retains tables/history and disables admission or uses a
+compatible enforcing build. No shared database/container/volume reset or deletion.
+
 The up migration owns only the platform_identity schema. It creates Platform User, Identity Provider, Identity Binding, and Service Identity storage. The down migration is the verified rollback for an isolated environment and drops only that platform-owned schema.
 
 Application startup does not run migrations automatically. Operators run the reviewed migration through the platform migration owner before starting the API.

@@ -1,8 +1,14 @@
 # CR-S6-001 — Model Registry and policy metadata
 
-Status: PROPOSED / AWAITING APPROVAL. No contract, permission, migration or product
-implementation in this packet has been applied. Stage implementation authorization
-is recorded in `S6-S7-implementation.md`; it is not approval of this new design.
+Status: APPROVED A1+A2+A3 on 2026-10-04 at 04:51:11 UTC. The user replied
+“同意” to the explicit A1+A2+A3 proposal relayed by the coordinating thread.
+Implementation and validation status are separate in `S6-S7-implementation.md`.
+
+Migration ownership clarification within this approval: 0048 owns the schema,
+registry/revisions, shared append-only Outbox and shared guard functions. 0049
+depends on 0048 and existing Agent storage and owns policy/revisions/reference
+edges only. Apply 0048 then 0049; disposable down reverses that order. Shared Outbox
+history remains until 0048 down; operational rollback retains it.
 
 ## Decision requested
 

@@ -1,0 +1,202 @@
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
+from pydantic import Field
+
+from agent_platform_api.authorization.api import get_access
+from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.business.domain import Definition
+
+from .domain import (
+    ConstraintProjection,
+    Environment,
+    MetadataError,
+    MetadataPage,
+    MetadataRecord,
+    ModelConfiguration,
+    PolicyConfiguration,
+)
+from .service import ModelGovernanceService
+
+
+class MetadataRoute(APIRoute):
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            allowed: set[str] = set()
+            if request.method == "GET":
+                if request.url.path == "/v1/model-registry":
+                    allowed = {"limit", "offset", "environment"}
+                elif request.url.path == "/v1/model-policies":
+                    allowed = {"limit", "offset", "pool", "agent_id"}
+                elif request.url.path.endswith("/revisions"):
+                    allowed = {"limit", "offset"}
+            if set(request.query_params) - allowed or any(
+                len(request.query_params.getlist(key)) != 1 for key in request.query_params
+            ):
+                return JSONResponse(status_code=422, content={"code": "unknown_metadata_query"})
+            try:
+                return await original(request)
+            except RequestValidationError:
+                # Never reflect pasted secret values or endpoint userinfo from invalid input.
+                return JSONResponse(status_code=422, content={"code": "invalid_metadata_input"})
+
+        return handler
+
+
+router = APIRouter(tags=["model-governance"], route_class=MetadataRoute)
+
+
+class Reason(Definition):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class CreateModel(Reason):
+    configuration: ModelConfiguration
+
+
+class UpdateModel(CreateModel):
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+class CreatePolicy(Reason):
+    configuration: PolicyConfiguration
+
+
+class UpdatePolicy(CreatePolicy):
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+class DisableModel(Reason):
+    expected_revision: int = Field(ge=1, strict=True)
+
+
+def get_service(request: Request) -> ModelGovernanceService:
+    get_access(request)
+    service = getattr(request.app.state, "model_governance", None)
+    if not isinstance(service, ModelGovernanceService):
+        raise HTTPException(503, "model metadata service is not configured")
+    return service
+
+
+def get_subject(request: Request) -> Subject:
+    return get_access(request).current_subject()
+
+
+Service = Annotated[ModelGovernanceService, Depends(get_service)]
+Actor = Annotated[Subject, Depends(get_subject)]
+Limit = Annotated[int, Query(ge=1, le=100)]
+Offset = Annotated[int, Query(ge=0)]
+
+
+@router.get("/v1/model-registry", response_model=MetadataPage)
+def models(
+    service: Service,
+    actor: Actor,
+    limit: Limit = 50,
+    offset: Offset = 0,
+    environment: Environment | None = None,
+) -> MetadataPage:
+    return service.page("registry", actor, uuid4(), limit, offset, environment)
+
+
+@router.post("/v1/model-registry", response_model=MetadataRecord, status_code=201)
+def create_model(body: CreateModel, service: Service, actor: Actor) -> MetadataRecord:
+    return service.save(body.configuration, body.reason, actor, uuid4())
+
+
+@router.get("/v1/model-registry/{identity}", response_model=MetadataRecord)
+def model(identity: UUID, service: Service, actor: Actor) -> MetadataRecord:
+    return service.get("registry", identity, actor, uuid4())
+
+
+@router.put("/v1/model-registry/{identity}", response_model=MetadataRecord)
+def update_model(
+    identity: UUID, body: UpdateModel, service: Service, actor: Actor
+) -> MetadataRecord:
+    return service.save(
+        body.configuration, body.reason, actor, uuid4(), identity, body.expected_revision
+    )
+
+
+@router.get("/v1/model-registry/{identity}/revisions", response_model=MetadataPage)
+def model_history(
+    identity: UUID, service: Service, actor: Actor, limit: Limit = 50, offset: Offset = 0
+) -> MetadataPage:
+    return service.history("registry", identity, actor, uuid4(), limit, offset)
+
+
+@router.get("/v1/model-registry/{identity}/revisions/{revision}", response_model=MetadataRecord)
+def model_revision(identity: UUID, revision: int, service: Service, actor: Actor) -> MetadataRecord:
+    return service.get("registry", identity, actor, uuid4(), revision)
+
+
+@router.post("/v1/model-registry/{identity}/disable", response_model=MetadataRecord)
+def disable(identity: UUID, body: DisableModel, service: Service, actor: Actor) -> MetadataRecord:
+    return service.disable(identity, body.expected_revision, body.reason, actor, uuid4())
+
+
+@router.get("/v1/model-policies", response_model=MetadataPage)
+def policies(
+    service: Service,
+    actor: Actor,
+    limit: Limit = 50,
+    offset: Offset = 0,
+    pool: Literal["platform_ai", "agent_runtime"] | None = None,
+    agent_id: UUID | None = None,
+) -> MetadataPage:
+    return service.page("policy", actor, uuid4(), limit, offset, pool=pool, agent_id=agent_id)
+
+
+@router.post("/v1/model-policies", response_model=MetadataRecord, status_code=201)
+def create_policy(body: CreatePolicy, service: Service, actor: Actor) -> MetadataRecord:
+    return service.save(body.configuration, body.reason, actor, uuid4())
+
+
+@router.get("/v1/model-policies/{identity}", response_model=MetadataRecord)
+def policy(identity: UUID, service: Service, actor: Actor) -> MetadataRecord:
+    return service.get("policy", identity, actor, uuid4())
+
+
+@router.put("/v1/model-policies/{identity}", response_model=MetadataRecord)
+def update_policy(
+    identity: UUID, body: UpdatePolicy, service: Service, actor: Actor
+) -> MetadataRecord:
+    return service.save(
+        body.configuration, body.reason, actor, uuid4(), identity, body.expected_revision
+    )
+
+
+@router.get("/v1/model-policies/{identity}/revisions", response_model=MetadataPage)
+def policy_history(
+    identity: UUID, service: Service, actor: Actor, limit: Limit = 50, offset: Offset = 0
+) -> MetadataPage:
+    return service.history("policy", identity, actor, uuid4(), limit, offset)
+
+
+@router.get("/v1/model-policies/{identity}/revisions/{revision}", response_model=MetadataRecord)
+def policy_revision(
+    identity: UUID, revision: int, service: Service, actor: Actor
+) -> MetadataRecord:
+    return service.get("policy", identity, actor, uuid4(), revision)
+
+
+@router.get(
+    "/v1/model-policies/{identity}/constraint-projection", response_model=ConstraintProjection
+)
+def projection(identity: UUID, service: Service, actor: Actor) -> ConstraintProjection:
+    return service.projection(identity, actor, uuid4())
+
+
+async def metadata_error(_request: Request, error: Exception) -> JSONResponse:
+    code = str(error) if isinstance(error, MetadataError) else "metadata_unavailable"
+    return JSONResponse(
+        status_code=404 if code.endswith("_not_found") else 409,
+        content={"code": code, "detail": "Model metadata operation rejected."},
+    )

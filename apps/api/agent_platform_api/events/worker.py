@@ -44,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--poll", action="store_true")
     args = parser.parse_args(argv)
     try:
+        from agent_platform_api.model_governance.events import ModelMetadataConsumer
         from agent_platform_api.persistence.delivery_repository import PostgresDeliveryRepository
         from agent_platform_api.persistence.journal_repository import PostgresEventJournalRepository
 
@@ -54,7 +55,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         dsn = os.environ["PLATFORM_DATABASE_URL"]
         dispatcher = EventDispatcher(
             PostgresDeliveryRepository(dsn),
-            (EventJournalConsumer(PostgresEventJournalRepository(dsn)),),
+            (
+                EventJournalConsumer(PostgresEventJournalRepository(dsn)),
+                ModelMetadataConsumer(PostgresEventJournalRepository(dsn)),
+            ),
         )
         worker = EventDeliveryWorker(dispatcher, tuple(args.subscription))
         while True:

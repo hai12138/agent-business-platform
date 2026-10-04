@@ -323,6 +323,21 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    # CR-S6-001: authenticated closed routes; service owns current finite grants.
+    if method in ("GET", "POST") and path in ("/v1/model-registry", "/v1/model-policies"):
+        return _Route(None)
+    if method in ("GET", "PUT") and re.fullmatch(
+        r"/v1/(?:model-registry|model-policies)/[^/]+", path
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/(?:model-registry|model-policies)/[^/]+/revisions(?:/[1-9][0-9]*)?", path
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/model-registry/[^/]+/disable", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/model-policies/[^/]+/constraint-projection", path):
+        return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/postgresql", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery/jobs/[^/]+", path):

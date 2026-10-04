@@ -141,6 +141,14 @@ the versioned command boundary, current authorization, validation and an atomic 
 
 ## Models and data egress
 
+CR-S6-001 A1+A2+A3 (approved 2026-10-04) places Model Registry and policy drafts
+in platform-owned PostgreSQL, with immutable revisions, exact dependency edges,
+current independent Human authority and atomic Outbox. 0048 owns the shared metadata
+Outbox; 0049 adds policy producers. Explicitly registered local delivery records
+receipts without model activation or external effects. This metadata boundary has
+no credential/provider port and cannot certify capability or runtime eligibility.
+No LiteLLM/RAGFlow consumption is authorized.
+
 Platform AI/modeling and Agent Runtime use separately governed model pools. Cloud models are the V1
 default. Local models enter only after independent compatibility, capacity, security, observability
 and operations validation.

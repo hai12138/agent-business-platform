@@ -484,3 +484,23 @@ Real isolated PostgreSQL/TCP HTTP evidence is separate in the CP3 task record.
 Screenshots were inspected for scoped layout and H5 overflow, not human visual
 approval, real browser-to-API/SSO/Flowable integration, full Figma conformance or
 Gate A/B acceptance. Previous historical open items are not silently rewritten.
+
+### S6.1 — approved model metadata on existing surfaces
+
+CR-S6-001 A1+A2+A3 connects existing M01/M03/A02/M13 routes to the public
+`model-governance.v1` API in explicit models/policies/agents API modes. M01 reuses
+the registry table/detail/form with real save, revisions and disable; testing and
+gateway synchronization stay unavailable. M03 and Agent model policy save exact
+model/parent references and explicit unit-qualified constraints as policy drafts.
+The current Agent assembly reference is read-only here; saving a policy does not
+change or activate that assembly. No new route, sidebar, Figma node or dependency.
+
+All metadata remains unverified, credentials unresolved and projection non-effective.
+Complete reference counts remain unknown. Errors never become preview success;
+409 retains input, identity changes clear stale reads, and 403 closes the editor.
+
+Evidence: `.local/s6metadata-20261004/browser-1791093494603-a6237e31/` contains
+eight passing check groups and four screenshots of the actual App with public HTTP
+transport doubles. Scoped screenshots were inspected, not human-approved. Real
+isolated PG/TCP HTTP and API process restart checks are recorded separately in
+`docs/tasks/S6-S7-implementation.md`; browser SSO/provider and Gate A/B are not implied.

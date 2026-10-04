@@ -1,0 +1,117 @@
+# Model governance metadata — v1
+
+Authority: CR-S6-001 A1+A2+A3, approved 2026-10-04 04:51:11 UTC. This is
+non-executing metadata: no credential/provider access, verification, activation,
+scheduler, quota reservation, metering or paid call. Full approved field/limit and
+boundary specification: `docs/tasks/CR-S6-001-model-metadata.md`.
+
+## Identity and closed content
+
+Registry identities have immutable environment and monotonically increasing revision.
+Configurations and revision history are immutable. Disable appends a revision and
+records current denial without deleting history/exact references. No enable/delete.
+Policy scope/pool/environment/Agent ownership is immutable; one editable identity
+per `(scope,pool,environment,agent_id)` including null Agent for platform policies.
+Stale expected revisions return 409 without partial writes.
+
+Closed DTOs in `model_governance/domain.py` and `api.py` reject unknown fields.
+Invalid-payload responses never echo raw input. Model fields are name, provider,
+model_id, endpoint, type, location, environment and nullable credential_reference.
+Endpoints/references are metadata only: no DNS, network, lookup or secret read.
+Cloud requires HTTPS; HTTP is limited to a local loopback draft. Embedded userinfo,
+query, fragment and secret-value fields reject. A local draft is not local-model admission.
+
+Every record reports `verification_status=unverified`, `credential_status=unresolved`,
+`verified_capabilities=[]`, `runtime_eligible=false`, `effective=false`. Declared
+type/provider/name is not verified capability. `revision` is current;
+`selected_revision` identifies the returned immutable configuration. Historical
+reads show current disable state separately from historical content.
+
+Platform AI and Agent Runtime pools remain separate. Agent policy requires an exact
+platform/agent_runtime parent in the same environment and a stored Agent identity.
+References use `{resource_id,version}` with canonical positive decimal revision.
+Wrong-environment, disabled, unknown/latest/current/wildcard and incompatible declared
+model-type references reject. Incomplete/unverified draft references remain non-effective.
+No default model is inferred. Saving policy does not update Agent assembly; its
+existing exact-reference authoring/freeze contract and historical hashes stay unchanged.
+
+Limits have explicit concurrency/request/Token/seconds units. Optional money uses
+a nonnegative decimal string and explicit three-letter currency, without conversion
+or spending authorization. Missing is incomplete, not unlimited. Output cannot
+exceed context. Comparable child ceilings cannot exceed exact parent ceilings;
+currency mismatch rejects. Locality/fallback only tighten. The read-only constraint
+projection reports missing/unavailable facts and always remains non-effective.
+Current mandatory Data Egress restrictions are an additional runtime gate.
+
+## HTTP and current authority
+
+| Method / path | Input | Independent Platform action |
+| --- | --- | --- |
+| GET `/v1/model-registry` | limit, offset, optional environment | model_registry/read, per row |
+| POST `/v1/model-registry` | configuration, reason | model_registry/create |
+| GET `/v1/model-registry/{id}` | none | model_registry/read |
+| PUT `/v1/model-registry/{id}` | expected_revision, configuration, reason | model_registry/update |
+| GET `/v1/model-registry/{id}/revisions` | limit, offset | model_registry/read |
+| GET `/v1/model-registry/{id}/revisions/{revision}` | none | model_registry/read |
+| POST `/v1/model-registry/{id}/disable` | expected_revision, reason | model_registry/disable |
+| GET `/v1/model-policies` | limit, offset, optional pool/agent_id | model_policy/read, per row |
+| POST `/v1/model-policies` | configuration, reason | model_policy/create |
+| GET `/v1/model-policies/{id}` | none | model_policy/read |
+| PUT `/v1/model-policies/{id}` | expected_revision, configuration, reason | model_policy/update |
+| GET `/v1/model-policies/{id}/revisions` | limit, offset | model_policy/read |
+| GET `/v1/model-policies/{id}/revisions/{revision}` | none | model_policy/read |
+| GET `/v1/model-policies/{id}/constraint-projection` | none | model_policy/read |
+
+Existing verified Human sessions, closed middleware routes and the platform
+transaction/security latch apply. No request-supplied actor/role/scope/evidence is
+trusted. Create needs explicit installation-wide resource/environment authority;
+other actions use stored IDs and current grants. No inferred organization scope,
+ADMIN_ACTIONS/bootstrap expansion or Business grant. Service/AI cannot administer.
+Agent policy additionally requires exact existing TEST `agent_definition/read` or
+`update`; referenced models/parents require read access. PROD metadata is not PROD
+deployment or execution authority. Revocation applies on the next request.
+
+Pages return `{items,next_offset}`, no global total; raw ordered-ID pages are filtered
+by current read authority, so empty pages may have continuation. Limit 1–100,
+default 50; offset nonnegative. Unknown/duplicate query keys reject. Errors:
+401 authentication, 403 denied, 404 absent identity/revision, 409 conflict, 422
+invalid closed input, 503 unavailable protected service. No automatic write retry
+or Mock fallback; resolve uncertain writes by reading current/history.
+
+## Persistence, delivery and rollback
+
+0048 owns `platform_model_governance`, registry/registry_revision, shared Outbox
+and shared guards. 0049 depends on 0048 and 0031 Agent storage; it owns policy,
+policy_revision, policy_model_reference and policy_parent_reference. Earlier
+migrations are unchanged; construction never migrates or grants permission.
+
+Immutable histories, exact RESTRICT FKs, ownership guards and deferred current-
+revision/event/reference-completeness checks protect the write transaction. Changes,
+revision content, edges and Outbox commit together. `model-governance.v1` events are
+registry.created/revised/disabled and policy.created/revised. Payloads contain IDs,
+revision, operation, actor and trace; no configuration, endpoint or credential values.
+
+The existing EventDispatcher reads the explicit `model_governance` stream. Installed
+local consumer `model-metadata-journal` v1 records observations only. Operator
+registration is explicit; future_only skips history, replay_existing is explicit.
+The existing worker consumes supplied subscriptions and never registers/replays
+automatically. Delivery/inbox/attempts remain separate from immutable events;
+consumer effect and receipt roll back together. No network effect or model activation.
+
+Apply 0048 then 0049. Down 0049 then 0048 only in newly owned disposable fixtures;
+wrong order/unknown dependencies blocks and rolls back the transaction. 0049 leaves
+shared Outbox history owned by 0048. Operational rollback retains data/events and
+disables new entry or deploys a compatible enforcing build. No shared DB/volume reset.
+
+## Clients and acceptance limits
+
+Existing M01/M03/A02/M13 routes get real branches through VITE_MODE_MODELS=api,
+VITE_MODE_POLICIES=api and existing VITE_MODE_AGENTS=api as applicable. Authenticated
+transport is reused. No new route/sidebar/Figma edit. Preview stays separate and
+is not imported. Real connection/gateway controls remain disabled. Agent policy
+saves drafts and shows the existing assembly reference without changing it.
+
+Validation belongs to the task: real PG/TCP HTTP and API-process restart, browser
+transport doubles, human visual and external integration are distinct evidence.
+This contract does not claim S6 completion, model/SSO integration, Gate A/B, S7,
+channel E2E, physical storage restart/backup or V1 acceptance.

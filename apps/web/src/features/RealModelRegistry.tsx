@@ -1,0 +1,54 @@
+import {useCallback,useState,useSyncExternalStore} from 'react';
+import {accessToken} from '../data/access';
+import {DataError,type RecordModel} from '../data/contracts';
+import {ModelGovernanceClient,type MetadataRecord,type ModelConfiguration} from '../data/model-governance';
+import {platform} from '../data/service';
+import {Alert,Button,Card,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Textarea} from '../ui/components';
+import {Link,useLocation} from '../ui/router';
+import {ModelRegistryView} from './ModelRegistryView';
+import {useRuntimeRead} from './RuntimeInteraction';
+
+const client=new ModelGovernanceClient(platform.http);
+const initial:ModelConfiguration={name:'',provider:'OpenAI-compatible',model_id:'',endpoint:'',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
+export function ModelSettingsNavigation({policy=false}:{policy?:boolean}){return <nav className="security-module-tabs" aria-label="模型设置"><Link className={!policy?'active':''} href="/settings/models">模型配置</Link><Link className={policy?'active':''} href="/settings/model-policy">平台模型策略</Link><Link href="/settings/models?view=gateway">网关状态</Link></nav>;}
+export function RealModelRegistry({id}:{id?:string}){
+  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+  return <RegistrySession key={generation+':'+(id??'')} id={id} generation={generation}/>;
+}
+function adapt(row:MetadataRecord<ModelConfiguration>):RecordModel{return {id:row.id,module:'models',name:row.configuration.name,status:row.disabled?'disabled':'Draft',description:'未验证模型草稿',revision:row.revision,updatedAt:row.updated_at,source:'api',fields:{...row.configuration,credential_reference:row.configuration.credential_reference??'',credential_ref:row.configuration.credential_reference??'',health:'unverified',verified_capabilities:'[]',model_revision:row.revision},links:[]};}
+function RegistrySession({id,generation}:{id?:string;generation:number}){
+  const location=useLocation(),gateway=new URLSearchParams(location.split('?')[1]).get('view')==='gateway';
+  const read=useCallback(()=>client.models(),[]),state=useRuntimeRead(read);
+  const [selectedId,setSelected]=useState(id??''),[editing,setEditing]=useState<MetadataRecord<ModelConfiguration>>();
+  const [form,setForm]=useState(initial),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|''>('');
+  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+  const [history,setHistory]=useState<MetadataRecord<ModelConfiguration>[]>([]);
+  const selected=state.data?.find(row=>row.id===selectedId)??(id?undefined:state.data?.[0]);
+  const historyRead=useCallback(()=>selected?client.history<ModelConfiguration>('model-registry',selected.id):Promise.resolve([]),[selected]);
+  const revisions=useRuntimeRead(historyRead);
+  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditing(record);setForm(record?structuredClone(record.configuration):{...initial});setReason('');setError('');setHistory([]);setModal('edit');};
+  const current=()=>generation===accessToken.snapshot();
+  async function save(){if(busy||!reason.trim())return;setBusy(true);setError('');try{
+    const result=modal==='disable'&&editing?await client.disable(editing,reason):await client.save('model-registry',form,reason,editing);
+    if(!current())return;setSelected(result.id);setModal('');setNotice('配置已保存；修订 '+result.revision+'，未验证、不可运行');state.reload();
+  }catch(e){if(current()){if(e instanceof DataError&&e.code==='permission'){setModal('');setEditing(undefined);setForm({...initial});setHistory([]);setNotice(e.message);state.reload();}else setError(e instanceof Error?e.message:'保存失败；输入已保留');}}finally{if(current())setBusy(false);}}
+  const unavailable=()=>setNotice('真实模型验证和网关接入尚未启用；本页只保存配置。');
+  return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型配置和不可变修订；保存不会调用模型。" actions={<><Button variant="secondary" disabled>批量测试连接</Button><Button onClick={()=>open()}>新增模型</Button></>}/><ModelSettingsNavigation/>
+    <Alert>未验证、不可运行。凭据只保留非秘密引用；真实连接测试尚未启用。</Alert>{notice&&<Alert>{notice}</Alert>}
+    {gateway?<Card title="网关状态"><Alert>尚未接入真实网关；没有连通或健康证明。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??''} onReload={state.reload} selected={selected?adapt(selected):undefined} onSelect={setSelected} onTest={unavailable} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
+    {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={revisions.error} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
+    <Modal width={680} open={!!modal} title={modal==='disable'?'模型停用影响':editing?'编辑模型 · 修订草稿':'新增模型'} onClose={()=>{if(!busy)setModal('');}}>
+      <div className="stack">{modal==='disable'?<Alert>停用后当前引用不可用于后续执行。原配置、修订与引用记录保留；完整依赖统计尚未接入。</Alert>:<div className="grid-2">
+        {([['provider','Provider / 兼容协议'],['name','显示名称'],['model_id','Model ID'],['endpoint','Base URL']] as const).map(([key,label])=><Field key={key} label={label} required><Input value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/></Field>)}
+        <Field label="运行环境"><Select disabled={!!editing} value={form.environment} onChange={e=>setForm({...form,environment:e.target.value as ModelConfiguration['environment']})}><option>TEST</option><option>PROD</option></Select></Field>
+        <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
+        <Field label="模型类型"><Select value={form.type} onChange={e=>setForm({...form,type:e.target.value as ModelConfiguration['type']})}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type}>{type}</option>)}</Select></Field>
+        <Field label="凭据引用" hint="可留空；只填写非秘密 credential:// 引用，不能填写密钥。"><Input value={form.credential_reference??''} onChange={e=>setForm({...form,credential_reference:e.target.value||null})}/></Field>
+      </div>}
+      <Field label="修订说明" required><Textarea value={reason} onChange={e=>setReason(e.target.value)}/></Field>{error&&<Alert tone="red">{error}</Alert>}
+      {!!history.length&&<Alert>服务器当前修订 {history.at(-1)?.selected_revision}；原输入保留，请关闭后重新选择当前配置并核对。</Alert>}
+      {error&&editing&&<Button variant="secondary" onClick={async()=>{try{const rows=await client.history<ModelConfiguration>('model-registry',editing.id);if(current())setHistory(rows);}catch(e){if(current())setError(String(e));}}}>读取当前修订并保留输入</Button>}
+      <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={()=>setModal('')}>取消</Button><Button busy={busy} disabled={!reason.trim()} onClick={()=>void save()}>{modal==='disable'?'确认停用':'保存配置'}</Button></footer></div>
+    </Modal>
+  </div>;
+}

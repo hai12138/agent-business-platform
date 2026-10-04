@@ -29,6 +29,12 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S6-001 A1+A2+A3 was explicitly approved on 2026-10-04 at 04:51:11 UTC.
+It authorizes bounded Model Registry/Platform/Agent policy metadata, independent
+administration grants and additive platform persistence. Drafts remain unverified,
+non-effective and unusable for model execution. Exact scope:
+`docs/tasks/CR-S6-001-model-metadata.md` and `contracts/model-governance.v1.md`.
+
 CR-S5-002 A1+A2 was explicitly approved on 2026-09-24. Opt-in Blueprint v4 distinguishes
 Business-owned authorization requirements from exact-version live grants. Confirmation/freeze
 never grants execution; legacy v1-v3 and unresolved references remain unchanged. Exact scope:
