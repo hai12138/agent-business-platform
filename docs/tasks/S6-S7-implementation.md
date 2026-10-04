@@ -185,3 +185,25 @@ S5 overall remains FAIL, Gate A NOT_PASSED, Gate B NOT_STARTED. S6 overall and S
 remain incomplete; knowledge/plugin storage and public contracts require the next
 concrete CR. Next ready: prepare that bounded decision packet without implementing
 its new permissions, storage, ingestion/retrieval or plugin execution in advance.
+
+## Next decision packet
+
+S6.1 implementation commit: `8bafc1d2d2f4e04c6ee0aa4e9c59b82d1d7cb723`.
+The worktree after that commit contained only the 41 protected paths.
+
+`CR-S6-002-content-lifecycle.md` now proposes A1+A2+A3: independent File storage,
+explicit Knowledge draft ingestion, durable local UTF-8 text processing, literal
+retrieval/exact citations and draft human verification on existing Knowledge pages.
+It names exact routes/actions, 0050–0052 storage ownership, limits, retry/lease,
+current access, UI availability, rollback and real validation. It is NOT APPROVED.
+No dependent source/schema/permission changes were made while preparing it.
+
+The proposed local text mode does not represent vector/RAG, Knowledge publication,
+Business requirement satisfaction or complete S6. It keeps required follow-ups for
+contextual Attachment, publication/binding/runtime access and Generic Plugin execution
+visible. RAGFlow remains a non-consumable candidate and no real model call is allowed.
+Recommendation: approve this concrete content batch to proceed without dependencies
+or model egress. Alternative: first prepare separate RAGFlow promotion/model-admission
+evidence. Decision is required by EXECUTION_PROTOCOL for the new public contracts,
+permissions, storage and conditional UI availability; there is no automatic-review
+rejection and no request to reauthorize the already completed S6.1 work.
