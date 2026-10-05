@@ -1,3 +1,4 @@
+import {describeConfiguration,configurationLabels} from './business-configuration-view';
 import type { RecordModel } from './contracts';
 import type { BusinessBlueprint,BusinessVersion } from './business-modeling-contract';
 import { adaptBusiness,proposalDefinition } from './business-api';
@@ -16,7 +17,7 @@ export function describeDefinition(blueprint:BusinessBlueprint):Record<string,st
   transitions:blueprint.transitions.map(t=>(blueprint.statuses.find(s=>s.id===t.from_id)?.label??t.from_id)+' → '+(blueprint.statuses.find(s=>s.id===t.to_id)?.label??t.to_id)).join('；')||'无状态映射',
   requirements:blueprint.requirements.map(r=>r.description+' / '+r.kind).join('；')||'无资源需求',
   bindings:blueprint.bindings.map(b=>b.reference.resource_id+' @ '+b.reference.version).join('；')||'无已确认绑定',
-  configuration:[...blueprint.configuration.sla.map(s=>(blueprint.workflow?.nodes.find(n=>n.id===s.node_id)?.name??s.node_id)+'：'+s.deadline_minutes+' 分钟'),...blueprint.configuration.triggers.map(t=>t.name+'（'+t.kind+'）'),...blueprint.configuration.notifications.map(n=>n.event_name+'：'+n.message),'插件 '+blueprint.configuration.plugins.length+' · 指标 '+blueprint.configuration.metrics.length+' · 视图 '+blueprint.configuration.views.length].join('；'),
+  configuration:Object.entries(describeConfiguration(blueprint.configuration)).map(([key,value])=>configurationLabels[key as keyof typeof configurationLabels]+'：'+value).join('\n'),
   capabilities:blueprint.capabilities.map(c=>c.name+' / '+c.kind+' / '+c.version).join('；')||'无能力声明',
   permission_policies:blueprint.permission_policies.map(p=>p.resource_id+' @ '+p.version).join('；')||'无权限引用',
  };

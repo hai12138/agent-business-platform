@@ -503,3 +503,16 @@ The separate public-image Scout metadata approval produced the bounded offline r
 approved temporary WSL memory=8 GiB for one locked RAGFlow acquisition, swap unchanged,
 after completed tests and verified owned-PG backup/recovery; restore original configuration
 and task services afterward. No engine startup or model/provider authority is implied.
+
+
+## 2026-10-05 C5 existing-page configuration/dependency evidence
+
+`S6-plugin-page-evidence.md` completes the authorized B18/B12 minimal page package using
+existing typed Business snapshots and read APIs: full operating-configuration differences,
+exact dependency references, truthful source/conflict evidence and stale/identity/navigation
+isolation. It adds no global registry/executor, permission, public contract, dependency or
+migration. Validation: 512 frontend tests, 68 applicable real-PG/ASGI backend checks, nine
+transport-double browser groups and 29 anti-drift checks plus negative self-test. This is
+metadata/evidence display, not C5 runtime acceptance. The concrete remaining public-contract
+gap is per-reference identity when readiness facts share a path; a minimal CR is proposed in
+the task record but not implemented. Resource operations/model calls remain deferred.

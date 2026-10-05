@@ -143,10 +143,25 @@ export class BusinessModelingRepository {
  async readiness(id:string):Promise<BusinessReadiness>{
   const row=object(await this.transport.request('/businesses/'+platformId(id)+'/readiness'));
   if(!Array.isArray(row.facts)||typeof row.design_ready!=='boolean'||typeof row.test_ready!=='boolean'||row.production_ready!==false)throw new DataError('validation','准备状态回执无效');
+  if(!['authoritative','synthetic'].includes(String(row.evidence_origin))||row.facts.some(value=>{const fact=object(value);return typeof fact.key!=='string'||typeof fact.detail!=='string'||!['Confirmed','NeedsConfirmation','MissingDependency','Conflict','NotApplicable','Ready'].includes(String(fact.state));}))throw new DataError('validation','准备状态事实无效');
   const ready=row as unknown as Readiness;
   const states:Record<string,string>={NeedsConfirmation:'Needs Confirmation',MissingDependency:'Missing Dependency',NotApplicable:'Not Applicable'};
   const facts=ready.facts.map(f=>({label:f.key,state:states[f.state]??f.state,detail:f.detail}));
-  return {facts,confirmed:facts.filter(f=>['Confirmed','Ready','Not Applicable'].includes(f.state)).length,total:facts.length,design:ready.design_ready,test:ready.test_ready,production:false};
+  return {facts,evidenceOrigin:ready.evidence_origin,confirmed:facts.filter(f=>['Confirmed','Ready','Not Applicable'].includes(f.state)).length,total:facts.length,design:ready.design_ready,test:ready.test_ready,production:false};
+ }
+ async dependencies(id:string):Promise<import('./business-modeling-contract').Dependency[]>{
+  const rows=await this.transport.request('/businesses/'+platformId(id)+'/dependencies');
+  if(!Array.isArray(rows))throw new DataError('validation','依赖响应无效');
+  return rows.map(value=>{const row=object(value);platformId(row.resource_id);
+   if(!['kind','version','path'].every(key=>typeof row[key]==='string'&&row[key].trim()))throw new DataError('validation','精确依赖引用无效');
+   return {kind:row.kind as string,resource_id:row.resource_id as string,version:row.version as string,path:row.path as string};
+  });
+ }
+ async inspection(record:RecordModel):Promise<BusinessReadiness>{
+  const [readiness,dependencies]=await Promise.all([this.readiness(record.id),this.dependencies(record.id)]);
+  const current=await this.get(record.id);
+  if(current.id!==record.id||current.revision!==record.revision)throw new DataError('conflict','业务修订已变化，请重新读取当前业务后检查');
+  return {...readiness,dependencies};
  }
  async reject(record:RecordModel,proposal:RecordModel){
   if(proposal.fields.target!==record.id||proposal.status!=='Needs Confirmation')throw new DataError('conflict','提案已关闭或不属于当前业务');

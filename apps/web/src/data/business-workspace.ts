@@ -11,7 +11,7 @@ export interface BusinessNode { id: string; name: string; kind: 'human' | 'actio
 export interface BlueprintGraph { lanes?:{id:string;label:string;top:number;height:number}[];nodes:{id:string;nodeId?:string;label:string;kind:'task'|'condition'|'terminal'|'group'|'resource';tone:'blue'|'green'|'red'|'amber'|'purple';x:number;y:number;w:number;h:number}[];edges:{id:string;points:[number,number][];label?:string;labelAt?:[number,number];tone?:'red'|'amber';dashed?:boolean}[] }
 export interface Blueprint { nodes: BusinessNode[]; fields: BusinessField[]; requiredKnowledge: string[]; extraDependencies: string[]; permission: string; rules: string; sla: string;projections?:Partial<Record<'roles'|'capability'|'data',BlueprintGraph>> }
 export interface ReadinessFact { label: string; state: string; detail: string }
-export interface BusinessReadiness { facts: ReadinessFact[]; confirmed: number; total: number; design: boolean; test: boolean; production: boolean }
+export interface BusinessReadiness { dependencies?:import('./business-modeling-contract').Dependency[]; evidenceOrigin?:'authoritative'|'synthetic'; facts: ReadinessFact[]; confirmed: number; total: number; design: boolean; test: boolean; production: boolean }
 export interface BusinessCapabilityDeclaration {name:string;code:string;version:string;kind:'Query'|'Action'|'Event';input:string;output:string;permission:string;precondition:string;executionBinding:string}
 const draftIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Location of the current Active Draft designer. Navigation only: no draft, blueprint, or revision write. */

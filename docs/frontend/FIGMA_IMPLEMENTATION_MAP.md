@@ -558,3 +558,15 @@ by actor/Instance-scoped receipts, never automatic resend or navigation retarget
 See `docs/tasks/S6-instance-attachments.md` and `contracts/contextual-attachments.v1.md`.
 Browser transport-double evidence covers real runtime Web/H5 components; human visual and
 real SSO/browser-to-backend acceptance remain explicitly separate.
+
+
+## 2026-10-05 bounded C5 evidence closure — B12 / B18
+
+Existing B18 (`152:1161`) comparison keeps Modal/Table/Alert composition and adds complete
+stored plugin/configuration, trigger, SLA/calendar, notification, metric/view details and typed
+exact dependency snapshots. Existing B12 (`147:996`) checks and Frozen detail reuse Table/Status
+for current/captured references and source-labelled server facts. No route, global plugin
+sidebar, new mutation CTA or Figma edit. Shared paths do not imply one-to-one resource status.
+`docs/tasks/S6-plugin-page-evidence.md` owns scope, commands and evidence: nine explicit
+transport-double browser groups and screenshots, 29 anti-drift checks plus negative self-test.
+Automated screenshot inspection is not human visual approval or real plugin execution.

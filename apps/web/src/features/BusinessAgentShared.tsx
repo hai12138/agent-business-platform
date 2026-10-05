@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import {accessToken} from '../data/access';
+import {platform} from '../data/service';
+import {BusinessDependencyEvidence} from './BusinessDependencyEvidence';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { RecordModel } from '../data/contracts';
 import type { Blueprint, BusinessReadiness } from '../data/business-workspace';
 import { businessWorkspace } from '../data/business-workspace';
@@ -12,9 +15,11 @@ export function useWorkspaceCommand(refresh:()=>void) {
   return {busy,notice,error,run,feedback:<>{error&&<Alert tone="red">{error}</Alert>}{notice&&<Toast onClose={()=>setNotice('')}>{notice}</Toast>}</>};
 }
 export function useBusinessReadiness(record:RecordModel|undefined) {
-  const [value,setValue]=useState<BusinessReadiness>(),[error,setError]=useState('');
-  useEffect(()=>{let active=true;if(record)void businessWorkspace.readiness(record).then(data=>{if(active){setValue(data);setError('');}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:'准备状态加载失败');});return()=>{active=false;};},[record]);
-  return {value,error};
+  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+  const context=useMemo(()=>({record,generation}),[record,generation]);
+  const [result,setResult]=useState<{context:typeof context;value?:BusinessReadiness;error:string}>();
+  useEffect(()=>{let active=true;if(record)void (record.source==='api'?platform.http.businesses.inspection(record):businessWorkspace.readiness(record)).then(value=>{if(active)setResult({context,value,error:''});}).catch(reason=>{if(active)setResult({context,error:reason instanceof Error?reason.message:'准备状态加载失败'});});return()=>{active=false;};},[context,record]);
+  return result?.context===context?{value:result.value,error:result.error}:{value:undefined,error:''};
 }
 export function BusinessTabs({id,view}:{id:string;view:string}) {return <nav className="tabs formal-tabs" aria-label="业务详情">{[['overview','概览',''],['designer','Designer','/designer'],['capabilities','Capability','/capabilities'],['knowledge','数据与知识','/knowledge'],['versions','版本','/versions']].map(([key,label,suffix])=><Link className={view===key?'active':''} key={key} href={'/businesses/'+id+suffix}>{label}</Link>)}</nav>;}
 export function AgentTabs({id,view}:{id:string;view:string}) {return <nav className="tabs formal-tabs" aria-label="Agent详情">{[['overview','概览',''],['builder','Builder','/builder'],['capabilities','Capability','/capabilities'],['knowledge','知识','/knowledge'],['model-policy','模型策略','/model-policy'],['testing','测试','/testing'],['versions','版本','/versions'],['releases','发布','/releases']].map(([key,label,suffix])=><Link className={view===key?'active':''} key={key} href={key==='testing'?'/testing?agent='+id:key==='releases'?'/releases?agent='+id:'/agents/'+id+suffix}>{label}</Link>)}</nav>;}
@@ -25,4 +30,4 @@ export function BlueprintProjection({blueprint,roles,capabilities,view,selected,
   if(view==='data')return <div className="formal-projection" aria-label="业务数据流图"><div className="projection-root">业务资料表单 · {blueprint.fields.length} 个字段</div><div className="projection-branches">{blueprint.fields.map(field=><div className="projection-node tone-blue" key={field.id}>{field.name}<small>{field.code} · {field.sensitive?'默认脱敏':field.type}</small></div>)}</div><div className="projection-root">已确认输入快照 → 标准请求契约</div><div className="projection-branches">{blueprint.nodes.filter(node=>node.kind!=='human').map(node=><button className="projection-node tone-green" key={node.id} onClick={()=>onSelect?.(node.id)}>{node.name}<small>{node.mode==='internal'?'平台记录':node.mode==='hybrid'?'平台记录 + 外部执行':'API映射 → 可信事件'}</small></button>)}</div><div className="projection-foot">业务记录与结果 · 与同一 Blueprint 版本一致</div></div>;
   return <div className="formal-flow" aria-label={view==='roles'?'业务角色泳道':'业务流程投影'}><span className="flow-terminal">开始</span>{blueprint.nodes.map(node=><div className={'flow-lane '+(selected===node.id?'selected':'')} key={node.id}>{view==='roles'&&<small>{roles.find(role=>role.id===node.roleRef)?.name??'待确认角色'}</small>}<span className="flow-arrow" aria-hidden="true">↓</span><Button variant="secondary" className={'flow-node node-'+node.kind} onClick={()=>onSelect?.(node.id)}>{node.name}{node.kind==='reminder'&&<small>{node.hours} 小时后提醒</small>}</Button>{node.precondition&&<small className="flow-condition">{node.precondition}</small>}</div>)}<span className="flow-arrow" aria-hidden="true">↓</span><span className="flow-terminal">完成</span></div>;
 }
-export function ReadinessPanel({value}:{value:BusinessReadiness|undefined}) {return <Card title="业务版本发布检查"><ReadinessSummary value={value}/><div className="stack spaced">{value?.facts.map(fact=><div className="formal-fact" key={fact.label}><div><strong>{fact.label}</strong><small>{fact.detail}</small></div><Status value={fact.state}/></div>)}</div></Card>;}
+export function ReadinessPanel({value,error}:{value:BusinessReadiness|undefined;error?:string}) {return <Card title="业务版本发布检查">{error?<Alert tone="red">{error}</Alert>:<ReadinessSummary value={value}/>}{value?.evidenceOrigin&&<p className="muted">检查证据：{value.evidenceOrigin==='synthetic'?'合成验证，不代表真实资源执行':'当前服务事实'}</p>}{value?.dependencies&&<BusinessDependencyEvidence rows={value.dependencies}/>}<div className="stack spaced">{value?.facts.map((fact,index)=><div className="formal-fact" key={fact.label+':'+index}><div><strong>{fact.label}</strong><small>{fact.detail}</small></div><Status value={fact.state}/></div>)}</div></Card>;}
