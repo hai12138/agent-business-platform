@@ -48,6 +48,7 @@ from .capability.service import CapabilityRegistry
 from .content.admission import KnowledgeProfiles
 from .content.api import content_error
 from .content.api import router as content_router
+from .content.attachment_api import router as attachment_router
 from .content.configuration import LocalKnowledgeConfiguration
 from .content.configuration_service import build_configured_generation_service
 from .content.configured_processing import ConfiguredProcessingService
@@ -187,6 +188,7 @@ def create_app(
     application.include_router(analyst_router)
     application.include_router(model_governance_router)
     application.include_router(content_router)
+    application.include_router(attachment_router)
     application.add_exception_handler(ContentError, content_error)
     application.add_exception_handler(MetadataError, metadata_error)
     application.add_exception_handler(AgentError, agent_error)

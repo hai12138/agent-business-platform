@@ -552,6 +552,19 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/conversations/[^/]+/messages", path
     ):
         return _Route(None)
+    if method in ("GET", "POST") and re.fullmatch(
+        r"/v1/conversations/[^/]+/attachments", path
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/conversations/[^/]+/(?:attachments/[^/]+(?:/content)?|attachment-receipts/[^/]+)",
+        path,
+    ):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/conversations/[^/]+/attachments/[^/]+/remove", path
+    ):
+        return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/conversations/[^/]+/turns/[^/]+(?:/(?:interaction|operations))?", path
     ):

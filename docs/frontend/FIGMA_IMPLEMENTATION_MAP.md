@@ -528,3 +528,19 @@ reply are test fixtures. Create/upload/source capture, exact history, page reloa
 receipt recovery, revision conflict/input retention and actual grant revocation pass.
 Scoped screenshots were inspected, not human-approved or full Figma/SSO/engine/Gate
 acceptance. Details and limits: `docs/tasks/S6-content-platform-wiring.md`.
+
+
+### 2026-10-05 C4A private Conversation attachments
+
+U06/G06 intent is connected on the existing real `/conversation/:agentId` and `/h5`
+conversation surfaces through shared `ConversationAttachments`, Modal/Field/Table and
+original-byte File transport. Upload, explicit association, original download, confirmed
+terminal removal and actor/original-context receipt recovery are separate operations.
+Current owner/entry/File authority and exact stored Agent Version/hash remain server-owned.
+No formal board, navigation, preview implementation or Instance permission is changed.
+
+Seven HTTP transport-double browser groups cover Web/H5, response loss, reload, navigation,
+confirmation cancellation, download and current-session denial. The backend separately
+uses real owned PG/TCP HTTP; browser-to-real-backend/SSO and human visual approval are not
+claimed by this fixture. The H5 shared table retains horizontal scrolling. Evidence and
+remaining Instance authority decision: `docs/tasks/S6-contextual-attachments.md`.

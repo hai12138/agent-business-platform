@@ -13,6 +13,7 @@ import { agentWorkHref, globalWorkHref } from '../ui/runtime-navigation';
 import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
+import { ConversationAttachments } from './ConversationAttachments';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成，请重试';
 const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
@@ -284,6 +285,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       {pendingInvocation && !receiptWaiting && receipt?.state !== 'succeeded' && receipt?.state !== 'failed' && receipt?.state !== 'outcome_unknown' && <Button variant="secondary" disabled={busy} onClick={() => setReceiptRead(value => value + 1)}>重新读取回执</Button>}
       {error && <Alert tone="red">{error}</Alert>}
       {!historyReady && error && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => setHistoryRead(value => value + 1)}>重新读取会话历史</Button>}
+      {conversation && subjectId && historyReady && <ConversationAttachments conversation={conversation.id} actor={subjectId} />}
       <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={!historyReady || busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!historyReady || !text.trim() || busy || actionOpen}>发送</Button></div></form>
     </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开 My Work</Link></Card></aside></div>}
   </RuntimeEndUserFrame>;

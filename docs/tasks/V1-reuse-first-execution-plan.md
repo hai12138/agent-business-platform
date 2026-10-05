@@ -473,3 +473,20 @@ approval review rejected the settings-file read as potentially sensitive. No eng
 startup, resource/security change, scan invocation, secret or model call followed.
 Independent C4 contextual Attachment remains next ready after this bounded checkpoint;
 engine/model/resource approvals remain separate. Do not add another admission-only layer.
+
+
+## 2026-10-05 C4A Conversation attachment continuation
+
+Explicit coordinator continuation implements the private Conversation subset in
+[S6-contextual-attachments.md](S6-contextual-attachments.md): current owner/entry/File
+intersection, immutable File/context references, additive isolated 0056, Web/H5 upload,
+explicit association/download/removal and scoped unknown-receipt recovery. It reuses
+existing storage, security transactions and UI; it does not ingest Knowledge or send to
+models. The task record owns commands, evidence and bounded acceptance.
+
+The remaining Instance subset needs explicit `business_attachment/read,attach,detach`
+authority and current instance data-scope intersection; its complete minimal packet is
+in that record and has been reported to the coordinator. No catalog/grant/Instance schema
+was installed. Four images remain acquired; RAGFlow resource margin and scan-metadata
+permission remain unresolved. No more automatic pull, settings read, scan or startup.
+Gate A remains NOT_PASSED and Gate B NOT_STARTED; stop at the authorized C4A checkpoint.

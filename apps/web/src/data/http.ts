@@ -10,14 +10,15 @@ export class HttpRepository implements Repository {
   readonly businesses=new BusinessModelingRepository(this);
   readonly integrations=new IntegrationRepository(this);
   constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init),private token:MemoryAccessToken=accessToken) {}
-  async request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
+  async request(path: string, method = 'GET', body?: unknown, responseType: 'json'|'blob' = 'json'): Promise<unknown> {
     let response: Response;
     const bearer=this.token.read();
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15000) }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
     if (!response.ok) {if(response.status===401)this.token.clear();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');}
-    return response.status === 204 ? undefined : response.json();
+    return response.status === 204 ? undefined : responseType === 'blob' ? response.blob() : response.json();
   }
+  async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}
   async list(module: Module): Promise<RecordModel[]> { if(module==='data-sources'||module==='capabilities')return this.integrations.list(module); if(module==='businesses')return this.businesses.list(); if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', module + ' 列表读取尚未提供 API Contract；完整预览请使用 Mock/Hybrid'); }
   async get(module: Module, id: string): Promise<RecordModel> { if(module==='data-sources'||module==='capabilities')return this.integrations.get(module,id); if(module==='businesses')return this.businesses.get(id); if(module==='platform-roles'||module==='business-roles')return adaptRole(module,await this.request('/'+module+'/'+platformId(id)));if(module==='users')return adaptUser(await this.request('/platform-users/'+platformId(id)));throw new DataError('unsupported', module + '/' + id + ' 详情读取尚未提供 API Contract'); }
   async create(module: Module, input: RecordInput): Promise<RecordModel> {

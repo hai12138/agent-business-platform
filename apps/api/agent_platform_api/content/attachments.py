@@ -1,0 +1,52 @@
+"""Private Conversation references, never Business facts or implicit model input."""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from agent_platform_api.business.domain import Definition
+
+
+class AttachFile(Definition):
+    file_id: UUID
+    purpose: str = Field(min_length=1, max_length=500)
+    expected_conversation_revision: int = Field(strict=True, ge=1)
+    idempotency_key: UUID
+
+
+class RemoveAttachment(Definition):
+    expected_revision: int = Field(strict=True, ge=1)
+    expected_conversation_revision: int = Field(strict=True, ge=1)
+    idempotency_key: UUID
+
+
+class AttachmentRecord(Definition):
+    id: UUID
+    conversation_id: UUID
+    owner_id: UUID
+    agent_version_id: UUID
+    agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    file_id: UUID
+    file_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    purpose: str
+    revision: Literal[1, 2]
+    state: Literal["attached", "removed"]
+    created_at: datetime
+    removed_at: datetime | None = None
+
+
+class AttachmentPage(Definition):
+    items: tuple[AttachmentRecord, ...]
+    next_offset: int | None
+
+
+class AttachmentReceipt(Definition):
+    idempotency_key: UUID
+    operation: Literal["attach", "remove"]
+    conversation_id: UUID
+    attachment_id: UUID
+    accepted_revision: Literal[1, 2]
+    event_id: UUID
+    created_at: datetime

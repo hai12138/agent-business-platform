@@ -99,10 +99,10 @@ export class ContentClient {
     const key=crypto.randomUUID();this.rememberUpload({...saved,association_key:key});
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
-  async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD'){
+  async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD',key:string=crypto.randomUUID()){
     const type=file.name.toLowerCase().endsWith('.md')?'text/markdown':'text/plain';
     if(!(/\.(txt|md)$/i).test(file.name)||!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation','当前有限验证范围只接受符合容量边界的 TXT / Markdown；PDF/DOCX 等待引擎准入');
     const generation=this.token.snapshot();const data=new Uint8Array(await file.arrayBuffer());if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');let binary='';for(const value of data)binary+=String.fromCharCode(value);
-    return this.command('file.create',null,{name:file.name,media_type:type,environment,content_base64:btoa(binary)});
+    return this.command('file.create',null,{name:file.name,media_type:type,environment,content_base64:btoa(binary)},key);
   }
 }
