@@ -164,3 +164,46 @@ no new 8GB/4GB attempt is to occur before complete restoration and a consolidate
 
 Official CLI references: [normal stop](https://docs.docker.com/reference/cli/docker/desktop/stop/)
 and [normal start](https://docs.docker.com/reference/cli/docker/desktop/start/).
+
+
+### Original task services restored, 2026-10-05 07:09 UTC
+
+Status: PASS_WITH_LIMITATIONS for the bounded recovery. The user reported manually restored
+Docker at 07:04 UTC and the coordinator authorized completion of the original restoration.
+The manual repair method was not supplied; no endpoint rename, Docker configuration change
+or other manual action is inferred or repeated. This completion supersedes the operational
+blocker above while preserving its original evidence.
+
+Read-only preflight confirmed Docker Desktop 4.48.0 / Engine 28.5.1 / linux amd64;
+`.wslconfig` remained absent. Both exact original task containers were exited. Their IDs,
+image IDs, commands, labels, network modes, tmpfs and read-only workspace mount matched the
+preserved snapshot. Both archive hashes, the reviewed original `pg-preserve.py` and all
+41 protected paths plus nine archived originals were checked before mutation. The older
+`checkpoint-status.json` was read and retained as historical evidence; it predates the
+completed implementation commits and is not the current task verdict.
+
+Only `contentclose-20261004-recheck-pg` was started first. It contained exactly the expected
+`postgres` and `s1_identity_test` databases, both owned by `s1_identity_test`, with zero
+non-system relations and no other client sessions. No new data conflict was found. Running
+`python .local/s6-instance-attachment-20261005/pg-preserve.py restore` restored both retained
+custom archives without clean/drop/reset. Each normalized full logical dump matched its
+original SHA-256 `72a27c4312bb8103bb92ff7d884024a720c9d4c21da969133b36d36678299a29`.
+
+The exact original `contentclose-20261004-recheck-runner` was then started. `pg_isready`
+passed on 55432 and the runner's existing DSN established a read-only psycopg connection to
+the expected database/user/port. Both original containers are running; logical fingerprints
+were checked again afterward. All original 19 container IDs, eight image IDs and one volume
+name remain present, with unchanged counts. Effective Docker RAM is 16,657,330,176 bytes
+(approximately the original 15.51 GiB) and swap is the original 4 GiB, unused. No other
+historical container was started. No memory/swap/config/security/endpoint operation,
+image download, engine candidate startup or new feature implementation occurred this turn.
+
+Evidence in the ignored task folder: `recovery-resume-preflight.json`,
+`pg-before-original-restore.json`, `pg-backup/restored.json`, `recovery-completed.json` and
+`*-after-recovery.jsonl`. Backups and earlier failure evidence are retained. This restores
+an empty post-test snapshot; it does not certify populated production recovery, real SSO,
+model calls or Gate A/B. Existing implementation regression results are unchanged; only
+necessary resource/connection/fingerprint checks and document validation were rerun.
+No unresolved recovery conflict remains. Gate A NOT_PASSED; Gate B NOT_STARTED;
+GATE-DEP-01 BLOCKED. Stop after the recovery handoff; next plugin-page scope is a proposal,
+not an automatic new implementation.
