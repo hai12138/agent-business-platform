@@ -490,3 +490,16 @@ in that record and has been reported to the coordinator. No catalog/grant/Instan
 was installed. Four images remain acquired; RAGFlow resource margin and scan-metadata
 permission remain unresolved. No more automatic pull, settings read, scan or startup.
 Gate A remains NOT_PASSED and Gate B NOT_STARTED; stop at the authorized C4A checkpoint.
+
+
+## 2026-10-05 C4B Instance attachment approval and implementation
+
+User 02:08:18 UTC approved independent `business_attachment/read,attach,detach` with
+stored Instance/TEST/exact-version and File intersection, creator-only detach and terminal
+read-only. `S6-instance-attachments.md` owns its implementation and evidence; this supersedes
+the pending Instance decision above without widening grants or introducing new roles.
+The separate public-image Scout metadata approval produced the bounded offline report
+`S6-public-image-scout-triage.md`; candidate promotion remains blocked. User 02:30:08 UTC
+approved temporary WSL memory=8 GiB for one locked RAGFlow acquisition, swap unchanged,
+after completed tests and verified owned-PG backup/recovery; restore original configuration
+and task services afterward. No engine startup or model/provider authority is implied.

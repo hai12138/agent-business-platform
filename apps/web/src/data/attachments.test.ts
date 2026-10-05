@@ -62,3 +62,37 @@ describe('conversation attachment recovery',()=>{
     const f=fixture();f.known();const client=f.client();await client.upload(file,caps,1);expect(client.pending()).toBe('ready');expect(f.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);await client.attach('purpose');expect(client.pending()).toBeNull();
   });
 });
+
+
+describe('instance attachment boundary',()=>{
+  function instanceFixture(){
+    const f=fixture();let terminal=false,creator=actor,deny=false;const calls:unknown[]=[];
+    const attachment={id:fileId,instance_id:context,creator_id:actor,business_id:actor,business_version_id:context,business_hash:'b'.repeat(64),file_id:fileId,file_sha256:'a'.repeat(64),purpose:'support',revision:1,state:'attached',created_at:'now',removed_at:null};
+    const request=vi.fn(async(path:string,method?:string,body?:unknown):Promise<unknown>=>{
+      if(path==='/access/session')return {subject_id:actor,subject_type:'human'};
+      if(deny)throw new HttpResponseError(403,'permission','revoked');
+      if(path==='/business-instances/'+context)return {id:context,business_id:actor,version_id:context,applicant_id:fileId,workflow_state:terminal?'completed':'running',revision:3};
+      if(path.endsWith('/attachments?limit=100&offset=0'))return {items:[{...attachment,creator_id:creator}],next_offset:null};
+      if(path==='/files')return {operation:'file.create',idempotency_key:(body as {idempotency_key:string}).idempotency_key,resource_id:fileId,target_id:fileId,event_id:actor,accepted_revision:null,created_at:'now'};
+      if(method==='POST'){calls.push(body);throw new DataError('network','unknown');}
+      if(path.includes('/attachment-receipts/'))return {idempotency_key:path.split('/').at(-1)?.split('?')[0],operation:path.includes('operation=remove')?'remove':'attach',instance_id:context,attachment_id:fileId,accepted_revision:path.includes('operation=remove')?2:1,event_id:actor,created_at:'now'};
+      throw new Error(path);
+    });
+    return {...f,request,calls,client:()=>new AttachmentClient({request},context,actor,f.storage,f.token,'instance'),terminal:()=>{terminal=true;},otherCreator:()=>{creator=fileId;},revoke:()=>{deny=true;}};
+  }
+  it('keeps Instance recovery separate from Conversation and sends exact expected revision',async()=>{
+    const f=instanceFixture(),client=f.client();expect(await client.currentRevision()).toBe(3);
+    await client.upload(file,caps,3);await expect(client.attach('support')).rejects.toThrow('unknown');
+    expect(f.calls[0]).toMatchObject({expected_instance_revision:3,file_id:fileId});expect(f.calls[0]).not.toHaveProperty('expected_conversation_revision');
+    expect(new AttachmentClient({request:f.request},context,actor,f.storage,f.token).pending()).toBeNull();
+    const next=f.client();await next.recover();expect(next.pending()).toBeNull();expect(f.calls).toHaveLength(1);
+  });
+  it('allows shared read while creator-only UI removal cannot become ownership authority',async()=>{
+    const f=instanceFixture(),client=f.client();f.otherCreator();const rows=await client.page();expect(rows).toHaveLength(1);expect(client.canRemove(rows[0])).toBe(false);
+    await expect(client.remove(rows[0],3)).rejects.toThrow();expect(f.calls).toHaveLength(0);
+  });
+  it('does not upload into terminal instance and keeps original unknown receipt on revocation',async()=>{
+    const f=instanceFixture(),client=f.client();const [row]=await client.page();await expect(client.remove(row,3)).rejects.toThrow('unknown');f.revoke();await expect(client.recover()).rejects.toThrow('revoked');expect(client.pending()).toBe('remove');
+    const t=instanceFixture();t.terminal();expect(await t.client().currentRevision()).toBeNull();await expect(t.client().upload(file,caps,3)).rejects.toThrow('修订已变化');expect(t.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+  });
+});

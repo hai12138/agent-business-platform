@@ -53,6 +53,7 @@ from .content.configuration import LocalKnowledgeConfiguration
 from .content.configuration_service import build_configured_generation_service
 from .content.configured_processing import ConfiguredProcessingService
 from .content.domain import ContentError, ContentSettings
+from .content.instance_attachment_api import router as instance_attachment_router
 from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
 from .identity.api import router as identity_router
@@ -189,6 +190,7 @@ def create_app(
     application.include_router(model_governance_router)
     application.include_router(content_router)
     application.include_router(attachment_router)
+    application.include_router(instance_attachment_router)
     application.add_exception_handler(ContentError, content_error)
     application.add_exception_handler(MetadataError, metadata_error)
     application.add_exception_handler(AgentError, agent_error)

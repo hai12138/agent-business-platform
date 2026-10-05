@@ -1,0 +1,6 @@
+DROP TABLE platform_content.instance_attachment_receipt;
+DROP TABLE platform_content.instance_attachment_removal;
+DROP TABLE platform_content.instance_attachment;
+DROP FUNCTION platform_content.instance_attachment_source_guard();
+DROP TABLE platform_content.instance_attachment_outbox;
+DROP FUNCTION platform_content.instance_removal_guard();

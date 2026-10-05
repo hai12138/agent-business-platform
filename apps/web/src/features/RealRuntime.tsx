@@ -7,6 +7,7 @@ import {Link} from '../ui/router';
 import {RuntimeFields,RuntimeInteraction,useRuntimeRead} from './RuntimeInteraction';
 import './runtime-security.css';
 import {runtimeLabel} from './runtime-labels';
+import {InstanceAttachments} from './InstanceAttachments';
 
 const eventLabels:Record<string,string>={'start.dispatching':'启动正在核实','start.failed':'启动未执行','start.outcome_unknown':'启动结果待核实','instance.start_requested':'已申请启动','instance.started':'实例已启动','task.created':'任务已建立','task.assigned':'任务已分配','task.candidates_resolved':'候选人已解析','task.action_requested':'动作已受理','task.action_executed':'动作已执行','task.completed':'任务已完成','task.cancelled':'任务已取消','task.action_failed':'动作未执行','task.claimed':'任务已认领','task.released':'任务已释放','timer.fired':'定时等待已结束','instance.completed':'流程已完成','instance.cancelled':'实例已取消','business.status_changed':'业务状态已变更','intervention.required':'需要人工介入','intervention.resolved':'介入问题已解决'};
 export function RuntimeTimeline({value}:{value:Timeline}){
@@ -30,7 +31,7 @@ export function RealRuntimeDetail({id,endUser=false,mobile=false}:{id:string;end
     tab==='tasks'?<Table rows={tasks} rowKey={t=>t.id} columns={[{key:'id',title:'任务标识',render:t=>t.id},{key:'node',title:'节点',render:t=>detail.workflow_nodes.find(n=>n.id===t.node_id)?.name??t.node_id},{key:'status',title:'任务状态',render:t=><Status value={runtimeLabel(t.state)}/>},{key:'revision',title:'修订',render:t=>t.revision}]}/>:
     tab==='records'?<><dl className="record-details"><div><dt>平台实例</dt><dd>{summary.id}</dd></div><div><dt>业务定义</dt><dd>{summary.business_id}</dd></div><div><dt>固定版本</dt><dd>{summary.version_id}</dd></div><div><dt>TEST 部署</dt><dd>{summary.deployment_id}</dd></div></dl><Alert>业务时间线与运行诊断分开呈现。技术 Trace 和审计需要独立授权，不由本页读取权限推导。</Alert></>:
     <><InstanceTimeline key={summary.id+':'+summary.revision} id={id}/><Button variant="secondary" onClick={()=>setTab('workflow')}>查看运行流程</Button><Alert>业务状态来自固定版本的显式事件映射；流程结束或任务完成不自动代表业务成功。</Alert></>}
-  </Card><aside className="stack"><Card title="业务信息"><dl className="record-details"><div><dt>申请人</dt><dd>{summary.applicant_id}</dd></div><div><dt>固定版本</dt><dd>{summary.version_id}</dd></div><div><dt>更新时间</dt><dd>{new Date(summary.updated_at).toLocaleString('zh-CN')}</dd></div></dl><RuntimeFields fields={detail.fields} values={{}}/></Card>{tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled').map(task=><RuntimeInteraction key={task.id} taskId={task.id} onChanged={state.reload}/>)}<Alert>管理查看不代表审批权限。每次操作重新校验当前 Human、任务关系、数据范围和业务规则。</Alert></aside></div>
+  </Card><aside className="stack"><Card title="实例附件"><InstanceAttachments instance={summary.id}/></Card><Card title="业务信息"><dl className="record-details"><div><dt>申请人</dt><dd>{summary.applicant_id}</dd></div><div><dt>固定版本</dt><dd>{summary.version_id}</dd></div><div><dt>更新时间</dt><dd>{new Date(summary.updated_at).toLocaleString('zh-CN')}</dd></div></dl><RuntimeFields fields={detail.fields} values={{}}/></Card>{tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled').map(task=><RuntimeInteraction key={task.id} taskId={task.id} onChanged={state.reload}/>)}<Alert>管理查看不代表审批权限。每次操作重新校验当前 Human、任务关系、数据范围和业务规则。</Alert></aside></div>
  </>;
 }
 export function RealRuntimeList({readInstances,endUser=false,mobile=false}:{readInstances?:()=>Promise<RuntimeSummary[]>;endUser?:boolean;mobile?:boolean}={}){

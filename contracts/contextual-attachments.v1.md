@@ -1,8 +1,8 @@
 # Contextual Attachments v1 — Conversation slice
 
 Authority: explicit C4 continuation and delegated ordinary technical scope recorded in
-`docs/tasks/S6-contextual-attachments.md`. Instance authority extension is pending and
-not installed. File, private Conversation reference and Knowledge remain separate.
+`docs/tasks/S6-contextual-attachments.md`. The independent Instance extension was approved on 2026-10-05;
+its bounded semantics follow below. File, private Conversation reference and Knowledge remain separate.
 
 An attachment pins a stored Conversation, owner, exact Agent Version/hash and immutable
 File ID/SHA-256. No default Business, Instance or model input is inferred. Current enabled
@@ -52,3 +52,38 @@ File/command identifiers per tab, never original bytes, purpose, bearer or messa
 Navigation cannot retarget an unknown or accepted upload; current receipt and explicit
 confirmation are required to associate its original context. Lost local correlation is
 not cross-device recovery. Content formats, SSO, engine/model and human visual gates remain.
+
+## Approved C4B Instance slice
+
+Authority: explicit user approval 2026-10-05 02:08:18 UTC, recorded in
+`docs/tasks/S6-instance-attachments.md`. Routes mirror the table above under
+`/v1/business-instances/{instance}` with `expected_instance_revision` replacing
+`expected_conversation_revision`. Record fields replace Conversation/Agent/owner with
+`instance_id`, `business_id`, `business_version_id`, `business_hash`, `creator_id`.
+Receipt identifies `instance_id`; otherwise finite formats and original-byte behavior match.
+
+Each call requires a current enabled Human, existing Instance read, and independent Business
+`business_attachment/read`. Writes additionally require attach or detach respectively.
+All grants use the stored Instance ID, exact Business/version and TEST. `self_owned` is the
+stored Instance applicant as typed Human, never File owner or attachment creator. Explicit
+resource scopes contain Instance IDs. Instance has no authoritative organization fields;
+organization scopes fail closed, with no membership/File-derived ownership inference.
+Every referenced File independently requires current File/read and enabled TEST state.
+Only the association's original creator can detach, in addition to all current grants.
+
+Only nonterminal stored instances accept mutations at the exact expected Instance revision.
+Completed/cancelled instances permit authorized historical reads/downloads/receipt lookups,
+not writes or replayed POSTs. Receipts also recheck the original attach/detach permission.
+Cross-user reads need the full intersection; receipt keys remain actor-private. Same File
+and purpose deduplicate to one Instance association without transferring creator identity.
+Cross-user duplicate association may receive its own actor-scoped receipt. Removed association
+cannot be reattached. Maximum 100 retained associations per Instance; inaccessible rows are
+omitted without global counts. Reads of removal history still require current source authority.
+
+0057 is additive and separate from Conversation storage. PostgreSQL pins stored Instance,
+Business/version/hash and immutable File identity; association/removal/receipt/identity-only
+Outbox commit atomically with the platform security transaction. No Runtime or Task revision,
+Business status, stored snapshot, File content or Conversation reference is rewritten. No model,
+knowledge ingestion or engine operation. Rollback disables new surfaces while retaining facts;
+restrictive fixture down is only for an owned isolated database. Shared Web/H5 recovery keeps
+actor/Instance/command IDs only and never retargets uploads during navigation.

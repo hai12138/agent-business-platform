@@ -193,3 +193,14 @@ request id, and automatic-analysis state remains unknown. No further settings at
 Next ready: coordinator obtains a decision on the precise Instance action/route/data-scope
 packet above. On approval, scope that separate slice against the protected manifest; do not
 automatically alter the catalog or start engines. Stop after this C4A checkpoint.
+
+
+## C4B approval superseding the pending decision above
+
+User explicitly approved the Instance authority package on 2026-10-05 02:08:18 UTC,
+including creator-only detach and terminal read-only. The implementation and precise
+Instance `self_owned` scope are owned by `S6-instance-attachments.md`; historical C4A
+results above remain unchanged. Public Scout PURL/layer-digest transmission was approved
+separately at the same time; current scan results are in `S6-public-image-scout-triage.md`.
+The temporary WSL 8 GiB acquisition plan was approved at 02:30:08 UTC and is a separate
+resource operation, to follow completed tests and verified task-PG backup/recovery.

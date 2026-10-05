@@ -69,6 +69,7 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
             ("business_capability", ("query", "action")),
             ("capability_invocation", ("read", "reconcile", "compensate", "receive_event")),
             ("business_resource", ("read", "execute")),
+            ("business_attachment", ("read", "attach", "detach")),
             (
                 "human_task",
                 (

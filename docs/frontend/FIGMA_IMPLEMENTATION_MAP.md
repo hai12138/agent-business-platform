@@ -544,3 +544,17 @@ confirmation cancellation, download and current-session denial. The backend sepa
 uses real owned PG/TCP HTTP; browser-to-real-backend/SSO and human visual approval are not
 claimed by this fixture. The H5 shared table retains horizontal scrolling. Evidence and
 remaining Instance authority decision: `docs/tasks/S6-contextual-attachments.md`.
+
+
+### S6 C4B approved Instance attachments
+
+User approval 2026-10-05 02:08:18 UTC extends existing Web/H5 Runtime detail (U06/G06)
+with one shared contextual attachment panel. `InstanceAttachments` and the reused attachment
+dialog/client call the closed Instance attachment API; no new route, sidebar or Figma edit.
+Independent Business read/attach/detach intersects Instance and File authority. Server-derived
+exact Business Version is immutable; only association creator may detach, terminal Instance
+is read-only, and removal keeps File/history. Unknown upload/association/removal is recovered
+by actor/Instance-scoped receipts, never automatic resend or navigation retargeting.
+See `docs/tasks/S6-instance-attachments.md` and `contracts/contextual-attachments.v1.md`.
+Browser transport-double evidence covers real runtime Web/H5 components; human visual and
+real SSO/browser-to-backend acceptance remain explicitly separate.

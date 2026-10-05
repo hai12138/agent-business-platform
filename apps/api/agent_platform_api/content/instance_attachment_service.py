@@ -1,0 +1,234 @@
+from uuid import UUID
+
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    PermissionDomain,
+    ResourceFacts,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.events.context import event_context
+from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
+from agent_platform_api.persistence.instance_attachment_repository import (
+    PostgresInstanceAttachmentRepository,
+)
+from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
+from agent_platform_api.runtime.authorization import RuntimeAuthorization
+from agent_platform_api.runtime.domain import BusinessInstance, RuntimeNotFound
+from agent_platform_api.runtime.service import RuntimeService
+
+from .domain import ContentError, FileRecord, digest
+from .instance_attachments import (
+    AttachFile,
+    AttachmentPage,
+    AttachmentReceipt,
+    AttachmentRecord,
+    RemoveAttachment,
+)
+from .service import ContentService
+
+
+class InstanceAttachmentService:
+    def __init__(
+        self,
+        repository: PostgresInstanceAttachmentRepository,
+        content: ContentService,
+        runtime: RuntimeService,
+    ) -> None:
+        if (
+            repository.dsn != content.repository.dsn
+            or not isinstance(runtime.repository, PostgresRuntimeRepository)
+            or runtime.repository._dsn != repository.dsn
+            or not isinstance(runtime.versions, PostgresBusinessRepository)
+            or runtime.versions._dsn != repository.dsn
+        ):
+            raise ValueError("attachment_cross_database_forbidden")
+        self.repository, self.content, self.runtime = repository, content, runtime
+        access = content.access
+        self.authorization = RuntimeAuthorization(
+            access.repository, access.directory, access.authorization
+        )
+
+    def context(
+        self,
+        identity: UUID,
+        actor: Subject,
+        trace: UUID,
+        expected: int | None = None,
+        action: str = "read",
+    ) -> BusinessInstance:
+        if actor.kind is not SubjectKind.HUMAN:
+            raise AccessDeniedError()
+        try:
+            value = self.runtime.repository.instance(identity)
+            deployment = self.runtime.repository.deployment(value.deployment_id)
+        except RuntimeNotFound as error:
+            raise ContentError("attachment_context_not_found", 404) from error
+        if (
+            deployment.environment != "TEST"
+            or deployment.business_id != value.business_id
+            or deployment.version_id != value.version_id
+        ):
+            raise ContentError("attachment_source_conflict")
+        self.authorization.require_instance_read(actor, value, trace)
+        access = self.content.access
+        snapshot = access.repository.policy_snapshot()
+        for required in dict.fromkeys(("read", action)):
+            decision = access.authorization.authorize(
+                AuthorizationContext(
+                    access.directory.principal(actor),
+                    required,
+                    ResourceFacts(
+                        "business_attachment",
+                        PermissionDomain.BUSINESS,
+                        value.id,
+                        environment="TEST",
+                        business_id=value.business_id,
+                        business_version_id=value.version_id,
+                        owner=Subject(value.applicant_id, SubjectKind.HUMAN),
+                    ),
+                ),
+                snapshot.policies,
+                policy_version=snapshot.version,
+                trace_id=str(trace),
+            )
+            access.repository.append_audit(decision)
+            if not snapshot.initialized or not decision.allowed:
+                raise AccessDeniedError(decision)
+        if expected is not None and (
+            value.workflow_state in ("completed", "cancelled") or value.revision != expected
+        ):
+            raise ContentError("attachment_context_conflict")
+        return value
+
+    def file(self, identity: UUID, actor: Subject, trace: UUID) -> FileRecord:
+        value = self.content.file(identity, actor, trace)
+        if value.disabled or value.environment != "TEST":
+            raise ContentError("attachment_file_unavailable")
+        return value
+
+    def get(self, instance: UUID, identity: UUID, actor: Subject, trace: UUID) -> AttachmentRecord:
+        with self.content.repository.transaction():
+            context = self.context(instance, actor, trace)
+            record = self.repository.get(instance, identity)
+            file = self.file(record.file_id, actor, trace)
+            if (
+                record.business_id != context.business_id
+                or record.business_version_id != context.version_id
+                or record.business_hash
+                != self.runtime.repository.deployment(context.deployment_id).snapshot_hash
+                or record.file_sha256 != file.sha256
+            ):
+                raise ContentError("attachment_source_conflict")
+            return record
+
+    def page(
+        self, instance: UUID, actor: Subject, trace: UUID, limit: int, offset: int
+    ) -> AttachmentPage:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ContentError("invalid_attachment_page", 422)
+        with self.content.repository.transaction():
+            self.context(instance, actor, trace)
+            ids = self.repository.ids(instance, limit + 1, offset)
+            records = []
+            for identity in ids[:limit]:
+                try:
+                    records.append(self.get(instance, identity, actor, trace))
+                except (ContentError, AccessDeniedError):
+                    continue
+            return AttachmentPage(
+                items=tuple(records), next_offset=offset + limit if len(ids) > limit else None
+            )
+
+    def download(self, instance: UUID, identity: UUID, actor: Subject, trace: UUID) -> bytes:
+        with self.content.repository.transaction():
+            record = self.get(instance, identity, actor, trace)
+            if record.state != "attached":
+                raise ContentError("attachment_removed")
+            return self.content.download(record.file_id, actor, trace)[1]
+
+    def receipt(
+        self, instance: UUID, operation: str, key: UUID, actor: Subject, trace: UUID
+    ) -> AttachmentReceipt:
+        with self.content.repository.transaction():
+            self.context(
+                instance, actor, trace, action="attach" if operation == "attach" else "detach"
+            )
+            value = self.repository.receipt(actor.id, instance, operation, key)
+            if value is None:
+                raise ContentError("attachment_receipt_not_found", 404)
+            record = self.get(instance, value.attachment_id, actor, trace)
+            if operation == "remove" and record.creator_id != actor.id:
+                raise AccessDeniedError()
+            return value
+
+    def attach(
+        self, instance: UUID, body: AttachFile, actor: Subject, trace: UUID
+    ) -> AttachmentReceipt:
+        with (
+            event_context(actor_id=actor.id, actor_kind=actor.kind.value, trace_id=trace),
+            self.content.repository.transaction(),
+        ):
+            context = self.context(
+                instance, actor, trace, body.expected_instance_revision, "attach"
+            )
+            file = self.file(body.file_id, actor, trace)
+            request_digest = digest(body.model_dump(mode="json"))
+            old = self.repository.receipt(
+                actor.id, instance, "attach", body.idempotency_key, request_digest
+            )
+            if old:
+                self.get(instance, old.attachment_id, actor, trace)
+                return old
+            record = self.repository.existing(instance, file.id)
+            if record:
+                if record.state != "attached" or record.purpose != body.purpose:
+                    raise ContentError("attachment_existing_conflict")
+                event = self.repository.creation_event(record.id)
+            else:
+                if len(self.repository.ids(instance, 101, 0)) >= 100:
+                    raise ContentError("attachment_context_capacity", 413)
+                record, event = self.repository.attach(
+                    context,
+                    file,
+                    body.purpose,
+                    trace,
+                    actor.id,
+                    self.runtime.repository.deployment(context.deployment_id).snapshot_hash,
+                )
+            return self.repository.save_receipt(
+                actor.id, record, "attach", body.idempotency_key, request_digest, event
+            )
+
+    def remove(
+        self,
+        instance: UUID,
+        identity: UUID,
+        body: RemoveAttachment,
+        actor: Subject,
+        trace: UUID,
+    ) -> AttachmentReceipt:
+        with (
+            event_context(actor_id=actor.id, actor_kind=actor.kind.value, trace_id=trace),
+            self.content.repository.transaction(),
+        ):
+            self.context(instance, actor, trace, body.expected_instance_revision, "detach")
+            record = self.get(instance, identity, actor, trace)
+            if record.creator_id != actor.id:
+                raise AccessDeniedError()
+            request_digest = digest(
+                {"attachment_id": str(identity), **body.model_dump(mode="json")}
+            )
+            old = self.repository.receipt(
+                actor.id, instance, "remove", body.idempotency_key, request_digest
+            )
+            if old:
+                return old
+            if record.revision != body.expected_revision or record.state != "attached":
+                raise ContentError("attachment_revision_conflict")
+            event = self.repository.remove(record, trace)
+            removed = self.repository.get(instance, identity)
+            return self.repository.save_receipt(
+                actor.id, removed, "remove", body.idempotency_key, request_digest, event
+            )

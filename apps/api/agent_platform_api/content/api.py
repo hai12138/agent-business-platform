@@ -41,7 +41,7 @@ class ContentRoute(APIRoute):
                     allowed = {"limit", "offset"}
                 elif "/content-command-receipts/" in request.url.path:
                     allowed = {"operation", "scope_id"}
-                elif request.url.path.startswith("/v1/conversations/"):
+                elif request.url.path.startswith(("/v1/conversations/", "/v1/business-instances/")):
                     if request.url.path.endswith("/attachments"):
                         allowed = {"limit", "offset"}
                     elif "/attachment-receipts/" in request.url.path:

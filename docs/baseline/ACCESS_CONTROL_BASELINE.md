@@ -145,3 +145,15 @@ Rollback retains history and returns to a compatible still-enforcing application
 protected access. Never publicly expose a pre-enforcement build as a rollback shortcut.
 Destructive down is validated only in the isolated disposable S1 test database; restrictive
 future references block and roll back the down operation.
+
+## Approved C4B Instance attachment authority (2026-10-05)
+
+Explicit approval recorded in `docs/tasks/S6-instance-attachments.md` adds only independent
+Business `business_attachment` read/attach/detach for stored Instance IDs, exact Business/version
+and TEST. Current Instance read intersects current enabled File/read. `self_owned` resolves to
+the stored Instance applicant (typed Human), not File owner or attachment creator; explicit
+resource IDs are Instance IDs. Missing organization facts deny organization scopes. Detach also
+requires association creator identity; no relationship grants authority. Completed/cancelled
+instances are read-only, removed references and original files/history are retained. No default
+grants, new role, ADMIN_ACTIONS/bootstrap expansion, Agent-entry substitution or Service exception.
+Receipts additionally recheck original action authority. See the contextual attachment contract.
