@@ -450,3 +450,26 @@ and C4 contextual Attachment are independently useful next implementation candid
 this planning package does not start them. GATE-DEP-01 remains BLOCKED, Gate A NOT_PASSED,
 Gate B NOT_STARTED. Model tests retain the safe-page -> secure configuration/explicit
 provider-budget-data approval -> limited actual call sequence.
+
+## 2026-10-05 C6 safe configuration and bounded acquisition
+
+[C6 configuration closure](S6-model-configuration-closure.md) implements useful existing
+M01/M03/A02 forms: reviewed credential-reference replacement, optional declared Embedding
+dimensions/local consistency checks, and exact monetary budget validation with honest
+saved-revision projection feedback. It reuses metadata revisions/current grants and
+requires no new migration, permission, dependency or provider implementation. Real
+credential provisioning, verified dimensions and runtime spending enforcement remain open.
+The task record owns commands/results and limitations; metadata completion is not C6
+real-integration acceptance or Gate A/B acceptance.
+Validation: 1536 applicable backend tests, 487 frontend tests and ten explicit
+transport-double browser groups passed; see the task record for exclusions and commands.
+
+The user separately approved five exact image downloads on 2026-10-05 at 00:42:58 UTC.
+Four completed with matching digests/platform; RAGFlow hit the host-memory bound twice
+and remains incomplete. Existing containers/volumes and partial layers were preserved.
+Scout would transmit public-image package URLs/layer digests and remains unapproved.
+Its automatic Docker Desktop background-analysis settings were not verified: automatic
+approval review rejected the settings-file read as potentially sensitive. No engine
+startup, resource/security change, scan invocation, secret or model call followed.
+Independent C4 contextual Attachment remains next ready after this bounded checkpoint;
+engine/model/resource approvals remain separate. Do not add another admission-only layer.

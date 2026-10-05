@@ -219,6 +219,33 @@ def test_real_http_history_conflict_disable_and_fresh_repository_retention(
         ).fetchone() == (3,)
 
 
+def test_reference_replacement_dimension_validation_and_revocation(
+    scenario: Scenario, origin: str
+) -> None:
+    first = create(origin)
+    path = "model-registry/" + first["id"]
+    config = {**first["configuration"], "type": "Embedding", "embedding_dimensions": 1024}
+    payload = {"expected_revision": 1, "configuration": config, "reason": "declare dimension"}
+    invalid = {**payload, "configuration": {**config, "embedding_dimensions": True}}
+    assert request(origin, path, "PUT", invalid)[0] == 422
+    assert request(origin, path)[1]["revision"] == 1
+    config["credential_reference"] = "credential://synthetic-reference-v2"
+    status, saved = request(origin, path, "PUT", payload)
+    assert status == 200 and saved["configuration"] == config
+    assert saved["credential_status"] == "unresolved" and not saved["runtime_eligible"]
+    assert saved["verification_status"] == "unverified" and not saved["verified_capabilities"]
+    assert request(origin, path, "PUT", payload)[0] == 409
+    assert request(origin, path + "/revisions/1")[1]["configuration"] == first["configuration"]
+    reread = PostgresModelGovernanceRepository(scenario.dsn).get("registry", UUID(first["id"]))
+    assert reread.configuration.model_dump(mode="json") == config
+    scenario.grant(())
+    assert request(origin, path, "PUT", {**payload, "expected_revision": 2})[0] == 403
+    assert (
+        PostgresModelGovernanceRepository(scenario.dsn).get("registry", UUID(first["id"])).revision
+        == 2
+    )
+
+
 def test_no_bootstrap_grant_revocation_service_denial_and_environment_scope(
     scenario: Scenario,
     origin: str,
@@ -289,6 +316,8 @@ def test_policy_exact_bindings_parent_tightening_and_agent_authority(
     first = create(origin)
     config = policy().model_dump(mode="json")
     config["limits"]["context_tokens"] = 100
+    config["limits"]["daily_money"] = {"amount": "0.000002", "currency": "CNY"}
+    config["limits"]["monthly_money"] = {"amount": "999999999999999999.000001", "currency": "CNY"}
     config["bindings"] = {"fast": {"resource_id": first["id"], "version": "1"}}
     status, parent = request(
         origin, "model-policies", "POST", {"configuration": config, "reason": "parent"}
@@ -338,6 +367,22 @@ def test_policy_exact_bindings_parent_tightening_and_agent_authority(
         == 409
     )
     child["limits"] = {"concurrency": 1}
+    for money in (
+        {"amount": "0.000003", "currency": "CNY"},
+        {"amount": "0.000001", "currency": "USD"},
+    ):
+        assert (
+            request(
+                origin,
+                "model-policies",
+                "POST",
+                {
+                    "configuration": {**child, "limits": {"daily_money": money}},
+                    "reason": "reject budget widening or currency conversion",
+                },
+            )[0]
+            == 409
+        )
     assert (
         request(
             origin,
@@ -358,6 +403,9 @@ def test_policy_exact_bindings_parent_tightening_and_agent_authority(
     assert status == 200 and view["limits"]["concurrency"] == 1
     assert view["limits"]["timeout_seconds"] == 30 and view["effective"] is False
     assert "models_unverified" in view["reasons"]
+    assert view["limits"]["daily_money"] == config["limits"]["daily_money"]
+    assert view["limits"]["monthly_money"] == config["limits"]["monthly_money"]
+    assert "money_limits_incomplete" not in view["reasons"]
     update_body = {
         "expected_revision": 1,
         "configuration": {**child, "limits": {"concurrency": 1, "timeout_seconds": 20}},

@@ -291,6 +291,8 @@ class ModelGovernanceService:
                 reasons.append("bindings_incomplete")
             if limits.timeout_seconds is None or limits.daily_tokens is None:
                 reasons.append("limits_incomplete")
+            if limits.daily_money is None or limits.monthly_money is None:
+                reasons.append("money_limits_incomplete")
             if parent and any(
                 getattr(parent.limits, key) is None
                 for key in ("concurrency", "timeout_seconds", "daily_tokens")

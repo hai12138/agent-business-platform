@@ -38,9 +38,15 @@ class ModelConfiguration(Definition):
     credential_reference: str | None = Field(
         default=None, max_length=200, pattern=r"^credential://[A-Za-z0-9][A-Za-z0-9._/-]*$"
     )
+    # Omit unspecified dimensions: historical eight-field payload digests are immutable.
+    embedding_dimensions: int | None = Field(
+        default=None, strict=True, ge=1, le=65536, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def metadata_only(self) -> Self:
+        if self.embedding_dimensions is not None and self.type != "Embedding":
+            raise ValueError("embedding_dimensions_require_embedding_type")
         endpoint = urlsplit(self.endpoint)
         if (
             endpoint.scheme not in ("https", "http")

@@ -17,6 +17,13 @@ Stale expected revisions return 409 without partial writes.
 Closed DTOs in `model_governance/domain.py` and `api.py` reject unknown fields.
 Invalid-payload responses never echo raw input. Model fields are name, provider,
 model_id, endpoint, type, location, environment and nullable credential_reference.
+Bounded C6 continuation (`docs/tasks/S6-model-configuration-closure.md`, delegated
+technical authority): optional nullable `embedding_dimensions`, strict integer
+1..65536, non-null only for Embedding. This is a user-declared dimension, not observed
+provider capability. Null/absent serializes as absent; legacy payloads/digests remain
+unchanged. The exact processing descriptor must match a supplied declared dimension.
+Reference replacement uses the existing PUT/revision/reason/current authorization and
+retains old revisions; no secret rotation, credential resolution or consumer rebinding.
 Endpoints/references are metadata only: no DNS, network, lookup or secret read.
 Cloud requires HTTPS; HTTP is limited to a local loopback draft. Embedded userinfo,
 query, fragment and secret-value fields reject. A local draft is not local-model admission.
@@ -41,6 +48,9 @@ or spending authorization. Missing is incomplete, not unlimited. Output cannot
 exceed context. Comparable child ceilings cannot exceed exact parent ceilings;
 currency mismatch rejects. Locality/fallback only tighten. The read-only constraint
 projection reports missing/unavailable facts and always remains non-effective.
+`money_limits_incomplete` identifies a missing daily or monthly monetary ceiling after
+inheritance. This is diagnostic, not a new draft-save prerequisite; no default budget,
+cross-period comparison, currency conversion or spending authorization is inferred.
 Current mandatory Data Egress restrictions are an additional runtime gate.
 
 ## HTTP and current authority

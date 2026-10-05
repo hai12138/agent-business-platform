@@ -58,6 +58,10 @@ class KnowledgeReferenceResolver:
                 or model.disabled
                 or metadata.environment != config.environment
                 or metadata.type != "Embedding"
+                or (
+                    metadata.embedding_dimensions is not None
+                    and metadata.embedding_dimensions != processing.dimensions
+                )
                 or model.revision != config.embedding.revision
                 or sha256(metadata.model_dump_json().encode()).hexdigest()
                 != config.embedding.sha256

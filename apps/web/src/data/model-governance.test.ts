@@ -1,9 +1,31 @@
 import {describe,it,expect,vi} from 'vitest';
-import {ModelGovernanceClient,readMetadata,type ModelConfiguration} from './model-governance';
+import {ModelGovernanceClient,readMetadata,policyLimitIssues,type ModelConfiguration} from './model-governance';
 const id='a6600000-0000-4000-8000-000000000001';
 const config:ModelConfiguration={name:'Draft',provider:'metadata',model_id:'example',endpoint:'https://model.example.test',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 const record={id,revision:1,selected_revision:1,configuration:config,disabled:false,verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id,trace_id:id,reason:'draft',created_at:'2026-10-04T00:00:00Z',updated_at:'2026-10-04T00:00:00Z'};
 describe('authoritative metadata boundary',()=>{
+  it.each([0,-1,65537,true,1.5,'1024'])('rejects invalid declared dimensions %o',embedding_dimensions=>{
+    expect(()=>readMetadata({...record,configuration:{...config,type:'Embedding',embedding_dimensions}},'model-registry')).toThrow();
+  });
+  it('accepts legacy or declared Embedding metadata without inferring verification',()=>{
+    expect(readMetadata(record,'model-registry')).toEqual(record);
+    const saved=readMetadata({...record,configuration:{...config,type:'Embedding',embedding_dimensions:1024}},'model-registry');
+    expect(saved.verification_status).toBe('unverified');expect(saved.runtime_eligible).toBe(false);
+    expect(()=>readMetadata({...record,configuration:{...config,embedding_dimensions:1024}},'model-registry')).toThrow();
+  });
+  it('validates exact decimal budget units and retains legitimate independent ceilings',()=>{
+    expect(policyLimitIssues({daily_money:{amount:'999999999999999999.000001',currency:'CNY'},monthly_money:{amount:'0',currency:'CNY'}})).toEqual([]);
+    for(const amount of ['1e3','-1','0.0000001','01',''])expect(policyLimitIssues({daily_money:{amount,currency:'CNY'}}).length).toBeGreaterThan(0);
+    expect(policyLimitIssues({daily_money:{amount:'1',currency:''}}).length).toBeGreaterThan(0);
+    expect(policyLimitIssues({concurrency:1.5}).length).toBeGreaterThan(0);
+    expect(policyLimitIssues({max_output_tokens:101,context_tokens:100}).length).toBeGreaterThan(0);
+  });
+  it('blocks invalid outbound metadata without sending a request',async()=>{
+    const request=vi.fn();const client=new ModelGovernanceClient({request});
+    await expect(client.save('model-registry',{...config,credential_reference:'secret-bearing-value'},'bad')).rejects.toThrow();
+    await expect(client.save('model-registry',{...config,embedding_dimensions:1024},'wrong type')).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  });
   it.each([{runtime_eligible:true},{effective:true},{verified_capabilities:['Chat']},{credential_status:'verified'},{api_key:'synthetic-rejected'},{configuration:{...config,api_key:'synthetic-rejected'}}])('rejects forged readiness or secret-bearing response %o',change=>{
     expect(()=>readMetadata({...record,...change},'model-registry')).toThrow();
   });

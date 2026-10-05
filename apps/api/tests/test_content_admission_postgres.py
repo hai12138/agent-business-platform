@@ -267,6 +267,41 @@ def test_real_references_resolve_but_default_qualification_still_denies(admissio
     )
 
 
+@pytest.mark.parametrize("declared_dimensions", [8, 9])
+def test_declared_embedding_dimensions_match_exact_processing_metadata(
+    admission: Fixture, declared_dimensions: int
+) -> None:
+    f = admission
+    current = f.models.get("registry", f.model_id)
+    config = ModelConfiguration.model_validate(
+        {**current.configuration.model_dump(), "embedding_dimensions": declared_dimensions}
+    )
+    stored = f.models.save("registry", config, f.base.actor.id, uuid4(), "dimension fixture")
+    ref = ExactConfigurationReference(
+        id=stored.id, revision=1, sha256=sha256(config.model_dump_json().encode()).hexdigest()
+    )
+    resolver = f.service.references
+    profile = resolver.profiles.processing[0].model_copy(update={"embedding": ref})
+    profiles = resolver.profiles.model_copy(update={"processing": (profile,)})
+    generation = f.service.configurations.read(f.base.asset, f.generation, f.base.actor, uuid4())
+    candidate = generation.model_copy(
+        update={
+            "configuration": generation.configuration.model_copy(
+                update={"embedding": ref, "processing": profile.reference()}
+            )
+        }
+    )
+    reader = KnowledgeReferenceResolver(
+        resolver.content, resolver.models, resolver.egress, profiles
+    )
+    if declared_dimensions == 9:
+        with pytest.raises(ContentError, match="embedding_reference_conflict"):
+            reader.resolve(candidate, f.base.actor, uuid4())
+    else:
+        assert reader.resolve(candidate, f.base.actor, uuid4()).dimensions == 8
+    assert not stored.runtime_eligible and not stored.effective
+
+
 def test_fixture_queue_claim_and_duplicate_receipts_reuse_one_journal(admission: Fixture) -> None:
     f = admission
     key = uuid4()

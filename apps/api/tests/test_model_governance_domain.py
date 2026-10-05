@@ -1,3 +1,4 @@
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -116,3 +117,34 @@ def test_inherited_context_and_output_must_remain_consistent(
     child = policy().model_copy(update={"limits": Limits.model_validate(child_limits)})
     with pytest.raises(MetadataError, match="inherited_limits"):
         tightening(child, parent)
+
+
+@pytest.mark.parametrize("dimensions", [0, -1, 65537, True, 1.5, "1024"])
+def test_embedding_dimensions_are_strict_bounded_integers(dimensions: object) -> None:
+    with pytest.raises(ValidationError):
+        ModelConfiguration.model_validate(
+            {**model().model_dump(), "type": "Embedding", "embedding_dimensions": dimensions}
+        )
+
+
+def test_legacy_configuration_serialization_and_digest_remain_exact() -> None:
+    legacy = (
+        '{"name":"Unverified","provider":"metadata","model_id":"example",'
+        '"endpoint":"https://model.example.test/v1","type":"Chat","location":"cloud",'
+        '"environment":"TEST","credential_reference":null}'
+    )
+    for raw in (legacy, legacy[:-1] + ',"embedding_dimensions":null}'):
+        restored = ModelConfiguration.model_validate_json(raw)
+        assert restored.model_dump_json() == legacy
+        assert (
+            sha256(restored.model_dump_json().encode()).digest() == sha256(legacy.encode()).digest()
+        )
+        assert "embedding_dimensions" not in restored.model_dump(mode="json")
+    for dimension in (1, 1024, 65536):
+        embedded = ModelConfiguration.model_validate(
+            {**model().model_dump(), "type": "Embedding", "embedding_dimensions": dimension}
+        )
+        assert ModelConfiguration.model_validate_json(embedded.model_dump_json()) == embedded
+        assert embedded.model_dump()["embedding_dimensions"] == dimension
+    with pytest.raises(ValidationError, match="require_embedding_type"):
+        ModelConfiguration.model_validate({**model().model_dump(), "embedding_dimensions": 1024})

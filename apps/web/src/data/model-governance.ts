@@ -6,6 +6,7 @@ export interface ModelConfiguration {
   name:string;provider:string;model_id:string;endpoint:string;
   type:'Chat'|'Embedding'|'Vision'|'Reranker';location:'local'|'cloud';
   environment:'TEST'|'PROD';credential_reference:string|null;
+  embedding_dimensions?:number|null;
 }
 export interface Money {amount:string;currency:string}
 export interface PolicyLimits {
@@ -41,6 +42,29 @@ function reference(v:unknown):AgentResourceReference|null{
   if(typeof row.version!=='string'||!(/^[1-9][0-9]*$/).test(row.version))throw invalid();
   return {resource_id:platformId(row.resource_id),version:row.version};
 }
+const integerLimits=['concurrency','modeling_concurrency','evaluation_concurrency','requests_per_minute','tokens_per_minute','timeout_seconds','max_output_tokens','context_tokens','retry_limit','daily_tokens'];
+const moneyLimits=['daily_money','monthly_money'];
+export function policyLimitIssues(value:PolicyLimits):string[]{
+  const issues:string[]=[];
+  for(const [key,v] of Object.entries(value)){
+    if(![...integerLimits,...moneyLimits].includes(key)){issues.push('包含未知预算或并发字段');continue;}
+    if(v===null||v===undefined)continue;
+    if(integerLimits.includes(key)){
+      if(!Number.isSafeInteger(v)||Number(v)<(key==='retry_limit'?0:1))issues.push('数量上限须为正整数；重试上限可为 0');
+    }else if(typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['amount','currency'].includes(k))||typeof v.amount!=='string'||!/^(0|[1-9][0-9]{0,17})(\.[0-9]{1,6})?$/.test(v.amount)||typeof v.currency!=='string'||!/^[A-Z]{3}$/.test(v.currency)){
+      issues.push('金额须为非负十进制数（最多六位小数），并填写三位大写币种');
+    }
+  }
+  if(value.max_output_tokens!=null&&value.context_tokens!=null&&value.max_output_tokens>value.context_tokens)issues.push('输出 Token 上限不能超过上下文 Token 上限');
+  return [...new Set(issues)];
+}
+export function modelConfigurationIssues(value:ModelConfiguration):string[]{
+  const issues:string[]=[];
+  if(value.credential_reference!==null&&(value.credential_reference.length>200||!/^credential:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value.credential_reference)))issues.push('只接受非秘密 credential:// 引用标识；不要填写密钥');
+  if(value.embedding_dimensions!=null&&(value.type!=='Embedding'||!Number.isInteger(value.embedding_dimensions)||value.embedding_dimensions<1||value.embedding_dimensions>65536))issues.push('声明维度仅适用于 Embedding，须为 1–65536 的整数');
+  return issues;
+}
+export const constraintReasonLabels:Record<string,string>={draft_not_effective:'草稿尚未生效',models_unverified:'模型尚未真实验证',credentials_unresolved:'凭据引用尚未解析',current_reference_unavailable:'当前精确引用不可用',bindings_incomplete:'模型绑定未完整配置',limits_incomplete:'超时或每日 Token 上限未配置',parent_limits_incomplete:'父策略的必要数量上限未完整配置',money_limits_incomplete:'每日或每月金额预算未配置'};
 export function readMetadata(value:unknown,kind:Kind):MetadataRecord {
   const row=object(value);closed(row,['id','revision','selected_revision','configuration','disabled','verification_status','credential_status','verified_capabilities','runtime_eligible','effective','actor_id','trace_id','reason','created_at','updated_at']);
   if(row.runtime_eligible!==false||row.effective!==false||row.verification_status!=='unverified'||row.credential_status!=='unresolved'||!Array.isArray(row.verified_capabilities)||row.verified_capabilities.length||typeof row.disabled!=='boolean')throw invalid();
@@ -50,15 +74,16 @@ export function readMetadata(value:unknown,kind:Kind):MetadataRecord {
   const config=object(row.configuration);
   if(typeof config.name!=='string'||!['TEST','PROD'].includes(String(config.environment)))throw invalid();
   if(kind==='model-registry'){
-    closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference']);
+    closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference','embedding_dimensions']);
     for(const key of ['provider','model_id','endpoint'])if(typeof config[key]!=='string')throw invalid();
     if(!['Chat','Embedding','Vision','Reranker'].includes(String(config.type))||!['local','cloud'].includes(String(config.location))||config.credential_reference!==null&&typeof config.credential_reference!=='string')throw invalid();
+    if(modelConfigurationIssues(config as unknown as ModelConfiguration).length)throw invalid();
   }else{
     closed(config,['name','scope','pool','environment','agent_id','parent_policy','bindings','limits','data_location','cloud_fallback']);
     if(!['platform','agent'].includes(String(config.scope))||!['platform_ai','agent_runtime'].includes(String(config.pool))||!['local','cloud'].includes(String(config.data_location))||typeof config.cloud_fallback!=='boolean')throw invalid();
     if(config.agent_id!==null)platformId(config.agent_id);reference(config.parent_policy);
     for(const ref of Object.values(object(config.bindings)))if(!reference(ref))throw invalid();
-    object(config.limits);
+    if(policyLimitIssues(object(config.limits)).length)throw invalid();
   }
   return row as unknown as MetadataRecord;
 }
@@ -80,6 +105,8 @@ export class ModelGovernanceClient {
   policies(){return this.list<PolicyConfiguration>('model-policies');}
   async save<C extends ModelConfiguration|PolicyConfiguration>(kind:Kind,configuration:C,reason:string,current?:MetadataRecord<C>):Promise<MetadataRecord<C>>{
     if(!reason.trim())throw new DataError('validation','请填写修订说明');
+    const issues='scope'in configuration?policyLimitIssues(configuration.limits):modelConfigurationIssues(configuration);
+    if(issues.length)throw new DataError('validation',issues.join('；'));
     const path='/'+kind+(current?'/'+platformId(current.id):'');
     const result=readMetadata(await this.transport.request(path,current?'PUT':'POST',{configuration,reason,...(current?{expected_revision:current.revision}:{})}),kind) as MetadataRecord<C>;
     if(current&&(result.id!==current.id||result.revision!==current.revision+1))throw invalid();
@@ -102,6 +129,6 @@ export class ModelGovernanceClient {
     const row=object(await this.transport.request('/model-policies/'+platformId(id)+'/constraint-projection'));
     closed(row,['policy_id','revision','parent_policy','limits','reasons','runtime_eligible','effective']);
     if(row.policy_id!==id||row.runtime_eligible!==false||row.effective!==false||!Array.isArray(row.reasons)||row.reasons.some(r=>typeof r!=='string'))throw invalid();
-    revision(row.revision);reference(row.parent_policy);object(row.limits);return row as unknown as ConstraintProjection;
+    revision(row.revision);reference(row.parent_policy);if(policyLimitIssues(object(row.limits)).length)throw invalid();return row as unknown as ConstraintProjection;
   }
 }

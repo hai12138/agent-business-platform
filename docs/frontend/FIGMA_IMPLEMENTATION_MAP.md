@@ -505,6 +505,12 @@ transport doubles. Scoped screenshots were inspected, not human-approved. Real
 isolated PG/TCP HTTP and API process restart checks are recorded separately in
 `docs/tasks/S6-S7-implementation.md`; browser SSO/provider and Gate A/B are not implied.
 
+2026-10-05 bounded C6 continuation reuses the same modal/detail/policy surfaces for
+credential-reference replacement review, optional declared Embedding dimensions and
+explicit saved-revision/budget projection feedback. No formal Figma or route change.
+See `docs/tasks/S6-model-configuration-closure.md`; ten final transport-double browser
+groups passed. Configuration validation does not establish model/provider readiness.
+
 ### S6 — bounded content platform API wiring
 
 Direct human authorization connects the existing K01/K04/K06/K07 knowledge surfaces
