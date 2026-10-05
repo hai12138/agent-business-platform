@@ -27,10 +27,11 @@ No payload, source bytes, endpoint, credential or raw provider message enters ev
 Rows are immutable and blocked, attempt zero, never published or runtime eligible.
 
 Old 0052 captures and 0053 processing history remain byte/identity/meaning unchanged.
-The new configured generation is not an admitted processing intent and cannot be
-registered in the old journal. No alternate processing state machine is added. Future
-admitted dispatch must connect exact configured identity to the existing governance
-kernel with a reviewed persistence contract; this slice must not fabricate that link.
+A configured generation is not an admitted processing intent. The later
+[0055 processing bridge](content-admission.v1.md) adds an exact configured target and
+blocked registration in the existing journal, preserving legacy identities and the
+existing kernel. Qualification tests remain explicitly synthetic; no live issuer or
+external execution transport is admitted. No alternate processing state machine is added.
 
 ## Current authority and receipts
 

@@ -424,3 +424,14 @@ change, new public route/permission, provider or worker activation is required. 
 configured source identity must later be joined to existing processing governance only
 after the real admission/persistence contract is settled; metadata is not that bridge.
 The external critical path and Gate A NOT_PASSED / Gate B NOT_STARTED remain unchanged.
+
+
+## Reference resolution and processing bridge continuation
+
+`7b9363c` completed local configuration capture/server composition with 1489 applicable
+non-model backend tests. [S6 admission/processing](S6-admission-processing.md) is the next
+bounded package: actual current Model Registry/egress reads, exact descriptor/evidence
+correlation and additive 0055 joining configured targets to the existing processing journal.
+No old migration-file or protected work change, real issuer, worker or external call.
+This is the last planned independent admission/bridge layer before real qualification
+inputs; do not label its explicit synthetic positive seam as engine readiness.

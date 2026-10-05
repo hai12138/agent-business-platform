@@ -5,6 +5,12 @@ Owner: [S6 processing governance](../docs/tasks/S6-processing-governance.md), un
 existing V1 delegated technical-design authority. This adds no permission/default grant
 or processing capability to the current [content HTTP contract](content-lifecycle.v1.md).
 
+Current additive continuation: [content-admission.v1](content-admission.v1.md) defines
+0055 target-FK compatibility and configured-generation server composition using this same
+journal/kernel. The legacy service below remains uncomposed; live engine admission and
+transport remain unavailable. Synthetic positive evidence is stored as contract_fixture
+and execution_allowed=false, never promoted into genuine processing evidence.
+
 ## Captured facts versus control history
 
 0052 generation/intent remains immutable, unconfigured and blocked. New explicit 0053
