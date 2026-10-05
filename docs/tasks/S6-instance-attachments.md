@@ -133,3 +133,34 @@ Evidence: `pg-backup/manifest.json`, `containers-before.json`, resource inventor
 `wsl-config-operation.json`, `memory8-preflight-stop.json` and `restore-blocker.json` under
 `.local/s6-instance-attachment-20261005`. Gate A NOT_PASSED; Gate B NOT_STARTED;
 GATE-DEP-01 BLOCKED. Stop for Docker recovery and the explicit swap decision.
+
+
+### Safe recovery follow-up, 2026-10-05 03:30 UTC
+
+The coordinator explicitly requested a minimal read-only diagnosis and one normal recovery
+retry. Process ancestry showed one Docker backend supervisor/worker and its error UI, no
+separate Inference/model process. Logs confirmed engines shutdown completed; the failed
+instance was waiting at its error dialog, not still shutting down. The official
+`docker desktop stop --timeout 30` did not complete successfully. A normal close request
+to the identity-checked Docker error window invoked its logged `Quit` action at 03:27:18;
+all prior Docker processes exited without force termination.
+
+Exactly one official `docker desktop start --timeout 30` retry, with original config absence,
+failed at 03:28:06 with the same Inference manager/dockerInference access error. Read-only
+`fsutil reparsepoint query` of that exact zero-byte endpoint returned Win32 error 1920
+(system cannot access the file); its ReparsePoint attribute does not establish the tag or
+root cause. No competing process was demonstrated. The new error window was normally
+closed too; no second restart or listener mutation was attempted.
+
+Docker/PG/runner recovery is still incomplete. Backup archive hashes and all protected
+41+9 hashes match; no secret/settings read, socket deletion/rename, ACL/security change,
+forced kill, reset, reinstall, memory adjustment or image download occurred. Evidence:
+`recovery-minimal-log.txt`, `recovery-normal-close.json`,
+`recovery-final-normal-close.json`, `recovery-followup-result.json` in the ignored evidence
+folder. The safe retry is exhausted; exact local endpoint repair requires a separately
+reviewed action or user/admin repair before the preserved PG restoration can continue.
+The coordinator clarified that preserving effective swap=4GB is already the user's intent;
+no new 8GB/4GB attempt is to occur before complete restoration and a consolidated report.
+
+Official CLI references: [normal stop](https://docs.docker.com/reference/cli/docker/desktop/stop/)
+and [normal start](https://docs.docker.com/reference/cli/docker/desktop/start/).
