@@ -93,3 +93,43 @@ owned PG with synthetic Runtime deployment fixtures; they do not certify real Fl
 model, real SSO or production integration. Gate A remains NOT_PASSED; Gate B NOT_STARTED.
 No unresolved source conflict. Next ready is the separately approved resource operation,
 then an explicit dependency admission decision; no engine startup or next feature implied.
+
+
+## Approved resource operation: stopped on restore blocker
+
+After checkpoint `62d5f3a`, the two owned task databases were backed up with custom
+`pg_dump` archives and password-free globals. Independent restores into newly created
+verification databases matched normalized full logical dump SHA-256. Both original
+non-template databases were empty after test fixture cleanup. Archive hashes and verification
+manifest remain in ignored `pg-backup/`; this proves that snapshot, not production recovery.
+Immediately before stopping, only Docker Desktop WSL and the two labeled task containers
+were running; the runner had no active test process. Original container/image/volume
+identities and commands were captured without credentials.
+
+The approved temporary file contained only `[wsl2] memory=8GB`; original `.wslconfig` was
+absent. Docker reported 8,325,353,472 bytes RAM, but WSL's automatic default swap changed
+from 4 GiB to 2 GiB. The explicit unchanged-swap precondition failed. **No pull was started**;
+no new engine scan, engine startup, dependency promotion or settings-store read occurred.
+The task-created config was hash-checked and removed to restore its original absence.
+
+At 2026-10-05 03:17:58 UTC, normal Docker Desktop restart failed: initializing Inference
+manager could not access its local dockerInference listener; the backend reported a startup
+error. Docker remains unavailable, both original task containers remain stopped, and the
+verified PG backup has **not yet been restored to the original container**. Effective original
+RAM/swap and command readiness therefore remain unverified. No Docker backend force kill,
+listener/cache/volume deletion, ACL/security change, factory reset or forced cleanup was used.
+Only this task's waiting start/status CLI clients were cancelled after recording the failure.
+
+This is an operational FAIL/stop condition, separate from the passed implementation
+checkpoint. First restore normal Docker Desktop readiness through an authorized recovery;
+then start the original PG container, run the retained `pg-preserve.py restore`, verify both
+logical hashes and original resource identities, and start the original runner. Do not rerun
+backup over the retained snapshot or continue the download before that restoration.
+A further download attempt requires resolving the swap decision: explicitly set temporary
+`swap=4GB` alongside `memory=8GB` to preserve the prior effective capacity, or approve a
+changed swap capacity. Neither additional choice has been authorized or implemented here.
+
+Evidence: `pg-backup/manifest.json`, `containers-before.json`, resource inventory JSONL,
+`wsl-config-operation.json`, `memory8-preflight-stop.json` and `restore-blocker.json` under
+`.local/s6-instance-attachment-20261005`. Gate A NOT_PASSED; Gate B NOT_STARTED;
+GATE-DEP-01 BLOCKED. Stop for Docker recovery and the explicit swap decision.

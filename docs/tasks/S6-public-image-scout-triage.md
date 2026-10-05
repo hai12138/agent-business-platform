@@ -89,3 +89,10 @@ was made during this offline analysis.
 Evidence: `.local/s6-instance-attachment-20261005/{valkey,silo,mysql,elasticsearch}.sarif.json`,
 per-image `*-scout.txt`, `scout-summary.json` and `scout-offline-triage.json`.
 Model/provider authorization, real SSO, human visual and PROD gates remain independent.
+
+
+RAGFlow acquisition follow-up: the approved temporary 8 GB memory attempt stopped before
+pull because effective default swap became 2 GiB instead of the required 4 GiB. Original
+config absence was restored, but Docker Desktop restart then failed on its local Inference
+manager listener. Task PG backups are verified and retained; original-container restore
+is pending Docker recovery. See `S6-instance-attachments.md`; no fifth scan was performed.
