@@ -435,3 +435,18 @@ correlation and additive 0055 joining configured targets to the existing process
 No old migration-file or protected work change, real issuer, worker or external call.
 This is the last planned independent admission/bridge layer before real qualification
 inputs; do not label its explicit synthetic positive seam as engine readiness.
+
+
+## 2026-10-05 bounded engine admission preparation
+
+`990bb40` completed exact reference resolution and the configured processing bridge;
+1526 applicable non-model backend tests passed. Do not add another empty admission layer.
+[S6 engine admission preflight](S6-engine-admission-preflight.md) now records a read-only
+five-image linux/amd64 acquisition proposal, embedded-asset/provenance/license/CVE gaps,
+installed Scout reuse, measured resource shortfall and a grouped model-page/Embedding
+input packet. No candidate is promoted, image pulled, engine started or provider called.
+The current action is coordinator/user review of that concrete packet. C6 safe configuration
+and C4 contextual Attachment are independently useful next implementation candidates;
+this planning package does not start them. GATE-DEP-01 remains BLOCKED, Gate A NOT_PASSED,
+Gate B NOT_STARTED. Model tests retain the safe-page -> secure configuration/explicit
+provider-budget-data approval -> limited actual call sequence.
