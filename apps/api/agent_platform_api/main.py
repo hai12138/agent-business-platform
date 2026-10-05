@@ -45,11 +45,14 @@ from .capability.egress_api import router as egress_router
 from .capability.errors import CapabilityError
 from .capability.runtime_api import router as capability_runtime_router
 from .capability.service import CapabilityRegistry
+from .content.admission import KnowledgeProfiles
 from .content.api import content_error
 from .content.api import router as content_router
 from .content.configuration import LocalKnowledgeConfiguration
 from .content.configuration_service import build_configured_generation_service
+from .content.configured_processing import ConfiguredProcessingService
 from .content.domain import ContentError, ContentSettings
+from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
 from .identity.api import router as identity_router
 from .identity.errors import (
@@ -79,6 +82,7 @@ from .persistence.analyst_repository import PostgresAnalystRepository
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
+from .persistence.content_admission_repository import PostgresConfiguredProcessingRepository
 from .persistence.content_repository import PostgresContentRepository
 from .persistence.conversation_repository import PostgresConversationRepository
 from .persistence.discovery_repository import PostgresDiscoveryRepository
@@ -124,6 +128,7 @@ def create_app(
     machine_administration: MachineAdministration | None = None,
     agent_runtime_services: AgentRuntimeServices | None = None,
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
+    knowledge_profiles: KnowledgeProfiles | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
     if agent_runtime_services is not None and access_application is None:
@@ -236,6 +241,16 @@ def create_app(
             )
             application.state.model_governance = ModelGovernanceService(
                 PostgresModelGovernanceRepository(database_url), access_application
+            )
+            application.state.configured_processing_service = ConfiguredProcessingService(
+                application.state.configured_generation_service,
+                KnowledgeReferenceResolver(
+                    application.state.content_service,
+                    application.state.model_governance,
+                    application.state.egress_repository,
+                    knowledge_profiles,
+                ),
+                PostgresConfiguredProcessingRepository(database_url),
             )
             try:
                 integration_settings = read_integration_settings()
@@ -390,11 +405,13 @@ async def organization_conflict(_request: Request, _error: Exception) -> JSONRes
 
 def create_production_app(
     *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
+    knowledge_profiles: KnowledgeProfiles | None = None,
 ) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
     access = build_access_application_from_environment()
     application = create_app(
-        access_application=access, knowledge_configurations=knowledge_configurations
+        access_application=access, knowledge_configurations=knowledge_configurations,
+        knowledge_profiles=knowledge_profiles,
     )
     if access is None:
         application.add_middleware(AccessMiddleware, access=None)

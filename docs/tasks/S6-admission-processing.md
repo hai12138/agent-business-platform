@@ -1,6 +1,6 @@
 # S6 exact reference resolution and processing bridge
 
-Status: IN_PROGRESS. Start 7b9363c942bde3b9994c749289e61b0d0c0a8545 on
+Status: PASS_WITH_LIMITATIONS. Start 7b9363c942bde3b9994c749289e61b0d0c0a8545 on
 codex/s5-remediation-real-test-delivery. Current parent continuation explicitly selects
 reference resolution, qualification contract and connection to existing processing governance.
 Use V1 plan delegated technical authority, CR-S6-002 current override/platform A1/A3 boundaries,
@@ -66,8 +66,9 @@ existing 159 configuration/content/processing cases. First focused run retained 
 before four bridge-specific checks were added; no failed test/assertion was discarded.
 Ruff and strict mypy PASS (seven changed Python files, including main); baseline PASS;
 REST-only workflow boundary PASS (978 code files); uv offline lock check PASS (31 packages).
-Full applicable backend regression is running, excluding the same four paused
-provider/model groups. No real engine/model, frontend/browser, persistent restart or
+Full applicable non-model backend regression: 1526 PASS in 667.07 seconds, exit 0,
+excluding the same four paused provider/model groups. The focused 196 overlap this total;
+37 tests are new relative to the previous 1489-test checkpoint. No real engine/model, frontend/browser, persistent restart or
 SSO/human visual acceptance is claimed.
 
 The original 41 dirty paths and nine archived originals hash-match. Existing PG/runner
@@ -92,3 +93,71 @@ contract_fixture evidence; its provider/dimension/receipt data is synthetic and 
 admission rows/statuses retain execution_allowed=false. Actual registry resolution is
 not verification of model dimensions or permission to send content. Existing Model
 Registry drafts remain unverified, non-effective and runtime-ineligible.
+
+
+## Reproduction and evidence index
+
+Owned runner command prefix (no image pull/install or secret read):
+
+```text
+docker exec -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/workspace/apps/api:/workspace/apps/api/tests -w /workspace/apps/api contentclose-20261004-recheck-runner python -m pytest -o addopts= -q -p no:cacheprovider
+```
+
+Focused suffix: `tests/test_content_admission.py tests/test_content_admission_postgres.py
+ tests/test_content_configuration.py tests/test_content_configuration_postgres.py
+ tests/test_content_processing.py tests/test_content_processing_postgres.py
+ tests/test_content_persistence.py tests/test_content_domain.py tests/test_content_http.py
+ tests/test_knowledge_engine_contract.py`.
+Full suffix: `--ignore=tests/test_provider_boundary.py --ignore=tests/test_provider_http.py
+ --ignore=tests/test_deepseek_protocol.py --ignore=tests/test_agent_model_policy.py`.
+These four paused groups are excluded explicitly; this is not an all-provider regression.
+
+Other checks: changed-file Ruff; seven-file strict mypy with `--follow-imports=silent
+ --no-incremental`; `python tools/validate_baseline.py`;
+`python tools/validate_workflow_boundary.py`; `uv lock --check --offline --project apps/api`;
+`git diff --cached --check` and full staged diff inspection.
+Evidence folder `.local/s6-admission-20261004/` retains `focused-final.txt`,
+`backend-full.txt`, their exit files, `ruff-bridge-tests.txt`, `mypy-final.txt`,
+`baseline-plan.txt`, `workflow-boundary.txt`, `lock-check.txt`, source/protection snapshots,
+`implementation-staged.diff` and final verification/checksum records. Local evidence is ignored
+and is not included in the commits. Earlier checkpoint logs remain unchanged.
+
+## Functionality and next minimum decision
+
+The server can resolve an exact configured generation against actual authorized Registry
+and egress records, distinguish missing/stale references from unavailable qualification,
+and register/read/cancel its blocked processing target using the existing durable journal.
+The explicitly synthetic tests additionally exercise queue/claim/observation/recovery.
+There is no new public UI/API action, working document parser/indexer/retriever, citation
+flow, worker or live qualification issuer. Contract receipt UUIDs/digests are fixture data,
+not independently authenticated qualification proof. Nothing becomes runtime-eligible.
+
+Stop this bounded package. The next decision is a bounded candidate qualification run:
+identify an adequately isolated host and explicit resource envelope, then approve the
+exact artifact pull/install/start allowlist only after version/digest, source provenance,
+license/NOTICE/SBOM and vulnerability review. The current shared Docker memory observation
+is not a reserved full-stack capacity proof. Retain the fixed RAGFlow candidate source and
+existing no-model/private-network plan; do not select a substitute engine or guess pins.
+The real evidence issuer must verify those artifacts and current revocations, not promote
+this contract_fixture seam.
+
+A separate exact Embedding admission must specify provider/model/endpoint, a secure
+credential reference, spending limit and permitted synthetic outbound data through the
+approved model-governance path. Do not request a secret value in chat, read existing secrets
+or incur fees from this package. Once both gates hold, demonstrate real upload -> parse ->
+index -> retrieve -> cite with failure/recovery evidence, then the remaining publication,
+exact binding, Attachment and format coverage. No further empty admission layer is planned.
+Gate A remains NOT_PASSED; Gate B remains NOT_STARTED. Third-business independent input,
+SSO, human visual acceptance and PROD remain separately open. No new approval conflict or
+automatic approval rejection occurred during this package.
+
+
+## Completed checkpoint
+
+Scope/contract checkpoint: `da49055c72279a92f67a3a1393ddee14779f5b1c`.
+The following implementation checkpoint includes the nine reviewed implementation/test/
+migration files and this final record; resolve its full hash from Git and the handoff.
+Across both checkpoints there are 14 unique authorized paths. All 41 protected files,
+nine archived originals and the nine frozen implementation hashes were checked. No
+push/PR, protected edit, old resource reset, new engine startup or public API change.
+Final outcome is PASS_WITH_LIMITATIONS for this bounded server-side package only.
