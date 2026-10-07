@@ -174,6 +174,7 @@ def test_management_effect_uses_one_public_request_and_retains_history(
             f"http://127.0.0.1:{server.server_port}", "test", "test"
         )
         trace = str(uuid4())
+        expected: tuple[str, str, object]
         if action == "claim":
             result = engine.claim_task("task:1", "human", trace)
             expected = (
@@ -412,6 +413,8 @@ def test_deploy_failure_preserves_trace_and_does_not_blindly_retry() -> None:
             "fixture",
         )
         trace = str(uuid4())
+        # Close the selected loopback port: a bound non-listening socket times out on macOS.
+        listener.close()
         result = adapter.deploy("<definitions/>", trace)
     assert result.trace_id == trace
     assert result.error is not None and result.error.code == "engine_unavailable"
@@ -422,7 +425,7 @@ def test_unavailable_engine_returns_safe_correlated_failure() -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-        # Bound but not listening: deterministic connection refusal without an external service.
+        # Select a temporary loopback port without requiring an external service.
         adapter: WorkflowEnginePort = WorkflowEngineAdapter(
             f"http://127.0.0.1:{port}/flowable-rest/service",
             "fixture-user",
@@ -430,6 +433,8 @@ def test_unavailable_engine_returns_safe_correlated_failure() -> None:
             timeout=5.0,
         )
         trace = str(uuid4())
+        # A bound non-listening socket may discard connects on macOS; a closed port refuses.
+        listener.close()
         result = adapter.health(trace)
     assert result.error is not None
     assert result.error.code == "engine_unavailable"

@@ -265,10 +265,13 @@ def test_authenticated_http_closed_input_and_receipt(attachment_scenario: Scenar
     ) == (422, {"code": "invalid_content_input"})
     status, value = access_request(app, "POST", path, body, bearer("reader-token"))
     assert status == 200, value
+    assert isinstance(value, dict)
     assert value["conversation_id"] == str(s.conversation.id)
     assert access_request(app, "GET", path, headers=bearer("reader-token"))[0] == 200
     status, page = access_request(app, "GET", path, headers=bearer("reader-token"))
-    assert status == 200 and len(page["items"]) == 1
+    assert status == 200
+    assert isinstance(page, dict)
+    assert len(page["items"]) == 1
 
 
 @pytest.fixture
@@ -301,11 +304,12 @@ def test_tcp_recovery_closed_query_and_concurrent_duplicate(
 ):
     s, origin = attachment_scenario, attachment_origin
     path = f"conversations/{s.conversation.id}/attachments"
+    idempotency_key = uuid4()
     body = dict(
         file_id=str(s.file_id),
         purpose="TCP note",
         expected_conversation_revision=1,
-        idempotency_key=str(uuid4()),
+        idempotency_key=str(idempotency_key),
     )
     with ThreadPoolExecutor(max_workers=2) as pool:
         replies = list(pool.map(lambda _: request(origin, path, "POST", body), range(2)))
@@ -336,7 +340,7 @@ def test_tcp_recovery_closed_query_and_concurrent_duplicate(
     assert (
         str(
             restarted.receipt(
-                s.conversation.id, "attach", UUID(body["idempotency_key"]), s.owner, uuid4()
+                s.conversation.id, "attach", idempotency_key, s.owner, uuid4()
             ).attachment_id
         )
         == receipt["attachment_id"]
