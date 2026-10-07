@@ -557,7 +557,8 @@ def test_real_api_process_restart_preserves_metadata_and_current_revocation(
                 assert process.poll() is None, "isolated API process exited"
                 try:
                     ready = request(address, "model-registry")[0] == 200
-                except OSError:
+                except (OSError, json.JSONDecodeError):
+                    # Startup may return an empty 503 before the owned API is listening.
                     pass
                 if ready:
                     break
