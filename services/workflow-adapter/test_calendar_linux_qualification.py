@@ -7,7 +7,9 @@ import subprocess
 import sys
 import time
 import zipfile
+from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 import calendar_linux_qualification as qualification
 import pytest
@@ -132,3 +134,66 @@ def test_exit_between_inspect_and_kill_requires_fresh_stopped_evidence(monkeypat
     assert result["errors"] == []
     assert result["settlement"] == {"stop_returncode": 1, "stop_error": "CalledProcessError"}
     assert result["state"]["Running"] is False
+
+
+def test_runtime_snapshot_is_explicit_and_keeps_old_target() -> None:
+    old = qualification.select_profile("3.12.7", "arm64")
+    updated = qualification.select_profile("3.12.15", "arm64")
+    assert old["images"]["arm64"] != updated["images"]["arm64"]
+    assert old["python_version"] == "3.12.7"
+    assert updated["python_version"] == "3.12.15"
+    with pytest.raises(ValueError, match="unknown_runtime_snapshot"):
+        qualification.select_profile("latest", "arm64")
+    with pytest.raises(ValueError, match="runtime_architecture_not_qualified_for_research"):
+        qualification.select_profile("3.12.15", "amd64")
+
+
+@pytest.fixture
+def restarted() -> list[dict[str, Any]]:
+    payload = {"case": "restart_exact_input", "arch": "arm64", "python": "3.12.15",
+               "input": {"expected": "1972-01-06T10:14:30+00:00"},
+               "snapshot": "2026.5", "pytz_data": "2026e", "status": "PASS",
+               "actual": "1972-01-06T10:14:30+00:00", "tzif_sha256": "synthetic",
+               "timezone_mapping": "fixed TZIF"}
+    first: dict[str, Any] = {"container_id": "owned-id", "image_id": "fixed-image", "errors": [],
+             "exit": 0, "stopped_by": "", "host_config": {"ReadonlyRootfs": True},
+             "mounts": [{"RW": False}], "stdout": json.dumps(payload),
+             "state": {"Running": False, "OOMKilled": False, "ExitCode": 0,
+                       "StartedAt": "2026-10-08T01:00:00Z"}}
+    second = deepcopy(first)
+    second["state"]["StartedAt"] = "2026-10-08T01:00:01Z"
+    return [first, second]
+
+
+def test_restart_requires_two_identical_inputs_in_fresh_processes(restarted: list[dict[str, Any]]) -> None:
+    assert qualification.restart_evidence(restarted, "fixed-image")["status"] == "PASS"
+
+
+@pytest.mark.parametrize("changed", ["input", "actual", "tzif_sha256", "snapshot", "python", "status"])
+def test_restart_rejects_changed_calculation_identity(restarted: list[dict[str, Any]], changed: str) -> None:
+    second = restarted[1]
+    payload = json.loads(second["stdout"])
+    payload[changed] = {"expected": "different"} if changed == "input" else "different"
+    second["stdout"] = json.dumps(payload)
+    assert qualification.restart_evidence(restarted, "fixed-image")["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("changed", ["container", "image", "started", "running", "oom", "exit", "mount", "errors", "payload", "single"])
+def test_restart_rejects_missing_or_changed_lifecycle(restarted: list[dict[str, Any]], changed: str) -> None:
+    second = restarted[1]
+    if changed in ("container", "image"):
+        second[changed+"_id"] = "different"
+    elif changed in ("started", "running", "oom"):
+        key = {"started": "StartedAt", "running": "Running", "oom": "OOMKilled"}[changed]
+        second["state"][key] = restarted[0]["state"][key] if changed == "started" else True
+    elif changed == "mount":
+        second["mounts"] = [{"RW": True}]
+    elif changed == "exit":
+        second["exit"] = 137
+    elif changed == "errors":
+        second["errors"] = ["owned_container_stop_unconfirmed"]
+    elif changed == "payload":
+        second["stdout"] = "{}"
+    else:
+        restarted.pop()
+    assert qualification.restart_evidence(restarted, "fixed-image")["status"] == "FAIL"

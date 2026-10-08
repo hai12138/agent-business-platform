@@ -4,6 +4,17 @@
   "production_consumption": false,
   "full_qualification": false,
   "python_version": "3.12.7",
+  "runtime_snapshots": {
+    "3.12.15": {
+      "qualification_only": true,
+      "images": {"arm64": "docker.io/library/python:3.12.15-slim-bookworm@sha256:739ba32ae445e8d58f3d90feb85f83bebc8346f8dd280fa1eb5848f4ff1ed163"},
+      "official_source_commit": "2a3b794c223ab067d122719541cdd54a068732a5",
+      "official_source_path": "3.12/slim-bookworm/Dockerfile",
+      "python_source_sha256": "c2c4321961fab0fb999d66e0cecf521c2ab3994c7992873ea99e306c1094fd5a",
+      "registry_index_sha256": "34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258",
+      "prior_behavior_evidence_inherited": false
+    }
+  },
   "images": {
     "arm64": "docker.io/library/python:3.12.7-slim-bookworm@sha256:c1e796504c1c7191de63503047df381ea18675482b5679d536f6b10870ee4857",
     "amd64": "docker.io/library/python:3.12.7-slim-bookworm@sha256:1c44018d7eb40488f29e7c6ad4991d3200507e14dca71b94fe61011815e98155"

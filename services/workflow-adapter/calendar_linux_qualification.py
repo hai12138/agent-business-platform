@@ -26,6 +26,20 @@ ROOT = Path(__file__).resolve().parents[2]
 LOCK = Path(__file__).with_name("calendar_linux_candidate.json")
 
 
+def select_profile(version: str, arch: str) -> dict[str, Any]:
+    profile: dict[str, Any] = json.loads(LOCK.read_text())
+    if version != profile["python_version"]:
+        snapshot = profile.get("runtime_snapshots", {}).get(version)
+        if snapshot is None:
+            raise ValueError("unknown_runtime_snapshot")
+        profile["python_version"] = version
+        profile["images"] = snapshot["images"]
+        profile["timezone_mapping"]["implementation"] = "CPython "+version+" stdlib ZoneInfo.from_file"
+    if arch not in profile["images"]:
+        raise ValueError("runtime_architecture_not_qualified_for_research")
+    return profile
+
+
 def pins(profile: dict[str, Any], arch: str, snapshot: str) -> dict[str, str]:
     entries = [profile["opening_wheels"][arch], profile["pytz_snapshots"][snapshot], profile["zoneinfo_fixture"]]
     return {entry["file"]: entry["sha256"] for entry in entries}
@@ -77,7 +91,8 @@ def container_arguments(name: str, arch: str, bundle: Path, profile: dict[str, A
         "--mount", "type=bind,source="+str(bundle.resolve())+",target=/work,readonly",
         "--workdir", "/work", "--entrypoint", "python", profile["images"][arch],
         "-I", "-S", "-B", "/work/services/workflow-adapter/calendar_linux_qualification.py",
-        "--arch", arch, "--snapshot", snapshot, "--child", case]
+        "--arch", arch, "--python-version", profile["python_version"],
+        "--snapshot", snapshot, "--child", case]
 
 
 def cgroup_state() -> dict[str, str]:
@@ -172,10 +187,50 @@ def attach_owned(prefix: list[str], environment: dict[str, str], name: str,
         if settlement.get("stop_error") and (not info or info["State"]["Running"]):
             errors.append("stop:"+settlement["stop_error"])
     return {"container": name, "exit": run.returncode, "seconds": time.monotonic()-started,
+            "container_id": info.get("Id"), "image_id": info.get("Image"),
             "timed_out": stopped_by == "wall_deadline", "stopped_by": stopped_by,
             "state": info.get("State", {}), "host_config": info.get("HostConfig", {}),
             "mounts": info.get("Mounts", []), "stdout": run.stdout, "stderr": run.stderr,
             "errors": errors, "settlement": settlement, "status": "FAIL"}
+
+
+def restart_evidence(runs: list[dict[str, Any]], image_id: str) -> dict[str, Any]:
+    """Same owned container, two fresh processes, identical immutable calculation input."""
+    errors = []
+    results = []
+    for run in runs:
+        state = run.get("state", {})
+        if (run.get("errors") or run.get("exit") != 0 or run.get("stopped_by")
+            or state.get("Running") is not False or state.get("OOMKilled") is not False
+            or state.get("ExitCode") != 0 or run.get("image_id") != image_id):
+            errors.append("restart_lifecycle_failed")
+        try:
+            result = json.loads(run["stdout"].splitlines()[-1])
+            if result["status"] != "PASS" or result["actual"] != result["input"]["expected"]:
+                errors.append("restart_calculation_failed")
+            results.append(result)
+        except (ValueError, IndexError, KeyError, TypeError):
+            errors.append("invalid_restart_payload")
+    if len(runs) != 2 or len(results) != 2:
+        errors.append("two_completed_runs_required")
+    else:
+        first, second = runs
+        if (not first.get("container_id") or first["container_id"] != second.get("container_id")
+            or first.get("host_config") != second.get("host_config")
+            or first.get("mounts") != second.get("mounts")):
+            errors.append("restart_identity_changed")
+        starts = [run.get("state", {}).get("StartedAt") for run in runs]
+        if not all(starts) or starts[0] == starts[1]:
+            errors.append("fresh_process_not_observed")
+        keys = ("case", "arch", "python", "input", "snapshot", "pytz_data", "actual",
+                "tzif_sha256", "timezone_mapping")
+        if any(key not in result for result in results for key in keys) or any(
+            results[0].get(key) != results[1].get(key) for key in keys
+        ):
+            errors.append("restart_exact_replay_mismatch")
+    return {"status": "FAIL" if errors else "PASS", "errors": errors,
+            "runs": runs, "results": results,
+            "scope": "stateless candidate process restart; no product journal recovery claim"}
 
 
 def child(args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
@@ -183,7 +238,7 @@ def child(args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
     if (state["memory.max"] != "268435456" or state["memory.swap.max"] != "0"
         or state["pids.max"] != "32" or state["cpu.max"] != "100000 100000"):
         raise ValueError("hard_resource_profile_mismatch")
-    if sys.version.split()[0] != "3.12.7" or platform.machine() != {"arm64": "aarch64", "amd64": "x86_64"}[args.arch]:
+    if sys.version.split()[0] != profile["python_version"] or platform.machine() != {"arm64": "aarch64", "amd64": "x86_64"}[args.arch]:
         raise ValueError("runtime_identity_mismatch")
     record: dict[str, Any] = {"case": args.child, "status": "FAIL", "cgroup": state,
                             "arch": args.arch, "python": sys.version.split()[0]}
@@ -284,7 +339,7 @@ def child(args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
                       timezone_mapping="stdlib ZoneInfo.from_file; strict fold/UTC round trip",
                       status="PASS" if all(result["status"] == "PASS" for result in results) else "FAIL")
         return record
-    if args.child in ("snapshot_replay", "subminute_precision"):
+    if args.child in ("snapshot_replay", "subminute_precision", "restart_exact_input"):
         mature.guard_child(site)
         sys.path.insert(0, str(site))
         opening_hours = importlib.import_module("opening_hours")
@@ -292,7 +347,7 @@ def child(args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
         for module in (opening_hours, pytz):
             if module.__file__ is None or not Path(module.__file__).resolve().is_relative_to(site):
                 raise ValueError("import_origin_mismatch")
-        if args.child == "subminute_precision":
+        if args.child in ("subminute_precision", "restart_exact_input"):
             from datetime import UTC, datetime, timedelta
             from zoneinfo import ZoneInfo
             tzfile = site / "pytz/zoneinfo/Africa/Monrovia"
@@ -359,16 +414,17 @@ def prepare(directory: Path, arch: str, profile: dict[str, Any]) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", choices=("arm64", "amd64"), required=True)
+    parser.add_argument("--python-version", choices=("3.12.7", "3.12.15"), default="3.12.7")
     parser.add_argument("--snapshot", choices=("2026.5", "2024.2"), default="2026.5")
     parser.add_argument("--child")
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--docker-host")
     parser.add_argument("--only")
     args = parser.parse_args()
-    profile = json.loads(LOCK.read_text())
+    profile = select_profile(args.python_version, args.arch)
     sys.path.insert(0, str(Path(__file__).parent))
     import calendar_mature_qualification as mature
-    allowed = mature.ORIGINAL+mature.EXTRA+("behavior_matrix", "timezone_mapping", "kernel_guards", "memory_limit", "pids_limit", "wall_limit", "closed_output_wait", "cpu_limit", "output_limit", "inventory", "native_links", "snapshot_replay", "snapshot_roundtrip", "subminute_precision")
+    allowed = mature.ORIGINAL+mature.EXTRA+("behavior_matrix", "timezone_mapping", "kernel_guards", "memory_limit", "pids_limit", "wall_limit", "closed_output_wait", "cpu_limit", "output_limit", "inventory", "native_links", "snapshot_replay", "snapshot_roundtrip", "subminute_precision", "restart_exact_input")
     if any(name is not None and name not in allowed for name in (args.child, args.only)):
         parser.error("closed qualification case required")
     if args.child:
@@ -412,9 +468,21 @@ def main() -> int:
         created = command(container_arguments(name, args.arch, bundle, profile, case, snapshot))
         created.check_returncode()
         result = attach_owned(prefix, environment, name, command)
+        if case == "restart_exact_input":
+            runs = [result]
+            if not result["errors"] and result["state"].get("Running") is False:
+                runs.append(attach_owned(prefix, environment, name, command))
+            result = restart_evidence(runs, image_info["Id"])
+            result["container"] = name
+            result["seconds"] = sum(run["seconds"] for run in runs)
+            result["state"] = runs[-1]["state"]
+            if any("owned_container_stop_unconfirmed" in run["errors"] for run in runs):
+                result["errors"].append("owned_container_stop_unconfirmed")
         result.update(case=case, snapshot=snapshot, source_sha256=source_sha256)
         state = result["state"]
-        if result["errors"]:
+        if case == "restart_exact_input":
+            pass  # Dedicated two-process replay and lifecycle checks already applied.
+        elif result["errors"]:
             pass  # A passing payload never overrides failed lifecycle containment.
         elif case == "memory_limit":
             result["status"] = "PASS" if state["OOMKilled"] and state["ExitCode"] == 137 else "FAIL"

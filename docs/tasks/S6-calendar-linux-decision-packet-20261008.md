@@ -196,3 +196,21 @@ applicable gate passes. Request a separate decision only for a concrete upstream
 support/acceptance, risk or authority exception, not merely for an unmodified build.
 CR001 remains approved; full C5/S6 incomplete, S7 NOT_STARTED, Gate A/B unchanged.
 No additional runtime activation, occurrence or notification sending was enabled.
+
+## Subsequent exact disposition and ARM image checkpoint
+
+The [admission continuation](S6-calendar-admission-20261008.md) supersedes the unresolved
+classifications above where explicitly stated: anyhow actual membership is now proved;
+crossbeam's fixed-source issue is Pointer formatting; UNIC remains a maintenance issue.
+Rust compiler identity is recovered from both binaries; public attestation queries are
+rate-limited rather than proof of absence. 23 license/data candidate files are prepared.
+A separate exact official 3.12.15 ARM snapshot passed narrow operations/timezone checks
+and has a new official OSV result with five specifically verified package fixes. It does
+not inherit old image behavior evidence or claim complete security qualification.
+Ordinary ARM integration gates, native AMD qualification and first-delivery mirroring
+are explicitly separated. The candidate remains unpromoted.
+
+Following the user's later explicit cleanup instruction, the prior 122 plus five new
+verified stopped qualification containers were removed, with raw evidence and rebuild
+inputs retained; all other containers/volumes/images remain. Historical retention claims
+above describe their original checkpoint, not the post-cleanup inventory.
