@@ -5,11 +5,21 @@
 本文是可审查的兼容/差异材料，尚未应用新增运行组件；完整 Calendar / C5 仍 BLOCKED。
 最新用户指示是暂不引入 Ruby，先独立复核和继续原计划独立实施；普通研究/隔离资格不需重批。
 
+授权边界以 [V1 执行计划](V1-reuse-first-execution-plan.md)第 29–34、49–56 行及
+已批准 CR001 为准。既有产品范围内的普通成熟组件选型、技术设计和实现不逐项
+重复请求批准；全部适用资格通过、精确变更记录经评审并完成不可变快照晋升后，
+可依既有授权接入。本文 PROPOSED / DECISION_NOT_READY 仅保留实质例外的提案状态，
+不构成普通技术消费的额外审批门禁。当前候选仍未通过完整资格，不可消费。
+
 最新实际检查点 `091fd71` 已修复 UTC 人工边界、日期范围和 audit 三项 P2，
 源绑定的原生 ARM 与模拟 AMD 各 73 项通过；完整资格仍 FAIL，新增 Monrovia 真实营业
-边界早 30 秒的 pytz 缺陷原样保留。Linux artifact、ODbL/ACSL、构建来源与安全
+边界早 30 秒的 pytz 原始失败保留。后续 `63e4ee6` 已用同一固定 TZIF 的标准库
+ZoneInfo 严格往返映射修复该缺陷，保留 1970–2038 诊断范围；ARM/模拟 AMD 各
+79 项及 13 项边界、同进程旧新旧重放和 62 项工具测试通过，详见
+[映射修复](S6-calendar-zoneinfo-mapping-20261008.md)。完整 artifact/许可/安全/运维
+资格仍未通过。Linux artifact、ODbL/ACSL、构建来源与安全
 依赖边的准确决策材料见 [Linux 决策包](S6-calendar-linux-decision-packet-20261008.md)。
-不建议批准当前 binary snapshot；以下早期候选记录保留各自历史版本的证据。
+不晋升或消费当前未合格 snapshot；以下早期候选记录保留各自历史版本的证据。
 
 ## 已完成的具体诊断
 
@@ -117,15 +127,16 @@ license/security、准确目标平台 artifact/profile、mirror/运维所有者�
 Python audit 和运行后 RSS 观测不是 native 安全或硬内存限制；相关失败保留。
 三秒 wall、两秒 CPU、64 KiB 输出和固定小 fixture 的通过不能替代这些完整门禁。
 
-如全资格闭合后提出产品消费，精确新增批准差异为：将这两个精确新直接依赖及其
-经核实的 native/传递/data 闭包和目标运行 profile 从候选提升，冻结对应 provenance/
-安全/资源/运维责任，按既有 R07 接入受控计算适配并组合真实资格 issuer。当前已知
-Mac artifact pins 不能代替 Linux 交付资格；两架构 Linux 候选 pins 已在最新决策包
-核实，但不是获准交付快照。原生 AMD、完整来源/许可/安全与精度门禁仍未通过。
-不猜 hash，不提前更新基线。
+如完整资格通过，可依既有授权评审并晋升精确直接/native/传递/data 依赖闭包及目标
+运行 profile，记录来源、许可、安全、资源、运维责任与回退，再按 R07 和 CR001
+接入受控计算适配及真实资格 issuer；不为普通技术选型重复请求批准。当前 Linux
+候选 pins 不等于合格交付快照；原生 AMD、完整来源/许可/安全/运维资格尚未闭合。
+精度修复证据见本文顶部；不提前更新准入状态，不猜 hash。若最终方案需要修改上游、
+改变冻结架构或产品/验收范围、接受风险例外、扩大权限，或涉及 PROD、真实凭据、
+预算和外发，再对该确切差异提出 CR 或取得相应操作授权。
 此差异不引入第二语言运行服务、不改 Flowable 镜像/config，不扩大 A1–A3 已批准的
-权限/API/schema/通知发送范围；现有独立目录仍不自动授予。审批材料须等待上述资格
-实际闭合后形成具体 bundle，不把普通隔离研究拆成新审批。
+权限/API/schema/通知发送范围；现有独立目录仍不自动授予。评审材料须包含实际门禁
+闭合证据和精确 bundle，不把普通技术选型、资格研究或合格范围内消费拆成新审批。
 
 此结果明确取代“可能需要新增 Ruby”作为下一研究方向；旧 Biz 材料仍保留为历史
 未消费证据。完成此两组有界选择即停止；下一就绪项是既有 R07 下的完整 opening/pytz
@@ -134,7 +145,8 @@ Mac artifact pins 不能代替 Linux 交付资格；两架构 Linux 候选 pins 
 独立复审 `0f85497` 后的[三项 P2 修复](S6-calendar-mature-remediation-20261008.md)明确：
 公开库提供规则解析/区间，**平台适配承担本地化、截取、累计及正/逆扣减和到期边界
 选择**，不是成熟库直接提供完整工作时长运算。诊断统一入口拒绝 1970 之前和 2038
-起的 start/due 及跨范围遍历；这不是已批准产品范围，产品策略须在 CR 中显式决定。
+起的 start/due 及跨范围遍历；此范围仅为诊断边界。符合现有语义的技术策略须记录
+并验证，改变或缩减产品/验收范围才需另行明确批准。
 UTC elapsed 与墙钟时长、Calendar-date holiday/跨午夜、gap/fold reject/已知 UTC start、
 规则/假日/data/policy 版本与不可变 due/replay 责任必须明确。Python audit 不是 native
 隔离；Linux 资格补测真实只读挂载、OOM、CPU/PID、网络、超时和输出限制，并正确
@@ -214,8 +226,9 @@ license/SBOM/vulnerability 跟踪、Ruby/TZInfo/data 补丁与历史 replay、�
 - Rollback：停止新计算 admission/opt-in/worker，保留事实、规则、版本、意图和所有旧卷；
   通过原公开 engine mapping 核实未知结果。无 down/drop、隐式重试或外部补偿。
 
-批准后才更新冻结 Tech Stack/Dependency 和相应 ADR/映射；只有实际通过门禁的精确
-bundle 才能被消费。当前无契约冲突或保护路径重叠；阻塞为真实必需资格失败。
+既有授权范围内，实际通过全部适用门禁并完成评审后，同步更新精确快照及相关基线/
+ADR/映射记录；超出该范围的实质变更先取得对应批准。当前无契约冲突或保护路径
+重叠；阻塞为真实必需资格未通过，不是等待普通技术选型的重复授权。
 独立安全检查点已完成。v5/Runtime 激活、计划/可信事件、平台 occurrence、SLA/通知意图
 的执行尚未实施；独立 v5 草稿 authoring 及两项 P2 修复已完成，父线程确认独立 Astra
 复审 `69b0b34` 通过，见

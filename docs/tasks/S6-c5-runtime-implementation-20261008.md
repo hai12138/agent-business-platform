@@ -359,3 +359,42 @@ activation/occurrence/notification execution was admitted. C5/S6 and S7/Gate A/B
 above are unchanged. The three requested repairs are ready for review; ordinary R07
 research does not need repeat approval, while an upstream fork or acceptance change
 still needs its concrete scoped decision.
+
+## Exact TZIF repair and authority correction
+
+The explicitly requested narrow continuation is committed at `63e4ee6`:
+[ZoneInfo mapping](S6-calendar-zoneinfo-mapping-20261008.md) replaces pytz boundary
+arithmetic with CPython 3.12.7 public `ZoneInfo.from_file` over the same pinned TZIF
+bytes. Strict fold/UTC round trips preserve unique/gap/fold classification and seconds;
+the mature interval parser, UTC consumption model, limits, original assertions and
+1970–2038 diagnostic range remain. No upstream patch, new language stack or support
+reduction. The Monrovia raw FAIL remains as history; its correct expected due now passes.
+
+Only four small new containers were used: narrow ARM 6+13, related ARM and emulated AMD
+79+13 each, and same-process old/new/old Asuncion snapshot replay. All passed within
+the unchanged resource limits. 62 source/lifecycle negatives, focused Ruff/strict mypy,
+baseline validation and independent read-only review passed. All prior 118 plus four
+containers remain present/stopped; protected 41/42/9/5/2 groups match. No full stress,
+PG/migration/UI/browser rerun or real integration is claimed for this tool-only change.
+
+The updated [decision packet](S6-calendar-linux-decision-packet-20261008.md) corrects
+the former blanket reapproval wording: V1 execution-plan lines 29–34 already authorize
+ordinary selection, reviewed promotion after every applicable gate and in-scope
+consumption. CR002 is not an additional human approval gate for that work. Material
+upstream, architecture, product/acceptance, risk or authority exceptions still need
+their precise decision; PROD, protected paths, credentials, spend and sending remain
+excluded. No current candidate is promoted by this correction.
+
+Bounded cached-wheel review also found upstream bundled SBOMs with 144 components,
+141 exact registry checksum matches and 145 dependency entries per architecture.
+anyhow/UNIC are declared; crossbeam-epoch is absent from both declarations. This
+improves component evidence but does not prove actual binary membership or reachability.
+ODbL data is confirmed embedded; root MIT/Apache texts and partial SBOM license labels
+do not close all delivery obligations. Build provenance may come from upstream records
+or qualified unmodified fixed-source reproduction; PyPI 404 is not the only route.
+
+Full Calendar/C5/S6 remain incomplete for independent artifact/license/security/target
+operations gates, governed issuer and the dependent runtime closure. The historical
+30-second defect is no longer the active behavior blocker. No product Runtime path,
+new grants or S7 work is admitted. Next ready is bounded provenance/NOTICE/affected-code
+qualification under existing authority, preserving every unresolved gate.
