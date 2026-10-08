@@ -1,5 +1,6 @@
 import { platformId } from './access';
 import { decodeBlueprint } from './business-api';
+import { decodePluginRuntime } from './plugin-runtime-contract';
 import { DataError } from './contracts';
 import type { AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystOperation,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn } from './analyst-contract';
 import type { BusinessDto,BusinessVersion,Readiness,ResourceKind } from './business-modeling-contract';
@@ -46,10 +47,11 @@ function turn(value:unknown,owner:AnalystConversation):AnalystTurn{
 }
 function path(conversationId:string):string{return '/analyst-conversations/'+platformId(conversationId);}
 function operation(value:unknown):AnalystOperation{
- const row=object(value),kind=choice(row.kind,['set_metadata','set_workflow','set_runtime_definition','set_data_schema','set_status_model','set_rules','set_configuration','set_capabilities','detect_need']);
+ const row=object(value),kind=choice(row.kind,['set_metadata','set_workflow','set_runtime_definition','set_data_schema','set_status_model','set_rules','set_configuration','set_plugin_runtime','set_capabilities','detect_need']);
  const fields=kind==='set_data_schema'?['fields','ui_fields']:kind==='set_status_model'?['statuses','transitions']:kind==='set_rules'||kind==='set_capabilities'?['value']:[];
  if(Object.keys(row).some(key=>!['kind',...(fields.length?fields:['value'])].includes(key)))return invalid();
  if(kind==='set_metadata'){const metadata=object(row.value);if(Object.keys(metadata).some(key=>!['name','purpose'].includes(key)))return invalid();return {kind,value:{name:text(metadata.name,160),purpose:text(metadata.purpose,4000)}};}
+ if(kind==='set_plugin_runtime')return {kind,value:decodePluginRuntime(row.value)};
  for(const field of fields)array(row[field],object);
  if(!fields.length)object(row.value);
  // This immutable interview is evidence only: it is never replayed as browser-side Domain logic.

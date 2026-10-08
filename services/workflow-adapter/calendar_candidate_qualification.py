@@ -40,6 +40,10 @@ CASES = (
     "inverse",
     "overnight_inverse",
     "deterministic_replay",
+    "pytz_gap_explicit_reject",
+    "pytz_fold_explicit_reject",
+    "pytz_fold_first",
+    "pytz_fold_second",
 )
 
 
@@ -97,7 +101,8 @@ def specimen(site: Path, name: str) -> dict[str, Any]:
             raise ValueError("candidate_import_origin_mismatch")
     zone = (
         pytz.timezone("America/New_York")
-        if name
+        if name.startswith("pytz_")
+        or name
         in (
             "spring_weekend",
             "autumn_weekend",
@@ -120,6 +125,37 @@ def specimen(site: Path, name: str) -> dict[str, Any]:
         "status": "FAIL",
         "tzdata": pytz.OLSON_VERSION,
     }
+    if name.startswith("pytz_"):
+        # These diagnose the dependency's public policy API independently. Passing
+        # them cannot repair WorkDayRule arithmetic or qualify the combined adapter.
+        gap = name == "pytz_gap_explicit_reject"
+        # Public pytz.localize takes a naive wall time, not an already resolved instant.
+        local = datetime(2027, 3, 14, 2, 30) if gap else datetime(2027, 11, 7, 1, 30)  # noqa: DTZ001
+        reject = name.endswith("reject")
+        policy = None if reject else name.endswith("first")
+        error_type = pytz.NonExistentTimeError if gap else pytz.AmbiguousTimeError
+        expected_instant = datetime(2027, 11, 7, 5 if policy else 6, 30, tzinfo=UTC)
+        result.update(
+            {
+                "input": local.isoformat(),
+                "zone": "America/New_York",
+                "is_dst": policy,
+                "expected": error_type.__name__
+                if reject
+                else expected_instant.isoformat(),
+            }
+        )
+        try:
+            instant = zone.localize(local, is_dst=policy).astimezone(UTC)
+        except error_type as error:
+            result["actual"] = type(error).__name__
+            result["status"] = "PASS" if reject else "FAIL"
+        else:
+            result["actual"] = instant.isoformat()
+            result["status"] = (
+                "PASS" if not reject and instant == expected_instant else "FAIL"
+            )
+        return result
     if name in ("spring_gap_reject", "autumn_fold_reject"):
         gap = name == "spring_gap_reject"
         work = library.WorkDayRule(

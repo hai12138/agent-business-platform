@@ -1,5 +1,6 @@
 import { DataError,type Module,type RecordInput,type RecordModel } from './contracts';
 import { platformId } from './access';
+import { decodePluginRuntime } from './plugin-runtime-contract';
 import type { BusinessBlueprint,BusinessDto,BusinessVersion,Interview,Proposal,Readiness,RegistryResource,ResourceKind } from './business-modeling-contract';
 import type { Blueprint,BusinessReadiness } from './business-workspace';
 
@@ -18,11 +19,11 @@ function capabilityDeclarations(value:unknown,version:unknown):void{
  const identities=new Set<string>();
  for(const item of value){
   const capability=object(item),id=platformId(capability.id).toLowerCase();
-  if(version==='4'&&identities.has(id))throw new DataError('validation','重复业务能力身份');
+  if((version==='4'||version==='5')&&identities.has(id))throw new DataError('validation','重复业务能力身份');
   identities.add(id);
   if(Object.keys(capability).some(key=>!['id','version','name','kind','input_fields','output_fields','semantics','side_effects','intent','capability_requirement_ids','authorization','authorization_requirement'].includes(key)))throw new DataError('validation','业务能力声明含未知字段');
   const hasReference=Object.hasOwn(capability,'authorization'),hasRequirement=Object.hasOwn(capability,'authorization_requirement');
-  if(hasReference===hasRequirement||hasRequirement&&version!=='4')throw new DataError('validation','业务能力授权声明无效');
+  if(hasReference===hasRequirement||hasRequirement&&!['4','5'].includes(String(version)))throw new DataError('validation','业务能力授权声明无效');
   if(hasReference){authorizationReference(capability.authorization);continue;}
   const requirement=object(capability.authorization_requirement);
   if(Object.keys(requirement).some(key=>!['resource_type','action','any_of_roles','scope','resource_ids','workflow_operation'].includes(key))||requirement.resource_type!=='business_capability'||requirement.action!==(capability.kind==='Query'?'query':capability.kind==='Action'?'action':null)||!['all','organization','organization_unit','organization_subtree','self_owned','explicit_resources'].includes(String(requirement.scope)))throw new DataError('validation','业务能力授权要求无效');
@@ -58,8 +59,16 @@ function runtimeDeclaration(row:Record<string,unknown>):void{
 }
 export function decodeBlueprint(value:unknown):BusinessBlueprint{
  const row=object(value),metadata=object(row.metadata);
- if(!['1','2','3','4'].includes(String(row.schema_version))||typeof row.schema_version!=='string'||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
+ if(!['1','2','3','4','5'].includes(String(row.schema_version))||typeof row.schema_version!=='string'||typeof metadata.name!=='string'||typeof metadata.purpose!=='string')throw new DataError('validation','业务蓝图版本或名称无效');
  runtimeDeclaration(row);
+ if(row.schema_version==='5'){
+  const plugins=decodePluginRuntime(row.plugin_runtime),nodes=row.workflow===null?[]:object(row.workflow).nodes;
+  if(!Array.isArray(nodes))throw new DataError('validation','插件节点声明无效');
+  for(const binding of plugins.bindings){
+   const node=nodes.map(object).find(node=>node.id===binding.node_id);
+   if(binding.node_id!==undefined&&binding.node_id!==null&&!node||binding.mechanism==='sla'&&node?.kind!=='human_task')throw new DataError('validation','插件必须引用原流程节点');
+  }
+ }else if(Object.hasOwn(row,'plugin_runtime'))throw new DataError('validation','插件配置需要 v5 蓝图');
  for(const key of ['requirements','bindings','fields','ui_fields','rules','statuses','transitions','capabilities','permission_policies'])if(!Array.isArray(row[key]))throw new DataError('validation','业务蓝图缺少结构化定义');
  capabilityDeclarations(row.capabilities,row.schema_version);
  object(row.configuration);

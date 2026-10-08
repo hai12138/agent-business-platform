@@ -6,6 +6,7 @@ from .domain import (
     Blueprint,
     CapabilityDeclarationV4,
     Definition,
+    PluginRuntimeReference,
     ResourceKind,
     ResourceReference,
     Workflow,
@@ -97,6 +98,22 @@ def references(blueprint: Blueprint) -> tuple[Dependency, ...]:
             add(ResourceKind.PLUGIN, sla.calendar, f"configuration/sla/{sla.node_id}")
     for notification in blueprint.configuration.notifications:
         add(ResourceKind.CHANNEL, notification.channel, "configuration/notifications")
+    for plugin_binding in blueprint.plugin_runtime.bindings if blueprint.plugin_runtime else ():
+        prefix = f"plugin_runtime/{plugin_binding.id}"
+        add(ResourceKind.PLUGIN, plugin_binding.manifest, prefix + "/manifest")
+        add(ResourceKind.SERVICE, plugin_binding.service_identity, prefix + "/service_identity")
+        if plugin_binding.calendar:
+            add(ResourceKind.PLUGIN, plugin_binding.calendar, prefix + "/calendar")
+        if plugin_binding.channel:
+            add(ResourceKind.CHANNEL, plugin_binding.channel, prefix + "/channel")
+        for parameter in plugin_binding.parameters:
+            if isinstance(parameter.value, PluginRuntimeReference):
+                assert parameter.resource_kind is not None
+                add(
+                    parameter.resource_kind,
+                    parameter.value,
+                    prefix + "/parameters/" + parameter.name,
+                )
     for capability in blueprint.capabilities:
         if isinstance(capability, CapabilityDeclarationV4):
             for role in capability.authorization_requirement.any_of_roles:
@@ -301,7 +318,7 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
     test = design and all(
         f.state in ("Confirmed", "Ready", "NotApplicable") for f in facts if f.mandatory
     )
-    if blueprint.schema_version in ("3", "4") and blueprint.runtime_definition:
+    if blueprint.schema_version in ("3", "4", "5") and blueprint.runtime_definition:
         for declaration in blueprint.runtime_definition.capability_nodes or ():
             resource = resolver.confirm(
                 ResourceKind.CAPABILITY,
@@ -329,6 +346,15 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
                 )
             )
             test = test and valid
+    if blueprint.schema_version == "5":
+        facts.append(
+            ReadinessFact(
+                key="plugin_runtime/qualification",
+                state="MissingDependency",
+                detail="Exact plugin runtime and Calendar qualification are not composed",
+            )
+        )
+        test = False
     facts.append(
         ReadinessFact(
             key="production_evidence",

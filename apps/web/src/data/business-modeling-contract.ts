@@ -1,4 +1,5 @@
 /** Additive S2 wire contract. Human facts stay separate from view projections and Mock records. */
+import type { PluginRuntimeConfiguration } from './plugin-runtime-contract';
 export type ResourceKind = 'business_role'|'data_source'|'enterprise_capability'|'model'|'credential'|'service_identity'|'knowledge_asset'|'plugin'|'channel'|'business_permission_policy'|'data_egress_policy';
 export interface ResourceReference {resource_id:string;version:string}
 export interface Requirement {id:string;kind:ResourceKind;description:string;source_node_id:string|null;origin:'blueprint_analysis'|'business_interview';mandatory:boolean;confirmed:boolean}
@@ -45,10 +46,11 @@ export interface RuntimeDefinition {
 }
 interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[]}
 export type BusinessBlueprint = BlueprintFields & (
- | {schema_version:'1';capabilities:CapabilityDeclaration[];runtime_definition?:never}
- | {schema_version:'2';capabilities:CapabilityDeclaration[];runtime_definition:Omit<RuntimeDefinition,'capability_nodes'> & {capability_nodes?:never}}
- | {schema_version:'3';capabilities:CapabilityDeclaration[];runtime_definition:RuntimeDefinition}
- | {schema_version:'4';capabilities:(CapabilityDeclaration|CapabilityDeclarationV4)[];runtime_definition:RuntimeDefinition}
+ | {schema_version:'1';capabilities:CapabilityDeclaration[];runtime_definition?:never;plugin_runtime?:never}
+ | {schema_version:'2';capabilities:CapabilityDeclaration[];runtime_definition:Omit<RuntimeDefinition,'capability_nodes'> & {capability_nodes?:never};plugin_runtime?:never}
+ | {schema_version:'3';capabilities:CapabilityDeclaration[];runtime_definition:RuntimeDefinition;plugin_runtime?:never}
+ | {schema_version:'4';capabilities:(CapabilityDeclaration|CapabilityDeclarationV4)[];runtime_definition:RuntimeDefinition;plugin_runtime?:never}
+ | {schema_version:'5';capabilities:(CapabilityDeclaration|CapabilityDeclarationV4)[];runtime_definition:RuntimeDefinition;plugin_runtime:PluginRuntimeConfiguration}
 );
 export interface BusinessDto {id:string;draft_id:string;owner_id:string;revision:number;blueprint:BusinessBlueprint;created_at:string;updated_at:string}
 export type ModelingOperation =
@@ -58,6 +60,7 @@ export type ModelingOperation =
  | {kind:'set_status_model';statuses:BusinessStatus[];transitions:Transition[]}
  | {kind:'set_rules';value:Rule[]}
  | {kind:'set_configuration';value:Configuration}
+ | {kind:'set_plugin_runtime';value:PluginRuntimeConfiguration}
  | {kind:'detect_need';value:{kind:ResourceKind;description:string;mandatory:boolean}};
 export interface Interview {statement:string;operations:ModelingOperation[]}
 export interface Proposal {id:string;business_id:string;base_revision:number;interview:Interview;proposed:BusinessBlueprint;diff:{section:string;before:string;after:string}[];actor_id:string;created_at:string;trace_id:string;status:'pending'|'confirmed'|'rejected';provider:'deterministic'}

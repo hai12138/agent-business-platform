@@ -14,6 +14,7 @@ from .domain import (
     Definition,
     Metadata,
     OperatingConfiguration,
+    PluginRuntimeConfiguration,
     Requirement,
     ResourceKind,
     Rule,
@@ -77,6 +78,11 @@ class SetConfiguration(Definition):
     value: OperatingConfiguration
 
 
+class SetPluginRuntime(Definition):
+    kind: Literal["set_plugin_runtime"] = "set_plugin_runtime"
+    value: PluginRuntimeConfiguration
+
+
 Operation = Annotated[
     SetMetadata
     | SetWorkflow
@@ -86,6 +92,7 @@ Operation = Annotated[
     | SetStatusModel
     | SetRules
     | SetConfiguration
+    | SetPluginRuntime
     | SetCapabilities,
     Field(discriminator="kind"),
 ]
@@ -135,6 +142,9 @@ class DeterministicProposalProvider:
                 result["rules"] = [rule.model_dump(mode="json") for rule in operation.value]
             elif isinstance(operation, SetCapabilities):
                 result["capabilities"] = [item.model_dump(mode="json") for item in operation.value]
+            elif isinstance(operation, SetPluginRuntime):
+                result["schema_version"] = "5"
+                result["plugin_runtime"] = operation.value.model_dump(mode="json")
             else:
                 result[operation.kind.removeprefix("set_")] = operation.value.model_dump(
                     mode="json"
@@ -187,9 +197,9 @@ def diff(before: Blueprint, after: Blueprint) -> tuple[SectionDiff, ...]:
     return tuple(
         SectionDiff(
             section=section,
-            before=json.dumps(previous[section], ensure_ascii=False, sort_keys=True),
+            before=json.dumps(previous.get(section), ensure_ascii=False, sort_keys=True),
             after=json.dumps(value, ensure_ascii=False, sort_keys=True),
         )
         for section, value in current.items()
-        if previous[section] != value
+        if previous.get(section) != value
     )

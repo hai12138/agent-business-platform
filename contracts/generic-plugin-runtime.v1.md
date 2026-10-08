@@ -47,19 +47,22 @@ never accept duplicate identities or mutable latest. Disabled drafts cannot be r
 or published. Query parameters are closed and single-valued; page limit 1–100/offset
 0–10000, revision/version canonical positive integers. Input rejection never echoes data.
 
-## Deferred Business opt-in and runtime boundary
+## Business opt-in authoring and deferred execution
 
-The approved later runtime slice will add opt-in Blueprint v5 with closed Business-owned
-`plugin_runtime` configuration through the
-existing Human proposal/confirmation/freeze path. Old v1-v4 reject this field and retain
-their exact serialization. Bindings pin manifest version, Calendar rule/tzdata identity,
-node/trigger identity, existing Service Identity, exact parameters and channel/message
-references. Configuration is not execution authorization.
+The independent [Blueprint v5 authoring contract](business-modeling.v5.md) provides
+closed Business-owned `plugin_runtime` declarations through the existing Human
+proposal/confirmation path. Old v1-v4 reject this field and retain exact serialization.
+Draft bindings pin manifest revision, Service Identity, optional node/Calendar/channel
+and typed exact parameter references. Qualified Calendar rule/tzdata, Manifest parameter
+matching and governed worker admission remain required before dependent freeze/execution.
+Unresolved draft metadata is never execution authorization or a grant.
 
 Calendar qualification requires immutable rule/data, supported IANA timezone/DST and
 holiday matrix plus a real qualification owner. No positive Calendar issuer is installed
-at this checkpoint. No v5, activation, occurrence command or notification endpoint is
-installed; future dependent freeze/activate/dispatch must deny until qualification passes.
+at this checkpoint. Every v5 has mandatory `plugin_runtime/qualification` MissingDependency
+and cannot freeze/compile; successful catalog lookup cannot issue qualification.
+No activation, occurrence command or notification endpoint is installed; dependent
+freeze/activate/dispatch must deny until qualification passes.
 Full C5 remains incomplete until the approved real runtime/calendar/two-Business matrix
 passes. The platform does not implement a scheduler/cron parser/calendar rule engine.
 

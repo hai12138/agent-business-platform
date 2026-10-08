@@ -36,6 +36,8 @@ class ModelingService:
         self.resolver = ResourceResolver(catalog or UnavailableResourceCatalog())
 
     def create(self, blueprint: Blueprint, *, actor_id: UUID, trace_id: UUID) -> Business:
+        if blueprint.plugin_runtime and blueprint.plugin_runtime.bindings:
+            raise ModelingError("plugin_runtime_needs_confirmation")
         if any(isinstance(c, CapabilityDeclarationV4) for c in blueprint.capabilities):
             raise ModelingError("authorization_requirement_needs_confirmation")
         if blueprint.requirements or blueprint.bindings:
@@ -212,6 +214,11 @@ class ModelingService:
     ) -> Business:
         with self.repository.transaction():
             current = self.get(business_id)
+            if blueprint.plugin_runtime != current.blueprint.plugin_runtime or (
+                (blueprint.schema_version == "5" or current.blueprint.schema_version == "5")
+                and blueprint.schema_version != current.blueprint.schema_version
+            ):
+                raise ModelingError("plugin_runtime_needs_confirmation")
             if (
                 blueprint.requirements != current.blueprint.requirements
                 or blueprint.bindings != current.blueprint.bindings

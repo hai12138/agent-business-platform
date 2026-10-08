@@ -1,10 +1,10 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 from xml.etree import ElementTree
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from agent_platform_api.authorization.domain import DataScope
 from agent_platform_api.capability.contracts import CapabilityContract, CapabilityReference
@@ -49,6 +49,75 @@ class Metadata(Definition):
 class ResourceReference(Definition):
     resource_id: UUID
     version: str = Field(min_length=1, max_length=200)
+
+
+class PluginRuntimeReference(ResourceReference):
+    @model_validator(mode="after")
+    def immutable_identity(self) -> Self:
+        if self.version.casefold() in ("latest", "current", "default", "*"):
+            raise ValueError("immutable_plugin_dependency_required")
+        return self
+
+
+class PluginManifestReference(PluginRuntimeReference):
+    @model_validator(mode="after")
+    def published_revision(self) -> Self:
+        if (
+            not self.version.isascii()
+            or not self.version.isdecimal()
+            or not 1 <= int(self.version) <= 1000000000
+            or str(int(self.version)) != self.version
+        ):
+            raise ValueError("exact_published_manifest_revision_required")
+        return self
+
+
+class PluginRuntimeParameter(Definition):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    value: (
+        StrictBool
+        | Annotated[int, Field(strict=True, ge=0, le=31536000)]
+        | Annotated[str, StringConstraints(strict=True, max_length=2000, strip_whitespace=False)]
+        | PluginRuntimeReference
+    )
+    resource_kind: ResourceKind | None = None
+
+    @model_validator(mode="after")
+    def reference_secrets(self) -> Self:
+        if not isinstance(self.value, PluginRuntimeReference) and any(
+            word in self.name for word in ("password", "secret", "token", "api_key")
+        ):
+            raise ValueError("inline_plugin_secret_forbidden")
+        if isinstance(self.value, PluginRuntimeReference) != (self.resource_kind is not None):
+            raise ValueError("plugin_parameter_resource_kind_required_only_for_reference")
+        return self
+
+
+class PluginRuntimeBinding(Definition):
+    id: UUID
+    manifest: PluginManifestReference
+    mechanism: Literal["sla", "calendar", "trigger", "notification"]
+    service_identity: PluginRuntimeReference
+    node_id: str | None = Field(default=None, min_length=1, max_length=160)
+    calendar: PluginRuntimeReference | None = None
+    channel: PluginRuntimeReference | None = None
+    parameters: tuple[PluginRuntimeParameter, ...] = Field(default=(), max_length=50)
+
+    @model_validator(mode="after")
+    def unique_parameters(self) -> Self:
+        if len({p.name for p in self.parameters}) != len(self.parameters):
+            raise ValueError("duplicate_plugin_runtime_parameter")
+        return self
+
+
+class PluginRuntimeConfiguration(Definition):
+    bindings: tuple[PluginRuntimeBinding, ...] = Field(default=(), max_length=50)
+
+    @model_validator(mode="after")
+    def unique_bindings(self) -> Self:
+        if len({b.id for b in self.bindings}) != len(self.bindings):
+            raise ValueError("duplicate_plugin_runtime_binding")
+        return self
 
 
 class ResourceBinding(Definition):
@@ -478,7 +547,7 @@ class RuntimeDefinition(Definition):
 
 
 class Blueprint(Definition):
-    schema_version: str = Field(default="1", pattern="^[1234]$")
+    schema_version: str = Field(default="1", pattern="^[12345]$")
     metadata: Metadata
     requirements: tuple[Requirement, ...] = Field(default=(), max_length=300)
     bindings: tuple[ResourceBinding, ...] = Field(default=(), max_length=300)
@@ -496,23 +565,32 @@ class Blueprint(Definition):
     runtime_definition: RuntimeDefinition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    plugin_runtime: PluginRuntimeConfiguration | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def references_are_explicit(self) -> Self:
+        if self.schema_version == "5":
+            if self.plugin_runtime is None:
+                raise ValueError("v5_plugin_runtime_required")
+        elif "plugin_runtime" in self.model_fields_set:
+            raise ValueError("plugin_runtime_requires_v5")
         for node in self.workflow.nodes if self.workflow else ():
             if node.kind == "timer" and (
-                self.schema_version not in ("2", "3", "4") or node.timer_duration_seconds is None
+                self.schema_version not in ("2", "3", "4", "5")
+                or node.timer_duration_seconds is None
             ):
                 raise ValueError("timer requires explicit v2 duration")
             if node.kind != "timer" and node.timer_duration_seconds is not None:
                 raise ValueError("duration belongs only to a Timer node")
         if self.schema_version == "1" and "runtime_definition" in self.model_fields_set:
             raise ValueError("runtime definition requires schema version 2")
-        if self.schema_version in ("2", "3", "4") and self.runtime_definition is None:
-            raise ValueError("schema version 2, 3 or 4 requires a runtime definition")
+        if self.schema_version in ("2", "3", "4", "5") and self.runtime_definition is None:
+            raise ValueError("schema version 2, 3, 4 or 5 requires a runtime definition")
         if (
             self.runtime_definition
-            and self.schema_version not in ("3", "4")
+            and self.schema_version not in ("3", "4", "5")
             and ("capability_nodes" in self.runtime_definition.model_fields_set)
         ):
             raise ValueError("capability runtime declaration requires schema version 3")
@@ -542,6 +620,14 @@ class Blueprint(Definition):
             raise ValueError("exactly one initial Business Status required")
         statuses, rules = {s.id for s in self.statuses}, {r.id for r in self.rules}
         nodes = {n.id for n in self.workflow.nodes} if self.workflow else set()
+        for binding in self.plugin_runtime.bindings if self.plugin_runtime else ():
+            if binding.node_id is not None and binding.node_id not in nodes:
+                raise ValueError("unknown_plugin_runtime_node")
+            if binding.mechanism == "sla" and not any(
+                n.id == binding.node_id and n.kind == "human_task"
+                for n in (self.workflow.nodes if self.workflow else ())
+            ):
+                raise ValueError("sla_requires_original_human_task")
         if self.runtime_definition:
             capability_nodes = self.runtime_definition.capability_nodes or ()
             declared = [node.node_id for node in capability_nodes]
@@ -550,7 +636,7 @@ class Blueprint(Definition):
                 if self.workflow
                 else set()
             )
-            if self.schema_version in ("3", "4") and (
+            if self.schema_version in ("3", "4", "5") and (
                 set(declared) != actual or len(declared) != len(set(declared))
             ):
                 raise ValueError(
@@ -619,12 +705,15 @@ class Blueprint(Definition):
             if not set(view.field_ids) <= fields or not set(view.status_ids) <= statuses:
                 raise ValueError("unknown view field or status")
         capability_needs = {r.id for r in self.requirements if r.kind == ResourceKind.CAPABILITY}
-        if self.schema_version == "4" and len({c.id for c in self.capabilities}) != len(
+        if self.schema_version in ("4", "5") and len({c.id for c in self.capabilities}) != len(
             self.capabilities
         ):
             raise ValueError("duplicate capability identity")
         for capability in self.capabilities:
-            if isinstance(capability, CapabilityDeclarationV4) and self.schema_version != "4":
+            if isinstance(capability, CapabilityDeclarationV4) and self.schema_version not in (
+                "4",
+                "5",
+            ):
                 raise ValueError("authorization requirement requires schema version 4")
             if not set(capability.input_fields + capability.output_fields) <= fields:
                 raise ValueError("unknown capability field")

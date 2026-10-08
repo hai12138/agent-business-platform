@@ -1,8 +1,9 @@
 # CR-S6-C5-002 — Calendar compatibility and failed qualification
 
-状态：**PROPOSED；未批准、未接入新组件**。2026-10-08。
+状态：**PROPOSED / DECISION_NOT_READY；暂不建议批准新增 Ruby 运行栈**。2026-10-08。
 现有 CR-S6-C5-001 A1+A2+A3 继续有效，不重复请求批准。
-本文提出的新增运行组件边界尚未应用；完整 Calendar / C5 仍 BLOCKED。
+本文是可审查的兼容/差异材料，尚未应用新增运行组件；完整 Calendar / C5 仍 BLOCKED。
+最新用户指示是暂不引入 Ruby，先独立复核和继续原计划独立实施；普通研究/隔离资格不需重批。
 
 ## 已完成的具体诊断
 
@@ -37,7 +38,10 @@
   与 [Spring factory](https://raw.githubusercontent.com/flowable/flowable-engine/0779d68e5a3385b74d8acb8bc37901ff54513249/modules/flowable-spring/src/main/java/org/flowable/spring/SpringAdvancedBusinessCalendarManagerFactory.java)。
 
 Advanced 类处理自己的 DSTZONE/VER 标记，默认 cycle 没有使用它。Spring factory
-配置替换 cycle 不等于 holiday/working-hour 算术完整，也不是现有镜像的公开 REST 配置。
+把 Advanced 实现注册在 **`cycle`** 名下，不是 `advancedCycle`；请求后者的 500 不能
+证明固定源的 Advanced 不存在或不能配置。启用该公开 factory 会改变冻结 engine
+配置，需要精确范围与资格；它不直接补齐 holiday/working-hour 算术，也不是现有
+镜像已提供的公开 REST 配置。不能由默认镜像失败推断所有 Java/Flowable 方案不可行。
 未启用实现内部 Java seam、改镜像或注册一个虚假的工作日历。
 
 原始证据（忽略目录，不提交生成文件）：
@@ -59,6 +63,14 @@ six 1.17.0 在批准的 Python 3.12.7 上离线执行。
 原矩阵未降低，未添加哨兵假日、自己的规则引擎或上游补丁。
 其他完整历史/大输入/运维/安全/许可证门禁仍未通过。
 
+gap/fold 两项只证明 `WorkDayRule` 的默认 `localize` 不符合 reject 策略；不能据此
+否定整个 Python 路径。新增四项固定 `pytz` 公开 `localize(is_dst=...)` 诊断 **4 PASS**：
+`None` 分别抛 NonExistentTimeError / AmbiguousTimeError，`True/False` 将同一个
+New York 01:30 明确映射到 05:30 / 06:30 UTC。原 11 项仍为 5/6；合并 15 项 9/6，
+总资格仍 FAIL。受控策略薄适配有公开 API 基础，但不会修复有限假日/跨午夜算术缺陷。
+新证据 `calendar-packet-public-dst-policy/behavior-result.json`，SHA-256
+`735857161d05231ee3f4b9aaa53f777dd17480530cf44430166421a324a1e333`。
+
 最新结果 `.local/s6-c5-runtime-20261008/calendar-packet-source-verified/behavior-result.json`；
 SHA-256 `24c2f1d17d17fa6bd44f4db5712bc8d950233d3ac441534f1ab42f61d0c33ef5`。
 这组候选不能用于 C5 freeze/activation/dispatch。
@@ -68,7 +80,11 @@ SHA-256 `24c2f1d17d17fa6bd44f4db5712bc8d950233d3ac441534f1ab42f61d0c33ef5`。
 方案保持 Flowable 的镜像、源码、默认配置及公开 REST：合格的成熟运算组件根据
 不可变 Calendar 规则、假日集、IANA 数据与显式策略计算 UTC due instant，
 平台绑定 exact Business/Version/node/occurrence 后交给公开 `timeDate`。
-Flowable 继续负责到期、取消、重复和暂停；平台只治理身份、事实、权限与有界核实。
+单个 `timeDate` 只执行一个已确定绝对时间；Flowable 负责该 Timer 的到期、取消和暂停。
+连续工作日历计划必须另外通过合格组件逐次确定 UTC、固定不可变规则/tzdata与
+source occurrence、事务 journal/Outbox、唯一身份去重和 unknown/restart 恢复，再经
+既有 adapter 公开边界创建下一计划。原 `R2/PT2S` elapsed 样本不证明这条连续计划。
+平台治理身份、事实、权限与有界核实，不自行计算日历或实现 scheduler。
 运算组件不负责调度，不接收代码、cron、任意网络地址或真实凭据。
 这是既有 R07 方向；目前尚无通过完整资格的组件。
 
@@ -86,17 +102,31 @@ Flowable 继续负责到期、取消、重复和暂停；平台只治理身份�
 | clavius 1.0.4 | `a1a9973f18beafbe906f5273bdbd8bac62d6ac70c9547d43756a038326daa878` | MIT 元数据；未下载/执行 |
 | tzinfo 2.0.6 | `8daf828cc77bcf7d63b0e3bdb6caa47e2272dcfaf4fbfe46f8c3a9df087a829b` | MIT 元数据；concurrent-ruby 和 timezone 数据闭包未固定/合格 |
 
-**请求的唯一新增决定**：允许将合格的成熟 **Ruby Calendar 运算组件**作为新增平台
-运行组件方向，采用有界本地演算进程和 closed input/output；Python 平台 API 与 Flowable
-继续不变。这改变冻结 Tech Stack/运行依赖边界，超出原 A1–A3；不是重批插件权限、
-契约或 journal，也不是要求授权普通隔离资格验证。
+**可能需要的新批准差异，当前不请求批准**：若冻结栈内成熟组合仍无法通过原矩阵，
+才考虑合格的 **Ruby Calendar 运算组件**成为新增运行依赖。这改变 Tech Stack/
+运行边界，超出原 A1–A3。已有 Python 候选失败、默认 Flowable 不完整只能说明
+当前组合未合格，不能证明新增 Ruby 是必要的；Java/Flowable 公开配置与 Python
+公开策略 API 尚有待限定验证的空间。Biz 1.8.2 / clavius 1.0.4 / tzinfo 2.0.6
+是精确研究对象，不是已选定产品 bundle。
+
+如日后提出该差异，最小形态是临时本地子进程（非驻留服务）：closed JSON stdin/
+stdout，只计算规则/日期，不持有数据库、网络、渠道凭据；固定受支持 Ruby runtime、
+TZInfo 数据源/版本/hash 与完整传递依赖，隔离目录、内存/CPU/超时/输出限制。
+共享真实资源、远程服务、额外 grants、公开 API、schema/migration 不在该最小方案内。
+现有 v5 / activation / journal 的批准范围不扩大；只能在合格 issuer 和现有
+adapter 组合后消费结果，不能由请求自报资格。
+
+维护成本明确新增第二运行栈的获取/缓存、ARM64+AMD64 构建与行为一致性、源码和
+license/SBOM/vulnerability 跟踪、Ruby/TZInfo/data 补丁与历史 replay、故障终止、部署
+包装、运维所有者及回归责任。Biz 的旧 release 与不完整依赖闭包使这些项仍 pending。
+在这些材料和相同完整验收矩阵齐备前，不建议批准运行组件方向或改变冻结基线。
 
 批准该方向不直接提升上述三个 gem，也不允许拿系统旧 Ruby 做交付。
 精确受支持 Ruby artifact、全部传递依赖、timezone 数据、源码/许可证/SBOM/安全、
 资源与运维所有者和完整行为证据闭合后，按已有 dependency promotion 流程接入。
 未闭合项明确保留 pending，不猜 version/hash/digest，不以“批准”代替资格。
-如果不接受新增 Ruby 运行组件，继续在冻结栈内寻找能够通过相同矩阵的成熟组件；
-现有失败候选和默认 engine 组合继续拒绝工作日历执行。
+当前继续在冻结栈内研究能够通过相同矩阵的成熟组合；现有失败候选和默认 engine
+组合继续拒绝工作日历执行。普通官方临时依赖获取与隔离验证已获授权，不拆成新审批。
 
 不推荐给 BusinessTimeDelta 加定制规则修复或 fork：这增加未批准的上游维护责任，
 且没有通过剩余矩阵。启用 Advanced Spring factory 也只能解决部分 cycle 标记，
@@ -121,4 +151,6 @@ Flowable 继续负责到期、取消、重复和暂停；平台只治理身份�
 批准后才更新冻结 Tech Stack/Dependency 和相应 ADR/映射；只有实际通过门禁的精确
 bundle 才能被消费。当前无契约冲突或保护路径重叠；阻塞为真实必需资格失败。
 独立安全检查点已完成。v5/Runtime 激活、计划/可信事件、平台 occurrence、SLA/通知意图
-尚未实施；不以诊断的 engine Task 冒充平台闭环。C5/S6 incomplete，S7 未启动。
+的执行尚未实施；独立 v5 草稿 authoring 正在按 A1 继续，见
+[v5 authoring](S6-v5-plugin-authoring-20261008.md)。不以诊断的 engine Task 冒充平台闭环。
+C5/S6 incomplete，S7 未启动。

@@ -191,3 +191,8 @@ PASS_WITH_LIMITATIONS；42 项新测试与 214 项受影响回归通过，迁移
 幂等/恢复和新目标备份恢复有证据。详见本任务实施记录。此检查点不提供 Blueprint v5、
 Calendar 正向签发、Runtime 激活/occurrence、通知意图或渠道发送；本文完整 A1–A3
 Runtime 验收仍未完成。既有日历硬缺口、C5/S6 incomplete 与 Gate A/B 状态不变。
+
+后续独立 [v5 authoring](S6-v5-plugin-authoring-20261008.md) 已按批准 A1 接线
+closed 草稿、Human 提案/确认、精确依赖和 typed client；旧 v1–v4 不升级。
+该有界检查点仍不提供资格签发、v5 freeze/activation 或 occurrence/通知执行。
+当前日历复核纠正与未就绪差异包见 CR-S6-C5-002；暂不引入 Ruby、不重批普通研究。

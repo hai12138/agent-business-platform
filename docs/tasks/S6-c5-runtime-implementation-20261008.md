@@ -2,7 +2,8 @@
 
 TASK: implement CR-S6-C5-001 A1+A2+A3 without widening independent gates.
 STATUS: FAIL for the continued full Runtime task because required Calendar qualification
-failed; the historical bounded Manifest governance checkpoint remains PASS_WITH_LIMITATIONS.
+failed; bounded Manifest governance/security and independent v5 authoring checkpoints are
+PASS_WITH_LIMITATIONS. Independent approved work continues as described below.
 Full CR/C5/S6 incomplete, S7 NOT_STARTED, Gate A NOT_PASSED, Gate B NOT_STARTED.
 BRANCH: `codex/s6-c5-runtime-20261008`; start `f17b985f218615a02bbbbbff449900778edbe409`.
 
@@ -33,7 +34,8 @@ and two historical backups remain unchanged. Snapshot: ignored
 ## Implementation boundaries and independent blocker
 
 Write the versioned contract before code. Preserve old Blueprint v1-v4 wire and Frozen
-hashes. Opt-in v5 remains deferred here and must use the Human proposal/confirmation/freeze path. Closed typed schemas,
+hashes. Opt-in v5 authoring now uses Human proposal/confirmation; dependent freeze stays
+blocked. The original governance checkpoint deferred v5. Closed typed schemas,
 exact dependencies, current availability and independent current authority govern every
 operation. ADMIN_ACTIONS/bootstrap remains unchanged; create/publish never grants execution.
 
@@ -255,7 +257,46 @@ backups match; new ARM resources and failure logs remain retained. No push/PR,
 old-volume deletion/conversion, real credential read/transmission, model/channel call,
 Figma/UI or dependency lock change. RAGFlow remains the AMD candidate.
 
-Next ready: decide the proposed added calculation-runtime boundary or provide a mature
-compatible component that passes the unchanged Calendar matrix. Resume the existing
-approved A1–A3 Runtime only after its dependent gate passes. Stop after this blocked
-handoff; no S7 or other phase is started.
+The preceding checkpoint's suggested Ruby decision/global v5 pause is superseded by
+the following human steering and independent implementation. It remains historical
+evidence, not an instruction to install Ruby or stop all approved authoring.
+
+## Independent v5 continuation — approved A1 draft authoring
+
+Current human steering: continue original-plan independent development while Calendar
+qualification fails; do not introduce Ruby or alter the frozen stack. The exact CR allows
+independent contracts/permissions/persistence and refuses Calendar-dependent execution.
+The sole writer implemented [v5 authoring](S6-v5-plugin-authoring-20261008.md), entry
+`6b65b997ce6576474e30fef1aeb508baad285740`; this checkpoint is PASS_WITH_LIMITATIONS.
+
+Closed opt-in v5 preserves v4 constraints, exact references and typed finite parameters.
+Human proposes and confirms through existing actions/security latch. Direct create with
+bindings/direct save changing the opt-in rejects; proposal does not mutate the draft,
+confirmation persists revision/history/dependency edges atomically, stale/cross-parent
+and current revoke reject. Typed business/Analyst readers retain the field. Legacy
+serialization/golden hashes and old actual Frozen version remain unchanged. All v5
+readiness has mandatory MissingDependency and compile/freeze denies, even when all
+synthetic resource lookups succeed. No activation, occurrence, SLA/notification execution
+or positive qualification is introduced. No migration, permission, dependency, Figma or
+product UI structure changed.
+
+Real PostgreSQL/ASGI HTTP + affected Business/Runtime/Agent/Analyst regression, full
+frontend unit/type/lint/production build and source/protection checks are recorded in the
+owning v5 task. Existing 0058 backup/restore remains applicable; no new schema needs a
+new migration acceptance claim. Browser/CUA and visual approval remain unrun per human
+constraint. C5/S6 incomplete and S7/Gate A/B unchanged.
+
+Independent review clarified Advanced Spring's registration under `cycle`, and four
+fixed public pytz policy specimens now PASS. Original combined working-calendar
+matrix remains 5 PASS/6 FAIL; including the four diagnosis cases gives 9/6 overall FAIL.
+The revised CR-S6-C5-002 is DECISION_NOT_READY and does not currently request Ruby
+approval. `timeDate` executes one absolute occurrence; continuous working plans still
+need qualified per-occurrence calculation, atomic journal/dedup and recovery. No blanket
+Java/Flowable/Python incompatibility claim is made.
+
+Remaining: qualified mature Calendar/issuer, dependent v5 freeze/Runtime activation,
+plans/trusted events, platform occurrence, SLA due/cancellation and local intent journal;
+full two-Business real execution/recovery and production Web/H5/human visual acceptance.
+Next ready: ordinary isolated qualification of mature public components in the frozen
+stack using the unchanged full matrix. A new stack decision is prepared only if evidence
+establishes its necessity and exact qualified bundle/cost. No new phase starts.

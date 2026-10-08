@@ -110,3 +110,23 @@ Metadata license review does not replace complete license/SBOM/maintenance quali
 The public-REST engine diagnosis and exact additional architecture decision are in
 [Calendar compatibility packet](CR-S6-C5-002-calendar-adapter-qualification.md).
 Required Calendar remains BLOCKED; the dependent C5 runtime is not accepted.
+
+## Independent review clarification and public DST policy verification
+
+The two original gap/fold failures exercise `WorkDayRule`'s default `localize`, not all
+public timezone policy APIs. Four additional specimens now call fixed pytz 2026.5
+`localize(is_dst=None/True/False)` explicitly: gap reject, fold reject, first fold and
+second fold all PASS with data `2026e`; the latter instants are independently expected
+`2027-11-07T05:30:00Z` and `06:30:00Z`. This provides a supported public thin policy seam,
+without writing DST rules or altering default WorkDayRule. It cannot repair the confirmed
+finite/empty-holiday TypeError or overnight arithmetic/inverse failures. Those failures
+remain required and unchanged; no broad Python impossibility claim follows.
+
+A new byte-verified offline directory preserves both previous snapshots and reruns
+the entire unchanged 11-case matrix plus these four diagnosis cases: **15 total, 9 PASS /
+6 FAIL, overall FAIL**. Evidence:
+`.local/s6-c5-runtime-20261008/calendar-packet-public-dst-policy/behavior-result.json`,
+SHA-256 `735857161d05231ee3f4b9aaa53f777dd17480530cf44430166421a324a1e333`.
+No product consumption, positive issuer, dependency/lock change or candidate patch.
+Ruby is research only and not currently recommended for approval; frozen-stack public
+combinations remain eligible for ordinary isolated research and the original full matrix.
