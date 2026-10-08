@@ -5,6 +5,12 @@
 本文是可审查的兼容/差异材料，尚未应用新增运行组件；完整 Calendar / C5 仍 BLOCKED。
 最新用户指示是暂不引入 Ruby，先独立复核和继续原计划独立实施；普通研究/隔离资格不需重批。
 
+最新实际检查点 `091fd71` 已修复 UTC 人工边界、日期范围和 audit 三项 P2，
+源绑定的原生 ARM 与模拟 AMD 各 73 项通过；完整资格仍 FAIL，新增 Monrovia 真实营业
+边界早 30 秒的 pytz 缺陷原样保留。Linux artifact、ODbL/ACSL、构建来源与安全
+依赖边的准确决策材料见 [Linux 决策包](S6-calendar-linux-decision-packet-20261008.md)。
+不建议批准当前 binary snapshot；以下早期候选记录保留各自历史版本的证据。
+
 ## 已完成的具体诊断
 
 依据 [V1 R07](V1-reuse-first-execution-plan.md)、
@@ -114,7 +120,9 @@ Python audit 和运行后 RSS 观测不是 native 安全或硬内存限制；相
 如全资格闭合后提出产品消费，精确新增批准差异为：将这两个精确新直接依赖及其
 经核实的 native/传递/data 闭包和目标运行 profile 从候选提升，冻结对应 provenance/
 安全/资源/运维责任，按既有 R07 接入受控计算适配并组合真实资格 issuer。当前已知
-Mac artifact pins 不能代替尚未取得的 Linux 交付 pins；不猜 hash，不提前更新基线。
+Mac artifact pins 不能代替 Linux 交付资格；两架构 Linux 候选 pins 已在最新决策包
+核实，但不是获准交付快照。原生 AMD、完整来源/许可/安全与精度门禁仍未通过。
+不猜 hash，不提前更新基线。
 此差异不引入第二语言运行服务、不改 Flowable 镜像/config，不扩大 A1–A3 已批准的
 权限/API/schema/通知发送范围；现有独立目录仍不自动授予。审批材料须等待上述资格
 实际闭合后形成具体 bundle，不把普通隔离研究拆成新审批。

@@ -339,3 +339,23 @@ local notification intents and two-Business production execution/recovery accept
 Next ready is full R07 qualification of the behavior-supported pair; ordinary isolated
 qualification is already authorized, but product consumption waits for every named gate.
 Stop the completed two-candidate selection; do not automatically start a third or S7.
+
+## Explicitly requested UTC boundary repair and Linux evidence continuation
+
+The human requested the dedicated Astra continuation after three P2 findings remained
+against `65881f4`. Checkpoint `091fd71` closes those findings using UTC consumption
+windows, real-rule boundary policy and precise Python audit denial, plus Linux EOF/
+stop-race containment. [Repair record](S6-calendar-utc-boundary-remediation-20261008.md):
+native ARM 73/73, emulated AMD 73/73, 52 source/lifecycle guards, static checks and
+independent read-only reviews. Source versions are recorded individually, not merged
+with older Mac14/ARM46/AMD48 evidence. Protected work/resources remain intact.
+
+The [Linux decision packet](S6-calendar-linux-decision-packet-20261008.md) adds official
+schema validation of the conservative source SBOM and exact dependency-edge triage.
+Full Calendar remains FAIL: real historical pytz boundary precision is 30 seconds wrong,
+and native provenance/license/security/native AMD/product policy gates remain open.
+CR002 stays PROPOSED / DECISION_NOT_READY; no positive issuer or dependent freeze/
+activation/occurrence/notification execution was admitted. C5/S6 and S7/Gate A/B states
+above are unchanged. The three requested repairs are ready for review; ordinary R07
+research does not need repeat approval, while an upstream fork or acceptance change
+still needs its concrete scoped decision.
