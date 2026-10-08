@@ -6,6 +6,8 @@ from typing import cast
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
+from test_model_credentials import Authority, Repository
 
 from agent_platform_api.authorization import catalog
 from agent_platform_api.authorization.application import AccessApplication
@@ -24,6 +26,9 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.model_credentials.authority import PlatformCredentialAuthority
+from agent_platform_api.model_credentials.domain import ProvisionCredential, RevokeCredential
+from agent_platform_api.model_credentials.service import ModelCredentialService
+from agent_platform_api.model_credentials.store import MemoryCredentialStore
 
 
 class Engine:
@@ -73,14 +78,14 @@ def fixture() -> tuple[PlatformCredentialAuthority, SimpleNamespace, Engine, Sub
     return PlatformCredentialAuthority(access), state, engine, subject
 
 
-def test_maps_exact_test_parent_and_owner_and_reloads_current_policy() -> None:
+def test_maps_exact_ownerless_test_parent_and_reloads_current_policy() -> None:
     authority, state, engine, subject = fixture()
     registry, trace = uuid4(), uuid4()
     authority.require(subject, "model_registry", "update", registry, subject.id, trace)
     resource = engine.contexts[-1].resource
     assert (resource.id, resource.owner, resource.environment, resource.domain) == (
         registry,
-        subject,
+        None,
         "TEST",
         PermissionDomain.PLATFORM,
     )
@@ -90,6 +95,84 @@ def test_maps_exact_test_parent_and_owner_and_reloads_current_policy() -> None:
     with pytest.raises(AccessDeniedError):
         authority.require(subject, "model_registry", "update", registry, subject.id, trace)
     assert state.audits[-1].policy_version == 2
+    assert not state.audits[-1].allowed
+
+
+@pytest.mark.parametrize("action", ["read", "update"])
+def test_registry_self_scope_cannot_inherit_a_credential_owner(action: str) -> None:
+    authority, state, engine, subject = fixture()
+    state.policies = (replace(state.policies[0], action=action, scope=DataScope.SELF_OWNED),)
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, "model_registry", action, uuid4(), subject.id, uuid4())
+    assert not engine.contexts
+    assert state.audits[-1].decision_code == "facts_unavailable"
+    assert not state.audits[-1].allowed
+
+
+@pytest.mark.parametrize("operation", ["provision", "revoke"])
+def test_owned_child_grants_do_not_replace_parent_update_authority(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    monkeypatch.setattr(
+        catalog,
+        "ACTION_CATALOG",
+        catalog.ACTION_CATALOG
+        + tuple(
+            catalog.ActionDefinition(PermissionDomain.PLATFORM, "model_credential", action)
+            for action in ("read", "provision", "use", "revoke")
+        ),
+    )
+    authority, state, engine, subject = fixture()
+    parent = state.policies[0]
+    state.policies = (
+        replace(parent, id=uuid4(), action="read"),
+        replace(parent, id=uuid4(), scope=DataScope.SELF_OWNED),
+        *(
+            replace(
+                parent,
+                id=uuid4(),
+                action=action,
+                resource_type="model_credential",
+                scope=DataScope.SELF_OWNED,
+            )
+            for action in ("read", "provision", "use", "revoke")
+        ),
+    )
+    repository, store = Repository(subject.id), MemoryCredentialStore()
+    request = ProvisionCredential(
+        expected_revision=1,
+        secret=SecretStr("synthetic-parent-authority-only"),
+        reason="parent authorization test",
+        idempotency_key=uuid4(),
+    )
+    if operation == "revoke":
+        ModelCredentialService(repository, Authority(), store).provision(
+            repository.record.id, request, subject, uuid4()
+        )
+    before = (repository.record, repository.binding, dict(repository.commands))
+    service = ModelCredentialService(repository, authority, store)
+    with pytest.raises(AccessDeniedError):
+        if operation == "provision":
+            service.provision(repository.record.id, request, subject, uuid4())
+        else:
+            assert repository.binding is not None
+            service.revoke(
+                repository.record.id,
+                RevokeCredential(
+                    expected_revision=repository.record.revision,
+                    generation=repository.binding.generation,
+                    reason="parent authorization test",
+                    idempotency_key=uuid4(),
+                ),
+                subject,
+                uuid4(),
+            )
+    assert (repository.record, repository.binding, repository.commands) == before
+    child = next(c for c in engine.contexts if c.resource.resource_type == "model_credential")
+    assert child.resource.owner == subject
+    assert state.audits[-1].action == "update"
+    assert state.audits[-1].resource_type == "model_registry"
+    assert state.audits[-1].decision_code == "facts_unavailable"
     assert not state.audits[-1].allowed
 
 

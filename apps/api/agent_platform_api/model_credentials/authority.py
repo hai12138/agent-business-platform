@@ -24,7 +24,9 @@ class PlatformCredentialAuthority:
 
     The service/repository transaction owns the existing security latch. Callers must
     pass the persisted credential owner, or None before initial provisioning. Resource
-    identity is always the parent registry, including credential child checks.
+    identity is always the parent registry, including credential child checks. Registry
+    facts retain the existing model-governance semantics: there is no Registry owner.
+    Credential ownership is a child-resource fact and cannot grant parent SELF access.
     """
 
     def __init__(self, access: AccessApplication) -> None:
@@ -63,7 +65,11 @@ class PlatformCredentialAuthority:
                     PermissionDomain.PLATFORM,
                     registry_id,
                     environment="TEST",
-                    owner=Subject(owner_id, SubjectKind.HUMAN) if owner_id else None,
+                    owner=(
+                        Subject(owner_id, SubjectKind.HUMAN)
+                        if resource == "model_credential" and owner_id is not None
+                        else None
+                    ),
                 ),
             ),
             snapshot.policies,

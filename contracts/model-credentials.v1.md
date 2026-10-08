@@ -20,6 +20,9 @@ also requires `model_registry/update`, `model_credential/provision` and
 `model_credential/revoke`. Test creation and result reads also require
 `model_registry/test_connection` and `model_credential/use`. The resource ID used for
 all these decisions is the parent registry ID. No permission is created by this package.
+The shared ID does not share ownership facts: Registry retains the existing global
+metadata resource's ownerless facts. Only the credential child carries its Human owner;
+credential ownership cannot satisfy a parent Registry `self_owned` grant.
 
 ## HTTP and request handling
 
@@ -80,16 +83,23 @@ verifies the exact committed binding through an independent read-only connection
 activating memory. GET never sends a provider request. Unknown commit remains unavailable.
 
 Replacement creates a fresh generation owned by the same Human. Metadata changes make
-the earlier revision unusable. Re-provision after a revision change requires the current
-revision and matching retained reference; manually replacing the reference does not
-adopt an existing credential. Revoke preserves history and advances the registry revision.
+the earlier revision unusable. Re-provision after a reference change/clear requires the
+current revision and creates a fresh generation/reference; it never adopts old material.
+The owner may revoke the retained generation after reference drift: revoke preserves
+the current registry configuration, including its changed/empty reference and disabled
+state, while advancing its revision and retaining credential history.
 Stale generation/revision cannot revoke a replacement. Current grants apply to replays.
 Same-key provision replay must match the staged in-memory request and current generation;
 after expiry/restart it returns re-entry-required, never reconstructs or claims a secret.
 
-Store bounds are one API process, reload disabled, TTL at most 30 minutes and at most
-10 entries. A process restart requires the user to enter a new key. Managed-language
-memory erasure is best effort; no cryptographic zeroization or durable vault is claimed.
+Disabled TEST registries remain available for authorized credential reads and revocation;
+provision and new connection tests are denied. Revocation cannot re-enable the registry.
+
+Store bounds are one API process, reload disabled, validity TTL at most 30 minutes and
+at most 10 entries. Expired keys cannot resolve. Cleanup is lazy on subsequent store
+operations: an idle process can retain expired bytes until another operation or process
+exit. Thirty minutes is not a maximum memory-retention guarantee. A process restart
+requires the user to enter a new key. No cryptographic zeroization or durable vault is claimed.
 
 ## ConnectionTest
 

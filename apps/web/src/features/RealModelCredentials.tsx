@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {accessToken} from '../data/access';
-import {credentialError,ModelCredentialsClient,type ConnectionTest,type CredentialState} from '../data/model-credentials';
+import {credentialError,credentialTargetAllows,ModelCredentialsClient,type ConnectionTest,type CredentialState,type CredentialTarget} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {useAccessGrant} from '../ui/access';
@@ -22,8 +22,9 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
   const use=useAccessGrant({resource_type:'model_credential',action:'use',resource_id:row.id});
   const revoke=useAccessGrant({resource_type:'model_credential',action:'revoke',resource_id:row.id});
   const testConnection=useAccessGrant({resource_type:'model_registry',action:'test_connection',resource_id:row.id});
-  const readable=registryRead&&credentialRead;
-  const writable=readable&&registryUpdate&&provision&&use&&!denied;
+  const readable=credentialTargetAllows(row,'read')&&registryRead&&credentialRead;
+  const writable=credentialTargetAllows(row,'provision')&&readable&&registryUpdate&&provision&&use&&!denied;
+  const testable=credentialTargetAllows(row,'test')&&readable&&use&&testConnection;
   const secureEntry=typeof window!=='undefined'&&window.location.protocol==='https:'&&window.isSecureContext;
   const clearSecret=useCallback(()=>{if(secretInput.current)secretInput.current.value='';setHasSecret(false);setReason('');},[]);
   const current=useCallback(()=>active.current&&generation===accessToken.snapshot(),[generation]);
@@ -49,7 +50,7 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
   useEffect(()=>{void load();return()=>{readSequence.current++;};},[load]);
   async function command(kind:'provision'|'revoke'|'test'|'refresh'){
     if(locked.current||loading||!current())return;
-    if(kind==='provision'&&(!writable||!secureEntry||!hasSecret||!reason.trim()||mustRefresh)||kind==='revoke'&&(!readable||!registryUpdate||!revoke||!state?.generation||!reason.trim()||mustRefresh)||kind==='test'&&(!readable||!use||!testConnection||state?.status!=='available'||state.test_admission!=='synthetic'||testRequested||mustRefresh)||kind==='refresh'&&(!readable||!testConnection||!state||!test))return;
+    if(kind==='provision'&&(!writable||!secureEntry||!hasSecret||!reason.trim()||mustRefresh)||kind==='revoke'&&(!readable||!registryUpdate||!revoke||!state?.generation||!reason.trim()||mustRefresh)||kind==='test'&&(!testable||state?.status!=='available'||state.test_admission!=='synthetic'||testRequested||mustRefresh)||kind==='refresh'&&(!readable||!testConnection||!state||!test))return;
     locked.current=true;readSequence.current++;setBusy(true);setError('');
     try{
       if(kind==='provision'){
@@ -69,26 +70,36 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
   }
   const close=()=>{clearSecret();onClose();};
   return <div className="stack">
-    <Alert>TEST 临时凭据仅保存在后端进程内存，不回显、不落盘。服务重启或凭据过期后需本人重新填写。保存只绑定新修订，不会调用模型。</Alert>
+    <Alert>TEST 临时凭据仅保存在后端进程内存，不回显、不落盘。有效期 30 分钟，到期不可用。服务重启或凭据过期后需本人重新填写。保存只绑定新修订，不会调用模型。</Alert>
     <p>模型：{row.configuration.name} · 已保存修订 {row.revision}</p>
     {!secureEntry&&<Alert tone="amber">安全录入需要可信 HTTPS 页面。当前不可填写或提交 API Key。</Alert>}
     {!readable?<Alert tone="amber">读取凭据状态需要当前模型与凭据的独立读取权限；权限尚未确认或未授予。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {state.expires_at}</>}</p>}
-    {!writable&&<Alert tone="amber">录入还需要当前模型更新权限、凭据录入及使用权限；不会自动授予。</Alert>}
+    {row.disabled&&<Alert tone="amber">模型已停用；可读取凭据状态或撤销当前凭据，不能录入或发起连接测试。</Alert>}
+    {!writable&&!row.disabled&&<Alert tone="amber">录入还需要当前模型更新权限、凭据录入及使用权限；不会自动授予。</Alert>}
     <Field label="API Key（仅写入）" required hint="仅在此密码字段填写；不要写入说明、模型配置或浏览器存储。">
       <input ref={secretInput} className="input" type="password" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" maxLength={4096} disabled={!writable||!secureEntry||busy||loading||mustRefresh} onChange={event=>setHasSecret(event.currentTarget.value.length>0)}/>
     </Field>
     <Field label="操作说明" required hint="说明不会保存，请勿填写密钥。审计仅记录固定操作描述。"><Textarea value={reason} maxLength={500} disabled={busy} onChange={event=>setReason(event.currentTarget.value)}/></Field>
     {error&&<Alert tone="red">{error}</Alert>}
-    <div className="actions"><Button busy={busy} disabled={!writable||!secureEntry||!hasSecret||!reason.trim()||loading||mustRefresh} onClick={()=>void command('provision')}>保存为临时凭据引用</Button><Button variant="danger" disabled={busy||loading||!readable||!registryUpdate||!revoke||!state?.generation||state.status==='revoked'||!reason.trim()||mustRefresh} onClick={()=>void command('revoke')}>撤销当前凭据</Button><Button variant="secondary" disabled={busy||loading||!readable} onClick={()=>{clearSecret();void load();}}>读取凭据状态</Button></div>
+    <CredentialControls row={row} state={state} busy={busy} loading={loading} readable={readable} writable={writable} registryUpdate={registryUpdate} revoke={revoke} secureEntry={secureEntry} hasSecret={hasSecret} reason={reason} mustRefresh={mustRefresh} onCommand={kind=>void command(kind)} onRead={()=>{clearSecret();void load();}}/>
     <section className="stack" aria-label="连接测试">
       <h3>连接测试</h3>
       <Alert tone="amber">真实测试需另行确认供应商、模型、金额预算和允许发送的内容，可能产生费用。当前没有真实调用授权。</Alert>
       {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:<p>尚未配置测试准入，连接测试已禁用。</p>}
-      <Button disabled={busy||loading||!readable||!use||!testConnection||state?.status!=='available'||state.test_admission!=='synthetic'||testRequested||mustRefresh} onClick={()=>void command('test')}>执行一次合成连接测试</Button>
+      <Button disabled={busy||loading||!testable||state?.status!=='available'||state.test_admission!=='synthetic'||testRequested||mustRefresh} onClick={()=>void command('test')}>执行一次合成连接测试</Button>
       {testRequested&&!test&&<Alert tone="amber">测试已提交或结果未知；不会自动重试。未取得测试 ID 时，请核对服务端记录。</Alert>}
       {test&&<><p role="status">{testLabels[test.status]} · 已计入尝试 {test.attempt_count} 次</p><p>测试 ID：{test.id} · 修订 {test.registry_revision}</p><Button variant="secondary" disabled={busy||loading||!readable||!testConnection} onClick={()=>void command('refresh')}>读取测试状态</Button></>}
       <p className="muted">测试结果仅属于当前修订和凭据版本；不代表能力已验证、策略生效或 Agent 可执行。</p>
     </section>
     <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={()=>{clearSecret();onReload();}}>重新读取模型修订</Button><Button variant="secondary" onClick={close}>取消并清空输入</Button></footer>
+  </div>;
+}
+
+/** Presentational controls retain the target guard even when permission hints are optimistic. */
+export function CredentialControls({row,state,busy,loading,readable,writable,registryUpdate,revoke,secureEntry,hasSecret,reason,mustRefresh,onCommand,onRead}:{row:CredentialTarget;state?:CredentialState;busy:boolean;loading:boolean;readable:boolean;writable:boolean;registryUpdate:boolean;revoke:boolean;secureEntry:boolean;hasSecret:boolean;reason:string;mustRefresh:boolean;onCommand:(kind:'provision'|'revoke')=>void;onRead:()=>void}){
+  return <div className="actions">
+    <Button busy={busy} disabled={!credentialTargetAllows(row,'provision')||!writable||!secureEntry||!hasSecret||!reason.trim()||loading||mustRefresh} onClick={()=>onCommand('provision')}>保存为临时凭据引用</Button>
+    <Button variant="danger" disabled={!credentialTargetAllows(row,'revoke')||busy||loading||!readable||!registryUpdate||!revoke||!state?.generation||state.status==='revoked'||!reason.trim()||mustRefresh} onClick={()=>onCommand('revoke')}>撤销当前凭据</Button>
+    <Button variant="secondary" disabled={!credentialTargetAllows(row,'read')||busy||loading||!readable} onClick={onRead}>读取凭据状态</Button>
   </div>;
 }

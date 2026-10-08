@@ -31,8 +31,11 @@ ready real login, provider connection or Analyst conversation.
    Treat HTTPS scheme as trusted only with reviewed ingress/server proxy settings.
 5. `/v1/access/decisions` must resolve authoritative model/credential facts, not caller owner
    claims. The current generic PostgresPrincipalDirectory lacks model credential facts.
-   Supply current registry TEST/environment/disabled state, parent ID, stable persisted
-   owner, current principal and fresh policy; hard deny Service/foreign owner. Do not
+   Supply current registry TEST/environment/disabled state, parent ID, current principal
+   and fresh policy. Keep Registry facts ownerless as existing model governance does;
+   use the stable persisted Human owner only for the credential child and hard-deny
+   Service/foreign owner there. A shared target ID never transfers child ownership to
+   the parent. Do not
    fabricate a persisted owner when the credential child is absent. Initial TEST grants
    can explicitly target the selected registry; SELF-only first provisioning needs a
    separately reviewed trusted provisioning context consistent with the service's
@@ -61,6 +64,12 @@ Never replace this proof with the re-entrant connection or activate memory in PO
 Worker writes require the original Human event context and current authorization before
 and after the synthetic call. Audit/metadata reasons are fixed server descriptions;
 user free text and raw keys do not enter persisted receipts or outbox.
+
+Credential revocation is available even when the TEST registry is disabled or its
+reference has been edited/cleared: preserve its current configuration and disabled flag,
+never restore the old reference. New provisioning requires an enabled registry, current
+rights/CAS and a fresh generation. The memory TTL limits resolution, not retention time;
+cleanup is lazy and no timed deletion/zeroization guarantee is supplied.
 
 ## Required integration evidence
 

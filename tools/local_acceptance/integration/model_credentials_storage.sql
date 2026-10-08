@@ -250,7 +250,8 @@ LANGUAGE plpgsql AS $$ DECLARE source record; head record; BEGIN
 END; $$;
 
 CREATE FUNCTION platform_model_credentials.binding_guard() RETURNS trigger
-LANGUAGE plpgsql AS $$ DECLARE source record; material record; head record; prior record; BEGIN
+LANGUAGE plpgsql AS $$ DECLARE source record; material record; head record; prior record;
+    previous_registry record; BEGIN
     SELECT * INTO source FROM platform_model_governance.registry_revision
         WHERE aggregate_id=NEW.registry_id AND revision=NEW.registry_revision;
     SELECT * INTO material FROM platform_model_credentials.generation
@@ -258,16 +259,19 @@ LANGUAGE plpgsql AS $$ DECLARE source record; material record; head record; prio
     SELECT * INTO head FROM platform_model_credentials.owner WHERE registry_id=NEW.registry_id;
     SELECT * INTO prior FROM platform_model_credentials.binding_revision
         WHERE registry_id=NEW.registry_id ORDER BY registry_revision DESC LIMIT 1;
+    SELECT configuration INTO previous_registry FROM platform_model_governance.registry_revision
+        WHERE aggregate_id=NEW.registry_id AND revision=NEW.registry_revision-1;
     IF head.current_revision IS DISTINCT FROM NEW.registry_revision
         OR source.actor_id IS DISTINCT FROM NEW.actor_id
         OR source.trace_id IS DISTINCT FROM NEW.trace_id
         OR source.created_at IS DISTINCT FROM NEW.changed_at
         OR source.reason IS DISTINCT FROM NEW.reason
-        OR source.configuration->>'credential_reference' IS DISTINCT FROM
-            'credential://test-memory/'||material.session_id||'/'||NEW.generation
+        OR (NOT NEW.revoked AND source.configuration->>'credential_reference' IS DISTINCT FROM
+            'credential://test-memory/'||material.session_id||'/'||NEW.generation)
         OR (NOT NEW.revoked AND material.provision_revision<>NEW.registry_revision)
         OR (NEW.revoked AND (prior.generation IS DISTINCT FROM NEW.generation
-            OR prior.revoked IS DISTINCT FROM false)) THEN
+            OR prior.revoked IS DISTINCT FROM false
+            OR source.configuration IS DISTINCT FROM previous_registry.configuration)) THEN
         RAISE EXCEPTION 'credential binding source mismatch' USING ERRCODE='23514';
     END IF;
     RETURN NEW;

@@ -25,7 +25,12 @@ class _Entry:
 
 
 class MemoryCredentialStore:
-    """One API/worker process only; managed memory is not cryptographic zeroization."""
+    """One API/worker process; TTL limits use, not maximum memory retention.
+
+    Expired entries are pruned on subsequent store operations, not by a background
+    timer. Managed memory is not cryptographic zeroization; an idle process may retain
+    expired bytes until another operation or process exit.
+    """
 
     def __init__(
         self,

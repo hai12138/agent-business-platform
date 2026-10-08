@@ -149,8 +149,10 @@ Implemented behavior:
 
 - Password entry is TEST/HTTPS-only, cleared on completion/cancel/denial/session change,
   has no local/session storage, and creates a revision/generation/owner-bound reference.
-- Process memory holds at most 10 entries for at most 30 minutes; restart/expiry requires
-  re-entry. Current owner and independent policies are checked on every operation.
+- Process memory holds at most 10 entries with a validity TTL of at most 30 minutes;
+  restart/expiry requires re-entry. Expired bytes are pruned on later store operations,
+  so an idle process has no 30-minute memory-retention guarantee. Current owner and
+  independent policies are checked on every operation.
 - Durable metadata/receipt/outbox contains no key, key-derived hash, raw reason or
   upstream content. Request reason is discarded; fixed audit descriptions are enforced
   by service, repository and candidate SQL. Error/result codes are finite and redacted.
@@ -217,3 +219,48 @@ Conflicts: no unresolved source-of-truth conflict. Snapshot access no longer blo
 Next ready: integration owner reviews the explicit shared-change checklist and this
 local checkpoint, then continues the same manual-test slice without treating synthetic
 evidence as real connectivity. No automatic next phase, push, PR or production action.
+
+## Targeted independent-review corrections after 8d6b5d1
+
+The coordinator requested fixes for one P1, two P2 findings and an inaccurate retention
+claim. The isolated checkout was clean on `8d6b5d10438294eec5d661a8c80d0d4c4b246227`.
+The shared integration owner paused secret admission and did not concurrently edit this
+slice. AGENTS/start-gate records, existing model governance authorization, Access Control
+Baseline SELF ownership, the approved CR and the new contract were checked again.
+This is a correction within the approved development scope; no new grants, public
+route, dependency, main composition or formal migration is introduced.
+
+- P1: parent Registry authorization now retains the existing model governance resource's
+  ownerless facts. Only `model_credential` receives the immutable credential owner. A
+  proposed provisioning owner cannot satisfy parent Registry SELF authority. Regression
+  checks cover read/update SELF denial and actual provision/revoke denial despite owned
+  child grants, with no metadata/binding/receipt mutation.
+- P2: changing or clearing the registry reference no longer traps the legitimate owner.
+  Revoke preserves the complete current registry configuration and disabled flag;
+  explicit reprovision requires current grants/CAS and creates a fresh generation/ref.
+  The review SQL distinguishes exact provision reference binding from configuration-
+  preserving revoke. Owner, history, generation and stale-revision defenses remain.
+- P2: disabled TEST registries allow authorized credential read/revoke from the existing
+  page. Provision and new tests remain disabled. Historical/PROD write restrictions
+  remain; no history-results UI was added.
+- Retention correction: 30 minutes is an enforced validity limit, not a physical memory
+  deletion deadline. Pruning is lazy on subsequent store operations; an idle process
+  may retain expired bytes until a later operation or exit. UI, contract, store comments
+  and task/CR/integration text now state this accurately. No scheduled cleanup or
+  managed-memory zeroization is claimed.
+
+Validation is limited to relevant credential/authority/repository/UI cases and scoped
+static checks: **178 backend tests PASS** (63 core, 14 authority, 101 repository),
+**113 focused Web tests PASS**, full TypeScript and scoped ESLint PASS, scoped Ruff/
+format/strict mypy **6 Python files PASS**. The added UI cases use server-rendered
+markup and command doubles, not browser lifecycle evidence. No unrelated full suite,
+production build or real integration was rerun. Commit SHA is in the handoff. All tests use synthetic
+material and transport/DB doubles; no provider, real secret, browser, PostgreSQL or
+service startup is authorized or performed. The prior shared-cache limitation remains
+historical; this correction uses the already isolated Web test runner. No source conflict
+or additional authority blocker was found. Shared PG/middleware/body-limit/no-store/
+error-redaction/single-process and real manual-test requirements remain unverified.
+
+Next ready: the integration owner applies this correction together with the original
+checkpoint and reviews the source-of-truth-safe authorization and recovery changes before
+enabling any credential endpoint. Stop after the local corrective checkpoint.

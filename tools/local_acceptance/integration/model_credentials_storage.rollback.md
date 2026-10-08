@@ -24,13 +24,14 @@ secret-derived hashes are absent. Persisted reasons are only the fixed server st
 Both the adapter and SQL reject any other audit reason. Test codes are limited to the
 three server-owned denied/failed/unknown codes and their exact lifecycle status.
 
-An ordinary metadata revision may advance without changing the credential reference;
-the same owner can then explicitly reprovision at the new exact current revision. If a
-registry writer manually replaces/removes that reference, use, provision and revoke fail
-closed rather than silently reattaching old material. Explicitly restoring that owner's
-original reference through the existing revisioned metadata command is a possible
-recovery; a separate recovery command is not implemented by this draft. Old material
-remains non-resolvable through the changed registry and expires with its memory session.
+An ordinary metadata revision may replace or remove the credential reference. The same
+immutable owner with current grants can explicitly reprovision a fresh generation at the
+exact current revision, or revoke the old generation. Revocation preserves the complete
+current registry configuration and disabled state; it never restores the old reference.
+The SQL source guard compares a revocation's configuration with the immediately preceding
+registry revision, including null references. Provisioning binds only the new generation's
+reference and remains denied on a disabled registry. Old material remains non-resolvable
+through the changed registry; recovery never relaxes use or connection-test admission.
 
 The only permitted test progression is accepted → unknown (durable attempt fence) →
 passed/failed/unknown/blocked, or accepted → blocked before dispatch. A completed result
@@ -78,14 +79,17 @@ At authoring time PostgreSQL, migrations, services and network calls have not be
 Static source/lint/type checks are supporting evidence only; memory fixtures do not
 establish PostgreSQL atomicity, SQL trigger behavior, isolation or real integration.
 
-Authoring checks: **76 pure lifecycle/reason/SQL-source checks passed**, including the
+Authoring checks: **101 pure lifecycle/reason/repository/SQL-source checks passed**, including the
 full accepted/in-flight/terminal transition matrix. Database, DNS and socket connection
 entry points are patched to fail in that suite. Repository construction, rejected audit
 input and finite state checks perform no I/O. Ruff and strict mypy passed for the adapter
 and its tests; structural assignment to `CredentialRepository` also passed. A separate
-read-only review found no remaining defect in the transaction/source/replay design and
-confirmed the explicit manual-reference-drift limitation above. None of these checks
-executes SQL or substitutes for the isolated PostgreSQL tests listed above.
+read-only review found no remaining defect in the transaction/source/replay design.
+Reference-drift regression checks run the real credential and model-governance repository
+methods against a bounded command-port fake, covering owner/CAS/source denials, preservation
+of replaced or null references on revoke, disabled-state preservation and fresh reprovision.
+The fake observes SQL arguments and row effects; it does not execute PostgreSQL. None of
+these checks executes SQL or substitutes for the isolated PostgreSQL tests listed above.
 
 The final review adds explicit `IS NOT DISTINCT FROM` comparisons for nullable code,
 evidence and command-reason literals, while retaining the outer `IS TRUE` state guards.

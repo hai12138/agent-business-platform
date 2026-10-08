@@ -72,6 +72,10 @@ No ownership transfer, cross-registry reuse, credential export, secret readback 
 general secret registry is added. Replacement creates a new generation/reference
 and uses existing revision-bound registry update semantics; binding also requires
 current credential `use`. No unowned credential can be adopted by a registry writer.
+The child owner is never copied into parent Registry facts; existing ownerless Registry
+authorization remains authoritative. An authorized owner may revoke after reference
+drift without restoring the old reference, or explicitly provision a new generation.
+Disabled registries permit credential read/revoke only, preserving their disabled state.
 ADMIN_ACTIONS, bootstrap grants and existing roles/policies stay unchanged. In-flight
 network data cannot be recalled; revocation denies the next dispatch and prevents
 late output acceptance where current authorization has been lost.
@@ -106,6 +110,9 @@ share the same instance; disable reload and multi-process workers. No secret IPC
 HTTP worker endpoint is exposed. Restart/expiry removes all resolution ability;
 references/history remain and report unavailable. Default proposal: 30-minute local
 session expiry and at most 10 entries; these are TEST operational bounds, not grants.
+Expiry is an enforced validity boundary, not a deadline for memory removal. The current
+adapter prunes expired entries lazily during store operations; an idle process may retain
+expired bytes until another operation or exit. There is no timed background cleanup.
 Avoid claims of cryptographic zeroization of managed-language memory.
 
 Only the user enters the key over verified HTTPS. Use a password input with no browser

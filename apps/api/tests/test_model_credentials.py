@@ -154,7 +154,19 @@ class Repository:
         reason: str,
         trace: UUID,
     ) -> MetadataRecord:
-        return self.provision(binding, expected_revision, reason, trace)
+        assert self.depth > 0
+        if self.fail_save:
+            raise RuntimeError("synthetic persistence failure")
+        assert self.record.revision == expected_revision
+        self.record = self.record.model_copy(
+            update={
+                "revision": expected_revision + 1,
+                "selected_revision": expected_revision + 1,
+            }
+        )
+        self.binding = binding
+        self.persisted.extend([binding, reason, trace, self.record.configuration])
+        return self.record
 
     def save_command(self, receipt: CommandReceipt) -> None:
         assert (receipt.actor_id, receipt.idempotency_key) not in self.commands
@@ -407,6 +419,232 @@ def test_replacement_and_source_change_invalidate_old_binding() -> None:
     assert (
         fixture.service.state(fixture.registry_id, fixture.actor, uuid4()).status == "unavailable"
     )
+
+
+def _drift_registry_reference(fixture: Fixture, drift: str) -> ModelConfiguration:
+    record = fixture.repository.record
+    assert isinstance(record.configuration, ModelConfiguration)
+    config = record.configuration.model_copy(
+        update={
+            "credential_reference": (
+                None if drift == "cleared" else f"credential://test-memory/{uuid4()}/{uuid4()}"
+            )
+        }
+    )
+    fixture.repository.record = record.model_copy(
+        update={
+            "revision": record.revision + 1,
+            "selected_revision": record.revision + 1,
+            "configuration": config,
+        }
+    )
+    return config
+
+
+@pytest.mark.parametrize("drift", ["cleared", "replaced"])
+@pytest.mark.parametrize("disabled", [False, True])
+def test_owner_revoke_after_reference_drift_preserves_current_configuration(
+    drift: str, disabled: bool
+) -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    test_id = fixture.accept()
+    config = _drift_registry_reference(fixture, drift)
+    fixture.repository.record = fixture.repository.record.model_copy(update={"disabled": disabled})
+    assert (
+        fixture.service.state(fixture.registry_id, fixture.actor, uuid4()).status == "unavailable"
+    )
+    request = RevokeCredential(
+        expected_revision=3,
+        generation=binding.generation,
+        reason="revoke retained synthetic generation",
+        idempotency_key=uuid4(),
+    )
+
+    result = fixture.service.revoke(fixture.registry_id, request, fixture.actor, uuid4())
+
+    assert result.status == "revoked" and result.registry_revision == 4
+    assert result.owner_id == binding.owner_id and result.generation == binding.generation
+    assert fixture.repository.record.configuration == config
+    assert fixture.repository.record.disabled is disabled
+    assert fixture.repository.binding == replace(binding, registry_revision=4, revoked=True)
+    assert not fixture.store.available(binding)
+    receipt = fixture.repository.command(fixture.actor.id, request.idempotency_key)
+    assert receipt is not None and receipt.operation == "revoke"
+    assert receipt.generation == binding.generation and receipt.registry_revision == 4
+    persisted = list(fixture.repository.persisted)
+    assert fixture.service.revoke(fixture.registry_id, request, fixture.actor, uuid4()) == result
+    assert fixture.repository.persisted == persisted
+    fixture.authority.denied.add(("model_credential", "revoke"))
+    with pytest.raises(AccessDeniedError):
+        fixture.service.revoke(fixture.registry_id, request, fixture.actor, uuid4())
+    assert fixture.repository.record.configuration == config
+    assert fixture.repository.record.disabled is disabled
+    assert fixture.repository.persisted == persisted
+    with patch.object(fixture.store, "resolve", side_effect=AssertionError("must not resolve")):
+        blocked = fixture.service.run_once(test_id, uuid4())
+    assert blocked.status == "blocked" and blocked.attempt_count == 0
+    assert fixture.transport.calls == 0
+
+
+@pytest.mark.parametrize("drift", ["cleared", "replaced"])
+def test_disabled_registry_cannot_provision_after_reference_drift(drift: str) -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    _drift_registry_reference(fixture, drift)
+    fixture.repository.record = fixture.repository.record.model_copy(update={"disabled": True})
+    record = fixture.repository.record
+    commands = dict(fixture.repository.commands)
+    persisted = list(fixture.repository.persisted)
+    request = fixture.request.model_copy(
+        update={"expected_revision": 3, "idempotency_key": uuid4()}
+    )
+    with patch.object(fixture.store, "stage", side_effect=AssertionError("must not stage")):
+        with pytest.raises(CredentialError, match="credential_unavailable"):
+            fixture.service.provision(fixture.registry_id, request, fixture.actor, uuid4())
+    assert fixture.repository.record == record
+    assert fixture.repository.record.disabled is True
+    assert fixture.repository.binding == binding
+    assert fixture.repository.commands == commands
+    assert fixture.repository.persisted == persisted
+    assert (
+        fixture.service.state(fixture.registry_id, fixture.actor, uuid4()).status == "unavailable"
+    )
+    assert fixture.transport.calls == 0
+
+
+@pytest.mark.parametrize("drift", ["cleared", "replaced"])
+def test_owner_provision_after_reference_drift_replaces_generation_without_old_use(
+    drift: str,
+) -> None:
+    fixture = Fixture()
+    old = fixture.provision()
+    test_id = fixture.accept()
+    config = _drift_registry_reference(fixture, drift)
+    with patch.object(fixture.store, "resolve", side_effect=AssertionError("must not resolve")):
+        with pytest.raises(CredentialError, match="credential_unavailable"):
+            fixture.accept()
+    assert len(fixture.repository.tests) == 1
+    request = fixture.request.model_copy(
+        update={"expected_revision": 3, "idempotency_key": uuid4()}
+    )
+
+    result = fixture.service.provision(fixture.registry_id, request, fixture.actor, uuid4())
+
+    assert result.status == "unavailable" and result.registry_revision == 4
+    assert result.owner_id == old.owner_id and result.generation != old.generation
+    current = fixture.repository.binding
+    assert current is not None and current.generation == result.generation
+    assert fixture.repository.record.configuration == config.model_copy(
+        update={"credential_reference": current.reference}
+    )
+    assert fixture.service.state(fixture.registry_id, fixture.actor, uuid4()).status == "available"
+    assert not fixture.store.available(old)
+    with patch.object(fixture.store, "resolve", side_effect=AssertionError("must not resolve")):
+        with pytest.raises(CredentialError, match="credential_generation_conflict"):
+            fixture.service.accept_test(
+                fixture.registry_id,
+                RequestConnectionTest(
+                    expected_revision=4,
+                    credential_generation=old.generation,
+                    idempotency_key=uuid4(),
+                ),
+                fixture.actor,
+                uuid4(),
+            )
+        blocked = fixture.service.run_once(test_id, uuid4())
+    assert blocked.status == "blocked" and blocked.attempt_count == 0
+    assert fixture.transport.calls == 0
+    persisted = list(fixture.repository.persisted)
+    assert (
+        fixture.service.provision(fixture.registry_id, request, fixture.actor, uuid4()).generation
+        == current.generation
+    )
+    assert fixture.repository.persisted == persisted
+    fixture.authority.denied.add(("model_credential", "provision"))
+    with pytest.raises(AccessDeniedError):
+        fixture.service.provision(fixture.registry_id, request, fixture.actor, uuid4())
+    assert fixture.repository.persisted == persisted
+
+
+@pytest.mark.parametrize("drift", ["cleared", "replaced"])
+@pytest.mark.parametrize("operation", ["provision", "revoke"])
+@pytest.mark.parametrize("denial", ["other_owner", "service", "stale_revision", "current_grant"])
+def test_reference_drift_does_not_bypass_mutation_guards(
+    drift: str, operation: str, denial: str
+) -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    _drift_registry_reference(fixture, drift)
+    subject = fixture.actor
+    revision = 3
+    error: type[Exception] = CredentialError
+    code: str | None = "credential_denied"
+    if denial == "other_owner":
+        subject = Subject(uuid4(), SubjectKind.HUMAN)
+    elif denial == "service":
+        subject = Subject(fixture.actor.id, SubjectKind.SERVICE)
+    elif denial == "stale_revision":
+        revision = 2
+        code = "credential_revision_conflict"
+    else:
+        fixture.authority.denied.add(("model_credential", operation))
+        error, code = AccessDeniedError, None
+    record = fixture.repository.record
+    commands = dict(fixture.repository.commands)
+    persisted = list(fixture.repository.persisted)
+    with pytest.raises(error, match=code):
+        if operation == "provision":
+            fixture.service.provision(
+                fixture.registry_id,
+                fixture.request.model_copy(
+                    update={"expected_revision": revision, "idempotency_key": uuid4()}
+                ),
+                subject,
+                uuid4(),
+            )
+        else:
+            fixture.service.revoke(
+                fixture.registry_id,
+                RevokeCredential(
+                    expected_revision=revision,
+                    generation=binding.generation,
+                    reason="synthetic recovery denied",
+                    idempotency_key=uuid4(),
+                ),
+                subject,
+                uuid4(),
+            )
+    assert fixture.repository.record == record
+    assert fixture.repository.binding == binding
+    assert fixture.repository.commands == commands
+    assert fixture.repository.persisted == persisted
+    assert fixture.transport.calls == 0
+
+
+@pytest.mark.parametrize("drift", ["cleared", "replaced"])
+def test_reference_drift_does_not_allow_revoking_another_generation(drift: str) -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    _drift_registry_reference(fixture, drift)
+    record = fixture.repository.record
+    persisted = list(fixture.repository.persisted)
+    with pytest.raises(CredentialError, match="credential_generation_conflict"):
+        fixture.service.revoke(
+            fixture.registry_id,
+            RevokeCredential(
+                expected_revision=3,
+                generation=uuid4(),
+                reason="synthetic wrong generation",
+                idempotency_key=uuid4(),
+            ),
+            fixture.actor,
+            uuid4(),
+        )
+    assert fixture.repository.record == record
+    assert fixture.repository.binding == binding
+    assert fixture.repository.persisted == persisted
+    assert fixture.transport.calls == 0
 
 
 def test_store_capacity_expiry_and_exact_association() -> None:

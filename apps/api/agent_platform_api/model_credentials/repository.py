@@ -217,9 +217,14 @@ class PostgresCredentialRepository:
                 config.endpoint,
             ) or binding.expires_at <= binding.created_at:
                 raise CredentialError("credential_generation_conflict")
-            if previous is not None and config.credential_reference != previous.reference:
-                raise CredentialError("credential_generation_conflict")
-            revised = config.model_copy(update={"credential_reference": binding.reference})
+            # Owner/CAS checks above govern recovery after an ordinary metadata edit.
+            # Revocation retires the old generation without reattaching its reference;
+            # explicit provisioning always binds the newly supplied generation instead.
+            revised = (
+                config
+                if revoke
+                else config.model_copy(update={"credential_reference": binding.reference})
+            )
             try:
                 result = self.models.save(
                     "registry",

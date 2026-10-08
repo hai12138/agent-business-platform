@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from 'vitest';
 import {DataError,HttpResponseError} from './contracts';
 import {HttpRepository} from './http';
 import {MemoryAccessToken} from './access';
-import {credentialError,ModelCredentialsClient,readConnectionTest,readCredentialState,type CredentialState,type CredentialTarget} from './model-credentials';
+import {credentialError,credentialTargetAllows,ModelCredentialsClient,readConnectionTest,readCredentialState,type CredentialState,type CredentialTarget} from './model-credentials';
 
 const id='a6600000-0000-4000-8000-000000000001',generation='a6600000-0000-4000-8000-000000000002',owner='a6600000-0000-4000-8000-000000000003',session='a6600000-0000-4000-8000-000000000004',key='a6600000-0000-4000-8000-000000000005',testId='a6600000-0000-4000-8000-000000000006';
 const secret='synthetic-test-key-only',stamp='2026-10-08T01:00:00Z';
@@ -73,6 +73,34 @@ describe('credential commands do not retry, cache or reflect secrets',()=>{
   });
   it.each([{disabled:true},{selected_revision:1},{revision:0},{configuration:{environment:'PROD' as const}},{id:'../../unexpected'}])('rejects disabled, historical, invalid and PROD targets before transport',async patch=>{
     const request=vi.fn();await expect(new ModelCredentialsClient({request}).provision({...target,...patch},secret,'entry',key)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+  });
+  it('allows current disabled TEST read and owner revoke while denying provision and test',async()=>{
+    const disabled={...target,disabled:true};const retained={...state,status:'unavailable' as const};
+    const request=vi.fn().mockResolvedValueOnce(retained).mockResolvedValueOnce({...retained,registry_revision:3,status:'revoked'});
+    const client=new ModelCredentialsClient({request});
+    expect(credentialTargetAllows(disabled,'read')).toBe(true);expect(credentialTargetAllows(disabled,'revoke')).toBe(true);
+    expect(credentialTargetAllows(disabled,'provision')).toBe(false);expect(credentialTargetAllows(disabled,'test')).toBe(false);
+    expect((await client.state(disabled)).status).toBe('unavailable');
+    const result=await client.revoke(disabled,retained,'revoke disabled credential',key);
+    expect(result.registry_revision).toBe(3);expect(result.generation).toBe(generation);expect(result.owner_id).toBe(owner);expect(result.credential_reference).toBe(state.credential_reference);
+    await expect(client.provision(disabled,secret,'entry',key)).rejects.toThrow();
+    await expect(client.startTest(disabled,state,key)).rejects.toThrow();
+    expect(request.mock.calls).toEqual([['/model-registry/'+id+'/credential'],['/model-registry/'+id+'/credential/revoke','POST',{expected_revision:2,generation,reason:'revoke disabled credential',idempotency_key:key}]]);
+  });
+  it.each([{selected_revision:1},{configuration:{environment:'PROD' as const}}])('keeps historical and PROD reads and revokes closed %o',async patch=>{
+    const request=vi.fn();const client=new ModelCredentialsClient({request});const row={...target,disabled:true,...patch};
+    for(const operation of ['read','revoke','provision','test'] as const)expect(credentialTargetAllows(row,operation)).toBe(false);
+    await expect(client.state(row)).rejects.toThrow();await expect(client.revoke(row,state,'revocation',key)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+  });
+  it('rejects a disabled registry response claiming its credential is available',async()=>{
+    const request=vi.fn().mockResolvedValue(state);
+    await expect(new ModelCredentialsClient({request}).state({...target,disabled:true})).rejects.toThrow();expect(request).toHaveBeenCalledOnce();
+  });
+  it('rejects a stale revision or changed generation in disabled revoke responses',async()=>{
+    for(const patch of [{registry_revision:2},{generation:owner},{credential_reference:'credential://test-memory/'+session+'/'+owner}]){
+      const request=vi.fn().mockResolvedValue({...state,registry_revision:3,status:'revoked',...patch});
+      await expect(new ModelCredentialsClient({request}).revoke({...target,disabled:true},{...state,status:'unavailable'},'revoke',key)).rejects.toThrow();expect(request).toHaveBeenCalledOnce();
+    }
   });
   it('requires exact mutation response revision and never adopts another target',async()=>{
     for(const patch of [{registry_revision:2},{registry_revision:4},{registry_id:owner},{status:'revoked'}]){

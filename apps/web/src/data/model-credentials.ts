@@ -22,8 +22,11 @@ function object(value:unknown,keys:readonly string[]):Record<string,unknown>{
   if(Object.keys(row).length!==keys.length||keys.some(key=>!Object.hasOwn(row,key))||Object.keys(row).some(key=>!keys.includes(key)))throw invalid();
   return row;
 }
-function target(row:CredentialTarget){
-  if(!validId(row.id)||!Number.isSafeInteger(row.revision)||row.revision<1||row.selected_revision!==row.revision||row.disabled||row.configuration.environment!=='TEST')throw new DataError('validation','请先保存并重新选择当前启用的 TEST 模型修订');
+export function credentialTargetAllows(row:CredentialTarget,operation:'read'|'revoke'|'provision'|'test'):boolean{
+  return validId(row.id)&&Number.isSafeInteger(row.revision)&&row.revision>=1&&row.selected_revision===row.revision&&typeof row.disabled==='boolean'&&row.configuration.environment==='TEST'&&(!row.disabled||operation==='read'||operation==='revoke');
+}
+function target(row:CredentialTarget,operation:'read'|'revoke'|'provision'|'test'='read'){
+  if(!credentialTargetAllows(row,operation))throw new DataError('validation','请选择当前 TEST 模型修订；停用模型仅可读取或撤销凭据');
   return '/model-registry/'+row.id;
 }
 export function readCredentialState(value:unknown,id:string,revision:number):CredentialState{
@@ -66,12 +69,16 @@ function currentCredential(row:CredentialTarget,state:CredentialState){
 export class ModelCredentialsClient {
   constructor(private transport:Transport){}
   async state(row:CredentialTarget):Promise<CredentialState>{
-    try{return readCredentialState(await this.transport.request(target(row)+'/credential'),row.id,row.revision);}catch(error){throw credentialError(error);}
+    try{
+      const result=readCredentialState(await this.transport.request(target(row)+'/credential'),row.id,row.revision);
+      if(row.disabled&&result.status==='available')throw invalid();
+      return result;
+    }catch(error){throw credentialError(error);}
   }
   async provision(row:CredentialTarget,secret:string,reason:string,idempotencyKey:string):Promise<CredentialState>{
     let body:{expected_revision:number;secret:string;reason:string;idempotency_key:string}|undefined;
     try{
-      const path=target(row);
+      const path=target(row,'provision');
       if(typeof secret!=='string'||!secret||secret.length>4096||/[^!-~]/.test(secret)||reason.includes(secret))throw invalid();
       body={expected_revision:row.revision,secret,reason:mutationReason(reason),idempotency_key:mutationKey(idempotencyKey)};
       const result=readCredentialState(await this.transport.request(path+'/credential','POST',body),row.id,row.revision+1);
@@ -82,14 +89,14 @@ export class ModelCredentialsClient {
   async revoke(row:CredentialTarget,state:CredentialState,reason:string,idempotencyKey:string):Promise<CredentialState>{
     try{
       const generation=currentCredential(row,state);
-      const result=readCredentialState(await this.transport.request(target(row)+'/credential/revoke','POST',{expected_revision:row.revision,generation,reason:mutationReason(reason),idempotency_key:mutationKey(idempotencyKey)}),row.id,row.revision+1);
+      const result=readCredentialState(await this.transport.request(target(row,'revoke')+'/credential/revoke','POST',{expected_revision:row.revision,generation,reason:mutationReason(reason),idempotency_key:mutationKey(idempotencyKey)}),row.id,row.revision+1);
       if(result.status!=='revoked'||result.generation!==generation||result.credential_reference!==state.credential_reference)throw invalid();
       return result;
     }catch(error){throw credentialError(error);}
   }
   async startTest(row:CredentialTarget,state:CredentialState,idempotencyKey:string):Promise<ConnectionTest>{
     try{
-      const generation=currentCredential(row,state);
+      const generation=currentCredential(row,state);target(row,'test');
       if(state.status!=='available'||state.test_admission!=='synthetic')throw invalid();
       return readConnectionTest(await this.transport.request(target(row)+'/connection-tests','POST',{expected_revision:row.revision,credential_generation:generation,idempotency_key:mutationKey(idempotencyKey)}),row.id,row.revision,generation);
     }catch(error){throw credentialError(error);}
