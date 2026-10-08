@@ -1,0 +1,131 @@
+# TEST model credentials v1 — integration candidate
+
+Authority: approved development CR-S6-LOCAL-MODEL-001. This additive contract describes
+the isolated implementation, not a mounted production endpoint or real-provider proof.
+The integration owner must merge the catalog, HTTP admission, storage and composition
+changes in `tools/local_acceptance/integration/README.md` before using these endpoints.
+Existing model governance metadata/draft semantics are unchanged.
+
+## Resource and authorization
+
+The credential is a child of an exact Model Registry ID, restricted to TEST and an
+immutable Human owner. There is no list, transfer, export or secret-read endpoint.
+Service subjects and another owner are denied independently of policy scope. Every
+operation rechecks current Platform policies and enabled identity under the existing
+security transaction latch; grants are never inferred from registry access or bootstrap.
+
+All operations require `model_registry/read` and `model_credential/read`. Provision
+also requires `model_registry/update`, `model_credential/provision` and
+`model_credential/use`. Revoke also requires `model_registry/update` and
+`model_credential/revoke`. Test creation and result reads also require
+`model_registry/test_connection` and `model_credential/use`. The resource ID used for
+all these decisions is the parent registry ID. No permission is created by this package.
+
+## HTTP and request handling
+
+All five routes require HTTPS and the existing verified bearer-token session. The
+ASGI HTTPS check does not establish trusted proxy configuration or certificate trust;
+the deployment must do so. Forwarded headers cannot independently enable a route.
+There are no query parameters. GET bodies are rejected. POST accepts only UTF-8
+`application/json`, a single closed JSON object, at most 16,384 bytes; duplicate keys,
+unknown fields, compression, non-finite numbers and invalid encodings are rejected.
+The outer middleware and ingress must enforce the same limit before buffering.
+
+All responses, including errors, require `Cache-Control: no-store` and `Pragma: no-cache`.
+Errors contain only a bounded `code`, never request/validation/adapter details. The
+outer authentication/middleware error paths must preserve equivalent redaction and
+no-store. Request bodies, Authorization values and raw query strings must not be logged.
+
+| Method/path under `/v1/model-registry/{registry_id}` | Request | Success |
+| --- | --- | --- |
+| GET `/credential` | none | 200 CredentialState |
+| POST `/credential` | expected_revision, secret, reason, idempotency_key | 201 CredentialState |
+| POST `/credential/revoke` | expected_revision, generation, reason, idempotency_key | 200 CredentialState |
+| POST `/connection-tests` | expected_revision, credential_generation, idempotency_key | 202 ConnectionTest |
+| GET `/connection-tests/{test_id}` | none | 200 ConnectionTest |
+
+IDs and idempotency keys are UUIDs. `expected_revision` is a strict integer >= 1.
+`secret` is a password-only value of 1–4096 visible ASCII characters (no whitespace).
+`reason` is 1–2000 characters, validated in memory and discarded: only fixed server
+operation descriptions enter metadata/audit/receipts. The UI must tell users not to
+enter keys there. Secret bytes, suffixes, hints and secret-derived hashes never appear
+in responses or persistence. In-memory idempotency fingerprints are not persisted.
+
+HTTP errors: 400 HTTPS required; 401 authentication; 403 current authority/owner denied;
+404 absent resource/test; 409 revision, generation, idempotency, availability or commit
+conflict; 413 oversized input; 415 content type/encoding; 422 invalid input/query;
+503 unconfigured/unavailable service. Clients display fixed local text, not server
+exception strings. A lost response does not authorize another provider attempt.
+
+## CredentialState
+
+Closed fields: `registry_id`, `registry_revision`, `credential_reference`, `generation`,
+`owner_id`, `status`, `expires_at`, `storage`, `test_admission`. Revision is the current
+registry revision. Reference/generation/owner/expiry are null if no binding exists.
+References use `credential://test-memory/{session_uuid}/{generation_uuid}`. Storage is
+always `process_memory`; admission is `unconfigured` or `synthetic`.
+
+| Status | Meaning |
+| --- | --- |
+| missing | No credential binding exists |
+| unavailable | Binding exists but material/current match/durable commit is not proven |
+| available | Exact current committed binding and this process's material are available |
+| expired | Binding expiry has passed; material cannot resolve |
+| revoked | Generation revoked; history retained and material cannot resolve |
+
+Provision atomically updates registry reference/revision, credential metadata, receipt
+and identity-only outbox. The memory write is staged. The POST response can be
+`unavailable` because the outer HTTP transaction has not yet committed. A later GET
+verifies the exact committed binding through an independent read-only connection before
+activating memory. GET never sends a provider request. Unknown commit remains unavailable.
+
+Replacement creates a fresh generation owned by the same Human. Metadata changes make
+the earlier revision unusable. Re-provision after a revision change requires the current
+revision and matching retained reference; manually replacing the reference does not
+adopt an existing credential. Revoke preserves history and advances the registry revision.
+Stale generation/revision cannot revoke a replacement. Current grants apply to replays.
+Same-key provision replay must match the staged in-memory request and current generation;
+after expiry/restart it returns re-entry-required, never reconstructs or claims a secret.
+
+Store bounds are one API process, reload disabled, TTL at most 30 minutes and at most
+10 entries. A process restart requires the user to enter a new key. Managed-language
+memory erasure is best effort; no cryptographic zeroization or durable vault is claimed.
+
+## ConnectionTest
+
+Closed fields: `id`, `registry_id`, `registry_revision`, `credential_generation`, `status`,
+`evidence_kind`, `code`, `attempt_count`, `created_at`, `completed_at`. Timestamps are
+timezone-aware. Evidence is null or `synthetic_transport`; attempt count is 0 or 1.
+The attempt count records a consumed dispatch slot; 1 does not prove bytes were sent.
+Code is null or one of `connection_test_denied`, `connection_test_failed`,
+`connection_test_unknown`. Registry revision and generation always identify the original
+test target; historical results do not establish current connectivity.
+
+POST only records an accepted test. A separately invoked, in-process worker method
+`run_once(test_id, trace)` rechecks current grants, owner, exact binding and availability.
+Before secret resolution it commits a one-attempt `unknown` fence in a standalone
+transaction. It refuses dispatch from an ambient transaction. Only the fixed synthetic
+probe and explicitly injected synthetic transport are supported by this package.
+
+| Status | Evidence and retry semantics |
+| --- | --- |
+| accepted | No attempted call; pending worker execution |
+| unknown | Durable dispatch fence or uncertain result; never automatically dispatched again |
+| passed | Synthetic transport passed, attempt_count=1; not provider connectivity |
+| failed | Synthetic transport returned failure, attempt_count=1 |
+| blocked | Current authority/binding/admission failed before dispatch or before accepting output |
+
+`completed_at` may be null for a durable unknown fence; later unknown outcomes can have
+a completion timestamp. A blocked result can have attempt count 1 when a consumed fence
+is followed by a failed current check before sending, or when post-call authority no
+longer permits output. GET only reads; refresh cannot enqueue, dispatch,
+retry or turn a synthetic result into real evidence. The normal factory injects no
+transport, so it reports unconfigured and cannot create a test or call a supplier.
+
+## Deferred real use
+
+No real-provider admission, money reservation, egress capability, provider dispatch,
+Analyst real evidence, background scheduler or startup deployment is included in this
+checkpoint. Real calls require the approved CR's separate implementation and concrete
+operator provider/model/destination/tariff/budget/data approval. A successful synthetic
+test does not activate policy, verify capabilities, publish an Agent or satisfy V1.

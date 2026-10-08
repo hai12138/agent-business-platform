@@ -1,11 +1,28 @@
 # CR-S6-LOCAL-MODEL-001 — local Web credential entry and bounded TEST model use
 
-Status: **PROPOSED — NOT APPROVED**, 2026-10-08. This document authorizes no
-credential entry, permission grant, service startup or external request. CR-S6-C5-003
-Channel approval does not cover this change. The independent implementation owner
-must receive the coordinating user's decision before crossing the boundaries below.
+Status: **DEVELOPMENT APPROVED**, 2026-10-08. The coordinating user explicitly replied
+“批准” to the three-item packet covering independent model credential/test permissions,
+TEST server-memory-only Web key entry (no persistence/readback; re-entry after restart),
+and preservation-based integration of the four protected Provider drafts. Development
+continues in the isolated task branch with synthetic secrets/transport only.
 
-## Decision in one packet
+This approval does not authorize actual credential setup, permission initialization,
+trust changes, service startup, provider selection, paid calls or data egress. Those
+operator decisions remain pending. CR-S6-C5-003 Channel authority is not reused.
+The following design records the development scope and retained operator gates.
+
+## Approved decision and current delivery
+
+The independent credential package, standalone v1 contract and existing-model-page Web
+entry are implemented in the isolated branch. The current connection-test transport is
+synthetic-only and the normal factory is unconfigured. Shared permission catalog/facts,
+outer HTTP handling, migration registration and main wiring remain integration-owner
+work. Real HTTPS deployment/login, monetary admission/egress, preserved Provider adapter
+derivation and Analyst real-provider evidence remain unfinished. No real manual-test
+readiness or real call is claimed. See `contracts/model-credentials.v1.md` and
+`tools/local_acceptance/integration/README.md` for exact implemented boundaries.
+
+## Original decision packet
 
 Recommend approval of A1+A2+A3 for a local TEST slice: real HTTPS/Keycloak login,
 the Human entering an API Key in the existing Web model credential dialog, an
@@ -59,7 +76,7 @@ ADMIN_ACTIONS, bootstrap grants and existing roles/policies stay unchanged. In-f
 network data cannot be recalled; revocation denies the next dispatch and prevents
 late output acceptance where current authorization has been lost.
 
-Proposed public contract, to be created by the integrator after approval:
+Approved additive public contract, implemented independently for integrator review:
 
 | Route | Closed request/result |
 | --- | --- |
@@ -75,8 +92,11 @@ credential metadata, registry reference revision, receipt and identity-only even
 The memory/PG boundary is not a distributed transaction: a staged secret is unresolved
 until the matching durable commit is known; failure or uncertain commit remains
 unavailable, with no implicit retry or claimed successful binding. Expose safe receipt
-recovery. Idempotent replay compares only an ephemeral in-memory request fingerprint,
-not a persisted raw key or secret-derived hash. After a process restart, an old receipt
+recovery. Idempotent provision replay compares only an ephemeral in-memory request
+fingerprint, not a persisted raw key or secret-derived hash. User free-text reasons are
+validated in memory and discarded; persistence receives fixed server operation descriptions
+only, including after restart/expiry when old secrets cannot be recognized. Reason changes
+do not change idempotent command effects. After a process restart, an old receipt
 cannot claim the key is available. Explicit re-entry creates a new generation; no
 provider retry follows from request recovery. Exact Platform policy binding is separate.
 
@@ -173,9 +193,11 @@ Approval of A1+A2+A3 alone does not authorize any supplier access or spend.
 
 ## A3 — protected-file release and integrator ownership
 
-The four paused files remain protected now. Approval should release only integration
-of their preserved snapshots into this bounded TEST implementation, after the integrator
-records their hashes. Do not replace them with the older clean-worktree versions.
+The four paused files remain protected in the main checkout. Development approval permits
+derivation only from their preserved snapshots in the isolated task checkout. The integrator
+has archived them and this task independently verified all four SHA-256 values. No Provider
+file is copied or modified in this checkpoint; snapshot release is no longer a blocker.
+Do not replace those drafts with the older clean-worktree versions.
 
 | Protected source | Exact intended integration delta after release |
 | --- | --- |
@@ -212,7 +234,7 @@ new calls. Do not delete history, reuse old volumes, broaden grants or auto-run 
 Update owning contracts, baseline/ADR notes where required, Figma mapping and task
 evidence together through the integrator after approval; no current baseline is changed.
 
-Stop before any secret setup, initial Human binding/grants, trust action, protected-file
+Stop before any secret setup, initial Human binding/grants, trust action, main protected-file
 change or actual paid/egress request without its explicit bounded authorization. Stop on
 TLS/identity/permission/data-loss/ownership failures. Complete only this manual-test slice;
 no automatic next phase, dependency promotion, PROD, push, PR or external message.

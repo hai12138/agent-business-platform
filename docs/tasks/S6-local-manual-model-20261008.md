@@ -1,8 +1,40 @@
 # Local real-login and model manual-test preparation
 
-Status: **PASS_WITH_LIMITATIONS — PREPARATION ONLY**, 2026-10-08.
+Status: **PASS_WITH_LIMITATIONS — independent synthetic implementation checkpoint**, 2026-10-08.
 Task branch: `codex/s6-local-manual-model-20261008`.
 Verified clean starting commit: `2301123f2e60ad44303501b5fdf3c614dc3f717b`.
+
+## Approved continuation
+
+Preparation checkpoint `b9669bc7aca0bcb910cbfea0036d3227d878711c` was clean. The
+coordinator then relayed the Human's explicit “批准” for the CR's three development
+items: independent credential/test rights, ephemeral TEST Web secret handling, and
+preservation-based four-Provider-file integration. Actual trust/identity initialization,
+real key entry, provider/budget/egress and paid requests remain unapproved.
+
+Owned implementation files: the independent `apps/api/agent_platform_api/model_credentials/`
+package and scoped tests, new Web model-credentials client/tests and RealModelCredentials
+component plus narrow RealModelRegistry integration, this record/CR and standalone
+contract, and preparation/integration artifacts under tools/local_acceptance and
+infra/local-acceptance. Public authorization catalog/middleware, main, formal migrations
+and baseline/locks remain integrator-owned. Storage SQL is a review-only unnumbered
+artifact, never registered/applied here. No main-source edit or main-index operation;
+the isolated Web validation's shared temporary-cache side effect is recorded below.
+
+Read-only preserved Provider source SHA-256 at continuation (main checkout):
+
+| Path | SHA-256 |
+| --- | --- |
+| `apps/api/agent_platform_api/provider_boundary.py` | `eabd0e244bde66c445ca421a0fff0c3b61e2adf65e0cabf70089f4dfe21a65dd` |
+| `apps/api/agent_platform_api/provider_http.py` | `3d11be95c689536bdffdea506d8ce19826b9a14ef7f614126a6c18b9ff777f43` |
+| `apps/api/agent_platform_api/deepseek_protocol.py` | `44fafe0d53143de985505b4e0a4ad51a7353ed6054f75d929c48935e90b84c9d` |
+| `apps/api/tests/test_deepseek_protocol.py` | `9f9854eb6ee3ad773d32eb389e78f6a5bb2066a9120db5cd53b3762e13b6aafa` |
+
+No Provider source is copied/modified yet. After the integration owner's Channel
+checkpoint `86f33a6499454c6ba77c57e13ee835367e6a7b60`, the coordinator supplied the
+approved archive manifest. All four archived file hashes were independently verified
+against the table above. Snapshot availability is no longer a blocker. The new
+independent boundary uses explicit synthetic transport until shared integration is reviewed.
 
 ## Scope and authority
 
@@ -49,7 +81,7 @@ It recommends a TEST process-memory secret store (restart requires user re-entry
 new independent rights/HTTP semantics, verified HTTPS/identity initialization, and precise
 four-file protected release. It records supplier/tariff/budget/egress as still unapproved.
 
-## Acceptance of this preparation checkpoint
+## Historical preparation-checkpoint acceptance (b9669bc)
 
 Deliver a reviewable CR and a pure, read-only public-configuration preflight with safe
 example configuration. It must neither contact services nor read secret files, launch
@@ -61,7 +93,7 @@ Files owned here are the two task documents, `tools/local_acceptance/preflight.p
 `tools/local_acceptance/test_preflight.py` and `infra/local-acceptance/profile.example.json`.
 Local checkpoint staging may name only these paths in the isolated worktree. No push/PR.
 
-## Validation and handoff
+## Historical preparation-checkpoint validation (b9669bc)
 
 - The implementation subagent ran the pure standard-library unit suite: **9 tests PASS**
   (0.012 seconds). It covers closed objects and secret-field rejection, TEST/synthetic-only
@@ -96,6 +128,92 @@ source/protection boundary has no unresolved conflict; missing HTTPS/owner input
 CR/operator decisions are named prerequisites. Scoped staged names/full diff and
 whitespace review precede the local checkpoint; no push/PR or main-index operation.
 
-Next ready: coordinator reviews the packet and obtains only its new authority/operator
+Historical next ready: coordinator reviews the packet and obtains only its new authority/operator
 decisions; integrator allocates shared changes and releases protected snapshots explicitly.
 Independent preparation may continue within its assigned files. Stop at this checkpoint.
+
+## Approved development checkpoint — implementation and evidence
+
+Outcome: **PASS_WITH_LIMITATIONS** for the independent synthetic credential slice.
+This section supersedes the historical preparation-only stop after explicit development
+approval. It is not a claim that the user's real local manual-test goal is complete.
+
+Delivered files: nine modules under `apps/api/agent_platform_api/model_credentials/`,
+four scoped API test files, Web `model-credentials.ts`/tests and `RealModelCredentials.tsx`
+with narrow `RealModelRegistry.tsx` integration, `contracts/model-credentials.v1.md`,
+and the integration README/unnumbered SQL/restrictive rollback note. No installed
+dependency, formal migration, shared catalog/main, existing provider source, baseline,
+Figma board or permissions were changed. No services, browser, DB or supplier ran.
+
+Implemented behavior:
+
+- Password entry is TEST/HTTPS-only, cleared on completion/cancel/denial/session change,
+  has no local/session storage, and creates a revision/generation/owner-bound reference.
+- Process memory holds at most 10 entries for at most 30 minutes; restart/expiry requires
+  re-entry. Current owner and independent policies are checked on every operation.
+- Durable metadata/receipt/outbox contains no key, key-derived hash, raw reason or
+  upstream content. Request reason is discarded; fixed audit descriptions are enforced
+  by service, repository and candidate SQL. Error/result codes are finite and redacted.
+- An independent committed-binding read is required before staged material activates;
+  nested HTTP transaction success alone cannot activate a key. Revoke removes local
+  resolution even if a subsequent database outcome is uncertain.
+- A worker first commits an unknown single-attempt fence, then checks current rights
+  and material before synthetic transport. A consumed slot never decreases on later
+  denial/expiry; repeated workers and GET refresh cannot dispatch again. Normal assembly
+  injects no transport, so it remains unconfigured and cannot call a supplier.
+
+Validation used the existing approved Python 3.12.7/Node toolchain read-only, with
+Python bytecode and caches disabled and all later Web caches/build outputs isolated.
+No install, dependency update, real secret lookup or network test was performed.
+The final test counts and local commit are recorded in the handoff. Supporting runs:
+
+- Existing model governance domain and authorization regression: **98 PASS**.
+- Web full suite before the final decoder/text tightening: **85 files, 630 PASS**;
+  final focused suite: **95 PASS**. Full TypeScript and scoped ESLint passed after
+  that tightening. Production build passed before the final text/decoder-only change,
+  with the existing chunk-size warning; no later build was claimed.
+- Final combined credential checks: **207 PASS** (37 core, 84 API, 10 authority,
+  76 repository). All are synthetic/unit or socketless ASGI checks, not actual PG or full
+  AccessMiddleware integration. Independent reviews and root cross-layer review found
+  and repaired reason leakage, cross-generation replay, transaction-fake rollback,
+  consumed-attempt regression and nullable SQL CHECK semantics.
+- Preparation's **9 tests PASS** and `tools/validate_baseline.py` **PASS** remain valid.
+  Scoped Ruff and format checks passed for all 13 Python files; strict mypy passed for
+  the same 13 files. Final whitespace/staged reviews precede the local commit.
+
+Reproduce application checks using the existing approved environment from this checkout:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=apps/api:apps/api/tests python -B -m pytest -o addopts= -q -p no:cacheprovider apps/api/tests/test_model_credentials.py apps/api/tests/test_model_credentials_api.py apps/api/tests/test_model_credentials_authority.py apps/api/tests/test_model_credentials_repository.py
+ruff check --no-cache apps/api/agent_platform_api/model_credentials apps/api/tests/test_model_credentials*.py
+ruff format --check --no-cache apps/api/agent_platform_api/model_credentials apps/api/tests/test_model_credentials*.py
+mypy --strict --follow-imports=silent --no-incremental --cache-dir=/dev/null apps/api/agent_platform_api/model_credentials apps/api/tests/test_model_credentials*.py
+```
+
+Workspace limitation: the first Web Vitest run used a whole-directory dependency link
+and may have created/removed transient Vite config files in the shared ignored
+`apps/web/node_modules/.vite-temp` directory. It was then changed to local dependency
+directories/per-package links and `--configLoader runner`; subsequent output stayed
+isolated. No main source or tracked file was changed. The empty shared cache directory
+was not deleted because the integration owner controls shared state. This is reported
+as a cache side effect, not hidden behind a claim of zero main filesystem writes.
+
+Remaining integration is concrete: new catalog actions plus authoritative registry and
+credential facts for `/v1/access/decisions`, closed outer HTTP admission/body/redaction
+handling, allocated and actually tested PG migration, and opt-in single-process main
+assembly. Missing facts currently keep Web controls closed; adding names alone is
+insufficient. The review-only SQL has not executed, so its runtime behavior is unproven.
+These changes belong to the serial shared integrator.
+
+Remaining real/manual work: owned HTTPS/identity/DB launch and explicit Human binding/
+TEST grants; verified operator provider/model/price/currency/budget/egress record; real
+attempt reservations/destination guards; derivation from the verified Provider snapshots;
+and additive Analyst real-provider evidence. The initial Business Analyst path avoids
+Calendar, Channel and full AgentRuntimeServices prerequisites. User API key entry,
+paid calls, real login and browser/visual acceptance have not happened and are not
+authorized by a development test passing.
+
+Conflicts: no unresolved source-of-truth conflict. Snapshot access no longer blocks.
+Next ready: integration owner reviews the explicit shared-change checklist and this
+local checkpoint, then continues the same manual-test slice without treating synthetic
+evidence as real connectivity. No automatic next phase, push, PR or production action.

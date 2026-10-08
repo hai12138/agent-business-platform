@@ -1,0 +1,132 @@
+"""Authority adapter unit checks; shared catalog installation remains a separate gate."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import cast
+from uuid import uuid4
+
+import pytest
+
+from agent_platform_api.authorization import catalog
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    DataScope,
+    DecisionEffect,
+    EngineVerdict,
+    PermissionDomain,
+    PermissionPolicy,
+    PrincipalFacts,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.model_credentials.authority import PlatformCredentialAuthority
+
+
+class Engine:
+    def __init__(self) -> None:
+        self.contexts: list[AuthorizationContext] = []
+        self.delegate = CasbinAuthorizationEngine()
+
+    def evaluate(
+        self, context: AuthorizationContext, policies: tuple[PermissionPolicy, ...]
+    ) -> EngineVerdict:
+        self.contexts.append(context)
+        return self.delegate.evaluate(context, policies)
+
+
+def fixture() -> tuple[PlatformCredentialAuthority, SimpleNamespace, Engine, Subject]:
+    subject = Subject(uuid4(), SubjectKind.HUMAN)
+    role = uuid4()
+    state = SimpleNamespace(
+        initialized=True,
+        version=1,
+        policies=(
+            PermissionPolicy(
+                uuid4(),
+                role,
+                PermissionDomain.PLATFORM,
+                "update",
+                "model_registry",
+                DecisionEffect.ALLOW,
+                scope=DataScope.ALL,
+                environment="TEST",
+            ),
+        ),
+        audits=[],
+        principal=PrincipalFacts(subject, True, platform_roles=(role,)),
+    )
+    engine = Engine()
+    access = cast(
+        AccessApplication,
+        SimpleNamespace(
+            repository=SimpleNamespace(
+                policy_snapshot=lambda: state, append_audit=state.audits.append
+            ),
+            directory=SimpleNamespace(principal=lambda _subject: state.principal),
+            authorization=AuthorizationService(engine),
+        ),
+    )
+    return PlatformCredentialAuthority(access), state, engine, subject
+
+
+def test_maps_exact_test_parent_and_owner_and_reloads_current_policy() -> None:
+    authority, state, engine, subject = fixture()
+    registry, trace = uuid4(), uuid4()
+    authority.require(subject, "model_registry", "update", registry, subject.id, trace)
+    resource = engine.contexts[-1].resource
+    assert (resource.id, resource.owner, resource.environment, resource.domain) == (
+        registry,
+        subject,
+        "TEST",
+        PermissionDomain.PLATFORM,
+    )
+    assert state.audits[-1].trace_id == str(trace)
+    state.policies = ()
+    state.version += 1
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, "model_registry", "update", registry, subject.id, trace)
+    assert state.audits[-1].policy_version == 2
+    assert not state.audits[-1].allowed
+
+
+@pytest.mark.parametrize("failure", ["service", "other_owner", "disabled", "uninitialized"])
+def test_no_service_owner_or_disabled_administrator_shortcut(failure: str) -> None:
+    authority, state, _engine, subject = fixture()
+    owner = subject.id
+    if failure == "service":
+        subject = Subject(subject.id, SubjectKind.SERVICE)
+    elif failure == "other_owner":
+        owner = uuid4()
+    elif failure == "disabled":
+        state.principal = replace(state.principal, enabled=False)
+    else:
+        state.initialized = False
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, "model_registry", "update", uuid4(), owner, uuid4())
+
+
+def test_unregistered_new_right_fails_closed_until_integrator_catalog_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        catalog,
+        "ACTION_CATALOG",
+        tuple(item for item in catalog.ACTION_CATALOG if item.resource_type != "model_credential"),
+    )
+    authority, state, engine, subject = fixture()
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, "model_credential", "use", uuid4(), subject.id, uuid4())
+    assert not engine.contexts
+    assert state.audits[-1].decision_code == "unknown_action"
+
+
+@pytest.mark.parametrize("action", ["use", "revoke", "export", "*"])
+def test_unknown_or_ownerless_secret_use_is_rejected_before_engine(action: str) -> None:
+    authority, _state, engine, subject = fixture()
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, "model_credential", action, uuid4(), None, uuid4())
+    assert not engine.contexts
