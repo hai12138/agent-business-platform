@@ -5,6 +5,11 @@ Python runtime boundary. STATUS: **PASS_WITH_LIMITATIONS for this bounded evalua
 full Calendar qualification BLOCKED**. Branch: `codex/s6-c5-runtime-20261008`;
 implementation base: `69b0b34ac5504e41af06a0da7fe083ff05c8f08e`.
 
+The `0f85497` behavior report below is retained historical evidence. The parent then
+identified three P2 boundaries; [targeted repairs](S6-calendar-mature-remediation-20261008.md)
+correct inverse traversal, date admission and mutation/resource claims. Broader isolated
+Linux/native closure qualification continues by explicit instruction; no third candidate.
+
 ## Authority and scope
 
 The human continuation and parent delegation authorize actual bounded Calendar
@@ -130,6 +135,13 @@ distinct and are not mistaken for ambiguous wall-time input. Enumeration is boun
 370 days and 1000 public intervals; exhaustion fails closed. The elapsed-UTC basis is
 diagnostic evidence, **not an approved final Calendar duration policy or product adapter**.
 Fresh child processes replayed all unchanged case inputs/outputs identically.
+
+Responsibility clarification after review: this platform seam performs localization,
+clipping, cumulative working-duration deduction and forward/inverse boundary selection.
+The library supplies rules/intervals, not the complete duration-to-due operation. The
+qualified diagnostic admission now rejects outside `[1970-01-01, 2038-01-01)`; the 30-case
+report did not test or approve that range or the three later repairs. The actual new
+evidence is linked above; post-2037 correctness is not claimed.
 
 The rejected raw timezone path advances the spring 02:30 gap to `07:00:00Z` and chooses
 `06:30:00Z` for the autumn 01:30 fold. Fixed source uses chrono-tz 0.10.4 from Cargo.lock;

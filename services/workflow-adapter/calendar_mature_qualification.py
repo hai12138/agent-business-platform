@@ -1,8 +1,10 @@
 """Two exact offline Calendar specimens; never a product adapter or positive issuer.
 
 opening-hours owns interval enumeration. The diagnostic thin seam only clips/sums its
-public OPEN intervals and calls public pytz policy APIs. No weekday/holiday/DST rules
-or scheduler are implemented here. Native libraries remain unpromoted.
+public OPEN intervals and calls public pytz policy APIs. This adapter owns duration-to-due
+localization, clipping, accumulation and forward/inverse boundary selection; the library
+does not supply that complete operation. No rule parser or scheduler is implemented here.
+Native libraries remain unpromoted.
 """
 
 from __future__ import annotations
@@ -50,11 +52,14 @@ EXTRA = (
     "autumn_first_fold_start", "autumn_second_fold_start", "autumn_fold_inverse",
     "invalid_rule", "invalid_minutes", "huge_minutes", "closed_horizon",
     "pytz_gap_reject", "pytz_fold_reject", "pytz_fold_first", "pytz_fold_second",
-    "isolation_guards",
+    "isolation_guards", "inverse_split_shift", "inverse_unrelated_gap",
+    "unsupported_start_range", "future_due_range", "past_due_range", "near_upper_valid",
 )
 RAW = ("raw_spring_gap", "raw_autumn_fold")
 LIMITS = {"wall_seconds": 3, "cpu_seconds": 2, "postrun_rss_bytes": 268435456,
           "output_bytes": 65536, "max_intervals": 1000, "horizon_days": 370}
+DATE_FIRST = datetime(1970, 1, 1, tzinfo=UTC)
+DATE_LAST = datetime(2038, 1, 1, tzinfo=UTC)
 
 
 def verified_site(folder: Path, candidate: str) -> Path:
@@ -104,6 +109,9 @@ def guard_child(site: Path) -> None:
         if (event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn"))
             or event in ("os.fork", "os.forkpty", "ctypes.dlopen")):
             raise PermissionError("specimen_network_process_denied")
+        if event in ("os.remove", "os.rmdir", "os.rename", "os.mkdir", "os.chmod",
+                     "os.chown", "os.link", "os.symlink", "os.truncate"):
+            raise PermissionError("specimen_mutation_denied")
         if event == "open":
             path, _mode, flags = args
             if isinstance(path, int):
@@ -157,25 +165,55 @@ def fixture(name: str) -> dict[str, Any]:
         row.update(zone="America/New_York", rule="Su "+first+"-04:00", weekmask="Sun", starts=[first], ends=["04:00"], start="2027-03-14T00:00:00+00:00" if spring else "2027-11-07T00:00:00+00:00", expected="NonExistentTimeError" if spring else "AmbiguousTimeError")
     if name == "closed_horizon":
         row.update(rule="off", weekmask="Mon", holidays=["2026-10-12"], minutes=31536000, expected="bounded_horizon_exhausted")
+    if name == "inverse_split_shift":
+        row.update(rule="Mo-Fr 09:00-12:00,13:00-17:00", start="2026-10-08T14:30:00+00:00", minutes=150, inverse=True, expected="2026-10-08T11:00:00+00:00")
+    if name == "inverse_unrelated_gap":
+        row.update(zone="America/New_York", rule="Mo-Fr 09:00-17:00; Su 02:30-04:00", start="2027-10-08T17:00:00+00:00", minutes=60, inverse=True, expected="2027-10-08T16:00:00+00:00")
+    if name in ("unsupported_start_range", "future_due_range", "past_due_range", "near_upper_valid"):
+        row.update(rule="24/7", start="2038-01-01T12:00:00+00:00" if name == "unsupported_start_range" else "1970-01-01T00:30:00+00:00" if name == "past_due_range" else "2037-12-31T23:00:00+00:00", inverse=name == "past_due_range", minutes=30 if name == "near_upper_valid" else 120, expected="2037-12-31T23:30:00+00:00" if name == "near_upper_valid" else "unsupported_date_range")
+    if name in ("invalid_minutes", "huge_minutes"):
+        row.update(minutes=-1 if name == "invalid_minutes" else 10**100, expected="unsupported_duration_bound")
     return row
 
 
+def validate_request(row: dict[str, Any]) -> datetime:
+    """Uniform diagnostic admission, including direct callers; never a product policy."""
+    minutes = row["minutes"]
+    if type(minutes) is not int or not 0 < minutes <= 31536000:
+        raise ValueError("unsupported_duration_bound")
+    start = datetime.fromisoformat(row["start"])
+    if start.tzinfo is None or not DATE_FIRST <= start.astimezone(UTC) < DATE_LAST:
+        raise ValueError("unsupported_date_range")
+    return start.astimezone(UTC)
+
+
 def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime, list[Any]]:
-    # All recurrence, holiday/shift/overnight decisions are library-produced intervals.
+    # Library owns rule/interval enumeration; this adapter owns the due arithmetic.
+    start = validate_request(row)
     zone = pytz.timezone(row["zone"])
-    start = datetime.fromisoformat(row["start"]).astimezone(UTC)
     local = start.astimezone(zone).replace(tzinfo=None)
     # Ask for the whole local day so a clipped known instant in a fold is not
     # mistaken for an ambiguous rule boundary. Clip only after public localization.
     day = local.replace(hour=0, minute=0, second=0, microsecond=0)
-    first, last = (day - timedelta(days=370), day + timedelta(days=1)) if row["inverse"] else (day, day + timedelta(days=370))
     calendar = library.OpeningHours(row["rule"], auto_country=False, auto_timezone=False)
     intervals: list[Any] = []
-
-    def public_intervals() -> Any:
-        for index, (begin, end, state, _comment) in enumerate(calendar.intervals(first, last)):
-            if index >= LIMITS["max_intervals"]:
+    count = 0
+    remaining = timedelta(minutes=row["minutes"])
+    for offset in range(LIMITS["horizon_days"]):
+        first = day + timedelta(days=-offset if row["inverse"] else offset)
+        last = first + timedelta(days=1)
+        if first < DATE_FIRST.replace(tzinfo=None) or last > DATE_LAST.replace(tzinfo=None):
+            raise ValueError("unsupported_date_range")
+        # Only inspect a previous day when the requested duration still requires it.
+        source = []
+        for item in calendar.intervals(first, last):
+            count += 1
+            if count > LIMITS["max_intervals"]:
                 raise ValueError("bounded_interval_count_exceeded")
+            source.append(item)
+        if row["inverse"]:
+            source.reverse()
+        for begin, end, state, _comment in source:
             if state != library.State.OPEN:
                 continue
             if end is None:
@@ -183,19 +221,17 @@ def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime,
             a, b = zone.localize(begin, is_dst=None).astimezone(UTC), zone.localize(end, is_dst=None).astimezone(UTC)
             if b <= a:
                 raise ValueError("invalid_interval_order")
-            yield a, b
-
-    remaining = timedelta(minutes=row["minutes"])
-    source = reversed(list(public_intervals())) if row["inverse"] else public_intervals()
-    for a, b in source:
-        a, b = (a, min(b, start)) if row["inverse"] else (max(a, start), b)
-        if b <= a:
-            continue
-        if len(intervals) < 4:
-            intervals.append((a, b))
-        if remaining <= b - a:
-            return (b - remaining if row["inverse"] else a + remaining), intervals[:4]
-        remaining -= b - a
+            a, b = (a, min(b, start)) if row["inverse"] else (max(a, start), b)
+            if b <= a:
+                continue
+            if len(intervals) < 4:
+                intervals.append((a, b))
+            if remaining <= b - a:
+                due = b - remaining if row["inverse"] else a + remaining
+                if not DATE_FIRST <= due < DATE_LAST:
+                    raise ValueError("unsupported_date_range")
+                return due, intervals[:4]
+            remaining -= b - a
     raise ValueError("bounded_horizon_exhausted")
 
 
@@ -215,13 +251,13 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
         if name == "isolation_guards":
             import socket
             denied = []
-            actions: list[tuple[str, Callable[[], object]]] = [("file", lambda: (ROOT / "AGENTS.md").read_bytes()), ("network", socket.socket), ("process", lambda: subprocess.run([sys.executable, "-c", "pass"], check=True)), ("write", lambda: (site / "not-written").write_text("no"))]
+            actions: list[tuple[str, Callable[[], object]]] = [("file", lambda: (ROOT / "AGENTS.md").read_bytes()), ("network", socket.socket), ("process", lambda: subprocess.run([sys.executable, "-c", "pass"], check=True)), ("write", lambda: (site / "not-written").write_text("no")), ("remove", lambda: os.remove(site / "not-written")), ("rename", lambda: os.rename(site / "not-written", site / "renamed")), ("mkdir", lambda: os.mkdir(site / "new-dir")), ("link", lambda: os.link(site / "not-written", site / "new-link")), ("chmod", lambda: os.chmod(site / "not-written", 0o777))]
             for label, action in actions:
                 try:
                     action()
                 except PermissionError:
                     denied.append(label)
-            result.update(actual=denied, status="PASS" if denied == ["file", "network", "process", "write"] else "FAIL")
+            result.update(actual=denied, status="PASS" if denied == [label for label, _ in actions] else "FAIL")
             return result
         if name.startswith("pytz_"):
             spring = "gap" in name
@@ -237,14 +273,6 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
             if candidate == "opening" and library.validate("invalid-rule-never"):
                 raise AssertionError("invalid_rule_was_validated")
             actual = library.OpeningHours("invalid-rule-never") if candidate == "opening" else library.offsets.CustomBusinessHour(start="25:99")
-        elif name in ("invalid_minutes", "huge_minutes"):
-            # Wrapper input/resource bounds, not claims about a third-party native API.
-            minutes = -1 if name == "invalid_minutes" else 10**100
-            row["minutes"] = minutes
-            result["expected"] = "unsupported_duration_bound"
-            if not 0 < minutes <= 31536000:
-                raise ValueError("unsupported_duration_bound")
-            raise AssertionError("negative_or_extreme_fixture_was_not_rejected")
         elif name in RAW:
             from zoneinfo import ZoneInfo
             with (site / "tzdata/zoneinfo/America/New_York").open("rb") as stream:
@@ -261,6 +289,7 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
                 if replay != actual:
                     raise ValueError("replay_changed")
         else:
+            validate_request(row)
             zone = pytz.timezone(row["zone"])
             start = library.Timestamp(datetime.fromisoformat(row["start"])).tz_convert(zone)
             minutes = row["minutes"]
@@ -290,7 +319,7 @@ def main() -> int:
     site = verified_site(args.directory, args.candidate)
     if args.specimen:
         result = specimen(site, args.candidate, args.specimen)
-        result["peak_self_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        result["peak_self_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
         if result["peak_self_rss_bytes"] > LIMITS["postrun_rss_bytes"]:
             result.update(status="FAIL", resource_error="postrun_rss_bound_exceeded")
         print(json.dumps(result))

@@ -71,3 +71,19 @@ def test_rejects_unsafe_archive_entries_even_with_matching_hash(source: Path, en
 def test_directory_outside_owned_boundary_rejects_before_artifact_read(source: Path) -> None:
     with pytest.raises(ValueError, match="owned_ignored_directory_required"):
         qualification.verified_site(source.parents[1], "opening")
+
+
+@pytest.mark.parametrize("minutes", [-1, 0, True, 1.5, 10**100])
+def test_uniform_due_entry_rejects_duration_before_dependency_access(minutes: object) -> None:
+    row = qualification.fixture("weekday")
+    row["minutes"] = minutes
+    with pytest.raises(ValueError, match="^unsupported_duration_bound$"):
+        qualification.opening_due(None, None, row)
+
+
+@pytest.mark.parametrize("start", ["1969-12-31T23:59:00+00:00", "2038-01-01T00:00:00+00:00", "2040-01-01T09:00:00+00:00", "2026-10-08T16:00:00"])
+def test_uniform_due_entry_rejects_unsupported_date_before_dependency_access(start: str) -> None:
+    row = qualification.fixture("weekday")
+    row["start"] = start
+    with pytest.raises(ValueError, match="^unsupported_date_range$"):
+        qualification.opening_due(None, None, row)

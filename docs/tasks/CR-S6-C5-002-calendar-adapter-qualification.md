@@ -123,6 +123,15 @@ Mac artifact pins 不能代替尚未取得的 Linux 交付 pins；不猜 hash，
 未消费证据。完成此两组有界选择即停止；下一就绪项是既有 R07 下的完整 opening/pytz
 资格，不是再选第三组。产品 freeze/activation/dispatch 仍拒绝未合格配置。
 
+独立复审 `0f85497` 后的[三项 P2 修复](S6-calendar-mature-remediation-20261008.md)明确：
+公开库提供规则解析/区间，**平台适配承担本地化、截取、累计及正/逆扣减和到期边界
+选择**，不是成熟库直接提供完整工作时长运算。诊断统一入口拒绝 1970 之前和 2038
+起的 start/due 及跨范围遍历；这不是已批准产品范围，产品策略须在 CR 中显式决定。
+UTC elapsed 与墙钟时长、Calendar-date holiday/跨午夜、gap/fold reject/已知 UTC start、
+规则/假日/data/policy 版本与不可变 due/replay 责任必须明确。Python audit 不是 native
+隔离；Linux 资格补测真实只读挂载、OOM、CPU/PID、网络、超时和输出限制，并正确
+换算 RSS 单位。原 30 PASS/24 guard 证据保持原样，不冒充修复后的完整资格。
+
 ## 最小兼容方案与新增批准差异
 
 方案保持 Flowable 的镜像、源码、默认配置及公开 REST：合格的成熟运算组件根据
