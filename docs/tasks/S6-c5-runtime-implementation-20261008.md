@@ -1,8 +1,9 @@
 # C5 generic plugin runtime — approved execution
 
 TASK: implement CR-S6-C5-001 A1+A2+A3 without widening independent gates.
-STATUS: PASS_WITH_LIMITATIONS for the bounded Manifest governance checkpoint; full CR/C5/S6
-incomplete, S7 NOT_STARTED, Gate A NOT_PASSED, Gate B NOT_STARTED.
+STATUS: FAIL for the continued full Runtime task because required Calendar qualification
+failed; the historical bounded Manifest governance checkpoint remains PASS_WITH_LIMITATIONS.
+Full CR/C5/S6 incomplete, S7 NOT_STARTED, Gate A NOT_PASSED, Gate B NOT_STARTED.
 BRANCH: `codex/s6-c5-runtime-20261008`; start `f17b985f218615a02bbbbbff449900778edbe409`.
 
 ## Exact authority and entry evidence
@@ -131,3 +132,130 @@ external effects. 0058 up/down is explicit and only exercised on owned disposabl
 Next ready: review this checkpoint, then resolve the named mature Calendar/public adapter
 qualification before implementing the dependent v5/runtime slice. Stop after handoff;
 no automatic next phase, push or PR. No source conflict or protection overlap was found.
+
+## Sole-writer continuation — security checkpoint, 2026-10-08
+
+The human explicitly requested actual continuation from `fee9681`, including Calendar
+diagnosis, v5/runtime and the security negatives. The previous writer was completed;
+this branch has no second writer. This supersedes the earlier handoff stop as an
+execution instruction, but does not waive the approved CR's Calendar/dependency gates.
+No applicable repository skill exists. Start protection matches all 41/42/9/5/2 groups.
+
+Implemented `test_plugin_security.py`: two deterministic PostgreSQL races order an
+accepted command and revocation in both directions. Each observes an actual second
+backend waiting on `platform_access.state FOR UPDATE`, rather than assuming a race
+from timing. Command-first retains one immutable receipt/event; subsequent replay and
+receipt access deny. Revoke-first denies the waiting command and creates no Manifest,
+revision, receipt or event. The existing latch passed; no gratuitous permission change
+or automatic grant was needed.
+
+Ten SQL source negatives forge event actor/trace/time/operation/payload/parent,
+receipt actor/parent/operation or publication source. The production 0058 guards reject
+all ten with `23514`; failed transactions leave the original revision/counts intact.
+Every forgery asserts rejection during the INSERT, before the deferred atomic guard,
+with the specific source-guard message (payload uses its check constraint). Two complete
+matching update/publish transactions commit as positive controls. No existing migration
+was edited or assertion weakened. These are real PG tests, not a synthetic authorization
+result or a new runtime execution claim.
+
+Final domain/HTTP/security regression: **56 PASS**, zero failure/error/skip, 35.490 s
+pytest / 36.014 s command. The original 42 cases are included, with 14 new cases.
+Evidence: ignored `.local/s6-c5-runtime-20261008/security-source-verified.xml` and log/result.
+The earlier 54-case result remains retained; the two new controls and precise immediate
+errors strengthen the evidence instead of using any CheckViolation as a false positive.
+The API HTTP cases include restart, unknown-receipt recovery, existing Outbox/Inbox,
+CAS/duplicates and restrictive disposable migration rollback. Strict focused mypy,
+Ruff and workflow boundary source/negative checks pass. Exact commands remain in the
+ignored result manifests. This checkpoint changes tests and this owned task record;
+no runtime, UI, contract, permission, dependency, schema or original dirty path changes.
+
+The first new-file run failed fixture discovery; explicit existing fixture imports fixed
+it. The first local Calendar attempt was denied by the socket sandbox; the scoped
+isolated execution subsequently passed auto-review. Neither is an approval rejection
+or a passed integration result; original failures remain retained.
+
+## Calendar diagnosis continuation — precise hard gate
+
+`calendar_qualification.py` uses the validated `tools/arm64_dev.py` entry, a fresh named
+ARM project/volumes, newly generated synthetic fixture credentials and pinned 8.0.0
+public REST. It verifies the actual running container image ID and `linux/arm64`, uses
+bounded loopback HTTP without proxies/redirects, stops only its own services and retains
+all new resources/evidence. It does not read historical credentials or private SQL.
+
+Final real run: **12 diagnosis groups PASS_WITH_LIMITATIONS**, Calendar **BLOCKED**.
+Evidence: `.local/workflow-calendar/armdev-c5-calendar-269df513b06c/result.json`.
+The prior interrupted/failing specimen runs remain alongside it; no resource was deleted.
+
+The original two 500 causes are now distinguished:
+
+- Unknown `businessCalendarName` is absent from the default manager. Explicit registered
+  `duration` and `cycle` work; custom and `advancedCycle` names return 500.
+- The original six-field cron puts `DSTZONE` in the optional seventh **year** position
+  and fails parsing. Adding `*` makes the request return 201, but default `CronExpression`
+  consumes only seven tokens: trailing `DSTZONE` and `VER:2` are silently ignored.
+  No-zone, New York, Tokyo and VER:2 specimens produce the same absolute due instant.
+  This is a semantic failure, not a timezone fix. The new assertion detects it explicitly.
+
+Fixed-source default registration, parser and Advanced implementation/factory explain
+the observations. Official URLs and exact compatibility/qualification decision are in
+[Calendar adapter packet](CR-S6-C5-002-calendar-adapter-qualification.md).
+Offset `timeDate` specimens distinguish the two autumn fold instants but do not qualify
+IANA gap/fold policy. Real elapsed noninterrupting firing, completion cancellation,
+suspend/resume preserving dueDate and two distinct bounded-repeat occurrences passed.
+These facts qualify neither working-hours arithmetic nor platform C5 Runtime execution.
+
+The minimal compatible path keeps the engine image/source/config and public REST boundary
+unchanged: a separately qualified mature Calendar adapter produces a versioned absolute
+UTC due instant, then Flowable `timeDate` executes it. No application scheduler, cron
+parser, custom Calendar rules engine or upstream patch is proposed. Isolated qualification
+of exact candidates is authorized by the formal V1 plan and has now been performed;
+the five-wheel Python set failed 6 of 11 specimens. Details and exact pins are in
+[candidate qualification](S6-calendar-candidate-qualification-20261008.md). The second
+fresh verified source snapshot reproduced the same failures. Nine offline source-guard
+tests pass, rejecting changed/extra source, bytecode, links, traversal and startup injection.
+No candidate is installed into the API environment or promoted. Neither A1-A3 approval
+nor an HTTP 201 replaces full qualification. Proposed consumption of a Ruby calculation
+runtime changes the frozen technology boundary and requires the exact new packet's
+decision; ordinary isolated research is not being sent for repeat approval.
+
+Required full Calendar qualification is still a failed hard gate in CR-S6-C5-001.
+Consequently the dependent v5/activation/trigger/occurrence/SLA/intents slice has not
+been installed or fabricated. Independent security work is complete. The task pauses
+at the failed Calendar gate and concrete additional runtime decision, not at a routine
+progress report or the historical initial read-only scope. C5/S6 incomplete,
+S7 NOT_STARTED and Gate A/B unchanged.
+
+## Checkpoint handoff and remaining work
+
+Security checkpoint: `08e7663480306bb563a8e00a7457d70b0cd006f1`, one owned new test file.
+Calendar checkpoint contains the real public REST harness, offline exact-artifact
+qualification and its source-guard tests, failed-candidate record and proposed CR.
+The CR records fixed official source, raw results/hashes, the compatible UTC timeDate
+seam, exact observed research gems, unclosed transitive/runtime/data identities and
+validation/rollback. It never claims an untested alternative has qualified.
+
+Remaining: qualified mature Calendar and governed positive issuer; v5 Human modeling /
+confirmation / freeze; activation/envelopes; trusted event/plan and platform occurrence;
+SLA due/cancellation facts and local notification intents; exact-version/two-Business
+production Web/H5/current-authority/recovery acceptance. No such routes or workers were
+implemented in this continuation. No full C5/S6/V1, real SSO/channel/model, browser or
+human visual acceptance is claimed.
+
+The existing 0058 API tests rerun migration up/down, atomicity, real HTTP, idempotency,
+restart/unknown and delivery recovery. No schema or persistence implementation changed;
+the populated five-table backup/restore evidence from `fee9681` remains retained rather
+than presented as a new Runtime backup. Full unrelated 214 regressions, frontend/build
+and browser/visual checks were not repeated for this test/qualification-only change.
+Baseline, focused Ruff/strict mypy (four new Python files), workflow source/negative guard
+and protection checks passed again at this checkpoint. No protected overlap or source
+conflict was found. Exact commands/results: ignored `continuation-*-final.result.json`;
+source-guard test XML: `candidate-source-guards.xml` (9 PASS, no skips).
+All 41 protected / 42 original dirty / nine archives / five locks / two historical
+backups match; new ARM resources and failure logs remain retained. No push/PR,
+old-volume deletion/conversion, real credential read/transmission, model/channel call,
+Figma/UI or dependency lock change. RAGFlow remains the AMD candidate.
+
+Next ready: decide the proposed added calculation-runtime boundary or provide a mature
+compatible component that passes the unchanged Calendar matrix. Resume the existing
+approved A1–A3 Runtime only after its dependent gate passes. Stop after this blocked
+handoff; no S7 or other phase is started.

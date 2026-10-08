@@ -1,0 +1,124 @@
+# CR-S6-C5-002 — Calendar compatibility and failed qualification
+
+状态：**PROPOSED；未批准、未接入新组件**。2026-10-08。
+现有 CR-S6-C5-001 A1+A2+A3 继续有效，不重复请求批准。
+本文提出的新增运行组件边界尚未应用；完整 Calendar / C5 仍 BLOCKED。
+
+## 已完成的具体诊断
+
+依据 [V1 R07](V1-reuse-first-execution-plan.md)、
+[批准的 C5 CR](CR-S6-C5-001-generic-runtime-closure.md)、
+[Tech Stack](../baseline/TECH_STACK.md) 和
+[Dependency](../baseline/DEPENDENCY_BASELINE.md)，先验证冻结组件的公开能力。
+使用现有启动入口、新 ARM project/volumes 和新生成的合成测试身份；保留所有旧资源。
+
+固定镜像 `flowable/flowable-rest:8.0.0` 的 ARM 实际 image ID / digest：
+`sha256:c17c32718ea3ac056002eb155d4714df75d7294dec8210f22745e7cede89df11`。
+固定源提交 `0779d68e5a3385b74d8acb8bc37901ff54513249`；engine REST 报告 8.0.0。
+实际诊断 **12 组 PASS_WITH_LIMITATIONS**，其中能力拒绝和静默忽略均显式保留为阻塞。
+这不是完整 Calendar 资格通过。
+
+| 输入 / 公开响应 | 原因与精确边界 |
+| --- | --- |
+| 注册 `duration` / `cycle` | 启动 201，公开 timer-job 存在 |
+| `businessCalendarName="qualification-holidays"` 或 `advancedCycle` | 启动 500；默认 manager 只有 duration / dueDate / cycle，不存在请求的名字 |
+| `0 0 9 ? * MON-FRI DSTZONE:America/New_York` | 500；第七 token 是可选 YEAR，DSTZONE 被当作 year 解析 |
+| `0 0 9 ? * MON-FRI * DSTZONE:America/New_York` | 201，但第八 token 被忽略；不是修复时区 |
+| 同一七字段表达式，无后缀 / New York / Tokyo / `VER:2` | 四个 dueDate 都是 `2026-10-08T09:00:00Z`；不同当地 09:00 不应对应相同 UTC |
+| offset `timeDate`，2027 春季与秋季两次 01:30 | 精确绝对 UTC 正确；不证明 IANA 规则或 gap/fold 策略 |
+| elapsed 非中断 / 提前完成 / suspend-resume / R2 | 原 Task 保留、未到期取消、保留 dueDate 恢复一次、两个不同引擎任务均通过；不证明平台 occurrence 或通知意图已接线 |
+
+固定官方源直接支持上述解释：
+
+- [默认 manager 注册](https://raw.githubusercontent.com/flowable/flowable-engine/0779d68e5a3385b74d8acb8bc37901ff54513249/modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java)。
+- [CycleBusinessCalendar](https://raw.githubusercontent.com/flowable/flowable-engine/0779d68e5a3385b74d8acb8bc37901ff54513249/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/CycleBusinessCalendar.java)
+  与 [CronExpression](https://raw.githubusercontent.com/flowable/flowable-engine/0779d68e5a3385b74d8acb8bc37901ff54513249/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/CronExpression.java)。
+- [AdvancedCycleBusinessCalendar](https://raw.githubusercontent.com/flowable/flowable-engine/0779d68e5a3385b74d8acb8bc37901ff54513249/modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/AdvancedCycleBusinessCalendar.java)
+  与 [Spring factory](https://raw.githubusercontent.com/flowable/flowable-engine/0779d68e5a3385b74d8acb8bc37901ff54513249/modules/flowable-spring/src/main/java/org/flowable/spring/SpringAdvancedBusinessCalendarManagerFactory.java)。
+
+Advanced 类处理自己的 DSTZONE/VER 标记，默认 cycle 没有使用它。Spring factory
+配置替换 cycle 不等于 holiday/working-hour 算术完整，也不是现有镜像的公开 REST 配置。
+未启用实现内部 Java seam、改镜像或注册一个虚假的工作日历。
+
+原始证据（忽略目录，不提交生成文件）：
+`.local/workflow-calendar/armdev-c5-calendar-269df513b06c/result.json`；SHA-256
+`d469c710fdcd3188d21117647aa429fa1db8d60d6a9b0e6eb5663108561d2b6e`。
+所有请求/响应、失败 run、启动/停止日志和资源都保留；仅该新 project 的服务已停止。
+
+## 已执行的成熟 Python 候选资格
+
+正式计划允许“recorded ownership, provenance and resource/safety boundaries”下的
+未准入精确 artifact **隔离资格验证**。这一步已经执行，无需再次批准普通研究；
+它没有安装到产品环境、改 lock、签发资格或提升依赖状态。
+
+[候选记录](S6-calendar-candidate-qualification-20261008.md)固定五个官方 wheel 及其 SHA-256。
+BusinessTimeDelta 1.0.1 / holidays 0.105 / pytz 2026.5 / dateutil 2.9.0.post0 /
+six 1.17.0 在批准的 Python 3.12.7 上离线执行。
+**11 项 5 PASS / 6 FAIL**：有限或空假日集 TypeError、gap/fold 无显式拒绝、
+跨午夜正向错误、逆向 OverflowError。新来源校验副本复现相同失败。
+原矩阵未降低，未添加哨兵假日、自己的规则引擎或上游补丁。
+其他完整历史/大输入/运维/安全/许可证门禁仍未通过。
+
+最新结果 `.local/s6-c5-runtime-20261008/calendar-packet-source-verified/behavior-result.json`；
+SHA-256 `24c2f1d17d17fa6bd44f4db5712bc8d950233d3ac441534f1ab42f61d0c33ef5`。
+这组候选不能用于 C5 freeze/activation/dispatch。
+
+## 最小兼容方案与新增批准差异
+
+方案保持 Flowable 的镜像、源码、默认配置及公开 REST：合格的成熟运算组件根据
+不可变 Calendar 规则、假日集、IANA 数据与显式策略计算 UTC due instant，
+平台绑定 exact Business/Version/node/occurrence 后交给公开 `timeDate`。
+Flowable 继续负责到期、取消、重复和暂停；平台只治理身份、事实、权限与有界核实。
+运算组件不负责调度，不接收代码、cron、任意网络地址或真实凭据。
+这是既有 R07 方向；目前尚无通过完整资格的组件。
+
+可具体研究的其他成熟公开组件是 Zendesk Biz。
+[固定版文档](https://raw.githubusercontent.com/zendesk/biz/v1.8.2/README.md)提供 schedule、
+假日、shift/break、IANA zone、正/逆向业务时间 API；这些是官方能力声明，尚未实测。
+[固定 1.8.2 gemspec](https://github.com/zendesk/biz/blob/v1.8.2/biz.gemspec)要求 Ruby >=2.3；
+不能把 master 的 Ruby >=3.2 要求写成 1.8.2 的要求。
+1.8.2 是 2019 release，维护和受支持 Ruby 运行 profile 必须另行合格。
+官方 RubyGems 元数据已留存，以下是观察到的研究 artifact 身份，不是依赖准入：
+
+| Artifact | 官方 SHA-256 | 当前边界 |
+| --- | --- | --- |
+| Biz 1.8.2 | `8cee37082625fcbeb2ee7746d5a3c55a024ef1395beb65cb89d75299343b4dd8` | Apache 2.0 元数据；依赖 clavius ~>1.0、tzinfo；未下载/执行 |
+| clavius 1.0.4 | `a1a9973f18beafbe906f5273bdbd8bac62d6ac70c9547d43756a038326daa878` | MIT 元数据；未下载/执行 |
+| tzinfo 2.0.6 | `8daf828cc77bcf7d63b0e3bdb6caa47e2272dcfaf4fbfe46f8c3a9df087a829b` | MIT 元数据；concurrent-ruby 和 timezone 数据闭包未固定/合格 |
+
+**请求的唯一新增决定**：允许将合格的成熟 **Ruby Calendar 运算组件**作为新增平台
+运行组件方向，采用有界本地演算进程和 closed input/output；Python 平台 API 与 Flowable
+继续不变。这改变冻结 Tech Stack/运行依赖边界，超出原 A1–A3；不是重批插件权限、
+契约或 journal，也不是要求授权普通隔离资格验证。
+
+批准该方向不直接提升上述三个 gem，也不允许拿系统旧 Ruby 做交付。
+精确受支持 Ruby artifact、全部传递依赖、timezone 数据、源码/许可证/SBOM/安全、
+资源与运维所有者和完整行为证据闭合后，按已有 dependency promotion 流程接入。
+未闭合项明确保留 pending，不猜 version/hash/digest，不以“批准”代替资格。
+如果不接受新增 Ruby 运行组件，继续在冻结栈内寻找能够通过相同矩阵的成熟组件；
+现有失败候选和默认 engine 组合继续拒绝工作日历执行。
+
+不推荐给 BusinessTimeDelta 加定制规则修复或 fork：这增加未批准的上游维护责任，
+且没有通过剩余矩阵。启用 Advanced Spring factory 也只能解决部分 cycle 标记，
+不能据此宣称完整工作日历合格。上述选项均未应用。
+
+## 影响、验证与回退
+
+- Domain / UI：不改变 Business-owned Calendar、原 Task authority 或 Frozen Figma。
+  未合格配置拒绝；明确 elapsed 与工作时长；无渠道发送。
+- API / schema：已有 A1–A3 的 v5、activation/envelope/occurrence/intents 范围不扩大；
+  正向资格签发者必须是有治理记录的真实所有者，不是 HTTP 请求自报的 flag。
+- Dependency / operations：仅新增获准且合格的计算运行 profile；运算进程不持有数据库、
+  网络或渠道凭据。独立 pin/cache、资源限制、超时、健康与历史 replay 必须实测。
+- Compatibility：旧 v1–v4 wire/hash、旧 Instance/Deployment 不升级；历史规则和 tzdata
+  保留，当前撤权/禁用仍在命令、dispatch、引擎写入和读取前检查。
+- Validation：完整工作日/假日/跨午夜/shift、IANA gap/fold 显式策略、固定历史数据重放、
+  非法/极端输入与终止；真实引擎重复/取消/暂停/重启；two-Business Runtime、权限、
+  幂等/unknown/recovery、迁移备份恢复与生产 Web/H5 矩阵均保持必需。
+- Rollback：停止新计算 admission/opt-in/worker，保留事实、规则、版本、意图和所有旧卷；
+  通过原公开 engine mapping 核实未知结果。无 down/drop、隐式重试或外部补偿。
+
+批准后才更新冻结 Tech Stack/Dependency 和相应 ADR/映射；只有实际通过门禁的精确
+bundle 才能被消费。当前无契约冲突或保护路径重叠；阻塞为真实必需资格失败。
+独立安全检查点已完成。v5/Runtime 激活、计划/可信事件、平台 occurrence、SLA/通知意图
+尚未实施；不以诊断的 engine Task 冒充平台闭环。C5/S6 incomplete，S7 未启动。
