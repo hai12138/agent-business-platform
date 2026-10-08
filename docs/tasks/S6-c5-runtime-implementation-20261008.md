@@ -435,3 +435,13 @@ The missing Channel authority now has a concrete proposed delta in
 Platform notification-channel metadata rights and immutable creator ownership, without
 bootstrap grants or an external sender. It is not approved or implemented. Existing
 CR001 rights and ordinary technical work are not resubmitted for approval.
+
+## Channel approval and bounded governance continuation — 2026-10-08
+
+The Human explicitly approved CR-S6-C5-003 in a directed reply to its exact proposed
+TEST-only local Channel scope, five independent rights and immutable creator owner.
+The former pending-authority statement is superseded only for that scope.
+Implementation/evidence is owned by [Channel governance](S6-channel-governance-20261008.md).
+The main worktree owns shared catalog/migration/main integration. Local login/model
+preparation proceeds independently; its credential permissions/protected provider edits
+are not covered by Channel approval. No automatic grants or external notification sends.

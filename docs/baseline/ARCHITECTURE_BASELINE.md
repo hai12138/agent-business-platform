@@ -178,3 +178,14 @@ surfaces. None substitutes for Business Permission Policy or Business Facts.
 OPA, Apache Camel, SeaweedFS, OpenBao, Kafka, Neo4j and APISIX are not required to start V1. Do not
 add them speculatively; a future addition requires a demonstrated gap, approved Change Request,
 owned adapter/boundary and dependency/operations evidence.
+
+## Approved local Channel metadata boundary
+
+CR-S6-C5-003 (2026-10-08) adds platform-owned `platform_channel` persistence in additive
+0059: immutable owner, revisions, published versions, actor-bound command receipts and
+identity-only Outbox. Current Human rights serialize with mutations/revocation through
+the existing platform security latch. The exact Channel catalog resolves only published
+metadata with current read/disable checks. Explicit local Outbox delivery records
+observations only; there is no sender, destination, secret or automatic subscription.
+Calendar qualification and notification Runtime/occurrence/intent admission remain
+separate. No engine-private tables or existing snapshots/migrations are rewritten.

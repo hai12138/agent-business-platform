@@ -165,3 +165,13 @@ requires association creator identity; no relationship grants authority. Complet
 instances are read-only, removed references and original files/history are retained. No default
 grants, new role, ADMIN_ACTIONS/bootstrap expansion, Agent-entry substitution or Service exception.
 Receipts additionally recheck original action authority. See the contextual attachment contract.
+
+## CR-S6-C5-003 — local notification Channel governance
+
+Explicitly approved 2026-10-08. `notification_channel` has independent Human Platform
+`read/create/update/publish/disable` actions in TEST. Collection search/create require
+installation-wide authority; exact commands/read use the stored Channel ID and immutable
+Human creator owner. Revision actor changes do not transfer ownership. Reuse current
+Data Scope and security-latch semantics. Service identities cannot administer Channels.
+ADMIN_ACTIONS, bootstrap, existing grants, Business/Task authority and model permissions
+remain unchanged. Publication validates local-intent metadata, not external delivery.

@@ -71,6 +71,11 @@ from .model_governance.api import metadata_error
 from .model_governance.api import router as model_governance_router
 from .model_governance.domain import MetadataError
 from .model_governance.service import ModelGovernanceService
+from .notification_channels.api import channel_error
+from .notification_channels.api import router as channel_router
+from .notification_channels.domain import ChannelError
+from .notification_channels.modeling_catalog import ChannelModelingResourceCatalog
+from .notification_channels.service import ChannelService
 from .organization.api import router as organization_router
 from .organization.errors import (
     OrganizationConflictError,
@@ -84,6 +89,7 @@ from .persistence.analyst_repository import PostgresAnalystRepository
 from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
+from .persistence.channel_repository import PostgresChannelRepository
 from .persistence.content_admission_repository import PostgresConfiguredProcessingRepository
 from .persistence.content_repository import PostgresContentRepository
 from .persistence.conversation_repository import PostgresConversationRepository
@@ -193,12 +199,14 @@ def create_app(
     application.include_router(conversation_action_router)
     application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
+    application.include_router(channel_router)
     application.include_router(plugin_router)
     application.include_router(model_governance_router)
     application.include_router(content_router)
     application.include_router(attachment_router)
     application.include_router(instance_attachment_router)
     application.add_exception_handler(ContentError, content_error)
+    application.add_exception_handler(ChannelError, channel_error)
     application.add_exception_handler(PluginError, plugin_error)
     application.add_exception_handler(MetadataError, metadata_error)
     application.add_exception_handler(AgentError, agent_error)
@@ -251,6 +259,9 @@ def create_app(
                     application.state.content_service, knowledge_configurations
                 )
             )
+            application.state.channel_service = ChannelService(
+                PostgresChannelRepository(database_url), access_application
+            )
             application.state.plugin_service = PluginService(
                 PostgresPluginRepository(database_url), access_application
             )
@@ -289,7 +300,10 @@ def create_app(
                     catalog=capability_services.catalog,
                 )
             application.state.modeling_service.resolver.catalog = PluginModelingResourceCatalog(
-                application.state.modeling_service.resolver.catalog,
+                ChannelModelingResourceCatalog(
+                    application.state.modeling_service.resolver.catalog,
+                    application.state.channel_service,
+                ),
                 application.state.plugin_service,
             )
             application.state.task_action_service = TaskActionService(

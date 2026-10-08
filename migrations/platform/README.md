@@ -77,3 +77,16 @@ and append-only Outbox cannot be rewritten or silently requeued. Apply 0015/0018
 disposable rollback removes 0026 before 0015 without changing prior DiscoveryRun evidence. Unknown
 foreign references block the transactional down. Operational rollback retains jobs and results and
 stops their worker; it never runs destructive down or resets pending history.
+
+## 0059 notification Channel governance
+
+0059 is the next additive migration after the current 0058 queue; it owns only
+`platform_channel` and directly references platform-owned Human identities from 0001.
+It has no dependency on plugin schema functions. The running protected API also requires
+the usual S1 access migrations; local Outbox delivery requires existing 0020/0021.
+Use the explicit ChannelMigrationRunner; construction/startup never migrates or grants.
+Its five tables preserve exact version/receipt/event sources, immutable creator owner,
+closed TEST/local-intent configuration and atomic command completeness.
+Down is transactional/RESTRICT and is for owned disposable fixtures only. Unknown
+dependents stop and roll back down. Operational rollback disables admission and retains
+all Channel/history/Outbox data; no shared database or old volume reset is authorized.

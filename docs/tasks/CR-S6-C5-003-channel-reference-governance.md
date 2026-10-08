@@ -1,18 +1,21 @@
 # CR-S6-C5-003 — independently governed notification Channel references
 
-Status: **PROPOSED — authority decision required**, 2026-10-08.
-No permissions, migration, routes, Channel records or worker are implemented by this CR.
-Current implementation checkpoint: `a4adf02`; Calendar research checkpoint: `3e0b0b1`.
+Status: **APPROVED**, explicit directed Human reply on 2026-10-08.
+The user replied “这部分也是批准的” to the exact five-rights/immutable-owner/TEST-only
+local-intent proposal. Approval evidence is retained in the task-local record.
+Implementation and validation: [Channel governance](S6-channel-governance-20261008.md).
+Entry Manifest-catalog checkpoint: `a4adf02`; Calendar research checkpoint: `3e0b0b1`.
 Approved CR-S6-C5-001 A1–A3 remains effective and is not being resubmitted.
 
 ## Concrete gap and authority boundary
 
 The approved notification contract requires exact Channel references and current
-availability. Current `ResourceKind.CHANNEL` exists only as a reference kind. There is
-no authoritative Channel store/catalog/owner boundary; `PostgresModelingResourceCatalog`
-has ROLE/SERVICE, while the new wrapper resolves actual Manifest publications.
-Production HTTP now demonstrates that an actual Manifest resolves but missing Channel
-and execution qualification still block v5 freeze with `test_ready_required`.
+availability. At CR entry, `ResourceKind.CHANNEL` existed only as a reference kind,
+without an authoritative Channel store/catalog/owner boundary; the base modeling catalog
+had ROLE/SERVICE and the wrapper resolved actual Manifest publications. Entry production
+HTTP demonstrated that a Manifest resolved but missing Channel and execution qualification
+still blocked v5 freeze with `test_ready_required`. The linked implementation record now
+closes Channel governance; Runtime qualification remains a separate gate.
 
 V1 execution-plan lines 29–34 already authorize ordinary technical interface/data design
 and implementation. That is sufficient for a Channel adapter to an established approved
@@ -21,9 +24,9 @@ new authority here. AGENTS requires treating permissions as frozen without an ap
 Change Request; Execution Protocol retains the stop for authority expansion.
 Neither a static fixture nor silently reusing `plugin_manifest/*` grants is acceptable.
 
-## Requested decision — only the following authority delta
+## Approved decision — only the following authority delta
 
-Approve a separate TEST-only, platform-owned notification Channel metadata aggregate,
+The user approved a separate TEST-only, platform-owned notification Channel metadata aggregate,
 with these independently granted **Human Platform** actions:
 
 | Resource type | Actions | Scope |
@@ -36,7 +39,7 @@ disable do not transfer ownership. No new Data Scope variant or role is introduc
 ADMIN_ACTIONS, bootstrap, existing grants, Service administration and Task authority
 remain unchanged; an administrator must explicitly grant each needed action.
 
-Proposed first supported resource describes **local notification intent recording only**.
+The first supported resource describes **local notification intent recording only**.
 It makes no channel connectivity/delivery claim and has no external destination, URL,
 credential, sender or retry-delivery operation. The approved local queued/blocked intent
 is still associated with its original Instance/Task and exact Channel metadata version.
@@ -46,7 +49,7 @@ Runtime permissions and current original-resource checks, never the new Human ri
 This decision does not waive Calendar qualification, unresolved dependency checks,
 current egress, Business freeze/deployment/activation rights or full C5 acceptance.
 
-## Reviewable implementation after approval
+## Implementation scope
 
 - Closed configuration: name (1–160), TEST, fixed local-intent-only mode. No arbitrary
   parameters/templates/addresses/secrets. Future external transports require their own
@@ -57,8 +60,8 @@ current egress, Business freeze/deployment/activation rights or full C5 acceptan
 - Versioned public metadata contract and `/v1/notification-channels` create/read,
   revision-bound update/publish/disable and actor-bound receipt reads, matching existing
   governed command conventions. Backend only; no new sidebar, Figma edit or product CTA.
-- An additive platform-owned migration after rechecking the queue (currently through
-  0058), with parent/source guards and immutable history. Do not edit 0058 or engine tables.
+- An additive platform-owned migration 0059 after rechecking the queue (through
+  0058 at entry), with parent/source guards and immutable history. Do not edit 0058 or engine tables.
 - Production exact Channel catalog sourced only from this persisted governance boundary.
   Missing/disabled/unpublished/unauthorized references remain non-bindable. Legacy
   versions, hashes and bindings are not backfilled or upgraded.
@@ -73,8 +76,9 @@ platform transaction mapping. This creates no general messaging engine.
 
 ## Alternatives, validation and rollback
 
-Recommended: approve the five rights and immutable-owner rule above, then implement and
-review the exact schema/contract and runtime slice under the existing technical mandate.
+The five rights and immutable-owner rule above are approved. Implement and review the
+exact schema/contract under the existing technical mandate. The dependent runtime slice
+remains a separate implementation checkpoint; approval is not execution evidence.
 If an already governed authoritative Channel source exists outside the examined repo,
 identify its contract/owner/version/current-availability evidence; adapt it instead of
 duplicating governance. Do not approve a freeze bypass for missing channels.
@@ -92,6 +96,6 @@ occurrences and intents. No historical deletion, grant rewrite, old-volume opera
 automatic down. Browser/visual evidence remains unrun under the current user constraint;
 API checks cannot substitute for final production Web/H5 or human acceptance.
 
-If this authority delta is not approved, preserve the concrete missing-channel state;
-continue ordinary Calendar artifact/security work and other independent approved slices.
-This is a scoped decision, not a request to reauthorize all C5 development.
+CR003 approval does not extend to model credentials, protected provider drafts, external sends,
+Calendar qualification or full C5/V1 acceptance. Current priority is the bounded Channel
+governance slice; separately approved model/manual-login development proceeds in its separate worktree.

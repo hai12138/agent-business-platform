@@ -102,3 +102,11 @@ stop before choosing an interpretation or changing product behavior.
 - accepted ADRs 0001–0007
 
 Run `python tools/validate_baseline.py` after changing this directory or `AGENTS.md`.
+
+## 2026-10-08 Channel authority continuation
+
+CR-S6-C5-003 was explicitly approved: TEST local-notification-intent Channel metadata,
+independent Human Platform read/create/update/publish/disable, immutable creator owner.
+No automatic grants, external delivery, model-secret authority or Calendar qualification.
+Exact contract: `contracts/notification-channel.v1.md`; implementation/evidence:
+`docs/tasks/S6-channel-governance-20261008.md`.

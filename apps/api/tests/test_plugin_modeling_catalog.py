@@ -11,6 +11,7 @@ from test_access_postgres import database as database
 from test_business_postgres import modeling_database as modeling_database
 from test_business_v5_contract import bindings, legacy
 from test_business_v5_http import author
+from test_channel_modeling_catalog import channel_database as channel_database
 from test_plugin_domain import configuration
 from test_plugin_http import Scenario
 from test_plugin_http import scenario as scenario
@@ -159,6 +160,7 @@ def test_other_versioned_catalog_lookup_is_preserved(scenario: Scenario) -> None
 def test_business_http_resolves_manifest_but_keeps_channel_and_execution_blocked(
     scenario: Scenario,
     modeling_database: str,
+    channel_database: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     identity = publish(scenario)
