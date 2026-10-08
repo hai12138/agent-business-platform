@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "environment": "TEST",
+  "bind_address": "127.0.0.1",
+  "resources": {
+    "project": "local_acceptance_manual",
+    "platform_database": "local_acceptance_platform",
+    "identity_database": "local_acceptance_identity",
+    "platform_volume": "local_acceptance_platform_data",
+    "identity_volume": "local_acceptance_identity_data"
+  },
+  "ports": {
+    "web": 19443,
+    "api": 19444,
+    "identity": 19445,
+    "platform_database": 55434,
+    "identity_database": 55435
+  },
+  "origins": {
+    "web": "https://web.acceptance.invalid:19443",
+    "api": "https://api.acceptance.invalid:19444",
+    "identity": "https://identity.acceptance.invalid:19445"
+  },
+  "issuer": "https://identity.acceptance.invalid:19445/realms/local-acceptance-manual",
+  "provider_transport": "synthetic",
+  "secret_store": {"mode": "ephemeral_process", "approval": "PROPOSED"}
+}
