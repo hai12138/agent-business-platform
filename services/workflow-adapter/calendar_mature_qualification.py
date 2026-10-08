@@ -1,7 +1,7 @@
 """Two exact offline Calendar specimens; never a product adapter or positive issuer.
 
-opening-hours owns interval enumeration. The diagnostic thin seam only clips/sums its
-public OPEN intervals and calls public pytz policy APIs. This adapter owns duration-to-due
+opening-hours owns interval enumeration. The diagnostic seam maps its public OPEN
+intervals through public pytz policy APIs. This adapter owns duration-to-due
 localization, clipping, accumulation and forward/inverse boundary selection; the library
 does not supply that complete operation. No rule parser or scheduler is implemented here.
 Native libraries remain unpromoted.
@@ -46,7 +46,7 @@ ORIGINAL = (
     "empty_holiday_snapshot", "spring_gap_reject", "autumn_fold_reject", "overnight",
     "inverse", "overnight_inverse", "deterministic_replay",
 )
-EXTRA = (
+EXTRA: tuple[str, ...] = (
     "closing_boundary", "working_minutes", "lunch_break", "split_shift",
     "spring_transition_interval", "autumn_transition_interval", "historical_replay",
     "autumn_first_fold_start", "autumn_second_fold_start", "autumn_fold_inverse",
@@ -54,12 +54,51 @@ EXTRA = (
     "pytz_gap_reject", "pytz_fold_reject", "pytz_fold_first", "pytz_fold_second",
     "isolation_guards", "inverse_split_shift", "inverse_unrelated_gap",
     "unsupported_start_range", "future_due_range", "past_due_range", "near_upper_valid",
+    "holiday_overnight", "holiday_overnight_inverse",
+    "future_due_range_ny", "near_upper_valid_ny",
 )
 RAW = ("raw_spring_gap", "raw_autumn_fold")
 LIMITS = {"wall_seconds": 3, "cpu_seconds": 2, "postrun_rss_bytes": 268435456,
           "output_bytes": 65536, "max_intervals": 1000, "horizon_days": 370}
 DATE_FIRST = datetime(1970, 1, 1, tzinfo=UTC)
 DATE_LAST = datetime(2038, 1, 1, tzinfo=UTC)
+
+# Fixed counterexamples; these define the diagnostic policy, never product admission.
+BOUNDARIES: dict[str, dict[str, Any]] = {}
+for _name, _zone, _first, _last in (
+    ("midnight_gap", "America/Sao_Paulo", "2018-11-04T02:30:00+00:00", "2018-11-04T03:30:00+00:00"),
+    ("midnight_after_gap", "America/Sao_Paulo", "2018-11-04T03:30:00+00:00", "2018-11-04T04:30:00+00:00"),
+    ("midnight_fold", "America/Havana", "2020-11-01T04:30:00+00:00", "2020-11-01T05:30:00+00:00"),
+    ("skipped_date", "Pacific/Apia", "2011-12-30T09:30:00+00:00", "2011-12-30T10:30:00+00:00"),
+    ("half_hour_gap", "Australia/Lord_Howe", "2027-10-02T15:00:00+00:00", "2027-10-02T16:00:00+00:00"),
+    ("seconds_gap", "Africa/Monrovia", "1972-01-07T00:30:00+00:00", "1972-01-07T01:30:00+00:00"),
+):
+    BOUNDARIES[_name] = {"zone": _zone, "rule": "24/7", "start": _first, "expected": _last, "minutes": 60}
+    BOUNDARIES[_name+"_inverse"] = {"zone": _zone, "rule": "24/7", "start": _last, "expected": _first, "minutes": 60, "inverse": True}
+BOUNDARIES.update({
+    "lower_local_previous_date": {"zone": "America/New_York", "rule": "24/7", "start": "1970-01-01T00:30:00+00:00", "minutes": 30, "expected": "1970-01-01T01:00:00+00:00"},
+    "lower_exact_inverse": {"zone": "America/New_York", "rule": "24/7", "start": "1970-01-01T00:30:00+00:00", "minutes": 30, "inverse": True, "expected": "1970-01-01T00:00:00+00:00"},
+    "lower_outside_inverse": {"zone": "America/New_York", "rule": "24/7", "start": "1970-01-01T00:30:00+00:00", "minutes": 31, "inverse": True, "expected": "unsupported_date_range"},
+    "upper_local_next_date": {"zone": "Asia/Tokyo", "rule": "24/7", "start": "2037-12-31T23:00:00+00:00", "minutes": 30, "expected": "2037-12-31T23:30:00+00:00"},
+    "upper_exact_refused": {"zone": "Asia/Tokyo", "rule": "24/7", "start": "2037-12-31T23:00:00+00:00", "minutes": 60, "expected": "unsupported_date_range"},
+    "real_midnight_gap": {"zone": "America/Sao_Paulo", "rule": "Su 00:00-04:00", "start": "2018-11-04T01:30:00+00:00", "minutes": 30, "expected": "NonExistentTimeError"},
+    "real_midnight_fold": {"zone": "America/Havana", "rule": "Su 00:00-04:00", "start": "2020-11-01T03:30:00+00:00", "minutes": 30, "expected": "AmbiguousTimeError"},
+    "real_gap_closing_reject": {"zone": "America/New_York", "rule": "Su 00:00-02:30", "start": "2027-03-14T05:30:00+00:00", "minutes": 90, "expected": "NonExistentTimeError"},
+    "real_gap_closing_inverse": {"zone": "America/New_York", "rule": "Su 00:00-02:30", "start": "2027-03-14T08:30:00+00:00", "minutes": 30, "inverse": True, "expected": "NonExistentTimeError"},
+    "real_fold_closing_reject": {"zone": "America/New_York", "rule": "Su 00:00-01:30", "start": "2027-11-07T04:30:00+00:00", "minutes": 90, "expected": "AmbiguousTimeError"},
+    "real_fold_closing_inverse": {"zone": "America/New_York", "rule": "Su 00:00-01:30", "start": "2027-11-07T07:30:00+00:00", "minutes": 30, "inverse": True, "expected": "AmbiguousTimeError"},
+    "due_before_gap_closing": {"zone": "America/New_York", "rule": "Su 00:00-02:30", "start": "2027-03-14T05:30:00+00:00", "minutes": 30, "expected": "2027-03-14T06:00:00+00:00"},
+    "due_at_gap_envelope": {"zone": "America/New_York", "rule": "Su 00:00-02:30", "start": "2027-03-14T05:30:00+00:00", "minutes": 60, "expected": "2027-03-14T06:30:00+00:00"},
+    "start_after_gap_opening": {"zone": "America/New_York", "rule": "Su 02:30-04:00", "start": "2027-03-14T07:30:00+00:00", "minutes": 15, "expected": "2027-03-14T07:45:00+00:00"},
+    "inverse_at_gap_envelope": {"zone": "America/New_York", "rule": "Su 02:30-04:00", "start": "2027-03-14T07:45:00+00:00", "minutes": 15, "inverse": True, "expected": "2027-03-14T07:30:00+00:00"},
+    "inverse_crosses_gap_envelope": {"zone": "America/New_York", "rule": "Su 02:30-04:00", "start": "2027-03-14T07:45:00+00:00", "minutes": 16, "inverse": True, "expected": "NonExistentTimeError"},
+    "known_fold_inside_uncertainty": {"zone": "America/New_York", "rule": "Su 01:30-02:00", "start": "2027-11-07T05:45:00+00:00", "minutes": 5, "expected": "AmbiguousTimeError"},
+    "whole_interval_in_gap": {"zone": "America/New_York", "rule": "Su 02:10-02:20", "start": "2027-03-14T05:00:00+00:00", "minutes": 5, "expected": "NonExistentTimeError"},
+    "gap_at_next_utc_window": {"zone": "America/New_York", "rule": "24/7; Su 02:30-04:00", "start": "2027-03-13T06:30:00+00:00", "minutes": 1500, "expected": "NonExistentTimeError"},
+    "comment_only_gap": {"zone": "America/New_York", "rule": 'Su 00:00-02:30 "first", Su 02:30-04:00 "second"', "start": "2027-03-14T05:30:00+00:00", "minutes": 120, "expected": "2027-03-14T07:30:00+00:00"},
+    "comment_only_fold": {"zone": "America/New_York", "rule": 'Su 00:00-01:30 "first", Su 01:30-04:00 "second"', "start": "2027-11-07T04:30:00+00:00", "minutes": 120, "expected": "2027-11-07T06:30:00+00:00"},
+})
+EXTRA += tuple(BOUNDARIES)
 
 
 def verified_site(folder: Path, candidate: str) -> Path:
@@ -107,10 +146,10 @@ def guard_child(site: Path) -> None:
 
     def audit(event: str, args: tuple[Any, ...]) -> None:
         if (event.startswith(("socket.", "subprocess.", "os.exec", "os.spawn"))
-            or event in ("os.fork", "os.forkpty", "ctypes.dlopen")):
+            or event in ("os.fork", "os.forkpty", "os.system", "os.posix_spawn", "ctypes.dlopen")):
             raise PermissionError("specimen_network_process_denied")
         if event in ("os.remove", "os.rmdir", "os.rename", "os.mkdir", "os.chmod",
-                     "os.chown", "os.link", "os.symlink", "os.truncate"):
+                     "os.chown", "os.link", "os.symlink", "os.truncate", "os.utime"):
             raise PermissionError("specimen_mutation_denied")
         if event == "open":
             path, _mode, flags = args
@@ -173,6 +212,14 @@ def fixture(name: str) -> dict[str, Any]:
         row.update(rule="24/7", start="2038-01-01T12:00:00+00:00" if name == "unsupported_start_range" else "1970-01-01T00:30:00+00:00" if name == "past_due_range" else "2037-12-31T23:00:00+00:00", inverse=name == "past_due_range", minutes=30 if name == "near_upper_valid" else 120, expected="2037-12-31T23:30:00+00:00" if name == "near_upper_valid" else "unsupported_date_range")
     if name in ("invalid_minutes", "huge_minutes"):
         row.update(minutes=-1 if name == "invalid_minutes" else 10**100, expected="unsupported_duration_bound")
+    if name in ("holiday_overnight", "holiday_overnight_inverse"):
+        row.update(rule="Mo-Fr 22:00-06:00; 2026 Oct 09-10 off", start="2026-10-08T23:00:00+00:00", expected="2026-10-12T23:00:00+00:00")
+        if name == "holiday_overnight_inverse":
+            row["start"], row["expected"] = row["expected"], row["start"]
+            row["inverse"] = True
+    if name in ("future_due_range_ny", "near_upper_valid_ny"):
+        row.update(zone="America/New_York", rule="24/7", start="2037-12-31T23:00:00+00:00", minutes=30 if name == "near_upper_valid_ny" else 120, expected="2037-12-31T23:30:00+00:00" if name == "near_upper_valid_ny" else "unsupported_date_range")
+    row.update(BOUNDARIES.get(name, {}))
     return row
 
 
@@ -187,51 +234,86 @@ def validate_request(row: dict[str, Any]) -> datetime:
     return start.astimezone(UTC)
 
 
+def utc_boundary(zone: Any, pytz: Any, local: datetime) -> tuple[datetime, datetime, Exception | None]:
+    """Return a point or an uncertainty envelope, never choose a gap/fold policy.
+
+    The two public resolutions only establish whether a rejected *real* boundary
+    can affect consumption. They are never selected as an opening/closing instant.
+    """
+    try:
+        instant = zone.localize(local, is_dst=None).astimezone(UTC)
+    except (pytz.AmbiguousTimeError, pytz.NonExistentTimeError) as error:
+        choices = [zone.localize(local, is_dst=value).astimezone(UTC) for value in (True, False)]
+        return min(choices), max(choices), error
+    return instant, instant, None
+
+
 def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime, list[Any]]:
-    # Library owns rule/interval enumeration; this adapter owns the due arithmetic.
+    """Consume disjoint UTC windows; only relevant real rule boundaries may reject.
+
+    A UTC window's naive query envelope has a full day of padding on both sides.
+    Python UTC offsets are strictly between -24h and +24h, so neither artificial
+    query endpoint can be inside the consumption window, including date-line jumps.
+    Adjacent OPEN intervals are merged before localization (comments are not gates).
+    All source intervals, including padding/CLOSED/repeats, count toward the bound.
+    """
     start = validate_request(row)
     zone = pytz.timezone(row["zone"])
-    local = start.astimezone(zone).replace(tzinfo=None)
-    # Ask for the whole local day so a clipped known instant in a fold is not
-    # mistaken for an ambiguous rule boundary. Clip only after public localization.
-    day = local.replace(hour=0, minute=0, second=0, microsecond=0)
     calendar = library.OpeningHours(row["rule"], auto_country=False, auto_timezone=False)
     intervals: list[Any] = []
     count = 0
     remaining = timedelta(minutes=row["minutes"])
-    for offset in range(LIMITS["horizon_days"]):
-        first = day + timedelta(days=-offset if row["inverse"] else offset)
-        last = first + timedelta(days=1)
-        if first < DATE_FIRST.replace(tzinfo=None) or last > DATE_LAST.replace(tzinfo=None):
+    cursor = start
+    step = timedelta(days=1)
+    for _ in range(LIMITS["horizon_days"]):
+        first, last = ((max(DATE_FIRST, cursor-step), cursor) if row["inverse"]
+                       else (cursor, min(DATE_LAST, cursor+step)))
+        if first == last:
             raise ValueError("unsupported_date_range")
-        # Only inspect a previous day when the requested duration still requires it.
-        source = []
-        for item in calendar.intervals(first, last):
+        query_first = first.replace(tzinfo=None)-step
+        query_last = last.replace(tzinfo=None)+step
+        source: list[tuple[datetime, datetime]] = []
+        for begin, end, state, _comment in calendar.intervals(query_first, query_last):
             count += 1
             if count > LIMITS["max_intervals"]:
                 raise ValueError("bounded_interval_count_exceeded")
-            source.append(item)
-        if row["inverse"]:
-            source.reverse()
-        for begin, end, state, _comment in source:
             if state != library.State.OPEN:
                 continue
             if end is None:
                 raise ValueError("unbounded_interval")
-            a, b = zone.localize(begin, is_dst=None).astimezone(UTC), zone.localize(end, is_dst=None).astimezone(UTC)
-            if b <= a:
+            if end <= begin:
                 raise ValueError("invalid_interval_order")
-            a, b = (a, min(b, start)) if row["inverse"] else (max(a, start), b)
-            if b <= a:
+            if source and source[-1][1] == begin:
+                source[-1] = (source[-1][0], end)
+            else:
+                source.append((begin, end))
+        if row["inverse"]:
+            source.reverse()
+        for begin, end in source:
+            left = (first, first, None) if begin == query_first else utc_boundary(zone, pytz, begin)
+            right = (last, last, None) if end == query_last else utc_boundary(zone, pytz, end)
+            # Even the uncertain envelope is outside this UTC consumption window.
+            if right[1] <= first or left[0] >= last:
                 continue
-            if len(intervals) < 4:
-                intervals.append((a, b))
-            if remaining <= b - a:
-                due = b - remaining if row["inverse"] else a + remaining
-                if not DATE_FIRST <= due < DATE_LAST:
-                    raise ValueError("unsupported_date_range")
-                return due, intervals[:4]
-            remaining -= b - a
+            entry = right if row["inverse"] else left
+            if entry[2] is not None and (entry[0] < last if row["inverse"] else entry[1] > first):
+                raise entry[2]
+            a, b = max(first, left[1]), min(last, right[0])
+            if b > a:
+                if len(intervals) < 4:
+                    intervals.append((a, b))
+                if remaining <= b-a:
+                    due = b-remaining if row["inverse"] else a+remaining
+                    if not DATE_FIRST <= due < DATE_LAST:
+                        raise ValueError("unsupported_date_range")
+                    return due, intervals
+                remaining -= b-a
+            # No uncertain work may be discarded by advancing to another interval
+            # or resetting the cursor at the next UTC window.
+            departure = left if row["inverse"] else right
+            if departure[2] is not None and (departure[1] > first if row["inverse"] else departure[0] < last):
+                raise departure[2]
+        cursor = first if row["inverse"] else last
     raise ValueError("bounded_horizon_exhausted")
 
 
@@ -245,6 +327,15 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
     for module in (pytz, library):
         if module.__file__ is None or not Path(module.__file__).resolve().is_relative_to(site):
             raise ValueError("candidate_import_origin_mismatch")
+    if name == "behavior_matrix":
+        cases = [evaluate_case(site, candidate, case, library, pytz) for case in ORIGINAL+EXTRA]
+        return {"case": name, "status": "PASS" if all(case["status"] == "PASS" for case in cases) else "FAIL",
+                "cases": cases, "count": len(cases), "shared_process": True,
+                "limits": "entire matrix retains 3s wall / 2s CPU / 64KiB, no per-case reset"}
+    return evaluate_case(site, candidate, name, library, pytz)
+
+
+def evaluate_case(site: Path, candidate: str, name: str, library: Any, pytz: Any) -> dict[str, Any]:
     row = fixture(name)
     result: dict[str, Any] = {"case": name, "candidate": candidate, "status": "FAIL", "input": row, "pytz_data": pytz.OLSON_VERSION}
     try:
@@ -252,11 +343,20 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
             import socket
             denied = []
             actions: list[tuple[str, Callable[[], object]]] = [("file", lambda: (ROOT / "AGENTS.md").read_bytes()), ("network", socket.socket), ("process", lambda: subprocess.run([sys.executable, "-c", "pass"], check=True)), ("write", lambda: (site / "not-written").write_text("no")), ("remove", lambda: os.remove(site / "not-written")), ("rename", lambda: os.rename(site / "not-written", site / "renamed")), ("mkdir", lambda: os.mkdir(site / "new-dir")), ("link", lambda: os.link(site / "not-written", site / "new-link")), ("chmod", lambda: os.chmod(site / "not-written", 0o777))]
+            actions.extend([("utime", lambda: os.utime(site / "pytz/__init__.py", ns=(0, 0))),
+                            ("system", lambda: os.system(":")),
+                            ("posix_spawn", lambda: spawn_probe(False)),
+                            ("posix_spawnp", lambda: spawn_probe(True))])
+            reasons = {"file": "specimen_file_denied:", "network": "specimen_network_process_denied",
+                       "process": "specimen_network_process_denied", "write": "specimen_write_denied",
+                       "system": "specimen_network_process_denied", "posix_spawn": "specimen_network_process_denied",
+                       "posix_spawnp": "specimen_network_process_denied"}
             for label, action in actions:
                 try:
                     action()
-                except PermissionError:
-                    denied.append(label)
+                except PermissionError as error:
+                    if str(error).startswith(reasons.get(label, "specimen_mutation_denied")):
+                        denied.append(label)
             result.update(actual=denied, status="PASS" if denied == [label for label, _ in actions] else "FAIL")
             return result
         if name.startswith("pytz_"):
@@ -305,6 +405,13 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
         expected = result.get("expected", row["expected"])
         result["status"] = "PASS" if expected in (type(error).__name__, str(error)) else "FAIL"
     return result
+
+
+def spawn_probe(search_path: bool) -> None:
+    """Harmless actual API probe; reap if a missing hook unexpectedly permits it."""
+    spawn = os.posix_spawnp if search_path else os.posix_spawn
+    pid = spawn(sys.executable, [sys.executable, "-I", "-S", "-c", "pass"], {})
+    os.waitpid(pid, 0)
 
 
 def main() -> int:

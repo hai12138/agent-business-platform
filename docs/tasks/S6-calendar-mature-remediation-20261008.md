@@ -1,5 +1,10 @@
 # C5 Calendar — three P2 qualification corrections
 
+This historical repair was subsequently found incomplete. The
+[UTC-boundary follow-up](S6-calendar-utc-boundary-remediation-20261008.md) closes the
+three remaining findings with new source-bound evidence and retains the newly
+demonstrated pytz precision defect. Do not treat this record's earlier PASS as full qualification.
+
 TASK: correct the parent's independent review findings against `0f85497`, then continue
 the exact opening/pytz candidate qualification. STATUS: **PASS_WITH_LIMITATIONS**;
 full Calendar/dependency promotion remains BLOCKED. Branch: `codex/s6-c5-runtime-20261008`.
