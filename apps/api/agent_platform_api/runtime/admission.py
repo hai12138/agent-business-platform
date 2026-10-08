@@ -4,7 +4,7 @@ from uuid import UUID
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
 
-from .domain import CommandReceipt
+from .domain import CommandReceipt, WorkflowDeployment
 
 
 class DispatchAdmission(Definition):
@@ -26,3 +26,7 @@ def require_admission(
         if port is None:
             raise AccessDeniedError()
         port.require(admission, receipt)
+
+
+class PluginRuntimeAdmission(Protocol):
+    def admit(self, deployment: WorkflowDeployment, *, start: bool) -> None: ...

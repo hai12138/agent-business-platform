@@ -11,6 +11,7 @@ from .domain import (
     ResourceReference,
     Workflow,
 )
+from .plugin_qualification import PluginQualificationPort
 from .resources import ResourceResolver
 
 
@@ -185,7 +186,11 @@ def _connected_workflow(workflow: Workflow | None) -> bool:
     return set(nodes) <= reachable(starts, False) & reachable(ends, True)
 
 
-def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
+def evaluate(
+    blueprint: Blueprint,
+    resolver: ResourceResolver,
+    plugin_qualification: PluginQualificationPort | None = None,
+) -> Readiness:
     facts: list[ReadinessFact] = []
     origin: Literal["authoritative", "synthetic"] = "authoritative"
 
@@ -347,14 +352,26 @@ def evaluate(blueprint: Blueprint, resolver: ResourceResolver) -> Readiness:
             )
             test = test and valid
     if blueprint.schema_version == "5":
+        qualification = (
+            () if plugin_qualification is None else plugin_qualification.facts(blueprint)
+        )
+        qualified = bool(qualification) and all(f.qualified for f in qualification)
+        facts.extend(
+            ReadinessFact(
+                key=f.key, state="Ready" if f.qualified else "MissingDependency", detail=f.detail
+            )
+            for f in qualification
+        )
         facts.append(
             ReadinessFact(
                 key="plugin_runtime/qualification",
-                state="MissingDependency",
-                detail="Exact plugin runtime and Calendar qualification are not composed",
+                state="Ready" if qualified else "MissingDependency",
+                detail="Installed exact plugin profile qualified"
+                if qualified
+                else "Required plugin mechanism or exact dependencies remain unqualified",
             )
         )
-        test = False
+        test = test and qualified
     facts.append(
         ReadinessFact(
             key="production_evidence",

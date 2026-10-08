@@ -14,6 +14,7 @@ from .domain import (
     Revision,
 )
 from .errors import ModelingError, RevisionConflict
+from .plugin_qualification import PluginQualificationPort
 from .proposals import DeterministicProposalProvider, Interview, Proposal, ProposalProvider, diff
 from .readiness import DependencyImpact, Readiness, evaluate, references
 from .repository import BusinessRepository
@@ -30,8 +31,10 @@ class ModelingService:
         provider: ProposalProvider | None = None,
         *,
         catalog: ResourceCatalog | None = None,
+        plugin_qualification: PluginQualificationPort | None = None,
     ) -> None:
         self.repository = repository
+        self.plugin_qualification = plugin_qualification
         self.provider = provider or DeterministicProposalProvider()
         self.resolver = ResourceResolver(catalog or UnavailableResourceCatalog())
 
@@ -63,7 +66,9 @@ class ModelingService:
 
     def readiness(self, business_id: UUID) -> Readiness:
         with self.repository.transaction():
-            return evaluate(self.get(business_id).blueprint, self.resolver)
+            return evaluate(
+                self.get(business_id).blueprint, self.resolver, self.plugin_qualification
+            )
 
     def freeze(
         self,
@@ -77,7 +82,7 @@ class ModelingService:
             current = self.get(business_id)
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
-            readiness = evaluate(current.blueprint, self.resolver)
+            readiness = evaluate(current.blueprint, self.resolver, self.plugin_qualification)
             if not readiness.test_ready:
                 raise ModelingError("test_ready_required")
             existing = next(

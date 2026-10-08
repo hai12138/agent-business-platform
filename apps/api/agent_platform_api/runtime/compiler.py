@@ -4,6 +4,10 @@ import re
 from dataclasses import dataclass
 
 from agent_platform_api.business.domain import Blueprint, ResourceKind
+from agent_platform_api.business.plugin_qualification import (
+    PluginQualificationPort,
+    require_plugin_qualification,
+)
 
 from .graph import ControlledGraph
 from .graph import DeploymentNotReady as DeploymentNotReady
@@ -15,9 +19,17 @@ class CompiledWorkflow:
     process_key: str
 
 
-def compile_workflow(blueprint: Blueprint, process_key: str) -> CompiledWorkflow:
+def compile_workflow(
+    blueprint: Blueprint,
+    process_key: str,
+    plugin_qualification: PluginQualificationPort | None = None,
+) -> CompiledWorkflow:
+    try:
+        require_plugin_qualification(blueprint, plugin_qualification)
+    except ValueError as error:
+        raise DeploymentNotReady("plugin_runtime_qualification_required") from error
     workflow, config = blueprint.workflow, blueprint.runtime_definition
-    if blueprint.schema_version not in ("2", "3", "4") or workflow is None or config is None:
+    if blueprint.schema_version not in ("2", "3", "4", "5") or workflow is None or config is None:
         raise DeploymentNotReady("explicit runtime definition required")
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,159}", process_key):
         raise DeploymentNotReady("invalid platform process key")

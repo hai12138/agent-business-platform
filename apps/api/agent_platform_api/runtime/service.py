@@ -2,11 +2,15 @@ import hashlib
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from agent_platform_api.business.plugin_qualification import (
+    PluginQualificationPort,
+    require_plugin_qualification,
+)
 from agent_platform_api.business.repository import BusinessRepository
 from agent_platform_api.business.version import snapshot_hash
 
-from .admission import DispatchAdmission
-from .compiler import compile_workflow
+from .admission import DispatchAdmission, PluginRuntimeAdmission
+from .compiler import DeploymentNotReady, compile_workflow
 from .domain import (
     BusinessInstance,
     BusinessStart,
@@ -22,8 +26,16 @@ from .repository import RuntimeRepository
 class RuntimeService:
     """Trusted application seam. Enqueues durable intents; never calls an external engine."""
 
-    def __init__(self, repository: RuntimeRepository, versions: BusinessRepository) -> None:
+    def __init__(
+        self,
+        repository: RuntimeRepository,
+        versions: BusinessRepository,
+        *,
+        plugin_qualification: PluginQualificationPort | None = None,
+        plugin_admission: PluginRuntimeAdmission | None = None,
+    ) -> None:
         self.repository, self.versions = repository, versions
+        self.plugin_qualification, self.plugin_admission = plugin_qualification, plugin_admission
 
     def deploy(
         self, business_id: UUID, version_id: UUID, *, actor_id: UUID, key: str, trace_id: UUID
@@ -40,13 +52,19 @@ class RuntimeService:
         )
         with self.repository.transaction():
             previous = self.repository.existing(actor_id, key)
-            if previous is not None:
-                if previous.request_hash != request_hash:
-                    raise RuntimeConflict("idempotency_key_conflict")
-                return previous
+            if previous is not None and previous.request_hash != request_hash:
+                raise RuntimeConflict("idempotency_key_conflict")
             version = self.versions.version(business_id, version_id)
+            try:
+                require_plugin_qualification(version.blueprint, self.plugin_qualification)
+            except ValueError as error:
+                raise DeploymentNotReady("plugin_runtime_qualification_required") from error
+            if previous is not None:
+                return previous
             deployment_id = uuid4()
-            compiled = compile_workflow(version.blueprint, "platform_" + deployment_id.hex)
+            compiled = compile_workflow(
+                version.blueprint, "platform_" + deployment_id.hex, self.plugin_qualification
+            )
             now = datetime.now(UTC)
             deployment = WorkflowDeployment(
                 id=deployment_id,
@@ -114,6 +132,15 @@ class RuntimeService:
             raise RuntimeValidationError("start_source_not_enabled")
         request_hash = snapshot_hash({"kind": "start", "request": request.model_dump(mode="json")})
         with self.repository.transaction():
+            deployment = self.repository.deployment(request.deployment_id)
+            version = self.versions.version(deployment.business_id, deployment.version_id)
+            if version.blueprint.schema_version == "5":
+                if self.plugin_admission is None:
+                    raise RuntimeConflict("plugin_runtime_activation_required")
+                try:
+                    self.plugin_admission.admit(deployment, start=True)
+                except ValueError as error:
+                    raise RuntimeConflict("plugin_runtime_activation_required") from error
             previous = self.repository.existing(actor_id, request.idempotency_key)
             if previous:
                 if previous.request_hash != request_hash:

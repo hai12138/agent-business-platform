@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.business.version import BusinessVersion
 from agent_platform_api.runtime.admission import DispatchAdmission
 from agent_platform_api.runtime.domain import (
     BusinessInstance,
@@ -16,6 +17,7 @@ from agent_platform_api.runtime.domain import (
 )
 from agent_platform_api.runtime.event_order import causal_order
 
+from .business_repository import PostgresBusinessRepository
 from .connection import platform_connection, require_standalone_dispatch
 from .runtime_events import PostgresRuntimeEvents
 
@@ -23,6 +25,9 @@ from .runtime_events import PostgresRuntimeEvents
 class PostgresRuntimeRepository:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
+
+    def version(self, business_id: UUID, version_id: UUID) -> BusinessVersion:
+        return PostgresBusinessRepository(self._dsn).version(business_id, version_id)
 
     def require_dispatch_boundary(self) -> None:
         require_standalone_dispatch()
