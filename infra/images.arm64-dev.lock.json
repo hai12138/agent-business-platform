@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "platform": "linux/arm64",
+  "qualification_only": true,
+  "production_consumption": false,
+  "source": "Official registry manifests read 2026-10-08; versions match existing AMD64 artifacts",
+  "images": {
+    "postgres": {
+      "version": "16.15-alpine3.24",
+      "reference": "docker.io/library/postgres:16.15-alpine3.24@sha256:2c942175a1255a9abe0366e48c1b401d9f50f835b04dfea13f111609b5530df7"
+    },
+    "flowable-rest": {
+      "version": "8.0.0",
+      "reference": "docker.io/flowable/flowable-rest:8.0.0@sha256:c17c32718ea3ac056002eb155d4714df75d7294dec8210f22745e7cede89df11"
+    },
+    "keycloak": {
+      "version": "26.7.4",
+      "reference": "quay.io/keycloak/keycloak:26.7.4@sha256:1f91ac24e8d68b8189d5d53a8381464c1db0fcff479348d5de973a86b63d621c"
+    },
+    "node": {
+      "version": "24.13.0",
+      "reference": "docker.io/library/node:24.13.0-bookworm-slim@sha256:39d7b5d7dbd148ee6b48a4755b06fa15338b3b0bbd59695d3980055596bae3c4"
+    }
+  }
+}

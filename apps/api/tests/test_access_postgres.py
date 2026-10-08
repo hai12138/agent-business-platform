@@ -23,6 +23,10 @@ pytestmark = [
 def validated_test_dsn(dsn: str) -> str:
     """Pure fail-closed target validation shared with the disposable browser harness."""
     failure = "refusing changes outside the dedicated disposable S1 test database"
+    development = os.environ.get("S1_TEST_ARM64_DEV")
+    if development not in (None, "1"):
+        raise ValueError(failure)
+    port = 55433 if development == "1" else 55432
     if any(name.upper().startswith("PG") and value for name, value in os.environ.items()):
         raise ValueError(failure)
     try:
@@ -32,13 +36,13 @@ def validated_test_dsn(dsn: str) -> str:
             or target.query
             or target.fragment
             or (target.hostname, target.port, target.path, target.username)
-            != ("127.0.0.1", 55432, "/s1_identity_test", "s1_identity_test")
+            != ("127.0.0.1", port, "/s1_identity_test", "s1_identity_test")
         ):
             raise ValueError(failure)
         effective = conninfo_to_dict(dsn)
         if tuple(effective.get(key) for key in ("host", "port", "dbname", "user")) != (
             "127.0.0.1",
-            "55432",
+            str(port),
             "s1_identity_test",
             "s1_identity_test",
         ) or set(effective) - {"host", "port", "dbname", "user", "password"}:

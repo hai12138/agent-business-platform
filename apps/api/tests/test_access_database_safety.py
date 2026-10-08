@@ -9,6 +9,7 @@ SYNTHETIC_DSN = "postgresql://s1_identity_test:synthetic-test-only@127.0.0.1:554
 
 @pytest.fixture(autouse=True)
 def no_inherited_libpq_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("S1_TEST_ARM64_DEV", raising=False)
     for name in tuple(os.environ):
         if name.upper().startswith("PG"):
             monkeypatch.delenv(name)
@@ -68,5 +69,32 @@ def test_ambient_libpq_configuration_cannot_override_the_validated_target(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     monkeypatch.setenv(name, "synthetic-override")
+    with pytest.raises(ValueError, match="disposable"):
+        validated_test_dsn(SYNTHETIC_DSN)
+
+
+def test_arm_development_target_requires_explicit_mode_and_preserves_default_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    arm_dsn = SYNTHETIC_DSN.replace("55432", "55433")
+    with pytest.raises(ValueError, match="disposable"):
+        validated_test_dsn(arm_dsn)
+    monkeypatch.setenv("S1_TEST_ARM64_DEV", "1")
+    assert conninfo_to_dict(validated_test_dsn(arm_dsn))["port"] == "55433"
+    with pytest.raises(ValueError, match="disposable"):
+        validated_test_dsn(SYNTHETIC_DSN)
+    for invalid in (arm_dsn + "?service=production", arm_dsn.replace("55433", "5432")):
+        with pytest.raises(ValueError, match="disposable"):
+            validated_test_dsn(invalid)
+    monkeypatch.setenv("PGHOST", "synthetic-override")
+    with pytest.raises(ValueError, match="disposable"):
+        validated_test_dsn(arm_dsn)
+
+
+@pytest.mark.parametrize("mode", ["0", "true", "", "55434"])
+def test_unknown_arm_development_modes_fail_closed(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setenv("S1_TEST_ARM64_DEV", mode)
     with pytest.raises(ValueError, match="disposable"):
         validated_test_dsn(SYNTHETIC_DSN)

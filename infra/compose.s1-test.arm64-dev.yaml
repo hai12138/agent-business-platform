@@ -1,0 +1,22 @@
+name: agent-business-platform-arm64-test
+
+services:
+  platform-db:
+    image: docker.io/library/postgres:16.15-alpine3.24@sha256:2c942175a1255a9abe0366e48c1b401d9f50f835b04dfea13f111609b5530df7
+    platform: linux/arm64
+    environment:
+      POSTGRES_DB: s1_identity_test
+      POSTGRES_USER: s1_identity_test
+      POSTGRES_PASSWORD: s1-identity-test-only
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - platform-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U s1_identity_test -d s1_identity_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  platform-db-data:
