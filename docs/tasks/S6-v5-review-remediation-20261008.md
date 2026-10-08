@@ -2,7 +2,7 @@
 
 TASK: fix the two P2 findings against `b712e9dbb01ba9ef5a44122f6f97ba43564fa733`.
 STATUS: PASS_WITH_LIMITATIONS; fixes implemented and checked, independent re-review
-pending. Branch: `codex/s6-c5-runtime-20261008`.
+accepted. Branch: `codex/s6-c5-runtime-20261008`.
 
 The latest parent/human delegation prioritizes these fixes before authoring acceptance.
 Existing CR-S6-C5-001 A1 and the v5 authoring task authorize the same closed Human
@@ -84,13 +84,16 @@ parameters. Accepted Python serialization and frontend values equal the original
 
 ## Handoff boundary
 
-The two P2 findings are repaired; independent re-review has not yet confirmed the SHA.
+The parent reported independent Astra re-review acceptance of
+`69b0b34ac5504e41af06a0da7fe083ff05c8f08e` on 2026-10-08: both P2 findings closed;
+568 frontend / 43 backend / 17 shared-fixture evidence verified. This closure records
+the parent's completed review, not a new review by the implementation writer.
 v5 freeze/runtime remains fail-closed. C5/S6 is incomplete: Calendar qualification and
 issuer, activation, plans/events, occurrence/SLA and notification intents remain pending.
 The existing confirmation request_hash binds the turn/confirmation request, not a
 configuration digest. No new hash/confirmation contract is claimed.
 
-The two selected Calendar candidates have fixed official metadata and a retained bounded
-plan only; no candidate import, install or promotion occurred. Next ready: independent
-re-review of this repair SHA, then continue the retained isolated Calendar plan with the
-same sole writer. Stop this remediation handoff; no S7 or full V1 acceptance claim.
+The earlier metadata-only Calendar selection was resumed after this repair and is now
+recorded in [the bounded actual qualification](S6-calendar-mature-selection-20261008.md).
+No product install/promotion occurred. The sole writer retained the original findings
+and failed logs; no S7 or full V1 acceptance claim.

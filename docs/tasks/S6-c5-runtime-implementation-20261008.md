@@ -300,3 +300,42 @@ full two-Business real execution/recovery and production Web/H5/human visual acc
 Next ready: ordinary isolated qualification of mature public components in the frozen
 stack using the unchanged full matrix. A new stack decision is prepared only if evidence
 establishes its necessity and exact qualified bundle/cost. No new phase starts.
+
+## Two-candidate bounded Calendar evaluation — actual continuation
+
+The [mature-component record](S6-calendar-mature-selection-20261008.md) now closes the
+two fixed specimens, after the parent confirmed independent Astra acceptance of
+`69b0b34ac5504e41af06a0da7fe083ff05c8f08e` (both authoring P2 findings closed).
+The repair is not repeated in this checkpoint.
+
+Opening-hours-py 2.1.4 public naive interval enumeration with explicit pytz 2026.5 policy
+passes **30 behavior cases**, including the unchanged original eleven, working minutes,
+breaks, transition intervals, known UTC fold instants/inverse and historical replay.
+Two raw native timezone diagnostics still FAIL and remain recorded separately; that path
+does not supply required reject policy. Pandas 3.0.6 public import exceeds the unchanged
+three-second wall deadline: **1 startup FAIL / 29 BLOCKED**, no arithmetic pass claim.
+No Ruby, upstream patch, private native import or third candidate was introduced.
+
+The smallest behavior-supported next target is opening + pytz in the existing Python
+boundary. The interval seam is diagnostic clipping/summing of library-produced intervals,
+not a product adapter, own calendar engine or accepted final duration policy. Native
+provenance/SBOM/license/security, hard memory/syscall containment, target ARM+AMD/Linux,
+mirror/operations and full immutable timezone/policy qualification remain unclosed.
+Current Mac Python audit and post-run RSS observation do not replace those gates.
+No component is promoted or installed into the product; no positive issuer is fabricated.
+CR-S6-C5-002 remains PROPOSED / DECISION_NOT_READY and does not request Ruby approval.
+
+Fifteen new + nine prior source-guard tests **24 PASS**; focused Ruff/strict mypy, baseline
+and workflow boundary/negative checks PASS. Raw manifests/hashes and retained failed runs
+are linked in the owning record. Existing PG/0058 and v5 frontend evidence is retained;
+no production/schema change requires redundant long reruns. All original protected work,
+archives, locks, backups and resources remain unchanged; no push/PR, browser, external
+notification/model call or dependency lock change. RAGFlow stays AMD candidate.
+
+This bounded evaluation is PASS_WITH_LIMITATIONS; **full Calendar qualification remains
+BLOCKED**, C5/S6 incomplete and S7/Gate A/B unchanged. Pending: governed Calendar issuer,
+dependent v5 freeze/activation, trusted plans/events, platform occurrences, SLA due/cancel,
+local notification intents and two-Business production execution/recovery acceptance.
+Next ready is full R07 qualification of the behavior-supported pair; ordinary isolated
+qualification is already authorized, but product consumption waits for every named gate.
+Stop the completed two-candidate selection; do not automatically start a third or S7.

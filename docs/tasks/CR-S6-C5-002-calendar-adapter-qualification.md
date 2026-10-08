@@ -75,6 +75,54 @@ New York 01:30 明确映射到 05:30 / 06:30 UTC。原 11 项仍为 5/6；合并
 SHA-256 `24c2f1d17d17fa6bd44f4db5712bc8d950233d3ac441534f1ab42f61d0c33ef5`。
 这组候选不能用于 C5 freeze/activation/dispatch。
 
+## 后续两组有界实测与最小 Python 目标
+
+按既有 R07 隔离资格授权，完成两组固定公开组件的实际执行，详见
+[mature-component 记录](S6-calendar-mature-selection-20261008.md)。未安装到产品、改锁、
+改上游或签发正向资格，也没有引入 Ruby 或第三组候选。
+
+- **opening-hours-py 2.1.4 + pytz 2026.5：30 PASS / 0 FAIL / 0 BLOCKED**。
+  原十一项保持，新增任意工作分钟、break/shift、到达关闭边界、DST 当天区间、
+  已知 UTC fold 时刻及逆向、历史重放、无效/极端输入、有界终止和隔离负例。
+  公开 naive `intervals()` 负责规则与假日/跨午夜区间；薄映射只调用公开 pytz 策略、
+  截取区间并累计 UTC elapsed 时长。它是诊断工具，不是获准产品时长策略或调度器。
+- 原生 timezone 路径另有 **2 FAIL**：gap 被推进、fold 被默认选择，未满足 reject。
+  固定源使用 chrono-tz 0.10.4；其内嵌 IANA 版本尚未核实，不能冒称外部 2026e。
+  选用 naive 路径才由固定 pytz 2026.5（报告 2026e）承担显式本地时间政策。
+- **pandas 3.0.6：0 PASS / 1 启动 FAIL / 29 BLOCKED**。正常公开 import 在 NumPy.random
+  处超过原三秒门限；没有实际完成算术矩阵。固定源整数小时/关闭边界约束不能写成
+  实测算术失败；没有绕到私有模块或自写分钟引擎。
+
+最终 opening 证据 SHA-256
+`3e9fa5f1a54c50bdb7c4f6ed30da296b2527eaa699c7011408f7ae3236592b61`；
+pandas 证据 `e51d3464a58f9819c5caa7ffefc58c661c28e8b48c8587739ce3f625c7f1f45d`。
+具体路径、全部原始失败、官方 wheel/sdist pins、源码/许可证/native hash 清单在上述记录中。
+新十五项加原九项来源防伪工具测试 **24 PASS**；独立进程重放一致。
+
+**最小行为支持目标是现有 Python 边界内的 opening-hours-py + pytz 两个直接依赖**，
+不需要 Ruby 运行进程或 pandas/NumPy。Mac ARM 开箱 native wheel 证明可在该资格
+环境执行，不证明 Linux ARM/AMD 交付。tzdata 是独立 raw/ZoneInfo 诊断 fixture；
+naive 最小组合不依赖它。编译进 wheel 的 Rust 原生组件仍是未准入的新依赖；
+这不是“无新增依赖”的方案，也不因处在 Python 中就免于 native 资格。
+
+**当前不请求批准产品接入；DECISION_NOT_READY 保持。** 仍需完整 native/传递 SBOM、
+license/security、准确目标平台 artifact/profile、mirror/运维所有者、硬内存/系统调用
+隔离和完整版本化 Calendar policy/input/历史与未来数据重放资格。现有平台 sandbox、
+Python audit 和运行后 RSS 观测不是 native 安全或硬内存限制；相关失败保留。
+三秒 wall、两秒 CPU、64 KiB 输出和固定小 fixture 的通过不能替代这些完整门禁。
+
+如全资格闭合后提出产品消费，精确新增批准差异为：将这两个精确新直接依赖及其
+经核实的 native/传递/data 闭包和目标运行 profile 从候选提升，冻结对应 provenance/
+安全/资源/运维责任，按既有 R07 接入受控计算适配并组合真实资格 issuer。当前已知
+Mac artifact pins 不能代替尚未取得的 Linux 交付 pins；不猜 hash，不提前更新基线。
+此差异不引入第二语言运行服务、不改 Flowable 镜像/config，不扩大 A1–A3 已批准的
+权限/API/schema/通知发送范围；现有独立目录仍不自动授予。审批材料须等待上述资格
+实际闭合后形成具体 bundle，不把普通隔离研究拆成新审批。
+
+此结果明确取代“可能需要新增 Ruby”作为下一研究方向；旧 Biz 材料仍保留为历史
+未消费证据。完成此两组有界选择即停止；下一就绪项是既有 R07 下的完整 opening/pytz
+资格，不是再选第三组。产品 freeze/activation/dispatch 仍拒绝未合格配置。
+
 ## 最小兼容方案与新增批准差异
 
 方案保持 Flowable 的镜像、源码、默认配置及公开 REST：合格的成熟运算组件根据
@@ -125,8 +173,9 @@ license/SBOM/vulnerability 跟踪、Ruby/TZInfo/data 补丁与历史 replay、�
 精确受支持 Ruby artifact、全部传递依赖、timezone 数据、源码/许可证/SBOM/安全、
 资源与运维所有者和完整行为证据闭合后，按已有 dependency promotion 流程接入。
 未闭合项明确保留 pending，不猜 version/hash/digest，不以“批准”代替资格。
-当前继续在冻结栈内研究能够通过相同矩阵的成熟组合；现有失败候选和默认 engine
-组合继续拒绝工作日历执行。普通官方临时依赖获取与隔离验证已获授权，不拆成新审批。
+后续 Python 双组件的实际行为支持目标已在上节明确；本节 Ruby 差异仅作历史候选
+说明，当前不推荐、不请求批准。现有失败候选和默认 engine 组合继续拒绝工作日历
+执行。普通官方临时依赖获取与隔离验证已获授权，不拆成新审批。
 
 不推荐给 BusinessTimeDelta 加定制规则修复或 fork：这增加未批准的上游维护责任，
 且没有通过剩余矩阵。启用 Advanced Spring factory 也只能解决部分 cycle 标记，
@@ -151,6 +200,7 @@ license/SBOM/vulnerability 跟踪、Ruby/TZInfo/data 补丁与历史 replay、�
 批准后才更新冻结 Tech Stack/Dependency 和相应 ADR/映射；只有实际通过门禁的精确
 bundle 才能被消费。当前无契约冲突或保护路径重叠；阻塞为真实必需资格失败。
 独立安全检查点已完成。v5/Runtime 激活、计划/可信事件、平台 occurrence、SLA/通知意图
-的执行尚未实施；独立 v5 草稿 authoring 正在按 A1 继续，见
+的执行尚未实施；独立 v5 草稿 authoring 及两项 P2 修复已完成，父线程确认独立 Astra
+复审 `69b0b34` 通过，见
 [v5 authoring](S6-v5-plugin-authoring-20261008.md)。不以诊断的 engine Task 冒充平台闭环。
 C5/S6 incomplete，S7 未启动。
