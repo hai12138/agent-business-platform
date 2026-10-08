@@ -1,4 +1,6 @@
 # Explicit development qualification overlay; original AMD64 lock stays authoritative.
+# Only tools/arm64_dev.py or the isolated smoke may supply this marker.
+name: arm64-dev-${ARM64_DEV_PROJECT:?use the validated ARM development launcher}
 services:
   platform-db:
     image: docker.io/library/postgres:16.15-alpine3.24@sha256:2c942175a1255a9abe0366e48c1b401d9f50f835b04dfea13f111609b5530df7
@@ -15,3 +17,12 @@ services:
   flowable:
     image: docker.io/flowable/flowable-rest:8.0.0@sha256:c17c32718ea3ac056002eb155d4714df75d7294dec8210f22745e7cede89df11
     platform: linux/arm64
+
+# Even a project-name override cannot select the original project's default volume names.
+volumes:
+  platform-db-data:
+    name: arm64-dev-${ARM64_DEV_PROJECT:?use the validated ARM development launcher}-platform-db-data
+  keycloak-db-data:
+    name: arm64-dev-${ARM64_DEV_PROJECT:?use the validated ARM development launcher}-keycloak-db-data
+  flowable-db-data:
+    name: arm64-dev-${ARM64_DEV_PROJECT:?use the validated ARM development launcher}-flowable-db-data

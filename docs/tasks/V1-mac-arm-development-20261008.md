@@ -150,3 +150,27 @@ the exact hash and post-commit protection verification. Next ready: use the qual
 55433 ARM test profile for already approved work; resolve C5's scoped CR/calendar gate
 and the separate ARM DSH artifact qualification before those implementations. Stop at
 this bounded handoff; no push, PR or next phase is started automatically.
+
+## Independent review correction — explicit Compose isolation
+
+Independent review of `f17b985` found one P2: direct base+ARM overlay configuration
+retained the default project and could select its original default volumes. The prior
+73/18 cases explicitly used new projects and remain valid; no old resource was modified.
+User/coordinator authorized this environment safety correction during C5 continuation.
+
+The overlay now requires an invocation marker, gives direct configuration a distinct
+`arm64-dev-` name, and explicitly names all three volumes in that namespace. The only
+supported general entry is `tools/arm64_dev.py`; it rejects original/invalid projects
+and non-owned fixture paths before Docker, clears ambient Compose/ARM overrides,
+validates the effective project/volume map and refuses existing project/volume adoption.
+The real Workflow smoke uses the same validated seam without changing its project guard,
+Runtime list, image identity or 180-second limit. Manual marker/`-p` bypass is unsupported;
+the guard does not claim to constrain a deliberate user with direct Docker access.
+
+Validation is non-destructive Compose config plus helper regressions: unmarked default
+and wrong `-p` calls fail; supported config names only new volumes; the launcher rejects
+the original project and prints no fixture secrets. No engine/container start/stop,
+permissions/data deletion or long Runtime rerun is needed for these configuration checks.
+Final command/log/XML and static/protection evidence are under
+`.local/mac-arm-dev-20261008/arm-isolation-*`. The correction's enclosing local commit is
+reported for independent re-review, separate from uncommitted approved C5 work.

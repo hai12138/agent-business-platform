@@ -4,7 +4,8 @@ import os
 import sys
 from pathlib import Path
 
-from gate_support import arm64_images, redact_output, run_runtime_gate
+import pytest
+from gate_support import arm64_compose, arm64_images, redact_output, run_runtime_gate
 
 
 def test_redaction_retains_failure_evidence_without_credentials() -> None:
@@ -54,3 +55,39 @@ def test_overlay_images_match_the_independent_qualification_lock() -> None:
     for component in ("postgres", "flowable-rest", "keycloak"):
         assert images[component] in overlay
     assert images["postgres"] in (root / "infra/compose.s1-test.arm64-dev.yaml").read_text()
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        "agent-business-platform",
+        "macresume-20261008-s1",
+        "default",
+        "",
+        "../armdev-test",
+    ],
+)
+def test_original_or_unsafe_project_is_rejected_before_docker(
+    tmp_path: Path, project: str
+) -> None:
+    with pytest.raises(ValueError, match="isolated_arm64_project_required"):
+        arm64_compose(tmp_path, project, tmp_path / "missing.env", {})
+
+
+def test_supported_composition_clears_ambient_project_overrides(tmp_path: Path) -> None:
+    fixture = tmp_path / ".local" / "compose.env"
+    fixture.parent.mkdir()
+    fixture.write_text("SYNTHETIC_FIXTURE=1\n")
+    environment = {
+        "COMPOSE_PROJECT_NAME": "agent-business-platform",
+        "ARM64_DEV_PROJECT": "original",
+        "PATH": "fixture",
+    }
+    args = arm64_compose(tmp_path, "armdev-test-isolation", fixture, environment)
+    assert args[args.index("-p") + 1] == "armdev-test-isolation"
+    assert environment == {
+        "ARM64_DEV_PROJECT": "armdev-test-isolation",
+        "PATH": "fixture",
+    }
+    with pytest.raises(ValueError, match="owned_arm64_fixture_env_required"):
+        arm64_compose(tmp_path, "armdev-test-isolation", tmp_path / "external.env", {})

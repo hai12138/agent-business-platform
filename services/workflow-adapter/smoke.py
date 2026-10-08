@@ -18,7 +18,7 @@ from typing import Any
 from uuid import uuid4
 from xml.etree import ElementTree
 
-from gate_support import arm64_images, run_runtime_gate
+from gate_support import arm64_compose, arm64_images, run_runtime_gate
 from workflow_adapter import (
     EngineRecord,
     EngineResult,
@@ -167,7 +167,7 @@ def main() -> int:
             "infra/compose.yaml",
         ]
         if args.arm64_dev:
-            compose += ["-f", "infra/compose.arm64-dev.yaml"]
+            compose = arm64_compose(ROOT, run_id, env_file, environment)
         command(compose + ["config", "--quiet"])
         created = True
         command(

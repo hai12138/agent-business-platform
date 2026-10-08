@@ -36,6 +36,35 @@ def arm64_images(root: Path) -> dict[str, str]:
     return images
 
 
+def arm64_compose(
+    root: Path, project: str, env_file: Path, environment: dict[str, str]
+) -> list[str]:
+    """The supported composition seam; reject original projects before any Docker call."""
+    if not re.fullmatch(
+        r"(?:armdev-[a-z0-9][a-z0-9-]{1,54}|wf-gate-[a-f0-9]{12})", project
+    ):
+        raise ValueError("isolated_arm64_project_required")
+    owned = (root / ".local").resolve()
+    if not env_file.resolve().is_relative_to(owned) or not env_file.is_file():
+        raise ValueError("owned_arm64_fixture_env_required")
+    for name in tuple(environment):
+        if name.startswith(("COMPOSE_", "ARM64_DEV_")):
+            del environment[name]
+    environment["ARM64_DEV_PROJECT"] = project
+    return [
+        "docker",
+        "compose",
+        "--env-file",
+        str(env_file),
+        "-p",
+        project,
+        "-f",
+        str(root / "infra/compose.yaml"),
+        "-f",
+        str(root / "infra/compose.arm64-dev.yaml"),
+    ]
+
+
 def redact_output(value: str, secrets: tuple[str, ...] = ()) -> str:
     for secret in sorted((s for s in secrets if s), key=len, reverse=True):
         value = value.replace(secret, "[REDACTED]")

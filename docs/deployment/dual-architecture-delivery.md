@@ -53,7 +53,21 @@ It requires an already owned isolated ARM test PG from
 synthetic test DSN on 55433. Keep the original 55432 resource intact. The normal command
 without `--arm64-dev` retains the original AMD64 Workflow identity.
 
-The base Compose plus `infra/compose.arm64-dev.yaml` selects native development images
-explicitly; do not change global `DOCKER_DEFAULT_PLATFORM`. New projects own new volumes.
+The only supported general ARM service entry point is:
+
+```sh
+python tools/arm64_dev.py --project armdev-<fresh-run-id> --env-file .local/<owned-run>/compose.env --service keycloak --action config
+# After reviewing the safe project/volume summary, use the same arguments with --action up.
+```
+
+It validates the project prefix and owned fixture path before Docker, clears inherited
+Compose/ARM overrides, checks effective project and explicit volume names, and refuses
+existing projects/volumes on `up`. It never prints the interpolated environment. The
+isolated Workflow smoke uses the same validated composition seam. Direct base+overlay
+invocation without its required marker fails, including a wrong `-p`; even explicit
+volume names stay in the `arm64-dev-` namespace rather than the original defaults.
+Do not bypass this entry point by manually supplying markers/project overrides. The
+marker is an invocation guard, not a security boundary against a deliberate Docker user.
+Do not change global `DOCKER_DEFAULT_PLATFORM`. New projects own new volumes.
 Rollback selects the original profile for fresh resources and retains existing evidence,
 containers, volumes and backups. Do not use prune, volume deletion or image relabeling.
