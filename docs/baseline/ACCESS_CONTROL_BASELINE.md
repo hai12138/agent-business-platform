@@ -1,5 +1,13 @@
 # Access Control Baseline
 
+CR-S6-C5-001 A1+A2+A3 (approved 2026-10-08) adds independent Human Platform actions
+`plugin_manifest` read/create/update/publish/disable and scoped Business actions
+`plugin_runtime` read/activate/suspend/resume/reconcile, `notification_intent` read.
+ADMIN_ACTIONS/bootstrap and all existing grants remain unchanged. Exact stored
+Business/version/TEST scope, original Task/Instance authority and current qualification
+intersect. A separately governed existing Service Identity is required for worker
+operations; manifest publication never impersonates a Human or authorizes execution.
+
 CR-S6-001 A1+A2+A3 (approved 2026-10-04) adds independent Platform actions
 `model_registry` read/create/update/disable and `model_policy` read/create/update.
 They require a current Human and explicit resource/environment grants; installation

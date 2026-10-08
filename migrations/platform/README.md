@@ -1,5 +1,21 @@
 # Platform identity migration
 
+## C5 Manifest journal — approved CR-S6-C5-001 A1+A2+A3
+
+0058 follows 0057 and requires existing platform Identity, Roles and Access schemas.
+It is explicitly applied by the migration operator; application startup never runs it.
+It creates only platform-owned Manifest state/revisions/published versions/receipts/Outbox.
+It does not upgrade old Blueprints, grant permissions or create Calendar/runtime/channel
+execution facts. Every accepted command advances the Manifest revision exactly once;
+publication records the new revision as its version with identical configuration digest.
+
+Operational rollback removes new authoring routes/admission and any explicitly composed
+future-only local subscription, retaining all versions/receipts/events. The restrictive
+down file is for newly owned disposable fixtures only. Run the complete down script in
+one transaction: unknown dependent objects reject it and roll back all preceding drops.
+Never use CASCADE/drop as an operational rollback. Back up the platform database before
+an operator rollout and restore to a separate owned target for verification.
+
 ## S6 model metadata — approved CR-S6-001
 
 Apply 0048_model_registry then 0049_model_policy after existing platform Identity,

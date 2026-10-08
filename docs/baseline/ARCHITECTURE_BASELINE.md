@@ -130,6 +130,17 @@ triggers and enterprise bindings remain owned by the Business Definition. Generi
 mechanism only; SLA, Calendar, Notification and Trigger behavior is expressed by typed generic
 configuration and Business bindings.
 
+CR-S6-C5-001 A1+A2+A3 (approved 2026-10-08) adds independently authorized TEST
+Manifest governance. Platform-owned 0058 stores stable Manifest ownership/current
+availability, immutable revisions/published schema versions, actor-bound command
+receipts and atomic identity-only Outbox. The existing security latch orders current
+authorization with revocation; the existing Outbox/Inbox supports explicitly registered
+local consumers. Neither metadata publication nor local event delivery qualifies runtime
+execution. Blueprint v5, execution envelopes/occurrences/notification intents and public
+engine dispatch remain deferred to the qualified runtime slice. Full Calendar qualification
+is blocked; no positive qualification issuer, execution grant, scheduler or channel sender
+is created. Existing Blueprint v1-v4, instances and ADMIN_ACTIONS/bootstrap remain unchanged.
+
 ## Knowledge and content
 
 File storage, context-bound Attachment and governed Knowledge Asset are separate layers.

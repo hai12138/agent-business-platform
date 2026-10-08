@@ -1,10 +1,17 @@
 # CR-S6-C5-001 — 通用插件运行闭环
 
-状态：**PROPOSED；未批准、未实施**。2026-10-08，Mac 恢复核验后续审批包。
+状态：**APPROVED A1+A2+A3；实施中，C5 incomplete**。2026-10-08。
+用户在主聊天明确问题“是否批准这三项变更？”后回答“批准”；协调任务传递了
+原确认问题和用户原话，并明确要求 ARM 检查点后继续实施，不再等待新的授权。
+批准范围仅为本文 A1+A2+A3：版本化插件契约、独立权限目录（不自动授予）、
+平台 journal/Outbox 持久化和既有公开运行接线。不授权真实渠道发送、模型调用或新 grants。
+实施记录：[C5 execution](S6-c5-runtime-implementation-20261008.md)。
 不改变 S6 incomplete / S7 NOT_STARTED / Gate A NOT_PASSED / Gate B NOT_STARTED。
-本轮 Mac 环境最终状态 FAIL：既有真实平台 Runtime 子套件超过原 180 秒门禁，
-详见 [恢复验证记录](V1-mac-resume-validation-20261008.md)。本 CR 的批准不能绕过该失败；
-进入实施还需环境门禁和下述日历资格通过。
+历史 Mac 恢复验证为 FAIL：既有 Runtime 超过原 180 秒门禁，详见
+[恢复验证记录](V1-mac-resume-validation-20261008.md)。后续独立
+[ARM 资格验证](V1-mac-arm-development-20261008.md)已通过全部 18 项真实 Runtime，
+没有放宽上限；检查点 `f17b985`。完整日历资格仍 BLOCKED，批准不解除该门禁。
+独立契约/权限/持久化实施继续；依赖未合格日历的冻结、激活和运行必须拒绝。
 
 ## 请求的决定及依据
 
@@ -176,3 +183,11 @@ immutable 事实与可变投影/交付状态分开，重用现有持久化 Outbo
 不批准 A1–A3：保留当前源码/契约与本次真实可行性证据，C5 执行保持 blocked；
 继续只读成熟日历方案比较，不安装/消费未准入包、不实施新权限或迁移。
 本包不授权 push/PR、PROD、真实 SSO 配置、收费或真实模型/通知发送。
+
+## 当前有界实施检查点
+
+2026-10-08 完成独立 Manifest 治理 journal/Outbox/API 小闭环，验证结果为
+PASS_WITH_LIMITATIONS；42 项新测试与 214 项受影响回归通过，迁移原子性、授权负例、
+幂等/恢复和新目标备份恢复有证据。详见本任务实施记录。此检查点不提供 Blueprint v5、
+Calendar 正向签发、Runtime 激活/occurrence、通知意图或渠道发送；本文完整 A1–A3
+Runtime 验收仍未完成。既有日历硬缺口、C5/S6 incomplete 与 Gate A/B 状态不变。

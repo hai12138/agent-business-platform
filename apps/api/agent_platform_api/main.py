@@ -93,6 +93,7 @@ from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.integration_repository import PostgresIntegrationRepository
 from .persistence.model_governance_repository import PostgresModelGovernanceRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
+from .persistence.plugin_repository import PostgresPluginRepository
 from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
     PostgresPlatformRoleRepository,
@@ -103,6 +104,10 @@ from .persistence.runtime_repository import PostgresRuntimeRepository
 from .persistence.task_command_repository import PostgresTaskCommandRepository
 from .persistence.task_repository import PostgresTaskRepository
 from .persistence.turn_repository import PostgresTurnRepository
+from .plugins.api import plugin_error
+from .plugins.api import router as plugin_router
+from .plugins.domain import PluginError
+from .plugins.service import PluginService
 from .role.api import role_error
 from .role.api import router as role_router
 from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
@@ -187,11 +192,13 @@ def create_app(
     application.include_router(conversation_action_router)
     application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
+    application.include_router(plugin_router)
     application.include_router(model_governance_router)
     application.include_router(content_router)
     application.include_router(attachment_router)
     application.include_router(instance_attachment_router)
     application.add_exception_handler(ContentError, content_error)
+    application.add_exception_handler(PluginError, plugin_error)
     application.add_exception_handler(MetadataError, metadata_error)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
@@ -242,6 +249,9 @@ def create_app(
                 build_configured_generation_service(
                     application.state.content_service, knowledge_configurations
                 )
+            )
+            application.state.plugin_service = PluginService(
+                PostgresPluginRepository(database_url), access_application
             )
             application.state.model_governance = ModelGovernanceService(
                 PostgresModelGovernanceRepository(database_url), access_application

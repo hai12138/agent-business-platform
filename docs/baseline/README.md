@@ -29,6 +29,12 @@ Frozen candidates from Published releases, and the existing Designer may expose 
 
 ## Baseline documents
 
+CR-S6-C5-001 A1+A2+A3 was explicitly approved on 2026-10-08. It authorizes versioned
+generic-plugin contracts, independently granted plugin permissions and additive platform
+journal/Outbox persistence. It does not qualify Calendar, send notifications, grant execution
+or rewrite Blueprint v1-v4. Scope and retained gates:
+`docs/tasks/CR-S6-C5-001-generic-runtime-closure.md` and its execution record.
+
 CR-S6-001 A1+A2+A3 was explicitly approved on 2026-10-04 at 04:51:11 UTC.
 It authorizes bounded Model Registry/Platform/Agent policy metadata, independent
 administration grants and additive platform persistence. Drafts remain unverified,

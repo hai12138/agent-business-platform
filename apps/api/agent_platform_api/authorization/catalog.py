@@ -56,6 +56,7 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
             ("data_egress_policy", ("read", "update")),
             ("model_registry", ("read", "create", "update", "disable")),
             ("model_policy", ("read", "create", "update")),
+            ("plugin_manifest", ("read", "create", "update", "publish", "disable")),
             ("file", ("read", "create", "disable")),
             ("knowledge_asset", ("read", "create", "update", "ingest", "disable")),
         )
@@ -70,6 +71,8 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
             ("capability_invocation", ("read", "reconcile", "compensate", "receive_event")),
             ("business_resource", ("read", "execute")),
             ("business_attachment", ("read", "attach", "detach")),
+            ("plugin_runtime", ("read", "activate", "suspend", "resume", "reconcile")),
+            ("notification_intent", ("read",)),
             (
                 "human_task",
                 (
