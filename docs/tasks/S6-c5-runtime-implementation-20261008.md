@@ -398,3 +398,34 @@ operations gates, governed issuer and the dependent runtime closure. The histori
 30-second defect is no longer the active behavior blocker. No product Runtime path,
 new grants or S7 work is admitted. Next ready is bounded provenance/NOTICE/affected-code
 qualification under existing authority, preserving every unresolved gate.
+
+## Artifact disposition, updated ARM target and real Manifest catalog
+
+Continuation after `fd28140` includes Calendar checkpoint `3e0b0b1` and is recorded in
+[S6 Calendar admission](S6-calendar-admission-20261008.md) and
+[Manifest modeling catalog](S6-plugin-modeling-catalog-20261008.md).
+An exact official ARM Python 3.12.15 research image passed bounded restart, narrow
+19 timezone checks, isolation and OOM validation; the closed full behavior matrix was
+not repeated or inherited. Five specific Debian package advisory matches are fixed,
+one MiniZip source match is not applicable and an explicit zlib issue remains unfixed.
+The new 73-query result has 26 source packages / 110 advisory entries, not 110 proven
+exploitable flaws. Actual native anyhow membership, dev-only crossbeam path, UNIC
+maintenance risk and 23 files of candidate license/data materials are recorded separately.
+
+Production Business modeling now resolves actual published Manifest metadata with
+current Human read/disable/revoke and exact-version checks, retaining execution gates.
+108 affected tests and 80 tool/negative tests passed; new actual HTTP evidence shows
+Manifest Ready while the unresolved Channel and runtime qualification still block freeze.
+No occurrence or notification execution was fabricated. The independent notification
+path has a concrete missing authoritative Channel source/owner boundary, not a blanket
+Calendar dependency. No new channel permission, missing-dependency waiver or grant exists.
+
+The human later explicitly authorized cleanup of unused test containers. After fresh
+ID/label/state/read-only mount/data/evidence verification, 127 exact stopped Calendar
+containers were removed without force or volume/image flags. All other 25 containers,
+all volumes, images, evidence, bind bundles and backups remain; exact cleanup manifests
+are retained. This newer authorization supersedes earlier retention wording only for
+those verified disposable containers. Protected 41/42/9/5/2 groups remain unchanged.
+Full Calendar/C5/S6 incomplete, S7 NOT_STARTED; no push/PR, browser, real credentials,
+model calls, notification sends or RAGFlow replacement. Specific remaining gates and
+next ready are in the two owning records; ordinary technical work remains authorized.

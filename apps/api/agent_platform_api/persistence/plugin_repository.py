@@ -76,6 +76,30 @@ class PostgresPluginRepository:
             raise PluginError("manifest_version_not_found")
         return PublishedManifest.model_validate(row)
 
+    def latest_published(self, identity: UUID) -> int | None:
+        with platform_connection(self.dsn) as connection:
+            row = connection.execute(
+                "SELECT max(version) FROM platform_plugins.manifest_version WHERE manifest_id=%s",
+                (identity,),
+            ).fetchone()
+        return None if row is None or row[0] is None else int(row[0])
+
+    def published_candidates(self, query: str) -> tuple[tuple[UUID, int], ...]:
+        """Caller holds current collection read; drafts never replace published content."""
+        with platform_connection(self.dsn) as connection:
+            rows = connection.execute(
+                "WITH selected AS (SELECT manifest_id,max(version) AS version "
+                "FROM platform_plugins.manifest_version GROUP BY manifest_id) "
+                "SELECT s.manifest_id,s.version FROM selected s "
+                "JOIN platform_plugins.manifest m ON m.id=s.manifest_id "
+                "JOIN platform_plugins.manifest_revision r "
+                "ON r.manifest_id=s.manifest_id AND r.revision=s.version "
+                "WHERE NOT m.disabled AND position(lower(%s) in "
+                "lower(r.configuration->>'name')) > 0 ORDER BY s.manifest_id LIMIT 100",
+                (query,),
+            ).fetchall()
+        return tuple((row[0], row[1]) for row in rows)
+
     def receipt(
         self, actor: UUID, operation: Operation, key: UUID
     ) -> tuple[str, ManifestReceipt] | None:

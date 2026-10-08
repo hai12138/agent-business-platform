@@ -107,6 +107,7 @@ from .persistence.turn_repository import PostgresTurnRepository
 from .plugins.api import plugin_error
 from .plugins.api import router as plugin_router
 from .plugins.domain import PluginError
+from .plugins.modeling_catalog import PluginModelingResourceCatalog
 from .plugins.service import PluginService
 from .role.api import role_error
 from .role.api import router as role_router
@@ -287,6 +288,10 @@ def create_app(
                     PostgresBusinessRepository(database_url),
                     catalog=capability_services.catalog,
                 )
+            application.state.modeling_service.resolver.catalog = PluginModelingResourceCatalog(
+                application.state.modeling_service.resolver.catalog,
+                application.state.plugin_service,
+            )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(
                     PostgresTaskRepository(database_url),
