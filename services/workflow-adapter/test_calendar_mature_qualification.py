@@ -78,7 +78,7 @@ def test_uniform_due_entry_rejects_duration_before_dependency_access(minutes: ob
     row = qualification.fixture("weekday")
     row["minutes"] = minutes
     with pytest.raises(ValueError, match="^unsupported_duration_bound$"):
-        qualification.opening_due(None, None, row)
+        qualification.opening_due(None, Path("not-read"), row)
 
 
 @pytest.mark.parametrize("start", ["1969-12-31T23:59:00+00:00", "2038-01-01T00:00:00+00:00", "2040-01-01T09:00:00+00:00", "2026-10-08T16:00:00"])
@@ -86,4 +86,23 @@ def test_uniform_due_entry_rejects_unsupported_date_before_dependency_access(sta
     row = qualification.fixture("weekday")
     row["start"] = start
     with pytest.raises(ValueError, match="^unsupported_date_range$"):
-        qualification.opening_due(None, None, row)
+        qualification.opening_due(None, Path("not-read"), row)
+
+
+@pytest.mark.parametrize("key", ["", "/etc/localtime", "../outside", "Europe/../UTC", "./UTC", "Europe//Paris", "Europe/Paris/", "Europe\\Paris"])
+def test_zone_key_rejects_before_read(tmp_path: Path, key: str) -> None:
+    with pytest.raises(ValueError, match="^invalid_timezone_key$"):
+        qualification.fixed_zone(tmp_path, key)
+
+
+def test_zone_source_rejects_symlink(tmp_path: Path) -> None:
+    root = tmp_path / "pytz/zoneinfo"
+    root.mkdir(parents=True)
+    (root / "UTC").symlink_to(tmp_path / "outside")
+    with pytest.raises(ValueError, match="^invalid_timezone_source$"):
+        qualification.fixed_zone(tmp_path, "UTC")
+
+
+def test_missing_fixed_zone_never_falls_back_to_host(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        qualification.fixed_zone(tmp_path, "UTC")

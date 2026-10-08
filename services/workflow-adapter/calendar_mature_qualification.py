@@ -1,7 +1,8 @@
 """Two exact offline Calendar specimens; never a product adapter or positive issuer.
 
 opening-hours owns interval enumeration. The diagnostic seam maps its public OPEN
-intervals through public pytz policy APIs. This adapter owns duration-to-due
+intervals through stdlib ZoneInfo with a fixed TZIF and strict UTC round trips.
+This adapter owns duration-to-due
 localization, clipping, accumulation and forward/inverse boundary selection; the library
 does not supply that complete operation. No rule parser or scheduler is implemented here.
 Native libraries remain unpromoted.
@@ -25,6 +26,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = {
@@ -76,6 +78,12 @@ for _name, _zone, _first, _last in (
     BOUNDARIES[_name] = {"zone": _zone, "rule": "24/7", "start": _first, "expected": _last, "minutes": 60}
     BOUNDARIES[_name+"_inverse"] = {"zone": _zone, "rule": "24/7", "start": _last, "expected": _first, "minutes": 60, "inverse": True}
 BOUNDARIES.update({
+    "subminute_opening": {"zone": "Africa/Monrovia", "rule": "Mo-Su 09:00-10:00", "start": "1972-01-06T09:00:00+00:00", "minutes": 30, "expected": "1972-01-06T10:14:30+00:00"},
+    "subminute_closing_inverse": {"zone": "Africa/Monrovia", "rule": "Mo-Su 09:00-10:00", "start": "1972-01-06T12:00:00+00:00", "minutes": 30, "inverse": True, "expected": "1972-01-06T10:14:30+00:00"},
+    "subminute_exact_closing": {"zone": "Africa/Monrovia", "rule": "Mo-Su 09:00-10:00", "start": "1972-01-06T09:00:00+00:00", "minutes": 60, "expected": "1972-01-06T10:44:30+00:00"},
+    "real_seconds_gap": {"zone": "Africa/Monrovia", "rule": "Fr 00:30-02:00", "start": "1972-01-06T23:00:00+00:00", "minutes": 30, "expected": "NonExistentTimeError"},
+    "negative_dst_fold": {"zone": "Europe/Dublin", "rule": "Su 01:30-04:00", "start": "2027-10-30T23:00:00+00:00", "minutes": 30, "expected": "AmbiguousTimeError"},
+    "negative_dst_gap": {"zone": "Europe/Dublin", "rule": "Su 01:30-04:00", "start": "2027-03-28T00:00:00+00:00", "minutes": 30, "expected": "NonExistentTimeError"},
     "lower_local_previous_date": {"zone": "America/New_York", "rule": "24/7", "start": "1970-01-01T00:30:00+00:00", "minutes": 30, "expected": "1970-01-01T01:00:00+00:00"},
     "lower_exact_inverse": {"zone": "America/New_York", "rule": "24/7", "start": "1970-01-01T00:30:00+00:00", "minutes": 30, "inverse": True, "expected": "1970-01-01T00:00:00+00:00"},
     "lower_outside_inverse": {"zone": "America/New_York", "rule": "24/7", "start": "1970-01-01T00:30:00+00:00", "minutes": 31, "inverse": True, "expected": "unsupported_date_range"},
@@ -234,21 +242,49 @@ def validate_request(row: dict[str, Any]) -> datetime:
     return start.astimezone(UTC)
 
 
-def utc_boundary(zone: Any, pytz: Any, local: datetime) -> tuple[datetime, datetime, Exception | None]:
+class NonExistentTimeError(ValueError):
+    """The real rule boundary has no UTC round-trip representation."""
+
+
+class AmbiguousTimeError(ValueError):
+    """The real rule boundary has two distinct UTC representations."""
+
+
+def fixed_zone(site: Path, key: str) -> tuple[ZoneInfo, str]:
+    """Read only the already verified snapshot; never consult host TZPATH/cache."""
+    if not key or any(part in ("", ".", "..") for part in key.split("/")) or "\\" in key:
+        raise ValueError("invalid_timezone_key")
+    root = site / "pytz/zoneinfo"
+    path = root / key
+    if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink():
+        raise ValueError("invalid_timezone_source")
+    # The launcher checks every byte against the pinned wheel before mounting it
+    # read-only. Bind the result to these exact TZIF bytes as well as that wheel.
+    with path.open("rb") as stream:
+        digest = hashlib.sha256(stream.read()).hexdigest()
+        stream.seek(0)
+        return ZoneInfo.from_file(stream, key=key), digest
+
+
+def utc_boundary(zone: ZoneInfo, local: datetime) -> tuple[datetime, datetime, Exception | None]:
     """Return a point or an uncertainty envelope, never choose a gap/fold policy.
 
-    The two public resolutions only establish whether a rejected *real* boundary
-    can affect consumption. They are never selected as an opening/closing instant.
+    PEP 495 fold candidates must round-trip through UTC. Deduplicate and compare
+    UTC instants, never same-zone aware datetimes (which can ignore fold).
+    Invalid candidates only bound uncertainty; they are never business instants.
     """
-    try:
-        instant = zone.localize(local, is_dst=None).astimezone(UTC)
-    except (pytz.AmbiguousTimeError, pytz.NonExistentTimeError) as error:
-        choices = [zone.localize(local, is_dst=value).astimezone(UTC) for value in (True, False)]
-        return min(choices), max(choices), error
-    return instant, instant, None
+    if local.tzinfo is not None:
+        raise ValueError("naive_rule_boundary_required")
+    choices = {local.replace(tzinfo=zone, fold=fold).astimezone(UTC) for fold in (0, 1)}
+    valid = {instant for instant in choices if instant.astimezone(zone).replace(tzinfo=None) == local}
+    if len(valid) == 1:
+        instant = next(iter(valid))
+        return instant, instant, None
+    error = AmbiguousTimeError(local.isoformat()) if valid else NonExistentTimeError(local.isoformat())
+    return min(choices), max(choices), error
 
 
-def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime, list[Any]]:
+def opening_due(library: Any, site: Path, row: dict[str, Any]) -> tuple[datetime, list[Any]]:
     """Consume disjoint UTC windows; only relevant real rule boundaries may reject.
 
     A UTC window's naive query envelope has a full day of padding on both sides.
@@ -258,7 +294,7 @@ def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime,
     All source intervals, including padding/CLOSED/repeats, count toward the bound.
     """
     start = validate_request(row)
-    zone = pytz.timezone(row["zone"])
+    zone, _digest = fixed_zone(site, row["zone"])
     calendar = library.OpeningHours(row["rule"], auto_country=False, auto_timezone=False)
     intervals: list[Any] = []
     count = 0
@@ -290,8 +326,8 @@ def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime,
         if row["inverse"]:
             source.reverse()
         for begin, end in source:
-            left = (first, first, None) if begin == query_first else utc_boundary(zone, pytz, begin)
-            right = (last, last, None) if end == query_last else utc_boundary(zone, pytz, end)
+            left = (first, first, None) if begin == query_first else utc_boundary(zone, begin)
+            right = (last, last, None) if end == query_last else utc_boundary(zone, end)
             # Even the uncertain envelope is outside this UTC consumption window.
             if right[1] <= first or left[0] >= last:
                 continue
@@ -317,6 +353,34 @@ def opening_due(library: Any, pytz: Any, row: dict[str, Any]) -> tuple[datetime,
     raise ValueError("bounded_horizon_exhausted")
 
 
+def boundary_matrix(site: Path) -> list[dict[str, Any]]:
+    """Fixed first/last wall instants; expected UTC envelopes are independent facts."""
+    rows = (
+        ("America/New_York", "2027-03-14T02:00:00", "2027-03-14T06:00:00+00:00", "2027-03-14T07:00:00+00:00", "NonExistentTimeError"),
+        ("America/New_York", "2027-03-14T02:59:59.999999", "2027-03-14T06:59:59.999999+00:00", "2027-03-14T07:59:59.999999+00:00", "NonExistentTimeError"),
+        ("America/New_York", "2027-03-14T03:00:00", "2027-03-14T07:00:00+00:00", "2027-03-14T07:00:00+00:00", None),
+        ("America/New_York", "2027-11-07T01:00:00", "2027-11-07T05:00:00+00:00", "2027-11-07T06:00:00+00:00", "AmbiguousTimeError"),
+        ("America/New_York", "2027-11-07T01:59:59.999999", "2027-11-07T05:59:59.999999+00:00", "2027-11-07T06:59:59.999999+00:00", "AmbiguousTimeError"),
+        ("America/New_York", "2027-11-07T02:00:00", "2027-11-07T07:00:00+00:00", "2027-11-07T07:00:00+00:00", None),
+        ("Africa/Monrovia", "1972-01-06T09:00:00", "1972-01-06T09:44:30+00:00", "1972-01-06T09:44:30+00:00", None),
+        ("Africa/Monrovia", "1972-01-07T00:00:00", "1972-01-07T00:00:00+00:00", "1972-01-07T00:44:30+00:00", "NonExistentTimeError"),
+        ("Africa/Monrovia", "1972-01-07T00:44:29.999999", "1972-01-07T00:44:29.999999+00:00", "1972-01-07T01:28:59.999999+00:00", "NonExistentTimeError"),
+        ("Africa/Monrovia", "1972-01-07T00:44:30", "1972-01-07T00:44:30+00:00", "1972-01-07T00:44:30+00:00", None),
+        ("Australia/Lord_Howe", "2027-04-04T01:45:00", "2027-04-03T14:45:00+00:00", "2027-04-03T15:15:00+00:00", "AmbiguousTimeError"),
+        ("Europe/Dublin", "2027-10-31T01:30:00", "2027-10-31T00:30:00+00:00", "2027-10-31T01:30:00+00:00", "AmbiguousTimeError"),
+        ("Pacific/Apia", "2011-12-30T12:00:00", "2011-12-29T22:00:00+00:00", "2011-12-30T22:00:00+00:00", "NonExistentTimeError"),
+    )
+    results = []
+    for key, local, first, last, expected_error in rows:
+        zone, digest = fixed_zone(site, key)
+        a, b, error = utc_boundary(zone, datetime.fromisoformat(local))
+        actual = [a.isoformat(), b.isoformat(), type(error).__name__ if error else None]
+        expected = [first, last, expected_error]
+        results.append({"zone": key, "local": local, "tzif_sha256": digest, "actual": actual,
+                        "expected": expected, "status": "PASS" if actual == expected else "FAIL"})
+    return results
+
+
 def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
     guard_child(site)
     sys.path.insert(0, str(site))
@@ -327,10 +391,17 @@ def specimen(site: Path, candidate: str, name: str) -> dict[str, Any]:
     for module in (pytz, library):
         if module.__file__ is None or not Path(module.__file__).resolve().is_relative_to(site):
             raise ValueError("candidate_import_origin_mismatch")
-    if name == "behavior_matrix":
-        cases = [evaluate_case(site, candidate, case, library, pytz) for case in ORIGINAL+EXTRA]
-        return {"case": name, "status": "PASS" if all(case["status"] == "PASS" for case in cases) else "FAIL",
+    if name in ("behavior_matrix", "timezone_mapping"):
+        names = ORIGINAL+EXTRA if name == "behavior_matrix" else (
+            "subminute_opening", "subminute_closing_inverse", "subminute_exact_closing",
+            "real_seconds_gap", "negative_dst_fold", "negative_dst_gap")
+        cases = [evaluate_case(site, candidate, case, library, pytz) for case in names]
+        boundaries = boundary_matrix(site)
+        return {"case": name,
                 "cases": cases, "count": len(cases), "shared_process": True,
+                "boundaries": boundaries, "boundary_count": len(boundaries),
+                "status": "PASS" if all(case["status"] == "PASS" for case in cases+boundaries) else "FAIL",
+                "timezone_mapping": "stdlib ZoneInfo.from_file; strict fold/UTC round trip",
                 "limits": "entire matrix retains 3s wall / 2s CPU / 64KiB, no per-case reset"}
     return evaluate_case(site, candidate, name, library, pytz)
 
@@ -381,10 +452,11 @@ def evaluate_case(site: Path, candidate: str, name: str, library: Any, pytz: Any
             first = datetime.fromisoformat(row["start"]).astimezone(zone)
             actual = next(item[0] for item in calendar.intervals(first, first + timedelta(days=2)) if item[2] == library.State.OPEN)
         elif candidate == "opening":
-            actual, intervals = opening_due(library, pytz, row)
+            result["tzif_sha256"] = fixed_zone(site, row["zone"])[1]
+            actual, intervals = opening_due(library, site, row)
             result["public_intervals_utc"] = [[a.isoformat(), b.isoformat()] for a, b in intervals]
             if name == "deterministic_replay":
-                replay, _ = opening_due(library, pytz, row)
+                replay, _ = opening_due(library, site, row)
                 result["replay"] = replay.isoformat()
                 if replay != actual:
                     raise ValueError("replay_changed")
@@ -455,7 +527,7 @@ def main() -> int:
     behavior = [row for row in results if row["case"] not in RAW]
     report = {"status": "PASS_WITH_LIMITATIONS" if all(row["status"] == "PASS" for row in behavior) else "FAIL", "candidate": args.candidate, "cases": results, "behavior_passed": sum(row["status"] == "PASS" for row in behavior), "behavior_failed": sum(row["status"] == "FAIL" for row in behavior), "pins": PINS[args.candidate], "limits": LIMITS, "production_consumption": False, "platform_qualification_issuer": False, "full_qualification": False, "diagnostic_interval_basis": "elapsed UTC duration within library-produced intervals"}
     report.update(full_matrix=args.only is None and not blocked_by, behavior_blocked=sum(row["status"] == "BLOCKED" for row in behavior), output_directory=str(output), memory_limit="postrun observation only; Darwin rlimit and sandbox ps unavailable")
-    report["behavior_path"] = "public naive interval enumeration + explicit pytz policy" if args.candidate == "opening" else "public CustomBusinessHour"
+    report["behavior_path"] = "public naive intervals + fixed-TZIF ZoneInfo strict UTC round trip" if args.candidate == "opening" else "public CustomBusinessHour"
     (output / "behavior-result.json").write_text(json.dumps(report, indent=2) + "\n")
     return 0 if report["status"] == "PASS_WITH_LIMITATIONS" else 1
 

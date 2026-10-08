@@ -260,6 +260,30 @@ def child(args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
         return record
     sys.path.insert(0, str(Path(__file__).parent))
     import calendar_mature_qualification as mature
+    if args.child == "snapshot_roundtrip":
+        # Both immutable sites belong only to this synthetic read-only bundle.
+        # Verify both before installing the audit boundary and importing native code.
+        sites = {snapshot: verify_site(ROOT / ".local" / (args.arch+"-"+snapshot),
+                                      pins(profile, args.arch, snapshot))
+                 for snapshot in profile["pytz_snapshots"]}
+        mature.guard_child(ROOT / ".local")
+        sys.path.insert(0, str(site))
+        opening_hours = importlib.import_module("opening_hours")
+        if opening_hours.__file__ is None or not Path(opening_hours.__file__).resolve().is_relative_to(site):
+            raise ValueError("import_origin_mismatch")
+        results = []
+        for snapshot in ("2024.2", "2026.5", "2024.2"):
+            row = {**mature.fixture("weekday"), "zone": "America/Asuncion",
+                   "start": "2025-04-07T12:00:00+00:00", "minutes": 60,
+                   "expected": "2025-04-07T14:00:00+00:00" if snapshot == "2024.2" else "2025-04-07T13:00:00+00:00"}
+            due, _ = mature.opening_due(opening_hours, sites[snapshot], row)
+            results.append({"snapshot": snapshot, "tzif_sha256": mature.fixed_zone(sites[snapshot], row["zone"])[1],
+                            "actual": due.isoformat(), "expected": row["expected"],
+                            "status": "PASS" if due.isoformat() == row["expected"] else "FAIL"})
+        record.update(cases=results, shared_process=True,
+                      timezone_mapping="stdlib ZoneInfo.from_file; strict fold/UTC round trip",
+                      status="PASS" if all(result["status"] == "PASS" for result in results) else "FAIL")
+        return record
     if args.child in ("snapshot_replay", "subminute_precision"):
         mature.guard_child(site)
         sys.path.insert(0, str(site))
@@ -283,12 +307,14 @@ def child(args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
             row = {**mature.fixture("weekday"), "zone": "Africa/Monrovia", "rule": "Mo-Su 09:00-10:00",
                    "start": "1972-01-06T09:00:00+00:00", "minutes": 30, "expected": expected}
             record.update(tzif_sha256=hashlib.sha256(tzfile.read_bytes()).hexdigest(),
-                          exact_tzif_opening=opening.isoformat(), raw_qualification_defect=True)
+                          exact_tzif_opening=opening.isoformat(), retained_precision_counterexample=True)
         else:
             row = {**mature.fixture("weekday"), "zone": "America/Asuncion", "start": "2025-04-07T12:00:00+00:00", "minutes": 60,
                    "expected": "2025-04-07T14:00:00+00:00" if args.snapshot == "2024.2" else "2025-04-07T13:00:00+00:00"}
-        due, _ = mature.opening_due(opening_hours, pytz, row)
+        due, _ = mature.opening_due(opening_hours, site, row)
         record.update(input=row, snapshot=args.snapshot, pytz_data=pytz.OLSON_VERSION,
+                      tzif_sha256=mature.fixed_zone(site, row["zone"])[1],
+                      timezone_mapping="stdlib ZoneInfo.from_file; strict fold/UTC round trip",
                       actual=due.isoformat(), status="PASS" if due.isoformat() == row["expected"] else "FAIL")
     else:
         record.update(mature.specimen(site, "opening", args.child))
@@ -342,7 +368,7 @@ def main() -> int:
     profile = json.loads(LOCK.read_text())
     sys.path.insert(0, str(Path(__file__).parent))
     import calendar_mature_qualification as mature
-    allowed = mature.ORIGINAL+mature.EXTRA+("behavior_matrix", "kernel_guards", "memory_limit", "pids_limit", "wall_limit", "closed_output_wait", "cpu_limit", "output_limit", "inventory", "native_links", "snapshot_replay", "subminute_precision")
+    allowed = mature.ORIGINAL+mature.EXTRA+("behavior_matrix", "timezone_mapping", "kernel_guards", "memory_limit", "pids_limit", "wall_limit", "closed_output_wait", "cpu_limit", "output_limit", "inventory", "native_links", "snapshot_replay", "snapshot_roundtrip", "subminute_precision")
     if any(name is not None and name not in allowed for name in (args.child, args.only)):
         parser.error("closed qualification case required")
     if args.child:
