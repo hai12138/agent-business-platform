@@ -1,5 +1,18 @@
 # Access Control Baseline
 
+CR-S6-LOCAL-MODEL-001 A1+A2+A3 (approved 2026-10-08) adds independent Human
+Platform actions `model_credential` read/provision/use/revoke and
+`model_registry` test_connection for the bounded TEST credential child. The Registry
+remains ownerless; the child uses its persisted immutable Human owner. First provision
+checks read/provision/use with no child owner, requiring matching ALL or explicit-ID
+grants; it cannot borrow prospective ownership to satisfy SELF. Generic absent-child
+use is denied. Registry read/update intersections and the security transaction latch
+remain mandatory. ADMIN_ACTIONS/bootstrap and existing grants do not expand.
+`test_connection` advisory checks permissions for both new tests and saved-result reads;
+new tests separately require an enabled current Registry/generation. Disabled targets
+retain authorized read/revoke and historical test reads. See
+`contracts/model-credentials.v1.md`. Actual TLS/identity/provider admission is separate.
+
 CR-S6-C5-001 A1+A2+A3 (approved 2026-10-08) adds independent Human Platform actions
 `plugin_manifest` read/create/update/publish/disable and scoped Business actions
 `plugin_runtime` read/activate/suspend/resume/reconcile, `notification_intent` read.

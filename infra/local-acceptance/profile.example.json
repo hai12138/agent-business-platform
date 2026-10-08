@@ -23,5 +23,5 @@
   },
   "issuer": "https://identity.acceptance.invalid:19445/realms/local-acceptance-manual",
   "provider_transport": "synthetic",
-  "secret_store": {"mode": "ephemeral_process", "approval": "PROPOSED"}
+  "secret_store": {"mode": "ephemeral_process", "approval": "DEVELOPMENT_APPROVED"}
 }

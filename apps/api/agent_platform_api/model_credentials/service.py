@@ -69,7 +69,15 @@ class ModelCredentialService:
                 subject, "model_credential", operation, registry_id, owner_id, trace
             )
         if operation in ("provision", "test"):
-            self.authority.require(subject, "model_credential", "use", registry_id, owner_id, trace)
+            self.authority.require(
+                subject,
+                "model_credential",
+                "use",
+                registry_id,
+                owner_id,
+                trace,
+                initial_provision=operation == "provision" and owner_id is None,
+            )
         if operation == "test":
             self.authority.require(
                 subject, "model_registry", "test_connection", registry_id, owner_id, trace
@@ -154,7 +162,7 @@ class ModelCredentialService:
                 self._require(
                     subject,
                     registry_id,
-                    binding.owner_id if binding else subject.id,
+                    binding.owner_id if binding else None,
                     trace,
                     operation="provision",
                 )

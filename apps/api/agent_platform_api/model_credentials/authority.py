@@ -40,9 +40,18 @@ class PlatformCredentialAuthority:
         registry_id: UUID,
         owner_id: UUID | None,
         trace: UUID,
+        *,
+        initial_provision: bool = False,
     ) -> None:
+        prospective_use = (
+            initial_provision
+            and resource == "model_credential"
+            and action == "use"
+            and owner_id is None
+        )
         if (
-            subject.kind is not SubjectKind.HUMAN
+            (initial_provision and not prospective_use)
+            or subject.kind is not SubjectKind.HUMAN
             or resource not in _ACTIONS
             or action not in _ACTIONS[resource]
             or (owner_id is not None and owner_id != subject.id)
@@ -50,6 +59,7 @@ class PlatformCredentialAuthority:
                 resource == "model_credential"
                 and owner_id is None
                 and action not in ("read", "provision")
+                and not prospective_use
             )
         ):
             raise AccessDeniedError()

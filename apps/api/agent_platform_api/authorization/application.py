@@ -25,6 +25,8 @@ from .domain import (
 )
 from .engine import policy_boundaries_match
 from .errors import AccessDeniedError
+from .model_advisory import intersections as model_intersections
+from .model_advisory import restrict as model_restrict
 from .repository import AccessRepository, PolicySnapshot, PrincipalDirectory
 from .service import AuthorizationService, validate_policy
 
@@ -252,13 +254,30 @@ class AccessApplication:
         principal = self.directory.principal(subject)
         if not snapshot.initialized:
             principal = replace(principal, facts_complete=False)
-        context = AuthorizationContext(principal, operation.action, self._resource(operation))
+        resource = model_restrict(self._resource(operation), operation.action, subject)
+        context = AuthorizationContext(principal, operation.action, resource)
         attribution = current_event_context()
         trace_id = str(attribution.trace_id) if attribution is not None else str(uuid4())
         try:
             decision = self.authorization.authorize(
                 context, snapshot.policies, policy_version=snapshot.version, trace_id=trace_id
             )
+            if decision.allowed:
+                for action, related in model_intersections(resource, operation.action):
+                    additional = self.authorization.authorize(
+                        AuthorizationContext(principal, action, related),
+                        snapshot.policies,
+                        policy_version=snapshot.version,
+                        trace_id=trace_id,
+                    )
+                    if not additional.allowed:
+                        decision = replace(
+                            decision,
+                            decision=DecisionEffect.DENY,
+                            decision_code=additional.decision_code,
+                            reason="Access denied.",
+                        )
+                        break
         except Exception:
             # An unavailable engine never turns into ALLOW or an unaudited successful command.
             decision = AuthorizationDecision(

@@ -1,0 +1,105 @@
+"""Explicit operator launcher for one local HTTPS TEST process; never auto-started.
+
+No migrations, identities, grants or provider transport are installed. TLS material is
+read only when the operator runs this entry point with their explicitly selected files.
+"""
+
+import argparse
+import ssl
+from urllib.parse import urlsplit
+
+import uvicorn
+
+
+def verify_server_tls(origin: str, certificate: str, private_key: str) -> int:
+    """Verify the configured certificate with standard TLS and the runtime trust store.
+
+    Memory BIOs perform an ordinary client/server TLS handshake without network/DNS.
+    This verifies this Python runtime's chain/hostname/expiry, not browser trust or login.
+    """
+    parsed = urlsplit(origin)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or "?" in origin
+        or "#" in origin
+        or "\\" in origin
+        or any(char.isspace() for char in origin)
+        or parsed.port is None
+        or not 1024 <= parsed.port <= 65535
+    ):
+        raise ValueError("local_https_origin_required")
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(certificate, private_key)
+    client_context = ssl.create_default_context()
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    client_in, client_out, server_in, server_out = (ssl.MemoryBIO() for _ in range(4))
+    client = client_context.wrap_bio(client_in, client_out, server_hostname=parsed.hostname)
+    server = server_context.wrap_bio(server_in, server_out, server_side=True)
+    client_ready = server_ready = False
+    for _ in range(20):
+        for endpoint, done in ((client, client_ready), (server, server_ready)):
+            if done:
+                continue
+            try:
+                endpoint.do_handshake()
+                if endpoint is client:
+                    client_ready = True
+                else:
+                    server_ready = True
+            except ssl.SSLWantReadError:
+                pass
+        for outgoing, incoming in ((client_out, server_in), (server_out, client_in)):
+            if outgoing.pending:
+                incoming.write(outgoing.read())
+        if client_ready and server_ready:
+            return parsed.port
+    raise ValueError("local_tls_verification_incomplete")
+
+
+def configured_server(origin: str, certificate: str, private_key: str) -> uvicorn.Server:
+    port = verify_server_tls(origin, certificate, private_key)
+    from .main import create_production_app
+
+    application = create_production_app(model_credentials_enabled=True)
+    return uvicorn.Server(
+        uvicorn.Config(
+            application,
+            host="127.0.0.1",
+            port=port,
+            workers=1,
+            reload=False,
+            proxy_headers=False,
+            forwarded_allow_ips="",
+            access_log=False,
+            log_level="warning",
+            ssl_certfile=certificate,
+            ssl_keyfile=private_key,
+        )
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Explicit local single-process TEST HTTPS server")
+    parser.add_argument("--origin", required=True)
+    parser.add_argument("--certificate", required=True)
+    parser.add_argument("--private-key", required=True)
+    args = parser.parse_args()
+    try:
+        server = configured_server(args.origin, args.certificate, args.private_key)
+        server.run()
+        return 0 if server.started else 2
+    except Exception:
+        # Never print connection settings, TLS key paths, request values or tracebacks.
+        print("local_credential_server_unavailable")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

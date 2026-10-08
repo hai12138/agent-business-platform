@@ -90,3 +90,16 @@ closed TEST/local-intent configuration and atomic command completeness.
 Down is transactional/RESTRICT and is for owned disposable fixtures only. Unknown
 dependents stop and roll back down. Operational rollback disables admission and retains
 all Channel/history/Outbox data; no shared database or old volume reset is authorized.
+
+## 0061 TEST process-memory credential metadata
+
+Approved CR-S6-LOCAL-MODEL-001 adds seven `platform_model_credentials` tables through
+`ModelCredentialMigrationRunner`, explicitly after model governance/identity migrations.
+0060 remains reserved for the separate unapplied local-notification draft; 0061 has no
+0060 dependency. No migration is registered for automatic startup or grants rights.
+Only non-secret owner/generation/revision/test/receipt/Outbox facts persist. All seven
+tables reject TRUNCATE; source checks and deferred journal constraints reject incomplete
+commands. Down uses RESTRICT and a single transaction, for owned disposable fixtures
+only. Operational rollback disables admission and retains evidence; it does not run down.
+Actual synthetic PG up/down, late unknown-view rollback and populated seven-table
+backup/restore are recorded in `docs/tasks/S6-model-shared-integration-20261008.md`.

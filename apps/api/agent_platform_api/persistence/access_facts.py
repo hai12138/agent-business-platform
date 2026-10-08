@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from agent_platform_api.authorization.catalog import ACTION_CATALOG
 from agent_platform_api.authorization.domain import (
     MembershipFacts,
+    ModelAdvisoryFacts,
     PermissionDomain,
     PrincipalFacts,
     ResourceFacts,
@@ -209,6 +210,8 @@ class PostgresPrincipalDirectory:
             administrative_lifecycle=administrative,
             facts_complete=False,
         )
+        if resource_type in ("model_registry", "model_policy", "model_credential"):
+            return self._model_resource(resource_type, resource_id, environment, missing)
         if resource_type not in _PLATFORM_TYPES:
             # Runtime resources require their future authoritative directory, never invented facts.
             return missing
@@ -220,7 +223,10 @@ class PostgresPrincipalDirectory:
                 administrative_lifecycle=administrative,
             )
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
-            row = connection.execute(_RESOURCE_QUERIES[resource_type], (resource_id,)).fetchone()
+            statement = _RESOURCE_QUERIES.get(resource_type)
+            if statement is None:
+                return missing
+            row = connection.execute(statement, (resource_id,)).fetchone()
             if row is None:
                 return missing
             owner = None
@@ -269,6 +275,55 @@ class PostgresPrincipalDirectory:
                 owner=owner,
                 administrative_lifecycle=administrative,
                 facts_complete=complete,
+            )
+
+    def _model_resource(
+        self, kind: str, identity: UUID | None, environment: str, missing: ResourceFacts
+    ) -> ResourceFacts:
+        if identity is None:
+            return (
+                missing
+                if kind == "model_credential"
+                else ResourceFacts(kind, PermissionDomain.PLATFORM, environment=environment)
+            )
+        table = (
+            "platform_model_governance.policy"
+            if kind == "model_policy"
+            else "platform_model_governance.registry"
+        )
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            available = connection.execute("SELECT to_regclass(%s) AS name", (table,)).fetchone()
+            if available is None or available["name"] is None:
+                return missing
+            # Selection is closed above; every external identifier is bound.
+            row = connection.execute(
+                "SELECT id,environment,disabled FROM " + table + " WHERE id=%s", (identity,)
+            ).fetchone()
+            if row is None:
+                return missing
+            child_exists: bool | None = None
+            owner = None
+            if kind != "model_policy":
+                available = connection.execute(
+                    "SELECT to_regclass('platform_model_credentials.owner') AS name"
+                ).fetchone()
+                if available is not None and available["name"] is not None:
+                    child = connection.execute(
+                        "SELECT owner_id FROM platform_model_credentials.owner "
+                        "WHERE registry_id=%s",
+                        (identity,),
+                    ).fetchone()
+                    child_exists = child is not None
+                    if child is not None:
+                        owner = Subject(child["owner_id"], SubjectKind.HUMAN)
+            return ResourceFacts(
+                kind,
+                PermissionDomain.PLATFORM,
+                identity,
+                row["environment"],
+                owner=owner if kind == "model_credential" else None,
+                facts_complete=kind != "model_credential" or child_exists is not None,
+                model_advisory=ModelAdvisoryFacts(row["disabled"], child_exists, owner),
             )
 
 

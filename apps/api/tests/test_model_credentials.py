@@ -209,6 +209,8 @@ class Authority:
         registry_id: UUID,
         owner_id: UUID | None,
         trace: UUID,
+        *,
+        initial_provision: bool = False,
     ) -> None:
         self.calls.append((resource, action))
         if (resource, action) in self.denied:

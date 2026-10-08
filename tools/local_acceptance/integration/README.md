@@ -114,3 +114,44 @@ owner's manifest. Their four exact hashes are recorded in the task record. Snaps
 availability is no longer a blocker. Public catalog/migration/main remain serial owner
 work; missing real admission/transport and local deployment remain implementation work,
 not evidence of completed real integration.
+
+## Shared integration checkpoint (2026-10-08)
+
+The numbered list above preserves the original isolated handoff. Shared implementation
+now registers the five independent rights, authoritative model/credential advisory facts,
+closed route admission, 16 KiB outer buffering and private error handling. The seven-table
+candidate is promoted to explicit `0061_model_credentials` (0060 belongs to an unapplied
+Runtime draft). The original candidate file is retained as provenance, not an alternate
+migration to apply. Default application composition remains unconfigured.
+
+`python -m agent_platform_api.local_credential_server --origin <HTTPS_API_ORIGIN>
+--certificate <OPERATOR_CERTIFICATE> --private-key <OPERATOR_TLS_KEY>` is an explicit
+launcher only. It validates the certificate with standard Python TLS via socketless
+MemoryBIO before assembly, binds loopback, forces one worker/no reload, disables proxy
+headers and access logs, and installs no provider transport. Every factory instance now
+exposes health and authenticated OpenAPI annotations. No command here has been run with
+real TLS material. Python trust does not prove browser or Node trust/DNS/login.
+
+First provision no longer fabricates a child owner. Its read/provision/use grants must
+match ALL or the explicit Registry ID; generic use of an absent child still denies.
+Saved-test permission reads remain available on disabled models while new-test commands
+remain blocked. Synthetic integration tests cover real PG/security latch/HTTP outcomes,
+unknown-view restrictive down rollback and populated backup/restore. See the active
+`docs/tasks/S6-model-shared-integration-20261008.md` record for exact evidence and limits.
+
+The next concrete deployment profile uses Web/API/Identity HTTPS origins with suggested
+ports 19443/19444/19445 and new PG ports 55434/55435 (availability unverified). Use
+Web `VITE_DATA_MODE=api`, `VITE_API_BASE_URL=/api`, exact issuer/public client and
+Code+PKCE S256; API retains exact issuer/audience and TEST authorization. Web proxies
+only `/api` to the selected HTTPS API with normal certificate validation. No new CORS,
+HTTP issuer exception or proxy trust is needed. The example `.invalid` hosts cannot start
+a real session. Separate Web HTTPS proxy, native Keycloak HTTPS, bounded fresh-resource
+startup and explicit identity preparation are still implementation/deployment prerequisites.
+
+Operator decisions still required: controlled HTTPS names and resolution, trusted
+certificate route/authorized paths, creation of fresh isolated resources, exact nominated
+issuer/subject and finite TEST grants. No password/API Key is requested in chat or CLI.
+Provider/model, tariff/currency/budget, destination, synthetic outbound content, attempt
+limit and expiry are separate real-call admission decisions. The preflight now records
+development approval while keeping deployment unverified and real_calls_allowed=false;
+its JSON approval text can never grant runtime authority.

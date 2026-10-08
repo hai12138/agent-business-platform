@@ -1,9 +1,10 @@
 # TEST model credentials v1 — integration candidate
 
 Authority: approved development CR-S6-LOCAL-MODEL-001. This additive contract describes
-the isolated implementation, not a mounted production endpoint or real-provider proof.
-The integration owner must merge the catalog, HTTP admission, storage and composition
-changes in `tools/local_acceptance/integration/README.md` before using these endpoints.
+the integrated TEST boundary. Default composition remains unconfigured; the explicit
+single-process HTTPS launcher opts in. Migration 0061, catalog/advisory and real
+AccessMiddleware integration have synthetic PostgreSQL evidence. This is not real-provider
+or actual TLS/login proof; see `tools/local_acceptance/integration/README.md`.
 Existing model governance metadata/draft semantics are unchanged.
 
 ## Resource and authorization
@@ -23,6 +24,12 @@ all these decisions is the parent registry ID. No permission is created by this 
 The shared ID does not share ownership facts: Registry retains the existing global
 metadata resource's ownerless facts. Only the credential child carries its Human owner;
 credential ownership cannot satisfy a parent Registry `self_owned` grant.
+Before the first binding, child read/provision/use checks have no owner. Matching ALL
+or explicit Registry-ID grants are required; SELF cannot infer the prospective owner.
+The internal first-provision use check does not admit generic use of an absent child.
+The `test_connection` advisory denotes the required permission intersection for both
+new tests and saved-result reads. It can allow on a disabled model; service and Web
+new-test guards independently require the current enabled revision/generation.
 
 ## HTTP and request handling
 

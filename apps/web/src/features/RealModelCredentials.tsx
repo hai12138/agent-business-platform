@@ -23,7 +23,7 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
   const revoke=useAccessGrant({resource_type:'model_credential',action:'revoke',resource_id:row.id});
   const testConnection=useAccessGrant({resource_type:'model_registry',action:'test_connection',resource_id:row.id});
   const readable=credentialTargetAllows(row,'read')&&registryRead&&credentialRead;
-  const writable=credentialTargetAllows(row,'provision')&&readable&&registryUpdate&&provision&&use&&!denied;
+  const writable=credentialTargetAllows(row,'provision')&&readable&&registryUpdate&&provision&&(state?.status==='missing'||use)&&!denied;
   const testable=credentialTargetAllows(row,'test')&&readable&&use&&testConnection;
   const secureEntry=typeof window!=='undefined'&&window.location.protocol==='https:'&&window.isSecureContext;
   const clearSecret=useCallback(()=>{if(secretInput.current)secretInput.current.value='';setHasSecret(false);setReason('');},[]);

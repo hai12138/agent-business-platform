@@ -264,3 +264,10 @@ error-redaction/single-process and real manual-test requirements remain unverifi
 Next ready: the integration owner applies this correction together with the original
 checkpoint and reviews the source-of-truth-safe authorization and recovery changes before
 enabling any credential endpoint. Stop after the local corrective checkpoint.
+
+## Shared integration continuation
+
+The three isolated commits were cherry-picked as a054797/6337d91/7597183 on the main
+task branch. `S6-model-shared-integration-20261008.md` is the current implementation
+record for catalog/middleware/PG/launcher integration and its limitations. The historical
+isolation-only statements above describe that earlier checkpoint, not current readiness.

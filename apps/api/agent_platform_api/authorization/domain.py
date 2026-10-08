@@ -87,6 +87,15 @@ class HumanTaskFacts:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelAdvisoryFacts:
+    """Current registry/child facts for action-aware UI decisions, never caller claims."""
+
+    registry_disabled: bool
+    credential_exists: bool | None = None
+    credential_owner: Subject | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ResourceFacts:
     resource_type: str
     domain: PermissionDomain
@@ -102,6 +111,7 @@ class ResourceFacts:
     human_task: HumanTaskFacts | None = None
     administrative_lifecycle: bool = False
     facts_complete: bool = True
+    model_advisory: ModelAdvisoryFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,20 @@
+-- Disposable owned fixtures only. Operational rollback retains all credential history.
+ALTER TABLE platform_model_credentials.owner DROP CONSTRAINT owner_current_revision;
+ALTER TABLE platform_model_credentials.connection_test DROP CONSTRAINT test_current_revision;
+DROP TABLE platform_model_credentials.outbox RESTRICT;
+DROP TABLE platform_model_credentials.command_receipt RESTRICT;
+DROP TABLE platform_model_credentials.test_revision RESTRICT;
+DROP TABLE platform_model_credentials.connection_test RESTRICT;
+DROP TABLE platform_model_credentials.binding_revision RESTRICT;
+DROP TABLE platform_model_credentials.generation RESTRICT;
+DROP TABLE platform_model_credentials.owner RESTRICT;
+DROP FUNCTION platform_model_credentials.atomic_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.event_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.receipt_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.test_revision_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.test_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.binding_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.generation_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.owner_guard() RESTRICT;
+DROP FUNCTION platform_model_credentials.immutable() RESTRICT;
+DROP SCHEMA platform_model_credentials RESTRICT;

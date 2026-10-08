@@ -67,6 +67,9 @@ from .integrations.api import capability_error
 from .integrations.api import router as integration_router
 from .integrations.registry import IntegrationRegistry
 from .integrations.settings import read_integration_settings
+from .model_credentials.api import router as model_credential_router
+from .model_credentials.composition import build_model_credentials
+from .model_credentials.service import ModelCredentialService
 from .model_governance.api import metadata_error
 from .model_governance.api import router as model_governance_router
 from .model_governance.domain import MetadataError
@@ -143,13 +146,18 @@ def create_app(
     agent_runtime_services: AgentRuntimeServices | None = None,
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
+    model_credentials: ModelCredentialService | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
     if agent_runtime_services is not None and access_application is None:
         raise ValueError(
             "Agent Runtime composition requires an authenticated access application"
         )
+    if model_credentials is not None and access_application is None:
+        raise ValueError("Model credentials require authenticated application composition")
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
+    if model_credentials is not None:
+        application.state.model_credentials = model_credentials
     if identity_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
         if database_url:
@@ -202,6 +210,7 @@ def create_app(
     application.include_router(channel_router)
     application.include_router(plugin_router)
     application.include_router(model_governance_router)
+    application.include_router(model_credential_router)
     application.include_router(content_router)
     application.include_router(attachment_router)
     application.include_router(instance_attachment_router)
@@ -389,6 +398,8 @@ def create_app(
     application.add_exception_handler(OrganizationConflictError, organization_conflict)
     for error_type in (RoleConflictError, RoleNotFoundError, RoleValidationError):
         application.add_exception_handler(error_type, role_error)
+    application.add_api_route("/health", health, methods=["GET"], response_model=HealthResponse)
+    application.openapi = lambda: secured_openapi(application)  # type: ignore[method-assign]
     return application
 
 
@@ -439,31 +450,38 @@ async def organization_conflict(_request: Request, _error: Exception) -> JSONRes
 def create_production_app(
     *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
+    model_credentials_enabled: bool = False,
 ) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
     access = build_access_application_from_environment()
+    credentials = None
+    if model_credentials_enabled:
+        if access is None or access.environment != "TEST":
+            raise ValueError("TEST authenticated single-process profile required")
+        credentials = build_model_credentials(
+            os.environ["PLATFORM_DATABASE_URL"], access,
+            worker_processes=1, reload_enabled=False,
+        )
     application = create_app(
         access_application=access, knowledge_configurations=knowledge_configurations,
-        knowledge_profiles=knowledge_profiles,
+        knowledge_profiles=knowledge_profiles, model_credentials=credentials,
     )
     if access is None:
         application.add_middleware(AccessMiddleware, access=None)
     return application
 
 
-app = create_production_app()
-
-
-@app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Return process health without exposing dependency or secret details."""
     return {"status": "ok", "phase": "S0"}
 
 
-def secured_openapi() -> dict[str, object]:
+def secured_openapi(application: FastAPI) -> dict[str, object]:
     from fastapi.openapi.utils import get_openapi
 
-    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    schema = get_openapi(
+        title=application.title, version=application.version, routes=application.routes
+    )
     schema.setdefault("components", {}).setdefault("securitySchemes", {})[
         "PlatformBearer"
     ] = {
@@ -477,4 +495,4 @@ def secured_openapi() -> dict[str, object]:
     return schema
 
 
-app.openapi = secured_openapi  # type: ignore[method-assign]
+app = create_production_app()

@@ -133,7 +133,7 @@ def test_owned_child_grants_do_not_replace_parent_update_authority(
                 id=uuid4(),
                 action=action,
                 resource_type="model_credential",
-                scope=DataScope.SELF_OWNED,
+                scope=DataScope.SELF_OWNED if operation == "revoke" else DataScope.ALL,
             )
             for action in ("read", "provision", "use", "revoke")
         ),
@@ -169,7 +169,7 @@ def test_owned_child_grants_do_not_replace_parent_update_authority(
             )
     assert (repository.record, repository.binding, repository.commands) == before
     child = next(c for c in engine.contexts if c.resource.resource_type == "model_credential")
-    assert child.resource.owner == subject
+    assert child.resource.owner == (subject if operation == "revoke" else None)
     assert state.audits[-1].action == "update"
     assert state.audits[-1].resource_type == "model_registry"
     assert state.audits[-1].decision_code == "facts_unavailable"
@@ -213,3 +213,43 @@ def test_unknown_or_ownerless_secret_use_is_rejected_before_engine(action: str) 
     with pytest.raises(AccessDeniedError):
         authority.require(subject, "model_credential", action, uuid4(), None, uuid4())
     assert not engine.contexts
+
+
+@pytest.mark.parametrize(
+    "scope", [DataScope.SELF_OWNED, DataScope.ALL, DataScope.EXPLICIT_RESOURCES]
+)
+def test_first_use_grant_never_borrows_prospective_owner(scope: DataScope) -> None:
+    authority, state, engine, subject = fixture()
+    registry = uuid4()
+    state.policies = (
+        replace(
+            state.policies[0],
+            action="use",
+            resource_type="model_credential",
+            scope=scope,
+            resource_ids=(registry,) if scope is DataScope.EXPLICIT_RESOURCES else (),
+        ),
+    )
+    if scope is DataScope.SELF_OWNED:
+        with pytest.raises(AccessDeniedError):
+            authority.require(
+                subject, "model_credential", "use", registry, None, uuid4(), initial_provision=True
+            )
+        assert not engine.contexts
+    else:
+        authority.require(
+            subject, "model_credential", "use", registry, None, uuid4(), initial_provision=True
+        )
+        assert engine.contexts[-1].resource.owner is None
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, "model_credential", "use", registry, None, uuid4())
+    with pytest.raises(AccessDeniedError):
+        authority.require(
+            subject,
+            "model_credential",
+            "use",
+            registry,
+            subject.id,
+            uuid4(),
+            initial_provision=True,
+        )

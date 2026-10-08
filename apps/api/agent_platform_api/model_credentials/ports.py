@@ -26,6 +26,8 @@ class CredentialAuthority(Protocol):
         registry_id: UUID,
         owner_id: UUID | None,
         trace: UUID,
+        *,
+        initial_provision: bool = False,
     ) -> None:
         """Check current enabled Human, explicit TEST grants and stored owner/scope."""
         ...

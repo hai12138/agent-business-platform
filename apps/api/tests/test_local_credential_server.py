@@ -1,0 +1,90 @@
+"""Socketless launcher checks; no real certificates, keys, identities or services."""
+
+from typing import Any
+
+import pytest
+from test_model_credential_ingress import assert_private, request
+
+from agent_platform_api import local_credential_server as launcher
+from agent_platform_api import main
+
+
+def test_factory_health_openapi_and_default_credentials_are_instance_local() -> None:
+    application = main.create_production_app()
+    status, body, _, _ = request(
+        application, path="/health", method="GET", token=None, chunks=(b"",)
+    )
+    assert status == 200 and body == {"status": "ok", "phase": "S0"}
+    assert not hasattr(application.state, "model_credentials")
+    assert "PlatformBearer" in application.openapi()["components"]["securitySchemes"]
+    status, _, headers, _ = request(application)
+    assert status == 503
+    assert_private(headers)
+
+
+def test_tls_failure_precedes_application_assembly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def failed(*args: object) -> int:
+        raise ValueError("synthetic TLS failure")
+
+    def forbidden(**kwargs: object) -> None:
+        pytest.fail("application constructed before verified TLS")
+
+    monkeypatch.setattr(launcher, "verify_server_tls", failed)
+    monkeypatch.setattr(main, "create_production_app", forbidden)
+    with pytest.raises(ValueError, match="synthetic TLS failure"):
+        launcher.configured_server("https://test.invalid:8443", "unused", "unused")
+
+
+def test_server_is_one_loopback_process_even_with_worker_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application = main.create_app()
+    calls: list[dict[str, Any]] = []
+
+    def factory(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return application
+
+    monkeypatch.setenv("WEB_CONCURRENCY", "8")
+    monkeypatch.setattr(launcher, "verify_server_tls", lambda *args: 18443)
+    monkeypatch.setattr(main, "create_production_app", factory)
+    server = launcher.configured_server(
+        "https://test.invalid:18443", "synthetic-cert", "synthetic-key"
+    )
+    config = server.config
+    assert calls == [{"model_credentials_enabled": True}]
+    assert config.app is application
+    assert (config.host, config.port, config.workers, config.reload) == (
+        "127.0.0.1",
+        18443,
+        1,
+        False,
+    )
+    assert not config.proxy_headers and config.forwarded_allow_ips == ""
+    assert not config.access_log and config.log_level == "warning"
+    assert (config.ssl_certfile, config.ssl_keyfile) == ("synthetic-cert", "synthetic-key")
+    assert not server.started
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://test.invalid:8443",
+        "https://test.invalid",
+        "https://test.invalid:443",
+        "https://user@test.invalid:8443",
+        "https://test.invalid:8443/",
+        "https://test.invalid:8443?",
+        "https://test.invalid:8443#",
+        "https://test.invalid:8443\\escape",
+    ],
+)
+def test_unsafe_origin_rejected_before_certificate_read(
+    origin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("TLS context should not be created")
+
+    monkeypatch.setattr(launcher.ssl, "SSLContext", forbidden)
+    with pytest.raises(ValueError):
+        launcher.verify_server_tls(origin, "unused", "unused")

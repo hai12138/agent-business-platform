@@ -117,3 +117,14 @@ Migration 0004 adds isolated platform security objects and enforcement constrain
 rewriting old migrations or deleting Identity/Organization/Role history. Down is test-only;
 production rollback retains facts and either maintains enforcement or stops protected access.
 Current implementation/test evidence and any limitations belong in the task handoff.
+
+## TEST model credential extension — CR-S6-LOCAL-MODEL-001
+
+The five independent actions and exact service intersections are defined in
+`model-credentials.v1.md`. Decisions resolve the stored Registry environment/lifecycle,
+ownerless Registry facts and immutable credential Human owner; Service/foreign-owner
+requests fail regardless of policy scope. Missing child use/revoke denies. First provision
+checks prospective use only within that command with owner=None (ALL or explicit Registry
+ID), never SELF inferred from the caller. No bootstrap or automatic grants are added.
+The test_connection hint is permission-only and also supports saved results on disabled
+models; the new-test command separately checks current enabled revision/generation.

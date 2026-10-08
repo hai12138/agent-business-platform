@@ -24,7 +24,7 @@ PROFILE = {
                 "identity": "https://identity.acceptance.invalid:19445"},
     "issuer": "https://identity.acceptance.invalid:19445/realms/local-acceptance-manual",
     "provider_transport": "synthetic",
-    "secret_store": {"mode": "ephemeral_process", "approval": "PROPOSED"},
+    "secret_store": {"mode": "ephemeral_process", "approval": "DEVELOPMENT_APPROVED"},
 }
 
 
@@ -41,7 +41,8 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(result["real_calls_allowed"])
         self.assertIn("NO_REAL_TLS_LOGIN_OR_PROVIDER_EVIDENCE", result["evidence"])
         self.assertEqual(len(result["gates"]), 6)
-        self.assertTrue(all(gate["status"].startswith("NOT_") for gate in result["gates"]))
+        self.assertEqual(result["gates"][3]["status"], "DEVELOPMENT_APPROVED; DEPLOYMENT_NOT_VERIFIED")
+        self.assertTrue(all(gate["status"].startswith("NOT_") for i, gate in enumerate(result["gates"]) if i != 3))
         self.assertNotIn("READY", json.dumps(result))
         self.assertNotIn("acceptance.invalid", json.dumps(result))
 
@@ -67,7 +68,7 @@ class ProfileTests(unittest.TestCase):
         for value in (None, [], "do-not-echo", True):
             self.assert_invalid(value)
 
-    def test_test_synthetic_proposed_only(self):
+    def test_test_synthetic_development_only(self):
         for field, values in {
             "schema_version": (True, 1.0, 2, "1"),
             "environment": ("PROD", "test", "TEST "),
@@ -140,7 +141,7 @@ class ProfileTests(unittest.TestCase):
         encoded = json.dumps(PROFILE)
         for text in (
             '{"schema_version": 1,' + encoded[1:],
-            encoded.replace('"approval": "PROPOSED"', '"approval": "PROPOSED", "approval": "PROPOSED"'),
+            encoded.replace('"approval": "DEVELOPMENT_APPROVED"', '"approval": "DEVELOPMENT_APPROVED", "approval": "DEVELOPMENT_APPROVED"'),
             encoded.replace('"schema_version": 1', '"schema_version": NaN'),
             encoded.replace('"schema_version": 1', '"schema_version": Infinity'),
             encoded + encoded, "{", "", "[]", "null", "true",

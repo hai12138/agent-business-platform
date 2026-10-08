@@ -23,7 +23,7 @@ GATES = (
     ("trusted_https_certificates", "NOT_VERIFIED"),
     ("isolated_resource_ownership_and_port_availability", "NOT_VERIFIED"),
     ("identity_nomination_and_initialization", "NOT_APPROVED_OR_EXECUTED"),
-    ("model_credentials_cr_and_ephemeral_store", "NOT_APPROVED"),
+    ("model_credentials_cr_and_ephemeral_store", "DEVELOPMENT_APPROVED; DEPLOYMENT_NOT_VERIFIED"),
     ("provider_budget_and_data_egress", "NOT_APPROVED"),
     ("real_provider_connection", "NOT_ATTEMPTED"),
 )
@@ -91,8 +91,8 @@ def validate_profile(text: str) -> dict[str, object]:
         if profile["bind_address"] not in ("127.0.0.1", "::1"):
             raise ValueError("literal loopback required")
         store = _closed(profile["secret_store"], {"mode", "approval"})
-        if store != {"mode": "ephemeral_process", "approval": "PROPOSED"}:
-            raise ValueError("store remains proposed")
+        if store != {"mode": "ephemeral_process", "approval": "DEVELOPMENT_APPROVED"}:
+            raise ValueError("deployment remains independently gated")
         resources = _closed(profile["resources"], RESOURCE_FIELDS)
         for label in resources.values():
             if (

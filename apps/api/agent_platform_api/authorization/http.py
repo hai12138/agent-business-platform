@@ -21,6 +21,25 @@ from .errors import AccessConflictError, AccessDeniedError, LastAdministratorErr
 
 _REQUEST_LIMIT = 1_048_576
 _RESPONSE_LIMIT = 8_388_608
+_CREDENTIAL_REQUEST_LIMIT = 16_384
+_PRIVATE_HEADERS = [(b"cache-control", b"no-store"), (b"pragma", b"no-cache")]
+
+
+def _credential_path(path: str) -> bool:
+    # Privacy covers malformed methods/suffixes too; admission below stays exact.
+    return re.fullmatch(
+        r"/v1/model-registry/[^/]+/(?:credential|connection-tests)(?:/.*)?", path
+    ) is not None
+
+
+def _credential_route(method: str, path: str) -> bool:
+    root = r"/v1/model-registry/[^/]+"
+    return (
+        method in ("GET", "POST") and re.fullmatch(root + r"/credential", path) is not None
+        or method == "POST" and re.fullmatch(root + r"/credential/revoke", path) is not None
+        or method == "POST" and re.fullmatch(root + r"/connection-tests", path) is not None
+        or method == "GET" and re.fullmatch(root + r"/connection-tests/[^/]+", path) is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -72,6 +91,20 @@ class AccessMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = _application_path(scope)
         protected = path == "/v1" or path.startswith("/v1/")
+        private = _credential_path(path)
+        if private:
+            original_send = send
+
+            async def private_send(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    message = dict(message)
+                    message["headers"] = [
+                        (key, value) for key, value in message.get("headers", [])
+                        if key.lower() not in (b"cache-control", b"pragma")
+                    ] + _PRIVATE_HEADERS
+                await original_send(message)
+
+            send = private_send
         if scope["type"] == "websocket" and protected:
             await send({"type": "websocket.close", "code": 1008})
             return
@@ -85,9 +118,11 @@ class AccessMiddleware:
             token = _bearer(scope)
             body = await _body(
                 receive,
-                self.content_request_limit
-                if scope["method"] == "POST" and path == "/v1/files"
-                else _REQUEST_LIMIT,
+                _CREDENTIAL_REQUEST_LIMIT if private else (
+                    self.content_request_limit
+                    if scope["method"] == "POST" and path == "/v1/files"
+                    else _REQUEST_LIMIT
+                ),
             )
             messages = await self._protected(scope, body, token)
         except _RejectedResponse as error:
@@ -104,7 +139,9 @@ class AccessMiddleware:
                 payload.update(
                     cast(dict[str, object], jsonable_encoder(error.decision))
                 )
-            await JSONResponse(payload, status_code=403)(scope, receive, send)
+            await JSONResponse(
+                {"code": "access_denied"} if private else payload, status_code=403
+            )(scope, receive, send)
             return
         except LastAdministratorError:
             await _error(scope, receive, send, 409, "last_administrator")
@@ -180,7 +217,10 @@ class AccessMiddleware:
                     response = JSONResponse(
                         {
                             "code": "access_unavailable",
-                            "detail": "Protected access is unavailable.",
+                            **(
+                                {} if _credential_path(_application_path(scope))
+                                else {"detail": "Protected access is unavailable."}
+                            ),
                         },
                         status_code=503,
                     )
@@ -232,7 +272,9 @@ async def _error(
     )
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
     await JSONResponse(
-        {"code": code, "detail": detail}, status_code=status, headers=headers
+        {"code": code} if _credential_path(_application_path(scope))
+        else {"code": code, "detail": detail},
+        status_code=status, headers=headers
     )(scope, receive, send)
 
 
@@ -375,6 +417,10 @@ def _target(
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    # CR-S6-LOCAL-MODEL-001: authenticate only these five routes. The credential
+    # service retains every current permission/owner check under this transaction.
+    if _credential_route(method, path):
+        return _Route(None)
     # Closed content routes authenticate here; ContentService checks current independent
     # environment/resource grants and every selected File under the same security latch.
     if method == "GET" and path == "/v1/content-capabilities":

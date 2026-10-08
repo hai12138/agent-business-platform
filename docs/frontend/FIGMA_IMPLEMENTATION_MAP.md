@@ -570,3 +570,15 @@ sidebar, new mutation CTA or Figma edit. Shared paths do not imply one-to-one re
 `docs/tasks/S6-plugin-page-evidence.md` owns scope, commands and evidence: nine explicit
 transport-double browser groups and screenshots, 29 anti-drift checks plus negative self-test.
 Automated screenshot inspection is not human visual approval or real plugin execution.
+
+## 2026-10-08 TEST model credential integration — CR-S6-LOCAL-MODEL-001
+
+M16/M17 use the existing model detail dialog through `RealModelRegistry.tsx` and
+`RealModelCredentials.tsx` in API mode; no route, navigation or formal board is changed.
+The separate five-route credential contract now uses actual AccessMiddleware/PG facts.
+First provision uses explicit independent grants without prospective SELF ownership;
+disabled models retain read/revoke/history access and reject new tests. Password entry
+requires trusted HTTPS and session clearing. M18 synthetic picker evidence above remains
+historical; this slice adds no real cross-owner secret picker. Automated 111-test Web,
+typecheck/lint/build evidence is not new browser, keyboard or visual approval. Actual
+TLS/login and real key entry remain pending; see S6-model-shared-integration-20261008.
