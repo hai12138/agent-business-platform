@@ -429,3 +429,9 @@ those verified disposable containers. Protected 41/42/9/5/2 groups remain unchan
 Full Calendar/C5/S6 incomplete, S7 NOT_STARTED; no push/PR, browser, real credentials,
 model calls, notification sends or RAGFlow replacement. Specific remaining gates and
 next ready are in the two owning records; ordinary technical work remains authorized.
+
+The missing Channel authority now has a concrete proposed delta in
+[CR-S6-C5-003](CR-S6-C5-003-channel-reference-governance.md): five independent Human
+Platform notification-channel metadata rights and immutable creator ownership, without
+bootstrap grants or an external sender. It is not approved or implemented. Existing
+CR001 rights and ordinary technical work are not resubmitted for approval.

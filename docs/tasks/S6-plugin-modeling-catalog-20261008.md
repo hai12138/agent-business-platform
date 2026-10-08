@@ -78,6 +78,8 @@ repeat technical approval. New Channel management permissions/owner rules, or al
 missing channels through readiness, are exact product/authority changes requiring their
 own scoped decision. No such permission or exception is assumed here. No 0059,
 activation, occurrence/SLA/notification endpoint or sender was installed.
+The concrete five-action/owner proposal, compatibility, validation and rollback are in
+[CR-S6-C5-003](CR-S6-C5-003-channel-reference-governance.md); it is not implemented.
 
 Rollback removes this catalog wrapper and retains all existing journal/version facts.
 Full Calendar/C5/S6 remain incomplete; S7 and Gate A/B are unchanged. Next ready is the
