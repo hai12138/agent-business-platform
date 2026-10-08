@@ -4,6 +4,7 @@ import http.client
 import json
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -14,6 +15,7 @@ from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
     ProviderBoundaryError,
@@ -21,6 +23,15 @@ from agent_platform_api.provider_boundary import (
     RealProviderEvidence,
     require_provider_configuration,
 )
+from agent_platform_api.provider_execution.deadline import NetworkDeadline
+
+
+@dataclass(frozen=True, repr=False)
+class ProviderUsageResult:
+    output: JsonValue
+    cost_minor_units: int
+    input_tokens: int
+    output_tokens: int
 
 
 class _ProviderResponse(Definition):
@@ -51,16 +62,21 @@ class ProviderHttpClient:
     `s5-structured-json/1` is a contract-test seam, not a claim that an unselected
     supplier implements this protocol. Only explicit operator composition may use
     it. Credentials are resolved after admission and never serialized/logged.
-    The operator's upstream protocol must enforce the sent per-call hard budget.
+    DeepSeek uses an explicit unexpired operator price ceiling and a conservative
+    full-context preflight, not an unsupported upstream budget field. Neither
+    protocol supplies durable aggregate-budget accounting or deployment wiring.
     """
 
     def __init__(
         self,
         configuration: ProviderOperatorConfiguration | None,
         resolve_credential: Callable[[ResourceReference], SecretStr],
+        *,
+        connection_factory: Callable[[str, int, int], http.client.HTTPSConnection] | None = None,
     ) -> None:
         self._configuration = configuration
         self._resolve_credential = resolve_credential
+        self._connection_factory = connection_factory
 
     def generate(
         self,
@@ -70,6 +86,19 @@ class ProviderHttpClient:
         context: JsonValue,
         cancelled: Callable[[], bool] = lambda: False,
     ) -> JsonValue:
+        return self.generate_with_usage(
+            evidence=evidence, context_kind=context_kind, context=context, cancelled=cancelled
+        ).output
+
+    def generate_with_usage(
+        self,
+        *,
+        evidence: RealProviderEvidence,
+        context_kind: str,
+        context: JsonValue,
+        cancelled: Callable[[], bool] = lambda: False,
+        network_deadline: NetworkDeadline | None = None,
+    ) -> ProviderUsageResult:
         require_standalone_dispatch()
         # JSON validation rejects arbitrary provider-private Python objects.
         try:
@@ -86,48 +115,78 @@ class ProviderHttpClient:
         evidence = configuration.evidence
         if cancelled():
             raise ProviderBoundaryError("provider_cancelled")
+        deepseek_request = (
+            prepare_request(configuration, context)
+            if configuration.protocol == "deepseek-chat/1"
+            else None
+        )
         connection: http.client.HTTPSConnection | None = None
         attempted = False
-        try:
+
+        def credential() -> str:
             try:
-                secret = self._resolve_credential(evidence.credential_reference).get_secret_value()
+                value = self._resolve_credential(evidence.credential_reference).get_secret_value()
             except Exception:
                 raise ProviderBoundaryError("provider_credential_unavailable") from None
-            if (
-                not secret
-                or len(secret) > 8192
-                or any(not 33 <= ord(char) <= 126 for char in secret)
-            ):
+            if not value or len(value) > 8192 or any(not 33 <= ord(char) <= 126 for char in value):
                 raise ProviderBoundaryError("provider_credential_unavailable")
+            return value
+
+        try:
+            # Preserve the archived offline wire seam. Admitted production dispatch
+            # always supplies its shared network deadline and pinned connection.
+            legacy_secret = credential() if network_deadline is None else None
             target = urlsplit(configuration.endpoint)
             if target.hostname is None:
                 raise ProviderBoundaryError("provider_configuration_unavailable")
             request_id = uuid4()
             evidence_hash = snapshot_hash(evidence.model_dump(mode="json"))
             input_hash = snapshot_hash({"context_kind": context_kind, "context": context})
-            request = json.dumps(
-                {
-                    "protocol": configuration.protocol,
-                    "request_id": str(request_id),
-                    "evidence": evidence.model_dump(mode="json"),
-                    "evidence_hash": evidence_hash,
-                    "input_hash": input_hash,
-                    "context_kind": context_kind,
-                    "context": context,
-                    "budget_reference": configuration.budget_reference.model_dump(mode="json"),
-                    "max_cost_minor_units": configuration.max_cost_minor_units,
-                    "currency": configuration.currency,
-                    "max_output_bytes": configuration.max_output_bytes,
-                },
-                ensure_ascii=False,
-                allow_nan=False,
-            ).encode("utf-8")
-            connection = http.client.HTTPSConnection(
-                target.hostname, target.port or 443, timeout=configuration.timeout_seconds
+            request = (
+                deepseek_request
+                if deepseek_request is not None
+                else json.dumps(
+                    {
+                        "protocol": configuration.protocol,
+                        "request_id": str(request_id),
+                        "evidence": evidence.model_dump(mode="json"),
+                        "evidence_hash": evidence_hash,
+                        "input_hash": input_hash,
+                        "context_kind": context_kind,
+                        "context": context,
+                        "budget_reference": configuration.budget_reference.model_dump(mode="json"),
+                        "max_cost_minor_units": configuration.max_cost_minor_units,
+                        "currency": configuration.currency,
+                        "max_output_bytes": configuration.max_output_bytes,
+                    },
+                    ensure_ascii=False,
+                    allow_nan=False,
+                ).encode("utf-8")
             )
-            deadline = time.monotonic() + configuration.timeout_seconds
+            connection = (
+                self._connection_factory(
+                    target.hostname, target.port or 443, configuration.timeout_seconds
+                )
+                if self._connection_factory is not None
+                else http.client.HTTPSConnection(
+                    target.hostname, target.port or 443, timeout=configuration.timeout_seconds
+                )
+            )
+            deadline = (
+                network_deadline.expires
+                if network_deadline is not None
+                else time.monotonic() + configuration.timeout_seconds
+            )
+            # Finish TLS without a credential; a revoke during handshake must deny send.
+            if connection.sock is None:
+                connection.connect()
             if cancelled():
                 raise ProviderBoundaryError("provider_cancelled")
+            secret = credential() if legacy_secret is None else legacy_secret
+            if cancelled():
+                raise ProviderBoundaryError("provider_cancelled")
+            if time.monotonic() >= deadline:
+                raise TimeoutError
             attempted = True
             connection.request(
                 "POST",
@@ -168,26 +227,32 @@ class ProviderHttpClient:
                     raise ProviderBoundaryError(
                         "provider_output_limit_exceeded", outcome_unknown=True
                     )
-            parsed = _ProviderResponse.model_validate(
-                json.loads(
-                    b"".join(parts).decode("utf-8"),
-                    object_pairs_hook=_unique_object,
-                    parse_constant=_invalid_constant,
-                )
+            raw = json.loads(
+                b"".join(parts).decode("utf-8"),
+                object_pairs_hook=_unique_object,
+                parse_constant=_invalid_constant,
             )
-            if (
-                parsed.request_id != request_id
-                or parsed.evidence_hash != evidence_hash
-                or parsed.input_hash != input_hash
-                or parsed.currency != configuration.currency
-                or parsed.cost_minor_units > configuration.max_cost_minor_units
-            ):
-                raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
-            if evidence.task == "intent_classification":
-                IntentClassification.model_validate(parsed.output)
+            if deepseek_request is not None:
+                output, cost, input_tokens, output_tokens = parse_response_with_usage(
+                    configuration, raw
+                )
             else:
-                TypeAdapter(AnalystResponse).validate_python(parsed.output)
-            return parsed.output
+                parsed = _ProviderResponse.model_validate(raw)
+                if (
+                    parsed.request_id != request_id
+                    or parsed.evidence_hash != evidence_hash
+                    or parsed.input_hash != input_hash
+                    or parsed.currency != configuration.currency
+                    or parsed.cost_minor_units > configuration.max_cost_minor_units
+                ):
+                    raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+                output = parsed.output
+                cost, input_tokens, output_tokens = parsed.cost_minor_units, 0, 0
+            if evidence.task == "intent_classification":
+                IntentClassification.model_validate(output)
+            else:
+                TypeAdapter(AnalystResponse).validate_python(output)
+            return ProviderUsageResult(output, cost, input_tokens, output_tokens)
         except ProviderBoundaryError:
             raise
         except Exception:

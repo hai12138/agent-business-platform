@@ -1,0 +1,300 @@
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import JsonValue, SecretStr, TypeAdapter
+
+from agent_platform_api.analyst.domain import AnalystResponse
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    PermissionDomain,
+    ResourceFacts,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.capability.egress import (
+    AnalystEgressRequest,
+    EgressService,
+    TestEgressRequest,
+    decide_analyst_egress,
+)
+from agent_platform_api.events.context import event_context
+from agent_platform_api.model_credentials.service import ModelCredentialService
+from agent_platform_api.model_governance.domain import ModelConfiguration, PolicyConfiguration
+from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
+from agent_platform_api.persistence.model_governance_repository import (
+    PostgresModelGovernanceRepository,
+)
+from agent_platform_api.provider_boundary import ProviderBoundaryError
+
+from .domain import (
+    CONNECTION_PROBE,
+    ExecutionError,
+    ProviderAdmission,
+    ProviderClaim,
+    ProviderCompletion,
+)
+from .repository import ProviderExecutionRepository
+from .transport import ExecutionTransport
+
+
+@dataclass(frozen=True, repr=False)
+class ProviderOutcome:
+    receipt: ProviderCompletion
+    output: JsonValue
+
+
+class ProviderExecutionService:
+    """Opt-in TEST execution. Configuration alone never creates approval or grants."""
+
+    def __init__(
+        self,
+        repository: ProviderExecutionRepository,
+        credentials: ModelCredentialService,
+        access: AccessApplication,
+        metadata: PostgresModelGovernanceRepository,
+        egress: PostgresEgressRepository,
+        *,
+        admitted_ids: frozenset[UUID] = frozenset(),
+        transport: ExecutionTransport | None = None,
+    ) -> None:
+        self.repository, self.credentials, self.access = repository, credentials, access
+        self.metadata, self.egress, self.admitted_ids, self.transport = (
+            metadata,
+            egress,
+            admitted_ids,
+            transport,
+        )
+
+    def _current(
+        self,
+        admission: ProviderAdmission,
+        subject: Subject,
+        trace: UUID,
+        source: Literal["connection_test", "analyst_job"],
+        business: UUID | None,
+    ) -> tuple[tuple[UUID, int], ...]:
+        if (
+            admission.id not in self.admitted_ids
+            or subject.kind is not SubjectKind.HUMAN
+            or subject.id != admission.owner_id
+            or admission.expires_at <= datetime.now(UTC)
+            or self.repository.revoked(admission.id)
+        ):
+            raise ExecutionError("provider_admission_unavailable")
+        self.credentials.use_binding(
+            admission.registry_id,
+            admission.registry_revision,
+            admission.credential_generation,
+            subject,
+            trace,
+            connection_test=source == "connection_test",
+        )
+        registry = self.metadata.get("registry", admission.registry_id)
+        policy = self.metadata.get("policy", admission.policy_id)
+        config, selected = registry.configuration, policy.configuration
+        if (
+            not isinstance(config, ModelConfiguration)
+            or not isinstance(selected, PolicyConfiguration)
+            or registry.disabled
+            or policy.disabled
+            or config.environment != "TEST"
+            or policy.revision != admission.policy_revision
+            or selected.environment != "TEST"
+            or selected.pool != "platform_ai"
+            or selected.scope != "platform"
+            or selected.bindings.get("business_modeling") != admission.configuration.evidence.model
+            or config.endpoint != admission.configuration.endpoint
+            or config.provider != admission.provider_name
+            or config.model_id != admission.model_name
+            or config.type != "Chat"
+            or selected.data_location != config.location
+            or any(value is not None for value in selected.limits.model_dump().values())
+        ):
+            # This finite profile does not silently ignore unsupported policy quota dimensions.
+            raise ExecutionError("provider_policy_unqualified")
+        snapshot = self.access.repository.policy_snapshot()
+        if not snapshot.initialized:
+            raise AccessDeniedError()
+        decision = self.access.authorization.authorize(
+            AuthorizationContext(
+                self.access.directory.principal(subject),
+                "read",
+                ResourceFacts("model_policy", PermissionDomain.PLATFORM, policy.id, "TEST"),
+            ),
+            snapshot.policies,
+            policy_version=snapshot.version,
+            trace_id=str(trace),
+        )
+        self.access.repository.append_audit(decision)
+        if not decision.allowed:
+            raise AccessDeniedError(decision)
+        if source == "analyst_job":
+            if business is None or business != admission.business_id:
+                raise ExecutionError("provider_business_unapproved")
+            resource = self.access.directory.resource("business_definition", business, "TEST")
+            if resource.owner != subject:
+                raise AccessDeniedError()
+            decision = self.access.authorization.authorize(
+                AuthorizationContext(self.access.directory.principal(subject), "propose", resource),
+                snapshot.policies,
+                policy_version=snapshot.version,
+                trace_id=str(trace),
+            )
+            self.access.repository.append_audit(decision)
+            if not decision.allowed:
+                raise AccessDeniedError(decision)
+        policies = self.egress.policies()
+        destination = admission.configuration.evidence.destination.resource_id
+        if source == "connection_test":
+            if business is not None:
+                raise ExecutionError("provider_workload_mismatch")
+            result = EgressService().decide_test(
+                TestEgressRequest(destination_id=destination, classifications=("Public",)), policies
+            )
+        else:
+            if business is None:
+                raise ExecutionError("provider_workload_mismatch")
+            result = decide_analyst_egress(
+                AnalystEgressRequest(
+                    business_id=business, destination_id=destination, classifications=("Public",)
+                ),
+                policies,
+            )
+        if not result.allowed:
+            raise ExecutionError("provider_egress_denied")
+        return result.policy_revisions
+
+    def execute(
+        self,
+        admission_id: UUID,
+        source: Literal["connection_test", "analyst_job"],
+        source_id: UUID,
+        context: JsonValue,
+        *,
+        subject: Subject,
+        trace: UUID,
+        business_id: UUID | None = None,
+    ) -> ProviderOutcome:
+        require_standalone_dispatch()
+        if self.transport is None:
+            raise ExecutionError("provider_unconfigured")
+        context = TypeAdapter(JsonValue).validate_python(context)
+        if not isinstance(context, dict):
+            raise ExecutionError("provider_context_invalid")
+        if source == "connection_test" and context != CONNECTION_PROBE:
+            raise ExecutionError("provider_context_unapproved")
+        digest = snapshot_hash(context)
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace),
+            self.repository.transaction(),
+        ):
+            admission = self.repository.admission(admission_id)
+            if admission is None:
+                raise ExecutionError("provider_admission_unavailable")
+            if source == "analyst_job" and digest != admission.approved_context_hash:
+                raise ExecutionError("provider_context_unapproved")
+            revisions = self._current(admission, subject, trace, source, business_id)
+            if (
+                len(json.dumps(context, ensure_ascii=False, allow_nan=False).encode())
+                > admission.configuration.max_input_bytes
+            ):
+                raise ExecutionError("provider_input_limit_exceeded")
+            claim = ProviderClaim(
+                id=source_id,
+                source_id=source_id,
+                source=source,
+                admission_id=admission.id,
+                owner_id=subject.id,
+                business_id=business_id,
+                context_hash=digest,
+                evidence_hash=snapshot_hash(
+                    admission.configuration.evidence.model_dump(mode="json")
+                ),
+                reserved_minor_units=admission.configuration.max_cost_minor_units,
+                egress_revisions=revisions,
+                created_at=datetime.now(UTC),
+                trace_id=trace,
+            )
+            if not self.repository.reserve(claim):
+                raise ExecutionError("provider_already_claimed")
+
+        # Only this successful committed insertion may proceed. Lost process => reserved unknown.
+        def current_workload() -> None:
+            if not self.repository.workload_current(claim, admission):
+                raise ExecutionError("provider_workload_unavailable")
+
+        def resolve() -> SecretStr:
+            try:
+                with self.repository.transaction():
+                    self._current(admission, subject, trace, source, business_id)
+                    current_workload()
+                    return self.credentials.resolve_for_use(
+                        admission.registry_id,
+                        admission.registry_revision,
+                        admission.credential_generation,
+                        subject,
+                        trace,
+                        connection_test=source == "connection_test",
+                    )
+            except Exception:
+                raise ProviderBoundaryError("provider_credential_unavailable") from None
+
+        def cancelled() -> bool:
+            try:
+                with self.repository.transaction():
+                    self._current(admission, subject, trace, source, business_id)
+                    current_workload()
+                return False
+            except Exception:
+                return True
+
+        try:
+            result = self.transport.run(admission, context, resolve, cancelled)
+            validated: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(result.output)
+            output: JsonValue = validated.model_dump(mode="json")
+            receipt = ProviderCompletion(
+                claim_id=claim.id,
+                status="passed",
+                evidence_kind=self.transport.evidence_kind,
+                cost_minor_units=result.cost_minor_units
+                if admission.configuration.protocol == "deepseek-chat/1"
+                else claim.reserved_minor_units,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                output_hash=snapshot_hash({"output": output}),
+                completed_at=datetime.now(UTC),
+                trace_id=trace,
+            )
+        except Exception as error:
+            status: Literal["unknown", "blocked"] = (
+                "blocked"
+                if isinstance(error, ExecutionError)
+                or isinstance(error, ProviderBoundaryError)
+                and not error.outcome_unknown
+                else "unknown"
+            )
+            receipt = ProviderCompletion(
+                claim_id=claim.id,
+                status=status,
+                evidence_kind=None,
+                cost_minor_units=None,
+                input_tokens=None,
+                output_tokens=None,
+                output_hash=None,
+                completed_at=datetime.now(UTC),
+                trace_id=trace,
+            )
+            self.repository.complete(receipt)
+            raise ExecutionError("provider_call_" + status) from None
+        self.repository.complete(receipt)
+        with self.repository.transaction():
+            self._current(admission, subject, trace, source, business_id)
+            current_workload()
+        return ProviderOutcome(receipt, output)

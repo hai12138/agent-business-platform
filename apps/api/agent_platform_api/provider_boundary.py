@@ -3,7 +3,7 @@
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import ConfigDict, Field, ValidationError, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, model_validator
 
 from agent_platform_api.business.domain import Definition, ResourceReference
 
@@ -51,6 +51,24 @@ class RealProviderEvidence(Definition):
         return self
 
 
+class DeepSeekChatOptions(Definition):
+    """Explicit operator ceilings; no tariff, budget or credential defaults."""
+
+    model: Literal["deepseek-flash"]
+    max_tokens: int = Field(gt=0, le=393216, strict=True)
+    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    output_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    price_reference: ResourceReference
+    price_valid_until: AwareDatetime
+
+    @model_validator(mode="after")
+    def exact_price(self) -> Self:
+        version = self.price_reference.version
+        if version.lower() in ("latest", "current") or any(mark in version for mark in ("*", "?")):
+            raise ValueError("exact_provider_price_reference_required")
+        return self
+
+
 class ProviderOperatorConfiguration(Definition):
     """Explicit trusted input only; no env lookup or HTTP request can create approval.
 
@@ -61,7 +79,8 @@ class ProviderOperatorConfiguration(Definition):
     model_config = ConfigDict(str_strip_whitespace=False)
 
     evidence: RealProviderEvidence
-    protocol: Literal["s5-structured-json/1"]
+    protocol: Literal["s5-structured-json/1", "deepseek-chat/1"]
+    deepseek: DeepSeekChatOptions | None = None
     endpoint: str = Field(min_length=1, max_length=2048, repr=False)
     budget_reference: ResourceReference
     currency: str = Field(pattern="^[A-Z]{3}$")
@@ -73,6 +92,11 @@ class ProviderOperatorConfiguration(Definition):
 
     @model_validator(mode="after")
     def closed_destination(self) -> Self:
+        if self.protocol == "deepseek-chat/1":
+            if self.deepseek is None or self.endpoint != "https://api.deepseek.com/chat/completions":
+                raise ValueError("deepseek_configuration_invalid")
+        elif self.deepseek is not None:
+            raise ValueError("deepseek_configuration_invalid")
         try:
             target = urlsplit(self.endpoint)
             port = target.port

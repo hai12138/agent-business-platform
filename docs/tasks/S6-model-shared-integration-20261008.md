@@ -80,3 +80,18 @@ startup/profile/proxy/identity preparation before operator approval; actual cont
 certificate trust, fresh resources, nominated Human/grants and supplier/tariff/budget/egress
 need precise operator decisions. No Calendar or additional Runtime expansion is required
 for this bounded manual-test slice. Do not claim the user can test a real model yet.
+
+## Recovery provenance addendum
+
+The successful retained recovery run is now linked to checkpoint
+`9d6823434d918352717fb9ef865142185c7ffe58` in ignored
+`model-backup-restore-provenance.json`. The run occurred before commit, on base 7597183
+with the subsequently committed 0061 implementation; the addendum verifies the current
+bytes equal the commit. 0061 up SHA-256:
+`75bd37fe942f7fea24669dd7677a88256cccfa0327f7c99cee140c7043599874`;
+down SHA-256: `aac91660e2befbebf5c9a2ac08b191ddace0dcfd2530801d93f2ab1612cda5ac`.
+It records the successful wrapper command/time, retained script/log hashes, exact Docker
+pg_dump/createdb/pg_restore argv, seven per-table comparisons expanded from the executed
+ordered-array dictionary equality, and semantic assertions. Individual subprocess stdout
+was captured but not separately retained; this limitation is explicit. No dump was read
+or transmitted and no database operation or test was repeated for this addendum.

@@ -1,0 +1,129 @@
+from ipaddress import ip_address
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, model_validator
+
+from agent_platform_api.business.domain import Definition
+from agent_platform_api.provider_boundary import ProviderOperatorConfiguration
+
+CONNECTION_PROBE = {"probe": "model-connection/1", "question": "Synthetic connection check"}
+
+Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+Units = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
+
+
+class ExecutionError(Exception):
+    """Finite local errors only, never provider/credential text."""
+
+
+class ProviderAdmission(Definition):
+    id: UUID
+    owner_id: UUID
+    registry_id: UUID
+    registry_revision: int = Field(strict=True, ge=2)
+    credential_generation: UUID
+    policy_id: UUID
+    policy_revision: int = Field(strict=True, ge=1)
+    provider_name: str = Field(min_length=1, max_length=200)
+    model_name: str = Field(min_length=1, max_length=200)
+    business_id: UUID | None = None
+    business_revision: int | None = Field(default=None, strict=True, ge=1)
+    approved_context_hash: Digest | None = None
+    configuration: ProviderOperatorConfiguration
+    allowed_addresses: tuple[str, ...] = Field(min_length=1, max_length=16)
+    total_minor_units: int = Field(strict=True, gt=0, le=1_000_000_000)
+    attempt_limit: int = Field(strict=True, gt=0, le=100)
+    expires_at: AwareDatetime
+    created_at: AwareDatetime
+    trace_id: UUID
+
+    @model_validator(mode="after")
+    def exact_admission(self) -> Self:
+        evidence = self.configuration.evidence
+        if self.configuration.deepseek is not None and (
+            self.model_name != self.configuration.deepseek.model
+        ):
+            raise ValueError("provider_model_mismatch")
+        if (self.business_id is None) != (self.business_revision is None):
+            raise ValueError("provider_business_scope_mismatch")
+        if (self.business_id is None) != (self.approved_context_hash is None):
+            raise ValueError("provider_context_scope_mismatch")
+        if (
+            evidence.pool != "platform_ai"
+            or evidence.task != "business_modeling"
+            or evidence.model.resource_id != self.registry_id
+            or evidence.model.version != str(self.registry_revision)
+            or evidence.policy.resource_id != self.policy_id
+            or evidence.policy.version != str(self.policy_revision)
+            or evidence.credential_reference.resource_id != self.credential_generation
+            or evidence.credential_reference.version != "1"
+            or evidence.approval.resource_id != self.id
+            or evidence.approval.version != "1"
+            or evidence.egress_classification != "Public"
+            or self.total_minor_units < self.configuration.max_cost_minor_units
+            or self.expires_at <= self.created_at
+        ):
+            raise ValueError("provider_admission_scope_mismatch")
+        if len(set(self.allowed_addresses)) != len(self.allowed_addresses):
+            raise ValueError("provider_destination_invalid")
+        for value in self.allowed_addresses:
+            address = ip_address(value)
+            if str(address) != value or not address.is_global or address.is_multicast:
+                raise ValueError("provider_destination_invalid")
+        return self
+
+
+class ProviderClaim(Definition):
+    id: UUID  # Stable workload id: no new claim for a retry/admission replacement.
+    admission_id: UUID
+    owner_id: UUID
+    source: Literal["connection_test", "analyst_job"]
+    source_id: UUID
+    business_id: UUID | None = None
+    context_hash: Digest
+    evidence_hash: Digest
+    reserved_minor_units: int = Field(strict=True, gt=0, le=1_000_000)
+    egress_revisions: tuple[tuple[UUID, int], ...] = Field(min_length=1, max_length=1000)
+    created_at: AwareDatetime
+    trace_id: UUID
+
+    @model_validator(mode="after")
+    def exact_workload(self) -> Self:
+        if self.id != self.source_id or (self.source == "analyst_job") != (
+            self.business_id is not None
+        ):
+            raise ValueError("provider_claim_source_mismatch")
+        if len({row[0] for row in self.egress_revisions}) != len(self.egress_revisions) or any(
+            row[1] < 1 for row in self.egress_revisions
+        ):
+            raise ValueError("provider_claim_egress_invalid")
+        return self
+
+
+class ProviderCompletion(Definition):
+    claim_id: UUID
+    status: Literal["passed", "unknown", "blocked"]
+    evidence_kind: Literal["real_provider", "synthetic_transport"] | None
+    cost_minor_units: Units | None
+    input_tokens: Units | None
+    output_tokens: Units | None
+    output_hash: Digest | None
+    completed_at: AwareDatetime
+    trace_id: UUID
+
+    @model_validator(mode="after")
+    def confirmed_accounting(self) -> Self:
+        values = (
+            self.evidence_kind,
+            self.cost_minor_units,
+            self.input_tokens,
+            self.output_tokens,
+            self.output_hash,
+        )
+        if self.status == "passed":
+            if any(value is None for value in values):
+                raise ValueError("provider_receipt_unproven")
+        elif any(value is not None for value in values):
+            raise ValueError("provider_receipt_unproven")
+        return self

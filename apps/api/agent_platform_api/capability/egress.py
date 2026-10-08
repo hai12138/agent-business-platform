@@ -133,3 +133,51 @@ class EgressService:
                     allowed=False, code="egress_restricted", policy_revisions=evidence
                 )
         return EgressDecision(allowed=True, code="allowed", policy_revisions=evidence)
+
+
+class AnalystEgressRequest(ContractModel):
+    business_id: UUID
+    destination_id: UUID
+    environment: Literal["TEST"] = "TEST"
+    classifications: tuple[Classification, ...] = Field(min_length=1, max_length=200)
+
+
+def decide_analyst_egress(
+    request: AnalystEgressRequest, policies: tuple[EgressPolicy, ...]
+) -> EgressDecision:
+    """A modeling conversation has a Business, no Deployment; both actual scopes tighten."""
+    try:
+        request = AnalystEgressRequest.model_validate(request.model_dump())
+        policies = tuple(EgressPolicy.model_validate(p.model_dump()) for p in policies)
+    except ValidationError:
+        return EgressDecision(allowed=False, code="invalid_egress_facts")
+    if len({p.id for p in policies}) != len(policies):
+        return EgressDecision(allowed=False, code="ambiguous_egress_policy")
+    applicable = tuple(
+        p
+        for p in policies
+        if p.environment == "TEST"
+        and (
+            p.scope == "platform" or p.scope == "business" and p.business_id == request.business_id
+        )
+    )
+    evidence = tuple((p.id, p.revision) for p in applicable)
+    if {p.scope for p in applicable if p.effect == "allow"} != {"platform", "business"}:
+        return EgressDecision(
+            allowed=False, code="missing_mandatory_policy", policy_revisions=evidence
+        )
+    for policy in applicable:
+        matches = request.destination_id in policy.destinations
+        classifications = set(request.classifications)
+        if not policy.enabled:
+            return EgressDecision(allowed=False, code="policy_disabled", policy_revisions=evidence)
+        if policy.effect == "deny":
+            if matches and classifications.intersection(policy.classifications):
+                return EgressDecision(
+                    allowed=False, code="explicit_deny", policy_revisions=evidence
+                )
+        elif not matches or not classifications <= set(policy.classifications):
+            return EgressDecision(
+                allowed=False, code="egress_restricted", policy_revisions=evidence
+            )
+    return EgressDecision(allowed=True, code="allowed", policy_revisions=evidence)

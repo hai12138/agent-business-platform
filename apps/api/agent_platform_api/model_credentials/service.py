@@ -2,6 +2,8 @@ from dataclasses import replace
 from typing import Literal
 from uuid import UUID, uuid4
 
+from pydantic import SecretStr
+
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.events.context import event_context
@@ -55,7 +57,7 @@ class ModelCredentialService:
         owner_id: UUID | None,
         trace: UUID,
         *,
-        operation: Literal["read", "provision", "revoke", "test"],
+        operation: Literal["read", "provision", "revoke", "test", "use"],
     ) -> None:
         if subject.kind != SubjectKind.HUMAN or owner_id not in (None, subject.id):
             raise CredentialError("credential_denied")
@@ -68,7 +70,7 @@ class ModelCredentialService:
             self.authority.require(
                 subject, "model_credential", operation, registry_id, owner_id, trace
             )
-        if operation in ("provision", "test"):
+        if operation in ("provision", "test", "use"):
             self.authority.require(
                 subject,
                 "model_credential",
@@ -144,6 +146,49 @@ class ModelCredentialService:
                 subject, registry_id, binding.owner_id if binding else None, trace, operation="read"
             )
             return self._state(record, binding)
+
+    def use_binding(
+        self,
+        registry_id: UUID,
+        revision: int,
+        generation: UUID,
+        subject: Subject,
+        trace: UUID,
+        *,
+        connection_test: bool = False,
+    ) -> CredentialBinding:
+        """Internal current-use gate; no transport prerequisite and no public secret endpoint."""
+        with self.repository.transaction():
+            record, binding = self._current(registry_id)
+            self._require(
+                subject,
+                registry_id,
+                binding.owner_id if binding else None,
+                trace,
+                operation="test" if connection_test else "use",
+            )
+            if binding is None or binding.generation != generation or record.revision != revision:
+                raise CredentialError("credential_generation_conflict")
+            if self._state(record, binding).status != "available":
+                raise CredentialError("credential_unavailable")
+            return binding
+
+    def resolve_for_use(
+        self,
+        registry_id: UUID,
+        revision: int,
+        generation: UUID,
+        subject: Subject,
+        trace: UUID,
+        *,
+        connection_test: bool = False,
+    ) -> SecretStr:
+        """Trusted same-process caller only, after the independent durable provider claim."""
+        with self.repository.transaction():
+            binding = self.use_binding(
+                registry_id, revision, generation, subject, trace, connection_test=connection_test
+            )
+            return self.store.resolve(binding)
 
     def provision(
         self,

@@ -1,5 +1,23 @@
 # Platform identity migration
 
+## Bounded Provider execution — CR-S6-LOCAL-MODEL-001 / CR-S5-RMD-001 A3
+
+0062 requires 0061 model credentials, current Registry/Policy, 0035 Analyst and 0017 egress
+schemas. Its explicit runner creates admission, revocation, claim, completion and identity-only
+Outbox tables. No startup migration, grant, credential persistence or supplier activation.
+Only READ COMMITTED is accepted; accounting serializes on admission, with the existing
+platform security latch ordering current authorization and mutations. A named budget version
+cannot be reset by another admission. Attempts are never returned; unconfirmed calls retain
+their full reservation. Historical completion remains possible after revocation or expiry.
+
+Exact Registry/provider/model/policy/credential and workload sources, fixed connection probe,
+approved Analyst context and complete current egress revisions are checked before claims.
+The DeepSeek draft remains unqualified: synthetic protocol coverage is not supplier selection,
+price verification or authorization to call. Real transport is not configured by default.
+Operational rollback disables composition/admission and retains all accounting. The transactional
+RESTRICT down is for newly owned disposable fixtures only; unknown dependencies restore all
+preceding drops. Never use it to erase charged or unknown attempts.
+
 ## C5 Manifest journal — approved CR-S6-C5-001 A1+A2+A3
 
 0058 follows 0057 and requires existing platform Identity, Roles and Access schemas.
