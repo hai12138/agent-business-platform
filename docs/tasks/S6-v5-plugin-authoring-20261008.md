@@ -122,3 +122,15 @@ handoff and Git log (no self-referential commit hash in its own payload). Next r
 ordinary isolated mature-component qualification in the frozen stack with the unchanged
 full matrix. Qualified Calendar/issuer must precede dependent approved execution.
 Stop after this bounded authoring checkpoint; no automatic next phase.
+
+## Independent review and follow-up repair
+
+Review of checkpoint `b712e9dbb01ba9ef5a44122f6f97ba43564fa733` found two P2 issues:
+the Human difference view omitted schema/plugin declarations, and the typed decoder
+coerced mechanism arrays/counts UTF-16 units for reference/node limits. The separately
+authorized [review remediation](S6-v5-review-remediation-20261008.md) repairs both actual
+confirmation entrances, fails closed for unavailable differences and supplies shared
+backend/frontend type/Unicode fixtures. Final frontend 568 cases and focused backend
+43 cases pass; prior integration evidence remains. Independent re-review is pending.
+The F9 self-test's CDP timeout and absent visual acceptance are explicitly retained in
+that record, not converted to a pass. Runtime/Calendar qualification remains blocked.

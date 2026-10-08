@@ -1,4 +1,6 @@
+import json
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -6,7 +8,7 @@ import pytest
 from business_fixtures import structurally_ready_blueprint
 from pydantic import ValidationError
 
-from agent_platform_api.business.domain import Blueprint, ResourceKind
+from agent_platform_api.business.domain import Blueprint, PluginRuntimeConfiguration, ResourceKind
 from agent_platform_api.business.proposals import DeterministicProposalProvider, Interview, diff
 from agent_platform_api.business.readiness import evaluate, references
 from agent_platform_api.business.resources import (
@@ -15,6 +17,22 @@ from agent_platform_api.business.resources import (
     UnavailableResourceCatalog,
 )
 from agent_platform_api.runtime.compiler import DeploymentNotReady, compile_workflow
+
+_CLIENT_PARITY = json.loads(
+    (Path(__file__).parent / "fixtures" / "plugin_runtime_client_parity.json").read_text()
+)
+
+
+@pytest.mark.parametrize("case", _CLIENT_PARITY, ids=lambda case: case["name"])
+def test_plugin_client_shared_type_and_unicode_inputs(case: dict[str, Any]) -> None:
+    if case["accepted"]:
+        # Compare the actual JSON after model validation, including code-point boundaries.
+        assert PluginRuntimeConfiguration.model_validate(case["input"]).model_dump(
+            mode="json", exclude_unset=True
+        ) == case["input"]
+    else:
+        with pytest.raises(ValidationError):
+            PluginRuntimeConfiguration.model_validate(case["input"])
 
 
 def bindings() -> dict[str, Any]:

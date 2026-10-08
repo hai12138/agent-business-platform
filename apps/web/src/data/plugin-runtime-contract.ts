@@ -14,7 +14,7 @@ function object(value:unknown,keys:string[]):Record<string,unknown>{
 }
 function reference(value:unknown,manifest=false):ResourceReference{
  const row=object(value,['resource_id','version']);platformId(row.resource_id);
- if(typeof row.version!=='string'||!row.version.trim()||row.version.length>200||['latest','current','default','*'].includes(row.version.trim().toLowerCase()))return invalid();
+ if(typeof row.version!=='string'||!row.version.trim()||[...row.version].length>200||['latest','current','default','*'].includes(row.version.trim().toLowerCase()))return invalid();
  if(manifest&&(!/^[1-9][0-9]{0,9}$/.test(row.version)||Number(row.version)>1000000000))return invalid();
  return row as unknown as ResourceReference;
 }
@@ -26,8 +26,8 @@ export function decodePluginRuntime(value:unknown):PluginRuntimeConfiguration{
   const binding=object(item,['id','manifest','mechanism','service_identity','node_id','calendar','channel','parameters']);
   const id=platformId(binding.id).toLowerCase();if(identities.has(id))return invalid();identities.add(id);
   reference(binding.manifest,true);reference(binding.service_identity);
-  if(!['sla','calendar','trigger','notification'].includes(String(binding.mechanism)))return invalid();
-  if(binding.node_id!==undefined&&binding.node_id!==null&&(typeof binding.node_id!=='string'||!binding.node_id.trim()||binding.node_id.length>160))return invalid();
+  if(typeof binding.mechanism!=='string'||!['sla','calendar','trigger','notification'].includes(binding.mechanism))return invalid();
+  if(binding.node_id!==undefined&&binding.node_id!==null&&(typeof binding.node_id!=='string'||!binding.node_id.trim()||[...binding.node_id].length>160))return invalid();
   for(const field of ['calendar','channel'])if(binding[field]!==undefined&&binding[field]!==null)reference(binding[field]);
   if(!Array.isArray(binding.parameters)||binding.parameters.length>50)return invalid();
   const names=new Set<string>();

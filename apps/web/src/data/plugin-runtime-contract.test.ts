@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { adaptBusiness, decodeBlueprint, realBlueprint } from './business-api';
 import { decodePluginRuntime } from './plugin-runtime-contract';
+import parity from '../../../api/tests/fixtures/plugin_runtime_client_parity.json';
 
 const id='a1100000-0000-4000-8000-000000000001';
 const reference={resource_id:id,version:'2'};
@@ -13,6 +14,11 @@ const legacy={schema_version:'4',metadata:{name:'Human authored',purpose:'Exact 
  configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},capabilities:[],permission_policies:[],
  runtime_definition:{human_tasks:[],status_mappings:[]}};
 const v5={...legacy,schema_version:'5',plugin_runtime:{bindings:[binding]}};
+
+it.each(parity)('matches the Python model for shared input $name',({accepted,input})=>{
+ if(accepted)expect(decodePluginRuntime(input)).toEqual(input);
+ else expect(()=>decodePluginRuntime(input)).toThrow();
+});
 
 it('retains opt-in v5 plugin metadata through the existing real business projection',()=>{
  expect(decodePluginRuntime(v5.plugin_runtime)).toEqual(v5.plugin_runtime);
