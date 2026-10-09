@@ -15,6 +15,7 @@ function returnPath(value:string){if(!value.startsWith('/')||value.startsWith('/
 export class OidcLogin {
   private attempt=0;
   private starting:Promise<string>|undefined;
+  private startingForced=false;
   #logoutHint:{value:string;generation:number;issuer:string;clientId:string;redirectUri:string;epoch:string;expiresAt:number}|undefined;
   #hintTimer:ReturnType<typeof setTimeout>|undefined;
   #unsubscribeHint:(()=>void)|undefined;
@@ -37,7 +38,11 @@ export class OidcLogin {
     return {authorization:this.config.issuer+'/protocol/openid-connect/auth',token:this.config.issuer+'/protocol/openid-connect/token',logout:this.config.issuer+'/protocol/openid-connect/logout'};
   }
   private epoch(){return this.shared?.getItem(LOGOUT_EPOCH)??'';}
-  loginPaused(){return this.shared?.getItem(LOGOUT_PAUSED)==='true';}
+  loginPaused(){
+    const epoch=this.epoch(),marker=this.shared?.getItem(LOGOUT_PAUSED);
+    // A late successful callback can acknowledge only its own epoch, never a newer logout.
+    return epoch!==this.epoch()||!!marker&&marker!=='resumed:'+epoch;
+  }
   /** Native RP logout confirmation owns the cookie and CSRF check; no bearer/ID/refresh token in URLs. */
   beginLogout(){
     this.cancel();
@@ -74,21 +79,26 @@ export class OidcLogin {
       if(!row||typeof row.state!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(row.state)||row.state!==callback.searchParams.get('state')||row.issuer!==this.config.issuer||row.clientId!==this.config.clientId||row.redirectUri!==this.config.redirectUri||typeof row.createdAt!=='number'||this.now()-row.createdAt>600000||row.createdAt>this.now())throw failure();
     }catch{throw failure();}
   }
-  begin(returnTo:string):Promise<string>{
-    if(this.starting)return this.starting;
+  begin(returnTo:string,forceAuthentication=false):Promise<string>{
+    const epoch=this.epoch();
+    const force=forceAuthentication||this.loginPaused();
+    if(this.starting&&(!force||this.startingForced))return this.starting;
     this.cancel();this.storage.removeItem(LOGOUT_KEY);const attempt=this.attempt;const generation=this.access.token.sessionSnapshot();
-    const start=this.prepare(returnTo,attempt,generation,this.epoch());
+    const start=this.prepare(returnTo,attempt,generation,epoch,force);
+    this.startingForced=force;
     this.starting=start;
     void start.finally(()=>{if(this.starting===start)this.starting=undefined;}).catch(()=>{});
     return start;
   }
-  private async prepare(returnTo:string,attempt:number,generation:number,epoch:string){
+  private async prepare(returnTo:string,attempt:number,generation:number,epoch:string,forceAuthentication:boolean){
     const endpoints=this.endpoints();
     const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));const state=base64url(crypto.getRandomValues(new Uint8Array(32)));
     const challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
     if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot()||epoch!==this.epoch())throw failure();
     this.storage.setItem(KEY,JSON.stringify({verifier,state,epoch,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri,createdAt:this.now(),returnTo:returnPath(returnTo)}));
-    const url=new URL(endpoints.authorization);url.search=new URLSearchParams({client_id:this.config.clientId,redirect_uri:this.config.redirectUri,response_type:'code',scope:'openid',response_mode:'query',prompt:'login',state,code_challenge:challenge,code_challenge_method:'S256'}).toString();return url.href;
+    // Reload/new-tab bootstrap may reuse the existing IdP SSO session. Explicit logout
+    // re-entry must still ask for credentials, even if another tab cleared the pause.
+    const url=new URL(endpoints.authorization);url.search=new URLSearchParams({client_id:this.config.clientId,redirect_uri:this.config.redirectUri,response_type:'code',scope:'openid',response_mode:'query',...(forceAuthentication?{prompt:'login'}:{}),state,code_challenge:challenge,code_challenge_method:'S256'}).toString();return url.href;
   }
   async complete(callbackUrl:string){
     this.#clearHint();const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);this.access.token.clear();
@@ -109,7 +119,8 @@ export class OidcLogin {
       this.access.token.accept(tokens.access_token,tokens.expires_in);
       generation=this.access.token.sessionSnapshot();
       const session=await this.access.session();if(!current()||session.subject_type!=='human')throw failure();
-      this.shared?.removeItem(LOGOUT_PAUSED);
+      this.shared?.setItem(LOGOUT_PAUSED,'resumed:'+epoch);
+      if(!current())throw failure();
       this.#rememberHint(tokens.id_token,generation,epoch,hintExpiresAt);
       return {session,returnTo:returnPath(typeof row.returnTo==='string'?row.returnTo:'/dashboard')};
     }catch{if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw failure();}
@@ -121,11 +132,11 @@ export const oidcLogin=typeof window!=='undefined'&&issuer&&clientId?new OidcLog
 let completion:Promise<{session:Awaited<ReturnType<AccessService['session']>>;returnTo:string}>|undefined;
 let completionUrl:string|undefined;
 let logoutCompleted=false;
-export function beginLoginRedirect(returnTo:string){
+export function beginLoginRedirect(returnTo:string,forceAuthentication=false){
   logoutCompleted=false;
   completion=undefined;completionUrl=undefined;
   if(!oidcLogin)return Promise.reject(failure());
-  return oidcLogin.begin(returnTo);
+  return oidcLogin.begin(returnTo,forceAuthentication);
 }
 export function loginPausedAfterLogout(){try{return oidcLogin?.loginPaused()??false;}catch{return true;}}
 export function beginLogoutRedirect(){

@@ -23,12 +23,12 @@ afterEach(()=>vi.unstubAllGlobals());
 it('renders one clear provider-login action without fake credential fields in the formal layout',()=>{
   const element=view(),html=renderToStaticMarkup(element);
   expect(html).toContain('auth-layout f9-login');expect(html).toContain('auth-brand');expect(html).toContain('auth-form');
-  expect(html).not.toContain('<input');expect(html).not.toContain('登录并进入工作台');expect(html).toContain('正在打开账号和密码登录页');
+  expect(html).not.toContain('<input');expect(html).not.toContain('登录并进入工作台');expect(html).toContain('正在恢复企业登录');
   const buttons=elements(element).filter(node=>node.type===Button);expect(buttons).toHaveLength(1);expect(buttons[0].props.children).toBe('重试登录');
 });
 it('only begins once for repeated click/submit and does not navigate to the workbench early',async()=>{
   const pending=deferred<string>();h.begin.mockReturnValue(pending.promise);window.location.search='?returnTo=%2Fsettings%2Fmodels';
-  const element=view();submit(element);submit(element);expect(h.begin).toHaveBeenCalledExactlyOnceWith('/settings/models');
+  const element=view();submit(element);submit(element);expect(h.begin).toHaveBeenCalledExactlyOnceWith('/settings/models',false);
   const busy=view();expect(renderToStaticMarkup(busy)).toContain('正在前往登录');expect(elements(busy).find(node=>node.type===Button)?.props.busy).toBe(true);
   expect(window.location.replace).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
   pending.resolve('https://identity.example/authorize');await Promise.resolve();
@@ -59,7 +59,7 @@ it('returns provider cancellation to a retryable login and ignores a callback af
 it('starts PKCE automatically once across StrictMode effect replay and uses replacement navigation',async()=>{
   const pending=deferred<string>();h.begin.mockReturnValue(pending.promise);
   view();const cleanup=mount();cleanup();mount();
-  expect(h.begin).toHaveBeenCalledExactlyOnceWith('/dashboard');
+  expect(h.begin).toHaveBeenCalledExactlyOnceWith('/dashboard',false);
   pending.resolve('https://identity.example/authorize');await Promise.resolve();
   expect(window.location.replace).toHaveBeenCalledExactlyOnceWith('https://identity.example/authorize');
 });
@@ -95,4 +95,18 @@ it.each([true,false])('contains a logout callback and keeps explicit account sel
   view();mount();const markup=renderToStaticMarkup(view());
   expect(h.logout).toHaveBeenCalledOnce();expect(h.complete).not.toHaveBeenCalled();expect(h.begin).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
   expect(markup).toContain(verified?'已退出登录':'无法确认企业登录状态已退出');expect(markup).not.toContain('private logout detail');
+});
+
+it('restores a refreshed product page without claiming a session error or forcing new credentials',()=>{
+  window.location.search='?reason=session&returnTo=%2Fsettings%2Fmodels';h.begin.mockReturnValue(new Promise(()=>{}));
+  const element=view();mount();expect(h.begin).toHaveBeenCalledExactlyOnceWith('/settings/models',false);
+  const html=renderToStaticMarkup(element);expect(html).toContain('已有有效登录时将自动返回');expect(html).not.toContain('请重新登录以验证平台会话');
+});
+it.each(['?reason=logout','?state=synthetic',''])('retains captured logout intent after another tab clears pause (%s)',search=>{
+  window.location.search=search;h.paused=true;h.begin.mockReturnValue(new Promise(()=>{}));const element=view();mount();h.paused=false;
+  submit(view());expect(h.begin).toHaveBeenCalledExactlyOnceWith('/dashboard',true);expect(renderToStaticMarkup(element)).toContain('平台会话已退出');
+});
+it('refreshing or returning to the explicit logout route does not auto-start SSO',()=>{
+  h.begin.mockReturnValue(new Promise(()=>{}));for(let page=0;page<3;page++){h.slots=[];window.location.search='?reason=logout';view();const cleanup=mount();cleanup();}
+  expect(h.begin).not.toHaveBeenCalled();expect(window.location.replace).not.toHaveBeenCalled();
 });

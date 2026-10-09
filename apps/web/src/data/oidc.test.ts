@@ -191,7 +191,7 @@ it.each(['pkce','before-exchange','token-response','human-session'])('another ta
 it('clears the pause only after a fresh successful Human login and keeps credentials in memory only',async()=>{
   const f=logoutFixture();f.login.beginLogout();f.transport.mockResolvedValueOnce(Response.json({...bearer,id_token:'discard-id',refresh_token:'discard-refresh'})).mockResolvedValueOnce(Response.json(human));
   await f.login.complete(callback(await f.login.begin('/dashboard')));
-  expect(f.login.loginPaused()).toBe(false);expect(f.shared.values.size).toBe(1);expect(f.saved.values.size).toBe(0);
+  expect(f.login.loginPaused()).toBe(false);expect(f.shared.values.size).toBe(2);expect(f.saved.values.size).toBe(0);
   expect(JSON.stringify([...f.shared.values])).not.toMatch(/discard-|synthetic-bearer/);
 });
 it('clears the memory bearer even when browser storage refuses logout cleanup',()=>{

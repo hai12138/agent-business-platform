@@ -33,8 +33,11 @@ permission, schema or dependency changes. The current exact return URI is alread
 Normal matching sessions should finish with one product click. Missing, expired or mismatched
 hints retain Keycloak's native confirmation/error fallback; never suppress it or force a
 logout of a different session. Same-SSO client impact remains clearly stated. Do not revoke
-all user/device/realm sessions. Existing local clearing, shared epoch, prompt=login, state
-expiry/replay protection and server introspection remain mandatory.
+all user/device/realm sessions. Existing local clearing, shared epoch, state expiry/replay
+protection and server introspection remain mandatory. Explicit logout re-entry/account
+switching retains `prompt=login`; ordinary refresh/new-tab restoration may reuse the existing
+SSO session without forcing fresh credentials. The separately requested refresh repair and
+its race checks are recorded in `S6-sso-refresh-recovery-20261009.md`.
 
 ## Validation and rollback
 
