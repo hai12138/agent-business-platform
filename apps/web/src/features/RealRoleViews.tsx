@@ -6,6 +6,7 @@ import { useRecords } from '../data/hooks';
 import { platform } from '../data/service';
 import { resource,roleAdministration } from '../data/role-administration';
 import { useAccessGrant } from '../ui/access';
+import { useLocation } from '../ui/router';
 import { Alert,Button,Card,Checkbox,Empty,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Status,Table,Textarea } from '../ui/components';
 import { SecurityNavigation } from './SecurityNavigation';
 import { PermissionTreeEditor } from './PermissionTreeEditor';
@@ -31,6 +32,15 @@ export function RealRoleAssignment({onSaved}:{onSaved?:()=>void}){
 }
 
 export function RealRoles({business}:{business:boolean}){
+  const location=useLocation();
+  // Explicit local operator link uses the existing authenticated role page; no production navigation.
+  useEffect(()=>{
+    const expected=new URLSearchParams(location.split('?')[1]).get('approvedProductTestAccess');
+    if(business||!import.meta.env.DEV||!expected)return;
+    let active=true,close:(()=>void)|undefined;
+    void import('./LocalProductTestAccessReview').then(module=>{if(active)close=module.openProductTestAccessReview(expected);}).catch(()=>{});
+    return()=>{active=false;close?.();};
+  },[business,location]);
   const module:RoleModule=business?'business-roles':'platform-roles';const data=useRecords(module);const [selectedId,setSelectedId]=useState('');const selected=data.rows.find(row=>row.id===selectedId)??data.rows[0];
   const [disableImpact,setDisableImpact]=useState(false);const [query,setQuery]=useState('');const [status,setStatus]=useState('');const [editor,setEditor]=useState<'create'|'edit'|null>(null);const [notice,setNotice]=useState('');const [members,setMembers]=useState<{roleId:string;rows:RoleAssignmentDto[]}>({roleId:'',rows:[]});const [matrix,setMatrix]=useState<{roleId:string;value:Matrix}|null>(null);const [changes,setChanges]=useState<Record<string,boolean>>({});const [reason,setReason]=useState('');const [impact,setImpact]=useState(false);const [confirmed,setConfirmed]=useState(false);const [busy,setBusy]=useState(false);
   const canCreate=useAccessGrant({resource_type:resource(module),action:'create'});const canUpdate=useAccessGrant(selected?{resource_type:resource(module),action:'update',resource_id:selected.id}:undefined);const canPolicy=useAccessGrant(selected?{resource_type:'permission_policy',action:'update',resource_id:selected.id}:undefined);
