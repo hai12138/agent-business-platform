@@ -232,7 +232,13 @@ def validate_effective_compose(
             "volumes"
         ][label].get("external"):
             raise ValueError("local_volume_mismatch")
-    if config.get("networks") != {"default": {"name": plan["project"] + "_default"}}:
+    default_network = {"name": plan["project"] + "_default"}
+    # Compose 5.5.1 materializes an empty default IPAM object. Accept only this
+    # equivalent encoding, never custom IPAM, external networks or other options.
+    if config.get("networks") not in (
+        {"default": default_network},
+        {"default": default_network | {"ipam": {}}},
+    ):
         raise ValueError("fresh_default_network_required")
     expected_mounts = {
         (certificate, "/run/local-tls/certificate.pem"),
@@ -300,7 +306,10 @@ def start(plan: dict[str, Any], certificate: Path, private_key: Path) -> None:
         raise ValueError("local_environment_value_invalid")
     envfile = state / "services.env"
     with open(
-        envfile, "x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)
+        envfile,
+        "x",
+        encoding="utf-8",
+        opener=lambda path, flags: os.open(path, flags, 0o600),
     ) as stream:
         stream.write(
             "\n".join(key + "='" + value + "'" for key, value in values.items()) + "\n"

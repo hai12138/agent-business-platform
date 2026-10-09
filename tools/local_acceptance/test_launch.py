@@ -1,6 +1,8 @@
 """Pure/fake-process preparation checks; no service, TLS material or identity mutation."""
 
 import json
+import platform
+import socket
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -16,7 +18,8 @@ PROFILE = launch.ROOT / "infra/local-acceptance/profile.example.json"
 
 
 def profile() -> dict[str, Any]:
-    return json.loads(PROFILE.read_text())
+    value: dict[str, Any] = json.loads(PROFILE.read_text())
+    return value
 
 
 def plan() -> dict[str, Any]:
@@ -199,6 +202,39 @@ def test_effective_compose_cannot_adopt_other_resources(fault: str | None) -> No
             )
 
 
+@pytest.mark.parametrize(
+    "options,allowed",
+    [
+        ({}, True),
+        ({"ipam": {}}, True),  # Actual Compose 5.5.1 default-network encoding.
+        ({"ipam": None}, False),
+        ({"ipam": []}, False),
+        ({"ipam": ""}, False),
+        ({"ipam": {"driver": "default"}}, False),
+        ({"ipam": {"config": []}}, False),
+        ({"ipam": {"config": [{"subnet": "192.0.2.0/24"}]}}, False),
+        ({"ipam": {}, "external": True}, False),
+        ({"ipam": {}, "external": False}, False),
+        ({"ipam": {}, "driver": "bridge"}, False),
+        ({"ipam": {}, "name": "historical_network"}, False),
+    ],
+)
+def test_only_empty_default_ipam_normalization_is_compatible(
+    options: dict[str, Any], allowed: bool
+) -> None:
+    config = effective()
+    config["networks"]["default"].update(options)
+    if allowed:
+        launch.validate_effective_compose(
+            plan(), config, "/synthetic/cert", "/synthetic/key"
+        )
+    else:
+        with pytest.raises(ValueError, match="fresh_default_network_required"):
+            launch.validate_effective_compose(
+                plan(), config, "/synthetic/cert", "/synthetic/key"
+            )
+
+
 @pytest.mark.parametrize("fault", ["remote", "stopped_container", "existing_volume"])
 def test_existing_or_remote_resources_fail_before_port_probe(
     fault: str, monkeypatch: pytest.MonkeyPatch
@@ -214,7 +250,7 @@ def test_existing_or_remote_resources_fail_before_port_probe(
 
     monkeypatch.setattr(launch, "command", command)
     monkeypatch.setattr(
-        launch.socket,
+        socket,
         "socket",
         lambda *args: pytest.fail("port checked before resource rejection"),
     )
@@ -296,8 +332,8 @@ def test_start_writes_private_configuration_before_fake_compose(
     ):
         mount["source"] = str(path.resolve())
     monkeypatch.setattr(launch, "ROOT", tmp_path.resolve())
-    monkeypatch.setattr(launch.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(launch.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
     monkeypatch.setattr(launch, "require_fresh_resources", lambda *a: None)
     monkeypatch.setattr(local_credential_server, "verify_server_tls", lambda *a: 19445)
     monkeypatch.setattr(

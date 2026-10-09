@@ -163,3 +163,77 @@ Protected41/dirty42, nine archives, five locks and two historical backups remain
 governed by the unchanged checksum protections. There is no unresolved source
 conflict. Next ready is fixed-commit review and the Human/operator setup steps;
 stop at this bounded handoff, without silently starting another phase.
+
+## Public preflight continuation — 2026-10-09 04:09 UTC
+
+Status: **PASS_WITH_LIMITATIONS**; entry `b3fceea`, same task branch. The coordinator
+relayed Human confirmation that the dedicated Chrome launcher and profile-local CA
+import were completed (CA completion at 04:06 UTC). Those Human actions are no longer
+pending. Actual browser trust, TLS and OIDC login still require normal verification;
+no certificate warning may be bypassed. Bootstrap password-script completion remains
+awaiting the Human's confirmation through the coordinating task. Its contents were
+not read, compared, hashed, printed or transferred.
+
+Using the existing launch functions and plan entries, without starting services:
+
+- The fixed new project/network/two volume names are absent, all five loopback ports
+  are available and Docker uses a local Unix socket. Both locked image references
+  are cached with ARM64 architecture; no image was pulled or changed.
+- The effective Compose configuration passes the existing exact service/image/port/
+  volume/network/non-root-user/read-only-TLS checks using synthetic password placeholders.
+  No service environment file or actual credential is consumed by that check.
+  The first actual check found Compose 5.5.1 emits an empty default `ipam: {}`, which
+  the earlier exact comparator rejected. The launcher now accepts only the two complete
+  equivalent default-network encodings (absent IPAM or empty object). Nonempty/custom
+  IPAM, other options, external networks and wrong names still reject. The actual
+  configuration then passed; no failed startup or partial resource creation occurred.
+- Only public certificates were read. The CA DER fingerprint still matches the recorded
+  `87f8e507d72e3d22bf82e49581d8a5b3847cd60f749ec4c35f02d7587e980221`;
+  the server chain and server purpose pass, its exact SAN is `localhost`, and it is
+  currently valid through 2026-10-16 02:09:36 UTC. The process bundle contains that CA.
+  This public chain/SAN check is not a TLS handshake, key-pair match or browser proof.
+- Private paths were inspected only with metadata checks. Bootstrap input remains
+  owned/regular/0600 with a private parent; server private-key metadata passes the
+  existing guard. New service state and API state remain absent.
+- All three default commands return `PLAN_ONLY`. The 63 existing migration texts still
+  match the exact manifest; no migration, identity mutation or grant ran.
+- Four existing action records remain current. Two new owner-private non-secret records,
+  `configure_local_api_introspection` and `start_local_api`, preserve the approver,
+  reference and expiry of the existing bounded setup approval. They record already
+  authorized operations, not a new approval or Human password confirmation. Nothing
+  has executed them, and they cannot authorize Provider activation.
+
+Evidence is retained under fresh ignored filenames
+`manual-public-preflight-20261009-0411.json` (timestamp inside records the actual check)
+and `manual-compose-public-preflight-20261009.json`. Independent read-only review also
+confirmed the public certificate, manifest and default-plan checks; no secret, private
+key, browser or network access was used by that reviewer. Protected41/dirty42, archives9,
+locks5 and backups2 still match the existing checksum records. No new source conflict.
+The scoped launcher suite passes 159 tests and 43 subtests, including 12 normalization
+cases (two accepted encodings and ten denials). Scoped Ruff/strict types and baseline
+validation are included in the checkpoint evidence. No dependency or network-isolation
+policy was changed; this corrects a serializer compatibility failure before startup.
+
+The verified startup order requires an explicit readiness step: Keycloak has no Compose
+healthcheck, so `STARTED_NOT_ACCEPTED` / `--wait` alone does not establish HTTPS/OIDC
+readiness. After password completion is confirmed and the existing approved launcher
+succeeds, first verify normal TLS to `localhost:19445` and the public master discovery.
+Only then run migration and realm initialization. Verify the dedicated realm's public
+discovery before introspection configuration and exact Human binding/bootstrap.
+
+A prepared ignored read-only helper, `manual_public_readiness_20261009.py`, accepts only
+`master` or `local-acceptance-manual`, uses the existing fixed loopback TLS connection,
+normal process CA/hostname verification, exact server certificate and exact issuer/
+authorization/token/introspection/JWKS endpoints, and checks Code/S256 support. It reads
+no private key or password, never requests a token, follows no redirect and performs
+no mutation. Only its syntax has been checked; it has not contacted a service yet.
+Run it with the repository Python `-I -B` and `--realm <one-of-those-two-realms>` after
+the corresponding service/realm exists. Failure leaves all state for diagnosis; do
+not blindly rerun `up` or initialization. Public discovery is still not a Human login.
+
+After those checks, the Human sets both named account passwords in Keycloak. Start
+default API/Web without either Provider activation flag, then verify normal HTTPS,
+Human OIDC Code+PKCE login, exact identity binding and allowed/denied permissions.
+Human/browser acceptance and actual runtime TLS remain unrun; actual Provider calls
+remain unapproved. Next ready is receipt of the pending bootstrap completion and the
+already prepared startup sequence, with no repeated request for general setup approval.
