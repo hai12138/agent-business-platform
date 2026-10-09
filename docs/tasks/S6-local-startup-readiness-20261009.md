@@ -395,3 +395,100 @@ blocked). Human login and its authenticated permission checks remain pending. If
 same fixed denial persists, inspect only bounded host/origin/Fetch Metadata categories
 under the existing authority; do not collect full URLs, callback parameters, cookies,
 tokens or request logs, and do not broaden the allowlist speculatively.
+
+## Actual-request diagnostic pending — 2026-10-09 05:53–05:57 UTC
+
+The Human reported that the denial persisted after `1588c45`. The synthetic matrix
+therefore did not establish a fix for their actual request. Port 19443 still belonged
+to the expected post-fix Web process; the fixed denial text exists only in its Web
+middleware, not the API. One bounded attempt to observe the exact Chrome login tab
+returned `Browser is not available: chrome`; no further CUA loop or credential access
+was attempted.
+
+Under the explicit diagnostic authorization, the owned Web config/test files now
+temporarily expose fixed revision `origin-diagnostic-20261009-1` on responses and a
+closed rejection reason in the denial page. At most ten rejections per process log
+only closed method/path/Host/Origin/Fetch Metadata categories; raw values, queries,
+Referer, cookies, authorization headers and bodies are never logged. The single
+decision helper preserves the existing admission policy. Two extra synthetic tests
+prove secret-sentinel exclusion and the diagnostic cap; **88 tests and scoped ESLint
+PASS**. This diagnostic is not a claimed resolution or an origin-policy expansion.
+
+Only Web was restarted. An ordinary verified-TLS GET returned 200 with the exact new
+revision header, proving this instrumented instance is live. It did not capture the
+Human's request. The next required fact is one refresh of the original failing tab,
+then its fixed final diagnostic line (or confirmation that the page opened). No
+password, screenshot, complete callback URL or network log is needed. Actual cause
+and remediation remain pending this observation; preserve these owned diagnostic
+changes until the follow-up and remove temporary logging after the real fix is proven.
+
+## Confirmed HTTP/2 authority repair — 2026-10-09 06:18–06:28 UTC
+
+Status: **PASS_WITH_LIMITATIONS**; entry `1588c45`, same branch. The Human returned
+the actual `HOST` diagnostic at 06:18 UTC. The retained bounded diagnostic from their
+request showed GET /login classification, missing Host and Origin, Fetch-Site `none`,
+mode `navigate` and destination `document`. No raw URL/header, cookie, token or code
+was captured. This provides actual-request evidence beyond the earlier synthetic
+Origin hypothesis, which did not solve the reported failure.
+
+The installed Vite **8.3.0** HTTPS implementation calls Node's HTTP/2 secure server
+with `allowHTTP1: true`, including when the fixed proxy is configured. Node's HTTP/2
+compatibility request exposes `:authority` separately; reading `headers.host` alone
+does not perform the supported authority fallback. See the pinned runtime's
+[HTTP/2 authority and Host documentation](https://nodejs.org/download/release/v24.13.0/docs/api/http2.html#note-on-authority-and-host).
+The old guard consequently rejected normal HTTP/2 requests and also ignored a
+conflicting `:authority` when a valid Host was supplied.
+
+Actual normally verified TLS/ALPN probes on the running pre-fix instance confirmed:
+HTTP/1.1 Host-only login returned 200; HTTP/2 authority-only login returned 403;
+HTTP/2 with both exact fields returned 200. A good Host plus bad authority also
+returned 200, confirming the second defect rather than assuming it from source.
+
+The Web guard now validates the actual protocol and both representations before
+Origin processing. HTTP/1 requires one exact Host and no pseudo-authority. HTTP/2
+requires HTTPS scheme and at least one exact authority/Host; if both are present,
+both must equal `localhost:19443`. Raw header pairs are checked for structure,
+case-insensitive duplicates, exact values and agreement with Node's normalized
+mapping, so a discarded duplicate cannot be hidden by the first Host. Unknown
+protocols, ambiguous/array/missing values, IP/IPv6 aliases, different ports, suffixes
+and conflicts reject. No wildcard, additional address, header mutation, CSRF bypass,
+TLS bypass or network/trust expansion was added. Existing Origin/Fetch Metadata and
+write checks remain in force.
+
+Temporary diagnostic logging, response details and revision headers are removed.
+The two privacy tests remain and now require zero logging/reflection and no diagnostic
+marker. There are **131 passing Web-profile/OIDC tests**, including 43 authority
+cases; scoped ESLint, application TypeScript and independent read-only review pass
+with no confirmed P0/P1/P2. Baseline/protection checks accompany the local checkpoint.
+
+Only the dedicated Web was restarted through its existing launch entry. The first
+restart helper's preliminary bind check encountered the stopped listener's retained
+TCP state; no new process started. After confirming there was no listener, its local
+probe used normal address reuse and the unchanged strict-port launcher started.
+API, Docker, databases, realm, accounts, passwords, grants and Provider configuration
+were not restarted or changed. The new instance passed these actual protocol checks:
+
+| Case | HTTP/1.1 | HTTP/2 |
+| --- | --- | --- |
+| Exact normal login request | 200 | 200 with authority only |
+| Unauthenticated API session through TLS proxy | 401 / no-store | 401 / no-store |
+| Cross-origin POST to non-mutating health path | 403 / no-store | 403 / no-store |
+| Matching Host and authority | Not applicable | 200 |
+| Conflicting Host or authority, either direction | Not applicable | 403 / no-store |
+| Raw duplicated Host, equal or conflicting values | 403 | Duplicate pseudo-header handling covered by negative unit tests |
+
+All nine ALPN matrix responses lack the removed diagnostic marker. Two additional
+raw HTTP/1.1 TLS requests proved duplicate Host rejection on the real server; the
+HTTP/2 conflicting-authority checks also ran against the actual server. Evidence:
+`manual-authority-protocol-before.json`, `manual-authority-protocol-after.json`,
+`manual-authority-duplicate-after.json`, `manual-authority-tests.log`, scoped static
+logs and `manual-authority-fixed-web-persistent-process.json`, all ignored.
+
+Sources and P0 precedence remain the same startup/operator/identity/architecture/
+access/execution records plus the locked Vite/Node implementation. No source conflict,
+dependency change, public-contract change, push or PR. The user's browser is not
+accessible to automation; actual Human rendering/OIDC login and business acceptance
+remain pending, and no production build acceptance is inferred from these checks.
+Next ready: refresh the original dedicated Chrome tab at exactly
+`https://localhost:19443/login`; the previously failing HTTP/2 request form is now
+demonstrably served by the current instance. Keep real Provider execution closed.

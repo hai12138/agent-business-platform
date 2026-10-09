@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import console from "node:console";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,8 @@ vi.mock("node:crypto", () => ({ X509Certificate: class {
 
 const { localConfig, localOrigins, localAsset, localAssetNames, checkedTLSPaths } = await import("./vite.local-acceptance.config.mjs");
 const folders = [];
-afterEach(() => { for (const path of folders.splice(0)) rmSync(path, { recursive: true }); });
+beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => {}); });
+afterEach(() => { for (const path of folders.splice(0)) rmSync(path, { recursive: true }); vi.restoreAllMocks(); });
 
 function configuration() { return localConfig(Buffer.from("synthetic cert double"), Buffer.from("synthetic key double")); }
 
@@ -23,7 +25,8 @@ function entry(request) {
   const headers = {};
   const response = { setHeader(name, value) { headers[name] = value; }, writeHead: vi.fn(), end: vi.fn() };
   const next = vi.fn();
-  middleware(request, response, next);
+  middleware({ httpVersionMajor: 1, rawHeaders: Object.entries(request.headers)
+    .filter(([, value]) => value !== undefined).flat(), ...request }, response, next);
   return { headers, response, next };
 }
 
@@ -71,6 +74,73 @@ describe("closed local Vite profile", () => {
     expect(result.response.writeHead).toHaveBeenCalledWith(403);
     expect(result.response.end).toHaveBeenCalledWith("local_origin_denied");
     expect(result.headers).toMatchObject({ "Cache-Control": "private, no-store", "Pragma": "no-cache", "Expires": "0" });
+    expect(result.next).not.toHaveBeenCalled();
+  });
+  it("never records or reflects secret-bearing request material after diagnostic removal", () => {
+    const sentinel = "private-sentinel-must-not-appear";
+    const result = entry({ method: "GET", url: "/login?code=" + sentinel, headers: {
+      ...navigationHeaders, origin: "https://outside.invalid/" + sentinel,
+      referer: "https://localhost:19445/?code=" + sentinel, cookie: sentinel,
+      authorization: "Bearer " + sentinel, "sec-fetch-site": sentinel,
+    } });
+    expect(console.info).not.toHaveBeenCalled();
+    expect(result.response.end).toHaveBeenCalledWith("local_origin_denied");
+    expect(JSON.stringify([console.info.mock.calls, result.headers, result.response.end.mock.calls])).not.toContain(sentinel);
+    expect(result.headers["X-Local-Entry-Revision"]).toBeUndefined();
+  });
+  it("removes diagnostic logging and revision headers for accepted and repeated denied requests", () => {
+    let middleware;
+    configuration().plugins.find(plugin => plugin.name === "local-acceptance-origin")
+      .configureServer({ middlewares: { use(value) { middleware = value; } } });
+    const response = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+    for (let i = 0; i < 12; i++) middleware({ method: "GET", url: "/login", headers: {} }, response, vi.fn());
+    expect(console.info).not.toHaveBeenCalled();
+    const accepted = entry({ method: "GET", url: "/login", headers: { host: "localhost:19443" } });
+    expect(accepted.next).toHaveBeenCalledOnce();
+    expect(accepted.headers["X-Local-Entry-Revision"]).toBeUndefined();
+  });
+  it.each([
+    ["HTTP/1 Host", 1, { host: "localhost:19443" }],
+    ["HTTP/2 authority", 2, { ":authority": "localhost:19443", ":scheme": "https" }],
+    ["HTTP/2 Host fallback", 2, { host: "localhost:19443", ":scheme": "https" }],
+    ["HTTP/2 matching fields", 2, { host: "localhost:19443", ":authority": "localhost:19443", ":scheme": "https" }],
+  ])("accepts exact %s without mutating headers", (_name, httpVersionMajor, headers) => {
+    const original = { ...headers };
+    const result = entry({ method: "GET", url: "/login", httpVersionMajor, headers });
+    expect(result.next).toHaveBeenCalledOnce();
+    expect(headers).toEqual(original);
+  });
+  const authorities = [
+    ...[undefined, "", "127.0.0.1:19443", "[::1]:19443", "localhost", "localhost:19444", "localhost:19445", "localhost.:19443", "LOCALHOST:19443", "localhost:19443.evil.invalid", "localhost:19443, localhost:19443", ["localhost:19443"]].flatMap(value => [
+      ["h1 " + value, 1, { host: value }],
+      ["h2 " + value, 2, { ":authority": value, ":scheme": "https" }],
+    ]),
+    ["h2 bad Host", 2, { ":authority": "localhost:19443", host: "evil.invalid", ":scheme": "https" }],
+    ["h2 bad authority", 2, { host: "localhost:19443", ":authority": "evil.invalid", ":scheme": "https" }],
+    ["h1 pseudo authority", 1, { host: "localhost:19443", ":authority": "localhost:19443" }],
+    ["missing protocol", undefined, { host: "localhost:19443" }],
+    ["unknown protocol", 3, { ":authority": "localhost:19443", ":scheme": "https" }],
+    ["h2 wrong scheme", 2, { ":authority": "localhost:19443", ":scheme": "http" }],
+    ["h2 missing scheme", 2, { ":authority": "localhost:19443" }],
+  ];
+  it.each(authorities)("rejects %s authority before routing", (_name, httpVersionMajor, headers) => {
+    const result = entry({ method: "GET", url: "/login", httpVersionMajor, headers });
+    expect(result.response.writeHead).toHaveBeenCalledWith(403);
+    expect(result.response.end).toHaveBeenCalledWith("local_origin_denied");
+    expect(result.next).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["same Host", 1, { host: "localhost:19443" }, ["Host", "localhost:19443", "HOST", "localhost:19443"]],
+    ["hidden conflicting Host", 1, { host: "localhost:19443" }, ["Host", "localhost:19443", "host", "evil.invalid"]],
+    ["duplicate authority", 2, { ":authority": "localhost:19443", ":scheme": "https" }, [":authority", "localhost:19443", ":authority", "localhost:19443"]],
+    ["h2 duplicate Host", 2, { host: "localhost:19443", ":scheme": "https" }, ["Host", "localhost:19443", "host", "localhost:19443"]],
+    ["missing raw fields", 1, { host: "localhost:19443" }, []],
+    ["mismatched raw value", 1, { host: "localhost:19443" }, ["Host", "evil.invalid"]],
+    ["nonstring raw value", 1, { host: "localhost:19443" }, ["Host", ["localhost:19443"]]],
+    ["odd raw fields", 1, { host: "localhost:19443" }, ["Host"]],
+  ])("rejects %s even when normalized headers hide it", (_name, httpVersionMajor, headers, rawHeaders) => {
+    const result = entry({ method: "GET", url: "/login", httpVersionMajor, headers, rawHeaders });
+    expect(result.response.writeHead).toHaveBeenCalledWith(403);
     expect(result.next).not.toHaveBeenCalled();
   });
   it("keeps HTTPS, loopback, pinned verified proxy and no automatic public directory", () => {
