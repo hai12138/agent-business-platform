@@ -16,6 +16,9 @@ from gate_support import arm64_compose
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["local-acceptance-chrome"]:
+        from local_acceptance.chrome import main as chrome_main
+        return chrome_main(sys.argv[2:])
     if sys.argv[1:2] == ["local-acceptance-password"]:
         from local_acceptance.operator_password import main as password_main
         return password_main(sys.argv[2:])

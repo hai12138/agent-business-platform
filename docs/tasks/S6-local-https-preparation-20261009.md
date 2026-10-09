@@ -117,3 +117,40 @@ worker are the next engineering work, independent of Calendar qualification.
 No baseline, dependency pin, public route, existing migration or bootstrap catalog
 has been changed in this preparation. No push/PR or production operation. Continue
 within the approved manual-test task after the scoped local checkpoint.
+
+Human entry helpers are now available as executable `.command` files under
+`tools/local_acceptance/`. `set-bootstrap-password.command` opens only the hidden
+terminal entry flow. The password belongs only to temporary `local-bootstrap`,
+not either named Human account; enter the same password twice with no visible
+characters. It is stored as plaintext in the owner-private 0600 input file and is
+later copied into the new owner-private service environment file. That command
+neither creates accounts nor starts services. After replacement administrative
+access is verified and the temporary administrator disabled, remove the input
+copy and the bootstrap entry from service state only under a separate explicit
+cleanup instruction; retain the database service values and historical volumes.
+No cleanup has been performed.
+
+`open-dedicated-chrome.command` is for the Human to invoke. It opens the installed
+Chrome with a fixed independent `.local/chrome-local-acceptance-manual` profile,
+sync disabled and a closed environment excluding `SSLKEYLOGFILE`, loaders and
+proxy/debug settings. Existing profile ownership/canonical path/0700 checks apply.
+Any Chrome Singleton lock/socket/cookie, including a dangling symlink, blocks the
+entry rather than reusing an already running process. It never terminates an old
+process or removes a stale lock. The default CLI without `--open-by-human` is a
+plan only. No browser has been started by this implementation.
+
+In that dedicated profile only: open `chrome://certificate-manager`, choose Local
+certificates → Installed by you / Custom → Trusted certificates, and import only
+`.local/local-acceptance-tls/local_acceptance_manual/ca.pem`. Check the public
+SHA-256 printed above. Do not import a private key or use the macOS certificate
+management link. If this profile-local UI is absent or opens Keychain, stop and
+use the already approved isolated Firefox fallback after its separate preparation.
+This profile retains ordinary OS/enterprise trust; the new CA is the isolated
+addition. Actual menu, trust import, service startup, login and browser acceptance
+remain pendingHuman. Human may use a different label translation in Chrome 154.
+
+These steps follow Chromium's certificate manager FAQ and profile-keyed user
+certificate database implementation, linked in the operator packet. Synthetic
+launcher tests cover no-op default, fixed arguments/private profile/closed env,
+foreign/public/symlink profiles and occupied profiles. They do not establish an
+actual browser session or TLS visual acceptance.
