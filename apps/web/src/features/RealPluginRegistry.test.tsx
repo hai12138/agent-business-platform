@@ -1,0 +1,85 @@
+import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {beforeEach,expect,it,vi} from 'vitest';
+import {HttpResponseError} from '../data/contracts';
+import type {ManifestPage,PluginManifest,PublishedPluginManifest} from '../data/real-plugin-manifests';
+import {Button} from '../ui/components';
+import {RealPluginRegistry,RealPluginRegistryView,type PluginRegistryViewProps} from './RealPluginRegistry';
+
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],generation:1}));
+vi.mock('react',async original=>({...await original<typeof import('react')>(),
+ useState:(initial:unknown)=>{const index=h.cursor++;if(!(index in h.slots))h.slots[index]=typeof initial==='function'?initial():initial;return [h.slots[index],(value:unknown)=>{h.slots[index]=typeof value==='function'?value(h.slots[index]):value;}];},
+ useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},useCallback:(callback:unknown)=>callback,
+ useSyncExternalStore:(_subscribe:unknown,snapshot:()=>number)=>snapshot(),
+}));
+vi.mock('../data/access',async original=>({...await original<typeof import('../data/access')>(),accessToken:{subscribe:vi.fn(),snapshot:()=>h.generation}}));
+const id='a8800000-0000-4000-8000-000000000001',other='a8800000-0000-4000-8000-000000000002';
+const record:PluginManifest={id,revision:3,selected_revision:2,configuration:{name:'保留的插件配置',mechanism:'sla',environment:'TEST',parameters:[],dependencies:[],timer_semantics:'elapsed',pause_policy:'retain_absolute_due_date',interrupting:false},configuration_digest:'a'.repeat(64),disabled:true,owner_id:other,actor_id:other,trace_id:other,reason:'历史说明',created_at:'2026-10-09T00:00:00Z'};
+const publication:PublishedPluginManifest={id,version:2,configuration:record.configuration,configuration_digest:record.configuration_digest,disabled:true,published_at:record.created_at,schema_validated:true,execution_state:'blocked',blocker:'calendar_and_runtime_qualification_required'};
+function props(changes:Partial<PluginRegistryViewProps>={}):PluginRegistryViewProps{return {selectedId:id,tab:'list',page:{state:'ready',value:{items:[{...record,selected_revision:3}],next_offset:null}},detail:{state:'ready',value:record},history:{state:'idle'},published:{state:'idle'},offset:0,historyOffset:0,version:'',inputError:'',onTab:vi.fn(),onPage:vi.fn(),onHistoryPage:vi.fn(),onRevision:vi.fn(),onVersion:vi.fn(),onReadVersion:vi.fn(),onRefresh:vi.fn(),...changes};}
+function html(changes:Partial<PluginRegistryViewProps>={}){return renderToStaticMarkup(<RealPluginRegistryView {...props(changes)}/>);}
+function nodes(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...nodes(child.props.children as ReactNode)]:[]);}
+function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
+function client(){return {page:vi.fn().mockResolvedValue({items:[{...record,selected_revision:3}],next_offset:null}),get:vi.fn().mockResolvedValue(record),history:vi.fn().mockResolvedValue({items:[record],next_offset:null}),version:vi.fn().mockResolvedValue(publication)};}
+function component(source:ReturnType<typeof client>,selectedId:string|null=id){h.cursor=0;h.effects=[];return RealPluginRegistry({id:selectedId??undefined,client:source}).props as PluginRegistryViewProps;}
+async function effects(){const cleanups=h.effects.map(effect=>effect());await Promise.resolve();await Promise.resolve();await Promise.resolve();return ()=>cleanups.forEach(cleanup=>cleanup?.());}
+beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.generation=1;vi.clearAllMocks();});
+
+it('renders public metadata, formal list/detail regions and no installation or execution controls',()=>{
+ const markup=html();for(const text of ['Generic Plugin Registry','resource-layout','Manifest 详情','Manifest / Configuration Schema','保留的插件配置','当前修订 3','所查看修订 2','当前已停用','Business Binding','没有安装或执行操作'])expect(markup).toContain(text);
+ expect(markup).toContain('href="/resources/plugins/'+id+'"');expect(markup).not.toContain('安装插件');expect(markup).not.toContain('部署成功');
+});
+it('keeps a resource-scoped detail usable when directory authority is denied',()=>{
+ const markup=html({page:{state:'error',message:'目录读取被拒绝（403）'}});expect(markup).toContain('目录读取被拒绝（403）');expect(markup).toContain('保留的插件配置');expect(markup).not.toContain('本页 0 条');expect(markup).not.toContain('当前目录页没有插件');
+});
+it('labels revision history separately and never infers a published version from it',()=>{
+ const markup=html({tab:'version',history:{state:'ready',value:{items:[record],next_offset:null}}});
+ for(const text of ['不可变修订历史','历史说明','修订记录不是发布证明','精确发布版本'])expect(markup).toContain(text);
+ expect(markup).not.toContain('已发布 Manifest · 版本');expect(markup).not.toContain('Schema：已验证');
+});
+it('keeps exact published schema evidence, disabled availability and blocked execution distinct',()=>{
+ const markup=html({tab:'version',published:{state:'ready',value:publication}});
+ for(const text of ['已发布 Manifest · 版本 2','已停用（适用于历史版本）','Schema：已验证','执行仍被阻断','需要 Calendar 与 Runtime 资格'])expect(markup).toContain(text);
+});
+it('shows empty results only after a successful page read and bounds navigation at offset 10000',()=>{
+ expect(html({page:{state:'loading'}})).not.toContain('当前目录页没有插件');
+ const markup=html({offset:10000,page:{state:'ready',value:{items:[],next_offset:10050}}});expect(markup).toContain('当前目录页没有插件');expect(markup).toContain('已达到当前目录读取上限');
+ expect(markup).toMatch(/disabled=""[^>]*>下一页/);
+});
+it('uses explicit refresh and version submit callbacks without offering mutations',()=>{
+ const p=props({tab:'version'}),tree=RealPluginRegistryView(p);
+ const form=nodes(tree).find(node=>node.type==='form')!;const preventDefault=vi.fn();(form.props.onSubmit as (event:unknown)=>void)({preventDefault});expect(preventDefault).toHaveBeenCalledOnce();expect(p.onReadVersion).toHaveBeenCalledOnce();
+ const header=nodes(tree).find(node=>node.props.title==='Generic Plugin Registry')!;const button=header.props.actions as ReactElement<{onClick:()=>void}>;expect(button.type).toBe(Button);button.props.onClick();expect(p.onRefresh).toHaveBeenCalledOnce();
+});
+it('reads exact detail even if the independent directory returns 403; does not automatically read history or publication',async()=>{
+ const source=client();source.page.mockRejectedValue(new HttpResponseError(403,'permission','private'));
+ component(source);await effects();const state=component(source);expect(state.page.state).toBe('error');expect(state.detail).toEqual({state:'ready',value:record});expect(source.get).toHaveBeenCalledWith(id,undefined);expect(source.history).not.toHaveBeenCalled();expect(source.version).not.toHaveBeenCalled();
+});
+it('does not retain old detail while changing plugin, identity or policy generation',async()=>{
+ const source=client();component(source);await effects();expect(component(source).detail.state).toBe('ready');
+ expect(component(source,other).detail.state).toBe('loading');h.generation++;expect(component(source).detail.state).toBe('loading');
+});
+it('drops late results after cleanup and generation changes',async()=>{
+ const source=client(),pending=deferred<PluginManifest>();source.get.mockReturnValue(pending.promise);
+ component(source);const cleanup=await effects();cleanup();h.generation++;pending.resolve(record);await Promise.resolve();await Promise.resolve();
+ expect(component(source).detail.state).toBe('loading');
+});
+it('prevents an older detail request from replacing a newer plugin result',async()=>{
+ const source=client(),old=deferred<PluginManifest>();source.get.mockReturnValueOnce(old.promise).mockResolvedValue({...record,id:other});
+ component(source);const cleanup=await effects();cleanup();component(source,other);await effects();old.resolve(record);await Promise.resolve();
+ expect(component(source,other).detail).toEqual({state:'ready',value:{...record,id:other}});
+});
+it('reads only selected history and explicitly requested canonical published version',async()=>{
+ const source=client();let state=component(source);state.onTab('version');state=component(source);await effects();expect(source.history).toHaveBeenCalledWith(id,0);expect(source.version).not.toHaveBeenCalled();
+ state.onVersion('latest');state=component(source);state.onReadVersion();expect(component(source).inputError).toContain('精确整数');expect(source.version).not.toHaveBeenCalled();
+ state.onVersion('2');state=component(source);state.onReadVersion();component(source);await effects();expect(source.version).toHaveBeenCalledWith(id,2);expect(component(source).published.state).toBe('ready');
+ expect(component(source,other).published.state).toBe('idle');
+});
+it('clears retained results immediately on refresh and shows a subsequent denial',async()=>{
+ const source=client();component(source);await effects();const state=component(source);state.onRefresh();source.get.mockRejectedValue(new HttpResponseError(403,'permission','private'));
+ expect(component(source).detail.state).toBe('loading');await effects();expect(component(source).detail).toMatchObject({state:'error',message:expect.stringContaining('403')});
+});
+it('loads no inferred default resource when a successfully read directory is empty',async()=>{
+ const source=client();source.page.mockResolvedValue({items:[],next_offset:null} satisfies ManifestPage);component(source,null);await effects();
+ const state=component(source,null);expect(state.selectedId).toBeUndefined();expect(state.detail.state).toBe('idle');state.onTab('version');component(source,null);await effects();expect(source.get).not.toHaveBeenCalled();expect(source.history).not.toHaveBeenCalled();expect(source.version).not.toHaveBeenCalled();
+});

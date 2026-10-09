@@ -250,3 +250,97 @@ isolated worker checkouts; collect the Human's client theme selection and exact 
 permission decision. Missing public contracts for global audit/dependencies/trace and
 production release remain explicit future CRs. The temporary status pages are not their
 completion or V1 acceptance.
+
+## Agent and Plugin menu continuation — 2026-10-09 08:12–08:19 UTC
+
+Status: **PASS_WITH_LIMITATIONS** for the bounded read-only menu wiring. Entry is
+`c6040083f9af2d6756b1581800d6393e8f71027d`; branch remains
+`codex/s6-c5-runtime-20261008`. The coordinator requested resuming the original work
+after the local execution connection recovered, preserving model selection and all
+unfinished checkouts. No workers were restarted or newly delegated in this continuation.
+
+The main writer recovered the four staged Agent files from `codex/real-model-form-20261009`
+and the two untracked Plugin files from `codex/real-dashboard-20261009`. Their source
+checkouts and dependency symlinks remain untouched. Agent's four-file independent review
+reported no confirmed P0/P1/P2; it did not independently rerun tests or review main-route
+wiring. The root reviewed Plugin reads against `contracts/generic-plugin-runtime.v1.md`,
+`plugins/domain.py`, `plugins/api.py`, `plugins/service.py` and the repository; Agent uses
+`contracts/agent-assembly.v1.md` and the existing typed Assembly client. There is no new
+contract, schema, migration, dependency, permission or Figma change and no source conflict.
+
+Implemented:
+
+- Real Agent overview, capability references, knowledge references and Frozen versions
+  now mount the typed reader before legacy hooks. Both existing GETs require a verified
+  Human; identity/policy generations and Agent/view keys discard stale results. Current
+  provenance requires an exact Agent/revision/configuration match. Frozen remains
+  separate from publication, runtime availability and PROD. TEST links pin the actual
+  draft revision or immutable version ID. Required Knowledge detail remains explicitly
+  unknown where the assembly response does not supply it.
+- Real Plugin list/detail/history/exact-publication reads use the existing closed
+  `/plugin-manifests` paths, bounded server pagination, validated IDs/configuration and
+  current Human session. An exact resource can be read independently of directory denial.
+  Revision history is not publication evidence; the publication decoder retains blocked
+  Calendar/Runtime qualification and current disabled availability. No install, mutation,
+  grant or execution control is added.
+- Removed the temporary Agent/Plugin status guards, replacing their tests with paired
+  exact route/component assertions. Unsupported global audit/assets/release/trace and
+  other contract gaps retain visible status pages. Root added Plugin transport/render/
+  lifecycle tests and fixed an empty-directory version-tab case that could otherwise
+  attempt to read an undefined target. Loading/refusal never displays old data as current
+  or a failed count as zero.
+
+Validation and evidence:
+
+- Before any recovery edits, the clean owned `c604008` sources were retested: **1047 tests
+  in 99 files passed**, matching the earlier count. Fresh evidence is
+  `real-product-c604008-recheck.*`; the old log alone did not record a commit hash.
+- Integrated focused suite: **175 passed**. Final full Web suite: **1150 tests in 104
+  files passed**. Nonincremental TypeScript, scoped ESLint, production build, baseline
+  validator and diff checks passed. The build retains the existing large-chunk advisory.
+  The first TypeScript run found a union-discrimination error in Plugin read presentation;
+  splitting idle/loading variants fixed it before the final suite/typecheck/build.
+- The first public probe failed because the previously running Web/API processes had
+  stopped; only Keycloak's port was listening. The still-current, existing `start_local_api`
+  operator record and unchanged closed launch entries restored API/Web only. The API
+  process consumes its existing private service configuration internally; the agent did
+  not read, print or transfer its contents. Provider runtime remains off. No service
+  initialization, Keycloak restart, database/volume change, migration or grant occurred.
+  Process evidence uses fresh `real-details-restored-*-persistent-process.json` files.
+- `real-details-public-20261009.json`: verified CA/hostname/exact public certificate;
+  **10 served source modules returned 200** with expected code markers; the Agent versions
+  and Plugin routes returned 200 app shells; **7 anonymous API requests returned 401**.
+  These prove current served code and authentication rejection, not logged-in business
+  operations, rendering or visual acceptance. No browser/CUA or Human bearer was used.
+- Public OIDC discovery and native editable account/password form returned 200 with the
+  unchanged issuer. Theme CSS is available, but `theme_selected=false` and
+  `chinese_login=false`. Theme mounting alone is not branded-login acceptance.
+- Protected41/dirty42/archive9/locks5/backups2 matched before edits. Generated test/probe
+  evidence remains ignored; only explicit owned source/tests/task paths may be committed.
+
+### Minimal Human theme step and safe recovery
+
+Use the existing authorized management session at the normal trusted
+`https://localhost:19445/admin/master/console/`. Select realm `local-acceptance-manual`,
+then Clients → `local-acceptance-web`, set **Login theme** to
+`agent-business-platform`, and save. In that realm's internationalization settings,
+enable/support `zh-CN` and `en` and set the default locale to `zh-CN`. Record the prior
+values before changing these presentation settings. Return to
+`https://localhost:19443/login` for a fresh PKCE attempt; do not reuse an old callback URL.
+
+The master/admin theme is unaffected. If the product theme fails, return through that
+same admin entry and restore this client's previous Login theme and prior locale values.
+Do not re-import the seed realm, recreate users, reset credentials or bypass TLS warnings.
+The Human keeps all passwords/session material private and reports only visible outcome.
+
+P1–P4's **24 proposed TEST policies remain unapproved and unapplied**; Plugin read is a
+separate existing permission and is not included in that proposal. Authenticated flow
+acceptance therefore remains pending, as do Human visual/keyboard checks. Agent's two
+GETs are not an atomic snapshot: concurrent freeze may temporarily omit a newest version;
+refresh is required, and an older version is never substituted for current provenance.
+No real Provider call or external notification ran. Full Calendar/C5, Agent Runtime
+composition and RAGFlow AMD qualification are not completed by this frontend checkpoint.
+
+Next ready: Human theme selection and exact authorization decision, then authenticated
+acceptance through the existing APIs. Existing-contract Agent/Plugin menu wiring is now
+implemented; the remaining absent-contract features require their separate bounded CRs.

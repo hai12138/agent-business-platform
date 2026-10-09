@@ -11,6 +11,7 @@ import { AgentTabs, useWorkspaceCommand } from './BusinessAgentShared';
 import { AgentModelWorkspace } from './AgentModelWorkspace';
 import { RealAgentBuilder } from './RealAgentBuilder';
 import { RealAgents } from './RealAgents';
+import { RealAgentDetail } from './RealAgentDetail';
 import './business-agent.css';
 export function Agents() {
   if(platform.modeFor('agents')==='api')return <RealAgents/>;
@@ -30,6 +31,7 @@ function PreviewAgents() {
 export function AgentDetail({id,builder=false,view=builder?'builder':'overview'}:{id:string;builder?:boolean;view?:string}) {
   if(view==='model-policy'&&platform.modeFor('agents')==='api')return <RealModelPolicy agentId={id}/>;
   if(view==='builder'&&platform.modeFor('agents')==='api')return <RealAgentBuilder id={id}/>;
+  if(platform.modeFor('agents')==='api')return <RealAgentDetail id={id} view={view}/>;
   return <PreviewAgentDetail id={id} view={view}/>;
 }
 function PreviewAgentDetail({id,view}:{id:string;view:string}) {

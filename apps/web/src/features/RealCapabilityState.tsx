@@ -12,13 +12,10 @@ export function realCapabilityState(location:string,modes:Modes):CapabilityState
  const state=(title:string,detail:string,links=directoryLinks):CapabilityState=>({title,detail,links});
  if(path==='/search')return {...state('全局搜索','跨模块搜索尚未接入。请进入相应目录查询；这里尚未取得搜索结果。'),query:query.get('q')??''};
  if(path==='/testing/regression'||path==='/testing'&&!modes.runtime&&!(modes.agents&&query.has('agent')))return state('调试与测试','通用回归用例执行尚未接入。业务和 Agent 的 TEST 验证仍从各自上下文进入。',[{href:'/testing',label:'业务 TEST 验证'},{href:'/agents',label:'Agent 中心'}]);
- const agent=/^\/agents\/([^/]+)(?:\/(overview|capabilities|knowledge|versions))?$/.exec(path);
- if(agent)return state('Agent 详情','该详情视图尚未接入真实数据。Agent 草稿装配和模型策略可从以下入口查看；此处不推断已发布版本或服务状态。',[{href:'/agents/'+agent[1]+'/builder',label:'编辑 Builder'},{href:'/agents/'+agent[1]+'/model-policy',label:'模型策略'},{href:'/agents',label:'Agent 中心'}]);
  if(path==='/releases'||path.startsWith('/releases/'))return state('发布与运行','此发布管理页面尚未接入生产晋级、回滚和完整渠道管理。TEST 运行可从业务实例与 Agent 上下文查看；未取得发布统计。',[{href:'/runtime',label:'业务实例'},{href:'/agents',label:'Agent 中心'}]);
  if(path==='/runtime/traces')return state('执行链与异常','全局执行链和告警查询尚未开放。请进入授权实例查看已有时间线和诊断。',[{href:'/runtime',label:'业务实例'}]);
  if(path==='/settings/policy')return state('策略与授权','此综合策略页面尚未接入。模型策略和角色授权分别在已有入口管理。',[{href:'/settings/model-policy',label:'模型策略'},...roleLinks]);
  if(path==='/resources/dependencies'||/^\/resources\/assets(?:\/[^/]+)?$/.test(path))return state('资产与依赖','跨资源资产目录和依赖影响查询尚未开放。未取得依赖事实，不能据此执行删除、弃用或升级。');
- if(/^\/resources\/plugins(?:\/[^/]+)?$/.test(path))return state('插件目录','版本化插件登记能力已存在，此目录管理页面尚未接入真实数据。');
  if(path==='/security/audit')return state('审计记录','审计目录查询与导出尚未开放。未读取审计记录，也未生成统计。',roleLinks);
  if(path==='/security/identity-bindings')return state('身份映射','身份绑定和解绑能力已存在；此映射目录与复核页面尚未接入。不会从姓名或组织关系推断身份绑定。',roleLinks);
  if(path==='/security/identity-providers')return state('身份提供方','身份源注册能力已存在，目录管理页面尚未接入；请使用部署管理流程。',roleLinks);

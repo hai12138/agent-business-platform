@@ -1,0 +1,58 @@
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach,expect,it,vi} from 'vitest';
+import {accessToken} from '../data/access';
+import type {AgentDetail} from '../data/real-agent-detail';
+import {AgentDetailContent,RealAgentDetail} from './RealAgentDetail';
+
+const reads=vi.hoisted(()=>({state:{loading:true,data:undefined as AgentDetail|undefined,error:undefined as string|undefined,reload:vi.fn()}}));
+vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:()=>reads.state}));
+vi.mock('react',async original=>({...await original<typeof import('react')>(),useSyncExternalStore:(_subscribe:unknown,snapshot:()=>number)=>snapshot()}));
+const id='a7700000-0000-4000-8000-000000000001',versionId='a7700000-0000-4000-8000-000000000002',owner='a7700000-0000-4000-8000-000000000003',publication='a7700000-0000-4000-8000-000000000004',resource='a7700000-0000-4000-8000-000000000005';
+const configuration={name:'API Agent name',description:'API purpose',instruction:'Saved instructions',model_policy:{resource_id:resource,version:'policy-r3'},publication_ids:[publication],extra_knowledge:[{resource_id:resource,version:'knowledge-r2'}],channel_intent:['web' as const],router:{mode:'authorized_intent' as const,ambiguous:'clarify' as const,no_match:'clarify' as const}};
+const detail:AgentDetail={draft:{id,revision:2,configuration,created_by:owner,created_at:'2026-10-09T00:00:00Z',updated_at:'2026-10-09T00:01:00Z'},versions:[{id:versionId,agent_id:id,revision:2,configuration,capabilities:[{publication_id:publication,candidate_id:owner,digest:'a'.repeat(64),business_id:resource,business_version_id:versionId,business_hash:'b'.repeat(64),capability_id:owner,capability_version:'capability-r9'}],integrity_hash:'c'.repeat(64),actor_id:owner,trace_id:owner,frozen_at:'2026-10-09T00:00:00Z'}]};
+afterEach(()=>{reads.state={loading:true,data:undefined,error:undefined,reload:vi.fn()};accessToken.clear();});
+
+it('renders overview from saved metadata in the formal three-region structure',()=>{
+  const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="overview"/>);
+  for(const text of ['formal-overview','API Agent name','API purpose','Saved instructions','policy-r3','Agent 定义','知识与模型','发布与运行','冻结不等于已发布','绑定引用不授予访问权限','此处未读取 TEST 可用性'])expect(markup).toContain(text);
+  expect(markup).toContain('href="/agents/'+id+'/builder"');expect(markup).toContain('href="/testing?agent='+id+'&amp;revision=2"');
+  expect(markup).not.toContain('<input');expect(markup).not.toContain('<textarea');
+});
+it('renders actual current capability provenance without inventing permission results',()=>{
+  const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="capabilities"/>);
+  for(const text of [publication,'capability-r9',resource,versionId,'要求角色','执行时按当前授权核查','不能据此判定 ALLOW','不自动获得业务审批权'])expect(markup).toContain(text);
+  expect(markup).not.toContain('示例结果');expect(markup).not.toContain('当前拒绝示例');
+});
+it('does not label historical capability provenance as the current draft',()=>{
+  const changed={...detail,draft:{...detail.draft,revision:3}},markup=renderToStaticMarkup(<AgentDetailContent detail={changed} view="capabilities"/>);
+  expect(markup).toContain(publication);expect(markup).toContain('尚无当前草稿的精确冻结快照');expect(markup).not.toContain('capability-r9');
+});
+it('renders exact extra knowledge while keeping missing required details explicitly unknown',()=>{
+  const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="knowledge"/>);
+  for(const text of ['Business Required Knowledge','Extra Knowledge',resource,'knowledge-r2','未返回 Required Knowledge','绑定不等于授权'])expect(markup).toContain(text);
+  expect(markup).not.toContain('全部满足');expect(markup).not.toContain('新增知识需求');
+});
+it('renders each immutable version and a TEST link pinned to its actual version ID',()=>{
+  const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="versions"/>);
+  expect(markup).toContain(versionId);expect(markup).toContain('Frozen · 未判定运行可用');expect(markup).toContain('c'.repeat(64));expect(markup).toContain('href="/testing?agent='+id+'&amp;version='+versionId+'"');
+  expect(markup).not.toContain('部署成功');expect(markup).not.toContain('启用 Agent');
+});
+it('shows explicit empty states without fabricating resources or runtime status',()=>{
+  const empty={draft:{...detail.draft,configuration:{...configuration,publication_ids:[],extra_knowledge:[]}},versions:[]};
+  for(const [view,text] of [['capabilities','草稿尚未选择发布能力'],['knowledge','草稿尚未选择额外知识'],['versions','尚无 Frozen Agent Version']] as const)expect(renderToStaticMarkup(<AgentDetailContent detail={empty} view={view}/>)).toContain(text);
+});
+it('keys the entire read session by Agent ID, view and token generation',()=>{
+  const first=RealAgentDetail({id,view:'overview'});
+  expect(RealAgentDetail({id:owner,view:'overview'}).key).not.toBe(first.key);
+  expect(RealAgentDetail({id,view:'knowledge'}).key).not.toBe(first.key);
+  accessToken.recheck();expect(RealAgentDetail({id,view:'overview'}).key).not.toBe(first.key);
+});
+it.each([{loading:true,error:undefined},{loading:false,error:'无权读取此 Agent（403）'}])('hides retained data during loading or failure %o',state=>{
+  reads.state={...state,data:detail,reload:vi.fn()};const markup=renderToStaticMarkup(<RealAgentDetail id={id}/>);
+  expect(markup).not.toContain('API Agent name');expect(markup).not.toContain(publication);
+  if(state.error)expect(markup).toContain(state.error);
+});
+it('rejects an unsupported view before mounting a read session',()=>{
+  const markup=renderToStaticMarkup(<RealAgentDetail id={id} view="unknown"/>);
+  expect(markup).toContain('此 Agent 详情页尚未提供');expect(markup).not.toContain('API Agent name');
+});
