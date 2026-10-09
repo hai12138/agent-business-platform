@@ -14,6 +14,29 @@ export const localOrigins = {
   issuer: "https://localhost:19445/realms/local-acceptance-manual",
 };
 
+function localRequestAllowed(request) {
+  const headers = request.headers;
+  if (headers.host !== "localhost:19443") return false;
+  const origin = headers.origin;
+  const site = headers["sec-fetch-site"];
+  if (site !== undefined && !["same-origin", "same-site", "cross-site", "none"].includes(site)) return false;
+  const safe = request.method === "GET" || request.method === "HEAD";
+  const path = request.url?.split("?", 1)[0];
+  const navigation = safe && headers["sec-fetch-mode"] === "navigate"
+    && headers["sec-fetch-dest"] === "document";
+  // Only the public login document may receive an opaque/IdP redirect Origin.
+  // This never grants API, iframe, fetch or write access to either origin.
+  if (navigation && site !== undefined && path === "/login"
+    && (origin === "null" || origin === new URL(localOrigins.issuer).origin)) return true;
+  if (origin !== undefined && origin !== localOrigins.web) return false;
+  if (!safe) return origin === localOrigins.web && (site === undefined || site === "same-origin");
+  if (site === undefined || site === "same-origin") return true;
+  // Address-bar/link navigation may have no Origin. Other cross-site reads,
+  // including same-site requests from a different local port, remain denied.
+  return origin === undefined && navigation && path?.startsWith("/")
+    && !path.startsWith("//") && !/^\/api(?:\/|$)/.test(path);
+}
+
 export const localAssetNames = new Set([
   "test.svg", "db.svg", "dashboard-doc.svg", "dashboard-wrench.svg", "dashboard-grid.svg",
   "dashboard-bell.svg", "logo.png", "send.svg", "dashboard-cart.svg", "setting.svg",
@@ -87,8 +110,7 @@ export function localConfig(cert, key) {
           response.setHeader("Cache-Control", "private, no-store");
           response.setHeader("Pragma", "no-cache");
           response.setHeader("Expires", "0");
-          if (request.headers.host !== "localhost:19443"
-            || (request.headers.origin && request.headers.origin !== localOrigins.web)) {
+          if (!localRequestAllowed(request)) {
             response.writeHead(403);
             response.end("local_origin_denied");
             return;

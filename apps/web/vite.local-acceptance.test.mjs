@@ -16,7 +16,63 @@ afterEach(() => { for (const path of folders.splice(0)) rmSync(path, { recursive
 
 function configuration() { return localConfig(Buffer.from("synthetic cert double"), Buffer.from("synthetic key double")); }
 
+function entry(request) {
+  let middleware;
+  configuration().plugins.find(plugin => plugin.name === "local-acceptance-origin")
+    .configureServer({ middlewares: { use(value) { middleware = value; } } });
+  const headers = {};
+  const response = { setHeader(name, value) { headers[name] = value; }, writeHead: vi.fn(), end: vi.fn() };
+  const next = vi.fn();
+  middleware(request, response, next);
+  return { headers, response, next };
+}
+
+const navigationHeaders = { host: "localhost:19443", "sec-fetch-mode": "navigate",
+  "sec-fetch-dest": "document", "sec-fetch-site": "same-site" };
+
 describe("closed local Vite profile", () => {
+  it.each([
+    ["plain address", "GET", "/login", { host: "localhost:19443" }],
+    ["head", "HEAD", "/login", { host: "localhost:19443" }],
+    ["external link", "GET", "/login", { ...navigationHeaders, "sec-fetch-site": "cross-site", referer: "https://outside.invalid/" }],
+    ["address-bar deep link", "GET", "/dashboard", { ...navigationHeaders, "sec-fetch-site": "none" }],
+    ["same-origin API read", "GET", "/api/v1/access/session", { host: "localhost:19443", "sec-fetch-site": "same-origin" }],
+    ["same-origin write", "POST", "/api/health", { host: "localhost:19443", origin: localOrigins.web, "sec-fetch-site": "same-origin" }],
+    ...["null", "https://localhost:19445"].flatMap(origin => ["GET", "HEAD"].map(method =>
+      [origin + " " + method, method, "/login?code=synthetic&state=synthetic", { ...navigationHeaders, origin }])),
+  ])("allows %s without broadening any origin allowlist", (_name, method, url, headers) => {
+    const result = entry({ method, url, headers });
+    expect(result.next).toHaveBeenCalledOnce();
+    expect(result.response.writeHead).not.toHaveBeenCalled();
+  });
+  const denied = [
+    ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"].flatMap(method =>
+      [undefined, "null", "https://localhost:19445", "https://outside.invalid"].map(origin =>
+        ["write " + method + " " + origin, method, "/login", { ...navigationHeaders, origin }])),
+    ...["/api", "/api/health", "/api/v1/access/session", "/assets/logo.png", "/login/extra", "/login/", "/%6cogin"].flatMap(url =>
+      ["null", "https://localhost:19445"].map(origin => ["path " + url + " " + origin, "GET", url, { ...navigationHeaders, origin }])),
+    ...[undefined, "", "evil.invalid", "127.0.0.1:19443", "localhost", "localhost:19444", "localhost:19445"].map(host =>
+      ["host " + host, "GET", "/login", { ...navigationHeaders, host, origin: "null" }]),
+    ...["", "https://outside.invalid", "https://localhost:19445/realms/local-acceptance-manual", "https://localhost:19445.evil.invalid", "https://localhost:19443.evil.invalid", [localOrigins.web], "null, " + localOrigins.web].map(origin =>
+      ["origin " + origin, "GET", "/login", { ...navigationHeaders, origin }]),
+    ...["sec-fetch-mode", "sec-fetch-dest", "sec-fetch-site"].flatMap(key => [undefined, "unexpected"].map(value =>
+      [key + " " + value, "GET", "/login", { ...navigationHeaders, origin: "null", [key]: value }])),
+    ...["cors", "no-cors", "websocket"].map(mode =>
+      ["mode " + mode, "GET", "/login", { ...navigationHeaders, origin: "null", "sec-fetch-mode": mode }]),
+    ...["empty", "iframe", "image"].map(dest =>
+      ["destination " + dest, "GET", "/login", { ...navigationHeaders, origin: "https://localhost:19445", "sec-fetch-dest": dest }]),
+    ["forged referer", "POST", "/api/health", { ...navigationHeaders, referer: localOrigins.web + "/login" }],
+    ["cross-site API navigation", "GET", "/api/health", { ...navigationHeaders, "sec-fetch-site": "cross-site" }],
+    ["same-site port fetch", "GET", "/api/health", { host: "localhost:19443", "sec-fetch-site": "same-site", "sec-fetch-mode": "cors" }],
+    ["contradictory same-origin write", "POST", "/api/health", { host: "localhost:19443", origin: localOrigins.web, "sec-fetch-site": "cross-site" }],
+  ];
+  it.each(denied)("rejects %s before routing or proxying", (_name, method, url, headers) => {
+    const result = entry({ method, url, headers });
+    expect(result.response.writeHead).toHaveBeenCalledWith(403);
+    expect(result.response.end).toHaveBeenCalledWith("local_origin_denied");
+    expect(result.headers).toMatchObject({ "Cache-Control": "private, no-store", "Pragma": "no-cache", "Expires": "0" });
+    expect(result.next).not.toHaveBeenCalled();
+  });
   it("keeps HTTPS, loopback, pinned verified proxy and no automatic public directory", () => {
     const config = configuration();
     expect(config.publicDir).toBe(false);

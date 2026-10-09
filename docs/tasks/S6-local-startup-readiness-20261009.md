@@ -333,3 +333,65 @@ remain pending. Real Provider transport is not selected in either running entry;
 supplier/model/egress/content/tariff/budget admission remains a separate gate, and
 no API Key is needed for the login steps. The prepared source and test changes are
 ready for a scoped local checkpoint after final baseline/protection checks.
+
+## Login navigation origin correction — 2026-10-09 05:38–05:42 UTC
+
+Status: **PASS_WITH_LIMITATIONS**; entry `7a15a84`, same branch. The Human found both
+accounts but reported `local_origin_denied` on the product login page. The coordinator
+explicitly authorized a bounded origin/host/navigation repair, regression checks and
+restart of only the affected current test service. No new trust, network scope,
+account/password operation or Provider activation is included.
+
+The actual HTTPS matrix reproduced a specific implementation defect: the Web guard
+applied its same-origin rule equally to document navigation and API/write requests.
+An ordinary `/login` GET without Origin returned 200, but a top-level GET carrying
+opaque `Origin: null` or the exact Keycloak origin returned 403 before React/OIDC ran.
+An external Referer alone did not cause rejection. The user's actual request headers
+were not captured, so neither candidate Origin is claimed as the confirmed header
+of that individual failure. Wrong Host was also correctly rejected in the matrix;
+the browser URL must continue to use `localhost:19443`, not `127.0.0.1` or another port.
+
+The dedicated Vite guard now permits those two Origin values only for GET/HEAD,
+exact `/login` (optional query), exact Host, `Sec-Fetch-Mode: navigate`,
+`Sec-Fetch-Dest: document` and a recognized Fetch-Site value. They were not added
+to the general origin allowlist. Missing Origin remains valid for safe ordinary
+reads and document navigation; it is no longer accepted for a write. Writes require
+the exact Web Origin and no contradictory Fetch Metadata. Cross-site API navigation
+and non-navigation reads, including another local port's same-site fetch, reject.
+Referer does not grant access, and automatic OIDC redirects need no Sec-Fetch-User.
+The existing OIDC state/issuer/PKCE checks, fixed verified API proxy, loopback binding,
+no-store denial response and Provider-off composition are unchanged.
+
+Only the positively identified dedicated Vite listener was stopped and restarted
+through the existing Web launch entry after tests. API listener identity stayed
+unchanged; no Docker, database, realm, password, grant or private configuration
+mutation ran. No browser/CUA, user request logs, cookies, tokens, actual authorization
+codes or secret material were read. All probe header/query values were synthetic.
+
+Validation: **86 tests PASS** across Web profile and OIDC suites, including 78 added
+navigation/denial cases; scoped ESLint and application TypeScript (`--incremental false`
+to preserve the protected build cache) PASS. Independent read-only review found no
+confirmed P0/P1/P2. The actual 12-case verified-HTTPS matrix after restart confirmed:
+
+- Ordinary login, external-Referer/no-Origin navigation, exact Keycloak-origin
+  navigation and opaque-origin navigation: 200.
+- Same-origin unauthenticated API session: 401 with private/no-store.
+- Other-origin navigation/fetch, cross-origin writes, missing-Origin cross-site
+  writes, wrong Host and cross-site API reads/navigation: 403 with fixed
+  `local_origin_denied` and private/no-store.
+
+Evidence remains ignored under `manual-origin-before.json`, `manual-origin-after.json`,
+`manual-origin-web-tests.log`, `manual-origin-eslint.log`, `manual-origin-typecheck.log`
+and `manual-origin-fixed-web-persistent-process.json`. Sources remain the startup/operator
+records, identity ADR, architecture/access/UI/execution baselines and existing OIDC
+contract/code; no frozen product, UI route or permission expansion occurred. No source
+conflict, push or PR. Protected checks and baseline validation accompany this checkpoint.
+Production build and browser/visual/login acceptance were not rerun for this dedicated
+dev-server middleware change; HTTP evidence is not Human login acceptance.
+
+Next ready: in the same dedicated Chrome profile, retry the exact address
+`https://localhost:19443/login` (enter it in the address bar if a previous link remains
+blocked). Human login and its authenticated permission checks remain pending. If the
+same fixed denial persists, inspect only bounded host/origin/Fetch Metadata categories
+under the existing authority; do not collect full URLs, callback parameters, cookies,
+tokens or request logs, and do not broaden the allowlist speculatively.
