@@ -1,6 +1,10 @@
 # CR-S6-AUTH-LOGOUT-001 — volatile ID-token hint for one-click logout
 
-Status: **PROPOSED — NOT APPROVED, NOT IMPLEMENTED**.
+Status: **APPROVED — implemented; real one-click Human acceptance pending**.
+
+Explicit Human approval: `Sentinel_19d5d6596f848191bcd571e0281566a9`, 2026-10-09
+09:19 UTC, “批准” in response to this exact volatile-memory/same-Keycloak POST scope.
+Implementation and evidence: `S6-logout-hint-and-access-diagnosis-20261009.md`.
 
 Human message `Sentinel_43df4ef732a88191b5d037a941f309b0` confirms full logout works but
 requests that one product Exit click complete the ordinary logout. The coordinator permits
@@ -43,5 +47,5 @@ requires a separately controlled disposable identity test or Human evidence, not
 from frontend cleanup. Rollback removes the memory hint/POST path and restores the existing
 native-confirmation flow, preserving data, grants, issuer and redirect configuration.
 
-Decision needed: approve only this volatile ID-token lifecycle and same-IdP POST hint path.
+Approval covers only this volatile ID-token lifecycle and same-IdP POST hint path.
 The already approved 25 TEST policies are independent and require no repeat approval.

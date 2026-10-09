@@ -207,7 +207,7 @@ it('scrubs and single-flights the native logout return, and invalidates same-ori
   vi.stubGlobal('window',{location,sessionStorage:saved,localStorage:shared,history:{replaceState},addEventListener:(_name:string,listener:typeof receive)=>{receive=listener;}});
   try{
     const module=await import('./oidc'),{accessToken}=await import('./access');
-    accessToken.accept('synthetic',60);location.href=logoutCallback(module.beginLogoutRedirect());
+    accessToken.accept('synthetic',60);location.href=logoutCallback(module.oidcLogin!.beginLogout());
     module.completeLogoutRedirect();module.completeLogoutRedirect();
     expect(location.href).toBe(config.redirectUri+'?reason=logout');expect(replaceState).toHaveBeenCalledOnce();expect(module.loginPausedAfterLogout()).toBe(true);
     accessToken.accept('other-tab-token',60);receive?.({key:module.LOGOUT_EPOCH,newValue:'next',oldValue:'prior',storageArea:shared as unknown as Storage});

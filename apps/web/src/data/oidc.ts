@@ -15,9 +15,21 @@ function returnPath(value:string){if(!value.startsWith('/')||value.startsWith('/
 export class OidcLogin {
   private attempt=0;
   private starting:Promise<string>|undefined;
+  #logoutHint:{value:string;generation:number;issuer:string;clientId:string;redirectUri:string;epoch:string;expiresAt:number}|undefined;
+  #hintTimer:ReturnType<typeof setTimeout>|undefined;
+  #unsubscribeHint:(()=>void)|undefined;
   constructor(private config:OidcConfiguration,private storage:LoginStorage,private access:AccessService,private transport:typeof fetch=(input,init)=>fetch(input,init),private now:()=>number=Date.now,private shared?:LoginStorage){}
   /** End only this platform login/session, without claiming to end the provider's SSO session. */
-  cancel(){this.attempt++;this.starting=undefined;this.access.token.clear();this.storage.removeItem(KEY);}
+  cancel(){this.#clearHint();this.attempt++;this.starting=undefined;this.access.token.clear();this.storage.removeItem(KEY);}
+  #clearHint(){this.#logoutHint=undefined;clearTimeout(this.#hintTimer);this.#hintTimer=undefined;this.#unsubscribeHint?.();this.#unsubscribeHint=undefined;}
+  #rememberHint(value:unknown,generation:number,epoch:string,expiresAt:number){
+    this.#clearHint();
+    // Opaque logout proof only. Identity is established by the platform's introspection/binding.
+    if(typeof value!=='string'||!value||value.length>32768||/\s/.test(value)||expiresAt<=this.now()||!this.access.token.read())return;
+    this.#logoutHint={value,generation,epoch,expiresAt,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri};
+    this.#unsubscribeHint=this.access.token.subscribe(()=>{if(generation!==this.access.token.sessionSnapshot()||!this.access.token.read())this.#clearHint();});
+    this.#hintTimer=setTimeout(()=>this.#clearHint(),expiresAt-this.now());
+  }
   private endpoints(){
     const issuer=new URL(this.config.issuer);const redirect=new URL(this.config.redirectUri);
     for(const url of [issuer,redirect])if(url.username||url.password||url.hash||url.search||url.protocol!=='https:'&&!(this.config.allowInsecureLoopback&&url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)))throw failure();
@@ -34,6 +46,24 @@ export class OidcLogin {
     const endpoints=this.endpoints();const state=base64url(crypto.getRandomValues(new Uint8Array(32)));
     this.storage.setItem(LOGOUT_KEY,JSON.stringify({state,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri,createdAt:this.now()}));
     const url=new URL(endpoints.logout);url.search=new URLSearchParams({client_id:this.config.clientId,post_logout_redirect_uri:this.config.redirectUri,state}).toString();return url.href;
+  }
+  /** Consume the private hint directly into a transient native POST; never return it to callers. */
+  redirectLogout(){
+    let hint='';
+    try{
+      const row=this.#logoutHint;
+      if(row&&row.generation===this.access.token.sessionSnapshot()&&row.epoch===this.epoch()&&row.expiresAt>this.now()&&this.access.token.read()&&row.issuer===this.config.issuer&&row.clientId===this.config.clientId&&row.redirectUri===this.config.redirectUri)hint=row.value;
+    }catch{this.cancel();throw failure();}
+    const target=new URL(this.beginLogout()); // Clears memory and broadcasts logout before navigation.
+    if(!hint){window.location.replace(target.href);return;}
+    const fields=new URLSearchParams(target.search);target.search='';
+    const form=document.createElement('form');const inputs:HTMLInputElement[]=[];
+    try{
+      form.method='post';form.action=target.href;form.target='_self';form.enctype='application/x-www-form-urlencoded';form.hidden=true;
+      fields.set('id_token_hint',hint);
+      for(const [name,value] of fields){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;inputs.push(input);form.append(input);}
+      document.body.append(form);HTMLFormElement.prototype.submit.call(form);
+    }finally{fields.delete('id_token_hint');for(const input of inputs)input.value='';form.remove();}
   }
   completeLogout(callbackUrl:string){
     const saved=this.storage.getItem(LOGOUT_KEY);this.storage.removeItem(LOGOUT_KEY);this.cancel();
@@ -61,7 +91,7 @@ export class OidcLogin {
     const url=new URL(endpoints.authorization);url.search=new URLSearchParams({client_id:this.config.clientId,redirect_uri:this.config.redirectUri,response_type:'code',scope:'openid',response_mode:'query',prompt:'login',state,code_challenge:challenge,code_challenge_method:'S256'}).toString();return url.href;
   }
   async complete(callbackUrl:string){
-    const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);this.access.token.clear();
+    this.#clearHint();const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);this.access.token.clear();
     const attempt=++this.attempt;let generation=this.access.token.sessionSnapshot();
     const epoch=this.epoch();
     const current=()=>attempt===this.attempt&&generation===this.access.token.sessionSnapshot()&&epoch===this.epoch();
@@ -74,11 +104,13 @@ export class OidcLogin {
       const response=await this.transport(endpoints.token,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:this.config.clientId,code,redirect_uri:this.config.redirectUri,code_verifier:row.verifier}),signal:AbortSignal.timeout(15000)});
       if(!response.ok)throw failure();const result:unknown=await response.json();if(!result||typeof result!=='object')throw failure();const tokens=result as Record<string,unknown>;
       if(typeof tokens.access_token!=='string'||typeof tokens.expires_in!=='number'||typeof tokens.token_type!=='string'||tokens.token_type.toLowerCase()!=='bearer')throw failure();
+      const hintExpiresAt=this.now()+Math.min(tokens.expires_in,300)*1000;
       if(!current())throw failure();
       this.access.token.accept(tokens.access_token,tokens.expires_in);
       generation=this.access.token.sessionSnapshot();
       const session=await this.access.session();if(!current()||session.subject_type!=='human')throw failure();
       this.shared?.removeItem(LOGOUT_PAUSED);
+      this.#rememberHint(tokens.id_token,generation,epoch,hintExpiresAt);
       return {session,returnTo:returnPath(typeof row.returnTo==='string'?row.returnTo:'/dashboard')};
     }catch{if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw failure();}
   }
@@ -97,9 +129,9 @@ export function beginLoginRedirect(returnTo:string){
 }
 export function loginPausedAfterLogout(){try{return oidcLogin?.loginPaused()??false;}catch{return true;}}
 export function beginLogoutRedirect(){
-  endPlatformSession();logoutCompleted=false;
-  if(!oidcLogin)throw failure();
-  return oidcLogin.beginLogout();
+  completion=undefined;completionUrl=undefined;logoutCompleted=false;
+  if(!oidcLogin){access.token.clear();throw failure();}
+  oidcLogin.redirectLogout();
 }
 export function completeLogoutRedirect(){
   const url=window.location.href;

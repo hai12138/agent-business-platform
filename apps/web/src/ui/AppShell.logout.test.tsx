@@ -12,8 +12,8 @@ function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return 
 function exit(){const dropdown=elements(AppShell({children:'content'})).find(node=>node.type===Dropdown)!;(dropdown.props.items as {action:()=>void}[]).at(-1)!.action();}
 beforeEach(()=>{h.real=true;vi.clearAllMocks();vi.stubGlobal('window',{location:{replace:vi.fn()}});});
 it('exits through native logout without depending on preview storage',()=>{
-  h.preview.mockImplementation(()=>{throw Error('preview storage unavailable');});h.begin.mockReturnValue('https://identity.example/logout');
-  exit();expect(h.preview).not.toHaveBeenCalled();expect(h.begin).toHaveBeenCalledOnce();expect(window.location.replace).toHaveBeenCalledWith('https://identity.example/logout');
+  h.preview.mockImplementation(()=>{throw Error('preview storage unavailable');});h.begin.mockImplementation(()=>{});
+  exit();expect(h.preview).not.toHaveBeenCalled();expect(h.begin).toHaveBeenCalledOnce();expect(window.location.replace).not.toHaveBeenCalled();
 });
 it('leaves failed provider initiation at a local logout state without claiming completion',()=>{
   h.begin.mockImplementation(()=>{throw Error('private error');});exit();
