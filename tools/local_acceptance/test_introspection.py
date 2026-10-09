@@ -199,7 +199,13 @@ def test_api_parent_never_reads_or_sends_service_material(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        os, "environ", {"PATH": "/synthetic", "SSL_CERT_FILE": "public-ca"}
+        os,
+        "environ",
+        {
+            "PATH": "/synthetic",
+            "SSL_CERT_FILE": "public-ca",
+            "__CF_USER_TEXT_ENCODING": "synthetic",
+        },
     )
     monkeypatch.setattr(api, "validate_tls_paths", lambda a, b: (a, b))
     monkeypatch.setattr(
@@ -215,6 +221,7 @@ def test_api_parent_never_reads_or_sends_service_material(
     assert api.main(api_args(tmp_path)) == 0
     assert len(calls) == 1 and "-I" in calls[0][0] and "--local-state" in calls[0][0]
     assert calls[0][1]["env"] == {"PATH": "/synthetic", "SSL_CERT_FILE": "public-ca"}
+    assert os.environ["__CF_USER_TEXT_ENCODING"] == "synthetic"
 
 
 @pytest.mark.parametrize(
@@ -250,6 +257,118 @@ def test_api_denies_before_private_reads(
         )
         path.write_text(json.dumps(record))
     assert api.main(args) == 2
+
+
+@pytest.mark.parametrize(
+    "platform,isolated,extra,allowed",
+    [
+        ("darwin", 1, None, True),
+        ("linux", 1, None, False),
+        ("darwin", 0, None, False),
+        ("darwin", 1, "UNEXPECTED_OPTION", False),
+        ("darwin", 1, "SSLKEYLOGFILE", False),
+        ("darwin", 1, "PGHOSTADDR", False),
+        ("darwin", 1, "PLATFORM_DATABASE_URL", False),
+        ("darwin", 1, "PLATFORM_CAPABILITY_RUNTIME", False),
+    ],
+)
+def test_mac_injected_encoding_does_not_expand_child_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    isolated: int,
+    extra: str | None,
+    allowed: bool,
+) -> None:
+    from agent_platform_api import local_credential_server
+
+    environment = {"__CF_USER_TEXT_ENCODING": "synthetic-only"}
+    if extra is not None:
+        environment[extra] = ""
+    monkeypatch.setattr(os, "environ", environment)
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(sys, "flags", SimpleNamespace(isolated=isolated))
+    monkeypatch.setattr(api, "validate_tls_paths", lambda a, b: (a, b))
+    calls = []
+
+    def state(*args: Any) -> dict[str, str]:
+        assert allowed, "denied child must not read private state"
+        assert "__CF_USER_TEXT_ENCODING" not in os.environ
+        calls.append("state")
+        return {}
+
+    def server(*args: Any) -> Any:
+        assert allowed
+        calls.append("server")
+        return SimpleNamespace(started=True, run=lambda: None)
+
+    monkeypatch.setattr(api, "local_state_environment", state)
+    monkeypatch.setattr(local_credential_server, "configured_server", server)
+    assert api.main(api_args(tmp_path) + ["--serve"]) == (0 if allowed else 2)
+    assert calls == (["state", "server"] if allowed else [])
+    assert "__CF_USER_TEXT_ENCODING" not in api.BASE_KEYS | api.API_KEYS
+
+
+@pytest.mark.parametrize("unexpected", [False, True])
+def test_fresh_isolated_child_preserves_native_environment_gate(
+    tmp_path: Path, unexpected: bool
+) -> None:
+    # Do not clear/replace the child's os.environ: Darwin adds its own key after
+    # exec even when the parent supplies the exact closed environment.
+    script = """
+import json, os, sys
+from types import ModuleType, SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from tools.local_acceptance import api
+assert sys.flags.isolated and sys.dont_write_bytecode
+injected = '__CF_USER_TEXT_ENCODING' in os.environ
+calls = []
+def state(*args):
+    assert '__CF_USER_TEXT_ENCODING' not in os.environ
+    calls.append('state')
+    return {}
+def server(*args):
+    calls.append('server')
+    return SimpleNamespace(started=True, run=lambda: None)
+api.validate_tls_paths = lambda a, b: (a, b)
+api.local_state_environment = state
+stub = ModuleType('agent_platform_api.local_credential_server')
+stub.configured_server = server
+sys.modules[stub.__name__] = stub
+result = api.main(sys.argv[2:])
+print(json.dumps({'result': result, 'calls': calls, 'injected': injected}))
+"""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key in api.BASE_KEYS - {"SSL_CERT_FILE"}
+    }
+    if unexpected:
+        environment["UNEXPECTED_OPTION"] = "synthetic-only"
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            script,
+            str(ROOT),
+            *api_args(tmp_path),
+            "--serve",
+        ],
+        env=environment,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert child.returncode == 0, child.stderr
+    result = json.loads(child.stdout.splitlines()[-1])
+    assert result["result"] == (2 if unexpected else 0)
+    assert result["calls"] == ([] if unexpected else ["state", "server"])
+    if sys.platform == "darwin":
+        assert result["injected"] is True
 
 
 def test_isolated_api_assembles_validated_state_once(

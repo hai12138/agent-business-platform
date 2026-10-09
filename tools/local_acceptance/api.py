@@ -182,6 +182,11 @@ def main(argv: list[str] | None = None) -> int:
                 cwd=ROOT,
                 check=False,
             ).returncode
+        # macOS injects this process-local text-encoding key even when exec receives
+        # the closed environment above. Discard only that key in the isolated child;
+        # do not admit it to either allowlist or relax other unexpected-key checks.
+        if sys.flags.isolated and sys.platform == "darwin":
+            os.environ.pop("__CF_USER_TEXT_ENCODING", None)
         if not sys.flags.isolated or set(os.environ) - (
             BASE_KEYS if args.local_state else API_KEYS
         ):

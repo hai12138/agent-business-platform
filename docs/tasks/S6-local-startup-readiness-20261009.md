@@ -237,3 +237,99 @@ Human OIDC Code+PKCE login, exact identity binding and allowed/denied permission
 Human/browser acceptance and actual runtime TLS remain unrun; actual Provider calls
 remain unapproved. Next ready is receipt of the pending bootstrap completion and the
 already prepared startup sequence, with no repeated request for general setup approval.
+
+## Actual startup continuation — 2026-10-09 04:52–05:10 UTC
+
+Status: **PASS_WITH_LIMITATIONS**; entry `fd770d05`, same task branch. The coordinator
+relayed the Human's confirmation at 04:52 UTC that both the bootstrap-password helper
+and dedicated Chrome profile CA import were complete. Under the existing bounded
+setup approval, the prepared sequence now executed against only the new named local
+resources. This section supersedes the earlier statements that actual startup,
+initialization and process TLS were unrun; Human browser/login acceptance remains open.
+
+- At 04:54 UTC, the existing launcher created the exact `local_acceptance_manual`
+  project, three named services and two new volumes with the cached ARM image pins.
+  The initial discovery request preceded Keycloak readiness; the subsequent read-only
+  check passed before any initialization continued. No second `up` or replacement ran.
+- Master and then dedicated-realm discovery passed normal TLS 1.3 verification to
+  loopback, the exact public server certificate, exact issuer and all five endpoints,
+  authorization Code support and S256. No certificate-warning bypass was used.
+- The exact **63-file migration snapshot (0001–0059, 0061–0064)** installed successfully
+  through the approved entry. The dedicated `local-acceptance-manual` realm and two
+  enabled Human accounts were created. The existing introspection entry internally
+  retrieved the new local API client secret and saved owner-private configuration;
+  no secret was printed, copied into a report, manually inspected or rotated.
+- Binding/bootstrap completed once. A subsequent read-only query confirmed exactly
+  two enabled Platform Users and exact identity bindings, **46** existing TEST
+  access-administration actions for `local-access-admin`, and **zero** platform roles
+  for `local-model-tester` or Business-role assignments. It also confirmed the 0064
+  source trigger and both receipt-shape constraints. Provider admissions, claims,
+  completions and credential generations are all **zero**.
+
+The first normal API launch failed before private configuration loading because macOS
+automatically injects `__CF_USER_TEXT_ENCODING` into a new Python process, even when
+the caller supplies only the closed environment. A minimal fresh-process experiment
+reproduced the injection. Diagnostics emitted only fixed status/type/location metadata,
+never exception values, locals or credentials. Diagnostic listeners were stopped;
+the standard launcher then succeeded after the bounded compatibility fix below.
+
+`tools/local_acceptance/api.py` now discards exactly that OS-injected key only after
+the parent-launch branch has returned, and only in an isolated Darwin `--serve`
+process. The original closed-environment gate still runs before any private state or
+Provider snapshot read. Neither allowlist changed; other unknown keys, PG overrides,
+TLS key logging, conflicting runtime settings, approvals and Provider opt-in gates
+retain their original behavior. This is a startup compatibility fix, not broader
+configuration authority.
+
+The standard API and Web entries now remain running at their existing fixed loopback
+ports. At 05:10 UTC, public HTTP probes over normally verified TLS 1.3 confirmed:
+
+| Target | Result |
+| --- | --- |
+| API `/health` | 200; exact server certificate |
+| API `/v1/access/session` without authentication | 401 |
+| Web `/login`, `/src/main.tsx`, `/@vite/client` | 200; HTML/JavaScript served |
+| Web `/api/health` | 200; verified TLS proxy path; private/no-store |
+| Web `/api/v1/access/session` without authentication | 401; private/no-store |
+
+These are HTTP/TLS/entry-module checks, not JavaScript execution, a rendered page,
+OIDC token exchange or Human login. Direct API public/unauthenticated responses have
+no Cache-Control header; the stated no-store checks apply to the Web API proxy.
+
+Validation: **169 local-acceptance tests and 43 subtests PASS**, scoped Ruff/format
+and strict mypy PASS. The added matrix covers isolated Darwin success, Linux and
+non-isolated denial, unknown/PG/TLS/conflicting-runtime denial before private reads,
+and unchanged parent environment. Two actual `-I -B` subprocess cases preserve the
+fresh child's native environment, confirm Darwin's automatic injection, then prove
+success or unknown-key denial with synthetic loader/server substitutes. No test
+clears the child environment to mask the injection. Independent read-only review
+found no confirmed P0/P1/P2 in the bounded change.
+
+Fresh ignored evidence: `manual-confirmed-*-discovery*.result.json`,
+`manual-confirmed-{start,migrate,realm,introspection,bindings}.result.json`,
+`manual-confirmed-frontend-module-final.json`,
+`manual-confirmed-initialized-facts-final.json`, and `manual-mac-child-final-*` logs.
+The original 25 containers retain their exact ID/name/image/status/start-time metadata.
+Protected41/dirty42, archives9, locks5 and historical backups2 still match their
+checksum records. Old volumes were not deleted, converted or adopted. No dependency,
+public DTO, SQL, permission/bootstrap scope, browser/CUA, paid model call, external
+notification, push or PR changed. No unresolved source conflict.
+
+Next ready requires the Human's credential submission, so the automated sequence
+stops at this bounded handoff:
+
+1. In the dedicated Chrome profile, open
+   `https://localhost:19445/admin/master/console/`. Sign in as `local-bootstrap`
+   with the password already chosen in the helper; do not send it to chat.
+2. Select realm `local-acceptance-manual`. For exactly `local-access-admin` and
+   `local-model-tester`, open the user's Credentials area and set a Human-chosen
+   password (Temporary off if offered). No script has set/reset these passwords.
+3. Open `https://localhost:19443/login`, first sign in as `local-access-admin`, then
+   sign out and check `local-model-tester`. The tester has no automatic model/Business
+   grants. If a certificate warning appears, stop without bypassing it.
+
+Human OIDC Code+PKCE login, authenticated allowed/denied flows and visual acceptance
+remain pending. Real Provider transport is not selected in either running entry;
+supplier/model/egress/content/tariff/budget admission remains a separate gate, and
+no API Key is needed for the login steps. The prepared source and test changes are
+ready for a scoped local checkpoint after final baseline/protection checks.
