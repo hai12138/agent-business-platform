@@ -1,5 +1,5 @@
 {
-  "source_commit": "3cab5ab3f45c45c1e695d889e9d98473eb6f6089",
+  "source_commit": "070e825794ebab6113046f405644b9ba93f1e414",
   "text_encoding": "utf-8-lf",
   "migrations": [
     {
@@ -245,6 +245,14 @@
     {
       "path": "migrations/platform/0062_provider_execution.up.sql",
       "sha256": "4962a8c94bee94a5e83e3cb8590484fc0dc262351b47b866052239fd61c3df97"
+    },
+    {
+      "path": "migrations/platform/0063_analyst_provider_receipts.up.sql",
+      "sha256": "c66ebf47baa93e30d5f12272e7cc10bf327adddcc215de823aa8c093343bcfb5"
+    },
+    {
+      "path": "migrations/platform/0064_connection_provider_receipts.up.sql",
+      "sha256": "e93b27f26ef62d93aaf90034f27bee328b7d8b82d701f95c2389a277e9f43ffc"
     }
   ]
 }

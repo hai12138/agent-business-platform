@@ -6,10 +6,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import psycopg
 import pytest
 
 from tools.local_acceptance import identity_admin, initialize, migrate
 from tools.local_acceptance.grants import tester_policies as make_tester_policies
+from tools.local_acceptance.launch import ROOT
 from tools.local_acceptance.test_security import profile
 
 
@@ -105,7 +107,7 @@ def test_default_initialization_plan_cannot_read_service_passwords(
         initialize.main(
             [
                 "--profile",
-                str(initialize.ROOT / "infra/local-acceptance/profile.example.json"),
+                str(ROOT / "infra/local-acceptance/profile.example.json"),
             ]
         )
         == 0
@@ -115,8 +117,14 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 61
-    assert [int(Path(name).name[:4]) for name, _ in plan] == [*range(1, 60), 61, 62]
+    assert len(plan) == 63
+    assert [int(Path(name).name[:4]) for name, _ in plan] == [
+        *range(1, 60),
+        61,
+        62,
+        63,
+        64,
+    ]
 
 
 @pytest.mark.parametrize("fault", ["missing", "extra", "0060", "hash"])
@@ -135,7 +143,7 @@ def test_invalid_migration_snapshot_fails_before_connect(
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(value))
     monkeypatch.setattr(
-        migrate.psycopg, "connect", lambda *a: pytest.fail("unverified connection")
+        psycopg, "connect", lambda *a: pytest.fail("unverified connection")
     )
     with pytest.raises(ValueError):
         migrate.migration_plan(manifest=path)

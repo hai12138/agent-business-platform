@@ -34,7 +34,7 @@ def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
         admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(name)))
     fields = conninfo_to_dict(base)
     fields["dbname"] = name
-    dsn = make_conninfo(**fields)
+    dsn = make_conninfo(**{key: str(value) for key, value in fields.items() if value is not None})
 
     def test_target(value: str, _profile: Any, _environment: Any) -> None:
         assert value == dsn  # production target guard has separate pure negative coverage
@@ -44,7 +44,7 @@ def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
     plan = migrate.migration_plan()
     with monkeypatch.context() as fault:
         fault.setattr(
-            migrate, "migration_plan", lambda: (plan[0], ("synthetic-failure", "SELECT 1/0"))
+            migrate, "migration_plan", lambda: (*plan, ("synthetic-failure", "SELECT 1/0"))
         )
         with pytest.raises(psycopg.errors.DivisionByZero):
             migrate.apply(dsn, profile(), approval("initialize_local_platform_schema"))
@@ -54,6 +54,16 @@ def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
         ).fetchone() == (None,)
 
     migrate.apply(dsn, profile(), approval("initialize_local_platform_schema"))
+    with psycopg.connect(dsn) as connection:
+        assert connection.execute(
+            "SELECT column_name FROM information_schema.columns WHERE "
+            "table_schema='platform_model_credentials' AND table_name='connection_test' "
+            "AND column_name LIKE 'provider_%' ORDER BY 1"
+        ).fetchall() == [("provider_admission_id",), ("provider_completion_id",)]
+        assert connection.execute(
+            "SELECT 1 FROM pg_trigger WHERE tgname='connection_test_binding_source' "
+            "AND tgrelid='platform_provider_execution.claim'::regclass"
+        ).fetchone() == (1,)
     with pytest.raises(ValueError, match="fresh_platform_schema_required"):
         migrate.apply(dsn, profile(), approval("initialize_local_platform_schema"))
     identity = AdminDouble()
@@ -83,7 +93,8 @@ def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
     # Retain this synthetic target as evidence; no DROP/cleanup or old database mutation.
     output = (
         Path(__file__).resolve().parents[3]
-        / ".local/s6-c5-runtime-20261008/local-prep-db-evidence.json"
+        / ".local/s6-c5-runtime-20261008"
+        / f"{name}-evidence.json"
     )
     output.write_text(
         json.dumps(

@@ -9,7 +9,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .launch import ISSUER, ORIGINS, ROOT, SafeParser, parse_local_launch_profile
+from .launch import (
+    ISSUER,
+    ORIGINS,
+    ROOT,
+    SafeParser,
+    approval_for_action,
+    parse_local_launch_profile,
+)
+from .preflight import _unique_object
 from .tls_paths import validate_tls_paths
 
 API_KEYS = frozenset(
@@ -28,6 +36,30 @@ API_KEYS = frozenset(
         "KEYCLOAK_INTROSPECTION_CLIENT_SECRET",
     }
 )
+BASE_KEYS = frozenset({"PATH", "HOME", "LANG", "LC_CTYPE", "TMPDIR", "SSL_CERT_FILE"})
+
+
+def local_state_environment(
+    profile: dict[str, Any], source: dict[str, str]
+) -> dict[str, str]:
+    from .initialize import new_service_configuration, service_dsn
+    from .introspection import load
+
+    configuration = load(profile)
+    return api_environment(
+        profile,
+        source
+        | {
+            "PLATFORM_DATABASE_URL": service_dsn(
+                profile, new_service_configuration(profile)
+            ),
+            "PLATFORM_AUTHORIZATION_ENVIRONMENT": "TEST",
+            "KEYCLOAK_ISSUER": configuration["issuer"],
+            "KEYCLOAK_AUDIENCE": configuration["client_id"],
+            "KEYCLOAK_INTROSPECTION_CLIENT_ID": configuration["client_id"],
+            "KEYCLOAK_INTROSPECTION_CLIENT_SECRET": configuration["client_secret"],
+        },
+    )
 
 
 def api_environment(profile: dict[str, Any], source: dict[str, str]) -> dict[str, str]:
@@ -67,13 +99,36 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--profile", type=Path, required=True)
         parser.add_argument("--certificate", type=Path, required=True)
         parser.add_argument("--private-key", type=Path, required=True)
+        parser.add_argument("--local-state", action="store_true")
+        parser.add_argument("--operator-record", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
         args = parser.parse_args(argv)
         sys.path.insert(0, str(ROOT / "apps/api"))
         profile = parse_local_launch_profile(args.profile.read_text())
-        environment = api_environment(profile, dict(os.environ))
+        if args.local_state:
+            if (
+                args.operator_record is None
+                or "SSLKEYLOGFILE" in os.environ
+                or any(key.startswith("PG") for key in os.environ)
+                or any(key in os.environ for key in API_KEYS - BASE_KEYS)
+            ):
+                raise ValueError(
+                    "explicit_unambiguous_local_api_configuration_required"
+                )
+            approval_for_action(
+                json.loads(
+                    args.operator_record.read_text(), object_pairs_hook=_unique_object
+                ),
+                profile["resources"]["project"],
+                "start_local_api",
+            )
+            environment = {
+                key: value for key, value in os.environ.items() if key in BASE_KEYS
+            }
+        else:
+            environment = api_environment(profile, dict(os.environ))
         certificate, private_key = validate_tls_paths(
             args.certificate, args.private_key
         )
@@ -92,17 +147,31 @@ def main(argv: list[str] | None = None) -> int:
                     str(certificate),
                     "--private-key",
                     str(private_key),
-                ],
+                ]
+                + (
+                    [
+                        "--local-state",
+                        "--operator-record",
+                        str(args.operator_record.resolve()),
+                    ]
+                    if args.local_state
+                    else []
+                ),
                 env=environment,
                 cwd=ROOT,
                 check=False,
             ).returncode
-        if not sys.flags.isolated or set(os.environ) - API_KEYS:
+        if not sys.flags.isolated or set(os.environ) - (
+            BASE_KEYS if args.local_state else API_KEYS
+        ):
             raise ValueError("closed_api_environment_required")
+        if args.local_state:
+            # Only the isolated child reads private state. No secret in child argv/initial env.
+            os.environ.update(local_state_environment(profile, environment))
         from agent_platform_api.local_credential_server import configured_server
 
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
-        # Provider/Analyst worker composition is a separate unfinished integration.
+        # No provider worker is injected here; real transport activation remains a separate gate.
         server = configured_server(ORIGINS["api"], str(certificate), str(private_key))
         server.run()
         return 0 if server.started else 2

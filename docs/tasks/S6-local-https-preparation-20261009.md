@@ -154,3 +154,11 @@ certificate database implementation, linked in the operator packet. Synthetic
 launcher tests cover no-op default, fixed arguments/private profile/closed env,
 foreign/public/symlink profiles and occupied profiles. They do not establish an
 actual browser session or TLS visual acceptance.
+
+## Startup preparation continuation
+
+The approved 0063/0064 snapshot refresh, private introspection configuration entry,
+exact startup commands and remaining Human/real-transport gates are now recorded in
+[S6 local startup readiness](S6-local-startup-readiness-20261009.md). The 61-file
+statements above describe the earlier checkpoint; current preparation pins 63 files.
+No actual manual-environment migration, secret transfer or startup follows from it.

@@ -11,6 +11,7 @@ from typing import Any
 import psycopg
 
 from .launch import ROOT, SafeParser, approval_for_action, parse_local_launch_profile
+from .preflight import _unique_object
 from .target import validate_database
 
 MANIFEST = ROOT / "infra/local-acceptance/migrations.json"
@@ -25,11 +26,11 @@ def migration_plan(
     rows = raw["migrations"]
     names = [row["path"] for row in rows]
     if (
-        len(rows) != 61
+        len(rows) != 63
         or len(set(names)) != len(rows)
         or names != sorted(names)
         or [int(Path(name).name.split("_")[0]) for name in names]
-        != [*range(1, 60), 61, 62]
+        != [*range(1, 60), 61, 62, 63, 64]
     ):
         raise ValueError("fixed_migration_manifest_required")
     result = []
@@ -74,16 +75,37 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--profile", type=Path, required=True)
         parser.add_argument("--execute", action="store_true")
         parser.add_argument("--operator-record", type=Path)
+        parser.add_argument("--local-state", action="store_true")
         args = parser.parse_args(argv)
         profile = parse_local_launch_profile(args.profile.read_text())
         plan = migration_plan()
         if args.execute:
-            if args.operator_record is None:
+            if (
+                args.operator_record is None
+                or "SSLKEYLOGFILE" in os.environ
+                or any(key.startswith("PG") for key in os.environ)
+            ):
                 raise ValueError("operator_record_required")
+            approval = json.loads(
+                args.operator_record.read_text(), object_pairs_hook=_unique_object
+            )
+            approval_for_action(
+                approval,
+                profile["resources"]["project"],
+                "initialize_local_platform_schema",
+            )
+            if args.local_state:
+                if "PLATFORM_DATABASE_URL" in os.environ:
+                    raise ValueError("ambiguous_database_configuration")
+                from .initialize import new_service_configuration, service_dsn
+
+                dsn = service_dsn(profile, new_service_configuration(profile))
+            else:
+                dsn = os.environ.get("PLATFORM_DATABASE_URL", "")
             apply(
-                os.environ.get("PLATFORM_DATABASE_URL", ""),
+                dsn,
                 profile,
-                json.loads(args.operator_record.read_text()),
+                approval,
             )
         print(
             json.dumps(

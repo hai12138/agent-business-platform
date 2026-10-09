@@ -260,3 +260,11 @@ before the actual manual database can include it.
 | `0059_notification_channel.up.sql` | `a59d152b483346a5718d33485dd6c8f9e9f7db85b7d1b3b085a25a2dd422de9f` |
 | `0061_model_credentials.up.sql` | `75bd37fe942f7fea24669dd7677a88256cccfa0327f7c99cee140c7043599874` |
 | `0062_provider_execution.up.sql` | `4962a8c94bee94a5e83e3cb8590484fc0dc262351b47b866052239fd61c3df97` |
+
+## Startup preparation continuation
+
+The approved 0063/0064 snapshot refresh, private introspection configuration entry,
+exact startup commands and remaining Human/real-transport gates are now recorded in
+[S6 local startup readiness](S6-local-startup-readiness-20261009.md). The 61-file
+statements above describe the earlier checkpoint; current preparation pins 63 files.
+No actual manual-environment migration, secret transfer or startup follows from it.

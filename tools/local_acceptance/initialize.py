@@ -14,10 +14,13 @@ from psycopg.conninfo import make_conninfo
 from .identity_admin import HUMANS, KeycloakAdmin, create_realm_and_humans
 from .initialize_identity import initialize
 from .launch import ROOT, SafeParser, approval_for_action, parse_local_launch_profile
+from .local_state import read_private
+from .preflight import _unique_object
 
 ACTIONS = {
     "realm": "create_local_realm_and_named_humans",
     "bindings": "bind_local_humans_and_bootstrap_admin",
+    "introspection": "configure_local_api_introspection",
 }
 
 
@@ -28,17 +31,7 @@ def new_service_configuration(profile: dict[str, Any]) -> dict[str, str]:
         / profile["resources"]["project"]
         / "services.env"
     )
-    if (
-        path.is_symlink()
-        or path.resolve() != path
-        or not path.is_file()
-        or path.stat().st_uid != os.getuid()
-        or path.stat().st_mode & 0o077
-    ):
-        raise ValueError("owned_new_service_configuration_required")
-    raw = path.read_bytes()
-    if len(raw) > 16384:
-        raise ValueError("local_service_configuration_invalid")
+    raw = read_private(path)
     result = {}
     for line in raw.decode().splitlines():
         match = re.fullmatch(r"(LOCAL_[A-Z_]+)='([^'\r\n$]*)'", line)
@@ -51,6 +44,17 @@ def new_service_configuration(profile: dict[str, Any]) -> dict[str, str]:
     ):
         raise ValueError("local_service_configuration_mismatch")
     return result
+
+
+def service_dsn(profile: dict[str, Any], values: dict[str, str]) -> str:
+    return make_conninfo(
+        host="127.0.0.1",
+        port=55434,
+        user="local_platform",
+        dbname=profile["resources"]["platform_database"],
+        password=values["LOCAL_PLATFORM_PASSWORD"],
+        connect_timeout=5,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -73,26 +77,35 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return 0
-        if args.operator_record is None or "SSLKEYLOGFILE" in os.environ:
+        if (
+            args.operator_record is None
+            or "SSLKEYLOGFILE" in os.environ
+            or any(key.startswith("PG") for key in os.environ)
+        ):
             raise ValueError("explicit_safe_operator_record_required")
-        approval = json.loads(args.operator_record.read_text())
+        approval = json.loads(
+            args.operator_record.read_text(), object_pairs_hook=_unique_object
+        )
         approval_for_action(
             approval, profile["resources"]["project"], ACTIONS[args.action]
         )
+        if args.action == "introspection":
+            from .introspection import configuration_path
+            from .local_state import require_absent
+
+            require_absent(configuration_path(profile))
         values = new_service_configuration(profile)
         admin = KeycloakAdmin(values["LOCAL_BOOTSTRAP_PASSWORD"])
         if args.action == "realm":
             result = create_realm_and_humans(admin, profile, approval)
+        elif args.action == "introspection":
+            from .introspection import configure
+
+            configure(admin, profile, approval)
+            result = {}  # never return or log configuration material
         else:
             sys.path.insert(0, str(ROOT / "apps/api"))
-            dsn = make_conninfo(
-                host="127.0.0.1",
-                port=55434,
-                user="local_platform",
-                dbname=profile["resources"]["platform_database"],
-                password=values["LOCAL_PLATFORM_PASSWORD"],
-                connect_timeout=5,
-            )
+            dsn = service_dsn(profile, values)
             result = {
                 name: str(identifier)
                 for name, identifier in initialize(
