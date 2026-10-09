@@ -51,8 +51,8 @@ describe('disabled TEST model credential controls',()=>{
     const markup=renderToStaticMarkup(createElement(RealModelCredentials,{row,generation:accessToken.snapshot(),onChanged:noop,onReload:noop,onClose:noop}));
     expect(markup).toContain('有效期 30 分钟，到期不可用');expect(markup).toContain('模型已停用');
     expect(markup).toMatch(/<input[^>]*type="password"[^>]*disabled=""/);
-    expect(buttonDisabled(markup,'连接测试（尚未准入）')).toBe(true);
+    expect(buttonDisabled(markup,'连接测试（待确认）')).toBe(true);
     expect(markup).toContain('平台登录密码不是 API Key');
-    expect(markup).not.toContain('内存最长');
+    expect(markup).not.toContain('内存最长');expect(markup).toContain('测试准入状态尚未确认');expect(markup).not.toContain('尚未配置测试准入');expect(markup).toContain('model_credential/read、provision、use 的共同授权');expect(markup).not.toContain('替换已有凭据还需');
   });
 });

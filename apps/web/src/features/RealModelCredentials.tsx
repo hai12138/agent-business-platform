@@ -69,24 +69,29 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     finally{clearSecret();locked.current=false;if(current())setBusy(false);}
   }
   const close=()=>{clearSecret();onClose();};
-  return <div className="stack">
-    <Alert>TEST 临时凭据仅保存在后端进程内存，不回显、不落盘。有效期 30 分钟，到期不可用。服务重启或凭据过期后需本人重新填写。保存只绑定新修订，不会调用模型。</Alert>
+  return <div className="model-credentials-form stack">
+    <p className="muted">基本配置已保存。API Key 单独授权，保存不会调用模型。</p>
+    <Alert>TEST 临时凭据仅保存在后端进程内存，不回显、不落盘。有效期 30 分钟，到期不可用。服务重启后需本人重新填写。</Alert>
     <p>模型：{row.configuration.name} · 已保存修订 {row.revision}</p><p className="muted">Provider：{row.configuration.provider} · Model ID：{row.configuration.model_id}。请使用该模型供应商签发的 API Key；平台登录密码不是 API Key。</p>
-    {!secureEntry&&<Alert tone="amber">安全录入需要可信 HTTPS 页面。当前不可填写或提交 API Key。</Alert>}
-    {!readable?<Alert tone="amber">读取凭据状态需要当前模型与凭据的独立读取权限；权限尚未确认或未授予。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {state.expires_at}</>}</p>}
+    {!secureEntry&&readable&&<Alert tone="amber">安全录入需要可信 HTTPS 页面。当前不可填写或提交 API Key。</Alert>}
+    {!readable?<Alert tone="amber">模型配置已保存。密钥读取权限尚未确认或未授予，请联系访问管理员。模型配置与 API Key 分别授权。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {state.expires_at}</>}</p>}
     {row.disabled&&<Alert tone="amber">模型已停用；可读取凭据状态或撤销当前凭据，不能录入或发起连接测试。</Alert>}
-    {!writable&&!row.disabled&&<Alert tone="amber">录入需要当前模型的 model_registry/read、update 及 model_credential/read、provision、use 权限；权限尚未确认或未授予时不能录入。请由访问管理员单独授权。</Alert>}
+    {readable&&!writable&&!row.disabled&&<Alert tone="amber">当前不可录入 API Key；录入权限尚未确认或未授予，请联系访问管理员。</Alert>}
+    <details className="model-config-help"><summary>查看独立权限要求</summary><p>读取：model_registry/read、model_credential/read。录入：需 model_registry/read、update 与 model_credential/read、provision、use 的共同授权。测试：model_registry/test_connection、model_credential/use。撤销：model_registry/update、model_credential/revoke。服务端逐次核验权限和凭据本人归属。</p></details>
+    <section className="stack" aria-label="录入 API Key"><h3>1. 录入 API Key</h3>
     <Field label="API Key（仅写入）" required hint="仅在此密码字段填写；不要写入说明、模型配置或浏览器存储。">
       <input ref={secretInput} className="input" type="password" placeholder="由本人粘贴 API Key；保存后清空" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" maxLength={4096} disabled={!writable||!secureEntry||busy||loading||mustRefresh} onChange={event=>setHasSecret(event.currentTarget.value.length>0)}/>
     </Field>
-    <Field label="操作说明" required hint="说明不会保存，请勿填写密钥。审计仅记录固定操作描述。"><Textarea value={reason} maxLength={500} disabled={busy} onChange={event=>setReason(event.currentTarget.value)}/></Field>
+    {readable&&<Field label="操作说明" required hint="请勿填写密钥；审计仅记录固定操作描述。"><Textarea value={reason} maxLength={500} disabled={busy} onChange={event=>setReason(event.currentTarget.value)}/></Field>}
     {error&&<Alert tone="red">{error}</Alert>}
-    <CredentialControls row={row} state={state} busy={busy} loading={loading} readable={readable} writable={writable} registryUpdate={registryUpdate} revoke={revoke} secureEntry={secureEntry} hasSecret={hasSecret} reason={reason} mustRefresh={mustRefresh} onCommand={kind=>void command(kind)} onRead={()=>{clearSecret();void load();}}/>
+    {readable&&<CredentialControls row={row} state={state} busy={busy} loading={loading} readable={readable} writable={writable} registryUpdate={registryUpdate} revoke={revoke} secureEntry={secureEntry} hasSecret={hasSecret} reason={reason} mustRefresh={mustRefresh} onCommand={kind=>void command(kind)} onRead={()=>{clearSecret();void load();}}/>}
+    </section>
     <section className="stack" aria-label="连接测试">
-      <h3>连接测试</h3>
-      <Alert tone="amber">真实测试需另行确认供应商、模型、金额预算和允许发送的内容，可能产生费用。保存凭据不会授权调用；仅服务端明确准入后才可发起一次测试。</Alert>
-      {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:state?.test_admission==='provider'?<Alert>已配置本次 Provider 测试准入；点击后将执行一次获准的固定探针，可能产生费用，结果未知时不会重试。</Alert>:<p>尚未配置测试准入，连接测试已禁用。</p>}
-      <Button disabled={busy||loading||!testable||state?.status!=='available'||!['synthetic','provider'].includes(state.test_admission)||testRequested||mustRefresh} onClick={()=>void command('test')}>{state?.test_admission==='provider'?'执行一次已准入连接测试':state?.test_admission==='synthetic'?'执行一次合成连接测试':'连接测试（尚未准入）'}</Button>
+      <h3>2. 连接测试</h3>
+      {!testable&&<p className="muted">测试权限尚未确认或未授予，当前不可测试。</p>}
+      <p className="muted">真实测试可能产生费用，需另行确认供应商、预算和发送内容。保存配置或密钥不会授权调用。</p>
+      {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:state?.test_admission==='provider'?<Alert>已配置本次 Provider 测试准入；点击后将执行一次获准的固定探针，可能产生费用，结果未知时不会重试。</Alert>:state?.test_admission==='unconfigured'?<p>尚未配置测试准入，连接测试已禁用。</p>:<p>测试准入状态尚未确认，当前不可测试。</p>}
+      <Button disabled={busy||loading||!testable||state?.status!=='available'||!['synthetic','provider'].includes(state.test_admission)||testRequested||mustRefresh} onClick={()=>void command('test')}>{state?.test_admission==='provider'?'执行一次已准入连接测试':state?.test_admission==='synthetic'?'执行一次合成连接测试':state?.test_admission==='unconfigured'?'连接测试（尚未准入）':'连接测试（待确认）'}</Button>
       {testRequested&&!test&&<Alert tone="amber">测试已提交或结果未知；不会自动重试。未取得测试 ID 时，请核对服务端记录。</Alert>}
       {test&&<><p role="status">{testLabels[test.status]} · 已计入尝试 {test.attempt_count} 次</p><p>证据：{test.evidence_kind==='real_provider'?'真实 Provider':test.evidence_kind==='synthetic_transport'?'合成传输':'尚无成功证据'}</p><p>测试 ID：{test.id} · 修订 {test.registry_revision}</p><Button variant="secondary" disabled={busy||loading||!readable||!testConnection} onClick={()=>void command('refresh')}>读取测试状态</Button></>}
       <p className="muted">测试结果仅属于当前修订和凭据版本；不代表能力已验证、策略生效或 Agent 可执行。</p>

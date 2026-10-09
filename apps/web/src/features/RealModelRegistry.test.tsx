@@ -11,7 +11,7 @@ function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return 
 it('renders the real editor with provider choices, address/model examples and no API Key field',()=>{
   const markup=renderToStaticMarkup(<ModelConnectionFields form={form} onChange={vi.fn()}/>);
   expect(markup).toContain('<select');
-  for(const text of ['OpenAI 兼容协议','DeepSeek','自定义 / 保留既有 Provider','Base URL / API 地址','my-chat-model','不是已选定型号','不授予连接','不会自动写入'])expect(markup).toContain(text);
+  for(const text of ['OpenAI 兼容协议','DeepSeek','自定义 / 保留既有 Provider','API 地址','my-chat-model','不是已选定型号','不授予连接','不会自动写入'])expect(markup).toContain(text);
   expect(markup).not.toContain('type="password"');expect(markup).not.toContain('value="https://api.deepseek.com');
 });
 it('changes only the existing provider field when selecting a preset',()=>{
