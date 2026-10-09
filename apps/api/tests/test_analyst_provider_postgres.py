@@ -600,3 +600,71 @@ def test_two_workers_cannot_send_the_same_turn_twice(provider_case: Case) -> Non
             v.transport.release.set()
         assert first.result(timeout=10).status == "questions"
     assert v.transport.sent == 1 and v.ledger.repository.usage(v.admission.id) == (1, 5)
+
+
+@pytest.mark.parametrize("ledger", ["deepseek"], indirect=True)
+@pytest.mark.parametrize("operation", ["admission", "authority", "rotation"])
+@pytest.mark.parametrize("at_eof", [False, True])
+def test_http_read_current_loss_is_not_model_failure(
+    provider_case: Case, operation: str, at_eof: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the actual admitted HTTP adapter; only DNS/TLS sockets are offline doubles."""
+    import json
+    from datetime import UTC, datetime
+
+    from test_deepseek_protocol import response
+    from test_model_credentials_postgres import provision
+    from test_provider_http import OfflineConnection, OfflineResponse, OfflineWire
+
+    from agent_platform_api.provider_execution import transport as transport_module
+    from agent_platform_api.provider_execution.domain import ProviderResultRejected
+
+    v = provider_case
+    wire = OfflineWire()
+    body = response()
+    body["choices"][0]["message"]["content"] = json.dumps(
+        {"kind": "questions", "questions": ["Synthetic?"]}
+    )
+    raw = json.dumps(body).encode()
+    changed = False
+
+    class RevokingResponse(OfflineResponse):
+        def read1(self, size: int) -> bytes:
+            nonlocal changed
+            chunk, self.body = self.body[:size], self.body[size:]
+            if not changed and (not at_eof or not chunk):
+                changed = True
+                if operation == "admission":
+                    v.ledger.repository.revoke(v.admission, uuid4(), datetime.now(UTC))
+                elif operation == "authority":
+                    v.ledger.source.source.grant(())
+                else:
+                    c = v.ledger.source
+                    c.service.provision(
+                        c.model.id, provision(c, v.admission.registry_revision), c.subject, uuid4()
+                    )
+            return chunk
+
+    monkeypatch.setattr(
+        transport_module,
+        "resolve_destination",
+        lambda admission, deadline: ("api.deepseek.com", 443, "1.1.1.1"),
+    )
+    monkeypatch.setattr(
+        transport_module, "PinnedHTTPSConnection", lambda *args: OfflineConnection(wire)
+    )
+    monkeypatch.setattr(OfflineConnection, "getresponse", lambda self: RevokingResponse(wire, raw))
+    v.worker.provider.transport = transport_module.AdmittedHTTPStransport()
+    with pytest.raises(ProviderResultRejected, match="provider_current_state_rejected"):
+        v.worker.run(v.conversation, v.turn)
+    retained = v.service.repository.turn(v.conversation, v.turn)
+    assert isinstance(retained, ProviderAnalystTurn)
+    assert retained.status == "generating" and retained.provider_result is None
+    assert retained.evidence_kind is None and retained.proposal_id is None
+    receipt = v.ledger.repository.completion(retained.job.id)
+    assert receipt is not None and receipt.status == "unknown" and receipt.evidence_kind is None
+    assert v.ledger.repository.usage(v.admission.id) == (1, 5)
+    assert changed and len(wire.requests) == wire.closed == 1
+    assert len(v.service.repository.messages(v.conversation)) == 1
+    assert v.worker.run_once() == ()
+    assert len(wire.requests) == 1

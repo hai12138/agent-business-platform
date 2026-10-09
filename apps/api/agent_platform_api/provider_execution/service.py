@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -183,6 +184,7 @@ class ProviderExecutionService:
         subject: Subject,
         trace: UUID,
         business_id: UUID | None = None,
+        eligibility: Callable[[], bool] | None = None,
     ) -> ProviderOutcome:
         require_standalone_dispatch()
         if self.transport is None:
@@ -202,6 +204,8 @@ class ProviderExecutionService:
                 raise ExecutionError("provider_admission_unavailable")
             if source == "analyst_job" and digest != admission.approved_context_hash:
                 raise ExecutionError("provider_context_unapproved")
+            if eligibility is not None and not eligibility():
+                raise ProviderResultRejected("provider_selection_unavailable")
             revisions = self._current(admission, subject, trace, source, business_id)
             if (
                 len(json.dumps(context, ensure_ascii=False, allow_nan=False).encode())
@@ -228,11 +232,16 @@ class ProviderExecutionService:
                 raise ExecutionError("provider_already_claimed")
 
         # Only this successful committed insertion may proceed. Lost process => reserved unknown.
+        eligibility_rejected = False
+
         def current_workload() -> None:
+            if eligibility is not None and not eligibility():
+                raise ProviderResultRejected("provider_selection_unavailable")
             if not self.repository.workload_current(claim, admission):
                 raise ExecutionError("provider_workload_unavailable")
 
         def resolve() -> SecretStr:
+            nonlocal eligibility_rejected
             try:
                 with self.repository.transaction():
                     self._current(admission, subject, trace, source, business_id)
@@ -246,9 +255,11 @@ class ProviderExecutionService:
                         connection_test=source == "connection_test",
                     )
             except Exception:
+                eligibility_rejected = True
                 raise ProviderBoundaryError("provider_credential_unavailable") from None
 
         def cancelled() -> bool:
+            nonlocal eligibility_rejected
             # This transaction's successful authorization/workload read is the
             # dispatch eligibility check. Its exit and a later socket write are not
             # atomic: revocation after this check can race with an in-flight send.
@@ -260,6 +271,7 @@ class ProviderExecutionService:
                     current_workload()
                 return False
             except Exception:
+                eligibility_rejected = True
                 return True
 
         try:
@@ -299,6 +311,16 @@ class ProviderExecutionService:
                 trace_id=trace,
             )
             self.repository.complete(receipt)
+            if not eligibility_rejected:
+                try:
+                    with self.repository.transaction():
+                        self._current(admission, subject, trace, source, business_id)
+                        current_workload()
+                except Exception:
+                    eligibility_rejected = True
+            if eligibility_rejected:
+                # Preserve unknown accounting after send, without inventing model failure.
+                raise ProviderResultRejected("provider_current_state_rejected") from None
             raise ExecutionError("provider_call_" + status) from None
         self.repository.complete(receipt)
         try:

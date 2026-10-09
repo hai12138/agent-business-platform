@@ -1,7 +1,7 @@
 """Explicit trusted turn admissions; no HTTP execution, fallback or automatic retry."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -32,6 +32,7 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
         provider: ProviderExecutionService,
         *,
         admissions: Mapping[UUID, UUID],
+        eligibility: Callable[[UUID, UUID], bool] | None = None,
     ) -> None:
         super().__init__(
             service.analyst,
@@ -44,6 +45,7 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
         if len(admissions) > 100:
             raise AnalystError("analyst_invalid_delivery_limit")
         self.admissions = dict(admissions)
+        self.eligibility = eligibility
 
     def run_once(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
         require_standalone_dispatch()
@@ -57,6 +59,12 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
         admission_id = self.admissions.get(turn_id)
         if admission_id is None or admission_id not in self.provider.admitted_ids:
             raise AnalystError("analyst_provider_unconfigured")
+
+        def eligible() -> bool:
+            return self.eligibility is None or self.eligibility(turn_id, admission_id)
+
+        if not eligible():
+            raise ProviderResultRejected("provider_selection_unavailable")
         repository = self.service.repository
         try:
             with self.access_repository.transaction():
@@ -76,6 +84,7 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                     subject=subject,
                     trace=turn.trace_id,
                     business_id=turn.business_id,
+                    eligibility=eligible,
                 )
                 response: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(
                     outcome.output
@@ -122,6 +131,8 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                 with event_context(
                     actor_id=subject.id, actor_kind="human", trace_id=current_turn.trace_id
                 ):
+                    if not eligible():
+                        raise ProviderResultRejected("provider_selection_unavailable")
                     self.provider.require_current_result(job.id, subject, current_turn.trace_id)
                     return self.provider_service.complete(
                         current, turn_id, result, current_turn.trace_id

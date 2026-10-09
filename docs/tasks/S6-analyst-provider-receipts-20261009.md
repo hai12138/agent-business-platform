@@ -135,3 +135,26 @@ dispatch; they cannot promise atomic cancellation of an in-flight network call.
 Actual supplier/model/tariff/budget/content approval remains separate. Local profile
 currently says synthetic; do not silently promote it. Introspection service-secret
 configuration and actual manual setup also remain unfinished.
+
+## Response-read authority rejection correction — 2026-10-09
+
+The coordinator's independent review of `596e882` found one P2: HTTP response-read
+cancellation correctly retained an unknown Provider completion, but execution folded
+that cancellation into an ordinary error and the Analyst worker wrote model failure.
+This continuation preserves the current-eligibility rejection independently of the
+accounting outcome. Resolve/cancelled checks latch current-state loss; after retaining
+the receipt the service also rechecks current authority/workload. Lost eligibility
+raises `ProviderResultRejected`, preserving generating/cancelled state, no result or
+proposal application and no retry. An ordinary timeout with current eligibility still
+follows the existing generation-failure behavior; unknown monetary reservation remains.
+The optional trusted selection predicate is checked before reserve, during credential
+resolution/dispatch checks and after receipt, for the following connection/lifecycle
+integration. No public activation or execution input is added.
+
+All **32 Analyst Provider PostgreSQL tests PASS**, including six new tests through
+`AdmittedHTTPStransport` and the actual HTTP response-read loop. Only DNS/TLS sockets
+are injected offline: admission revoke, authority revoke and credential rotation at
+first chunk or EOF each retain unknown accounting and full reservation, close one
+request, keep the Turn generating, produce no assistant/proposal, and do not resend.
+The separate connection/lifecycle work remains uncommitted at this correction checkpoint.
+No new Human/operator approval, real call, secret input, service start or browser use.

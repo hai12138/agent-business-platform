@@ -12,7 +12,8 @@ from .domain import ExecutionError, ProviderAdmission
 
 
 class ExecutionTransport(Protocol):
-    evidence_kind: Literal["real_provider", "synthetic_transport"]
+    @property
+    def evidence_kind(self) -> Literal["real_provider", "synthetic_transport"]: ...
 
     def run(
         self,
