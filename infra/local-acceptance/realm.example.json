@@ -1,0 +1,44 @@
+{
+  "realm": "local-acceptance-manual",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "clients": [
+    {
+      "clientId": "local-acceptance-web",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://localhost:19443/login"],
+      "webOrigins": ["https://localhost:19443"],
+      "attributes": {"pkce.code.challenge.method": "S256"},
+      "protocolMappers": [{
+        "name": "local-api-audience",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-audience-mapper",
+        "config": {
+          "included.client.audience": "local-acceptance-api",
+          "access.token.claim": "true",
+          "id.token.claim": "false"
+        }
+      }]
+    },
+    {
+      "clientId": "local-acceptance-api",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    }
+  ]
+}

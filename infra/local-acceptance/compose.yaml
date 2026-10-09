@@ -1,0 +1,70 @@
+services:
+  platform-db:
+    image: ${LOCAL_POSTGRES_IMAGE:?locked image required}
+    platform: linux/arm64
+    environment:
+      POSTGRES_DB: ${LOCAL_PLATFORM_DATABASE:?}
+      POSTGRES_USER: local_platform
+      POSTGRES_PASSWORD: ${LOCAL_PLATFORM_PASSWORD:?}
+    ports:
+      - "127.0.0.1:55434:5432"
+    volumes:
+      - platform-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U local_platform -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  keycloak-db:
+    image: ${LOCAL_POSTGRES_IMAGE:?locked image required}
+    platform: linux/arm64
+    environment:
+      POSTGRES_DB: ${LOCAL_IDENTITY_DATABASE:?}
+      POSTGRES_USER: local_identity
+      POSTGRES_PASSWORD: ${LOCAL_IDENTITY_PASSWORD:?}
+    ports:
+      - "127.0.0.1:55435:5432"
+    volumes:
+      - identity-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U local_identity -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  keycloak:
+    image: ${LOCAL_KEYCLOAK_IMAGE:?locked image required}
+    user: "${LOCAL_KEYCLOAK_UID:?nonroot host uid required}:0"
+    platform: linux/arm64
+    command: ["start"]
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: keycloak-db
+      KC_DB_URL_DATABASE: ${LOCAL_IDENTITY_DATABASE:?}
+      KC_DB_USERNAME: local_identity
+      KC_DB_PASSWORD: ${LOCAL_IDENTITY_PASSWORD:?}
+      KC_HOSTNAME: https://localhost:19445
+      KC_HOSTNAME_STRICT: "true"
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /run/local-tls/certificate.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /run/local-tls/private-key.pem
+      KC_BOOTSTRAP_ADMIN_USERNAME: local-bootstrap
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${LOCAL_BOOTSTRAP_PASSWORD:?}
+    ports:
+      - "127.0.0.1:19445:8443"
+    volumes:
+      - type: bind
+        source: ${LOCAL_CERTIFICATE:?}
+        target: /run/local-tls/certificate.pem
+        read_only: true
+      - type: bind
+        source: ${LOCAL_PRIVATE_KEY:?}
+        target: /run/local-tls/private-key.pem
+        read_only: true
+volumes:
+  platform-data:
+    name: ${LOCAL_PLATFORM_VOLUME:?}
+  identity-data:
+    name: ${LOCAL_IDENTITY_VOLUME:?}

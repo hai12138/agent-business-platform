@@ -17,11 +17,11 @@
     "identity_database": 55435
   },
   "origins": {
-    "web": "https://web.acceptance.invalid:19443",
-    "api": "https://api.acceptance.invalid:19444",
-    "identity": "https://identity.acceptance.invalid:19445"
+    "web": "https://localhost:19443",
+    "api": "https://localhost:19444",
+    "identity": "https://localhost:19445"
   },
-  "issuer": "https://identity.acceptance.invalid:19445/realms/local-acceptance-manual",
+  "issuer": "https://localhost:19445/realms/local-acceptance-manual",
   "provider_transport": "synthetic",
   "secret_store": {"mode": "ephemeral_process", "approval": "DEVELOPMENT_APPROVED"}
 }

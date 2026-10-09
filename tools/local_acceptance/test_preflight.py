@@ -4,7 +4,11 @@ import copy
 import json
 import unittest
 
-from preflight import MAX_PROFILE_BYTES, RESERVED_PORTS, validate_profile
+from tools.local_acceptance.preflight import (
+    MAX_PROFILE_BYTES,
+    RESERVED_PORTS,
+    validate_profile,
+)
 
 PROFILE = {
     "schema_version": 1,

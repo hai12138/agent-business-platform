@@ -1,5 +1,6 @@
 """Socketless launcher checks; no real certificates, keys, identities or services."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,6 +8,23 @@ from test_model_credential_ingress import assert_private, request
 
 from agent_platform_api import local_credential_server as launcher
 from agent_platform_api import main
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_tls_key_logging_denied_before_context_or_key_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, empty: bool
+) -> None:
+    target = tmp_path / "must-not-exist"
+    monkeypatch.setenv("SSLKEYLOGFILE", "" if empty else str(target))
+
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("TLS/application assembled with key logging enabled")
+
+    monkeypatch.setattr(launcher.ssl, "SSLContext", forbidden)
+    monkeypatch.setattr(main, "create_production_app", forbidden)
+    with pytest.raises(ValueError, match="tls_key_logging_denied"):
+        launcher.configured_server("https://localhost:19444", "unused", "unused")
+    assert not target.exists()
 
 
 def test_factory_health_openapi_and_default_credentials_are_instance_local() -> None:

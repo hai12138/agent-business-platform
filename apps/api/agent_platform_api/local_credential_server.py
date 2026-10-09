@@ -5,6 +5,7 @@ read only when the operator runs this entry point with their explicitly selected
 """
 
 import argparse
+import os
 import ssl
 from urllib.parse import urlsplit
 
@@ -17,6 +18,10 @@ def verify_server_tls(origin: str, certificate: str, private_key: str) -> int:
     Memory BIOs perform an ordinary client/server TLS handshake without network/DNS.
     This verifies this Python runtime's chain/hostname/expiry, not browser trust or login.
     """
+    # Python's default TLS context honors this environment variable and would
+    # persist session secrets. Reject it even when empty, before any TLS/key read.
+    if "SSLKEYLOGFILE" in os.environ:
+        raise ValueError("tls_key_logging_denied")
     parsed = urlsplit(origin)
     if (
         parsed.scheme != "https"

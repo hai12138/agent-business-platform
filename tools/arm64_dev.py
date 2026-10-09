@@ -10,11 +10,27 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "services/workflow-adapter"))
 from gate_support import arm64_compose
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["local-acceptance"]:
+        from local_acceptance.launch import main as local_main
+        return local_main(sys.argv[2:])
+    if sys.argv[1:2] == ["local-acceptance-api"]:
+        from local_acceptance.api import main as api_main
+        return api_main(sys.argv[2:])
+    if sys.argv[1:2] == ["local-acceptance-web"]:
+        from local_acceptance.web import main as web_main
+        return web_main(sys.argv[2:])
+    if sys.argv[1:2] == ["local-acceptance-migrate"]:
+        from local_acceptance.migrate import main as migrate_main
+        return migrate_main(sys.argv[2:])
+    if sys.argv[1:2] == ["local-acceptance-initialize"]:
+        from local_acceptance.initialize import main as initialize_main
+        return initialize_main(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--env-file", type=Path, required=True)
