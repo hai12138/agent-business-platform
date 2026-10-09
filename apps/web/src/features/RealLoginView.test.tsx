@@ -3,21 +3,21 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { RealLoginView } from './RealLoginView';
 import { Button } from '../ui/components';
-const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],begin:vi.fn(),complete:vi.fn(),navigate:vi.fn(),enabled:true}));
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],begin:vi.fn(),complete:vi.fn(),navigate:vi.fn(),logout:vi.fn(),paused:false,enabled:true}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=value;}];},
   useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
   useCallback:(callback:unknown)=>callback,
   useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
 }));
-vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,completeLoginRedirect:h.complete}));
+vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,completeLoginRedirect:h.complete,completeLogoutRedirect:h.logout,loginPausedAfterLogout:()=>h.paused}));
 vi.mock('../ui/router',()=>({navigate:h.navigate}));
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function view(){h.cursor=0;h.effects=[];return RealLoginView();}
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
 function mount(){const cleanups=h.effects.map(effect=>effect());return ()=>cleanups.forEach(cleanup=>cleanup?.());}
 function submit(element:ReactNode){const form=elements(element).find(node=>node.type==='form');if(!form)throw new Error('Login form missing');(form.props.onSubmit as (event:{preventDefault:()=>void})=>void)({preventDefault:vi.fn()});}
-beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.enabled=true;vi.clearAllMocks();vi.stubGlobal('window',{location:{search:'',replace:vi.fn()}});});
+beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.enabled=true;h.paused=false;vi.clearAllMocks();vi.stubGlobal('window',{location:{search:'',replace:vi.fn()}});});
 afterEach(()=>vi.unstubAllGlobals());
 
 it('renders one clear provider-login action without fake credential fields in the formal layout',()=>{
@@ -84,4 +84,15 @@ it('contains a synchronous callback failure and keeps immediate callback handlin
   view();expect(()=>mount()).not.toThrow();expect(h.complete).toHaveBeenCalledOnce();
   const markup=renderToStaticMarkup(view());expect(markup).toContain('企业认证校验失败');expect(markup).not.toContain('private history failure');
   expect(h.navigate).not.toHaveBeenCalled();expect(h.begin).not.toHaveBeenCalled();expect(window.location.replace).not.toHaveBeenCalled();
+});
+
+it('does not auto-login on a fresh tab after another tab logged out',()=>{
+  h.paused=true;const element=view();mount();expect(h.begin).not.toHaveBeenCalled();expect(renderToStaticMarkup(element)).toContain('平台会话已退出');
+  expect(renderToStaticMarkup(element)).toContain('注销尚未确认');
+});
+it.each([true,false])('contains a logout callback and keeps explicit account selection (verified=%s)',verified=>{
+  window.location.search='?state=synthetic';h.logout.mockImplementation(()=>{if(!verified)throw Error('private logout detail');});
+  view();mount();const markup=renderToStaticMarkup(view());
+  expect(h.logout).toHaveBeenCalledOnce();expect(h.complete).not.toHaveBeenCalled();expect(h.begin).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  expect(markup).toContain(verified?'已退出登录':'无法确认企业登录状态已退出');expect(markup).not.toContain('private logout detail');
 });

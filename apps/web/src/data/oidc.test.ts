@@ -129,3 +129,90 @@ it('does not confuse a policy refresh with cancellation during a Human callback'
   const pending=f.login.complete(callback(await f.login.begin('/dashboard')));await vi.waitFor(()=>expect(f.transport).toHaveBeenCalledTimes(2));
   f.token.recheck();late.resolve(Response.json(human));expect((await pending).session.subject_type).toBe('human');expect(f.token.read()).toBe(bearer.access_token);
 });
+
+function logoutFixture(shared=storage()){
+  const saved=storage(),token=new MemoryAccessToken(),transport=vi.fn<typeof fetch>();
+  return {saved,shared,token,transport,login:new OidcLogin(config,saved,new AccessService('/api',transport,token),transport,Date.now,shared)};
+}
+function logoutCallback(target:string){return config.redirectUri+'?'+new URLSearchParams({state:new URL(target).searchParams.get('state')!});}
+it('uses exact native RP logout without exporting any bearer and requires a fresh credential login',async()=>{
+  const f=logoutFixture();f.token.accept('private-synthetic-access',60);
+  const target=new URL(f.login.beginLogout());
+  expect(f.token.read()).toBe('');expect(f.login.loginPaused()).toBe(true);
+  expect(target.origin+target.pathname).toBe(config.issuer+'/protocol/openid-connect/logout');
+  expect([...target.searchParams.keys()].sort()).toEqual(['client_id','post_logout_redirect_uri','state']);
+  expect(target.searchParams.get('post_logout_redirect_uri')).toBe(config.redirectUri);
+  expect(target.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(JSON.stringify([...f.saved.values,...f.shared.values])).not.toContain('private-synthetic-access');
+  expect(f.transport).not.toHaveBeenCalled();
+  f.login.completeLogout(logoutCallback(target.href));expect(f.login.loginPaused()).toBe(true);
+  expect(()=>f.login.completeLogout(logoutCallback(target.href))).toThrow();
+  const next=new URL(await f.login.begin('/dashboard'));
+  expect(next.searchParams.get('prompt')).toBe('login');expect(next.searchParams.get('state')).not.toBe(target.searchParams.get('state'));
+});
+it.each(['state','duplicate','origin','path','hash','code','issuer','client','redirect','aged','future','malformed'])('rejects %s logout callback without claiming IdP success',kind=>{
+  const f=logoutFixture(),url=new URL(logoutCallback(f.login.beginLogout()));
+  if(kind==='state')url.searchParams.set('state','wrong');
+  if(kind==='duplicate')url.searchParams.append('state',url.searchParams.get('state')!);
+  if(kind==='origin')url.hostname='evil.example';
+  if(kind==='path')url.pathname='/dashboard';
+  if(kind==='hash')url.hash='fragment';
+  if(kind==='code')url.searchParams.set('code','unexpected');
+  const key='abp.oidc.logout.pending',row=JSON.parse(f.saved.getItem(key)!);
+  if(kind==='issuer')row.issuer='https://other.example';
+  if(kind==='client')row.clientId='other-client';
+  if(kind==='redirect')row.redirectUri='https://other.example/login';
+  if(kind==='aged')row.createdAt=Date.now()-600001;
+  if(kind==='future')row.createdAt=Date.now()+60000;
+  f.saved.setItem(key,kind==='malformed'?'null':JSON.stringify(row));
+  expect(()=>f.login.completeLogout(url.href)).toThrow();expect(f.login.loginPaused()).toBe(true);
+  expect(f.saved.getItem(key)).toBeNull();expect(f.transport).not.toHaveBeenCalled();
+});
+it('does not reuse a logout callback after an explicit newer sign-in',async()=>{
+  const f=logoutFixture(),old=logoutCallback(f.login.beginLogout());await f.login.begin('/dashboard');
+  expect(()=>f.login.completeLogout(old)).toThrow();
+});
+it.each(['pkce','before-exchange','token-response','human-session'])('another tab logout invalidates %s even before its storage event arrives',async boundary=>{
+  const shared=storage(),f=logoutFixture(shared),other=logoutFixture(shared),late=deferred<Response>();
+  if(boundary==='pkce'){
+    const pending=f.login.begin('/dashboard');other.login.beginLogout();await expect(pending).rejects.toThrow();expect(f.saved.values.size).toBe(0);return;
+  }
+  const url=callback(await f.login.begin('/dashboard'));
+  if(boundary==='before-exchange'){
+    other.login.beginLogout();await expect(f.login.complete(url)).rejects.toThrow();expect(f.transport).not.toHaveBeenCalled();return;
+  }
+  if(boundary==='token-response')f.transport.mockReturnValueOnce(late.promise);
+  else f.transport.mockResolvedValueOnce(Response.json(bearer)).mockReturnValueOnce(late.promise);
+  const pending=f.login.complete(url);
+  if(boundary==='human-session')await vi.waitFor(()=>expect(f.transport).toHaveBeenCalledTimes(2));
+  other.login.beginLogout();late.resolve(Response.json(boundary==='token-response'?bearer:human));
+  await expect(pending).rejects.toThrow();expect(f.token.read()).toBe('');expect(f.login.loginPaused()).toBe(true);
+});
+it('clears the pause only after a fresh successful Human login and keeps credentials in memory only',async()=>{
+  const f=logoutFixture();f.login.beginLogout();f.transport.mockResolvedValueOnce(Response.json({...bearer,id_token:'discard-id',refresh_token:'discard-refresh'})).mockResolvedValueOnce(Response.json(human));
+  await f.login.complete(callback(await f.login.begin('/dashboard')));
+  expect(f.login.loginPaused()).toBe(false);expect(f.shared.values.size).toBe(1);expect(f.saved.values.size).toBe(0);
+  expect(JSON.stringify([...f.shared.values])).not.toMatch(/discard-|synthetic-bearer/);
+});
+it('clears the memory bearer even when browser storage refuses logout cleanup',()=>{
+  const token=new MemoryAccessToken();token.accept('synthetic',60);const saved=storage();saved.removeItem=()=>{throw Error('storage unavailable');};
+  const login=new OidcLogin(config,saved,new AccessService('/api',vi.fn(),token));
+  expect(()=>login.beginLogout()).toThrow();expect(token.read()).toBe('');
+});
+it('scrubs and single-flights the native logout return, and invalidates same-origin tabs on storage events',async()=>{
+  vi.resetModules();vi.stubEnv('VITE_OIDC_ISSUER',config.issuer);vi.stubEnv('VITE_OIDC_CLIENT_ID',config.clientId);
+  const saved=storage(),shared=storage(),location={origin:'https://platform.example',href:config.redirectUri};
+  const replaceState=vi.fn((_state:unknown,_title:string,path:string)=>{location.href=location.origin+path;});
+  let receive:((event:Partial<StorageEvent>)=>void)|undefined;
+  vi.stubGlobal('window',{location,sessionStorage:saved,localStorage:shared,history:{replaceState},addEventListener:(_name:string,listener:typeof receive)=>{receive=listener;}});
+  try{
+    const module=await import('./oidc'),{accessToken}=await import('./access');
+    accessToken.accept('synthetic',60);location.href=logoutCallback(module.beginLogoutRedirect());
+    module.completeLogoutRedirect();module.completeLogoutRedirect();
+    expect(location.href).toBe(config.redirectUri+'?reason=logout');expect(replaceState).toHaveBeenCalledOnce();expect(module.loginPausedAfterLogout()).toBe(true);
+    accessToken.accept('other-tab-token',60);receive?.({key:module.LOGOUT_EPOCH,newValue:'next',oldValue:'prior',storageArea:shared as unknown as Storage});
+    expect(accessToken.read()).toBe('');
+    accessToken.accept('replacement',60);receive?.({key:'unrelated',newValue:'next',storageArea:shared as unknown as Storage});expect(accessToken.read()).toBe('replacement');
+    module.endPlatformSession();
+  }finally{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.resetModules();}
+});
