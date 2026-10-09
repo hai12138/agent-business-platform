@@ -49,3 +49,26 @@ it('fails closed for mismatched decisions, malformed identities and unavailable 
   await expect(access.decide({action:'create',resource_type:'platform_role'})).rejects.toMatchObject({code:'validation'});
   await expect(access.require({action:'create',resource_type:'platform_role'})).rejects.toMatchObject({code:'network'});
 });
+
+it('does not clear a newer bearer when an older request returns 401',async()=>{
+  const token=new MemoryAccessToken();token.accept('old-synthetic',60);
+  let resolve!:(value:Response)=>void;
+  const transport=vi.fn<typeof fetch>().mockReturnValue(new Promise(done=>{resolve=done;}));
+  const pending=new AccessService('/api',transport,token).session();token.accept('new-synthetic',60);
+  resolve(new Response(null,{status:401}));
+  await expect(pending).rejects.toMatchObject({code:'permission'});expect(token.read()).toBe('new-synthetic');
+});
+
+it('separates policy rechecks from identity changes to preserve page drafts',()=>{
+  const token=new MemoryAccessToken();token.accept('synthetic',60);const generation=token.sessionSnapshot(),policy=token.snapshot();
+  token.recheck();expect(token.sessionSnapshot()).toBe(generation);expect(token.snapshot()).toBeGreaterThan(policy);
+  token.clear();expect(token.sessionSnapshot()).toBeGreaterThan(generation);
+});
+
+it('still ends the same invalid session when a policy recheck happens before its 401',async()=>{
+  const token=new MemoryAccessToken();token.accept('synthetic',60);
+  let resolve!:(value:Response)=>void;
+  const transport=vi.fn<typeof fetch>().mockReturnValue(new Promise(done=>{resolve=done;}));
+  const pending=new AccessService('/api',transport,token).session();token.recheck();resolve(new Response(null,{status:401}));
+  await expect(pending).rejects.toMatchObject({code:'permission'});expect(token.read()).toBe('');
+});

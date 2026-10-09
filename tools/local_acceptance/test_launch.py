@@ -301,6 +301,9 @@ def test_nomination_and_realm_do_not_infer_identity_or_model_grants() -> None:
         (launch.ROOT / "infra/local-acceptance/realm.example.json").read_text()
     )
     assert "users" not in realm and realm["sslRequired"] == "all"
+    assert realm["displayName"] == "Agent业务产出平台"
+    assert realm["realm"] == "local-acceptance-manual"
+    assert "displayNameHtml" not in realm
     web, api = realm["clients"]
     assert (
         web["publicClient"]

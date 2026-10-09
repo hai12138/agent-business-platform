@@ -492,3 +492,102 @@ remain pending, and no production build acceptance is inferred from these checks
 Next ready: refresh the original dedicated Chrome tab at exactly
 `https://localhost:19443/login`; the previously failing HTTP/2 request form is now
 demonstrably served by the current instance. Keep real Provider execution closed.
+
+### Real login experience correction — 2026-10-09
+
+Status: **PASS_WITH_LIMITATIONS** for this bounded correction, with actual Human login
+and the existing realm's display-name update still pending. The Human reported that
+account/password boxes could not be edited and that the next page showed
+`local-acceptance-manual`. The immediate authorized scope is the real product login
+flow, preserving Code + PKCE and the trusted identity provider; it does not authorize
+password collection, password grant, credential inspection, identity rebinding or
+permission changes. Work continues from local checkpoint `8c8343a` on
+`codex/s6-c5-runtime-20261008`.
+
+Sources: P0 UI/Frozen UI, Architecture, Access Control, Execution Protocol and V1 DoD;
+ADR 0003 identity decisions; `FIGMA_IMPLEMENTATION_MAP.md` formal group 82 L01–L04 and
+`F9-CONFORMANCE-AUDIT.md` login reference; current public Access/OIDC implementation;
+the approved local startup profile and Keycloak 26.7.4. The old F9 examples explicitly
+use preview/synthetic authentication. This Human-directed correction applies only to
+the real identity flow: existing two-column branding/Card layout stays, while the
+misleading read-only credential inputs and duplicate redirect buttons are removed.
+The preview login, Figma file, routes, styles and backend permission contract are not
+changed. There is no unresolved source conflict.
+
+Changes and rules:
+
+- `RealLoginView` offers one **前往登录** action, explains that credentials are entered
+  on the enterprise identity page, and distinguishes redirecting, verification,
+  retryable failure and missing configuration. A synchronous latch blocks repeated
+  submits; only a verified callback navigates back, replacing the login history entry.
+- `OidcLogin` single-flights pending PKCE creation, consumes attempts once, and fences
+  asynchronous digest/token/session completion against cancellation or replacement.
+  New login and platform logout clear pending PKCE and the StrictMode completion
+  cache. Provider/session failures remain generic. Bearers remain memory-only;
+  backend session verification still requires Human identity.
+- `App` gates real and Hybrid product routes before mounting their children. Login
+  and the existing development design sandbox remain exempt; preview mode is
+  unchanged. A zero-policy Human may pass identity verification but still receives
+  backend denials for unauthorized resources. Service, unknown, expired and failed
+  sessions cannot open the product. Idle expiry is checked once per second.
+- Identity generations are separate from policy rechecks, preserving current page
+  drafts during authorization refreshes. A delayed old 401 cannot clear a replacement
+  session; a 401 for the same session still clears it even after a policy recheck.
+  Independent review found this latter distinction and it was fixed with paired tests.
+- The profile menu accurately calls real logout **退出平台会话**. It clears local
+  authentication without claiming to terminate Keycloak's existing SSO session.
+- The fresh-realm seed now sets plain-text `displayName` to **Agent业务产出平台**.
+  Realm ID, issuer, clients, redirect, PKCE, subjects, grants and data are unchanged.
+
+Validation: **860 Web tests across 90 files**, including 54 new tests for login
+presentation/actions, route wiring, API/Hybrid/preview selection, callback rejection,
+StrictMode, safe return paths, cancellation, old/new-session races and expiry;
+**48 local startup/profile tests**; scoped ESLint; application TypeScript with
+`--incremental false`; baseline validation; standard and real-mode production builds.
+Builds retain the existing large-chunk advisory (no new dependency or chunk-policy
+change). Hook/SSR tests exercise the actual component handlers and render output,
+but do not claim browser or Human visual approval. The final read-only review confirms
+the same-session 401 finding is closed and no further confirmed P0/P1/P2 remains.
+The final OIDC-only rerun additionally checks that a repeated cached callback still
+scrubs its URL before reusing completion (`manual-login-ux-callback-final-tests.*`
+and scoped ESLint). Draft preservation is limited to same-session policy refresh,
+not automatic persistence across logout or expiry.
+
+Actual running service evidence uses normally verified public local TLS and exact
+server certificate matching: login returns 200 over HTTP/1.1 and HTTP/2; unauthenticated
+session returns 401/no-store; conflicting authority and external-origin writes return
+403/no-store. Four public source modules served over HTTP/2 confirm the running Web
+has the single login action, Human gate, PKCE/cancellation and login-route exemption.
+The initial sandbox network probe failed before connecting; the authorized local
+read-only probe succeeded after normal sandbox escalation. No browser automation,
+real login, password, cookie, token or authorization code was inspected. No API,
+Keycloak, database, volume or Provider restart/change was needed.
+
+Ignored evidence: `manual-login-ux-reviewed-web-tests.*`, `manual-login-ux-realm-tests.*`,
+`manual-login-ux-final-typecheck.*`, `manual-login-ux-final-eslint.*`,
+`manual-login-ux-build.*`, `manual-login-ux-real-build.*`,
+`manual-login-ux-protocol.json`, `manual-login-ux-delivery.json` and protected-state
+verification records under the existing task evidence directory. Protected41,
+original dirty42, archives9, locks5 and backups2 remain intact; no push or PR.
+
+Remaining Human steps, without sharing credentials:
+
+1. In the existing authorized admin session, open
+   `https://localhost:19445/admin/master/console/#/local-acceptance-manual/realm-settings/general`.
+   Set only **Display name** to **Agent业务产出平台** and save. Keep Realm name,
+   HTML display name and Frontend URL unchanged. The existing realm is not reseeded.
+   This supported field and route are confirmed by the pinned
+   [GeneralTab](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/js/apps/admin-ui/src/realm-settings/GeneralTab.tsx),
+   [RealmSettings route](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/js/apps/admin-ui/src/realm-settings/routes/RealmSettings.tsx)
+   and [RealmBean](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/services/src/main/java/org/keycloak/forms/login/freemarker/model/RealmBean.java).
+2. Refresh `https://localhost:19443/login`, choose **前往登录**, and enter the Human
+   credentials only on the trusted `https://localhost:19445` identity page. The
+   technical realm identifier in the URL is expected; display branding is separate.
+3. Confirm return to the product only after successful login; test failure/retry and
+   **退出平台会话**. Existing enterprise SSO may sign the same Human back in without
+   requesting the password again. Report only visible success/failure, never callback
+   URLs, passwords, codes or tokens.
+
+Next ready: Human login/visual confirmation and the existing realm display-name save.
+Provider execution, external notification delivery and broader business acceptance
+remain outside this correction and are not inferred from these checks.

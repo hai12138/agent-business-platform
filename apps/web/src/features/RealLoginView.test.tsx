@@ -1,0 +1,54 @@
+import { Children,isValidElement,type ReactElement,type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import { RealLoginView } from './RealLoginView';
+import { Button } from '../ui/components';
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],begin:vi.fn(),complete:vi.fn(),navigate:vi.fn(),enabled:true}));
+vi.mock('react',async original=>({...await original<typeof import('react')>(),
+  useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=value;}];},
+  useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
+  useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
+}));
+vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,completeLoginRedirect:h.complete}));
+vi.mock('../ui/router',()=>({navigate:h.navigate}));
+function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
+function view(){h.cursor=0;h.effects=[];return RealLoginView();}
+function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
+function submit(element:ReactNode){const form=elements(element).find(node=>node.type==='form');if(!form)throw new Error('Login form missing');(form.props.onSubmit as (event:{preventDefault:()=>void})=>void)({preventDefault:vi.fn()});}
+beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.enabled=true;vi.clearAllMocks();vi.stubGlobal('window',{location:{search:'',assign:vi.fn()}});});
+afterEach(()=>vi.unstubAllGlobals());
+
+it('renders one clear provider-login action without fake credential fields in the formal layout',()=>{
+  const element=view(),html=renderToStaticMarkup(element);
+  expect(html).toContain('auth-layout f9-login');expect(html).toContain('auth-brand');expect(html).toContain('auth-form');
+  expect(html).not.toContain('<input');expect(html).not.toContain('登录并进入工作台');expect(html).toContain('在那里输入账号和密码');
+  const buttons=elements(element).filter(node=>node.type===Button);expect(buttons).toHaveLength(1);expect(buttons[0].props.children).toBe('前往登录');
+});
+it('only begins once for repeated click/submit and does not navigate to the workbench early',async()=>{
+  const pending=deferred<string>();h.begin.mockReturnValue(pending.promise);window.location.search='?returnTo=%2Fsettings%2Fmodels';
+  const element=view();submit(element);submit(element);expect(h.begin).toHaveBeenCalledExactlyOnceWith('/settings/models');
+  const busy=view();expect(renderToStaticMarkup(busy)).toContain('正在前往登录');expect(elements(busy).find(node=>node.type===Button)?.props.busy).toBe(true);
+  expect(window.location.assign).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  pending.resolve('https://identity.example/authorize');await Promise.resolve();
+  expect(window.location.assign).toHaveBeenCalledExactlyOnceWith('https://identity.example/authorize');submit(view());expect(h.begin).toHaveBeenCalledOnce();
+});
+it('allows retry after initiation failure without reflecting sensitive provider errors',async()=>{
+  h.begin.mockRejectedValueOnce(new Error('private-provider-detail')).mockResolvedValueOnce('https://identity.example/authorize');
+  submit(view());await Promise.resolve();const retry=view(),html=renderToStaticMarkup(retry);
+  expect(html).toContain('无法开始企业认证');expect(html).not.toContain('private-provider-detail');expect(elements(retry).find(node=>node.type===Button)?.props.busy).toBe(false);
+  submit(retry);await Promise.resolve();expect(h.begin).toHaveBeenCalledTimes(2);expect(window.location.assign).toHaveBeenCalledOnce();
+});
+it('does not navigate with missing identity configuration',()=>{
+  h.enabled=false;submit(view());expect(renderToStaticMarkup(view())).toContain('企业登录尚未配置');expect(h.begin).not.toHaveBeenCalled();expect(window.location.assign).not.toHaveBeenCalled();
+});
+it('waits for a verified callback before replacing login with the requested product route',async()=>{
+  window.location.search='?code=synthetic&state=synthetic';const pending=deferred<{returnTo:string}>();h.complete.mockReturnValue(pending.promise);
+  expect(renderToStaticMarkup(view())).toContain('正在验证登录');h.effects[0]();submit(view());expect(h.begin).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  pending.resolve({returnTo:'/settings/models'});await Promise.resolve();expect(h.navigate).toHaveBeenCalledExactlyOnceWith('/settings/models',true);
+});
+it('returns provider cancellation to a retryable login and ignores a callback after unmount',async()=>{
+  window.location.search='?error=access_denied';h.complete.mockRejectedValueOnce(new Error('private-provider-detail'));
+  view();h.effects[0]();await Promise.resolve();await Promise.resolve();
+  const retry=view();expect(renderToStaticMarkup(retry)).toContain('企业认证校验失败');expect(renderToStaticMarkup(retry)).not.toContain('private-provider-detail');expect(elements(retry).find(node=>node.type===Button)?.props.busy).toBe(false);expect(h.navigate).not.toHaveBeenCalled();
+  h.slots=[];const pending=deferred<{returnTo:string}>();h.complete.mockReturnValue(pending.promise);view();const cleanup=h.effects[0]();cleanup?.();pending.resolve({returnTo:'/dashboard'});await Promise.resolve();expect(h.navigate).not.toHaveBeenCalled();
+});

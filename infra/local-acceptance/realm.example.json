@@ -1,5 +1,6 @@
 {
   "realm": "local-acceptance-manual",
+  "displayName": "Agent业务产出平台",
   "enabled": true,
   "sslRequired": "all",
   "registrationAllowed": false,

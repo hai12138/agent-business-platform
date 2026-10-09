@@ -1,6 +1,8 @@
 import { isProductRoute } from './ui/product-routes';
 import { usePreviewActorId } from './ui/session';
 import { AppShell } from './ui/AppShell';
+import { VerifiedIdentityGate } from './ui/VerifiedIdentityGate';
+import { realAccessEnabled } from './data/oidc';
 import { Runtime, MyWork } from './features/Operations';
 import { RuntimeDetail } from './features/RuntimeDetail';
 import {realRuntimeEnabled} from './data/runtime-client';
@@ -30,6 +32,12 @@ import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
 
 export function App() {
+  const path=useLocation().split('?')[0];
+  const verify=realAccessEnabled&&path!=='/login'&&!(import.meta.env.DEV&&path==='/design-system');
+  return verify?<VerifiedIdentityGate><ProductRoutes/></VerifiedIdentityGate>:<ProductRoutes/>;
+}
+
+function ProductRoutes() {
   const actorId=usePreviewActorId();
   const location=useLocation(); const path=location.split('?')[0]; const user=matchRoute('/security/users/:id',path); const catalog=catalogs.find(config=>config.path===path); const business=matchRoute('/businesses/:id/:view',path)??matchRoute('/businesses/:id',path);
   const agent=matchRoute('/agents/:id/:view',path)??matchRoute('/agents/:id',path);
