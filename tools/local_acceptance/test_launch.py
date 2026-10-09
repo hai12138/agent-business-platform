@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -275,3 +276,42 @@ def test_nomination_and_realm_do_not_infer_identity_or_model_grants() -> None:
         not c["directAccessGrantsEnabled"] and not c["serviceAccountsEnabled"]
         for c in realm["clients"]
     )
+
+
+def test_start_writes_private_configuration_before_fake_compose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_platform_api import local_credential_server
+
+    from tools.local_acceptance import operator_password
+
+    prepared = plan()
+    config = effective()
+    cert, key = tmp_path / "certificate", tmp_path / "private-key"
+    cert.write_text("synthetic metadata")
+    key.write_text("synthetic metadata")
+    key.chmod(0o600)
+    for mount, path in zip(
+        config["services"]["keycloak"]["volumes"], (cert, key), strict=True
+    ):
+        mount["source"] = str(path.resolve())
+    monkeypatch.setattr(launch, "ROOT", tmp_path.resolve())
+    monkeypatch.setattr(launch.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(launch.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(launch, "require_fresh_resources", lambda *a: None)
+    monkeypatch.setattr(local_credential_server, "verify_server_tls", lambda *a: 19445)
+    monkeypatch.setattr(
+        operator_password, "bootstrap_password", lambda *a: "synthetic-password-only"
+    )
+    calls = []
+
+    def command(arguments: list[str], environment: dict[str, str]) -> str:
+        calls.append(arguments)
+        return json.dumps(config) if "config" in arguments else ""
+
+    monkeypatch.setattr(launch, "command", command)
+    launch.start(prepared, cert, key)
+    path = tmp_path / ".local/local-acceptance" / prepared["project"] / "services.env"
+    assert path.is_file() and path.stat().st_mode & 0o077 == 0
+    assert path.parent.stat().st_mode & 0o077 == 0
+    assert len(calls) == 2 and "up" in calls[1]

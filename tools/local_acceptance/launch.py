@@ -273,6 +273,11 @@ def start(plan: dict[str, Any], certificate: Path, private_key: Path) -> None:
     from agent_platform_api.local_credential_server import verify_server_tls
 
     verify_server_tls(ORIGINS["identity"], str(certificate), str(private_key))
+    from .operator_password import bootstrap_password
+
+    # Human chooses this account's password; only new database service credentials
+    # are generated. No password is accepted in command-line arguments or output.
+    password = bootstrap_password({"resources": plan["resources"]})
     state = ROOT / ".local/local-acceptance" / plan["project"]
     if not state.resolve().is_relative_to((ROOT / ".local").resolve()):
         raise ValueError("owned_state_directory_required")
@@ -287,15 +292,15 @@ def start(plan: dict[str, Any], certificate: Path, private_key: Path) -> None:
         "LOCAL_IDENTITY_VOLUME": plan["resources"]["identity_volume"],
         "LOCAL_PLATFORM_PASSWORD": secrets.token_urlsafe(32),
         "LOCAL_IDENTITY_PASSWORD": secrets.token_urlsafe(32),
-        "LOCAL_BOOTSTRAP_PASSWORD": secrets.token_urlsafe(32),
+        "LOCAL_BOOTSTRAP_PASSWORD": password,
         "LOCAL_CERTIFICATE": str(certificate),
         "LOCAL_PRIVATE_KEY": str(private_key),
     }
     if any(any(c in value for c in "\r\n'$") for value in values.values()):
         raise ValueError("local_environment_value_invalid")
     envfile = state / "services.env"
-    with envfile.open(
-        "x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)
+    with open(
+        envfile, "x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)
     ) as stream:
         stream.write(
             "\n".join(key + "='" + value + "'" for key, value in values.items()) + "\n"

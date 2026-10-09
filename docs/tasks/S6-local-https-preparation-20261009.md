@@ -84,8 +84,30 @@ check found no Firefox dependency and verified official Chromium profile-local
 user certificate storage; the operator packet now explains its exact boundary.
 No browser was opened and local menu/import/chain validation remains pending.
 
-Current limitations: no certificate generated or installed, no CA trust modified,
-no actual realm/account/password/grant, no real API Key or model call. The exact
+Execution checkpoint 2026-10-09: approved new CA/server certificates were generated
+under ignored local state (RSA 3072, CA 30 days, server 7 days, localhost SAN).
+A process-only bundle preserves the Python runtime's 128 ordinary roots plus the
+new public CA. Socketless ordinary TLS chain/hostname/expiry verification passed.
+Public CA SHA-256: `87f8e507d72e3d22bf82e49581d8a5b3847cd60f749ec4c35f02d7587e980221`.
+Neither browser nor system/user Keychain trust was changed.
+
+The bootstrap account password is now explicitly Human-entered through
+`local-acceptance-password`, a non-echoing terminal prompt with confirmation and
+a new owner-private input file. No CLI/environment password input or password
+output is provided. Start requires this input before creating its state directory;
+only the two new database service passwords are generated. This respects the
+Human-password clause of the approved setup. Synthetic full entry and fake-Compose
+start tests also caught and fixed an invalid `Path.open(opener=...)` call before
+actual startup; exclusive `open(..., opener=...)` now enforces file mode 0600.
+Independent review also caught getpass's echoed-input fallback and an ancestor
+symlink write path. Both are rejected before receiving/writing material, with
+explicit negative coverage; the full path is checked again after directory creation.
+The password/launcher/security subset passed 66 tests. Two existing Analyst PG
+regressions and the broader local offline suite also passed; the first attempt
+was sandbox socket-denied, then passed on the authorized isolated ARM fixture.
+
+Current limitations: no CA installed in a browser, no actual new services,
+realm/account/password/grant, no real API Key or model call. The exact
 supplier/model/tariff/budget/content approval remains separate. API introspection
 secret configuration must use the new realm's generated service credential after
 approval; this task has not fetched or persisted it. Startup success alone will not
