@@ -13,7 +13,7 @@ function useRead<T>(key: string | null, generation: number, run: () => Promise<T
   useEffect(() => {
     if (requestKey === null) return;
     let active = true;
-    void run().then(value => { if (active && accessToken.snapshot() === generation) setResult({ key: requestKey, value }); })
+    void Promise.resolve().then(run).then(value => { if (active && accessToken.snapshot() === generation) setResult({ key: requestKey, value }); })
       .catch(error => { if (active && accessToken.snapshot() === generation) setResult({ key: requestKey, error: pluginReadMessage(error) }); });
     return () => { active = false; };
   }, [requestKey, generation, run]);

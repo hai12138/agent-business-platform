@@ -19,6 +19,17 @@ export function RealLoginView(){
     catch{if(alive.current){setError('无法开始企业认证，请联系管理员。');setPhase('ready');entered.current=false;}}
   },[entry.returnTo]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
-  useEffect(()=>{if(callback){let active=true;void completeLoginRedirect().then(result=>{if(active)navigate(result.returnTo,true);}).catch(()=>{if(active){setError('企业认证校验失败，请重新登录或联系管理员。');setPhase('ready');entered.current=false;}});return()=>{active=false;};}if(!entry.logout)void enter();},[callback,entry.logout,enter]);
+  useEffect(()=>{
+    if(callback){
+      let active=true;
+      // Invoke immediately so callback URL scrubbing still precedes the first await.
+      void (async()=>{
+        try{const result=await completeLoginRedirect();if(active)navigate(result.returnTo,true);}
+        catch{if(active){setError('企业认证校验失败，请重新登录或联系管理员。');setPhase('ready');entered.current=false;}}
+      })();
+      return()=>{active=false;};
+    }
+    if(!entry.logout)void enter();
+  },[callback,entry.logout,enter]);
   return <main className="auth-layout f9-login"><section className="auth-brand"><div className="brand"><img src="/assets/logo.png" alt=""/>Agent业务产出平台</div><h2>从企业资源出发，<br/>让业务可靠运行。</h2><p className="muted">统一企业资源与 Business，<br/>将 Published Business Capability 装配为可治理的 Agent 服务。</p><p className="auth-points">企业登录 · 资源授权 · 版本可追溯</p></section><section className="auth-form"><Card><h1>{entry.logout?'平台会话已退出':'欢迎登录'}</h1><p className="muted">企业统一身份认证 · Agent业务产出平台</p><form className="form-layout" onSubmit={event=>{event.preventDefault();void enter();}}><p>{entry.logout?'已退出当前平台会话。点击重新登录可再次进入；企业统一登录状态可能仍然有效。':'正在打开账号和密码登录页。认证成功并验证平台身份后，将返回工作台。'}</p><small className="muted">账号和密码由企业身份服务验证；可访问的资源由当前平台权限决定。</small>{error&&<Alert tone="red">{error}</Alert>}<Button type="submit" busy={phase!=='ready'}>{phase==='verifying'?'正在验证登录…':phase==='redirecting'?'正在前往登录…':entry.logout?'重新登录':'重试登录'}</Button><small className="muted">账号异常或无访问权限，请联系企业管理员。<br/>退出平台会话不会退出企业统一登录。</small></form></Card></section></main>;
 }

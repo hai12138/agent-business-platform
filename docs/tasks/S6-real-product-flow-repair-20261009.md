@@ -344,3 +344,89 @@ composition and RAGFlow AMD qualification are not completed by this frontend che
 Next ready: Human theme selection and exact authorization decision, then authenticated
 acceptance through the existing APIs. Existing-contract Agent/Plugin menu wiring is now
 implemented; the remaining absent-contract features require their separate bounded CRs.
+
+
+## Review correction and prioritized locale diagnosis — 2026-10-09 08:34 UTC
+
+Coordinator relayed one P2 on `5aad414`: Plugin `run()` could throw during synchronous
+ID validation before returning a Promise. The working tree now catches synchronous and
+asynchronous failures using Promise resolution; equivalent shared Runtime read handling
+and the login callback wrapper were inspected and corrected. Login still invokes callback
+URL scrubbing immediately, before its first await. Component negatives cover all four
+Plugin reads, actual malformed-ID validation, cleanup/session replacement and retry.
+Focused validation: **45 tests in four files passed**; baseline/diff checks passed.
+Full suite, final type/lint/build, staging and commit remain pending because the coordinator
+requested an immediate locale diagnosis handoff. These edits are NOT a new committed
+checkpoint; HEAD remains `5aad414`. The proposed, unapproved security directory CR is
+`CR-S6-UI-READ-001-security-directories.md`; no proposed API was implemented.
+
+The actual running Keycloak container's public custom `theme.properties` reads
+`parent=keycloak.v2` and `locales=en,zh-CN`, matching the repository; the custom
+`messages/messages_zh_CN.properties` exists in the mounted source. Official 26.7.4
+[base locale declaration](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/themes/src/main/resources-community/theme/base/login/theme.properties)
+also lists `zh-CN`; its Chinese message filename uses `messages_zh_Hans.properties`.
+The filename is not evidence that the Supported locales value should be changed to
+`zh-Hans`. The admin [display-name function](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/js/apps/admin-ui/src/util.ts)
+maps `zh-CN` to the display language `zh-HANS`: in English the current ICU label is
+**Simplified Chinese**, in Chinese **简体中文**.
+
+[LocalizationTab](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/js/apps/admin-ui/src/realm-settings/localization/LocalizationTab.tsx)
+collects locales from all server-reported themes, not only the selected client theme.
+It uses a multiple-select and validates membership in that list; it does not enable free
+creation of arbitrary locale codes. [ServerInfoProvider](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/js/apps/admin-ui/src/context/server-info/ServerInfoProvider.tsx)
+loads server info once on mount. A whole-console reload can refresh an older theme list;
+this is an evidence-backed recovery step, not a confirmed diagnosis of the Human's tab.
+Do not repeatedly search menus or force a guessed code if the option remains absent.
+
+Fresh anonymous verified-TLS probe `real-details-locale-public-20261009.json` at 08:34:29
+now shows **theme_selected=true**, **theme_asset_available=true**, editable account and
+password fields, unchanged issuer, but **chinese_login=false**. This supersedes the
+earlier unselected-theme state. No realm write, restart, credential/session inspection or
+permission grant was performed during diagnosis; actual authenticated server-info content
+was not inspected. Continue from this bounded status after the Human's single console
+reload, retaining locale/messaging/runtime uncertainty explicitly.
+
+## Synchronous-read correction completion — 2026-10-09 08:38 UTC
+
+Status: **PASS_WITH_LIMITATIONS**. The coordinator resumed the approved P2 correction
+after the locale diagnosis. The Plugin reader and shared `useRuntimeRead` now contain
+synchronous invocation errors as Promise failures. The login callback uses an immediate
+async try/catch to preserve callback URL scrubbing before the first await. Component tests
+exercise synchronous failures from page/detail/history/publication, the real invalid-ID
+validator, discarded stale errors, retry and callback failure. No raw Plugin/login error is
+rendered. Dashboard/Requirements loaders are declared async; model credential reads already
+catch inside async callbacks. Those inspected paths did not need unrelated changes.
+
+Final evidence: **1162 Web tests in 105 files passed** (4.67 seconds), nonincremental
+TypeScript (7.00 seconds), scoped ESLint (2.14 seconds), production build (0.42 seconds),
+baseline validator and diff checks passed. Build retains the existing large-chunk advisory.
+`plugin-sync-public-delivery.json` verifies normal TLS and actual served code for all three
+changed components (200 and matching guard markers), without authentication/session access.
+The reported P2 is addressed by implementation and negative tests; independent follow-up
+review remains the coordinator's next ready step, not a claimed completed review.
+
+At 08:37 UTC the coordinator relayed Human confirmation that **Simplified Chinese was
+saved**. A fresh anonymous public login probe at 08:37:54 now reports
+`theme_selected=true`, `theme_asset_available=true`, **`chinese_login=true`**, editable
+native username/password fields and unchanged issuer over verified TLS. Evidence:
+`real-details-locale-saved-20261009.json`. This supersedes the earlier language-pending
+observations. No locale/backend/theme file change, issuer change or service restart was
+needed by the agent. Actual Human login/return, keyboard and visual acceptance remain
+separate; no Human credentials, cookies, authorization code or bearer were inspected.
+
+`CR-S6-UI-READ-001-security-directories.md` is a **proposal only**. Recommended A1 adds
+two bounded readonly provider/Human-binding GETs, reusing `identity_provider/read`,
+`platform_user/read` and `identity_binding/read`; A2 independently adds Organization/root
+Unit queries using `organization/read` and `organization_unit/read`. No catalog addition,
+automatic grant or migration is proposed. Future audit read/export, cross-resource lineage,
+global trace and PROD release require separate precise contracts and authority decisions.
+The capability status pages remain unfinished work, not completion of those product flows.
+
+P1–P4's **24 TEST policies** remain unapproved/unapplied. The coordinator will separately
+request **P5: one Platform / plugin_manifest / read / TEST / all policy**, needed for the
+Plugin directory; exact-resource read alone does not admit the directory. This record
+does not approve or create it. Provider calls, external notifications and push/PR remain
+absent. Protected41/dirty42/archive9/locks5/backups2 are verified before and after commit.
+
+Next ready: independent correction review, Human authenticated acceptance after precise
+grant decisions, and explicit A1/A2 CR selection before any new public route implementation.

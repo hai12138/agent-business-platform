@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {beforeEach,expect,it,vi} from 'vitest';
 import {HttpResponseError} from '../data/contracts';
 import type {ManifestPage,PluginManifest,PublishedPluginManifest} from '../data/real-plugin-manifests';
+import {PluginManifestClient} from '../data/real-plugin-manifests';
 import {Button} from '../ui/components';
 import {RealPluginRegistry,RealPluginRegistryView,type PluginRegistryViewProps} from './RealPluginRegistry';
 
@@ -21,8 +22,9 @@ function html(changes:Partial<PluginRegistryViewProps>={}){return renderToStatic
 function nodes(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...nodes(child.props.children as ReactNode)]:[]);}
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function client(){return {page:vi.fn().mockResolvedValue({items:[{...record,selected_revision:3}],next_offset:null}),get:vi.fn().mockResolvedValue(record),history:vi.fn().mockResolvedValue({items:[record],next_offset:null}),version:vi.fn().mockResolvedValue(publication)};}
-function component(source:ReturnType<typeof client>,selectedId:string|null=id){h.cursor=0;h.effects=[];return RealPluginRegistry({id:selectedId??undefined,client:source}).props as PluginRegistryViewProps;}
-async function effects(){const cleanups=h.effects.map(effect=>effect());await Promise.resolve();await Promise.resolve();await Promise.resolve();return ()=>cleanups.forEach(cleanup=>cleanup?.());}
+function component(source:Parameters<typeof RealPluginRegistry>[0]['client'],selectedId:string|null=id){h.cursor=0;h.effects=[];return RealPluginRegistry({id:selectedId??undefined,client:source}).props as PluginRegistryViewProps;}
+async function settle(){for(let turn=0;turn<8;turn++)await Promise.resolve();}
+async function effects(){const cleanups=h.effects.map(effect=>effect());await settle();return ()=>cleanups.forEach(cleanup=>cleanup?.());}
 beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.generation=1;vi.clearAllMocks();});
 
 it('renders public metadata, formal list/detail regions and no installation or execution controls',()=>{
@@ -82,4 +84,25 @@ it('clears retained results immediately on refresh and shows a subsequent denial
 it('loads no inferred default resource when a successfully read directory is empty',async()=>{
  const source=client();source.page.mockResolvedValue({items:[],next_offset:null} satisfies ManifestPage);component(source,null);await effects();
  const state=component(source,null);expect(state.selectedId).toBeUndefined();expect(state.detail.state).toBe('idle');state.onTab('version');component(source,null);await effects();expect(source.get).not.toHaveBeenCalled();expect(source.history).not.toHaveBeenCalled();expect(source.version).not.toHaveBeenCalled();
+});
+it.each(['page','get','history','version'] as const)('renders a synchronous %s failure without throwing from an effect',async operation=>{
+ const source=client();source[operation].mockImplementation(()=>{throw new Error('private synchronous failure');});
+ let state=component(source);state.onTab('version');state.onVersion('2');state=component(source);state.onReadVersion();component(source);
+ await expect(effects()).resolves.toBeTypeOf('function');state=component(source);
+ const result=operation==='get'?state.detail:operation==='version'?state.published:state[operation];
+ expect(result).toMatchObject({state:'error',message:expect.stringContaining('读取未完成')});
+ const markup=renderToStaticMarkup(<RealPluginRegistryView {...state}/>);expect(markup).not.toContain('private synchronous failure');
+});
+it('renders an invalid route ID using the real client validator without issuing a resource request',async()=>{
+ const request=vi.fn().mockResolvedValue({items:[],next_offset:null});
+ const source=new PluginManifestClient({request},{session:async()=>({subject_id:other,subject_type:'human',policy_version:1}),generation:()=>h.generation});
+ component(source,'not-a-uuid');await expect(effects()).resolves.toBeTypeOf('function');
+ const state=component(source,'not-a-uuid');expect(state.detail).toMatchObject({state:'error',message:expect.stringContaining('响应无效')});
+ expect(renderToStaticMarkup(<RealPluginRegistryView {...state}/>)).toContain('响应无效');
+ expect(request.mock.calls).toEqual([['/plugin-manifests?limit=50&offset=0']]);
+});
+it.each(['generation','cleanup'] as const)('discards synchronous failures after %s instead of overwriting replacement state',async change=>{
+ const source=client();source.get.mockImplementation(()=>{throw new Error('private stale failure');});component(source);
+ const cleanups=h.effects.map(effect=>effect());if(change==='generation')h.generation++;else cleanups.forEach(cleanup=>cleanup?.());
+ await settle();expect(component(source).detail.state).toBe('loading');
 });

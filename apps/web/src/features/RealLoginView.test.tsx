@@ -79,3 +79,9 @@ it('does not automatically retry a failed callback or cancelled provider session
   view();mount();await Promise.resolve();await Promise.resolve();view();mount();
   expect(h.begin).not.toHaveBeenCalled();expect(window.location.replace).not.toHaveBeenCalled();
 });
+it('contains a synchronous callback failure and keeps immediate callback handling and explicit retry',()=>{
+  window.location.search='?code=synthetic&state=synthetic';h.complete.mockImplementation(()=>{throw new Error('private history failure');});
+  view();expect(()=>mount()).not.toThrow();expect(h.complete).toHaveBeenCalledOnce();
+  const markup=renderToStaticMarkup(view());expect(markup).toContain('企业认证校验失败');expect(markup).not.toContain('private history failure');
+  expect(h.navigate).not.toHaveBeenCalled();expect(h.begin).not.toHaveBeenCalled();expect(window.location.replace).not.toHaveBeenCalled();
+});

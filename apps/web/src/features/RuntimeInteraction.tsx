@@ -13,7 +13,7 @@ export function useRuntimeRead<T>(read:()=>Promise<T>){
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
  const [revision,setRevision]=useState(0),[state,setState]=useState<{data?:T;error?:string;loading:boolean;generation:number;revision:number;read?:()=>Promise<T>}>({loading:true,generation:-1,revision:-1});
  const reload=useCallback(()=>setRevision(r=>r+1),[]);
- useEffect(()=>{let active=true;void read().then(data=>{if(active)setState({data,loading:false,generation,revision,read});},reason=>{if(active)setState({error:runtimeError(reason),loading:false,generation,revision,read});});return()=>{active=false;};},[read,revision,generation]);
+ useEffect(()=>{let active=true;void Promise.resolve().then(read).then(data=>{if(active)setState({data,loading:false,generation,revision,read});},reason=>{if(active)setState({error:runtimeError(reason),loading:false,generation,revision,read});});return()=>{active=false;};},[read,revision,generation]);
  return {...(state.generation===generation&&state.revision===revision&&state.read===read?state:{data:undefined,error:undefined,loading:true}),reload};
 }
 export function RuntimeFields({fields,values,onChange,disabled=false}:{fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean}){
