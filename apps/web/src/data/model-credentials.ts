@@ -4,11 +4,11 @@ export interface CredentialTarget {id:string;revision:number;selected_revision:n
 export interface CredentialState {
   registry_id:string;registry_revision:number;credential_reference:string|null;generation:string|null;owner_id:string|null;
   status:'missing'|'available'|'expired'|'revoked'|'unavailable';expires_at:string|null;
-  storage:'process_memory';test_admission:'unconfigured'|'synthetic';
+  storage:'process_memory';test_admission:'unconfigured'|'synthetic'|'provider';
 }
 export interface ConnectionTest {
   id:string;registry_id:string;registry_revision:number;credential_generation:string;
-  status:'accepted'|'passed'|'failed'|'unknown'|'blocked';evidence_kind:null|'synthetic_transport';code:'connection_test_denied'|'connection_test_failed'|'connection_test_unknown'|null;
+  status:'accepted'|'passed'|'failed'|'unknown'|'blocked';evidence_kind:null|'synthetic_transport'|'real_provider';provider_completion_id?:string;code:'connection_test_denied'|'connection_test_failed'|'connection_test_unknown'|null;
   attempt_count:0|1;created_at:string;completed_at:string|null;
 }
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
@@ -31,7 +31,7 @@ function target(row:CredentialTarget,operation:'read'|'revoke'|'provision'|'test
 }
 export function readCredentialState(value:unknown,id:string,revision:number):CredentialState{
   const row=object(value,['registry_id','registry_revision','credential_reference','generation','owner_id','status','expires_at','storage','test_admission']);
-  if(!validId(id)||row.registry_id!==id||!Number.isSafeInteger(revision)||revision<1||row.registry_revision!==revision||row.storage!=='process_memory'||(typeof row.test_admission!=='string'||!['unconfigured','synthetic'].includes(row.test_admission))||(typeof row.status!=='string'||!['missing','available','expired','revoked','unavailable'].includes(row.status)))throw invalid();
+  if(!validId(id)||row.registry_id!==id||!Number.isSafeInteger(revision)||revision<1||row.registry_revision!==revision||row.storage!=='process_memory'||(typeof row.test_admission!=='string'||!['unconfigured','synthetic','provider'].includes(row.test_admission))||(typeof row.status!=='string'||!['missing','available','expired','revoked','unavailable'].includes(row.status)))throw invalid();
   if(row.status==='missing'){
     if(row.generation!==null||row.credential_reference!==null||row.owner_id!==null||row.expires_at!==null)throw invalid();
   }else{
@@ -42,9 +42,11 @@ export function readCredentialState(value:unknown,id:string,revision:number):Cre
   return {...row} as unknown as CredentialState;
 }
 export function readConnectionTest(value:unknown,id:string,revision:number,generation:string,testId?:string):ConnectionTest{
-  const row=object(value,['id','registry_id','registry_revision','credential_generation','status','evidence_kind','code','attempt_count','created_at','completed_at']);
-  if(!validId(row.id)||testId!==undefined&&row.id!==testId||!validId(id)||row.registry_id!==id||row.registry_revision!==revision||!Number.isSafeInteger(revision)||revision<1||!validId(generation)||row.credential_generation!==generation||(typeof row.status!=='string'||!['accepted','passed','failed','unknown','blocked'].includes(row.status))||row.evidence_kind!==null&&row.evidence_kind!=='synthetic_transport'||row.code!==null&&(typeof row.code!=='string'||!['connection_test_denied','connection_test_failed','connection_test_unknown'].includes(row.code))||row.attempt_count!==0&&row.attempt_count!==1||!timestamp(row.created_at)||row.completed_at!==null&&!timestamp(row.completed_at))throw invalid();
-  if(row.status==='accepted'&&row.completed_at!==null||!['accepted','unknown'].includes(String(row.status))&&row.completed_at===null||row.status==='passed'&&(row.evidence_kind!=='synthetic_transport'||row.attempt_count!==1))throw invalid();
+  const provider=typeof value==='object'&&value!==null&&Object.hasOwn(value,'provider_completion_id');
+  const row=object(value,['id','registry_id','registry_revision','credential_generation','status','evidence_kind','code','attempt_count','created_at','completed_at',...(provider?['provider_completion_id']:[])]);
+  if(!validId(row.id)||testId!==undefined&&row.id!==testId||!validId(id)||row.registry_id!==id||row.registry_revision!==revision||!Number.isSafeInteger(revision)||revision<1||!validId(generation)||row.credential_generation!==generation||(typeof row.status!=='string'||!['accepted','passed','failed','unknown','blocked'].includes(row.status))||row.evidence_kind!==null&&row.evidence_kind!=='synthetic_transport'&&row.evidence_kind!=='real_provider'||row.code!==null&&(typeof row.code!=='string'||!['connection_test_denied','connection_test_failed','connection_test_unknown'].includes(row.code))||row.attempt_count!==0&&row.attempt_count!==1||!timestamp(row.created_at)||row.completed_at!==null&&!timestamp(row.completed_at))throw invalid();
+  if(row.status==='accepted'&&row.completed_at!==null||!['accepted','unknown'].includes(String(row.status))&&row.completed_at===null||row.status==='passed'&&(!['synthetic_transport','real_provider'].includes(String(row.evidence_kind))||row.attempt_count!==1))throw invalid();
+  if(provider&&(!validId(row.provider_completion_id)||row.provider_completion_id!==row.id||row.status!=='passed'||row.code!==null)||row.evidence_kind==='real_provider'&&!provider)throw invalid();
   return {...row} as unknown as ConnectionTest;
 }
 /** Only bounded messages cross the credential UI boundary, including malformed JSON and transport errors. */
@@ -97,7 +99,7 @@ export class ModelCredentialsClient {
   async startTest(row:CredentialTarget,state:CredentialState,idempotencyKey:string):Promise<ConnectionTest>{
     try{
       const generation=currentCredential(row,state);target(row,'test');
-      if(state.status!=='available'||state.test_admission!=='synthetic')throw invalid();
+      if(state.status!=='available'||!['synthetic','provider'].includes(state.test_admission))throw invalid();
       return readConnectionTest(await this.transport.request(target(row)+'/connection-tests','POST',{expected_revision:row.revision,credential_generation:generation,idempotency_key:mutationKey(idempotencyKey)}),row.id,row.revision,generation);
     }catch(error){throw credentialError(error);}
   }

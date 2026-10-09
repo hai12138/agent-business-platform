@@ -171,3 +171,19 @@ describe('credential commands do not retry, cache or reflect secrets',()=>{
     await expect(client.test(target,state,'../../test')).rejects.toThrow();expect(request).not.toHaveBeenCalled();
   });
 });
+
+describe('Provider receipt bridge preserves old wire shape',()=>{
+  it('decodes only an exact successful completion for both actual evidence kinds',()=>{
+    for(const kind of ['real_provider','synthetic_transport'])expect(readConnectionTest({...passed,evidence_kind:kind,provider_completion_id:testId},id,2,generation).provider_completion_id).toBe(testId);
+    expect(Object.hasOwn(readConnectionTest(passed,id,2,generation),'provider_completion_id')).toBe(false);
+    expect(readCredentialState({...state,test_admission:'provider'},id,2).test_admission).toBe('provider');
+  });
+  it.each([{provider_completion_id:null},{provider_completion_id:owner},{provider_completion_id:testId,status:'unknown'},{provider_completion_id:testId,code:'connection_test_failed'},{provider_completion_id:testId,attempt_count:0}])('rejects forged completion association %o',patch=>{
+    expect(()=>readConnectionTest({...passed,evidence_kind:'real_provider',...patch},id,2,generation)).toThrow();
+  });
+  it('provider admission sends only the unchanged test request whitelist',async()=>{
+    const request=vi.fn().mockResolvedValue({...passed,status:'accepted',attempt_count:0,evidence_kind:null,completed_at:null});
+    await new ModelCredentialsClient({request}).startTest(target,{...state,test_admission:'provider'},key);
+    expect(request.mock.calls).toEqual([['/model-registry/'+id+'/connection-tests','POST',{expected_revision:2,credential_generation:generation,idempotency_key:key}]]);
+  });
+});

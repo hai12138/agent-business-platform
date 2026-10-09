@@ -93,7 +93,7 @@ def _require_test_transition(previous: ConnectionTest | None, result: Connection
         valid = result.completed_at is not None and (
             result.status in ("passed", "failed")
             and result.attempt_count == 1
-            and result.evidence_kind == "synthetic_transport"
+            and result.evidence_kind in ("synthetic_transport", "real_provider")
             or result.status == "unknown"
             and result.attempt_count == 1
             and result.evidence_kind is None
@@ -342,6 +342,8 @@ class PostgresCredentialRepository:
             row = connection.execute(
                 "SELECT t.id,t.registry_id,t.registry_revision,t.generation AS "
                 "credential_generation,t.status,t.evidence_kind,t.code,t.attempt_count,"
+                "to_jsonb(t)->>'provider_admission_id' AS provider_admission_id,"
+                "to_jsonb(t)->>'provider_completion_id' AS provider_completion_id,"
                 "t.created_at,t.completed_at,g.owner_id,g.session_id,g.provider,g.model_id,"
                 "g.endpoint,g.created_at AS binding_created_at,g.expires_at,r.revoked "
                 "FROM platform_model_credentials.connection_test t "
@@ -366,7 +368,27 @@ class PostgresCredentialRepository:
             expires_at=row.pop("expires_at"),
             revoked=row.pop("revoked"),
         )
-        return ConnectionTestRecord(ConnectionTest.model_validate(row), binding.owner_id, binding)
+        admission = row.pop("provider_admission_id")
+        return ConnectionTestRecord(
+            ConnectionTest.model_validate(row),
+            binding.owner_id,
+            binding,
+            None if admission is None else UUID(admission),
+        )
+
+    def pending_provider(self, admissions: tuple[UUID, ...], limit: int = 1) -> tuple[UUID, ...]:
+        if type(limit) is not int or not 1 <= limit <= 100 or len(admissions) > 100:
+            raise CredentialError("connection_test_capacity_exceeded")
+        if not admissions:
+            return ()
+        with platform_connection(self.dsn) as connection:
+            rows = connection.execute(
+                "SELECT id FROM platform_model_credentials.connection_test "
+                "WHERE status='accepted' AND provider_admission_id=ANY(%s) "
+                "ORDER BY created_at,id LIMIT %s",
+                (list(admissions), limit),
+            ).fetchall()
+        return tuple(row[0] for row in rows)
 
     def save_test(
         self,
@@ -381,6 +403,7 @@ class PostgresCredentialRepository:
             or result.credential_generation != binding.generation
             or record.owner_id != binding.owner_id
             or binding.revoked
+            or (record.provider_admission_id is None and result.provider_completion_id is not None)
         ):
             raise CredentialError("connection_test_conflict")
         event = current_event_context()
@@ -388,14 +411,18 @@ class PostgresCredentialRepository:
             raise CredentialError("credential_denied")
         trace = event.trace_id
         now = datetime.now(UTC)
+        provider = record.provider_admission_id is not None
         with platform_connection(self.dsn) as connection:
             if expected_status is None:
                 _require_test_transition(None, result)
                 changed = connection.execute(
                     "INSERT INTO platform_model_credentials.connection_test "
                     "(id,registry_id,registry_revision,generation,owner_id,status,evidence_kind,"
-                    "code,attempt_count,created_at,completed_at,revision) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1) "
+                    "code,attempt_count,created_at,completed_at,revision"
+                    + (",provider_admission_id,provider_completion_id" if provider else "")
+                    + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1"
+                    + (",%s,%s" if provider else "")
+                    + ") "
                     "ON CONFLICT (id) DO NOTHING RETURNING revision",
                     (
                         result.id,
@@ -409,32 +436,45 @@ class PostgresCredentialRepository:
                         result.attempt_count,
                         result.created_at,
                         result.completed_at,
+                    )
+                    + (
+                        (record.provider_admission_id, result.provider_completion_id)
+                        if provider
+                        else ()
                     ),
                 ).fetchone()
             else:
                 previous = self.test(result.id)
                 if previous is None or previous.result.status != expected_status:
                     return False
-                if (previous.binding, previous.owner_id, previous.result.created_at) != (
+                if (
+                    previous.binding,
+                    previous.owner_id,
+                    previous.result.created_at,
+                    previous.provider_admission_id,
+                ) != (
                     binding,
                     record.owner_id,
                     result.created_at,
+                    record.provider_admission_id,
                 ):
                     raise CredentialError("connection_test_conflict")
                 _require_test_transition(previous.result, result)
                 changed = connection.execute(
                     "UPDATE platform_model_credentials.connection_test "
                     "SET status=%s,evidence_kind=%s,code=%s,attempt_count=%s,completed_at=%s,"
-                    "revision=revision+1 WHERE id=%s AND status=%s RETURNING revision",
+                    "revision=revision+1"
+                    + (",provider_completion_id=%s" if provider else "")
+                    + " WHERE id=%s AND status=%s RETURNING revision",
                     (
                         result.status,
                         result.evidence_kind,
                         result.code,
                         result.attempt_count,
                         result.completed_at,
-                        result.id,
-                        expected_status,
-                    ),
+                    )
+                    + ((result.provider_completion_id,) if provider else ())
+                    + (result.id, expected_status),
                 ).fetchone()
             if changed is None:
                 return False
@@ -442,7 +482,11 @@ class PostgresCredentialRepository:
             connection.execute(
                 "INSERT INTO platform_model_credentials.test_revision "
                 "(test_id,revision,status,evidence_kind,code,attempt_count,completed_at,"
-                "trace_id,changed_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                "trace_id,changed_at"
+                + (",provider_completion_id" if provider else "")
+                + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s"
+                + (",%s" if provider else "")
+                + ")",
                 (
                     result.id,
                     revision,
@@ -453,7 +497,8 @@ class PostgresCredentialRepository:
                     result.completed_at,
                     trace,
                     now,
-                ),
+                )
+                + ((result.provider_completion_id,) if provider else ()),
             )
             self._event(
                 source_type="test",

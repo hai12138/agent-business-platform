@@ -118,6 +118,7 @@ from .plugins.api import router as plugin_router
 from .plugins.domain import PluginError
 from .plugins.modeling_catalog import PluginModelingResourceCatalog
 from .plugins.service import PluginService
+from .provider_execution.runtime import ProviderRuntimeConfiguration, install_provider_runtime
 from .role.api import role_error
 from .role.api import router as role_router
 from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
@@ -147,6 +148,7 @@ def create_app(
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials: ModelCredentialService | None = None,
+    provider_runtime: ProviderRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
     if agent_runtime_services is not None and access_application is None:
@@ -400,6 +402,8 @@ def create_app(
         application.add_exception_handler(error_type, role_error)
     application.add_api_route("/health", health, methods=["GET"], response_model=HealthResponse)
     application.openapi = lambda: secured_openapi(application)  # type: ignore[method-assign]
+    if provider_runtime is not None:
+        install_provider_runtime(application, provider_runtime, access_application)
     return application
 
 
@@ -451,6 +455,7 @@ def create_production_app(
     *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials_enabled: bool = False,
+    provider_runtime: ProviderRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
     access = build_access_application_from_environment()
@@ -465,6 +470,7 @@ def create_production_app(
     application = create_app(
         access_application=access, knowledge_configurations=knowledge_configurations,
         knowledge_profiles=knowledge_profiles, model_credentials=credentials,
+        provider_runtime=provider_runtime,
     )
     if access is None:
         application.add_middleware(AccessMiddleware, access=None)

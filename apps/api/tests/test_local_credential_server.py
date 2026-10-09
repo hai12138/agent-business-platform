@@ -1,5 +1,6 @@
 """Socketless launcher checks; no real certificates, keys, identities or services."""
 
+import ssl
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ def test_tls_key_logging_denied_before_context_or_key_read(
     def forbidden(*args: Any, **kwargs: Any) -> Any:
         pytest.fail("TLS/application assembled with key logging enabled")
 
-    monkeypatch.setattr(launcher.ssl, "SSLContext", forbidden)
+    monkeypatch.setattr(ssl, "SSLContext", forbidden)
     monkeypatch.setattr(main, "create_production_app", forbidden)
     with pytest.raises(ValueError, match="tls_key_logging_denied"):
         launcher.configured_server("https://localhost:19444", "unused", "unused")
@@ -103,6 +104,36 @@ def test_unsafe_origin_rejected_before_certificate_read(
     def forbidden(*args: object, **kwargs: object) -> None:
         pytest.fail("TLS context should not be created")
 
-    monkeypatch.setattr(launcher.ssl, "SSLContext", forbidden)
+    monkeypatch.setattr(ssl, "SSLContext", forbidden)
     with pytest.raises(ValueError):
         launcher.verify_server_tls(origin, "unused", "unused")
+
+
+def test_explicit_synthetic_runtime_is_forwarded_without_starting_server(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from test_analyst_provider_postgres import AnalystSynthetic
+
+    from agent_platform_api.provider_execution.runtime import ProviderRuntimeConfiguration
+    from agent_platform_api.provider_execution.snapshot import OperatorSnapshotReader
+
+    config = ProviderRuntimeConfiguration(
+        "synthetic-unused",
+        OperatorSnapshotReader(tmp_path.resolve() / "dispatch.json", "synthetic_local"),
+        AnalystSynthetic(),
+    )
+    app = main.create_app()
+    calls: list[dict[str, Any]] = []
+
+    def factory(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return app
+
+    monkeypatch.setattr(launcher, "verify_server_tls", lambda *args: 18443)
+    monkeypatch.setattr(main, "create_production_app", factory)
+    server = launcher.configured_server(
+        "https://test.invalid:18443", "unused", "unused", provider_runtime=config
+    )
+    assert calls == [{"model_credentials_enabled": True, "provider_runtime": config}]
+    assert not server.started and server.config.workers == 1 and server.config.reload is False

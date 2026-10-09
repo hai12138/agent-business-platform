@@ -129,3 +129,12 @@ alias collision in 0062's original source function. Down refuses all Provider
 Analyst history. It is not included in the manual environment's approved 61-file
 migration snapshot; qualification and a separately recorded updated snapshot are
 required before that environment can apply it.
+
+`0064_connection_provider_receipts` depends on 0061/0062 and composes with 0063.
+It adds immutable internal connection-test admission and exact successful completion
+references, per-transition revision/Outbox completeness and a separate claim-binding
+trigger. Legacy synthetic rows/wire keys remain unchanged. Down refuses all retained
+Provider test history. Apply only through the explicit migration runner; startup never
+migrates. It is not added to the manual environment's approved snapshot here. Joint
+0063/0064 synthetic backup/restore and compatibility evidence belongs to
+`docs/tasks/S6-connection-provider-lifecycle-20261009.md`.

@@ -10,7 +10,7 @@ from agent_platform_api.business.domain import Definition
 CredentialStatus = Literal["missing", "available", "expired", "revoked", "unavailable"]
 TestStatus = Literal["accepted", "passed", "failed", "unknown", "blocked"]
 TestCode = Literal["connection_test_denied", "connection_test_failed", "connection_test_unknown"]
-Admission = Literal["unconfigured", "synthetic"]
+Admission = Literal["unconfigured", "synthetic", "provider"]
 Operation = Literal["provision", "revoke", "test"]
 PROVISION_REASON = "TEST credential provisioned"
 REVOKE_REASON = "TEST credential revoked"
@@ -64,11 +64,29 @@ class ConnectionTest(Definition):
     registry_revision: int = Field(ge=1)
     credential_generation: UUID
     status: TestStatus
-    evidence_kind: Literal["synthetic_transport"] | None = None
+    evidence_kind: Literal["synthetic_transport", "real_provider"] | None = None
     code: TestCode | None = None
     attempt_count: Literal[0, 1] = 0
     created_at: datetime
     completed_at: datetime | None = None
+    provider_completion_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def provider_receipt_shape(self) -> "ConnectionTest":
+        if self.provider_completion_id is not None and (
+            self.provider_completion_id != self.id
+            or self.status != "passed"
+            or self.attempt_count != 1
+            or self.completed_at is None
+            or self.code is not None
+            or self.evidence_kind is None
+        ):
+            raise ValueError("connection_test_receipt_conflict")
+        if self.evidence_kind == "real_provider" and self.provider_completion_id is None:
+            raise ValueError("connection_test_receipt_required")
+        return self
 
 
 class ProvisionCredential(Definition):
@@ -143,6 +161,7 @@ class ConnectionTestRecord:
     result: ConnectionTest
     owner_id: UUID
     binding: CredentialBinding
+    provider_admission_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

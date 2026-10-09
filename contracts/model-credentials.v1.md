@@ -73,7 +73,9 @@ Closed fields: `registry_id`, `registry_revision`, `credential_reference`, `gene
 `owner_id`, `status`, `expires_at`, `storage`, `test_admission`. Revision is the current
 registry revision. Reference/generation/owner/expiry are null if no binding exists.
 References use `credential://test-memory/{session_uuid}/{generation_uuid}`. Storage is
-always `process_memory`; admission is `unconfigured` or `synthetic`.
+always `process_memory`; admission is `unconfigured`, `synthetic`, or `provider`.
+`provider` denotes an explicitly selected durable Provider execution admission, not
+real connectivity, capability verification, a permission grant or actual evidence kind.
 
 | Status | Meaning |
 | --- | --- |
@@ -112,7 +114,11 @@ requires the user to enter a new key. No cryptographic zeroization or durable va
 
 Closed fields: `id`, `registry_id`, `registry_revision`, `credential_generation`, `status`,
 `evidence_kind`, `code`, `attempt_count`, `created_at`, `completed_at`. Timestamps are
-timezone-aware. Evidence is null or `synthetic_transport`; attempt count is 0 or 1.
+timezone-aware. Legacy responses retain exactly these ten fields and existing nulls.
+A successful Provider-ledger result adds only `provider_completion_id`, equal to the
+test ID and exact claim/completion ID. It is absent (not null) from all other results.
+Evidence is null, `synthetic_transport`, or `real_provider`; real evidence requires
+that successful completion association. Attempt count is 0 or 1.
 The attempt count records a consumed dispatch slot; 1 does not prove bytes were sent.
 Code is null or one of `connection_test_denied`, `connection_test_failed`,
 `connection_test_unknown`. Registry revision and generation always identify the original
@@ -121,14 +127,20 @@ test target; historical results do not establish current connectivity.
 POST only records an accepted test. A separately invoked, in-process worker method
 `run_once(test_id, trace)` rechecks current grants, owner, exact binding and availability.
 Before secret resolution it commits a one-attempt `unknown` fence in a standalone
-transaction. It refuses dispatch from an ambient transaction. Only the fixed synthetic
-probe and explicitly injected synthetic transport are supported by this package.
+transaction. It refuses dispatch from an ambient transaction. A legacy synthetic test
+cannot be adopted into Provider execution. An explicitly admitted Provider test pins
+its internal admission at acceptance; the ledger reserves aggregate attempts and money
+before any credential resolution, and uses only the fixed synthetic-content probe.
+The trusted worker rechecks exact current selection, authority, binding and workload
+before resolution/send and result consumption. Post-send loss cannot recall bytes or
+release an uncertain monetary reservation. A failed current check blocks application;
+HTTP response-read cancellation remains unknown in accounting, not a model failure.
 
 | Status | Evidence and retry semantics |
 | --- | --- |
 | accepted | No attempted call; pending worker execution |
 | unknown | Durable dispatch fence or uncertain result; never automatically dispatched again |
-| passed | Synthetic transport passed, attempt_count=1; not provider connectivity |
+| passed | Exact successful observation, attempt_count=1; actual evidence kind is retained. Synthetic is not provider connectivity |
 | failed | Synthetic transport returned failure, attempt_count=1 |
 | blocked | Current authority/binding/admission failed before dispatch or before accepting output |
 
@@ -139,10 +151,37 @@ longer permits output. GET only reads; refresh cannot enqueue, dispatch,
 retry or turn a synthetic result into real evidence. The normal factory injects no
 transport, so it reports unconfigured and cannot create a test or call a supplier.
 
-## Deferred real use
+## Explicit local lifecycle and deferred real use
 
-No real-provider admission, money reservation, egress capability, provider dispatch,
-Analyst real evidence, background scheduler or startup deployment is included in this
-checkpoint. Real calls require the approved CR's separate implementation and concrete
-operator provider/model/destination/tariff/budget/data approval. A successful synthetic
-test does not activate policy, verify capabilities, publish an Agent or satisfy V1.
+The optional `ProviderRuntimeConfiguration` composes one serial lifespan worker with
+the API's exact credential service/store, access application and database. It requires
+TEST, one worker, no reload and an explicitly injected synthetic transport. Defaults
+create no worker and perform no snapshot read, SQL migration, grant or dispatch.
+No environment variable, HTTP setter or database-wide admission discovery activates it.
+
+A fixed private non-secret file uses `provider-dispatch/1`: project, TEST, synthetic
+transport, at most 100 explicit admissions and exact registry/Turn mappings. A local
+operator record binds action, project, content hash, approval reference and expiry.
+This is an operator-controlled local record, not cryptographic proof or new permission.
+Missing, invalid, expired or removed snapshots close new dispatch; every eligibility
+check rereads the file. Atomic rename may update it without replacing the API's memory
+store. A read check and later socket write cannot make revocation atomic with a request.
+
+Selected Analyst tasks are processed independently; one rejection cannot block later
+valid tasks. The same snapshot does not repeatedly reconsider rejected accepted Turns;
+an explicitly changed operator snapshot is required. Generating/unknown/terminal work
+never automatically retries. Shutdown closes eligibility, stops new claims and drains
+the current operation. Drain completion still depends on the injected transport and
+DB calls returning; no hard cancellation or recovery of an already sent request is claimed.
+
+0064 adds exact internal admission/successful completion references and per-transition
+revision/Outbox guards, preserving old synthetic rows and response keys. Down refuses
+retained Provider connection history. 0061/0062/0063 are not rewritten. Neither API
+startup nor lifespan applies this migration, and the manual environment's approved
+61-file migration snapshot has not been expanded by this development checkpoint.
+
+Real supplier/model/destination/tariff/budget/permitted-content approval, actual TLS/login
+and Human credential entry remain separate gates. The actual network transport is not
+admitted by this lifecycle. Synthetic success does not activate policy, verify all
+capabilities, publish an Agent or satisfy V1. Operator details and evidence are recorded
+in `docs/tasks/S6-connection-provider-lifecycle-20261009.md`.

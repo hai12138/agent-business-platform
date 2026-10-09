@@ -1,14 +1,24 @@
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import Literal
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.events.context import event_context
 from agent_platform_api.model_governance.domain import MetadataRecord, ModelConfiguration
 from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.provider_execution.domain import (
+    CONNECTION_PROBE,
+    ExecutionError,
+    ProviderResultRejected,
+)
+
+if TYPE_CHECKING:
+    from agent_platform_api.provider_execution.service import ProviderExecutionService
 
 from .domain import (
     PROVISION_REASON,
@@ -32,11 +42,7 @@ from .store import MemoryCredentialStore
 
 
 class ModelCredentialService:
-    """TEST write-only credentials with separately committed, at-most-once synthetic probes.
-
-    No real-provider transport is composed here. A future real path requires separate operator
-    admission, durable budget/egress enforcement and reviewed transport integration.
-    """
+    """TEST write-only credentials and separately admitted, at-most-once connection probes."""
 
     def __init__(
         self,
@@ -49,6 +55,53 @@ class ModelCredentialService:
             raise CredentialError("connection_test_unconfigured")
         self.repository, self.authority, self.store = repository, authority, store
         self._transport = transport
+        self._provider: ProviderExecutionService | None = None
+        self._provider_admissions: Mapping[UUID, UUID] = MappingProxyType({})
+        self._provider_eligibility: Callable[[UUID, UUID], bool] | None = None
+
+    def configure_provider(
+        self,
+        provider: "ProviderExecutionService",
+        admissions: Mapping[UUID, UUID],
+        *,
+        eligibility: Callable[[UUID, UUID], bool] | None = None,
+    ) -> None:
+        """Trusted same-process composition only; no HTTP or automatic admission selection."""
+        if (
+            self._transport is not None
+            or provider.credentials is not self
+            or provider.transport is None
+            or len(admissions) > 100
+            or not set(admissions.values()).issubset(provider.admitted_ids)
+        ):
+            raise CredentialError("credential_store_configuration")
+        self._provider_eligibility = eligibility
+        self._provider, self._provider_admissions = provider, MappingProxyType(dict(admissions))
+
+    def _provider_selection(self, binding: CredentialBinding | None) -> UUID | None:
+        provider = self._provider
+        if provider is None or binding is None:
+            return None
+        identifier = self._provider_admissions.get(binding.registry_id)
+        if identifier is None or identifier not in provider.admitted_ids:
+            return None
+        if self._provider_eligibility is not None and not self._provider_eligibility(
+            binding.registry_id, identifier
+        ):
+            return None
+        admission = provider.repository.admission(identifier)
+        if (
+            admission is None
+            or admission.owner_id != binding.owner_id
+            or admission.registry_id != binding.registry_id
+            or admission.registry_revision != binding.registry_revision
+            or admission.credential_generation != binding.generation
+            or admission.business_id is not None
+            or admission.expires_at <= self.store.clock()
+            or provider.repository.revoked(identifier)
+        ):
+            return None
+        return identifier
 
     def _require(
         self,
@@ -136,7 +189,13 @@ class ModelCredentialService:
             owner_id=binding.owner_id if binding else None,
             status=status,
             expires_at=binding.expires_at if binding else None,
-            test_admission="synthetic" if self._transport else "unconfigured",
+            test_admission=(
+                "synthetic"
+                if self._transport
+                else "provider"
+                if self._provider_selection(binding) is not None
+                else "unconfigured"
+            ),
         )
 
     def state(self, registry_id: UUID, subject: Subject, trace: UUID) -> CredentialState:
@@ -335,7 +394,7 @@ class ModelCredentialService:
         binding: CredentialBinding | None,
         generation: UUID,
     ) -> CredentialBinding:
-        if self._transport is None:
+        if self._transport is None and self._provider_selection(binding) is None:
             raise CredentialError("connection_test_unconfigured")
         if binding is None or binding.generation != generation:
             raise CredentialError("credential_generation_conflict")
@@ -381,7 +440,10 @@ class ModelCredentialService:
                 created_at=self.store.clock(),
             )
             if not self.repository.save_test(
-                ConnectionTestRecord(result, subject.id, binding), None
+                ConnectionTestRecord(
+                    result, subject.id, binding, self._provider_selection(binding)
+                ),
+                None,
             ):
                 raise CredentialError("connection_test_conflict")
             self.repository.save_command(
@@ -429,6 +491,11 @@ class ModelCredentialService:
         )
         if record.revision != result.registry_revision or binding != retained.binding:
             raise CredentialError("credential_revision_conflict")
+        if retained.provider_admission_id is not None:
+            if self._provider_selection(binding) != retained.provider_admission_id:
+                raise CredentialError("connection_test_unconfigured")
+        elif self._transport is None:
+            raise CredentialError("connection_test_unconfigured")
         return self._admitted(record, binding, result.credential_generation)
 
     def _finish(
@@ -439,13 +506,16 @@ class ModelCredentialService:
         code: TestCode | None,
         attempted: Literal[0, 1],
         evidence: bool = False,
+        provider_completion_id: UUID | None = None,
+        provider_evidence: Literal["real_provider", "synthetic_transport"] | None = None,
     ) -> ConnectionTest:
         result = retained.result.model_copy(
             update={
                 "status": status,
                 "code": code,
                 "attempt_count": attempted,
-                "evidence_kind": "synthetic_transport" if evidence else None,
+                "evidence_kind": provider_evidence or ("synthetic_transport" if evidence else None),
+                "provider_completion_id": provider_completion_id,
                 "completed_at": self.store.clock(),
             }
         )
@@ -486,6 +556,8 @@ class ModelCredentialService:
             if not self.repository.save_test(claimed, "accepted"):
                 raise CredentialError("connection_test_conflict")
         # Dispatch has no open transaction. Current security is rechecked after the durable fence.
+        if claimed.provider_admission_id is not None:
+            return self._run_provider(claimed, trace)
         try:
             with self.repository.transaction():
                 binding = self._test_current(claimed, trace)
@@ -530,4 +602,59 @@ class ModelCredentialService:
                 code=None if outcome.passed else "connection_test_failed",
                 attempted=1,
                 evidence=True,
+            )
+
+    def _run_provider(self, claimed: ConnectionTestRecord, trace: UUID) -> ConnectionTest:
+        """Budget claim precedes all credential resolution; never use the synthetic seam."""
+        provider = self._provider
+        subject = Subject(claimed.owner_id, SubjectKind.HUMAN)
+        probe: dict[str, JsonValue] = dict(CONNECTION_PROBE)
+        try:
+            if provider is None or claimed.provider_admission_id is None:
+                raise CredentialError("connection_test_unconfigured")
+            outcome = provider.execute(
+                claimed.provider_admission_id,
+                "connection_test",
+                claimed.result.id,
+                probe,
+                eligibility=lambda: (
+                    self._provider is provider
+                    and self._provider_selection(claimed.binding) == claimed.provider_admission_id
+                ),
+                subject=subject,
+                trace=trace,
+            )
+        except (ProviderResultRejected, AccessDeniedError, CredentialError):
+            with self.repository.transaction():
+                return self._finish(
+                    claimed, status="blocked", code="connection_test_denied", attempted=1
+                )
+        except Exception:
+            # Only retained ledger evidence can classify an uncertain call as pre-send blocked.
+            completion = (
+                None if provider is None else provider.repository.completion(claimed.result.id)
+            )
+            blocked = completion is not None and completion.status == "blocked"
+            with self.repository.transaction():
+                return self._finish(
+                    claimed,
+                    status="blocked" if blocked else "unknown",
+                    code="connection_test_denied" if blocked else "connection_test_unknown",
+                    attempted=1,
+                )
+        with self.repository.transaction():
+            try:
+                self._test_current(claimed, trace)
+                provider.require_current_result(claimed.result.id, subject, trace)
+            except (ExecutionError, AccessDeniedError, CredentialError):
+                return self._finish(
+                    claimed, status="blocked", code="connection_test_denied", attempted=1
+                )
+            return self._finish(
+                claimed,
+                status="passed",
+                code=None,
+                attempted=1,
+                provider_completion_id=outcome.receipt.claim_id,
+                provider_evidence=outcome.receipt.evidence_kind,
             )

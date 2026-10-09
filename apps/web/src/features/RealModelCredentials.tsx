@@ -8,7 +8,7 @@ import {Alert,Button,Field,Skeleton,Textarea} from '../ui/components';
 
 const client=new ModelCredentialsClient(platform.http);
 const stateLabels:Record<CredentialState['status'],string>={missing:'尚未录入',available:'临时可用',expired:'已过期，请重新录入',revoked:'已撤销',unavailable:'当前进程不可用，请重新录入'};
-const testLabels:Record<ConnectionTest['status'],string>={accepted:'已受理，尚无测试结果',passed:'合成测试通过',failed:'测试失败',unknown:'结果未知，请勿重复提交',blocked:'测试被拒绝；已发送请求不能撤回'};
+const testLabels:Record<ConnectionTest['status'],string>={accepted:'已受理，尚无测试结果',passed:'连接测试通过',failed:'测试失败',unknown:'结果未知，请勿重复提交',blocked:'测试被拒绝；已发送请求不能撤回'};
 /** This component is mounted only for one saved TEST revision, inside the existing model dialog. */
 export function RealModelCredentials({row,generation,onChanged,onReload,onClose}:{row:MetadataRecord<ModelConfiguration>;generation:number;onChanged:(state:CredentialState)=>void;onReload:()=>void;onClose:()=>void}){
   const secretInput=useRef<HTMLInputElement>(null),active=useRef(false),locked=useRef(false),readSequence=useRef(0);
@@ -50,7 +50,7 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
   useEffect(()=>{void load();return()=>{readSequence.current++;};},[load]);
   async function command(kind:'provision'|'revoke'|'test'|'refresh'){
     if(locked.current||loading||!current())return;
-    if(kind==='provision'&&(!writable||!secureEntry||!hasSecret||!reason.trim()||mustRefresh)||kind==='revoke'&&(!readable||!registryUpdate||!revoke||!state?.generation||!reason.trim()||mustRefresh)||kind==='test'&&(!testable||state?.status!=='available'||state.test_admission!=='synthetic'||testRequested||mustRefresh)||kind==='refresh'&&(!readable||!testConnection||!state||!test))return;
+    if(kind==='provision'&&(!writable||!secureEntry||!hasSecret||!reason.trim()||mustRefresh)||kind==='revoke'&&(!readable||!registryUpdate||!revoke||!state?.generation||!reason.trim()||mustRefresh)||kind==='test'&&(!testable||state?.status!=='available'||!['synthetic','provider'].includes(state.test_admission)||testRequested||mustRefresh)||kind==='refresh'&&(!readable||!testConnection||!state||!test))return;
     locked.current=true;readSequence.current++;setBusy(true);setError('');
     try{
       if(kind==='provision'){
@@ -84,11 +84,11 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     <CredentialControls row={row} state={state} busy={busy} loading={loading} readable={readable} writable={writable} registryUpdate={registryUpdate} revoke={revoke} secureEntry={secureEntry} hasSecret={hasSecret} reason={reason} mustRefresh={mustRefresh} onCommand={kind=>void command(kind)} onRead={()=>{clearSecret();void load();}}/>
     <section className="stack" aria-label="连接测试">
       <h3>连接测试</h3>
-      <Alert tone="amber">真实测试需另行确认供应商、模型、金额预算和允许发送的内容，可能产生费用。当前没有真实调用授权。</Alert>
-      {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:<p>尚未配置测试准入，连接测试已禁用。</p>}
-      <Button disabled={busy||loading||!testable||state?.status!=='available'||state.test_admission!=='synthetic'||testRequested||mustRefresh} onClick={()=>void command('test')}>执行一次合成连接测试</Button>
+      <Alert tone="amber">真实测试需另行确认供应商、模型、金额预算和允许发送的内容，可能产生费用。保存凭据不会授权调用；仅服务端明确准入后才可发起一次测试。</Alert>
+      {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:state?.test_admission==='provider'?<Alert>已配置本次 Provider 测试准入；点击后将执行一次获准的固定探针，可能产生费用，结果未知时不会重试。</Alert>:<p>尚未配置测试准入，连接测试已禁用。</p>}
+      <Button disabled={busy||loading||!testable||state?.status!=='available'||!['synthetic','provider'].includes(state.test_admission)||testRequested||mustRefresh} onClick={()=>void command('test')}>{state?.test_admission==='provider'?'执行一次已准入连接测试':'执行一次合成连接测试'}</Button>
       {testRequested&&!test&&<Alert tone="amber">测试已提交或结果未知；不会自动重试。未取得测试 ID 时，请核对服务端记录。</Alert>}
-      {test&&<><p role="status">{testLabels[test.status]} · 已计入尝试 {test.attempt_count} 次</p><p>测试 ID：{test.id} · 修订 {test.registry_revision}</p><Button variant="secondary" disabled={busy||loading||!readable||!testConnection} onClick={()=>void command('refresh')}>读取测试状态</Button></>}
+      {test&&<><p role="status">{testLabels[test.status]} · 已计入尝试 {test.attempt_count} 次</p><p>证据：{test.evidence_kind==='real_provider'?'真实 Provider':test.evidence_kind==='synthetic_transport'?'合成传输':'尚无成功证据'}</p><p>测试 ID：{test.id} · 修订 {test.registry_revision}</p><Button variant="secondary" disabled={busy||loading||!readable||!testConnection} onClick={()=>void command('refresh')}>读取测试状态</Button></>}
       <p className="muted">测试结果仅属于当前修订和凭据版本；不代表能力已验证、策略生效或 Agent 可执行。</p>
     </section>
     <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={()=>{clearSecret();onReload();}}>重新读取模型修订</Button><Button variant="secondary" onClick={close}>取消并清空输入</Button></footer>

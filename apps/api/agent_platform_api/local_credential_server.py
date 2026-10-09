@@ -1,13 +1,18 @@
 """Explicit operator launcher for one local HTTPS TEST process; never auto-started.
 
-No migrations, identities, grants or provider transport are installed. TLS material is
-read only when the operator runs this entry point with their explicitly selected files.
+Defaults install no migrations, identities, grants or provider transport. Trusted Python
+composition may inject the bounded synthetic runtime. TLS material is read only when the
+operator runs this entry point with their explicitly selected files.
 """
 
 import argparse
 import os
 import ssl
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from .provider_execution.runtime import ProviderRuntimeConfiguration
 
 import uvicorn
 
@@ -68,11 +73,23 @@ def verify_server_tls(origin: str, certificate: str, private_key: str) -> int:
     raise ValueError("local_tls_verification_incomplete")
 
 
-def configured_server(origin: str, certificate: str, private_key: str) -> uvicorn.Server:
+def configured_server(
+    origin: str,
+    certificate: str,
+    private_key: str,
+    *,
+    provider_runtime: "ProviderRuntimeConfiguration | None" = None,
+) -> uvicorn.Server:
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_production_app
 
-    application = create_production_app(model_credentials_enabled=True)
+    application = (
+        create_production_app(model_credentials_enabled=True)
+        if provider_runtime is None
+        else create_production_app(
+            model_credentials_enabled=True, provider_runtime=provider_runtime
+        )
+    )
     return uvicorn.Server(
         uvicorn.Config(
             application,
