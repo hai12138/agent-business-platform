@@ -1,0 +1,263 @@
+[
+  {
+    "resource_type": "platform_user",
+    "actions": [
+      "read",
+      "create",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "identity_provider",
+    "actions": [
+      "read",
+      "create",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "identity_binding",
+    "actions": [
+      "read",
+      "create",
+      "delete"
+    ]
+  },
+  {
+    "resource_type": "service_identity",
+    "actions": [
+      "read",
+      "create",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "service_identity_binding",
+    "actions": [
+      "read",
+      "create",
+      "delete"
+    ]
+  },
+  {
+    "resource_type": "organization",
+    "actions": [
+      "read",
+      "create",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "organization_unit",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "delete"
+    ]
+  },
+  {
+    "resource_type": "organization_membership",
+    "actions": [
+      "read",
+      "create",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "external_organization_binding",
+    "actions": [
+      "read",
+      "create"
+    ]
+  },
+  {
+    "resource_type": "platform_role",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "delete"
+    ]
+  },
+  {
+    "resource_type": "business_role",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "delete"
+    ]
+  },
+  {
+    "resource_type": "platform_role_assignment",
+    "actions": [
+      "read",
+      "assign",
+      "revoke"
+    ]
+  },
+  {
+    "resource_type": "business_role_assignment",
+    "actions": [
+      "read",
+      "assign",
+      "revoke"
+    ]
+  },
+  {
+    "resource_type": "service_role_assignment",
+    "actions": [
+      "read",
+      "assign",
+      "revoke"
+    ]
+  },
+  {
+    "resource_type": "permission_policy",
+    "actions": [
+      "read",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "business_definition",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "propose",
+      "confirm",
+      "bind",
+      "freeze"
+    ]
+  },
+  {
+    "resource_type": "business_publication",
+    "actions": [
+      "read",
+      "test",
+      "publish",
+      "disable"
+    ]
+  },
+  {
+    "resource_type": "agent_definition",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "freeze"
+    ]
+  },
+  {
+    "resource_type": "agent_test_runtime",
+    "actions": [
+      "read",
+      "test",
+      "deploy",
+      "disable"
+    ]
+  },
+  {
+    "resource_type": "data_source",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "disable",
+      "discover"
+    ]
+  },
+  {
+    "resource_type": "enterprise_capability",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "review",
+      "test",
+      "publish",
+      "disable",
+      "deprecate"
+    ]
+  },
+  {
+    "resource_type": "data_egress_policy",
+    "actions": [
+      "read",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "model_registry",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "disable",
+      "test_connection"
+    ]
+  },
+  {
+    "resource_type": "model_credential",
+    "actions": [
+      "read",
+      "provision",
+      "use",
+      "revoke"
+    ]
+  },
+  {
+    "resource_type": "model_policy",
+    "actions": [
+      "read",
+      "create",
+      "update"
+    ]
+  },
+  {
+    "resource_type": "notification_channel",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "publish",
+      "disable"
+    ]
+  },
+  {
+    "resource_type": "plugin_manifest",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "publish",
+      "disable"
+    ]
+  },
+  {
+    "resource_type": "file",
+    "actions": [
+      "read",
+      "create",
+      "disable"
+    ]
+  },
+  {
+    "resource_type": "knowledge_asset",
+    "actions": [
+      "read",
+      "create",
+      "update",
+      "ingest",
+      "disable"
+    ]
+  },
+  {
+    "resource_type": "workflow_deployment",
+    "actions": [
+      "deploy"
+    ]
+  }
+]

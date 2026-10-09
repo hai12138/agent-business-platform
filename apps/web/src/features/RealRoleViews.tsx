@@ -36,7 +36,7 @@ export function RealRoles({business}:{business:boolean}){
   // Explicit local operator link uses the existing authenticated role page; no production navigation.
   useEffect(()=>{
     const expected=new URLSearchParams(location.split('?')[1]).get('approvedProductTestAccess');
-    if(business||!import.meta.env.DEV||!expected)return;
+    if(business||!import.meta.env.DEV||!expected||new URLSearchParams(location.split('?')[1]).has('approvedTestAdminAccess'))return;
     let active=true,close:(()=>void)|undefined;
     void import('./LocalProductTestAccessReview').then(module=>{if(active)close=module.openProductTestAccessReview(expected);}).catch(()=>{});
     return()=>{active=false;close?.();};
@@ -44,9 +44,16 @@ export function RealRoles({business}:{business:boolean}){
   useEffect(()=>{
     const params=new URLSearchParams(location.split('?')[1]);
     const subject=params.get('approvedModelCredentialAccess'),registry=params.get('registryId');
-    if(business||!import.meta.env.DEV||!subject||!registry||params.has('approvedProductTestAccess'))return;
+    if(business||!import.meta.env.DEV||!subject||!registry||params.has('approvedProductTestAccess')||params.has('approvedTestAdminAccess'))return;
     let active=true,close:(()=>void)|undefined;
     void import('./LocalModelCredentialAccessReview').then(module=>{if(active)close=module.openModelCredentialAccessReview(subject,registry);}).catch(()=>{});
+    return()=>{active=false;close?.();};
+  },[business,location]);
+  useEffect(()=>{
+    const params=new URLSearchParams(location.split('?')[1]),subject=params.get('approvedTestAdminAccess');
+    if(business||!import.meta.env.DEV||!subject||params.has('approvedProductTestAccess')||params.has('approvedModelCredentialAccess'))return;
+    let active=true,close:(()=>void)|undefined;
+    void import('./LocalTestAdminAccessReview').then(module=>{if(active)close=module.openTestAdminAccessReview(subject);}).catch(()=>{});
     return()=>{active=false;close?.();};
   },[business,location]);
   const generation=useSyncExternalStore(accessToken.subscribe,accessToken.sessionSnapshot,accessToken.sessionSnapshot);

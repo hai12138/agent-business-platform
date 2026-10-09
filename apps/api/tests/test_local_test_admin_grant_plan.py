@@ -1,0 +1,177 @@
+"""Fixed local TEST admin plan through public ASGI/PG APIs, no real Provider."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from test_access_http import secured as secured
+from test_access_postgres import DSN
+from test_access_postgres import database as database
+from test_agent_assembly import agent_database as agent_database
+from test_business_postgres import modeling_database as modeling_database
+from test_business_publication import publication_database as publication_database
+from test_model_credential_grant_plan import GrantFixture, http, replace_policies
+from test_model_credential_grant_plan import grants as grants
+from test_model_governance_domain import model
+from test_model_governance_http import scenario as scenario
+from test_runtime_postgres import runtime_database as runtime_database
+
+from agent_platform_api.authorization.catalog import ACTION_CATALOG
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    DataScope,
+    DecisionEffect,
+    PermissionDomain,
+    ResourceFacts,
+    Subject,
+    SubjectKind,
+)
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(DSN is None, reason="isolated DB required"),
+]
+PLAN = json.loads(
+    (Path(__file__).parents[2] / "web/src/data/local-test-admin-plan.json").read_text()
+)
+
+
+def plan():
+    return [
+        {
+            "resource_type": group["resource_type"],
+            "action": action,
+            "effect": "allow",
+            "scope": "all",
+            "resource_ids": [],
+            "environment": "TEST",
+            "business_id": None,
+            "business_version_id": None,
+        }
+        for group in PLAN
+        for action in group["actions"]
+    ]
+
+
+def install(v: GrantFixture):
+    status, role = http(
+        v.source,
+        "POST",
+        "/v1/platform-roles",
+        {"code": "synthetic-fixed-test-admin", "name": "Synthetic fixed TEST admin"},
+    )
+    assert status == 201 and isinstance(role, dict)
+    v.role_id = UUID(str(role["id"]))
+    saved = replace_policies(v.source, v.role_id, plan())
+    assert len(saved["policies"]) == 111
+    status, assignment = http(
+        v.source,
+        "POST",
+        f"/v1/platform-roles/{v.role_id}/assignments",
+        {"platform_user_id": str(v.source.secured.admin_id)},
+    )
+    assert status == 201 and isinstance(assignment, dict)
+    v.assignment_id = UUID(str(assignment["id"]))
+    v.unchanged()
+
+
+def test_fixed_plan_matches_current_catalog_and_preserves_tester_deny_and_environment(grants):
+    v = grants
+    expected = {
+        (row.resource_type, row.action)
+        for row in ACTION_CATALOG
+        if row.domain is PermissionDomain.PLATFORM
+    }
+    actual = {(p["resource_type"], p["action"]) for p in plan()}
+    assert actual == expected and len(actual) == 111 and len(PLAN) == 30
+    install(v)
+    secured = v.source.secured
+    snapshot = secured.store.policy_snapshot()
+    rules = tuple(p for p in snapshot.policies if p.role_id == v.role_id)
+    assert len(rules) == 111
+    admin = secured.access.directory.principal(Subject(secured.admin_id, SubjectKind.HUMAN))
+    tester = secured.access.directory.principal(Subject(secured.reader_id, SubjectKind.HUMAN))
+    assert v.role_id in admin.platform_roles and v.role_id not in tester.platform_roles
+    members = secured.roles.list_assignments(v.role_id)
+    assert len(members) == 1 and members[0].platform_user_id == secured.admin_id
+
+    def allowed(principal, action, resource, policies):
+        return secured.access.authorization.authorize(
+            AuthorizationContext(principal, action, resource),
+            policies,
+            policy_version=snapshot.version,
+        ).allowed
+
+    for rule in rules:
+        assert rule.domain is PermissionDomain.PLATFORM
+        assert rule.scope is DataScope.ALL and rule.resource_ids == ()
+        assert rule.environment == "TEST" and rule.effect is DecisionEffect.ALLOW
+        resource = ResourceFacts(rule.resource_type, PermissionDomain.PLATFORM, uuid4(), "TEST")
+        # New IDs of the same supported type are covered; another environment/domain is not.
+        assert allowed(admin, rule.action, resource, rules)
+        assert not allowed(admin, rule.action, replace(resource, environment="PROD"), rules)
+        assert not allowed(
+            admin, rule.action, replace(resource, domain=PermissionDomain.BUSINESS), rules
+        )
+        assert not allowed(admin, "future_action", resource, rules)
+        assert not allowed(
+            admin, rule.action, replace(resource, resource_type="future_type"), rules
+        )
+        explicit_deny = replace(rule, id=uuid4(), effect=DecisionEffect.DENY)
+        assert not allowed(admin, rule.action, resource, (*rules, explicit_deny))
+        assert allowed(tester, rule.action, resource, snapshot.policies) == allowed(
+            tester, rule.action, resource, v.original_policies
+        )
+    v.unchanged()
+
+
+def test_new_model_credential_ingress_remains_human_owned_and_assignment_revocable(grants):
+    v = grants
+    install(v)
+    # Registry created after the role was installed is covered without a per-model grant.
+    status, record = http(
+        v.source,
+        "POST",
+        "/v1/model-registry",
+        {
+            "configuration": model()
+            .model_copy(update={"name": "Later TEST model"})
+            .model_dump(mode="json"),
+            "reason": "Synthetic later Registry",
+        },
+    )
+    assert status == 201 and isinstance(record, dict)
+    v.registry_id = UUID(str(record["id"]))
+    assert v.advisory("model_credential", "provision") == "allow"
+    assert v.advisory("model_credential", "use") == "deny"  # no child yet
+    assert v.provision()[0] == 201
+    assert v.credential()[0] == 200
+    assert v.credential(token="reader-token")[0] == 403
+    assert v.credential(token="service-token")[0] in {401, 403}
+    # Even equal ALL policies on tester do not transfer the administrator's secret ownership.
+    status, assigned = http(
+        v.source,
+        "POST",
+        f"/v1/platform-roles/{v.role_id}/assignments",
+        {"platform_user_id": str(v.source.secured.reader_id)},
+    )
+    assert status == 201 and isinstance(assigned, dict)
+    assert v.credential(token="reader-token")[0] == 403
+    assert (
+        http(v.source, "DELETE", f"/v1/platform-roles/{v.role_id}/assignments/{assigned['id']}")[0]
+        == 200
+    )
+    assert (
+        http(v.source, "DELETE", f"/v1/platform-roles/{v.role_id}/assignments/{v.assignment_id}")[0]
+        == 200
+    )
+    assert v.credential()[0] == 403
+    assert v.service._transport is None and v.service._provider is None
+    with psycopg.connect(v.source.dsn) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM platform_model_credentials.connection_test"
+        ).fetchone() == (0,)
+    v.unchanged()
