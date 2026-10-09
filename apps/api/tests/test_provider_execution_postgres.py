@@ -438,16 +438,20 @@ class SyntheticExecution:
         self.sent = 0
         self.fail = False
         self.after_send = False
+        self.before_send = False
 
     def run(
         self, admission: Any, context: Any, resolve: Any, cancelled: Any
     ) -> ProviderUsageResult:
-        if not self.after_send:
+        if not self.after_send and not self.before_send:
             self.entered.set()
             assert self.release.wait(5)
         resolve()
         if cancelled():
             raise ExecutionError("provider_cancelled")
+        if self.before_send:
+            self.entered.set()
+            assert self.release.wait(5)
         self.sent += 1
         if self.after_send:
             self.entered.set()
@@ -527,6 +531,36 @@ def test_revoke_before_secret_or_after_send_prevents_result_application(
     receipt = ledger.repository.completion(value.id)
     assert receipt is not None and receipt.status == ("passed" if after_send else "blocked")
     assert ledger.repository.usage(ledger.admission.id) == (1, 5)
+
+
+@pytest.mark.parametrize("revoke", ["admission", "authority"])
+def test_revoke_after_final_check_can_race_send_but_late_result_is_not_applied(
+    ledger: Ledger, revoke: str
+) -> None:
+    value, transport = claim(ledger), SyntheticExecution()
+    transport.before_send = True
+    transport.release.clear()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(execute, ledger, transport, value)
+        try:
+            assert transport.entered.wait(5)
+            assert transport.sent == 0
+            if revoke == "admission":
+                ledger.repository.revoke(ledger.admission, uuid4(), datetime.now(UTC))
+            else:
+                ledger.source.source.grant(())
+        finally:
+            transport.release.set()
+        with pytest.raises((ExecutionError, AccessDeniedError)):
+            future.result(timeout=10)
+    # A DB authorization read and network write cannot be one atomic operation.
+    assert transport.sent == 1
+    receipt = ledger.repository.completion(value.id)
+    assert receipt is not None and receipt.status == "passed"
+    assert ledger.repository.usage(ledger.admission.id) == (1, 5)
+    with pytest.raises((ExecutionError, AccessDeniedError)):
+        execute(ledger, transport, value)
+    assert transport.sent == 1
 
 
 def test_unknown_transport_never_releases_or_repeats(ledger: Ledger) -> None:

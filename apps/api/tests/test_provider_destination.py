@@ -5,6 +5,7 @@ import io
 import socket
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -40,6 +41,108 @@ def test_dns_must_be_entirely_admitted(
     try:
         with pytest.raises(ExecutionError, match="provider_destination_denied"):
             resolve_destination(admission, deadline)
+    finally:
+        deadline.close()
+
+
+@pytest.mark.parametrize("expiry_point", ["tls", "authority", "credential"])
+def test_price_expiry_between_checks_never_sends(
+    monkeypatch: pytest.MonkeyPatch, expiry_point: str
+) -> None:
+    from test_deepseek_protocol import configured as deepseek_configuration
+
+    import agent_platform_api.provider_http as module
+
+    wire = OfflineWire()
+    config = deepseek_configuration()
+    assert config.deepseek is not None
+    cutoff = config.deepseek.price_valid_until
+    now = [cutoff - timedelta(seconds=30)]
+
+    class Clock:
+        @staticmethod
+        def now(_zone: Any) -> datetime:
+            return now[0]
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    connected = [False]
+
+    class DelayedTLS(OfflineConnection):
+        def __init__(self) -> None:
+            super().__init__(wire)
+            self.sock = None  # type: ignore[assignment]
+
+        def connect(self) -> None:
+            connected[0] = True
+            self.sock = self
+            if expiry_point == "tls":
+                now[0] = cutoff
+
+    def current() -> bool:
+        if connected[0] and expiry_point == "authority":
+            now[0] = cutoff
+        return False
+
+    def resolve(reference: Any) -> Any:
+        value = wire.credential(reference)
+        if expiry_point == "credential":
+            now[0] = cutoff
+        return value
+
+    deadline = NetworkDeadline(10)
+    try:
+        with pytest.raises(ProviderBoundaryError, match="provider_price_unavailable") as error:
+            ProviderHttpClient(
+                config, resolve, connection_factory=lambda *args: DelayedTLS()
+            ).generate_with_usage(
+                evidence=config.evidence,
+                context_kind=config.allowed_context,
+                context={},
+                cancelled=current,
+                network_deadline=deadline,
+            )
+        assert not error.value.outcome_unknown and not wire.requests and wire.closed == 1
+        assert len(wire.credentials) == (1 if expiry_point == "credential" else 0)
+    finally:
+        deadline.close()
+
+
+def test_price_cutoff_shortens_io_watchdog_before_handshake() -> None:
+    from test_deepseek_protocol import configured as deepseek_configuration
+
+    wire = OfflineWire()
+    config = deepseek_configuration()
+    assert config.deepseek is not None
+    config = config.model_copy(
+        update={
+            "deepseek": config.deepseek.model_copy(
+                update={"price_valid_until": datetime.now(UTC) + timedelta(seconds=1)}
+            )
+        }
+    )
+    deadline = NetworkDeadline(10)
+
+    class InspectTLS(OfflineConnection):
+        def __init__(self) -> None:
+            super().__init__(wire)
+            self.sock = None  # type: ignore[assignment]
+
+        def connect(self) -> None:
+            assert 0 < deadline.remaining() <= 1
+            assert deadline._timer.interval <= 1
+            raise TimeoutError
+
+    try:
+        with pytest.raises(ProviderBoundaryError) as error:
+            ProviderHttpClient(
+                config, wire.credential, connection_factory=lambda *args: InspectTLS()
+            ).generate_with_usage(
+                evidence=config.evidence,
+                context_kind=config.allowed_context,
+                context={},
+                network_deadline=deadline,
+            )
+        assert not error.value.outcome_unknown and not wire.credentials and not wire.requests
     finally:
         deadline.close()
 

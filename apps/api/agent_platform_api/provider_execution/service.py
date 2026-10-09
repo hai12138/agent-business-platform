@@ -247,6 +247,11 @@ class ProviderExecutionService:
                 raise ProviderBoundaryError("provider_credential_unavailable") from None
 
         def cancelled() -> bool:
+            # This transaction's successful authorization/workload read is the
+            # dispatch eligibility check. Its exit and a later socket write are not
+            # atomic: revocation after this check can race with an in-flight send.
+            # Persist accounting regardless; the separate post-receipt check below
+            # prevents a then-revoked caller from applying the returned output.
             try:
                 with self.repository.transaction():
                     self._current(admission, subject, trace, source, business_id)

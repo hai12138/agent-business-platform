@@ -26,6 +26,20 @@ class NetworkDeadline:
             raise TimeoutError("provider_deadline")
         return value
 
+    def limit(self, expires: float) -> None:
+        """Only shorten the shared monotonic deadline, including its I/O watchdog."""
+        with self._lock:
+            if self._expired:
+                raise TimeoutError("provider_deadline")
+            if expires >= self.expires:
+                return
+            self.expires = expires
+            self._timer.cancel()
+            self._timer = threading.Timer(max(0.0, expires - time.monotonic()), self._abort)
+            self._timer.daemon = True
+            self._timer.start()
+        self.remaining()
+
     @staticmethod
     def _shutdown(connection: socket.socket) -> None:
         try:

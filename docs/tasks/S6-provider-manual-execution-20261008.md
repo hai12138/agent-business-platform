@@ -69,3 +69,33 @@ Remaining: additive Analyst/connection-test receipt evidence and source guards; 
 worker; concrete closed HTTPS/PKCE/identity startup preparation. Actual certificate trust,
 new service startup, nominated Human/grants and exact supplier/model/tariff/budget/egress
 remain operator decisions. This checkpoint does not yet provide a real manual model entry.
+
+## Price expiry and revocation window correction — 2026-10-09
+
+Independent review found one P2: price approval could expire during TLS after request
+preparation. The admitted path now checks price after TLS, after current-authority
+checks before key resolution, and immediately before send. The socket watchdog and
+send/read deadline can only shorten, bounded by the price-validity cutoff. Expiry
+during TLS or the pre-key authority check reads no key and sends no POST; expiry
+during key resolution sends no POST. No actual paid event was observed.
+
+The successful current-authority/workload read establishes eligibility at that
+check. Its transaction exit and socket send are not atomic: revocation afterwards
+can race with an in-flight request. Accounting is retained, and the separate check
+after receipt persistence prevents application of a then-revoked caller's result.
+No atomic network revocation or recall of already sent data is claimed.
+
+Validation on 2026-10-08: 89 offline destination/HTTP/protocol tests PASS; six actual
+isolated-PG revocation tests PASS, including two controlled final-check-to-send
+interleavings; scoped Ruff PASS; strict mypy on three changed source files PASS.
+The mypy result was recovered on 2026-10-09 after the local exec outage. No schema
+changed, so unrelated migrations and backup/restore were not repeated. Four expiry
+and watchdog tests and two PG race tests are new. Independent price/deadline review
+reported no remaining confirmed P0/P1/P2 in that correction.
+
+On resumption HEAD remained 3cab5ab; the 41 protected paths, original 42 dirty
+entries, nine archives, five locks and two historical backups all matched retained
+checksums. The correction remained uncommitted; no command with an unknown write
+outcome was replayed. Local HTTPS preparation and additive Analyst integration
+continue; actual operator decisions remain pending in
+`S6-local-manual-operator-packet-20261008.md`.

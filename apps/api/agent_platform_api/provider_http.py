@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -123,6 +124,20 @@ class ProviderHttpClient:
         connection: http.client.HTTPSConnection | None = None
         attempted = False
 
+        def price_deadline() -> float:
+            # Sample monotonic first so mapping a wall-clock price cutoff cannot
+            # extend its validity by the time spent obtaining the wall-clock sample.
+            started = time.monotonic()
+            options = configuration.deepseek
+            if configuration.protocol != "deepseek-chat/1":
+                return float("inf")
+            if options is None:
+                raise ProviderBoundaryError("provider_price_unavailable")
+            remaining = (options.price_valid_until - datetime.now(UTC)).total_seconds()
+            if remaining <= 0:
+                raise ProviderBoundaryError("provider_price_unavailable")
+            return started + remaining
+
         def credential() -> str:
             try:
                 value = self._resolve_credential(evidence.credential_reference).get_secret_value()
@@ -177,14 +192,24 @@ class ProviderHttpClient:
                 if network_deadline is not None
                 else time.monotonic() + configuration.timeout_seconds
             )
+            deadline = min(deadline, price_deadline())
+            if network_deadline is not None:
+                network_deadline.limit(deadline)
             # Finish TLS without a credential; a revoke during handshake must deny send.
             if connection.sock is None:
                 connection.connect()
+            # A price can expire while DNS/TLS or the authority transaction blocks.
+            # Check after TLS before key resolution, then again immediately pre-send.
+            deadline = min(deadline, price_deadline())
             if cancelled():
                 raise ProviderBoundaryError("provider_cancelled")
+            deadline = min(deadline, price_deadline())
             secret = credential() if legacy_secret is None else legacy_secret
             if cancelled():
                 raise ProviderBoundaryError("provider_cancelled")
+            deadline = min(deadline, price_deadline())
+            if network_deadline is not None:
+                network_deadline.limit(deadline)
             if time.monotonic() >= deadline:
                 raise TimeoutError
             attempted = True
