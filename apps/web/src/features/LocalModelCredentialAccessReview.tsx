@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {accessToken} from '../data/access';
-import {localModelCredentialOperation,modelCredentialPolicies,type ModelCredentialGrantOperation} from '../data/local-model-credential-grants';
+import {localModelCredentialOperation,modelCredentialPolicies,modelGrantInspectionMessage,type ModelCredentialGrantOperation} from '../data/local-model-credential-grants';
 import {Alert,Button,Modal,Table} from '../ui/components';
 
 type Inspection=Awaited<ReturnType<ModelCredentialGrantOperation['inspect']>>;
@@ -14,7 +14,7 @@ export function LocalModelCredentialAccessReview({operation,onClose}:{operation:
   useEffect(()=>{
     alive.current=true;
     const unsubscribe=accessToken.subscribe(()=>{if(generation!==accessToken.sessionSnapshot()){setInspection(undefined);setResult(undefined);setError('登录身份已改变，请关闭此窗口后重新登录。');}});
-    void Promise.resolve().then(()=>operation.inspect()).then(value=>{if(current())setInspection(value);},()=>{if(current())setError('无法核对模型、授权目标或已有同名角色，请保留现状并复核。');});
+    void Promise.resolve().then(()=>operation.inspect()).then(value=>{if(current())setInspection(value);},error=>{if(current())setError(modelGrantInspectionMessage(error));});
     return()=>{alive.current=false;unsubscribe();operation.cancel();};
   },[operation,generation]);
   async function submit(){

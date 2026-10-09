@@ -25,22 +25,29 @@ export class RoleAdministrationService {
     if(roleModule(role)!=='platform-roles')throw new DataError('unsupported','Business 策略必须绑定明确的 Business 与版本');
     const [snapshot,catalog]=await Promise.all([this.access.rolePolicies('platform',role.id),this.access.catalog()]);
     const actions=catalog.filter(isSupportedSecurityAction);
-    const readOnly=snapshot.policies.some(rule=>rule.scope!=='all'||rule.environment!=='default'||rule.business_id!==null||rule.business_version_id!==null||rule.resource_ids.length>0);
-    const permissions=Object.fromEntries(['view','edit'].map(key=>{const group=actions.filter(action=>(action.action==='read')===(key==='view'));return ['security.'+key,group.length>0&&group.every(action=>snapshot.policies.some(rule=>rule.effect==='allow'&&rule.action===action.action&&rule.resource_type===action.resource_type&&rule.scope==='all'&&rule.environment==='default'))];}));
-    return {snapshot,actions,readOnly,permissions};
+    const environments=[...new Set(snapshot.policies.map(rule=>rule.environment))];
+    // Empty roles retain the existing explicit default; never infer TEST from the actor or URL.
+    const environment=environments.length===0?'default':environments.length===1?environments[0]:null;
+    const scoped=snapshot.policies.some(rule=>rule.scope!=='all'||rule.business_id!==null||rule.business_version_id!==null||rule.resource_ids.length>0);
+    const readOnlyReason=scoped?'此角色包含 SELF、精确资源或其他细分范围；简化矩阵不能覆盖这些规则。':environment===null?'此角色包含多个环境；简化矩阵不能合并环境。':null;
+    const readOnly=readOnlyReason!==null;
+    const permissions=Object.fromEntries(['view','edit'].map(key=>{const group=actions.filter(action=>(action.action==='read')===(key==='view'));return ['security.'+key,group.length>0&&group.every(action=>snapshot.policies.some(rule=>rule.effect==='allow'&&rule.action===action.action&&rule.resource_type===action.resource_type&&rule.scope==='all'&&rule.environment===environment))];}));
+    return {snapshot,actions,readOnly,readOnlyReason,environment,permissions};
   }
   async saveMatrix(role:RecordModel,snapshot:RolePolicies,changes:Record<string,boolean>,reason:string){
     if(roleModule(role)!=='platform-roles'||!reason.trim()||Object.keys(changes).some(key=>key!=='security.view'&&key!=='security.edit'))throw new DataError('validation','请确认明确的组织与安全权限范围和变更说明');
-    await this.access.require({resource_type:'permission_policy',action:'update',resource_id:role.id});
-    const current=await this.policyMatrix(role);if(current.snapshot.policy_version!==snapshot.policy_version)throw new DataError('conflict','策略已修改，请刷新并保留待确认变更');
-    if(current.readOnly)throw new DataError('unsupported','当前策略包含细分范围或环境，简化矩阵保持只读');
+    const generation=this.access.token.sessionSnapshot();
+    const guard=()=>{if(generation!==this.access.token.sessionSnapshot()||!this.access.token.read())throw new DataError('permission','登录身份已改变，请重新核对权限变更');};guard();
+    await this.access.require({resource_type:'permission_policy',action:'update',resource_id:role.id});guard();
+    const current=await this.policyMatrix(role);guard();if(current.snapshot.policy_version!==snapshot.policy_version||JSON.stringify(current.snapshot.policies)!==JSON.stringify(snapshot.policies))throw new DataError('conflict','策略已修改，请刷新并保留待确认变更');
+    if(current.readOnly||current.environment===null)throw new DataError('unsupported',current.readOnlyReason??'简化矩阵保持只读');
     let policies:PolicyInput[]=[...current.snapshot.policies];
     for(const [key,enabled] of Object.entries(changes)){
       const selected=current.actions.filter(action=>(action.action==='read')===(key==='security.view'));
       policies=policies.filter(rule=>rule.effect==='deny'||!selected.some(action=>action.action===rule.action&&action.resource_type===rule.resource_type));
-      if(enabled)policies.push(...selected.map(action=>({action:action.action,resource_type:action.resource_type,effect:'allow' as const,scope:'all' as const,resource_ids:[],environment:'default',business_id:null,business_version_id:null})));
+      if(enabled)policies.push(...selected.map(action=>({action:action.action,resource_type:action.resource_type,effect:'allow' as const,scope:'all' as const,resource_ids:[],environment:current.environment!,business_id:null,business_version_id:null})));
     }
-    const result=await this.access.replaceRolePolicies('platform',role.id,snapshot.policy_version,policies);this.access.token.recheck();return result;
+    const result=await this.access.replaceRolePolicies('platform',role.id,snapshot.policy_version,policies);guard();this.access.token.recheck();return result;
   }
 }
 const securityActions:Record<string,readonly string[]>={platform_user:['read','create','update'],identity_provider:['read','create','update'],identity_binding:['read','create','delete'],service_identity:['read','create','update'],service_identity_binding:['read','create','delete'],organization:['read','create','update'],organization_unit:['read','create','update','delete'],organization_membership:['read','create','update'],external_organization_binding:['read','create'],platform_role:['read','create','update','delete'],business_role:['read','create','update','delete'],platform_role_assignment:['read','assign','revoke'],business_role_assignment:['read','assign','revoke'],service_role_assignment:['read','assign','revoke'],permission_policy:['read','update']};

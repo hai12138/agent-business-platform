@@ -53,9 +53,11 @@ The real platform-role matrix enables only its existing `组织与安全` view/e
 impact dialog enumerates the exact finite platform read/write actions before confirmation.
 No synthetic menu ID, `role.manage`, future catalog action, Business action, publication or
 audit-export permission becomes a grant. New roles have no default policy or members.
+Existing rules in one explicit environment (including TEST) retain that environment in both
+the impact review and submitted rules; empty roles retain the existing visible `default`.
 Explicit DENY rules and untouched policies survive replacement. Optimistic `expected_version`
 rejects concurrent changes and preserves the draft. Policies with narrower scope, explicit
-resource IDs, non-default environment or Business context make this simplified matrix read-only;
+resource IDs, multiple environments or Business context make this simplified matrix read-only;
 it cannot flatten those rules. Current-set responses contain only active revisions; historical
 disabled revisions are not submitted again. Last-administrator retention is server-enforced,
 not a frontend flag. Business policies require their Business/version context and are not

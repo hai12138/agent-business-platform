@@ -1,8 +1,8 @@
 import {expect,it,vi} from 'vitest';
 import {AccessService,MemoryAccessToken,type AccessPolicy} from './access';
-import type {RecordModel} from './contracts';
+import {DataError,type RecordModel} from './contracts';
 import {HttpRepository,type RoleAssignmentDto} from './http';
-import {ModelCredentialGrantOperation,modelCredentialPolicies,modelCredentialRoleCode} from './local-model-credential-grants';
+import {ModelCredentialGrantOperation,modelCredentialPolicies,modelCredentialRoleCode,modelGrantInspectionMessage} from './local-model-credential-grants';
 const admin='a7000000-0000-4000-8000-000000000001',tester='a7000000-0000-4000-8000-000000000002',roleId='a7000000-0000-4000-8000-000000000003',assignmentId='a7000000-0000-4000-8000-000000000004',registryId='a7000000-0000-4000-8000-000000000005';
 function fixture(){
   const token=new MemoryAccessToken();token.accept('synthetic-operator',3600);
@@ -36,6 +36,25 @@ it.each(['wrong-human','service','expired','denied','foreign-model','prod','disa
   if(fault==='expired')f.token.clear();if(fault==='denied')vi.mocked(f.http.list).mockRejectedValue(Error('403'));
   if(fault==='foreign-model')f.state.model.id=tester;if(fault==='prod')f.state.model.configuration.environment='PROD';if(fault==='disabled')f.state.model.disabled=true;if(fault==='historic')f.state.model.revision=2;
   await expect(f.operation.inspect()).rejects.toThrow();expect(f.http.create).not.toHaveBeenCalled();
+});
+it('identifies a readable disabled revision separately from role or identity failure, with zero writes',async()=>{
+  const f=fixture();f.state.model.disabled=true;f.state.model.revision=2;f.state.model.selected_revision=2;
+  let failure:unknown;try{await f.operation.inspect();}catch(error){failure=error;}
+  expect(failure).toMatchObject({stage:'model',issue:'disabled_model'});
+  expect(modelGrantInspectionMessage(failure)).toContain('已停用（当前修订 2）');
+  expect(f.http.list).toHaveBeenCalledOnce();expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
+  await expect(f.operation.apply()).rejects.toThrow();expect(f.http.create).not.toHaveBeenCalled();
+});
+it.each(['identity','roles','model'] as const)('labels %s read failure without surfacing arbitrary backend detail',async stage=>{
+  const f=fixture();const method=stage==='identity'?f.service.session:stage==='roles'?f.http.list:f.http.request;
+  vi.mocked(method).mockRejectedValue(new DataError('permission','private server detail'));
+  let failure:unknown;try{await f.operation.inspect();}catch(error){failure=error;}
+  expect(failure).toMatchObject({stage,issue:'permission'});expect(modelGrantInspectionMessage(failure)).toContain('读取被拒绝');expect(modelGrantInspectionMessage(failure)).not.toContain('private server detail');expect(f.http.create).not.toHaveBeenCalled();
+});
+it('separates duplicate role from model failure and discards a previously reviewed model after failed reread',async()=>{
+  const f=fixture();await f.operation.inspect();f.state.roles.push({id:roleId,module:'platform-roles',name:'Existing',status:'enabled',description:'Preserve',revision:0,updatedAt:'synthetic',source:'api',links:[],fields:{code:modelCredentialRoleCode}} as RecordModel);
+  await expect(f.operation.inspect()).rejects.toMatchObject({stage:'roles',issue:'existing_role'});
+  await expect(f.operation.apply()).rejects.toThrow();expect(f.http.create).not.toHaveBeenCalled();
 });
 it('preserves the shared role, creates one distinct role, assigns only admin and displays actual missing-child decisions',async()=>{
   const f=fixture();const shared={id:tester,module:'platform-roles',name:'Shared',status:'enabled',description:'Preserve',revision:0,updatedAt:'synthetic',source:'api',links:[],fields:{code:'local-product-test-20261009'}} as RecordModel;f.state.roles.push(shared);

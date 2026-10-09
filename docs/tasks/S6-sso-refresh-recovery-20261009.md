@@ -158,3 +158,15 @@ permission, API, migration or dependency change is needed for the normal recover
 Actual Keycloak new-token issuance and Human one-click behavior still require real-service
 acceptance; synthetic responses are not evidence of that service state. Protected work and
 all broader release gates remain unchanged.
+
+## Authorized final-source Chrome repeat
+
+After the prior refusal, Human `Sentinel_2df0681211ec8191b2c340877345e0c3` explicitly
+approved an isolated Mac Chrome synthetic regression at 2026-10-09 10:21 UTC, without
+existing profiles, real credentials/API Keys or Provider traffic. The same formerly blocked
+call was retried once and passed at **10:23:21 UTC**, using final checkpoint `8bc55e4`.
+All four recorded source hashes were verified unchanged, including the final `oidc.ts` hash
+above. Seven authorization, one logout and fifteen Human-session requests, zero browser
+exceptions; forced retry, error refresh pause and subsequent ordinary SSO passed. Earlier
+evidence was retained, and temporary Chrome/services closed. This closes the final-source
+synthetic browser limitation; actual Keycloak/Human acceptance is still separate.

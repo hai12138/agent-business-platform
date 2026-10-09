@@ -2,7 +2,7 @@ import { Children,isValidElement,type ReactElement,type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { LocalModelCredentialAccessReview } from './LocalModelCredentialAccessReview';
-import { ModelCredentialGrantOperation,modelCredentialPolicies } from '../data/local-model-credential-grants';
+import { ModelCredentialGrantOperation,ModelGrantInspectionError,modelCredentialPolicies } from '../data/local-model-credential-grants';
 import { accessToken } from '../data/access';
 import { Button,Modal,Table } from '../ui/components';
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>(()=>void))[]}));
@@ -24,6 +24,10 @@ it('shows the verified target and all five exact policies before any write',asyn
 });
 it('requires successful identity inspection and contains its synchronous failure',async()=>{
   const f=fixture();f.inspect.mockImplementation(()=>{throw Error('private session');});f.view();mount();await flush();submit(f.view());expect(f.apply).not.toHaveBeenCalled();const html=renderToStaticMarkup(f.view());expect(html).toContain('无法核对');expect(html).not.toContain('private session');
+});
+it('shows the precise disabled-model condition and keeps submission disabled',async()=>{
+  const f=fixture();f.inspect.mockRejectedValue(new ModelGrantInspectionError('model','disabled_model','已批准的模型已停用（当前修订 2）。本次核对未创建角色或写入授权。'));
+  f.view();mount();await flush();const view=f.view();expect(renderToStaticMarkup(view)).toContain('已停用（当前修订 2）');expect(elements(view).find(e=>e.type===Button)?.props.disabled).toBe(true);submit(view);expect(f.apply).not.toHaveBeenCalled();
 });
 it('single-flights explicit submit and never automatically repeats an unknown write',async()=>{
   const f=fixture();f.apply.mockRejectedValue(Error('private backend'));f.view();mount();await flush();const ready=f.view();submit(ready);submit(ready);await flush();
