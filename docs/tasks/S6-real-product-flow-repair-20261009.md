@@ -1,0 +1,252 @@
+# Real product flow repair — 2026-10-09
+
+Status: **IN PROGRESS**. Diagnosis checkpoint: **PASS_WITH_LIMITATIONS**, not product
+acceptance. Base `ce88004`, branch `codex/s6-c5-runtime-20261008`. The Human has now
+entered the product and reported concrete failures; this supersedes the previous
+pending-Human-login observation, but does not establish broad flow acceptance.
+
+## Authority, sources and ownership
+
+The Human requested actual real-mode repairs for login, Dashboard, Business, Agent,
+model configuration/credentials and Knowledge Requirements, plus inspection of similar
+pages. Preserve Code+PKCE, current identity/permission boundaries, real data and all
+protected work. No Mock substitution, suppressed 403, automatic grants, secret inspection,
+paid call or notification. P0 baseline/ADR > formal Figma > contracts > code applies.
+Sources: AGENTS, baseline README/Product/Domain/Architecture/Access/UI/Frozen UI/Execution/
+V1 DoD, ADR0003, V1 reuse-first plan, S6 complete plan, S6/S7 plan, latest startup record,
+formal frontend mapping, and existing Business/Agent/Content/Model contracts.
+
+Only the parent implementation agent writes the main checkout. Independent writers use
+fresh ignored worktrees from `ce88004`; their explicitly owned changes are reviewed before
+application to the main checkout. Managed-worktree attachment was unavailable for this
+execution type, so normal Git worktrees under the ignored task directory are used.
+
+| Writer | Branch | Owned files / responsibility |
+| --- | --- | --- |
+| Parent | `codex/s6-c5-runtime-20261008` | Route entry wrappers, real Requirements projection/page/tests, HTTP session-race guard/tests, bounded login/launcher integration, task and approval records |
+| Model form | `codex/real-model-form-20261009` | RealModelRegistry, RealModelCredentials, model-provider-presets and their focused tests only |
+| Dashboard | `codex/real-dashboard-20261009` | New real-dashboard data projection and RealDashboard component/tests only |
+| Login theme | `codex/branded-login-theme-20261009` | New `infra/keycloak/themes/agent-business-platform/login/` and static theme test only |
+| Reviewers | read-only | API/route matrix, exact permission matrix, independent review |
+
+No worker owns a shared main-checkout file. Protected41/dirty42/archives9/locks5/backups2
+matched at entry. `docs/PROJECT_STATUS.md` remains protected historical evidence.
+
+## Observed causes and actual-state evidence
+
+A read-only query on the dedicated platform database, with `default_transaction_read_only=on`,
+confirmed current active Platform grants: `local-access-admin` has exactly **46** existing
+TEST/all access-administration policies across the 15 existing administration resource
+types; `local-model-tester` has **0** active Platform policies. It inspected only authorization
+metadata for the two known accounts, not passwords, tokens, cookies or business content.
+
+| Human symptom | Confirmed cause | Repair boundary |
+| --- | --- | --- |
+| Product login should directly show editable credentials | The product entry is a redirect page; actual credential form belongs to Keycloak | Branded native Keycloak login theme + automatic PKCE navigation, no frontend password forwarding |
+| Dashboard `agents` unsupported | `DashboardService.load` calls 9 generic lists; 7 are unsupported by `HttpRepository.list`, despite some existing dedicated clients | Use dedicated Business/Agent/Runtime clients, per-section denied/unavailable/error facts, no invented totals |
+| Business center 403 | API requires independent `business_definition/read`; neither account currently has it | Keep rejection; separately approve precise TEST policies |
+| Model Provider/protocol text boxes, unclear Key entry | Real registry uses free-text provider with weak help; existing secure credentials UI is hidden under revision history | Preset/compatible-protocol selection within existing provider string contract, clear validation/help and visible existing credential entry |
+| Agent create 403 | API requires independent `agent_definition/create`, absent in both accounts | Keep rejection; separately approve precise TEST policies |
+| Knowledge Requirements unsupported | Page still uses generic preview `requirements` and `knowledge` lists | Read requirements from authorized Business Blueprint + readiness, preserve generated-only rule; no new global requirement CRUD |
+
+`HttpRepository.request` also still clears any current token on a delayed 401; apply the
+same identity-generation guard already added to AccessService, with replacement-session
+and same-session policy-recheck negative tests.
+
+## API / UI matrix (all 31 generic module names inspected)
+
+Only businesses/users/platform-roles/business-roles/data-sources/capabilities have generic
+list adapters. An absent generic adapter does not mean its dedicated contract is absent.
+
+| Modules | Existing real boundary and disposition |
+| --- | --- |
+| users | Human directory/read exists; full overview still depends on missing secondary directories |
+| platform-roles, business-roles | Real directory and role actions exist; keep independent authorization |
+| businesses | Modeling API exists; 403 requires explicit policy, not Mock fallback |
+| agents | `/v1/agents`, AgentAssemblyClient exist; Dashboard/Search need dedicated wiring |
+| requirements, proposals, revisions | Business-owned Blueprint/readiness, proposals and history exist; query in authorized parent scope |
+| knowledge, documents | Content API and File/source drafts exist; published/indexed/verified semantics cannot be inferred |
+| instances, work, interactions | Runtime/Task and parent-scoped interaction API exists; use current Human authority |
+| messages | Conversation parent-scoped API exists; no global directory |
+| models, policies | Model metadata/credentials/policy contracts exist; generic Entitlement policy is separate and absent |
+| data-sources, capabilities, events | Existing Integration API; events are Event-kind Enterprise Capabilities, not a new events API |
+| plugins | Manifest API exists; old generic registry page lacks real wiring |
+| memberships | Per-user directory exists; no global membership directory |
+| units | Parent hierarchy exists; global directory is absent |
+| providers, bindings, organizations | Relevant commands exist but required public directory GETs are absent |
+| audit | Public audit directory/export contract absent; do not substitute private DB reads |
+| assets | Generic Asset/Lineage aggregate contract absent |
+| tests | Parent-scoped tests exist; generic cross-resource regression directory absent |
+| deployments, channels | Workflow Deployment/Agent Entry and Notification Channel are distinct; neither is the preview PROD/WeCom/Feishu release aggregate |
+| traces | Instance timeline/diagnostics exist; global trace/alert aggregate absent |
+
+Related affected surfaces: global Search, security-overview, identity/provider mappings,
+Audit, Plugin/Asset Registry, cross-resource impact, Release/Channel, regression center,
+global traces and generic Policy/Entitlement. These are explicitly tracked, not declared
+usable because the reported six entry points are repaired. Sparse permission-filtered
+pages cannot establish global totals or completeness from a short/empty page.
+
+Agent authoring is assembled, but current production factory does not inject complete
+`AgentRuntimeServices`; affected TEST runtime routes can return 503. Permission grants
+cannot turn this uncomposed runtime into working execution. RAGFlow and real Provider
+admission remain separate hard gates.
+
+## Precise proposed authorization — NOT APPLIED
+
+Do not modify the original bootstrap/admin role. All proposed policies below are separate
+Platform-domain ALLOW policies, environment exactly TEST, with no Business/version scope.
+No Business Role or runtime action is included.
+
+| Optional approval group | Account | Exact resource/actions | Data scope |
+| --- | --- | --- | --- |
+| P1 Business modeling (7) | local-access-admin | business_definition: create | all (new resource has no ID/owner yet) |
+| P1 continued | local-access-admin | business_definition: read/update/propose/confirm/bind/freeze | self_owned; only persisted owned Businesses |
+| P2 Agent authoring (4) | local-access-admin | agent_definition: read/create/update/freeze | all within TEST; Agent owner facts are not provided, so SELF cannot be assumed |
+| P3 Model metadata (7) | local-access-admin | model_registry: read/create/update/disable; model_policy: read/create/update | all within TEST; metadata is ownerless, no credential/use/test authority |
+| P4 Knowledge drafts (6) | local-access-admin | knowledge_asset: read/create/update/ingest; file: read/create | all within TEST; content owner facts are absent; reading an asset also intersects File/read |
+
+Each group requires explicit approval; approving a UI repair does not approve any row.
+P1+P2=11 policies; adding P3=18; adding P4=24. ALL is limited to the named resource type,
+actions and TEST environment, not installation-wide superuser authority. Existing exact
+IDs may instead be approved for non-create actions, with another explicit grant after a
+new ownerless resource is created. No grant is implied by this proposal.
+
+`local-model-tester` stays unchanged. Once the intended Registry ID (and optional Policy ID)
+is actually known and approved, the separate existing finite plan can assign that Registry's
+model_registry read/update/test_connection and model_credential read/provision/use/revoke;
+tester must own the credential. Policy read needs its own exact Policy ID. Credential
+ownership cannot be transferred or overridden by an ALL administrator. Actual model calls
+remain disallowed even if these permissions are later approved.
+
+## Product-brand login proposal — operation not yet applied
+
+Inherit locked Keycloak 26.7.4 `keycloak.v2` login form. Password fields remain native and
+submit directly to `url.loginAction`. Theme CSS/messages/static branding use no remote
+resource or password-handling JavaScript. Set only the web client's
+`attributes.login_theme=agent-business-platform`; realm/master/admin clients are unchanged.
+The product `/login` creates PKCE/state automatically and replaces the navigation; callback
+validation precedes any new redirect. Error and explicit logout need bounded handling to
+avoid auto-login loops through an existing enterprise SSO session.
+
+Exact deployment difference needing bounded operator authorization: add one read-only theme
+directory mount to the existing dedicated Keycloak service, extend its strict launcher
+validation, and refresh only that service while retaining both existing database volumes.
+Do not rerun fresh-environment initialization. An existing authenticated Human admin then
+selects the one client's Login theme; no agent credential/session extraction is required.
+
+Unchanged: issuer, realm ID, redirect URI, web origins, TLS/Host/Origin enforcement, PKCE,
+password policies, identity bindings and platform grants. The address bar retains the
+existing realm path. If the requirement is to keep the address bar on the product origin
+as well, that is a distinct BFF/reverse-proxy/issuer review; a theme cannot truthfully promise it.
+
+## Contracts requiring a separate minimal CR
+
+No new contract is needed for the immediate Dashboard/Requirements read projections or
+model-form improvement. Identity/organization/binding directories, audit directory,
+Asset/Lineage, global Trace/alerts, full release/channel and generalized regression/
+Entitlement need separately bounded contract proposals. Do not expand all of them merely
+to suppress an error. Protected contracts, permissions and migrations remain unchanged.
+
+## Validation and checkpoint limitations
+
+At diagnosis: source/contract review and the real read-only grant query are complete;
+implementation is in progress in the owned checkouts. No real Human credential is available
+to automation, and no logged-in browser or token is read. Contract doubles/SSR are tests,
+not claims of a working real authenticated flow. Final evidence must identify which actual
+API paths, running modules and Human interactions were verified, and retain missing
+permissions, contract gaps, runtime composition and engine admission as separate limitations.
+
+
+## Coordinator-requested safe pause
+
+The coordinator requested this bounded diagnosis/approval handoff before waiting for all
+implementation. No new main-branch checkpoint commit has been made. HEAD remains
+`ce88004e30867df5431f1e83667861ce5d71d6fa`.
+
+- Model form commit `e37bba06bc16a64647afe2649548c50eecf447cb` was reviewed and applied
+  without commit to the main index (six files). The child ran 898 Web tests, scoped
+  lint/typecheck/build; independent review found no confirmed P0/P1/P2.
+- Dashboard commit `3836045a2ac02d0cfc358539a0f6b46ad1f4039e` was applied without commit
+  (four new files). Review found a P2 in Human Task participant state filtering. The
+  isolated author fixed it in `0f2308f7f1b1b3424b047ebb90fa9cb5dba18878` with 24 focused
+  tests, typecheck and lint. **That increment is not yet applied to main**; do not commit
+  or accept the staged Dashboard until it is applied and reviewed.
+- Root has unstaged `Dashboard.tsx` real-mode wrapper, `http.ts` delayed-401 identity
+  guard and two `http.test.ts` regression cases. Integrated tests have not yet run.
+- Theme `98b71169b2d5c15f43011ef3ddb5fa1ac80362c2` remains isolated, not applied/deployed.
+  Child: 28 static tests, Ruff, mypy, CSS and baseline checks. Independent review found
+  no confirmed P0/P1/P2; suggested P3 correction is `lang="zh"` instead of `lang="zh-CN"`
+  in the English brand HTML because the locked sanitizer strips the hyphenated value.
+- Requirements worktree `codex/real-requirements-20261009` remains clean at `ce88004`.
+  Source/contract investigation completed, implementation and tests not started. Worker
+  paused at the coordinator's safe point. Four proposed new files are recorded as
+  planned paths, not existing owned evidence.
+- Root has not changed automatic PKCE navigation, AppShell logout, Compose, launcher,
+  client theme settings, realm locale or running services in this phase.
+
+Next ready: obtain precise Human grant decisions above; apply Dashboard correction,
+implement the existing-contract Requirements projection, integrate theme plus bounded
+launcher/automatic-login/logout lifecycle changes, run integrated regressions and review,
+then explicit-path local checkpoint commits. Human credentials remain private. Real
+Human authenticated flow/visual acceptance and engine/provider hard gates are outstanding.
+
+
+## Core integration checkpoint (continuation after safe pause)
+
+Status: **PASS_WITH_LIMITATIONS** for this bounded integration; broader product repair
+continues. Coordinator relayed explicit authority to mount the theme read-only, refresh
+only the dedicated Keycloak service, and select only the product client's theme. No new
+authentication trust or permission was approved. P1–P4 remain pending and unapplied.
+
+Implemented in the main checkout:
+
+- Model Provider/compatible-protocol selection and endpoint/Model ID guidance, existing
+  header API Key entry with independent permission/TEST/30-minute boundaries.
+- Dashboard dedicated real clients with independent read failures and bounded window
+  counts. Applied `0f2308f` delegate/candidate lifecycle correction; independent P2 closed.
+- Requirements `11e80e3`: 20-source Business window, parent Blueprint/readiness/current
+  revision reread, per-source failure, authoritative satisfaction and generation fencing.
+- Automatic PKCE entry with callback priority, replacement navigation and explicit logout
+  pause; no frontend password fields or password-grant substitution. Delayed HTTP 401
+  cannot clear a replacement identity. Native theme `98b7116` is integrated, including
+  the reviewed `lang="zh"` sanitizer correction.
+- Visible capability states before unsupported legacy components mount. This blocks
+  simulated regression/release/impact/governance actions without hiding navigation or
+  claiming implementation is complete. Existing typed route dispatch has exact-component
+  paired tests. Agent detail/versions and Plugin directory have existing public APIs and
+  are the next active wiring tasks, not contract-change requests.
+- Integration subpanels no longer report configuration reads as connection tests, infer
+  unsupported deprecation totals, or run preview discovery/impact for real records.
+  Both independent review P2 findings were fixed and confirmed closed.
+
+Actual local operation and evidence:
+
+- `refresh_login_theme` returned `THEME_MOUNTED_NOT_ACCEPTED`: only Keycloak recreated
+  with one new read-only theme mount. Existing database IDs, mounts, ports and start times
+  matched before/after; no volume deletion/conversion, realm import, grant or image pull.
+- Verified-CA HTTPS probe on the running local services: five changed frontend modules
+  returned 200 with expected implementation markers. Business, Agent, Model Registry and
+  Knowledge Asset public routes rejected anonymous access with 401. These are transport
+  and authentication-boundary checks, not an authorized business-flow acceptance claim.
+- OIDC discovery returned 200 with unchanged issuer; native editable account/password
+  fields returned 200. The new theme CSS asset returned 200. **Client theme is still not
+  selected and Chinese login is not yet rendered**, per actual anonymous inspection.
+  Human management-session action was requested; no password, cookie, token or code from
+  a Human was inspected, entered, logged or reused.
+- Browser/CUA, real Human authenticated API flows, visual/keyboard acceptance, real
+  Provider calls and notifications were not run. Existing RAGFlow AMD admission and
+  Agent Runtime composition limitations remain independent.
+
+Validation: full Web suite **1047 passed**; all local-acceptance Python tests passed;
+TypeScript (nonincremental), scoped ESLint, Ruff, strict scoped mypy and production build
+passed; baseline validator passed. Production build retains the existing >500 kB chunk
+warning. New frontend guards/queries and theme operation underwent independent review;
+no remaining confirmed P0/P1/P2 in this checkpoint. Generated evidence stays under the
+ignored task directory. Protected41/dirty42/archive9/locks5/backups2 are rechecked before
+commit. No protected contract, migration or permission catalogue changed.
+
+Next ready: finish real Agent detail/version and Plugin Manifest menu wiring in the same
+isolated worker checkouts; collect the Human's client theme selection and exact P1–P4
+permission decision. Missing public contracts for global audit/dependencies/trace and
+production release remain explicit future CRs. The temporary status pages are not their
+completion or V1 acceptance.

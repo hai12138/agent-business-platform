@@ -1,5 +1,6 @@
 import { expect,it,vi } from 'vitest';
 import { HttpRepository } from './http';
+import { MemoryAccessToken } from './access';
 it('maps organization writes to only the exact S1 DTO fields',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(JSON.stringify({id:'uuid',name:'示例',status:'enabled'})));
   const http=new HttpRepository('/api',fetcher);
@@ -23,4 +24,16 @@ it('keeps membership and unbind requests isolated from frontend profile data',as
   await http.removeById('bindings','binding/id');
   expect(fetcher.mock.calls[1][0]).toBe('/api/v1/identity-bindings/binding%2Fid');
   expect(fetcher.mock.calls[1][1]?.method).toBe('DELETE');
+});
+
+
+it.each(['replacement','same-session-policy-refresh'])('keeps HTTP 401 handling scoped to the issuing identity: %s',async change=>{
+  const token=new MemoryAccessToken();token.accept('old-synthetic',60);
+  let resolve!:(response:Response)=>void;
+  const transport=vi.fn<typeof fetch>().mockReturnValue(new Promise(done=>{resolve=done;}));
+  const http=new HttpRepository('/api',transport,token),pending=http.request('/businesses');
+  if(change==='replacement')token.accept('new-synthetic',60);else token.recheck();
+  resolve(new Response(null,{status:401}));
+  await expect(pending).rejects.toMatchObject({status:401,code:'permission'});
+  expect(token.read()).toBe(change==='replacement'?'new-synthetic':'');
 });

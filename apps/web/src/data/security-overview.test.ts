@@ -56,5 +56,5 @@ it('does not invent unknown audit, phone verification or pending-change totals, 
 
 it('exposes API-only missing contracts as an error without falling back to mock counts',async()=>{
  const service=new PlatformService(new MockRepository(undefined,facts),new HttpRepository(),'api');const query=new SecurityOverviewQuery(service);
- await query.refresh();expect(query.snapshot()).toMatchObject({view:null,loading:false});expect(query.snapshot().error).toContain('API Contract');
+ await query.refresh();expect(query.snapshot()).toMatchObject({view:null,loading:false});expect(query.snapshot().error).toContain('此页面尚未接入真实数据');
 });

@@ -2,6 +2,9 @@
   "realm": "local-acceptance-manual",
   "displayName": "Agent业务产出平台",
   "enabled": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["zh-CN", "en"],
+  "defaultLocale": "zh-CN",
   "sslRequired": "all",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
@@ -18,7 +21,7 @@
       "serviceAccountsEnabled": false,
       "redirectUris": ["https://localhost:19443/login"],
       "webOrigins": ["https://localhost:19443"],
-      "attributes": {"pkce.code.challenge.method": "S256"},
+      "attributes": {"pkce.code.challenge.method": "S256", "login_theme": "agent-business-platform"},
       "protocolMappers": [{
         "name": "local-api-audience",
         "protocol": "openid-connect",

@@ -147,6 +147,16 @@ def effective() -> dict[str, Any]:
             )
         ],
     )
+    value["services"]["keycloak"]["volumes"].append(
+        {
+            "type": "bind",
+            "read_only": True,
+            "source": str(
+                launch.ROOT / "infra/keycloak/themes/agent-business-platform"
+            ),
+            "target": "/opt/keycloak/themes/agent-business-platform",
+        }
+    )
     return value
 
 
@@ -302,6 +312,9 @@ def test_nomination_and_realm_do_not_infer_identity_or_model_grants() -> None:
     )
     assert "users" not in realm and realm["sslRequired"] == "all"
     assert realm["displayName"] == "Agent业务产出平台"
+    assert realm["internationalizationEnabled"] is True
+    assert realm["defaultLocale"] == "zh-CN"
+    assert realm["supportedLocales"] == ["zh-CN", "en"]
     assert realm["realm"] == "local-acceptance-manual"
     assert "displayNameHtml" not in realm
     web, api = realm["clients"]
@@ -309,6 +322,7 @@ def test_nomination_and_realm_do_not_infer_identity_or_model_grants() -> None:
         web["publicClient"]
         and web["attributes"]["pkce.code.challenge.method"] == "S256"
     )
+    assert web["attributes"]["login_theme"] == "agent-business-platform"
     assert web["redirectUris"] == [launch.ORIGINS["web"] + "/login"]
     assert not api["publicClient"] and "secret" not in api
     assert all(
@@ -331,9 +345,12 @@ def test_start_writes_private_configuration_before_fake_compose(
     key.write_text("synthetic metadata")
     key.chmod(0o600)
     for mount, path in zip(
-        config["services"]["keycloak"]["volumes"], (cert, key), strict=True
+        config["services"]["keycloak"]["volumes"][:2], (cert, key), strict=True
     ):
         mount["source"] = str(path.resolve())
+    config["services"]["keycloak"]["volumes"][2]["source"] = str(
+        tmp_path.resolve() / "infra/keycloak/themes/agent-business-platform"
+    )
     monkeypatch.setattr(launch, "ROOT", tmp_path.resolve())
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")

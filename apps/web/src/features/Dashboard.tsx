@@ -7,7 +7,10 @@ import { Link } from '../ui/router';
 import { usePreviewActorId } from '../ui/session';
 import { catalogs } from './catalog-config';
 import './dashboard.css';
-export function Dashboard(){
+import { realAccessEnabled } from '../data/oidc';
+import { RealDashboard } from './RealDashboard';
+export function Dashboard(){return realAccessEnabled?<RealDashboard/>:<PreviewDashboard/>;}
+function PreviewDashboard(){
   const actorId=usePreviewActorId();const [data,setData]=useState<DashboardView|null>(null);const [error,setError]=useState('');const [reload,setReload]=useState(0);
   useEffect(()=>{let active=true;dashboard.load(actorId).then(result=>{if(active)setData(result);}).catch(reason=>{if(active)setError(String(reason));});return()=>{active=false;};},[actorId,reload]);
   return <>

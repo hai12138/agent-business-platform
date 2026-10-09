@@ -63,6 +63,10 @@ services:
         source: ${LOCAL_PRIVATE_KEY:?}
         target: /run/local-tls/private-key.pem
         read_only: true
+      - type: bind
+        source: ../keycloak/themes/agent-business-platform
+        target: /opt/keycloak/themes/agent-business-platform
+        read_only: true
 volumes:
   platform-data:
     name: ${LOCAL_PLATFORM_VOLUME:?}

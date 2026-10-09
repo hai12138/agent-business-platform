@@ -27,6 +27,7 @@ import { Users, UserDetail, Organizations, IdentityBindings } from './features/S
 import { Catalog } from './features/Catalog';
 import { catalogs } from './features/catalog-config';
 import { Empty } from './ui/components';
+import {RealCapabilityState,realCapabilityState} from './features/RealCapabilityState';
 import { Businesses, BusinessInterview, BusinessDetail } from './features/Business';
 import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
@@ -44,6 +45,8 @@ function ProductRoutes() {
   const resource=matchRoute('/resources/:kind/:id',path);const resourceCatalog=path.startsWith('/resources/')&&catalog;
   if(!isProductRoute(path) && !(import.meta.env.DEV && path==='/design-system')) return <AppShell><Empty title="页面不存在" description="请从导航进入对应功能。"/></AppShell>;
   if(path==='/login') return <Login/>;
+  const capability=realCapabilityState(location,{real:realAccessEnabled,runtime:realRuntimeEnabled(),agents:platform.modeFor('agents')==='api'});
+  if(capability)return <AppShell><RealCapabilityState state={capability}/></AppShell>;
   if(path==='/security/platform-roles'||path==='/security/business-roles') return <AppShell><Roles key={path} business={path.endsWith('business-roles')} actorId={actorId}/></AppShell>;
   if(path==='/security/audit') return <AppShell><Audit actorId={actorId}/></AppShell>;
   if(path==='/security/identity-bindings') return <AppShell><IdentityBindings/></AppShell>;

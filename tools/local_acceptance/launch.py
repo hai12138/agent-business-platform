@@ -243,10 +243,14 @@ def validate_effective_compose(
     expected_mounts = {
         (certificate, "/run/local-tls/certificate.pem"),
         (private_key, "/run/local-tls/private-key.pem"),
+        (
+            str(ROOT / "infra/keycloak/themes/agent-business-platform"),
+            "/opt/keycloak/themes/agent-business-platform",
+        ),
     }
     mounts = services["keycloak"]["volumes"]
     if (
-        len(mounts) != 2
+        len(mounts) != 3
         or {(m["source"], m["target"]) for m in mounts} != expected_mounts
     ):
         raise ValueError("local_tls_mount_mismatch")

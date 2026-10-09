@@ -1,0 +1,224 @@
+/* Product presentation only. Native Keycloak forms and state handling are inherited. */
+:root {
+  --abp-blue: #0066cc;
+  --abp-ink: #16213a;
+  --abp-muted: #64748b;
+  --abp-line: #e5ebf3;
+  --abp-canvas: #f7f9fc;
+  --abp-sidebar: #f5f8fc;
+  --pf-v5-global--primary-color--100: var(--abp-blue);
+  --pf-v5-global--primary-color--200: #0055aa;
+  --pf-v5-global--FontFamily--text: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+}
+
+.login-pf body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--abp-canvas);
+  color: var(--abp-ink);
+  font-family: var(--pf-v5-global--FontFamily--text);
+}
+
+.pf-v5-c-login {
+  padding: 0;
+  min-height: 100vh;
+}
+
+.pf-v5-c-login__container {
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: minmax(0, 704fr) minmax(0, 744fr);
+  grid-template-areas: "header main";
+  gap: 0;
+  align-items: stretch;
+}
+
+#kc-header {
+  display: flex;
+  align-items: center;
+  padding: 88px;
+  margin: 0;
+  background: var(--abp-sidebar);
+  border-radius: 12px;
+}
+
+#kc-header-wrapper {
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: normal;
+  text-align: start;
+  text-transform: none;
+  /* The inherited header sets its white foreground with !important. */
+  color: var(--abp-ink) !important;
+}
+
+.abp-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.abp-brand-name {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 56px;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.abp-brand-name::before {
+  content: "";
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  background: url("../img/logo.jpg") center / contain no-repeat;
+}
+
+.abp-brand h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 40px;
+  font-weight: 700;
+}
+
+.abp-brand p {
+  margin: 0;
+}
+
+.abp-brand-description {
+  color: var(--abp-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.abp-brand-points {
+  color: var(--abp-blue);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.pf-v5-c-login__main {
+  width: calc(100% - 80px);
+  max-width: 440px;
+  min-width: 0;
+  min-height: 720px;
+  margin: 40px 0;
+  justify-self: center;
+  align-self: center;
+  background: white;
+  border: 1px solid var(--abp-line);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.pf-v5-c-login__main-header {
+  padding: 32px 32px 0;
+  border-top: 0;
+}
+
+#kc-page-title {
+  color: var(--abp-ink);
+  font-size: 28px;
+  line-height: 40px;
+  font-weight: 700;
+}
+
+.pf-v5-c-login__main-body {
+  padding: 24px 32px 32px;
+}
+
+#kc-form-login {
+  gap: 24px;
+}
+
+#kc-form-login .pf-v5-c-form-control {
+  min-height: 42px;
+  border-radius: 8px;
+}
+
+#kc-login {
+  min-height: 42px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.abp-login-help {
+  padding: 0 32px 32px;
+  color: var(--abp-muted);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.abp-login-help p + p {
+  margin-top: 12px;
+}
+
+#keycloak-bg :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--abp-blue);
+  outline-offset: 3px;
+}
+
+@media (max-width: 1150px) {
+  #kc-header {
+    padding: 40px;
+  }
+
+  .pf-v5-c-login__main {
+    width: calc(100% - 48px);
+  }
+}
+
+@media (max-width: 760px) {
+  .pf-v5-c-login__container {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "header" "main";
+  }
+
+  #kc-header {
+    padding: 28px;
+  }
+
+  .abp-brand {
+    gap: 16px;
+  }
+
+  .abp-brand-name {
+    gap: 12px;
+    font-size: 16px;
+  }
+
+  .abp-brand h2 {
+    font-size: 24px;
+    line-height: 34px;
+  }
+
+  .pf-v5-c-login__main {
+    width: calc(100% - 40px);
+    min-height: 0;
+    margin: 20px 0;
+  }
+
+  .pf-v5-c-login__main-header {
+    padding: 24px 24px 0;
+  }
+
+  .pf-v5-c-login__main-body {
+    padding: 24px;
+  }
+
+  .abp-login-help {
+    padding: 0 24px 24px;
+  }
+
+  #kc-login,
+  #kc-form-login .pf-v5-c-form-control,
+  #kc-form-login button {
+    min-height: 44px;
+  }
+}

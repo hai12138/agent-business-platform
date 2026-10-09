@@ -23,11 +23,12 @@ afterEach(()=>{reads.rows=[];accessToken.clear();});
 describe('disabled TEST model credential controls',()=>{
   it('keeps the actual registry management entry reachable for a disabled current TEST revision',()=>{
     reads.rows=[row];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
-    expect(buttonDisabled(markup,'凭据与连接测试')).toBe(false);
+    expect(buttonDisabled(markup,'API Key 与连接测试')).toBe(false);
+    expect(markup.indexOf('API Key 与连接测试')).toBeLessThan(markup.indexOf('模型注册表'));
   });
   it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as const}}])('keeps historical and PROD registry entry disabled %o',patch=>{
     reads.rows=[{...row,...patch}];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
-    expect(buttonDisabled(markup,'凭据与连接测试')).toBe(true);
+    expect(buttonDisabled(markup,'API Key 与连接测试')).toBe(true);
   });
   it('renders enabled read and revoke alongside disabled provision for the retained unavailable binding',()=>{
     const markup=renderToStaticMarkup(createElement(CredentialControls,controls));
@@ -50,7 +51,8 @@ describe('disabled TEST model credential controls',()=>{
     const markup=renderToStaticMarkup(createElement(RealModelCredentials,{row,generation:accessToken.snapshot(),onChanged:noop,onReload:noop,onClose:noop}));
     expect(markup).toContain('有效期 30 分钟，到期不可用');expect(markup).toContain('模型已停用');
     expect(markup).toMatch(/<input[^>]*type="password"[^>]*disabled=""/);
-    expect(buttonDisabled(markup,'执行一次合成连接测试')).toBe(true);
+    expect(buttonDisabled(markup,'连接测试（尚未准入）')).toBe(true);
+    expect(markup).toContain('平台登录密码不是 API Key');
     expect(markup).not.toContain('内存最长');
   });
 });

@@ -8,6 +8,7 @@ import { addDocument, bindKnowledgeRequirement, confirmKnowledgeVerification, cr
 import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Pagination, Radio, Select, Skeleton, Status, Table, Tabs } from '../ui/components';
 import { Link, navigate } from '../ui/router';
 import { KnowledgeSources } from './KnowledgeSources';
+import { RealRequirements } from './RealRequirements';
 import './resources.css';
 
 const tabs=[{id:'knowledge',label:'知识库'},{id:'requirements',label:'知识需求'},{id:'retrieval',label:'检索测试'}];
@@ -98,6 +99,9 @@ function PreviewKnowledge() {
  <NewKnowledge open={create} onClose={()=>setCreate(false)} onSaved={row=>navigate('/resources/knowledge/'+row.id)}/><UploadKnowledge open={upload} libraries={libraries.rows} onClose={()=>setUpload(false)} onSaved={id=>navigate('/resources/knowledge/'+id)}/></>;
 }
 export function Requirements() {
+ return ['requirements','businesses','knowledge'].some(kind=>platform.modeFor(kind as 'requirements'|'businesses'|'knowledge')==='api')?<RealRequirements tabs={<KnowledgeTabs value="requirements"/>}/>:<PreviewRequirements/>;
+}
+function PreviewRequirements() {
  const data=useRecords('requirements');const libraries=useRecords('knowledge');const businesses=useRecords('businesses');
  const params=new URLSearchParams(window.location.search);const [selectedId,setSelectedId]=useState(params.get('selected')||params.get('bind')||'');const [bindId,setBindId]=useState(params.get('bind')||'');const [batchQueue,setBatchQueue]=useState<string[]>([]);const [query,setQuery]=useState('');const [source,setSource]=useState('');const [unmet,setUnmet]=useState(false);const [page,setPage]=useState(1);const [libraryId,setLibraryId]=useState('');const [checks,setChecks]=useState<KnowledgeConfirmation>(confirmation);const [upload,setUpload]=useState(false);const [create,setCreate]=useState(false);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const selected=data.rows.find(row=>row.id===selectedId)??data.rows[0];const binding=data.rows.find(row=>row.id===bindId);const currentLibrary=libraries.rows.find(row=>row.id===selected?.fields.knowledge);const filtered=data.rows.filter(row=>(row.name+row.description+String(row.fields.source_node)).includes(query)&&(!source||row.fields.business===source)&&(!unmet||row.status!=='Confirmed'));const begin=(row:RecordModel,remaining:string[]=[])=>{setBatchQueue(remaining);setSelectedId(row.id);setBindId(row.id);setLibraryId(String(row.fields.knowledge||''));setChecks(confirmation);setError('');};
