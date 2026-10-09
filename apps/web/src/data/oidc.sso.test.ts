@@ -51,7 +51,7 @@ it('does not treat a historic logout epoch alone as a permanent requirement for 
 it('rejects a logout interleaved between epoch and pause reads at bootstrap',async()=>{
   const shared=storage(),f=fixture(shared),other=fixture(shared);const get=shared.getItem;let injected=false;
   shared.getItem=key=>{const value=get(key);if(key==='abp.oidc.logout.paused'&&!injected){injected=true;other.login.beginLogout();}return value;};
-  await expect(f.login.begin('/dashboard')).rejects.toThrow();expect(f.saved.values.size).toBe(0);expect(f.transport).not.toHaveBeenCalled();expect(f.login.loginPaused()).toBe(true);
+  await expect(f.login.begin('/dashboard')).rejects.toThrow();expect(f.saved.getItem('abp.oidc.pkce.pending')).toBeNull();expect([...f.saved.values]).toEqual([['abp.oidc.login.force','true']]);expect(f.transport).not.toHaveBeenCalled();expect(f.login.loginPaused()).toBe(true);
 });
 it('a late successful Human check cannot erase a newer logout pause when writing its acknowledgement',async()=>{
   const shared=storage(),f=fixture(shared),other=fixture(shared);success(f);const set=shared.setItem;let injected=false;
@@ -62,4 +62,39 @@ it('a late successful Human check cannot erase a newer logout pause when writing
 it('legacy true markers remain paused; successful verification acknowledges only that logout epoch',async()=>{
   const f=fixture();f.shared.setItem('abp.oidc.logout.paused','true');f.shared.setItem(LOGOUT_EPOCH,'legacy-epoch');expect(f.login.loginPaused()).toBe(true);
   success(f);await f.login.complete(callback(await f.login.begin('/dashboard')));expect(f.shared.getItem('abp.oidc.logout.paused')).toBe('resumed:legacy-epoch');expect(f.login.loginPaused()).toBe(false);f.login.cancel();
+});
+
+it.each(['access_denied','token-rejected','human-rejected'])('tab-local forced intent survives fresh document %s and another tab SSO until verified success',async fault=>{
+  const a=fixture();a.login.beginLogout();const start=await a.login.begin('/settings/models',true);
+  const b=fixture(a.shared);success(b);await b.login.complete(callback(await b.login.begin('/dashboard')));expect(a.login.loginPaused()).toBe(false);
+  const returned=fixture(a.shared,a.saved);
+  if(fault==='token-rejected')returned.transport.mockResolvedValueOnce(new Response('',{status:400}));
+  if(fault==='human-rejected')returned.transport.mockResolvedValueOnce(Response.json(bearer)).mockResolvedValueOnce(Response.json({...human,subject_type:'service'}));
+  const url=fault==='access_denied'?config.redirectUri+'?'+new URLSearchParams({error:'access_denied',state:new URL(start).searchParams.get('state')!,iss:config.issuer}):callback(start);
+  await expect(returned.login.complete(url)).rejects.toThrow();expect(returned.token.read()).toBe('');
+  // The consumed PKCE record never survives failure; only this nonsecret boolean does.
+  expect([...a.saved.values]).toEqual([['abp.oidc.login.force','true']]);
+  const refreshed=fixture(a.shared,a.saved);const retry=await refreshed.login.begin('/settings/models');expect(new URL(retry).searchParams.get('prompt')).toBe('login');
+  refreshed.login.cancel();const retried=await refreshed.login.begin('/settings/models');expect(new URL(retried).searchParams.get('prompt')).toBe('login');
+  success(refreshed);await refreshed.login.complete(callback(retried));expect(a.saved.values.size).toBe(0);
+  const normal=fixture(a.shared,a.saved);expect(new URL(await normal.login.begin('/dashboard')).searchParams.has('prompt')).toBe(false);
+  a.login.cancel();b.login.cancel();returned.login.cancel();refreshed.login.cancel();normal.login.cancel();
+});
+it('a late failed callback cannot clear its tab forced intent after a newer logout',async()=>{
+  const a=fixture();a.login.beginLogout();const start=await a.login.begin('/dashboard',true);const b=fixture(a.shared);b.login.beginLogout();
+  await expect(a.login.complete(callback(start))).rejects.toThrow();expect(a.saved.getItem('abp.oidc.login.force')).toBe('true');expect(a.login.loginPaused()).toBe(true);
+});
+it('restores forced intent if logout races its removal, even after another tab resumes the new epoch',async()=>{
+  const a=fixture(),b=fixture(a.shared);a.login.beginLogout();success(a);const start=await a.login.begin('/dashboard',true);
+  const remove=a.saved.removeItem;let raced=false;a.saved.removeItem=key=>{if(key==='abp.oidc.login.force'&&!raced){raced=true;b.login.beginLogout();}remove(key);};
+  await expect(a.login.complete(callback(start))).rejects.toThrow();expect(a.token.read()).toBe('');expect(a.login.forceLoginPending()).toBe(true);
+  success(b);await b.login.complete(callback(await b.login.begin('/dashboard')));expect(a.login.loginPaused()).toBe(false);
+  const restored=fixture(a.shared,a.saved);expect(new URL(await restored.login.begin('/dashboard')).searchParams.get('prompt')).toBe('login');
+  a.login.cancel();b.login.cancel();restored.login.cancel();
+});
+it('an old failed forced exchange cannot re-pause a newer verified login when it never released the marker',async()=>{
+  const f=fixture(),late=deferred<Response>();f.transport.mockReturnValueOnce(late.promise);const old=f.login.complete(callback(await f.login.begin('/dashboard',true)));
+  success(f);await f.login.complete(callback(await f.login.begin('/dashboard',true)));expect(f.login.forceLoginPending()).toBe(false);
+  late.resolve(new Response('',{status:400}));await expect(old).rejects.toThrow();expect(f.token.read()).toBe(bearer.access_token);expect(f.login.forceLoginPending()).toBe(false);
+  expect(new URL(await f.login.begin('/dashboard')).searchParams.has('prompt')).toBe(false);f.login.cancel();
 });

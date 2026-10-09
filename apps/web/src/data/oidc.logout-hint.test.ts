@@ -61,9 +61,20 @@ it('does not renew hint expiry while the platform Human check is delayed',async(
 it.each([undefined,null,'','bad whitespace',42])('falls back safely for absent/malformed hint %s',async id_token=>{
   const f=fixture();await f.complete({id_token});f.login.redirectLogout();expect(f.posted).toEqual([]);expect(new URL(f.replace.mock.calls[0][0]).searchParams.has('id_token_hint')).toBe(false);
 });
-it('refresh/new instance cannot recover a hint from browser storage',async()=>{
+it('refresh/new instance cannot recover a hint from browser storage before a new verified exchange',async()=>{
   const f=fixture();await f.complete();const replacement=new OidcLogin(base,f.saved,new AccessService('/api',f.transport,f.token),f.transport,Date.now,f.shared);
   replacement.redirectLogout();expect(f.posted).toEqual([]);expect(f.replace).toHaveBeenCalledOnce();f.login.cancel();
+});
+it('ordinary refresh SSO obtains a new private hint and one click posts that fresh hint after Human verification',async()=>{
+  const f=fixture();await f.complete();f.login.cancel();
+  const token=new MemoryAccessToken();
+  const refreshed=new OidcLogin(base,f.saved,new AccessService('/api',f.transport,token),f.transport,Date.now,f.shared);
+  const start=await refreshed.begin('/settings/models');expect(new URL(start).searchParams.has('prompt')).toBe(false);expect(token.read()).toBe('');
+  f.transport.mockResolvedValueOnce(Response.json({...tokens,access_token:'synthetic-refreshed-access',id_token:'synthetic-refreshed-id'})).mockResolvedValueOnce(Response.json(human));
+  await refreshed.complete(callback(start));const requests=f.transport.mock.calls.length;
+  refreshed.redirectLogout();expect(f.posted).toHaveLength(1);expect(f.posted[0].fields.id_token_hint).toBe('synthetic-refreshed-id');expect(f.posted[0].fields.id_token_hint).not.toBe(tokens.id_token);
+  expect(f.posted[0].action).toBe(base.issuer+'/protocol/openid-connect/logout');expect(f.posted[0].method).toBe('post');expect(f.replace).not.toHaveBeenCalled();expect(f.transport).toHaveBeenCalledTimes(requests);expect(token.read()).toBe('');
+  expect(JSON.stringify([...f.saved.values,...f.shared.values])).not.toMatch(/synthetic-(refreshed|opaque|refresh)/);
 });
 it.each(['cancel','epoch','failed-human','service-human'])('never retains hint after rejected/late %s response',async boundary=>{
   const f=fixture(),late=deferred<Response>();f.transport.mockResolvedValueOnce(Response.json(tokens)).mockReturnValueOnce(late.promise);

@@ -11,7 +11,7 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
 }));
 vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,completeLoginRedirect:h.complete,completeLogoutRedirect:h.logout,loginPausedAfterLogout:()=>h.paused}));
-vi.mock('../ui/router',()=>({navigate:h.navigate}));
+vi.mock('../ui/router',async original=>({...await original<typeof import('../ui/router')>(),navigate:h.navigate}));
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function view(){h.cursor=0;h.effects=[];return RealLoginView();}
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
@@ -109,4 +109,27 @@ it.each(['?reason=logout','?state=synthetic',''])('retains captured logout inten
 it('refreshing or returning to the explicit logout route does not auto-start SSO',()=>{
   h.begin.mockReturnValue(new Promise(()=>{}));for(let page=0;page<3;page++){h.slots=[];window.location.search='?reason=logout';view();const cleanup=mount();cleanup();}
   expect(h.begin).not.toHaveBeenCalled();expect(window.location.replace).not.toHaveBeenCalled();
+});
+
+it('retains explicit account-switch intent through failed callback after another tab resumes',async()=>{
+  const {OidcLogin}=await vi.importActual<typeof import('../data/oidc')>('../data/oidc');
+  const {AccessService,MemoryAccessToken}=await import('../data/access');
+  const config={issuer:'https://identity.example/realms/company',clientId:'platform-web',redirectUri:'https://platform.example/login'};
+  const storage=()=>{const m=new Map<string,string>();return {getItem:(k:string)=>m.get(k)??null,setItem:(k:string,v:string)=>{m.set(k,v);},removeItem:(k:string)=>{m.delete(k);}};};
+  const shared=storage(),savedA=storage();
+  const fixture=(saved=storage())=>{const transport=vi.fn<typeof fetch>(),token=new MemoryAccessToken();return {transport,token,login:new OidcLogin(config,saved,new AccessService('/api',transport,token),transport,Date.now,shared)};};
+  const a=fixture(savedA),b=fixture();a.login.beginLogout();
+  const forced=new URL(await a.login.begin('/dashboard',true));expect(forced.searchParams.get('prompt')).toBe('login');
+  const other=new URL(await b.login.begin('/dashboard'));
+  b.transport.mockResolvedValueOnce(Response.json({access_token:'synthetic-review-bearer',expires_in:60,token_type:'Bearer'})).mockResolvedValueOnce(Response.json({subject_id:'e58e07e9-3097-4526-a888-1eccd6e6c406',subject_type:'human',policy_version:2}));
+  await b.login.complete(config.redirectUri+'?'+new URLSearchParams({code:'synthetic-review-code',state:other.searchParams.get('state')!,iss:config.issuer}));
+  const returned=fixture(savedA);
+  window.location.search='?'+new URLSearchParams({error:'access_denied',state:forced.searchParams.get('state')!,iss:config.issuer});
+  h.paused=returned.login.loginPaused();expect(h.paused).toBe(false);
+  h.complete.mockImplementation(()=>returned.login.complete(config.redirectUri+window.location.search));
+  h.begin.mockImplementation((path:string,force:boolean)=>returned.login.begin(path,force));
+  view();mount();await vi.waitFor(()=>expect(renderToStaticMarkup(view())).toContain('企业认证校验失败'));
+  submit(view());const retry=new URL(await h.begin.mock.results[0].value);
+  try {expect(retry.searchParams.get('prompt')).toBe('login');}
+  finally {a.login.cancel();b.login.cancel();returned.login.cancel();}
 });

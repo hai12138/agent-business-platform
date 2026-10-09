@@ -5,6 +5,8 @@ export interface OidcConfiguration {issuer:string;clientId:string;redirectUri:st
 interface LoginStorage {getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void}
 const KEY='abp.oidc.pkce.pending';
 const LOGOUT_KEY='abp.oidc.logout.pending';
+// Tab-local authentication intent only; never contains identity, codes or tokens.
+const FORCE_LOGIN_KEY='abp.oidc.login.force';
 export const LOGOUT_EPOCH='abp.oidc.logout.epoch';
 const LOGOUT_PAUSED='abp.oidc.logout.paused';
 function failure(){return new DataError('permission','企业认证校验失败，请重新登录');}
@@ -20,7 +22,7 @@ export class OidcLogin {
   #hintTimer:ReturnType<typeof setTimeout>|undefined;
   #unsubscribeHint:(()=>void)|undefined;
   constructor(private config:OidcConfiguration,private storage:LoginStorage,private access:AccessService,private transport:typeof fetch=(input,init)=>fetch(input,init),private now:()=>number=Date.now,private shared?:LoginStorage){}
-  /** End only this platform login/session, without claiming to end the provider's SSO session. */
+  /** End the exchange/session; account-switch intent survives cancellation and retry. */
   cancel(){this.#clearHint();this.attempt++;this.starting=undefined;this.access.token.clear();this.storage.removeItem(KEY);}
   #clearHint(){this.#logoutHint=undefined;clearTimeout(this.#hintTimer);this.#hintTimer=undefined;this.#unsubscribeHint?.();this.#unsubscribeHint=undefined;}
   #rememberHint(value:unknown,generation:number,epoch:string,expiresAt:number){
@@ -38,6 +40,7 @@ export class OidcLogin {
     return {authorization:this.config.issuer+'/protocol/openid-connect/auth',token:this.config.issuer+'/protocol/openid-connect/token',logout:this.config.issuer+'/protocol/openid-connect/logout'};
   }
   private epoch(){return this.shared?.getItem(LOGOUT_EPOCH)??'';}
+  forceLoginPending(){return this.storage.getItem(FORCE_LOGIN_KEY)==='true';}
   loginPaused(){
     const epoch=this.epoch(),marker=this.shared?.getItem(LOGOUT_PAUSED);
     // A late successful callback can acknowledge only its own epoch, never a newer logout.
@@ -81,8 +84,11 @@ export class OidcLogin {
   }
   begin(returnTo:string,forceAuthentication=false):Promise<string>{
     const epoch=this.epoch();
-    const force=forceAuthentication||this.loginPaused();
+    const force=forceAuthentication||this.forceLoginPending()||this.loginPaused();
     if(this.starting&&(!force||this.startingForced))return this.starting;
+    // The callback is a fresh document. Another tab resuming SSO must not weaken this
+    // tab's explicit account switch after an error callback, reload or failed exchange.
+    if(force)this.storage.setItem(FORCE_LOGIN_KEY,'true');
     this.cancel();this.storage.removeItem(LOGOUT_KEY);const attempt=this.attempt;const generation=this.access.token.sessionSnapshot();
     const start=this.prepare(returnTo,attempt,generation,epoch,force);
     this.startingForced=force;
@@ -95,12 +101,14 @@ export class OidcLogin {
     const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));const state=base64url(crypto.getRandomValues(new Uint8Array(32)));
     const challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
     if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot()||epoch!==this.epoch())throw failure();
-    this.storage.setItem(KEY,JSON.stringify({verifier,state,epoch,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri,createdAt:this.now(),returnTo:returnPath(returnTo)}));
+    this.storage.setItem(KEY,JSON.stringify({verifier,state,epoch,forceAuthentication,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri,createdAt:this.now(),returnTo:returnPath(returnTo)}));
     // Reload/new-tab bootstrap may reuse the existing IdP SSO session. Explicit logout
     // re-entry must still ask for credentials, even if another tab cleared the pause.
     const url=new URL(endpoints.authorization);url.search=new URLSearchParams({client_id:this.config.clientId,redirect_uri:this.config.redirectUri,response_type:'code',scope:'openid',response_mode:'query',...(forceAuthentication?{prompt:'login'}:{}),state,code_challenge:challenge,code_challenge_method:'S256'}).toString();return url.href;
   }
   async complete(callbackUrl:string){
+    const forceIntent=this.forceLoginPending();
+    let releasedForce=false;
     this.#clearHint();const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);this.access.token.clear();
     const attempt=++this.attempt;let generation=this.access.token.sessionSnapshot();
     const epoch=this.epoch();
@@ -121,9 +129,16 @@ export class OidcLogin {
       const session=await this.access.session();if(!current()||session.subject_type!=='human')throw failure();
       this.shared?.setItem(LOGOUT_PAUSED,'resumed:'+epoch);
       if(!current())throw failure();
+      if(row.forceAuthentication===true){releasedForce=true;this.storage.removeItem(FORCE_LOGIN_KEY);}
+      if(!current())throw failure();
       this.#rememberHint(tokens.id_token,generation,epoch,hintExpiresAt);
       return {session,returnTo:returnPath(typeof row.returnTo==='string'?row.returnTo:'/dashboard')};
-    }catch{if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw failure();}
+    }catch{
+      // A logout may race the marker removal. Failed verification must never lower
+      // this tab's requirement, even if another tab has already resumed the new epoch.
+      if(forceIntent&&releasedForce){try{this.storage.setItem(FORCE_LOGIN_KEY,'true');}catch{/* Login cannot proceed without usable PKCE storage. */}}
+      if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw failure();
+    }
   }
 }
 export const realAccessEnabled=import.meta.env.VITE_DATA_MODE==='api'||Object.entries(import.meta.env).some(([key,value])=>key.startsWith('VITE_MODE_')&&value==='api');
@@ -138,7 +153,7 @@ export function beginLoginRedirect(returnTo:string,forceAuthentication=false){
   if(!oidcLogin)return Promise.reject(failure());
   return oidcLogin.begin(returnTo,forceAuthentication);
 }
-export function loginPausedAfterLogout(){try{return oidcLogin?.loginPaused()??false;}catch{return true;}}
+export function loginPausedAfterLogout(){try{return !!oidcLogin&&(oidcLogin.loginPaused()||oidcLogin.forceLoginPending());}catch{return true;}}
 export function beginLogoutRedirect(){
   completion=undefined;completionUrl=undefined;logoutCompleted=false;
   if(!oidcLogin){access.token.clear();throw failure();}
