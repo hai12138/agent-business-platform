@@ -204,3 +204,56 @@ it('uses the existing server whitespace normalization without changing the retai
  expect(await repository.send(owner,{...messageRequest,text:'  '+messageRequest.text+'  ',idempotency_key:'  '+messageRequest.idempotency_key+'  '})).toEqual(accepted);
  expect(writes).toEqual([startRequest,messageRequest]);
 });
+
+function providerTurn(kind:'real_provider'|'synthetic_transport'|null='synthetic_transport') {
+ const context={schema_version:'provider-analyst-context/1',pool_kind:'platform_ai',task:'business_modeling',business_id:businessId,business_revision:1,authoritative_draft:draftBlueprint,message,conversation_history:[message]};
+ const job={id:generatedJob.id,turn_id:turnId,context_hash:'c'.repeat(64),context,context_canonical:JSON.stringify(context),provider_admission_id:'a5100000-0000-4000-8000-000000000009'};
+ const response={kind:'questions',questions:['Synthetic question?']};
+ const result=kind===null?null:{job_id:job.id,turn_id:turnId,context_hash:job.context_hash,response,receipt:{claim_id:job.id,evidence_kind:kind},output_canonical:JSON.stringify({output:response})};
+ return {...accepted,status:kind===null?'generating':'questions',revision:kind===null?2:3,execution_kind:'provider_execution',job,evidence_kind:kind,questions:kind===null?[]:response.questions,result_hash:kind===null?null:'d'.repeat(64),provider_result:result,provider_result_canonical:result===null?null:JSON.stringify(result)};
+}
+
+it.each(['real_provider','synthetic_transport',null] as const)('preserves the actual Provider receipt kind %s without relabeling legacy evidence',async kind=>{
+ const fixture=providerTurn(kind),repo=new AnalystHttpRepository({request:async()=>fixture});
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const turn=await repo.turn(owner,turnId);
+ expect(turn.evidence_kind).toBe(kind);
+ expect(turn.execution_kind).toBe('provider_execution');
+ if(turn.execution_kind!=='provider_execution')throw new Error('wrong variant');
+ expect(turn.provider_result?.receipt.evidence_kind??null).toBe(kind);
+ expect(turn.job.context).not.toHaveProperty('model_policy_ref');
+});
+
+it.each(['kind','claim','job','turn','context','output','canonical','unproven','missing','legacy_marker'])('rejects a mismatched Provider %s receipt',async fault=>{
+ const fixture=providerTurn(),result=fixture.provider_result!;
+ if(fault==='kind')result.receipt.evidence_kind='real_provider';
+ if(fault==='claim')result.receipt.claim_id=ownerId;
+ if(fault==='job')result.job_id=ownerId;
+ if(fault==='turn')result.turn_id=ownerId;
+ if(fault==='context')result.context_hash='e'.repeat(64);
+ if(fault==='output')result.response.questions=['Forged'];
+ if(fault==='canonical')fixture.job.context_canonical='{}';
+ if(fault==='unproven')fixture.status='generating';
+ if(fault==='missing')fixture.provider_result=null;
+ if(fault==='legacy_marker')Object.assign(fixture.job.context,{evidence_kind:'test_adapter'});
+ fixture.provider_result_canonical=fixture.provider_result===null?null:JSON.stringify(fixture.provider_result);
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ await expect(new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId)).rejects.toMatchObject({code:'validation'});
+});
+
+it.each(['cancelled','failed'])('reads retained Provider %s without inventing evidence',async status=>{
+ const fixture={...providerTurn(null),status,revision:3};
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const turn=await new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId);
+ expect(turn.status).toBe(status);expect(turn.evidence_kind).toBeNull();
+});
+
+it('reads a Provider interview proposal with its actual receipt and no implicit confirmation',async()=>{
+ const base=providerTurn(),response={kind:'interview',interview:pendingProposal.interview};
+ const result={...base.provider_result!,response,output_canonical:JSON.stringify({output:response})};
+ const fixture={...base,status:'proposal',questions:[],proposal_id:proposalId,provider_result:result,provider_result_canonical:JSON.stringify(result)};
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const turn=await new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId);
+ expect(turn.status).toBe('proposal');expect(turn.proposal_id).toBe(proposalId);
+ expect(turn.evidence_kind).toBe('synthetic_transport');
+});

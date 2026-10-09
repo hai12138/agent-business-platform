@@ -24,6 +24,7 @@ from agent_platform_api.capability.egress import (
     decide_analyst_egress,
 )
 from agent_platform_api.events.context import event_context
+from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.model_governance.domain import ModelConfiguration, PolicyConfiguration
 from agent_platform_api.persistence.connection import require_standalone_dispatch
@@ -39,6 +40,7 @@ from .domain import (
     ProviderAdmission,
     ProviderClaim,
     ProviderCompletion,
+    ProviderResultRejected,
 )
 from .repository import ProviderExecutionRepository
 from .transport import ExecutionTransport
@@ -299,7 +301,27 @@ class ProviderExecutionService:
             self.repository.complete(receipt)
             raise ExecutionError("provider_call_" + status) from None
         self.repository.complete(receipt)
-        with self.repository.transaction():
-            self._current(admission, subject, trace, source, business_id)
-            current_workload()
+        try:
+            with self.repository.transaction():
+                self._current(admission, subject, trace, source, business_id)
+                current_workload()
+        except AccessDeniedError:
+            raise
+        except Exception as error:
+            code = (
+                str(error)
+                if isinstance(error, (ExecutionError, CredentialError))
+                else "provider_result_unavailable"
+            )
+            raise ProviderResultRejected(code) from None
         return ProviderOutcome(receipt, output)
+
+    def require_current_result(self, claim_id: UUID, subject: Subject, trace: UUID) -> None:
+        """Recheck immediately in the consuming transaction; no request or secret resolution."""
+        claim = self.repository.claim(claim_id)
+        admission = None if claim is None else self.repository.admission(claim.admission_id)
+        if claim is None or admission is None:
+            raise ProviderResultRejected("provider_workload_unavailable")
+        self._current(admission, subject, trace, claim.source, claim.business_id)
+        if not self.repository.workload_current(claim, admission):
+            raise ProviderResultRejected("provider_workload_unavailable")

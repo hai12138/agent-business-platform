@@ -111,3 +111,37 @@ for isolated disposable fixtures; it owns only the new tables/functions and neve
 An unknown downstream reference blocks rollback atomically; existing S2 Drafts, proposals, versions
 and audit facts are not removed. Migration up/down/up and tamper/atomicity evidence belongs in the
 active S5 task record.
+
+## Additive Provider receipt variant — CR-S6-LOCAL-MODEL-001 / CR-S5-RMD-001 A3
+
+Legacy `test_adapter` Turns and their serialized content/hashes remain unchanged.
+A trusted explicit Turn→admission mapping may move an accepted legacy Turn to the
+separate `execution_kind: provider_execution` variant. No public request accepts
+that mapping, a Provider job, receipt or execution grant. Its versioned context
+`provider-analyst-context/1` contains current authoritative Draft and bounded
+history without legacy test-policy/evidence markers. The job pins one admission,
+context SHA-256 and its UTF-8 canonical JSON. Preparation commits before dispatch.
+
+The new Turn has `evidence_kind: null`, no result or result hash while generating,
+cancelled or failed. Successful questions/proposal have the actual
+`real_provider` or `synthetic_transport` kind, `provider_result` and its canonical
+JSON. The result binds job/Turn/context to an immutable passed claim/completion,
+actual output hash and kind. It contains the existing typed questions or Interview,
+receipt claim ID/kind, and the canonical `{"output": response}` string. A synthetic
+transport is never reported as real Provider evidence. Fields contain no secret.
+
+The worker checks current owner/propose and model/policy/credential/egress/state
+before execution and again in the consuming transaction. A cancellation, admission
+revocation, credential rotation or authority loss after sending retains accounting
+but cannot apply late output or masquerade as model failure. Unknown calls retain
+their reservation and are not automatically retried; generating, failed or
+cancelled Turns are not picked again. A failed batch preserves remaining requests.
+The worker considers only explicitly mapped accepted Turns before applying LIMIT.
+
+0063 adds nullable generated admission/completion references and independent
+source/claim/retained-revision/Outbox/assistant checks. Its down refuses any retained
+Provider Turn or revision. It also corrects a PL/pgSQL variable/SQL alias collision
+in the earlier claim guard without changing its admission/budget/egress assertions.
+The original 0035/0041/0062 files and legacy payloads are preserved. Current fixtures
+use injected synthetic transport; deployed activation, same-process composition,
+actual model approval and whole-browser acceptance are separate gates.

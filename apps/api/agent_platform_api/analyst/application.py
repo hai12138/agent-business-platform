@@ -25,7 +25,7 @@ from .domain import (
     AnalystRepository,
     AnalystRevisionRequest,
     AnalystStart,
-    AnalystTurn,
+    StoredAnalystTurn,
 )
 from .service import AnalystService
 
@@ -59,7 +59,7 @@ class AnalystApplication:
     def get(self, identifier: UUID) -> AnalystConversation:
         return self._perform(identifier, "read", lambda conversation, _trace: conversation)
 
-    def send(self, identifier: UUID, request: AnalystMessageRequest) -> AnalystTurn:
+    def send(self, identifier: UUID, request: AnalystMessageRequest) -> StoredAnalystTurn:
         return self._perform(
             identifier,
             "propose",
@@ -73,7 +73,7 @@ class AnalystApplication:
             lambda conversation, trace: self.service.archive(conversation, request, trace),
         )
 
-    def get_turn(self, identifier: UUID, turn_id: UUID) -> AnalystTurn:
+    def get_turn(self, identifier: UUID, turn_id: UUID) -> StoredAnalystTurn:
         return self._perform(
             identifier,
             "read",
@@ -96,7 +96,7 @@ class AnalystApplication:
 
     def complete_generation(
         self, identifier: UUID, turn_id: UUID, result: AnalystGenerationResult
-    ) -> AnalystTurn:
+    ) -> StoredAnalystTurn:
         """Trusted completion seam; not a public HTTP model-output submission endpoint."""
         return self._perform(
             identifier,
@@ -106,7 +106,7 @@ class AnalystApplication:
 
     def cancel(
         self, identifier: UUID, turn_id: UUID, request: AnalystCancellationRequest
-    ) -> AnalystTurn:
+    ) -> StoredAnalystTurn:
         return self._perform(
             identifier,
             "propose",

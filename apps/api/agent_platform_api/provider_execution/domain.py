@@ -17,6 +17,10 @@ class ExecutionError(Exception):
     """Finite local errors only, never provider/credential text."""
 
 
+class ProviderResultRejected(ExecutionError):
+    """Accounting was retained, but current state forbids applying the late output."""
+
+
 class ProviderAdmission(Definition):
     id: UUID
     owner_id: UUID

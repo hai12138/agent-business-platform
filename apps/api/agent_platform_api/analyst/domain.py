@@ -1,9 +1,9 @@
 from contextlib import AbstractContextManager
 from datetime import datetime
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal, Protocol, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter, model_validator
 
 from agent_platform_api.business.domain import Blueprint, Definition
 from agent_platform_api.business.errors import ModelingError
@@ -184,6 +184,161 @@ class AnalystTurn(Definition):
     updated_at: datetime
 
 
+class ProviderAnalystContext(Definition):
+    """Versioned authoritative input; it makes no claim of completed provider evidence."""
+
+    schema_version: Literal["provider-analyst-context/1"] = "provider-analyst-context/1"
+    pool_kind: Literal["platform_ai"] = "platform_ai"
+    task: Literal["business_modeling"] = "business_modeling"
+    business_id: UUID
+    business_revision: int = Field(ge=1)
+    authoritative_draft: Blueprint
+    message: AnalystMessage
+    conversation_history: tuple[AnalystMessage, ...] = Field(max_length=100)
+
+
+class ProviderAnalystJob(Definition):
+    id: UUID
+    turn_id: UUID
+    context_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    context: ProviderAnalystContext
+    provider_admission_id: UUID
+    context_canonical: str = Field(min_length=1, max_length=1048576)
+
+    @model_validator(mode="after")
+    def exact_context(self) -> Self:
+        import hashlib
+        import json
+
+        expected = json.dumps(
+            self.context.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        if (
+            self.context_canonical != expected
+            or self.context_hash != hashlib.sha256(expected.encode()).hexdigest()
+        ):
+            raise ValueError("analyst_provider_context_conflict")
+        return self
+
+
+class ProviderAnalystReceipt(Definition):
+    claim_id: UUID
+    evidence_kind: Literal["real_provider", "synthetic_transport"]
+
+
+class ProviderAnalystResult(Definition):
+    job_id: UUID
+    turn_id: UUID
+    context_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    response: AnalystResponse
+    receipt: ProviderAnalystReceipt
+    output_canonical: str = Field(min_length=1, max_length=32768)
+
+    @model_validator(mode="after")
+    def exact_output(self) -> Self:
+        import json
+
+        expected = json.dumps(
+            {"output": self.response.model_dump(mode="json")},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        if self.output_canonical != expected or self.receipt.claim_id != self.job_id:
+            raise ValueError("analyst_provider_result_conflict")
+        return self
+
+
+class ProviderAnalystTurn(Definition):
+    """Separate strict variant: unchanged legacy rows retain their exact payload/hash."""
+
+    id: UUID
+    conversation_id: UUID
+    owner_id: UUID
+    business_id: UUID
+    request: AnalystMessageRequest
+    input_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    message_id: UUID
+    revision: int = Field(ge=2)
+    status: Literal["generating", "questions", "proposal", "cancelled", "failed"]
+    evidence_kind: Literal["real_provider", "synthetic_transport"] | None = None
+    job: ProviderAnalystJob
+    questions: tuple[QuestionText, ...] = ()
+    proposal_id: UUID | None = None
+    result_hash: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    trace_id: UUID
+    created_at: datetime
+    updated_at: datetime
+    execution_kind: Literal["provider_execution"] = "provider_execution"
+    provider_result: ProviderAnalystResult | None = None
+    provider_result_canonical: str | None = Field(default=None, max_length=131072)
+
+    @model_validator(mode="after")
+    def exact_evidence(self) -> Self:
+        import json
+
+        from agent_platform_api.business.version import snapshot_hash
+
+        result = self.provider_result
+        if self.status in ("questions", "proposal"):
+            if (
+                result is None
+                or result.job_id != self.job.id
+                or result.turn_id != self.id
+                or result.context_hash != self.job.context_hash
+                or self.evidence_kind != result.receipt.evidence_kind
+                or self.result_hash != snapshot_hash(result.model_dump(mode="json"))
+                or self.provider_result_canonical
+                != json.dumps(
+                    result.model_dump(mode="json"),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+                or (
+                    isinstance(result.response, Questions)
+                    and (
+                        self.status != "questions"
+                        or self.questions != result.response.questions
+                        or self.proposal_id is not None
+                    )
+                )
+                or (
+                    isinstance(result.response, StructuredInterview)
+                    and (self.status != "proposal" or self.questions or self.proposal_id is None)
+                )
+            ):
+                raise ValueError("analyst_provider_evidence_conflict")
+        elif (
+            any(
+                value is not None
+                for value in (
+                    result,
+                    self.result_hash,
+                    self.evidence_kind,
+                    self.proposal_id,
+                    self.provider_result_canonical,
+                )
+            )
+            or self.questions
+        ):
+            raise ValueError("analyst_provider_evidence_unproven")
+        return self
+
+
+StoredAnalystTurn = AnalystTurn | ProviderAnalystTurn
+
+
+def parse_analyst_turn(payload: object) -> StoredAnalystTurn:
+    return TypeAdapter(StoredAnalystTurn).validate_python(payload)
+
+
 class AnalystRepository(Protocol):
     def transaction(self) -> AbstractContextManager[None]: ...
     def get(self, identifier: UUID) -> AnalystConversation: ...
@@ -191,11 +346,14 @@ class AnalystRepository(Protocol):
     def create(self, conversation: AnalystConversation) -> None: ...
     def archive(self, conversation: AnalystConversation, expected: int) -> None: ...
     def archive_record(self, conversation_id: UUID) -> AnalystConversation | None: ...
-    def turn(self, conversation_id: UUID, identifier: UUID) -> AnalystTurn: ...
-    def existing_turn(self, conversation_id: UUID, key: str) -> AnalystTurn | None: ...
-    def pending(self, limit: int = 100) -> tuple[AnalystTurn, ...]: ...
+    def turn(self, conversation_id: UUID, identifier: UUID) -> StoredAnalystTurn: ...
+    def existing_turn(self, conversation_id: UUID, key: str) -> StoredAnalystTurn | None: ...
+    def pending(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]: ...
+    def pending_provider(
+        self, identifiers: tuple[UUID, ...], limit: int = 100
+    ) -> tuple[StoredAnalystTurn, ...]: ...
     def save_turn(
-        self, turn: AnalystTurn, expected: int, message: AnalystMessage | None = None
+        self, turn: StoredAnalystTurn, expected: int, message: AnalystMessage | None = None
     ) -> None: ...
     def messages(self, conversation_id: UUID) -> tuple[AnalystMessage, ...]: ...
     def context_messages(

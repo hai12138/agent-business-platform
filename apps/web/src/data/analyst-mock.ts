@@ -1,10 +1,16 @@
 import { platformId } from './access';
 import { decodeAnalystConfirmation,decodeAnalystConversation,decodeAnalystMessage,decodeAnalystPreviewVersion,decodeAnalystProposal,decodeAnalystTurn } from './analyst-api';
-import type { AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationContext,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn } from './analyst-contract';
+import type { AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationContext,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,LegacyAnalystTurn } from './analyst-contract';
 import { adaptBusiness,decodeBlueprint } from './business-api';
 import type { BusinessBlueprint,BusinessDto,BusinessVersion,Dependency,Readiness,ResourceKind,ResourceReference,Workflow } from './business-modeling-contract';
 import { DataError,type Module,type RecordInput,type RecordModel,type Repository } from './contracts';
 import { analystPreviewGenerator } from './analyst-preview';
+
+function previewTurn(value:unknown,owner:AnalystConversation):LegacyAnalystTurn {
+ const result=decodeAnalystTurn(value,owner);
+ if(result.execution_kind!==undefined)throw new DataError('validation','分析预览不能读取 Provider 执行证据');
+ return result;
+}
 
 type Kind='conversation'|'turn'|'message'|'proposal'|'confirmation'|'version';
 type PreviewReply={kind:'questions';questions:string[]}|{kind:'proposal';interview:AnalystProposal['interview']};
@@ -84,7 +90,7 @@ export class AnalystMockRepository implements AnalystRepository {
  async send(reference:AnalystConversation,request:AnalystMessageRequest):Promise<AnalystTurn>{
   const {row,conversation}=await this.current(reference,request.expected_conversation_revision);
   const normalized:AnalystMessageRequest={expected_conversation_revision:request.expected_conversation_revision,expected_business_revision:request.expected_business_revision,idempotency_key:key(request.idempotency_key),text:text(request.text,8000)},hash=await digest(normalized);
-  const existing=(await this.records.list('messages')).filter(row=>row.fields.analyst_kind==='turn').map(row=>payload(row,'turn')).map(value=>{if(!value||typeof value!=='object'||!('conversation_id' in value)||value.conversation_id!==conversation.id)return null;return decodeAnalystTurn(value,conversation);}).find(turn=>turn?.request.idempotency_key===normalized.idempotency_key);
+  const existing=(await this.records.list('messages')).filter(row=>row.fields.analyst_kind==='turn').map(row=>payload(row,'turn')).map(value=>{if(!value||typeof value!=='object'||!('conversation_id' in value)||value.conversation_id!==conversation.id)return null;return previewTurn(value,conversation);}).find(turn=>turn?.request.idempotency_key===normalized.idempotency_key);
   if(existing){if(existing.input_hash!==hash)conflict();return existing;}
   const business=await this.records.get('businesses',conversation.business_id);if(business.revision!==normalized.expected_business_revision)conflict();checkedDraft(business,this.owner);
   const now=new Date().toISOString();
@@ -95,16 +101,16 @@ export class AnalystMockRepository implements AnalystRepository {
    if(!(error instanceof DataError)||error.code!=='conflict')throw error;
    await this.current(reference,request.expected_conversation_revision);
    const saved=(await this.records.list('messages')).find(record=>record.id===turn.id&&record.fields.analyst_kind==='turn');if(!saved)throw error;
-   const retained=decodeAnalystTurn(payload(saved,'turn'),conversation);
+   const retained=previewTurn(payload(saved,'turn'),conversation);
    if(retained.request.idempotency_key!==normalized.idempotency_key||retained.input_hash!==hash)conflict();return retained;
   }
   return structuredClone(turn);
  }
- async turn(reference:AnalystConversation,turnId:string):Promise<AnalystTurn>{const {conversation}=await this.current(reference);return decodeAnalystTurn(payload(await this.records.get('messages',platformId(turnId)),'turn'),conversation);}
+ async turn(reference:AnalystConversation,turnId:string):Promise<AnalystTurn>{const {conversation}=await this.current(reference);return previewTurn(payload(await this.records.get('messages',platformId(turnId)),'turn'),conversation);}
  async messages(reference:AnalystConversation):Promise<AnalystMessage[]>{const {conversation}=await this.current(reference);return (await this.records.list('messages')).filter(row=>row.fields.analyst_kind==='message').map(row=>decodeAnalystMessage(payload(row,'message'))).filter(row=>row.conversation_id===conversation.id&&row.owner_id===this.owner);}
  /** Local preview worker seam, not part of the HTTP repository or a model-result upload. */
  async runPending(reference:AnalystConversation,turnId:string):Promise<AnalystTurn>{
-  const {row,conversation}=await this.current(reference,reference.revision),turnRow=await this.records.get('messages',turnId),turn=decodeAnalystTurn(payload(turnRow,'turn'),conversation);
+  const {row,conversation}=await this.current(reference,reference.revision),turnRow=await this.records.get('messages',turnId),turn=previewTurn(payload(turnRow,'turn'),conversation);
   const business=await this.records.get('businesses',conversation.business_id);
   if(turn.status!=='accepted'||business.revision!==turn.request.expected_business_revision)conflict();
   const history=await this.messages(conversation),index=history.findIndex(message=>message.id===turn.message_id);if(index<0)conflict();
@@ -116,12 +122,12 @@ export class AnalystMockRepository implements AnalystRepository {
   try{reply=await this.generator.generate(structuredClone(job));}
   catch{
    try{
-    const failureRow=await this.records.get('messages',turnId),retained=decodeAnalystTurn(payload(failureRow,'turn'),conversation);
+    const failureRow=await this.records.get('messages',turnId),retained=previewTurn(payload(failureRow,'turn'),conversation);
     if(retained.status==='generating'&&retained.job?.id===job.id){const failed:AnalystTurn={...retained,status:'failed',revision:retained.revision+1,trace_id:crypto.randomUUID(),updated_at:new Date().toISOString()};await this.records.update({...failureRow,...input('turn',failed)});}
    }catch{/* A failed failure-write retains the original claim; neither diagnostic is public. */}
    throw new DataError('network','analyst_generation_failed');
   }
-  const latest=await this.current(reference,reference.revision),latestTurnRow=await this.records.get('messages',turnId),latestTurn=decodeAnalystTurn(payload(latestTurnRow,'turn'),latest.conversation),latestBusiness=await this.records.get('businesses',business.id);
+  const latest=await this.current(reference,reference.revision),latestTurnRow=await this.records.get('messages',turnId),latestTurn=previewTurn(payload(latestTurnRow,'turn'),latest.conversation),latestBusiness=await this.records.get('businesses',business.id);
   if(latestTurn.status!=='generating'||latestTurn.job?.id!==job.id||latestBusiness.revision!==business.revision)conflict();checkedDraft(latestBusiness,this.owner);
   const now=new Date().toISOString();let questions:string[]=[],proposal:AnalystProposal|null=null;
   if(reply.kind==='questions'){
@@ -153,7 +159,7 @@ export class AnalystMockRepository implements AnalystRepository {
   return structuredClone(completed);
  }
  async cancel(reference:AnalystConversation,turnId:string,request:AnalystCancellationRequest):Promise<AnalystTurn>{
-  const {row,conversation}=await this.current(reference,request.expected_conversation_revision),turnRow=await this.records.get('messages',turnId),turn=decodeAnalystTurn(payload(turnRow,'turn'),conversation);
+  const {row,conversation}=await this.current(reference,request.expected_conversation_revision),turnRow=await this.records.get('messages',turnId),turn=previewTurn(payload(turnRow,'turn'),conversation);
   if(turn.revision!==request.expected_turn_revision)conflict();if(turn.status==='cancelled')return turn;
   if(turn.status!=='accepted'&&turn.status!=='generating')conflict();
   const cancelled:AnalystTurn={...turn,status:'cancelled',revision:turn.revision+1,trace_id:crypto.randomUUID(),updated_at:new Date().toISOString()};

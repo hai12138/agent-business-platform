@@ -18,7 +18,14 @@ export interface AnalystConversation {id:string;owner_id:string;business_id:stri
 export interface AnalystMessage {id:string;conversation_id:string;turn_id:string;owner_id:string;role:'user'|'assistant';text:string;created_at:string}
 export interface AnalystGenerationContext {pool_kind:'platform_ai';task:'business_modeling';model_policy_ref:'s5-platform-modeling-test@1';evidence_kind:'test_adapter';business_id:string;business_revision:number;authoritative_draft:BusinessBlueprint;message:AnalystMessage;conversation_history:AnalystMessage[]}
 export interface AnalystGenerationJob {id:string;turn_id:string;context_hash:string;context:AnalystGenerationContext}
-export interface AnalystTurn {id:string;conversation_id:string;owner_id:string;business_id:string;request:AnalystMessageRequest;input_hash:string;message_id:string;revision:number;status:'accepted'|'generating'|'questions'|'proposal'|'cancelled'|'failed';evidence_kind:'test_adapter';job:AnalystGenerationJob|null;questions:string[];proposal_id:string|null;result_hash:string|null;trace_id:string;created_at:string;updated_at:string}
+export interface LegacyAnalystTurn {execution_kind?:never;id:string;conversation_id:string;owner_id:string;business_id:string;request:AnalystMessageRequest;input_hash:string;message_id:string;revision:number;status:'accepted'|'generating'|'questions'|'proposal'|'cancelled'|'failed';evidence_kind:'test_adapter';job:AnalystGenerationJob|null;questions:string[];proposal_id:string|null;result_hash:string|null;trace_id:string;created_at:string;updated_at:string}
+
+export type ProviderAnalystContext=Omit<AnalystGenerationContext,'model_policy_ref'|'evidence_kind'>&{schema_version:'provider-analyst-context/1'};
+export interface ProviderAnalystJob {id:string;turn_id:string;context_hash:string;context:ProviderAnalystContext;provider_admission_id:string;context_canonical:string}
+export type ProviderEvidenceKind='real_provider'|'synthetic_transport';
+export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[]}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string}
+export interface ProviderAnalystTurn extends Omit<LegacyAnalystTurn,'execution_kind'|'status'|'evidence_kind'|'job'> {execution_kind:'provider_execution';status:Exclude<LegacyAnalystTurn['status'],'accepted'>;evidence_kind:ProviderEvidenceKind|null;job:ProviderAnalystJob;provider_result:ProviderAnalystResult|null;provider_result_canonical:string|null}
+export type AnalystTurn=LegacyAnalystTurn|ProviderAnalystTurn;
 
 export interface AnalystRepository {
  start(request:AnalystStart):Promise<AnalystConversation>;

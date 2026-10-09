@@ -12,12 +12,56 @@ from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
-from .domain import AnalystConversation, AnalystError, AnalystTurn
+from .domain import AnalystConversation, AnalystError, StoredAnalystTurn
 from .model import AnalystModelPort, AnalystModelRunner
 from .service import AnalystService
 
 
-class AnalystGenerationWorker:
+class AnalystWorkerAuthority:
+    def __init__(
+        self,
+        service: AnalystService,
+        access_repository: AccessRepository,
+        directory: PrincipalDirectory,
+        authorization: AuthorizationService,
+        *,
+        environment: str,
+    ) -> None:
+        self.service, self.access_repository = service, access_repository
+        self.directory, self.authorization = directory, authorization
+        self.environment = environment
+
+    def _require(self, conversation: AnalystConversation, turn: StoredAnalystTurn) -> Subject:
+        if (
+            turn.conversation_id != conversation.id
+            or turn.business_id != conversation.business_id
+            or turn.owner_id != conversation.owner_id
+        ):
+            raise AnalystError("analyst_turn_source_conflict")
+        self.service.active(conversation, turn.request.expected_conversation_revision)
+        subject = Subject(conversation.owner_id, SubjectKind.HUMAN)
+        snapshot = self.access_repository.policy_snapshot()
+        principal = self.directory.principal(subject)
+        if not snapshot.initialized:
+            principal = replace(principal, facts_complete=False)
+        resource = self.directory.resource(
+            "business_definition", conversation.business_id, self.environment
+        )
+        if resource.owner != subject:
+            raise AccessDeniedError()
+        decision = self.authorization.authorize(
+            AuthorizationContext(principal, "propose", resource),
+            snapshot.policies,
+            policy_version=snapshot.version,
+            trace_id=str(turn.trace_id),
+        )
+        self.access_repository.append_audit(decision)
+        if not decision.allowed:
+            raise AccessDeniedError(decision)
+        return subject
+
+
+class AnalystGenerationWorker(AnalystWorkerAuthority):
     """Trusted stored-Human work; no login session, actor parameter or HTTP model upload."""
 
     def __init__(
@@ -34,13 +78,13 @@ class AnalystGenerationWorker:
         self.directory, self.authorization = directory, authorization
         self.model, self.environment = model, environment
 
-    def run_once(self, limit: int = 100) -> tuple[AnalystTurn, ...]:
+    def run_once(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
         """Poll committed requests outside HTTP/event-delivery transactions."""
         require_standalone_dispatch()
         pending = self.service.repository.pending(limit)
         return tuple(self.run(turn.conversation_id, turn.id) for turn in pending)
 
-    def run(self, conversation_id: UUID, turn_id: UUID) -> AnalystTurn:
+    def run(self, conversation_id: UUID, turn_id: UUID) -> StoredAnalystTurn:
         require_standalone_dispatch()
         repository = self.service.repository
         try:
@@ -86,32 +130,3 @@ class AnalystGenerationWorker:
             if error.decision is not None:
                 self.access_repository.append_audit(error.decision)
             raise
-
-    def _require(self, conversation: AnalystConversation, turn: AnalystTurn) -> Subject:
-        if (
-            turn.conversation_id != conversation.id
-            or turn.business_id != conversation.business_id
-            or turn.owner_id != conversation.owner_id
-        ):
-            raise AnalystError("analyst_turn_source_conflict")
-        self.service.active(conversation, turn.request.expected_conversation_revision)
-        subject = Subject(conversation.owner_id, SubjectKind.HUMAN)
-        snapshot = self.access_repository.policy_snapshot()
-        principal = self.directory.principal(subject)
-        if not snapshot.initialized:
-            principal = replace(principal, facts_complete=False)
-        resource = self.directory.resource(
-            "business_definition", conversation.business_id, self.environment
-        )
-        if resource.owner != subject:
-            raise AccessDeniedError()
-        decision = self.authorization.authorize(
-            AuthorizationContext(principal, "propose", resource),
-            snapshot.policies,
-            policy_version=snapshot.version,
-            trace_id=str(turn.trace_id),
-        )
-        self.access_repository.append_audit(decision)
-        if not decision.allowed:
-            raise AccessDeniedError(decision)
-        return subject

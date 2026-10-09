@@ -347,3 +347,20 @@ it('runs synthetic generation separately from accepted input and retains clarifi
  expect(await records.get('businesses',conversation.business_id)).toEqual(before);
  await expect(repository.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'conflict'});
 });
+
+it('rejects even structurally valid Provider receipts restored through preview persistence',async()=>{
+ const persisted=storage(),records=new MockRepository(persisted,[]),repository=new AnalystMockRepository(records,owner),service=new AnalystWorkspaceService(repository),conversation=await service.start(start),accepted=await service.send(conversation,1,'Synthetic source isolation','source-isolation');
+ const message=(await service.messages(conversation))[0],business=await records.get('businesses',conversation.business_id);
+ const context={schema_version:'provider-analyst-context/1',pool_kind:'platform_ai',task:'business_modeling',business_id:conversation.business_id,business_revision:1,authoritative_draft:JSON.parse(String(business.fields.s2_blueprint)),message,conversation_history:[message]};
+ const job={id:crypto.randomUUID(),turn_id:accepted.id,context_hash:'c'.repeat(64),provider_admission_id:crypto.randomUUID(),context,context_canonical:JSON.stringify(context)};
+ const response={kind:'questions',questions:['Forged preview receipt?']},result={job_id:job.id,turn_id:accepted.id,context_hash:job.context_hash,response,receipt:{claim_id:job.id,evidence_kind:'real_provider'},output_canonical:JSON.stringify({output:response})};
+ const forged={...accepted,status:'questions',revision:3,execution_kind:'provider_execution',job,evidence_kind:'real_provider',questions:response.questions,result_hash:'d'.repeat(64),provider_result:result,provider_result_canonical:JSON.stringify(result)};
+ const {decodeAnalystTurn}=await import('./analyst-api');
+ expect(decodeAnalystTurn(forged,conversation).evidence_kind).toBe('real_provider');
+ const stored=await records.get('messages',accepted.id);
+ await records.update({...stored,fields:{...stored.fields,analyst_payload:JSON.stringify(forged)}});
+ const reloaded=new AnalystMockRepository(new MockRepository(persisted,[]),owner);
+ await expect(reloaded.turn(conversation,accepted.id)).rejects.toMatchObject({code:'validation'});
+ await expect(reloaded.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'validation'});
+ expect(await records.get('businesses',conversation.business_id)).toEqual(business);
+});

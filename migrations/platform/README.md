@@ -121,3 +121,11 @@ commands. Down uses RESTRICT and a single transaction, for owned disposable fixt
 only. Operational rollback disables admission and retains evidence; it does not run down.
 Actual synthetic PG up/down, late unknown-view rollback and populated seven-table
 backup/restore are recorded in `docs/tasks/S6-model-shared-integration-20261008.md`.
+
+`0063_analyst_provider_receipts` adds the explicitly approved Provider Analyst
+variant and its admission/completion references, claim binding and per-revision
+atomic guards. It retains the legacy Analyst payloads and corrects only the SQL
+alias collision in 0062's original source function. Down refuses all Provider
+Analyst history. It is not included in the manual environment's approved 61-file
+migration snapshot; qualification and a separately recorded updated snapshot are
+required before that environment can apply it.

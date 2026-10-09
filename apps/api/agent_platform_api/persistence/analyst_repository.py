@@ -10,7 +10,8 @@ from agent_platform_api.analyst.domain import (
     AnalystError,
     AnalystEvent,
     AnalystMessage,
-    AnalystTurn,
+    StoredAnalystTurn,
+    parse_analyst_turn,
 )
 from agent_platform_api.business.version import snapshot_hash
 
@@ -34,8 +35,8 @@ class PostgresAnalystRepository:
         return result
 
     @staticmethod
-    def _turn(payload: object) -> AnalystTurn:
-        result = AnalystTurn.model_validate(payload)
+    def _turn(payload: object) -> StoredAnalystTurn:
+        result = parse_analyst_turn(payload)
         if snapshot_hash(result.request.model_dump(mode="json")) != result.input_hash:
             raise AnalystError("analyst_integrity_conflict")
         if result.job is not None and (
@@ -150,7 +151,7 @@ class PostgresAnalystRepository:
             ).fetchone()
         return self._conversation(row[0]) if row else None
 
-    def turn(self, conversation_id: UUID, identifier: UUID) -> AnalystTurn:
+    def turn(self, conversation_id: UUID, identifier: UUID) -> StoredAnalystTurn:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 "SELECT payload FROM platform_business.analyst_turns "
@@ -161,7 +162,7 @@ class PostgresAnalystRepository:
             raise AnalystError("analyst_turn_not_found")
         return self._turn(row[0])
 
-    def existing_turn(self, conversation_id: UUID, key: str) -> AnalystTurn | None:
+    def existing_turn(self, conversation_id: UUID, key: str) -> StoredAnalystTurn | None:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 "SELECT payload FROM platform_business.analyst_turns "
@@ -170,8 +171,22 @@ class PostgresAnalystRepository:
             ).fetchone()
         return self._turn(row[0]) if row else None
 
-    def pending(self, limit: int = 100) -> tuple[AnalystTurn, ...]:
+    def pending(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
         """Trusted delivery input, not an owner-visible cross-conversation listing."""
+        return self._pending(limit, None)
+
+    def pending_provider(
+        self, identifiers: tuple[UUID, ...], limit: int = 100
+    ) -> tuple[StoredAnalystTurn, ...]:
+        if not identifiers:
+            return ()
+        if len(identifiers) > 100 or len(set(identifiers)) != len(identifiers):
+            raise AnalystError("analyst_invalid_delivery_limit")
+        return self._pending(limit, identifiers)
+
+    def _pending(
+        self, limit: int, identifiers: tuple[UUID, ...] | None
+    ) -> tuple[StoredAnalystTurn, ...]:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise AnalystError("analyst_invalid_delivery_limit")
         with platform_connection(self._dsn) as connection:
@@ -181,13 +196,17 @@ class PostgresAnalystRepository:
                 "JOIN platform_business.analyst_outbox AS e ON e.turn_id=t.id "
                 "AND e.conversation_id=t.conversation_id AND e.owner_id=t.owner_id "
                 "AND e.revision=t.revision AND e.operation=%s "
-                "WHERE t.status=%s AND c.status=%s ORDER BY e.sequence LIMIT %s",
-                ("analyst.accepted", "accepted", "active", limit),
+                "WHERE t.status=%s AND c.status=%s "
+                + ("AND t.id=ANY(%s) " if identifiers is not None else "")
+                + "ORDER BY e.sequence LIMIT %s",
+                ("analyst.accepted", "accepted", "active", list(identifiers), limit)
+                if identifiers is not None
+                else ("analyst.accepted", "accepted", "active", limit),
             ).fetchall()
         return tuple(self._turn(row[0]) for row in rows)
 
     def save_turn(
-        self, turn: AnalystTurn, expected: int, message: AnalystMessage | None = None
+        self, turn: StoredAnalystTurn, expected: int, message: AnalystMessage | None = None
     ) -> None:
         self._turn(turn.model_dump())
         if turn.revision != expected + 1:

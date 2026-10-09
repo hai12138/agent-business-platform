@@ -23,7 +23,7 @@ from .domain import (
     AnalystRejectionRequest,
     AnalystRevisionRequest,
     AnalystStart,
-    AnalystTurn,
+    StoredAnalystTurn,
 )
 
 router = APIRouter(prefix="/v1/analyst-conversations", tags=["business-analyst"])
@@ -59,8 +59,10 @@ def archive(
     return app.archive(identifier, body)
 
 
-@router.post("/{identifier}/messages", status_code=202, response_model=AnalystTurn)
-def send(identifier: UUID, body: AnalystMessageRequest, app: AnalystDependency) -> AnalystTurn:
+@router.post("/{identifier}/messages", status_code=202, response_model=StoredAnalystTurn)
+def send(
+    identifier: UUID, body: AnalystMessageRequest, app: AnalystDependency
+) -> StoredAnalystTurn:
     return app.send(identifier, body)
 
 
@@ -69,18 +71,18 @@ def messages(identifier: UUID, app: AnalystDependency) -> tuple[AnalystMessage, 
     return app.messages(identifier)
 
 
-@router.get("/{identifier}/turns/{turn_id}", response_model=AnalystTurn)
-def turn(identifier: UUID, turn_id: UUID, app: AnalystDependency) -> AnalystTurn:
+@router.get("/{identifier}/turns/{turn_id}", response_model=StoredAnalystTurn)
+def turn(identifier: UUID, turn_id: UUID, app: AnalystDependency) -> StoredAnalystTurn:
     return app.get_turn(identifier, turn_id)
 
 
-@router.post("/{identifier}/turns/{turn_id}/cancel", response_model=AnalystTurn)
+@router.post("/{identifier}/turns/{turn_id}/cancel", response_model=StoredAnalystTurn)
 def cancel(
     identifier: UUID,
     turn_id: UUID,
     body: AnalystCancellationRequest,
     app: AnalystDependency,
-) -> AnalystTurn:
+) -> StoredAnalystTurn:
     return app.cancel(identifier, turn_id, body)
 
 

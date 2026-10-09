@@ -26,6 +26,7 @@ from .domain import (
     AnalystStart,
     AnalystTurn,
     Questions,
+    StoredAnalystTurn,
 )
 
 
@@ -99,7 +100,7 @@ class AnalystService:
 
     def send(
         self, conversation: AnalystConversation, request: AnalystMessageRequest, trace: UUID
-    ) -> AnalystTurn:
+    ) -> StoredAnalystTurn:
         request = AnalystMessageRequest.model_validate(request.model_dump())
         self.active(conversation, request.expected_conversation_revision)
         digest = snapshot_hash(request.model_dump(mode="json"))
@@ -142,7 +143,7 @@ class AnalystService:
     ) -> AnalystGenerationJob:
         self.active(conversation)
         turn = self.repository.turn(conversation.id, turn_id)
-        if turn.status != "accepted":
+        if not isinstance(turn, AnalystTurn) or turn.status != "accepted":
             raise AnalystError("analyst_turn_not_accepted")
         business = self.modeling.get(conversation.business_id)
         if business.revision != turn.request.expected_business_revision:
@@ -186,6 +187,8 @@ class AnalystService:
         self.active(conversation)
         result = AnalystGenerationResult.model_validate(result.model_dump())
         turn = self.repository.turn(conversation.id, turn_id)
+        if not isinstance(turn, AnalystTurn):
+            raise AnalystError("analyst_generation_correlation_conflict")
         job = turn.job
         if turn.status == "cancelled":
             raise AnalystError("analyst_turn_cancelled")
@@ -252,7 +255,7 @@ class AnalystService:
         turn_id: UUID,
         request: AnalystCancellationRequest,
         trace: UUID,
-    ) -> AnalystTurn:
+    ) -> StoredAnalystTurn:
         request = AnalystCancellationRequest.model_validate(request.model_dump())
         self.active(conversation, request.expected_conversation_revision)
         turn = self.repository.turn(conversation.id, turn_id)
@@ -283,6 +286,8 @@ class AnalystService:
         """Trusted claim-only technical outcome; not a Human command or Business mutation."""
         job = AnalystGenerationJob.model_validate(job.model_dump())
         turn = self.repository.turn(conversation.id, turn_id)
+        if not isinstance(turn, AnalystTurn):
+            raise AnalystError("analyst_generation_correlation_conflict")
         if turn.job != job:
             raise AnalystError("analyst_generation_correlation_conflict")
         if turn.status != "generating":
