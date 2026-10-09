@@ -155,14 +155,25 @@ transport, so it reports unconfigured and cannot create a test or call a supplie
 
 The optional `ProviderRuntimeConfiguration` composes one serial lifespan worker with
 the API's exact credential service/store, access application and database. It requires
-TEST, one worker, no reload and an explicitly injected synthetic transport. Defaults
-create no worker and perform no snapshot read, SQL migration, grant or dispatch.
+TEST, one worker and no reload. Its default mode is `synthetic_transport`; real mode
+requires explicit configuration, the exact existing `AdmittedHTTPStransport` type,
+a real-mode reader and a valid private v2 snapshot. A transport's evidence label alone
+cannot opt in. TLS key logging is refused. Default API creation injects no runtime,
+creates no worker and performs no snapshot read, SQL migration, grant or dispatch.
 No environment variable, HTTP setter or database-wide admission discovery activates it.
 
 A fixed private non-secret file uses `provider-dispatch/1`: project, TEST, synthetic
 transport, at most 100 explicit admissions and exact registry/Turn mappings. A local
 operator record binds action, project, content hash, approval reference and expiry.
 This is an operator-controlled local record, not cryptographic proof or new permission.
+The unchanged v1 serialization/hash excludes the absent admission-hash field.
+Private `provider-dispatch/2` requires explicit `real_provider`, the distinct action
+`run_real_provider_dispatch`, at least one selected admission, and the full canonical
+SHA-256 of each decoded immutable admission, keyed by its exact ID. Missing/extra hashes,
+wrong versions/actions and cross-mode selection reject. All selected admissions are
+checked before activation; current ID/hash, revocation, admission expiry, supported
+protocol and price validity are rechecked during execution. The digest binds existing
+model/policy/credential/destination/content/money references; it creates none of them.
 Missing, invalid, expired or removed snapshots close new dispatch; every eligibility
 check rereads the file. Atomic rename may update it without replacing the API's memory
 store. A read check and later socket write cannot make revocation atomic with a request.
@@ -177,11 +188,22 @@ DB calls returning; no hard cancellation or recovery of an already sent request 
 0064 adds exact internal admission/successful completion references and per-transition
 revision/Outbox guards, preserving old synthetic rows and response keys. Down refuses
 retained Provider connection history. 0061/0062/0063 are not rewritten. Neither API
-startup nor lifespan applies this migration, and the manual environment's approved
-61-file migration snapshot has not been expanded by this development checkpoint.
+startup nor lifespan applies this migration. The later startup-preparation checkpoint
+`2d26334` pins the separate 63-file manifest (0001–0059, 0061–0064); no manual migration
+or service startup follows from importing or configuring this runtime.
 
 Real supplier/model/destination/tariff/budget/permitted-content approval, actual TLS/login
-and Human credential entry remain separate gates. The actual network transport is not
-admitted by this lifecycle. Synthetic success does not activate policy, verify all
-capabilities, publish an Agent or satisfy V1. Operator details and evidence are recorded
-in `docs/tasks/S6-connection-provider-lifecycle-20261009.md`.
+and Human credential entry remain separate gates. The local API launcher opts in only
+with `--local-state --provider-transport real_provider --provider-snapshot <private-file>`
+and the separate current `start_local_api` record. Its isolated child validates the
+snapshot before loading service credentials. The base launch profile's synthetic
+setting describes the default; it does not grant or override real dispatch eligibility.
+The existing adapter currently supports only `deepseek-chat/1`; the embedded
+`deepseek-flash` literal remains commercially unqualified and is not a selected model.
+Budget/attempt counters aggregate per admission ID, not across a shared budget reference.
+The operator must partition the approved total across the exact admitted set; there is
+no shared cross-admission money pool or automatic retry. Synthetic socket tests of the
+real adapter can produce its `real_provider` discriminator but never constitute actual
+supplier evidence, activate policy, publish an Agent or satisfy V1. See the historical
+connection record and `docs/tasks/S6-real-http-runtime-wiring-20261009.md` for current
+composition, test provenance and retained gates. Public HTTP DTOs are unchanged.

@@ -132,11 +132,12 @@ adopt an existing realm/project, delete a volume or automatically run down.
 
 ## Real-model path and remaining gates
 
-This sequence yields a login-capable environment only after actual checks. The API
-CLI injects no Provider worker. `ProviderRuntimeConfiguration` currently permits
-only synthetic transport; importing a CA cannot change that fact. The built-in
-admitted HTTPS adapter and receipt service exist, with synthetic socket/HTTP tests,
-but the real supplier transport is not accepted by this local lifespan composition.
+This sequence yields a login-capable environment only after actual checks. Its default
+API command injects no Provider worker. The later approved continuation in
+[real HTTP runtime wiring](S6-real-http-runtime-wiring-20261009.md) adds an explicit
+private-v2/CLI composition using the existing admitted HTTPS adapter and shared store.
+It is validated with synthetic DNS/TLS sockets, without actual supplier access.
+Importing a CA or using the base profile cannot activate it.
 
 The shortest remaining path is:
 
@@ -144,11 +145,13 @@ The shortest remaining path is:
 2. Nominate the supplier/model/destination, current tariff/currency and total budget,
    permitted synthetic content and expiry. Create exact metadata/grants/egress and
    admissions through the existing governed boundaries; no default model or price.
-3. Implement/review an explicit real-transport composition profile using the existing
-   `AdmittedHTTPStransport` and shared memory store, with exact admission/selection
-   validation, current revoke checks, aggregate budget and no retry. Preserve the
-   current synthetic-only/default-closed behavior; do not simply remove its guard.
-   Validate that new wiring without paid calls first.
+3. The explicit real-transport wiring is now implemented and reviewed separately.
+   Prepare its private v2 selection only after concrete admission: partition the total
+   approved budget across the exact connection/Analyst admissions (counters are per
+   admission, not a shared cross-admission pool), pin full canonical admission hashes,
+   and use the distinct `run_real_provider_dispatch` action and expiry. The existing
+   `deepseek-chat/1` / `deepseek-flash` code literals are not actual model qualification;
+   verify selected supplier compatibility before creating executable configuration.
 4. After concrete spending/egress approval, the Human enters the real API Key in Web,
    explicitly requests the one admitted fixed connection probe, then the bounded
    Business Analyst question using approved synthetic context. Prove actual evidence,

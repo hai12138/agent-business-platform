@@ -35,6 +35,82 @@ def write_selection(path: Path, connections: dict[UUID, UUID], turns: dict[UUID,
     path.parent.chmod(0o700)
 
 
+def write_real_selection(
+    path: Path,
+    connections: dict[UUID, UUID],
+    turns: dict[UUID, UUID],
+    hashes: dict[UUID, str],
+    *,
+    project: str = "synthetic_local",
+) -> None:
+    selection = DispatchSelection(
+        schema_version="provider-dispatch/2",
+        project=project,
+        transport="real_provider",
+        admitted_ids=tuple(hashes),
+        connections=connections,
+        analyst_turns=turns,
+        admission_hashes=hashes,
+    )
+    payload = selection.model_dump(mode="json")
+    path.write_text(
+        json.dumps(
+            {
+                "selection": payload,
+                "approval": {
+                    "action": "run_real_provider_dispatch",
+                    "project": project,
+                    "approved_by": "synthetic fixture",
+                    "approval_reference": "no supplier access",
+                    "expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+                    "selection_hash": snapshot_hash(payload),
+                },
+            }
+        )
+    )
+    path.chmod(0o600)
+    path.parent.chmod(0o700)
+
+
+def test_v2_real_snapshot_needs_explicit_reader_and_cannot_switch_modes(tmp_path: Path) -> None:
+    path = tmp_path.resolve() / "dispatch.json"
+    registry, admission = uuid4(), uuid4()
+    write_real_selection(path, {registry: admission}, {}, {admission: "a" * 64})
+    assert OperatorSnapshotReader(path, "synthetic_local").read() is None
+    reader = OperatorSnapshotReader(path, "synthetic_local", transport="real_provider")
+    value = reader.read()
+    assert value is not None and value.selection.admission_hashes == {admission: "a" * 64}
+    write_selection(path, {registry: admission}, {})
+    assert reader.read() is None
+    legacy = OperatorSnapshotReader(path, "synthetic_local").read()
+    assert legacy is not None and "admission_hashes" not in legacy.selection.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("fault", ["version", "transport", "action", "missing", "extra", "empty"])
+def test_real_snapshot_requires_exact_nonempty_admission_hash_set(
+    tmp_path: Path, fault: str
+) -> None:
+    path = tmp_path.resolve() / "dispatch.json"
+    admission = uuid4()
+    write_real_selection(path, {uuid4(): admission}, {}, {admission: "a" * 64})
+    value = json.loads(path.read_text())
+    if fault == "version":
+        value["selection"].pop("schema_version")
+    elif fault == "transport":
+        value["selection"].pop("transport")
+    elif fault == "action":
+        value["approval"]["action"] = "run_synthetic_provider_dispatch"
+    elif fault == "missing":
+        value["selection"].pop("admission_hashes")
+    elif fault == "extra":
+        value["selection"]["admission_hashes"][str(uuid4())] = "b" * 64
+    else:
+        value["selection"].update(admitted_ids=[], connections={}, admission_hashes={})
+    value["approval"]["selection_hash"] = snapshot_hash(value["selection"])
+    path.write_text(json.dumps(value))
+    assert OperatorSnapshotReader(path, "synthetic_local", transport="real_provider").read() is None
+
+
 def test_snapshot_atomic_replacement_and_removal_close_selection(tmp_path: Path) -> None:
     path = tmp_path.resolve() / "dispatch.json"
     reader = OperatorSnapshotReader(path, "synthetic_local")

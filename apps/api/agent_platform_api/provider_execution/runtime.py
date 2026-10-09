@@ -1,10 +1,12 @@
-"""Explicit single-process synthetic lifecycle; no migrations, discovery or paid transport."""
+"""Explicit single-process dispatch; defaults remain closed, no grants or discovery."""
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from threading import Event
 from uuid import UUID, uuid4
 
@@ -26,8 +28,8 @@ from agent_platform_api.persistence.model_governance_repository import (
 
 from .repository import ProviderExecutionRepository
 from .service import ProviderExecutionService
-from .snapshot import OperatorSnapshotReader
-from .transport import ExecutionTransport
+from .snapshot import DispatchSnapshot, OperatorSnapshotReader, TransportMode
+from .transport import AdmittedHTTPStransport, ExecutionTransport
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class ProviderRuntimeConfiguration:
     worker_processes: int = 1
     reload_enabled: bool = False
     poll_seconds: float = 1.0
+    transport_mode: TransportMode = "synthetic_transport"
 
 
 class ProviderRuntime:
@@ -53,11 +56,18 @@ class ProviderRuntime:
         repository = credentials.repository
         if (
             access.environment != "TEST"
+            or (config.transport_mode == "real_provider" and "SSLKEYLOGFILE" in os.environ)
             or type(config.worker_processes) is not int
             or config.worker_processes != 1
             or config.reload_enabled is not False
             or not 0.1 <= config.poll_seconds <= 60
-            or config.transport.evidence_kind != "synthetic_transport"
+            or config.transport_mode not in ("synthetic_transport", "real_provider")
+            or config.transport.evidence_kind != config.transport_mode
+            or config.snapshot.transport != config.transport_mode
+            or (
+                config.transport_mode == "real_provider"
+                and type(config.transport) is not AdmittedHTTPStransport
+            )
             or not isinstance(repository, PostgresCredentialRepository)
             or repository.dsn != config.dsn
             or not isinstance(credentials.authority, PlatformCredentialAuthority)
@@ -88,12 +98,39 @@ class ProviderRuntime:
         self.active = False
         self.failed_turns: set[UUID] = set()
         self.snapshot_identity: str | None = None
+        if config.transport_mode == "real_provider" and self._snapshot() is None:
+            raise ValueError("provider_real_snapshot_required")
         credentials.configure_provider(self.provider, {}, eligibility=self.connection_allowed)
+
+    def _snapshot(self) -> DispatchSnapshot | None:
+        snapshot = self.config.snapshot.read()
+        if snapshot is None or snapshot.selection.transport != self.config.transport_mode:
+            return None
+        return snapshot
+
+    def _admission_matches(self, snapshot: DispatchSnapshot, identity: UUID) -> bool:
+        if identity not in snapshot.selection.admitted_ids:
+            return False
+        if self.config.transport_mode == "synthetic_transport":
+            return True
+        admission = self.provider.repository.admission(identity)
+        hashes = snapshot.selection.admission_hashes
+        now = datetime.now(UTC)
+        return (
+            admission is not None
+            and hashes is not None
+            and hashes.get(identity) == snapshot_hash(admission.model_dump(mode="json"))
+            and admission.expires_at > now
+            and not self.provider.repository.revoked(identity)
+            and admission.configuration.protocol == "deepseek-chat/1"
+            and admission.configuration.deepseek is not None
+            and admission.configuration.deepseek.price_valid_until > now
+        )
 
     def _allowed(self, source: str, identity: UUID, admission: UUID) -> bool:
         if self.stopping.is_set() or not self.active:
             return False
-        snapshot = self.config.snapshot.read()
+        snapshot = self._snapshot()
         if snapshot is None:
             return False
         mapping = (
@@ -101,7 +138,7 @@ class ProviderRuntime:
             if source == "connection"
             else snapshot.selection.analyst_turns
         )
-        return mapping.get(identity) == admission and admission in snapshot.selection.admitted_ids
+        return mapping.get(identity) == admission and self._admission_matches(snapshot, admission)
 
     def connection_allowed(self, registry: UUID, admission: UUID) -> bool:
         return self._allowed("connection", registry, admission)
@@ -112,8 +149,11 @@ class ProviderRuntime:
     def tick(self) -> None:
         if self.stopping.is_set() or not self.active:
             return
-        snapshot = self.config.snapshot.read()
-        if snapshot is None:
+        snapshot = self._snapshot()
+        if snapshot is None or not all(
+            self._admission_matches(snapshot, identity)
+            for identity in snapshot.selection.admitted_ids
+        ):
             self.provider.admitted_ids = frozenset()
             self.credentials.configure_provider(
                 self.provider, {}, eligibility=self.connection_allowed

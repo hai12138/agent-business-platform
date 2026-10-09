@@ -101,12 +101,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--private-key", type=Path, required=True)
         parser.add_argument("--local-state", action="store_true")
         parser.add_argument("--operator-record", type=Path)
+        parser.add_argument("--provider-transport", choices=("real_provider",))
+        parser.add_argument("--provider-snapshot", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
         args = parser.parse_args(argv)
         sys.path.insert(0, str(ROOT / "apps/api"))
         profile = parse_local_launch_profile(args.profile.read_text())
+        if (
+            args.provider_transport is not None or args.provider_snapshot is not None
+        ) and (
+            not args.local_state
+            or args.provider_transport is None
+            or args.provider_snapshot is None
+        ):
+            raise ValueError("explicit_provider_composition_required")
+        provider_path: Path | None = args.provider_snapshot
         if args.local_state:
             if (
                 args.operator_record is None
@@ -156,6 +167,16 @@ def main(argv: list[str] | None = None) -> int:
                     ]
                     if args.local_state
                     else []
+                )
+                + (
+                    [
+                        "--provider-transport",
+                        args.provider_transport,
+                        "--provider-snapshot",
+                        str(provider_path.absolute()),
+                    ]
+                    if args.provider_transport and provider_path is not None
+                    else []
                 ),
                 env=environment,
                 cwd=ROOT,
@@ -165,14 +186,48 @@ def main(argv: list[str] | None = None) -> int:
             BASE_KEYS if args.local_state else API_KEYS
         ):
             raise ValueError("closed_api_environment_required")
+        reader = None
+        if args.provider_transport and provider_path is not None:
+            from agent_platform_api.provider_execution.snapshot import (
+                OperatorSnapshotReader,
+            )
+
+            reader = OperatorSnapshotReader(
+                provider_path.absolute(),
+                profile["resources"]["project"],
+                transport="real_provider",
+            )
+            if reader.read() is None:
+                raise ValueError("provider_real_snapshot_required")
         if args.local_state:
             # Only the isolated child reads private state. No secret in child argv/initial env.
             os.environ.update(local_state_environment(profile, environment))
         from agent_platform_api.local_credential_server import configured_server
 
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
-        # No provider worker is injected here; real transport activation remains a separate gate.
-        server = configured_server(ORIGINS["api"], str(certificate), str(private_key))
+        if reader is None:
+            server = configured_server(
+                ORIGINS["api"], str(certificate), str(private_key)
+            )
+        else:
+            from agent_platform_api.provider_execution.runtime import (
+                ProviderRuntimeConfiguration,
+            )
+            from agent_platform_api.provider_execution.transport import (
+                AdmittedHTTPStransport,
+            )
+
+            server = configured_server(
+                ORIGINS["api"],
+                str(certificate),
+                str(private_key),
+                provider_runtime=ProviderRuntimeConfiguration(
+                    os.environ["PLATFORM_DATABASE_URL"],
+                    reader,
+                    AdmittedHTTPStransport(),
+                    transport_mode="real_provider",
+                ),
+            )
         server.run()
         return 0 if server.started else 2
     except Exception:  # noqa: BLE001 -- redact private configuration/driver exceptions

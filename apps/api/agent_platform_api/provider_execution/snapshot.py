@@ -13,15 +13,22 @@ from pydantic import AwareDatetime, Field, model_validator
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import snapshot_hash
 
+from .domain import Digest
+
+TransportMode = Literal["synthetic_transport", "real_provider"]
+
 
 class DispatchSelection(Definition):
-    schema_version: Literal["provider-dispatch/1"] = "provider-dispatch/1"
+    schema_version: Literal["provider-dispatch/1", "provider-dispatch/2"] = "provider-dispatch/1"
     project: str = Field(pattern=r"^[a-z][a-z0-9_-]{2,63}$")
     environment: Literal["TEST"] = "TEST"
-    transport: Literal["synthetic_transport"] = "synthetic_transport"
+    transport: TransportMode = "synthetic_transport"
     admitted_ids: tuple[UUID, ...] = Field(max_length=100)
     connections: dict[UUID, UUID] = Field(max_length=100)
     analyst_turns: dict[UUID, UUID] = Field(max_length=100)
+    admission_hashes: dict[UUID, Digest] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def exact_set(self) -> Self:
@@ -30,11 +37,21 @@ class DispatchSelection(Definition):
             self.admitted_ids
         ):
             raise ValueError("provider_selection_invalid")
+        if self.transport == "synthetic_transport":
+            if self.schema_version != "provider-dispatch/1" or self.admission_hashes is not None:
+                raise ValueError("provider_selection_invalid")
+        elif (
+            self.schema_version != "provider-dispatch/2"
+            or not self.admitted_ids
+            or self.admission_hashes is None
+            or set(self.admission_hashes) != set(self.admitted_ids)
+        ):
+            raise ValueError("provider_real_selection_incomplete")
         return self
 
 
 class DispatchApproval(Definition):
-    action: Literal["run_synthetic_provider_dispatch"]
+    action: Literal["run_synthetic_provider_dispatch", "run_real_provider_dispatch"]
     project: str
     approved_by: str = Field(min_length=1, max_length=200)
     approval_reference: str = Field(min_length=1, max_length=500)
@@ -53,6 +70,12 @@ class DispatchSnapshot(Definition):
             or snapshot_hash(self.selection.model_dump(mode="json")) != self.approval.selection_hash
             or not self.approval.approved_by.strip()
             or not self.approval.approval_reference.strip()
+            or self.approval.action
+            != (
+                "run_real_provider_dispatch"
+                if self.selection.transport == "real_provider"
+                else "run_synthetic_provider_dispatch"
+            )
         ):
             raise ValueError("provider_snapshot_invalid")
         return self
@@ -75,10 +98,18 @@ class OperatorSnapshotReader:
     Atomic rename updates selection without restarting the process-memory store.
     """
 
-    def __init__(self, path: Path, project: str) -> None:
-        if not path.is_absolute() or ".." in path.parts or not project:
+    def __init__(
+        self, path: Path, project: str, *, transport: TransportMode = "synthetic_transport"
+    ) -> None:
+        if (
+            not path.is_absolute()
+            or ".." in path.parts
+            or not project
+            or transport not in ("synthetic_transport", "real_provider")
+        ):
             raise ValueError("provider_snapshot_configuration")
         self.path, self.project = path, project
+        self.transport = transport
 
     def read(self) -> DispatchSnapshot | None:
         descriptor: int | None = None
@@ -128,8 +159,10 @@ class OperatorSnapshotReader:
             if len(data) > 65536 or stable(after) != stable(info):
                 return None
             value = DispatchSnapshot.model_validate(json.loads(data, object_pairs_hook=_unique))
-            if value.selection.project != self.project or value.approval.expires_at <= datetime.now(
-                UTC
+            if (
+                value.selection.project != self.project
+                or value.selection.transport != self.transport
+                or value.approval.expires_at <= datetime.now(UTC)
             ):
                 return None
             return value
