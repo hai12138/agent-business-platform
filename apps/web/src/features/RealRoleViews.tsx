@@ -41,6 +41,14 @@ export function RealRoles({business}:{business:boolean}){
     void import('./LocalProductTestAccessReview').then(module=>{if(active)close=module.openProductTestAccessReview(expected);}).catch(()=>{});
     return()=>{active=false;close?.();};
   },[business,location]);
+  useEffect(()=>{
+    const params=new URLSearchParams(location.split('?')[1]);
+    const subject=params.get('approvedModelCredentialAccess'),registry=params.get('registryId');
+    if(business||!import.meta.env.DEV||!subject||!registry||params.has('approvedProductTestAccess'))return;
+    let active=true,close:(()=>void)|undefined;
+    void import('./LocalModelCredentialAccessReview').then(module=>{if(active)close=module.openModelCredentialAccessReview(subject,registry);}).catch(()=>{});
+    return()=>{active=false;close?.();};
+  },[business,location]);
   const module:RoleModule=business?'business-roles':'platform-roles';const data=useRecords(module);const [selectedId,setSelectedId]=useState('');const selected=data.rows.find(row=>row.id===selectedId)??data.rows[0];
   const [disableImpact,setDisableImpact]=useState(false);const [query,setQuery]=useState('');const [status,setStatus]=useState('');const [editor,setEditor]=useState<'create'|'edit'|null>(null);const [notice,setNotice]=useState('');const [members,setMembers]=useState<{roleId:string;rows:RoleAssignmentDto[]}>({roleId:'',rows:[]});const [matrix,setMatrix]=useState<{roleId:string;value:Matrix}|null>(null);const [changes,setChanges]=useState<Record<string,boolean>>({});const [reason,setReason]=useState('');const [impact,setImpact]=useState(false);const [confirmed,setConfirmed]=useState(false);const [busy,setBusy]=useState(false);
   const canCreate=useAccessGrant({resource_type:resource(module),action:'create'});const canUpdate=useAccessGrant(selected?{resource_type:resource(module),action:'update',resource_id:selected.id}:undefined);const canPolicy=useAccessGrant(selected?{resource_type:'permission_policy',action:'update',resource_id:selected.id}:undefined);
