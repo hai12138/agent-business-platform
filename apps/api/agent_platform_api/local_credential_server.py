@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from .provider_execution.runtime import ProviderRuntimeConfiguration
+    from .runtime.local_runtime import WorkflowRuntimeConfiguration
 
 import uvicorn
 
@@ -79,18 +80,18 @@ def configured_server(
     private_key: str,
     *,
     provider_runtime: "ProviderRuntimeConfiguration | None" = None,
+    workflow_runtime: "WorkflowRuntimeConfiguration | None" = None,
 ) -> uvicorn.Server:
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_production_app
 
-    application = (
-        create_production_app(model_credentials_enabled=True, agent_runtime_management_enabled=True)
-        if provider_runtime is None
-        else create_production_app(
-            model_credentials_enabled=True,
-            provider_runtime=provider_runtime,
-            agent_runtime_management_enabled=True,
-        )
+    # Only explicitly supplied, trusted Python configurations enable background work.
+    # Do not discover engine credentials or change the closed CLI environment.
+    application = create_production_app(
+        model_credentials_enabled=True,
+        agent_runtime_management_enabled=True,
+        provider_runtime=provider_runtime,
+        workflow_runtime=workflow_runtime,
     )
     return uvicorn.Server(
         uvicorn.Config(

@@ -3,9 +3,91 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
-from gate_support import arm64_compose, arm64_images, redact_output, run_runtime_gate
+from gate_support import (
+    arm64_compose,
+    arm64_images,
+    redact_output,
+    require_fresh_project,
+    require_lifecycle_cases,
+    run_runtime_gate,
+)
+
+
+@pytest.mark.parametrize("collision", range(6))
+def test_fresh_gate_rejects_label_and_exact_unlabelled_resource_collisions(
+    collision: int,
+) -> None:
+    queries: list[list[str]] = []
+
+    def command(query: list[str]) -> str:
+        queries.append(query)
+        return "preexisting-resource" if len(queries) - 1 == collision else ""
+
+    with pytest.raises(ValueError, match="fresh_workflow_gate_project_required"):
+        require_fresh_project(
+            "wf-gate-012345abcdef",
+            ("volume-one", "volume-two", "volume-three"),
+            command,
+        )
+    assert len(queries) == collision + 1
+    if collision >= 3:
+        assert (
+            queries[-1][-1]
+            == "name=^volume\\-" + ("one", "two", "three")[collision - 3] + "$"
+        )
+
+
+def test_fresh_gate_checks_every_exact_volume_and_network_and_propagates_tool_failure() -> (
+    None
+):
+    queries: list[list[str]] = []
+
+    def command(query: list[str]) -> str:
+        queries.append(query)
+        return ""
+
+    require_fresh_project("wf-gate-012345abcdef", ("volume",), command)
+    assert len(queries) == 4
+    assert queries[2][-1] == r"name=^wf\-gate\-012345abcdef_default$"
+
+    def failed(query: list[str]) -> str:
+        raise RuntimeError("unavailable")
+
+    with pytest.raises(RuntimeError, match="unavailable"):
+        require_fresh_project("wf-gate-012345abcdef", ("volume",), failed)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["complete", "selected_one", "duplicate", "unknown"]
+)
+def test_lifecycle_junit_requires_the_four_exact_scenarios(mutation: str) -> None:
+    modes = ["success", "lost_start", "lost_complete", "revoke"]
+    if mutation == "selected_one":
+        modes = modes[:1]
+    elif mutation == "duplicate":
+        modes[3] = "success"
+    elif mutation == "unknown":
+        modes[3] = "unverified"
+    suites = ElementTree.Element("testsuites")
+    suite = ElementTree.SubElement(suites, "testsuite")
+    for mode in modes:
+        ElementTree.SubElement(
+            suite,
+            "testcase",
+            name=(
+                "test_real_production_lifespan_task_history_and_unknown_recovery["
+                + mode
+                + "]"
+            ),
+        )
+    if mutation == "complete":
+        require_lifecycle_cases(suites)
+    else:
+        with pytest.raises(ValueError, match="production_lifecycle_incomplete_matrix"):
+            require_lifecycle_cases(suites)
 
 
 def test_redaction_retains_failure_evidence_without_credentials() -> None:
@@ -16,14 +98,23 @@ def test_redaction_retains_failure_evidence_without_credentials() -> None:
     )
     safe = redact_output(value, ("generated-fixture-secret",))
     assert "FAILED test_recovery" in safe
-    for secret in ("generated-fixture-secret", "synthetic-password", "synthetic-bearer"):
+    for secret in (
+        "generated-fixture-secret",
+        "synthetic-password",
+        "synthetic-bearer",
+    ):
         assert secret not in safe
 
 
 def test_timeout_retains_partial_redacted_progress(tmp_path: Path) -> None:
     log = tmp_path / "gate.log"
     result = run_runtime_gate(
-        [sys.executable, "-u", "-c", "import time; print('test_wait fixture-secret'); time.sleep(20)"],
+        [
+            sys.executable,
+            "-u",
+            "-c",
+            "import time; print('test_wait fixture-secret'); time.sleep(20)",
+        ],
         root=tmp_path,
         environment=dict(os.environ),
         output_path=log,
@@ -38,7 +129,12 @@ def test_timeout_retains_partial_redacted_progress(tmp_path: Path) -> None:
 
 def test_completed_failure_is_not_a_timeout_or_success(tmp_path: Path) -> None:
     result = run_runtime_gate(
-        [sys.executable, "-u", "-c", "print('FAILED test_restore'); raise SystemExit(3)"],
+        [
+            sys.executable,
+            "-u",
+            "-c",
+            "print('FAILED test_restore'); raise SystemExit(3)",
+        ],
         root=tmp_path,
         environment=dict(os.environ),
         output_path=tmp_path / "gate.log",
@@ -54,7 +150,10 @@ def test_overlay_images_match_the_independent_qualification_lock() -> None:
     overlay = (root / "infra/compose.arm64-dev.yaml").read_text()
     for component in ("postgres", "flowable-rest", "keycloak"):
         assert images[component] in overlay
-    assert images["postgres"] in (root / "infra/compose.s1-test.arm64-dev.yaml").read_text()
+    assert (
+        images["postgres"]
+        in (root / "infra/compose.s1-test.arm64-dev.yaml").read_text()
+    )
 
 
 @pytest.mark.parametrize(

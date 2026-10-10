@@ -10,13 +10,66 @@ import subprocess
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree import ElementTree
+
+
+def require_fresh_project(
+    project: str, volume_names: tuple[str, ...], command: Callable[[list[str]], str]
+) -> None:
+    """Reject even unlabelled same-name resources before an isolated qualification up."""
+    queries = [
+        [
+            "docker",
+            "ps",
+            "-aq",
+            "--filter",
+            "label=com.docker.compose.project=" + project,
+        ],
+        [
+            "docker",
+            "volume",
+            "ls",
+            "-q",
+            "--filter",
+            "label=com.docker.compose.project=" + project,
+        ],
+        [
+            "docker",
+            "network",
+            "ls",
+            "-q",
+            "--filter",
+            "name=^" + re.escape(project + "_default") + "$",
+        ],
+    ]
+    queries.extend(
+        ["docker", "volume", "ls", "-q", "--filter", "name=^" + re.escape(name) + "$"]
+        for name in volume_names
+    )
+    for query in queries:
+        if command(query).strip():
+            raise ValueError("fresh_workflow_gate_project_required")
+
+
+def require_lifecycle_cases(suites: ElementTree.Element) -> None:
+    expected = {
+        "test_real_production_lifespan_task_history_and_unknown_recovery[" + mode + "]"
+        for mode in ("success", "lost_start", "lost_complete", "revoke")
+    }
+    cases = list(suites.iter("testcase"))
+    if len(cases) != 4 or {case.get("name") for case in cases} != expected:
+        raise ValueError("production_lifecycle_incomplete_matrix")
 
 
 def arm64_images(root: Path) -> dict[str, str]:
     profile = json.loads((root / "infra/images.arm64-dev.lock.json").read_text())
-    if profile.get("platform") != "linux/arm64" or profile.get("qualification_only") is not True:
+    if (
+        profile.get("platform") != "linux/arm64"
+        or profile.get("qualification_only") is not True
+    ):
         raise ValueError("invalid_arm64_development_profile")
     expected = {
         "postgres": ("16.15-alpine3.24", "docker.io/library/postgres:16.15-alpine3.24"),
@@ -134,5 +187,8 @@ def run_runtime_gate(
             raise RuntimeError("runtime_gate_output_did_not_close")
         process.stdout.close()
     return GateResult(
-        process.returncode, time.monotonic() - started, timed_out, "".join(tail)[-65536:]
+        process.returncode,
+        time.monotonic() - started,
+        timed_out,
+        "".join(tail)[-65536:],
     )

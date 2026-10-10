@@ -71,7 +71,14 @@ def test_server_is_one_loopback_process_even_with_worker_environment(
         "https://test.invalid:18443", "synthetic-cert", "synthetic-key"
     )
     config = server.config
-    assert calls == [{"model_credentials_enabled": True, "agent_runtime_management_enabled": True}]
+    assert calls == [
+        {
+            "model_credentials_enabled": True,
+            "agent_runtime_management_enabled": True,
+            "provider_runtime": None,
+            "workflow_runtime": None,
+        }
+    ]
     assert config.app is application
     assert (config.host, config.port, config.workers, config.reload) == (
         "127.0.0.1",
@@ -140,9 +147,36 @@ def test_explicit_synthetic_runtime_is_forwarded_without_starting_server(
             "model_credentials_enabled": True,
             "provider_runtime": config,
             "agent_runtime_management_enabled": True,
+            "workflow_runtime": None,
         }
     ]
     assert not server.started and server.config.workers == 1 and server.config.reload is False
+
+
+def test_explicit_workflow_runtime_keeps_verified_single_process_start_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from workflow_lifecycle_fixtures import LifecycleEngine, configuration
+
+    engine = LifecycleEngine()
+    workflow = configuration("synthetic-unused", engine)
+    calls: list[dict[str, Any]] = []
+    app = main.create_app()
+
+    def factory(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return app
+
+    monkeypatch.setattr(launcher, "verify_server_tls", lambda *args: 18443)
+    monkeypatch.setattr(main, "create_production_app", factory)
+    server = launcher.configured_server(
+        "https://test.invalid:18443", "unused", "unused", workflow_runtime=workflow
+    )
+    assert calls[0]["workflow_runtime"] is workflow
+    assert calls[0]["provider_runtime"] is None
+    assert not server.started and engine.health_calls == engine.deploys == 0
+    assert server.config.app is app and server.config.workers == 1
+    assert server.config.reload is False and not server.config.proxy_headers
 
 
 @pytest.mark.parametrize(
