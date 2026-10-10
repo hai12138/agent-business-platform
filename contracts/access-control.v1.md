@@ -74,6 +74,110 @@ Existing S1-01/02/03 DTOs and child-ownership rules are retained. The production
 adds authentication/authorization; the isolated legacy service-contract test composition is
 not a production server. No request parameter or environment switch disables enforcement.
 
+## Authorized security directories — S6 A1+A2
+
+This additive read interface implements the existing Identity/Organization directory
+scope under the ordinary interface-design authority recorded in
+`docs/tasks/V1-reuse-first-execution-plan.md`. Exact implementation and validation are
+recorded in `docs/tasks/S6-security-directory-authorized-pagination-20261010.md`. No existing command,
+permission action, bootstrap grant, identity trust or schema is changed.
+
+| GET | Existing row DTO | Additional current read gates |
+| --- | --- | --- |
+| `/v1/identity-providers` | IdentityProviderResponse | filtered `identity_provider/read`, then actual provider ID per row |
+| `/v1/platform-users/{user_id}/identity-bindings` | IdentityBindingResponse | real typed Human `platform_user/read`, then filtered `identity_binding/read`, then actual binding ID per row |
+| `/v1/organizations` | OrganizationResponse | filtered `organization/read`, then actual Organization ID per row |
+| `/v1/organizations/{organization_id}/units` | OrganizationUnitResponse, root Units only | real `organization/read`, then filtered `organization_unit/read`, then actual Unit ID per row |
+
+Every response is the closed page `{items, next_offset}`. `items` contains only existing
+DTO fields; no total or aggregate metadata is returned:
+
+- IdentityProviderResponse: `id`, `name`, `issuer`, `status` (`enabled`/`disabled`),
+  `created_at`, `updated_at`.
+- IdentityBindingResponse: `id`, `platform_user_id`, `identity_provider_id`, `subject`,
+  `status` (`enabled`/`unbound`), `created_at`, nullable `unbound_at`. There is no issuer
+  field on this row; provider metadata requires its independent directory authority.
+- OrganizationResponse: `id`, `name`, `code`, `status`
+  (`enabled`/`disabled`/`archived`), `created_at`, `updated_at`.
+- OrganizationUnitResponse: `id`, `organization_id`, `parent_id` (null for this root
+  query), `name`, `code`, `status` (`enabled`/`disabled`/`archived`), integer
+  `sort_order`, `created_at`, `updated_at`.
+
+IDs retain the existing UUID types and timestamps retain their existing DTO formats.
+These reads do not add profile attributes, verified enterprise claims or a global Human
+Binding directory. Terminal/unbound and disabled history remains subject to current
+read decisions; inspection does not reactivate a target or its authority.
+
+Only single-valued `limit` (1–100, default 50) and `offset` (0–10000, default 0) are
+accepted. Values are ASCII decimal strings of one to five digits. Unknown/repeated
+query keys, blank/signed/fractional/non-ASCII values and out-of-range values reject with
+422. No caller-supplied owner, role, Organization, environment or claim is admitted.
+
+`offset` indexes the current authorized UUID sequence, in ascending ID order. Rejected
+source records do not affect page length, continuation or end-of-data. The server resolves
+the allowed sequence first, fetches at most `limit + 1` rows, and verifies every fetched
+row, including lookahead, with the original authorization service. `next_offset` equals
+`offset + limit` only when an additional authorized row exists. Otherwise it is null,
+including a final page exactly `limit` long. Non-null continuation requires a full visible
+page; empty authorized results have null continuation. Changes to the authorized set
+between requests can shift pages; no retained multi-request snapshot is promised.
+
+`next_offset` can exceed 10000, up to 10100. This machine-readable value means additional
+authorized results exist beyond the supported request horizon. Clients must display the
+incomplete authorized directory and disable further paging. They must not issue an offset
+above 10000, replace continuation with null or claim complete results. This bound exposes
+no rejected-source count or source offset.
+
+The implementation is restricted to the verified PostgreSQL principal-directory facts,
+existing AuthorizationService/Casbin adapter and these four read types. It builds an
+exception set E from every current policy resource ID, before role/domain/environment/
+effect filtering, and every subject membership Organization/Unit/ancestor ID, without
+lifecycle or effective-time filtering. Existing authorization decides all actual IDs in E
+and one actual representative outside E within the exact parent/root boundary. No
+synthetic resource represents a class. The four proved fact shapes determine either an
+allowed-ID set or the complement of denied exception IDs; SQL applies that projection
+before pagination. New fact fields/scopes or custom engines/directories fail closed until
+separately proved. Any returned-row or lookahead disagreement fails the whole request;
+postfiltering into a sparse page is forbidden.
+
+E is capped at 10000 unique policy/principal fact IDs. Exceeding that complexity ceiling
+returns safe 503 independently of denied-source counts. Authorization calls are
+O(|E| + limit), not constant total database cost. No rejected-source scan budget decides
+whether a page succeeds. Physical query work depends on indexes and workload.
+
+The authenticated transaction and security latch cover the entire operation. Parent and
+row decision timestamps must lie inside the trusted server UTC start/end interval. Any
+subject membership effective_from/effective_to boundary in `(start,end]`, invalid or
+backwards clock, or changed current policy/principal snapshot rejects the whole request
+with safe 503. This includes grants beginning after a SQL projection excluded a row.
+There is no sparse partial response or automatic source-budget retry.
+
+Parent-bound reads resolve the real typed parent first. A Service Identity ID is never
+a Human parent. Every returned binding must belong to the selected Human; every root
+Unit must belong to the selected Organization with null parent. Parent permission is
+not a child grant and no parent ID replaces a binding/Unit ID during row decisions.
+Malformed, missing, wrong-kind or mismatched parents fail closed under the existing
+middleware/application error rules. Current configured environment, policy snapshot,
+subject, owner and Organization facts are resolved server-side in the same authenticated
+transaction and security latch. Global matching DENY, disabled subjects, revoked roles
+and incomplete required facts retain their current denial behavior. Denied records are
+excluded before pagination and expose none of their DTO fields.
+
+Successful and error responses for these four GETs carry `Cache-Control: no-store` and
+`Pragma: no-cache`, including 401/403/422/503 and ordinary request-size 413 errors.
+Directory classification extends only response privacy; the existing general request
+limit remains in effect and credential-specific limits/error redaction remain separate.
+Missing/invalid authentication returns 401; rejected query admission or required parent
+access returns the existing safe 403; unavailable access/storage or a source invariant
+failure returns safe 503. Per-row DENY alone is not a whole-page 403. Raw repository or
+provider failure details are never returned.
+
+These GETs write ordinary decision audit evidence only. They do not create domain facts,
+change policies/assignments, grant execution, bind/unbind identities, register providers
+or contact an external provider. Only existing platform-owned tables are queried; no
+password, token, credential reference value, raw claim bundle or provider-private data
+is selected. Existing mutation routes, last-administrator rules and history are retained.
+
 ## Writes, version and rollback
 
 Approved CR-S5-001 A1+A2 adds finite Platform catalog entries `business_publication`

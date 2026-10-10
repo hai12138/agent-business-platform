@@ -17,10 +17,6 @@ export function realCapabilityState(location:string,modes:Modes):CapabilityState
  if(path==='/settings/policy')return state('策略与授权','此综合策略页面尚未接入。模型策略和角色授权分别在已有入口管理。',[{href:'/settings/model-policy',label:'模型策略'},...roleLinks]);
  if(path==='/resources/dependencies'||/^\/resources\/assets(?:\/[^/]+)?$/.test(path))return state('资产与依赖','跨资源资产目录和依赖影响查询尚未开放。未取得依赖事实，不能据此执行删除、弃用或升级。');
  if(path==='/security/audit')return state('审计记录','审计目录查询与导出尚未开放。未读取审计记录，也未生成统计。',roleLinks);
- if(path==='/security/identity-bindings')return state('身份映射','身份绑定和解绑能力已存在；此映射目录与复核页面尚未接入。不会从姓名或组织关系推断身份绑定。',roleLinks);
- if(path==='/security/identity-providers')return state('身份提供方','身份源注册能力已存在，目录管理页面尚未接入；请使用部署管理流程。',roleLinks);
- if(path==='/security/organizations')return state('组织管理','组织创建与所属层级查询能力已存在，完整组织目录页面尚未接入。未读取组织树，不推断组织数量。',roleLinks);
- if(/^\/security\/users(?:\/[^/]+)?$/.test(path))return state('用户管理','用户基本读取能力已存在；当前组合管理页面所需的组织、身份源和资料编辑尚未接入。角色与授权管理可继续使用。',roleLinks);
  return null;
 }
 export function RealCapabilityState({state}:{state:CapabilityState}){

@@ -689,7 +689,7 @@ def test_projection_rejects_unproved_clock_interval(
     assert fixture.store.rolled_back == 1 and not any(row.allowed for row in fixture.store.audits)
 
 
-@pytest.mark.parametrize("changed", ["policy", "principal"])
+@pytest.mark.parametrize("changed", ["policy", "policy_content", "principal"])
 def test_current_snapshot_change_after_projection_is_not_a_partial_success(
     fixture: Fixture, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -704,6 +704,14 @@ def test_current_snapshot_change_after_projection_is_not_a_partial_success(
             fixture.store.snapshot = replace(
                 fixture.store.snapshot, version=fixture.store.snapshot.version + 1
             )
+        elif changed == "policy_content":
+            fixture.store.snapshot = replace(
+                fixture.store.snapshot,
+                policies=tuple(
+                    replace(policy, effect=DecisionEffect.DENY)
+                    for policy in fixture.store.snapshot.policies
+                ),
+            )
         else:
             fixture.facts.actor = replace(
                 fixture.facts.actor,
@@ -715,6 +723,59 @@ def test_current_snapshot_change_after_projection_is_not_a_partial_success(
     with pytest.raises(ValueError, match="facts changed"), fixture.access.authenticated("human"):
         fixture.service.providers(Window())
     assert fixture.store.rolled_back == 1 and not any(row.allowed for row in fixture.store.audits)
+
+
+def test_exception_set_keeps_irrelevant_policies_and_inactive_membership_ancestors(
+    fixture: Fixture,
+) -> None:
+    """A policy prefilter or active-membership optimization would invalidate the proof."""
+    fixture.grant("identity_provider", scope=DataScope.EXPLICIT_RESOURCES, ids=(UUID(int=801),))
+    original = fixture.store.snapshot.policies[0]
+    policies = tuple(
+        replace(original, id=uuid4(), resource_ids=(UUID(int=802 + index),), **changes)
+        for index, changes in enumerate(
+            (
+                {"role_id": uuid4()},
+                {"environment": "PROD"},
+                {"effect": DecisionEffect.DENY},
+                {"enabled": False},
+                {"resource_type": "organization"},
+                {
+                    "domain": PermissionDomain.BUSINESS,
+                    "business_id": uuid4(),
+                    "business_version_id": uuid4(),
+                },
+            )
+        )
+    )
+    fixture.store.snapshot = replace(fixture.store.snapshot, policies=(original, *policies))
+    fixture.facts.actor = replace(
+        fixture.facts.actor,
+        memberships=(
+            MembershipFacts(
+                UUID(int=901),
+                UUID(int=903),
+                (UUID(int=902), UUID(int=903)),
+                enabled=False,
+                active=False,
+                effective_to=NOW - timedelta(days=1),
+            ),
+            MembershipFacts(
+                UUID(int=904),
+                UUID(int=906),
+                (UUID(int=905), UUID(int=906)),
+                effective_from=NOW + timedelta(days=3650),
+            ),
+        ),
+    )
+    with fixture.access.authenticated("human"):
+        projection = directory_projection.DirectoryProjection(
+            fixture.access, DirectoryTarget("identity_provider")
+        )
+        assert set(projection.exception_ids) == {
+            *(UUID(int=identity) for identity in range(801, 808)),
+            *(UUID(int=identity) for identity in range(901, 907)),
+        }
 
 
 def test_default_deny_passes_only_allowed_exception_ids_to_page_selection(fixture: Fixture) -> None:

@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agent_platform_api.authentication import AuthenticationError
+from agent_platform_api.security_directory.http import is_directory_read
 
 from .application import AccessApplication, Operation
 from .domain import AuthorizationDecision, DecisionEffect
@@ -92,7 +93,10 @@ class AccessMiddleware:
         path = _application_path(scope)
         protected = path == "/v1" or path.startswith("/v1/")
         private = _credential_path(path)
-        if private or _processing_control_path(path):
+        if (
+            private or _processing_control_path(path)
+            or is_directory_read(scope.get("method", ""), path)
+        ):
             original_send = send
 
             async def private_send(message: Message) -> None:
@@ -425,6 +429,13 @@ def _processing_control_path(path: str) -> bool:
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    # Bounded directories retain current parent/row authority inside SecurityDirectory.
+    if is_directory_read(method, path):
+        if directory_parent := re.fullmatch(
+            r"/v1/(?:platform-users/([^/]+)/identity-bindings|organizations/([^/]+)/units)", path
+        ):
+            _uuid(directory_parent[1] or directory_parent[2])
+        return _Route(None)
     processing_base = r"/v1/knowledge-assets/[^/]+/ingestions/[^/]+/processing"
     if method in ("GET", "POST") and re.fullmatch(processing_base, path):
         return _Route(None)

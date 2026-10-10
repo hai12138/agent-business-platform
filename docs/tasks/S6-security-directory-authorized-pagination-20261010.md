@@ -127,3 +127,15 @@ claiming final product acceptance. The old directory commits must not be release
 The profile/metadata revision feature and reserved migration 0065 remain a separate
 uncommitted batch. No shared file, protected path, real identity/grant, production data,
 existing browser profile, shared database, push or PR is part of this correction.
+
+Main integration follow-up: the full repaired sequence is integrated before enabling its
+production routes. Main's dedicated `test_security_directory_composition.py` now builds
+`create_production_app` with real isolated PostgreSQL and synthetic IdP, rather than the
+directory shim. Four reads/private errors/root scope/current revoke and denied-row page
+invariance pass. Added direct E-superset and same-version policy-content drift tests close
+the independent review's evidence gaps. Together 122 directory tests pass; joint Web
+124 files / 1616 tests, TypeScript/full lint/build and Python static checks pass. The
+shared response wrapper combines credential, processing and directory privacy without
+expanding credential body limits or redaction. Invalid parent selectors retain the existing
+safe 403; invalid paging query is 422. Browser evidence and actual PG/factory evidence
+remain distinct. No index migration, profile grant or real security mutation is included.

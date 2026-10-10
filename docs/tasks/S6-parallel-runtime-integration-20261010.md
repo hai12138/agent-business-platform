@@ -119,6 +119,60 @@ The Business owner prioritizes recovery and isolated browser regression; Action-
 Agent TEST coverage remains unresolved. S7 release/channel work is design-only in its
 own task record, with no PROD action or new channel authority.
 
+## Recovered executor and integrated repair checkpoint
+
+The Mac executor recovered and actual commands verified HEAD/dirty before resuming.
+`c22f71a` fixes the parent-reported processing native Modal P2: pending cancellation
+cannot close via Escape/backdrop, and definitive 409 permits close/reopen. All 32 focused
+tests, TypeScript/lint and two actual Chrome native-dialog cases pass; synthetic HTTP
+only, with source hashes and screenshots. No credential or engine execution is implied.
+
+The holds above are historical and superseded for these exact repaired submissions:
+
+- Business `8409fef` + recovery fix `655c4ac` are integrated as `79e41ff` + `1324897`.
+  Independent fixed-source review verified original-key recovery despite completed-task
+  SELF 403, digest/session guards and storage-failure recovery. The first combined Web
+  run passed 122 files / 1559 tests.
+- Directory `a617a02` + `277bb3a` + privacy repair `3d506ca` are integrated together as
+  `3014d4c` + `ac052c6` + `e50ca42`. Independent fixed-source review found no confirmed
+  P0/P1/P2. Main then applied the exact four-GET/response-privacy factory composition,
+  authorized-sequence contract and five real directory page mounts.
+
+Actual `create_production_app` plus isolated PostgreSQL and synthetic authentication
+now verifies four GETs, root-only results, private 401/403/422/503, current revoke,
+and unchanged response pages after adding twelve denied organizations. The middleware's
+existing malformed-selector behavior remains safe 403; invalid query remains 422.
+The first test template incorrectly expected selector 422 and was corrected against
+`_route`/`_admit`, without changing production semantics. The old App placeholder assertion
+was replaced with five exact directory type/view/Human-ID dispatch assertions.
+Review-identified evidence gaps gained explicit tests: all prefilter policy IDs and
+inactive/future membership ancestors remain in E; same-version policy-content drift
+rejects the whole page. All 122 directory/service/HTTP/composition cases pass.
+
+Joint Web validation passes 124 files / 1616 tests, nonincremental TypeScript, full ESLint
+and Vite build (existing chunk-size warning). Directory plus shared Python sources pass
+Ruff/mypy, and baseline validation passes. Evidence is ignored under
+`.local/s6-c5-runtime-20261008/directory*20261010.*`; native dialog evidence is under
+`.local/content-processing-modal-browser/`. Dedicated directory Chrome evidence remains
+the owner's synthetic HTTP run; the production-factory PG test is separate, not a new
+Chrome-to-PG claim. Query index proposals are retained for a separate additive migration;
+no new migration or bootstrap grant was applied during integration. 0065 remains reserved.
+
+After shared assembly, all 60 existing access HTTP/mount/PostgreSQL and processing HTTP
+regressions pass on the main-owned disposable 55433 database. The directory tests use the
+same existing guarded S1 down/up fixture with synthetic records, not manual acceptance
+data. Independent shared-diff review confirms credential-only limits/redaction, exact
+routes and the added tests; no confirmed P0/P1/P2. Protection hashes remain unchanged.
+
+Remaining execution work is concrete: install an explicit TEST Workflow/Task lifecycle
+using existing dispatchers and their current security latch, then resolve Agent Gateway
+topology and bounded pending queues. Management graph construction does not start those
+workers. v5 additionally lacks concrete plugin runtime admission and qualification flow
+through S5 publication/actions; absent ports must continue to reject. Knowledge processing
+HTTP remains journal governance: live RAGFlow lifecycle, model/credential/budget/egress
+qualification and Agent exact Knowledge execution are still absent. Extra Knowledge UI
+retains its current closed boundary until that actual backend port is available.
+
 The protection checker after `0b944b2` confirms all original 41/42/9/5/2 groups unchanged.
 No real policy submission or credential/model operation occurred. Full Calendar/RAGFlow,
 real Provider and V1 acceptance remain outside these passing bounded checkpoints.
