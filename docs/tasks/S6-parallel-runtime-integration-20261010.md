@@ -89,3 +89,36 @@ Scoped Ruff, three-source mypy and baseline validation pass. No frontend source 
 in this checkpoint. Logs are ignored `runtime-composition-final-20261010.*`,
 `runtime-composition-types-20261010.*` and first-stage composition logs. Independent
 fixed-SHA review follows the checkpoint; parallel UI integration remains active.
+
+
+## Fixed main checkpoints and integration holds
+
+- `7893fd0`: production dependency composition and opt-in TEST management; 92 backend
+  tests and independent review passed, without a live model/worker claim.
+- `9791a57`: exact scoped role editor, cherry-picked from security owner `18a0112`.
+- `0b944b2`: existing Knowledge journal register/read/cancel/receipt UI and HTTP,
+  72 backend tests and 43 focused frontend tests. Main Web suite: 118 files / 1451 tests;
+  nonincremental TypeScript, full ESLint, Vite and baseline checks pass. Independent
+  recovery-loading P2 was fixed and re-reviewed before commit. This is not engine readiness.
+
+The fixed directory submissions `a617a02` / `277bb3a` and Business/Agent submission
+`8409fef` are not yet integrated. Independent follow-up review found two P2 blockers:
+raw directory source offsets reveal denied row counts; Business task-action recovery
+can disappear after a successful lost response when the task's current SELF read denies.
+The owners are fixing these before integration. Prior no-finding reviews do not override
+these reproducible findings. Main has prepared actual production-composition tests,
+including response invariance after insertion of denied directory rows; not yet run
+against the pending repair. A synthetic directory shim is not production evidence.
+
+Continuation ownership: the security owner may develop separately authorized Human
+contact profile and organization/unit versioned metadata, with new migration number
+0065 exclusively reserved for that slice. Existing 0060 protected drafts and 0061–0064
+remain untouched. Shared main/authorization/catalog/contracts/runner changes remain
+main-owned precise patches. Profile work is paused behind the directory privacy repair.
+The Business owner prioritizes recovery and isolated browser regression; Action-only
+Agent TEST coverage remains unresolved. S7 release/channel work is design-only in its
+own task record, with no PROD action or new channel authority.
+
+The protection checker after `0b944b2` confirms all original 41/42/9/5/2 groups unchanged.
+No real policy submission or credential/model operation occurred. Full Calendar/RAGFlow,
+real Provider and V1 acceptance remain outside these passing bounded checkpoints.
