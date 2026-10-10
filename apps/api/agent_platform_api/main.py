@@ -134,6 +134,7 @@ from .role.service import BusinessRoleService, PlatformRoleService
 from .runtime.api import RUNTIME_ERRORS, runtime_error
 from .runtime.api import router as runtime_router
 from .runtime.authorization import RuntimeAuthorization
+from .runtime.local_runtime import WorkflowRuntimeConfiguration, install_workflow_runtime
 from .runtime.service import RuntimeService
 from .runtime.task_action_service import TaskActionService
 from .runtime.task_service import HumanTaskService
@@ -160,6 +161,7 @@ def create_app(
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials: ModelCredentialService | None = None,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
+    workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
     if agent_runtime_management_enabled:
@@ -455,6 +457,8 @@ def create_app(
     application.openapi = lambda: secured_openapi(application)  # type: ignore[method-assign]
     if provider_runtime is not None:
         install_provider_runtime(application, provider_runtime, access_application)
+    if workflow_runtime is not None:
+        install_workflow_runtime(application, workflow_runtime, access_application)
     return application
 
 
@@ -508,6 +512,7 @@ def create_production_app(
     model_credentials_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
+    workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
     access = build_access_application_from_environment()
@@ -523,6 +528,7 @@ def create_production_app(
         access_application=access, knowledge_configurations=knowledge_configurations,
         knowledge_profiles=knowledge_profiles, model_credentials=credentials,
         provider_runtime=provider_runtime,
+        workflow_runtime=workflow_runtime,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
     )
     if access is None:

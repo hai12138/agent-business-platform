@@ -176,3 +176,24 @@ retains its current closed boundary until that actual backend port is available.
 The protection checker after `0b944b2` confirms all original 41/42/9/5/2 groups unchanged.
 No real policy submission or credential/model operation occurred. Full Calendar/RAGFlow,
 real Provider and V1 acceptance remain outside these passing bounded checkpoints.
+
+## Unicode integration, Workflow lifecycle and parallel S7 continuation
+
+Directory/shared composition is fixed at `021a0a2`; S7 design `977d5a4` is integrated as
+`f35e693`, and independently reviewed Unicode Action normalization `af21dda` as `513e660`.
+Main joint Web now passes 124 files / 1666 tests, typecheck/lint/build, plus 16 lifecycle tool
+fixture cases. These checks do not turn the owner's synthetic Workflow evidence into live
+Flowable qualification. The separate UTF-16 length correction is queued for its own checkpoint.
+
+The explicit TEST Workflow lifecycle implementation and 97 passing tests are recorded in
+`S6-workflow-lifecycle-composition-20261010.md`; this is actual background production-factory
+composition with current S3/S5 admission, not only management graph construction. Its default
+remains off and v5/Agent Gateway/Knowledge execution gaps remain closed and visible.
+
+S7 normal implementation is now assigned immediately in `S7-A0-coordination-20261010.md`.
+The Business window owns new release-governance source/domain/persistence/UI and additive
+0066, while the security window owns 0065 metadata. Main retains shared contracts/catalog/
+authority/runtime/assembly seams. No PROD operation, actual grant, external Channel or dependency
+promotion follows from these design assignments. Security `903cf01` plus five exact shared
+patches passed independent review and is next for serial integration; its connection cleanup
+patch is required before claiming the delivered deferred-commit/PG evidence.
