@@ -1,7 +1,9 @@
 """Production publication composition with genuine, tested S4 dependencies."""
 
+import json
 from collections.abc import Iterator
-from uuid import uuid4
+from dataclasses import asdict
+from uuid import UUID, uuid4
 
 import pytest
 from capability_workflow_fixtures import create_workflow_fixture
@@ -33,8 +35,10 @@ from agent_platform_api.business.domain import Blueprint, CapabilityDeclarationV
 from agent_platform_api.business.proposals import Interview, SetCapabilities
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.capability.contracts import CapabilityReference
+from agent_platform_api.capability.testing import ContractTestRun
 from agent_platform_api.events.context import event_context
 from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.main import create_app
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
 from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
@@ -62,7 +66,10 @@ def runtime_publication_database(bridge_database: str) -> Iterator[str]:  # noqa
         runner.down()
 
 
+@pytest.mark.parametrize("production_graph", (False, True))
 def test_published_business_query_does_not_require_consumer_catalog_management_permission(
+    monkeypatch: pytest.MonkeyPatch,
+    production_graph: bool,
     runtime_publication_database: str,
     controlled_http_source: str,  # noqa: F811
 ) -> None:
@@ -160,16 +167,27 @@ def test_published_business_query_does_not_require_consumer_catalog_management_p
         expected_version=fixture.access.policy_snapshot().version,
         actor_id=owner.id,
     )
-    services = build_publication_services(
-        dsn,
-        modeling,
-        AccessApplication(
-            fixture.access,
-            PostgresPrincipalDirectory(dsn),
-            SyntheticVerifier(),
-            AuthorizationService(CasbinAuthorizationEngine()),
-        ),
+    access = AccessApplication(
+        fixture.access,
+        PostgresPrincipalDirectory(dsn),
+        SyntheticVerifier(),
+        AuthorizationService(CasbinAuthorizationEngine()),
     )
+    if production_graph:
+        # Actual API factory and real governed provider construction: no catalog replacement.
+        monkeypatch.setenv("PLATFORM_DATABASE_URL", dsn)
+        monkeypatch.setenv("PLATFORM_CAPABILITY_RUNTIME", "enabled")
+        monkeypatch.setenv(
+            "PLATFORM_INTEGRATION_SETTINGS",
+            json.dumps(
+                {"network_permits": [asdict(p) for p in fixture.runtime.providers.permits]},
+                default=str,
+            ),
+        )
+        application = create_app(access_application=access)
+        services = application.state.publication_services
+    else:
+        services = build_publication_services(dsn, modeling, access)
     publications = services.publications
     candidate = publications.prepare(
         CapabilityMapping(
@@ -226,4 +244,83 @@ def test_published_business_query_does_not_require_consumer_catalog_management_p
     assert publications.repository.publication(publication.id) == publication
     assert modeling.version(version.business_id, version.id) == version
     assert modeling.version(fixture.version.business_id, fixture.version.id) == fixture.version
+    assert fixture.access.policy_snapshot() == policies
+
+
+@pytest.mark.parametrize("invalid", ("permit", "test_reference", "test_contract"))
+def test_production_wrapped_catalog_keeps_current_runtime_gates(
+    runtime_publication_database: str,
+    controlled_http_source: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    invalid: str,
+) -> None:
+    from agent_platform_api.integrations.credentials import EnvironmentCredentialResolver
+    from agent_platform_api.persistence.capability_test_repository import (
+        PostgresCapabilityTestRepository,
+    )
+
+    dsn = runtime_publication_database
+    fixture = create_workflow_fixture(dsn, controlled_http_source)
+    access = AccessApplication(
+        fixture.access,
+        PostgresPrincipalDirectory(dsn),
+        SyntheticVerifier(),
+        AuthorizationService(CasbinAuthorizationEngine()),
+    )
+    monkeypatch.setenv("PLATFORM_DATABASE_URL", dsn)
+    monkeypatch.setenv("PLATFORM_CAPABILITY_RUNTIME", "enabled")
+    monkeypatch.setenv(
+        "PLATFORM_INTEGRATION_SETTINGS",
+        json.dumps(
+            {
+                "network_permits": [asdict(p) for p in fixture.runtime.providers.permits],
+            },
+            default=str,
+        ),
+    )
+
+    def no_credentials(*args: object, **kwargs: object) -> None:
+        pytest.fail("dependency validation must not resolve credentials or call a provider")
+
+    monkeypatch.setattr(EnvironmentCredentialResolver, "resolve", no_credentials)
+    application = create_app(access_application=access)
+    validator = application.state.publication_services.publications.runtime_dependencies
+    policies = fixture.access.policy_snapshot()
+    with fixture.access.transaction():
+        validator.require(fixture.version)
+    if invalid == "permit":
+        application.state.capability_services.providers.permits = ()
+    else:
+        original = PostgresCapabilityTestRepository.get
+
+        def mismatched_run(
+            self: PostgresCapabilityTestRepository, identifier: UUID
+        ) -> ContractTestRun:
+            run = original(self, identifier)
+            if invalid == "test_reference":
+                return run.model_copy(
+                    update={
+                        "capability": CapabilityReference(
+                            capability_id=uuid4(),
+                            version=1,
+                        )
+                    }
+                )
+            return run.model_copy(
+                update={
+                    "contract": run.contract.model_copy(
+                        update={"timeout_seconds": run.contract.timeout_seconds + 1},
+                    )
+                }
+            )
+
+        monkeypatch.setattr(PostgresCapabilityTestRepository, "get", mismatched_run)
+    with (
+        fixture.access.transaction(),
+        pytest.raises(
+            PublicationError,
+            match="authoritative_dependencies_required",
+        ),
+    ):
+        validator.require(fixture.version)
     assert fixture.access.policy_snapshot() == policies

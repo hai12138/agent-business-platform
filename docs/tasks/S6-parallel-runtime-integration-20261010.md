@@ -1,0 +1,91 @@
+# S6 parallel product integration — 2026-10-10
+
+Status: ACTIVE. Integration branch `codex/s6-c5-runtime-20261008`; common committed
+baseline `6ec23b3fc7ab6891a8c041ae9b1ddcf8e7b23470`. V1 is not accepted.
+
+## Authority, sources and stopping boundary
+
+The Human continuation of 2026-10-10 asks to complete remaining product work with
+quality and parallel windows. Apply AGENTS, baseline README/P0 ordering, CONTEXT,
+the protected historical PROJECT_STATUS, V1 DoD, architecture/access/dependency and
+execution baselines, S6/S7 and V1 reuse-first plans. The latter's authority section
+permits recorded ordinary interface/data design within existing product scope;
+historical per-technical-CR approval wording does not block that work. Existing
+product, permission, candidate qualification and real-operation gates remain.
+
+Preserve the original 42 dirty snapshots, 41 protected paths, nine archives, five
+locks and two backups. In particular the untracked 0060 notification SQL/domain
+drafts and PROJECT_STATUS are not this task's outputs. No push/PR, old-volume
+conversion/deletion, real credentials, paid model calls, external notifications,
+PROD changes or automatic grants. New contract/schema decisions require exact
+reviewable differences, compatibility, validation and rollback evidence. Stop the
+dependent slice for protected overlap or new authority, continuing independent work.
+
+## Ownership and integration protocol
+
+| Owner | Exclusive slice | Shared seams |
+| --- | --- | --- |
+| Main integration | API composition, local startup, model/knowledge integration, final validation | `main.py`, `authorization/http.py`, `agent/composition.py`, public contracts/migrations, App/shared HTTP/access/service |
+| Organization/security window | RealRoleViews, GranularRolePolicyEditor, role-policy-editor data/tests, new security_directory service/repository/tests | Exact four-directory GET router/middleware/contract patches supplied to main |
+| Business/Agent TEST window | RealBusinessPublication, business-test-publication, BusinessDetailWorkspace/BusinessWorkspace, RealAgentBuilder, RealAgentRuntimeTest, agent-assembly/agent-runtime-test and own tests | Shared assembly changes supplied as exact proposals; no edits to root composition |
+
+Both implementation worktrees start from the common committed SHA, without copying
+main dirty files. Each delivers explicit owned paths, fixed commit SHA, tests and
+remaining limits. Main integrates serially after independent review and repeats
+combined validation. Disposable platform DB port 55433 is reserved to main's serial
+tests. Other windows use distinct named databases/containers/volumes and ports.
+The existing manual database is metadata-read-only during this development slice.
+
+## Verified starting facts
+
+On 2026-10-10 the main branch is unchanged and the protection checker passes.
+The manual PostgreSQL and Keycloak services run; Web/API ports do not listen.
+A bounded read-only metadata query finds only the original 25-policy TEST role,
+still assigned to administrator and tester. The proposed fixed 111-policy sole-admin
+role has not been submitted. Policy version is 2. Credential generation and Provider
+claim counts are zero. The old model remains disabled at revision 2 and its
+replacement enabled at revision 1. These are observations, not new grants or supplier
+readiness. Ignored evidence: `reconnect-grants-20261010.json` and protection reports.
+
+## First implementation slice
+
+Production wraps EnterpriseResourceCatalog with Channel/Plugin authoring catalogs
+before building publication services. The publication factory only recognizes a
+top-level enterprise catalog, losing registry, persisted test and governed-provider
+dependencies. Exact published Capability references therefore fail current-runtime
+validation even with valid stored evidence.
+
+Decision: explicitly inject the existing RuntimeDependencyValidator from the API
+composition where enterprise dependencies are known. Preserve the factory's existing
+fallback for direct callers and keep both authoring wrappers. Do not recursively
+unwrap arbitrary catalog objects. No public API, permission, schema or dependency
+change. Validate the actual create_app graph against real isolated PG and exact
+published capability facts, including disable/stale test/network-permit rejection.
+Rollback is reverting the scoped composition change; stored state is unchanged.
+
+Follow-on: compose existing empty-policy Agent management services without starting
+a worker or manufacturing model/availability evidence, then close independently
+implementable knowledge lifecycle gaps. Engine/model execution qualification remains
+separate. Completion requires fixed-SHA review, suitable tests and an honest remaining
+acceptance inventory; a static page or synthetic transport is not business acceptance.
+
+## Composition checkpoint
+
+Implemented the explicit validator injection and opt-in local Agent management graph.
+`create_app`/`create_production_app` default remains off; the existing local HTTPS launcher
+explicitly enables it. Admission requires authenticated TEST and one exact DB DSN for
+access repository/directory and the newly composed services. Mixed DB, PROD/default,
+missing authentication and simultaneous externally injected graph reject construction.
+Empty model policies cannot yield runtime evidence. No worker/network lifecycle starts.
+
+Validation: 92 tests pass on the owned ARM disposable PG, including actual production
+factory/HTTP, direct and wrapped enterprise publication, dependency disable/current
+network permit/mismatched persisted test evidence, Agent evidence/entry/revocation and
+real-adapter synthetic Provider regressions. Explicitly verified no-model repeated TEST
+requests produce no claim/attempt/result/availability, absent deployment result rejects,
+entries are empty and revoked reads deny. Existing passing evidence/disable semantics
+are retained; this checkpoint does not claim a new full Gateway/Flowable business run.
+Scoped Ruff, three-source mypy and baseline validation pass. No frontend source changed
+in this checkpoint. Logs are ignored `runtime-composition-final-20261010.*`,
+`runtime-composition-types-20261010.*` and first-stage composition logs. Independent
+fixed-SHA review follows the checkpoint; parallel UI integration remains active.

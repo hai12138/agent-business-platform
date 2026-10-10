@@ -84,10 +84,12 @@ def configured_server(
     from .main import create_production_app
 
     application = (
-        create_production_app(model_credentials_enabled=True)
+        create_production_app(model_credentials_enabled=True, agent_runtime_management_enabled=True)
         if provider_runtime is None
         else create_production_app(
-            model_credentials_enabled=True, provider_runtime=provider_runtime
+            model_credentials_enabled=True,
+            provider_runtime=provider_runtime,
+            agent_runtime_management_enabled=True,
         )
     )
     return uvicorn.Server(

@@ -38,10 +38,12 @@ def build_publication_services(
     dsn: str,
     modeling: ModelingService,
     access: AccessApplication,
+    *,
+    runtime_dependencies: RuntimeDependencyValidator | None = None,
 ) -> PublicationServices:
     """Construction does not migrate, grant, test or publish anything."""
     catalog = modeling.resolver.catalog
-    runtime_dependencies = (
+    runtime_dependencies = runtime_dependencies or (
         RuntimeDependencyValidator(
             catalog.base,
             registry=catalog.registry,

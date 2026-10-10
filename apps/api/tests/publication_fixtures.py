@@ -52,6 +52,7 @@ def publication_scenario(
     dsn: str,
     *,
     operation: str = "instances",
+    environment: str = "default",
     scope: DataScope = DataScope.ALL,
     unmapped_input: bool = False,
     collection_fields: bool = False,
@@ -66,7 +67,7 @@ def publication_scenario(
         platform_user_id=user.id, issuer="https://http.example.test", subject="reader"
     )
     access = PostgresAccessRepository(dsn)
-    access.bootstrap(user.id, trusted_issuer="https://http.example.test")
+    access.bootstrap(user.id, environment, trusted_issuer="https://http.example.test")
     # The designated reviewer stays the publishing subject. A second audience member can
     # start, so forbid_self_approval still separates the starter from the assignee.
     old, role_id = freeze_human_workflow(dsn, user.id, user.id)

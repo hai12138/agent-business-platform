@@ -15,13 +15,15 @@ from .agent.entry import AgentEntryService, AgentRuntimeAdministration
 from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
 from .agent.invocation_api import router as agent_invocation_router
+from .agent.model_policy import AgentTestModelPolicies
 from .agent.operations_api import router as conversation_operations_router
 from .agent.publication_api import publication_error
 from .agent.publication_api import router as publication_router
 from .agent.runtime_administration_api import (
     router as agent_runtime_administration_router,
 )
-from .agent.runtime_composition import AgentRuntimeServices
+from .agent.runtime_composition import AgentRuntimeServices, build_agent_runtime_services
+from .agent.runtime_dependencies import RuntimeDependencyValidator
 from .agent.runtime_interaction_api import router as conversation_interaction_router
 from .agent.turn import ConversationTurns
 from .agent.turn_api import router as conversation_turn_router
@@ -145,12 +147,24 @@ def create_app(
     access_application: AccessApplication | None = None,
     machine_administration: MachineAdministration | None = None,
     agent_runtime_services: AgentRuntimeServices | None = None,
+    agent_runtime_management_enabled: bool = False,
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials: ModelCredentialService | None = None,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
+    if agent_runtime_management_enabled:
+        database_url = os.getenv("PLATFORM_DATABASE_URL")
+        if (
+            agent_runtime_services is not None
+            or access_application is None
+            or access_application.environment != "TEST"
+            or not database_url
+            or getattr(access_application.repository, "_dsn", None) != database_url
+            or getattr(access_application.directory, "_dsn", None) != database_url
+        ):
+            raise ValueError("Agent management requires one authenticated TEST database graph")
     if agent_runtime_services is not None and access_application is None:
         raise ValueError(
             "Agent Runtime composition requires an authenticated access application"
@@ -289,6 +303,7 @@ def create_app(
                 ),
                 PostgresConfiguredProcessingRepository(database_url),
             )
+            runtime_dependencies = None
             try:
                 integration_settings = read_integration_settings()
             except ValueError:
@@ -296,6 +311,12 @@ def create_app(
             if integration_settings is not None:
                 capability_services = build_capability_services(
                     database_url, integration_settings
+                )
+                runtime_dependencies = RuntimeDependencyValidator(
+                    capability_services.catalog.base,
+                    registry=capability_services.registry,
+                    tests=capability_services.catalog.tests,
+                    providers=capability_services.providers,
                 )
                 application.state.capability_services = capability_services
                 application.state.integration_registry = capability_services.sources
@@ -332,7 +353,10 @@ def create_app(
                 PostgresTaskCommandRepository(database_url),
             )
             application.state.publication_services = build_publication_services(
-                database_url, application.state.modeling_service, access_application
+                database_url,
+                application.state.modeling_service,
+                access_application,
+                runtime_dependencies=runtime_dependencies,
             )
             application.state.agent_assembly = AgentAssemblyService(
                 PostgresAgentRepository(database_url),
@@ -375,6 +399,16 @@ def create_app(
                 access_application,
                 PostgresMachineDirectory(database_url),
             )
+    if agent_runtime_management_enabled:
+        # Management can read/close retained state without fabricating model or test admission.
+        # Empty policies cannot execute. Constructing the graph starts no worker or transport.
+        assert database_url is not None
+        agent_runtime_services = build_agent_runtime_services(
+            database_url,
+            application.state.publication_services,
+            application.state.agent_runtime_administration,
+            AgentTestModelPolicies(()),
+        )
     if agent_runtime_services is not None:
         # Trusted operator injection is one complete graph, not HTTP input or implicit activation.
         # Network dispatcher/verifier credentials remain independently configured and absent here.
@@ -455,6 +489,7 @@ def create_production_app(
     *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials_enabled: bool = False,
+    agent_runtime_management_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
@@ -471,6 +506,7 @@ def create_production_app(
         access_application=access, knowledge_configurations=knowledge_configurations,
         knowledge_profiles=knowledge_profiles, model_credentials=credentials,
         provider_runtime=provider_runtime,
+        agent_runtime_management_enabled=agent_runtime_management_enabled,
     )
     if access is None:
         application.add_middleware(AccessMiddleware, access=None)

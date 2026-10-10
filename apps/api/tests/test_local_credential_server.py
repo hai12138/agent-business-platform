@@ -71,7 +71,7 @@ def test_server_is_one_loopback_process_even_with_worker_environment(
         "https://test.invalid:18443", "synthetic-cert", "synthetic-key"
     )
     config = server.config
-    assert calls == [{"model_credentials_enabled": True}]
+    assert calls == [{"model_credentials_enabled": True, "agent_runtime_management_enabled": True}]
     assert config.app is application
     assert (config.host, config.port, config.workers, config.reload) == (
         "127.0.0.1",
@@ -135,5 +135,43 @@ def test_explicit_synthetic_runtime_is_forwarded_without_starting_server(
     server = launcher.configured_server(
         "https://test.invalid:18443", "unused", "unused", provider_runtime=config
     )
-    assert calls == [{"model_credentials_enabled": True, "provider_runtime": config}]
+    assert calls == [
+        {
+            "model_credentials_enabled": True,
+            "provider_runtime": config,
+            "agent_runtime_management_enabled": True,
+        }
+    ]
     assert not server.started and server.config.workers == 1 and server.config.reload is False
+
+
+@pytest.mark.parametrize(
+    "invalid", ("absent", "PROD", "default", "database", "directory", "ambiguous")
+)
+def test_management_opt_in_rejects_untrusted_or_mixed_graphs_before_io(
+    monkeypatch: pytest.MonkeyPatch,
+    invalid: str,
+) -> None:
+    from test_access_http import SyntheticVerifier
+
+    from agent_platform_api.authorization.application import AccessApplication
+    from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
+    from agent_platform_api.authorization.service import AuthorizationService
+    from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
+    from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+
+    dsn = "postgresql://composition-only.invalid/synthetic"
+    monkeypatch.setenv("PLATFORM_DATABASE_URL", dsn)
+    access = AccessApplication(
+        PostgresAccessRepository("different" if invalid == "database" else dsn),
+        PostgresPrincipalDirectory("different" if invalid == "directory" else dsn),
+        SyntheticVerifier(),
+        AuthorizationService(CasbinAuthorizationEngine()),
+        environment=invalid if invalid in ("PROD", "default") else "TEST",
+    )
+    with pytest.raises(ValueError, match="one authenticated TEST database graph"):
+        main.create_app(
+            access_application=None if invalid == "absent" else access,
+            agent_runtime_management_enabled=True,
+            agent_runtime_services=object() if invalid == "ambiguous" else None,  # type: ignore[arg-type]
+        )
