@@ -67,3 +67,46 @@ at this design record. Exact DTO/schema choices, compatibility and negative test
 in the owning task before edits. Genuine unresolved business semantics go to the coordinator
 as concrete options while independent implementation continues. Full real release acceptance
 still requires the environment bridge, dependencies and existing V1 gates.
+
+## 2026-10-10 lifecycle and stable-binding continuation
+
+The Human continuation authorizes the next bounded governance slice on the independent
+Business/Agent branch after its fixed S7A checkpoints. Reserve migration **0067** exclusively
+for that window's Deployment and stable-binding persistence; do not rewrite fixed 0066.
+Main retains shared composition, authorization/catalog/facts, contracts and migration
+registration. The window owns new deployment domain/service/API, persistence repository,
+runner, UI and tests, and supplies exact shared patches. No other owner takes 0067.
+
+The A0 catalog matrix above is confirmed for code implementation only, with no change to
+ADMIN_ACTIONS, bootstrap or real grants. Exact authority and ownership rules are:
+
+- Promote requires current candidate-specific agent_release.promote and full current
+  qualification. It creates an active but UNROUTED governance Deployment; it never binds
+  implicitly. Its immutable creator owner is the server-observed promoter. The default
+  unavailable qualification port cannot create an active Deployment.
+- Pause/resume/disable use the Deployment's immutable owner and their independent actions.
+  Resume requires current full qualification. Pause/disable do not require healthy
+  dependencies. State changes use expected revision and the existing security latch.
+- Binding create/update use their independent actions and a stable immutable creator
+  owner. New binding/rebinding additionally requires current target agent_release.read
+  with its own scope plus complete current target qualification.
+- Rollback requires target agent_release.rollback plus head binding.update, and its target
+  must occur in that head's retained history. It is a CAS change for new-Conversation
+  routing only; it cannot rewrite existing Conversation/offer/confirmed/enqueued facts.
+- Actor/operation/key/full-request-digest receipt recovery rechecks the original operation's
+  current authorization combination. Promote replay checks the original candidate's
+  promote authority, not the new Deployment owner. Identical authorized replay returns
+  the immutable historical receipt without rerunning qualification, CAS or effects;
+  current state is fetched separately. Changed-body or changed-actor reuse is rejected.
+
+Persist atomic history/receipt/Outbox, test revocation and command races, source/owner
+forgery, stale CAS, lost responses and rollback history restrictions. Runtime routing,
+real PROD, real grants, external channels and sends remain excluded. A governance record
+must stay visibly distinct from a runtime admission even when isolated qualification
+doubles exercise successful state changes.
+
+The preceding S7A delivery is not yet enabled in main: independent review identified
+missing no-store response coverage and a 0066 down/capture lock-order conflict. Its owner
+must fix and independently verify those before main serially composes the fixed slice.
+This continuation does not waive either finding or claim that the three original S7A
+commits and their shared patches have already passed production composition.
