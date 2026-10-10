@@ -91,3 +91,28 @@ real engine parsing, embedding, retrieval quality or restart persistence.
 Production composition stays absent until exact artifacts/licenses/security/resources,
 current-authority persistence and model/egress admission pass. Rollback of this
 checkpoint is to leave the adapter uncomposed; no data or dependency migration exists.
+
+## Exact document status qualification — 2026-10-10
+
+The additional offline `RagflowDocumentStatusCodec` accepts only an already established
+private generation/source/document mapping and encodes GET of that exact document ID
+with page 1 and page_size 1. It does not search by name, download, upload or parse. A
+1 MiB bounded response must contain exactly one matching live local document and total 1;
+malformed, partial, duplicate, foreign or unknown fields reject the whole observation.
+The fixed public source maps its dataset field to `dataset_id`; the reference's older
+`knowledgebase_id` example is rejected, not silently accepted as an alias. Source hashes
+and the discrepancy are recorded in `docs/tasks/S6-ragflow-document-status-20261010.md`.
+The finite document field set follows the fixed public list projection, including its
+pipeline ID/name, creator nickname, suffix and attached metadata. These remain private;
+the model-only `content_hash` is not selected by this endpoint and remains rejected.
+
+Only platform generation/source IDs and the observed six-state run name are projected;
+engine IDs, contact metadata, progress and upstream messages remain private. Every state,
+including DONE, has `completion_proven:false` and `runtime_eligible:false`. No attempt,
+source hash, fence, completion receipt or retry eligibility is inferred. HTTP failure,
+missing documents and FAIL/CANCEL do not prove no effect: the fixed parse endpoint can
+rebuild an already DONE document and partially apply a batch. This is a read-only codec
+without a network port or production admission, independently useful for qualification.
+The upstream handler truncates source_type to its first slash-separated segment and
+normalizes an unknown or empty stored run to UNSTART. Observed local/UNSTART therefore
+proves neither original-file provenance nor that an earlier attempt had no effect.
