@@ -74,3 +74,19 @@ AccessApplication, including the actual loopback server case. Added no-auth conf
 34 existing access HTTP/mount/PostgreSQL tests passed after the integrated middleware
 change. This strengthens factory evidence without introducing a live IdP or engine claim.
 Logs: `processing-production-factory-20261010.*`, `integrated-access-http-20261010.*`.
+
+Native-dialog P2 follow-up (2026-10-10): the parent review found that Escape/backdrop
+could close the native dialog while a cancellation was pending, leaving React's
+confirmation flag true after a definitive 409 and preventing reopening. The component
+now passes `dismissible={!busy}` to the existing Modal. No shared Modal or cancellation
+contract changed. A deferred-conflict component regression and actual Chrome harness
+exercise pending Escape and backdrop attempts, absent close/disabled return controls,
+visible 409, settled close, and successful reopening with exactly one POST per scenario.
+The harness uses the real component, client, HTTP decoder and native dialog with synthetic
+loopback responses; it creates a random-port server and closes its own browser/server.
+Both browser cases and all 32 processing client/component tests passed; nonincremental
+TypeScript and scoped ESLint passed. Source hashes and two screenshots are recorded under
+`.local/content-processing-modal-browser/1791600278682-307e4126/`. This supplies browser
+interaction evidence, not real engine or Human visual approval. No external requests or
+page errors occurred. Parent's original P2 supersedes the earlier no-findings statement;
+the new regression specifically covers that missing native-dialog boundary.

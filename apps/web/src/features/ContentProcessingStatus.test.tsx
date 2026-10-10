@@ -23,7 +23,7 @@ function click(node:ReactNode,label:string){const button=elements(node).find(e=>
 function modal(node:ReactNode){return elements(node).find(e=>e.type===Modal)!;}
 function text(node:ReactNode):string{return Children.toArray(node).map(child=>isValidElement<Record<string,unknown>>(child)?text(child.props.children as ReactNode):String(child)).join(' ');}
 async function flush(){for(let i=0;i<8;i++)await Promise.resolve();}
-function deferred<T>(){let resolve!:(v:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
+function deferred<T>(){let resolve!:(v:T)=>void,reject!:(reason:unknown)=>void;const promise=new Promise<T>((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
 beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.cleanups=[];onDenied=vi.fn();accessToken.accept('synthetic-processing',600);service=new ContentProcessingClient({request:async()=>null});vi.spyOn(service,'read').mockResolvedValue(state);});
 afterEach(()=>{for(const cleanup of h.cleanups)cleanup?.();vi.restoreAllMocks();accessToken.clear();});
 it('never mutates on mount, and cancellation requires explicit confirmation',async()=>{
@@ -35,6 +35,16 @@ it('single-flights synchronous double clicks without discarding the first accept
 });
 it('dismisses an unknown cancellation dialog to expose read-only recovery',async()=>{
   vi.spyOn(service,'cancel').mockImplementation(async()=>{vi.spyOn(service,'pending').mockReturnValue({actor:asset,asset,intent:id,key:generation,action:'cancel'});throw new Error('response lost');});view();await flush();click(view(),'取消处理请求');click(view(),'确认取消处理');await flush();expect(modal(view()).props.open).toBe(false);expect(text(view())).toContain('核实处理命令');expect(text(view())).not.toContain('已取消处理 ·');
+});
+it('prevents native dismissal while cancelling and restores dismissal after a definitive conflict',async()=>{
+  const late=deferred<ProcessingView>(),cancel=vi.spyOn(service,'cancel').mockReturnValue(late.promise);
+  view();await flush();click(view(),'取消处理请求');expect(modal(view()).props.dismissible).toBe(true);
+  click(view(),'确认取消处理');expect(modal(view()).props.dismissible).toBe(false);
+  (modal(view()).props.onClose as ()=>void)();expect(modal(view()).props.open).toBe(true);
+  late.reject(new HttpResponseError(409,'conflict','处理修订已变化'));await flush();
+  expect(modal(view()).props.open).toBe(true);expect(modal(view()).props.dismissible).toBe(true);
+  click(view(),'返回');expect(modal(view()).props.open).toBe(false);
+  click(view(),'取消处理请求');expect(modal(view()).props.open).toBe(true);expect(cancel).toHaveBeenCalledOnce();
 });
 it('resets confirmation and busy state on target change and ignores the old command result',async()=>{
   const late=deferred<ProcessingView>();vi.spyOn(service,'cancel').mockReturnValue(late.promise);view();await flush();click(view(),'取消处理请求');click(view(),'确认取消处理');const next={...intent,id:generation};vi.mocked(service.read).mockResolvedValue({...state,intent_id:generation});view(next);await flush();expect(modal(view(next)).props.open).toBe(false);late.resolve({...state,state:'cancelled',state_revision:2,cancel_requested:true});await flush();expect(text(view(next))).toContain('处理受阻');expect(text(view(next))).not.toContain('已取消处理 ·');

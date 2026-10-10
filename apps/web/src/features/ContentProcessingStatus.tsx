@@ -42,7 +42,7 @@ export function ContentProcessingStatus({intent,disabled,onDenied,service=client
     <div className="actions spaced"><Button variant="secondary" disabled={loading||busy} onClick={()=>void run(()=>service.read(target))}>刷新处理状态</Button>
       {!state?<Button disabled={loading||busy||disabled||!!pending} onClick={()=>void run(()=>service.register(target))}>登记处理日志</Button>:<Button variant="secondary" disabled={busy||disabled||!!pending||state.state==='cancelled'||state.state==='complete'} onClick={()=>setConfirm(true)}>取消处理请求</Button>}
     </div>
-    <Modal open={confirm} title="取消此处理请求" onClose={()=>{if(!busy)setConfirm(false);}}>
+    <Modal open={confirm} title="取消此处理请求" dismissible={!busy} onClose={()=>{if(!busy)setConfirm(false);}}>
       <p>取消针对当前请求和处理修订 {state?.state_revision}。文件与历史记录保留；已派发的处理仍需核实最终结果。</p>
       {error&&<Alert tone="red">{error}</Alert>}
       <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={()=>setConfirm(false)}>返回</Button><Button busy={busy} disabled={!state||!!pending} onClick={()=>{if(state)void run(()=>service.cancel(target,state.state_revision));}}>确认取消处理</Button></footer>
