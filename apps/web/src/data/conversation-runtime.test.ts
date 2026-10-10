@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { HttpRepository } from './http';
-import { completedActionReceipt, ConversationRuntimeClient, ConversationActionSubmission } from './conversation-runtime';
+import { completedActionReceipt, ConversationRuntimeClient, ConversationActionSubmission, type ActionPreparation, type OrdinaryInteraction } from './conversation-runtime';
 import type { RuntimeField } from './workflow-runtime-contract';
 
 const id = 'a1100000-0000-4000-8000-000000000001';
@@ -242,4 +242,162 @@ it('reads terminal Turn facts only for the requested Conversation and Turn', asy
   expect(await client.turnStatus(id, id)).toEqual({ id, conversationId: id, revision: 2, turnRevision: 3, status: 'failed' });
   const foreign = new ConversationRuntimeClient(new HttpRepository('/api', async () => Response.json({ id, conversation_id: 'a1100000-0000-4000-8000-000000000099', conversation_revision: 2, revision: 3, status: 'completed' })));
   await expect(foreign.turnStatus(id, id)).rejects.toMatchObject({ code: 'validation' });
+});
+
+const taskView: OrdinaryInteraction = {
+  kind: 'task', publicationId: id, taskId: id, expectedTaskRevision: 4, fields: [textField],
+  action: { action: 'approve', enabled: true, confirmation: true, requires_reason: true, requires_input: false, eligible_target_ids: [], failure: null },
+};
+function offerResponse(request: unknown) {
+  return { id, conversation_id: id, turn_id: id, integrity_hash: 'ab'.repeat(32), conversation_revision: 2, request };
+}
+
+// This explicit set was verified against the repository's Pydantic 2.13.5 Action DTOs.
+const actionWhitespace = [0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680,
+  0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+  0x2028, 0x2029, 0x202f, 0x205f, 0x3000];
+
+it.each(actionWhitespace)('normalizes Action field, comment and key edges for Unicode whitespace %i before posting', async codepoint => {
+  const edge = String.fromCodePoint(codepoint);
+  const expected = {
+    publication_id: id, target: { kind: 'task_action', task_id: id }, expected_task_revision: 4,
+    fields: { [id]: '申请\u0085内容' }, target_user_id: null, comment: '审批\u3000通过',
+    expected_conversation_revision: 2, idempotency_key: 'normalized-offer',
+  };
+  let submitted: unknown;
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => {
+    submitted = body;
+    return offerResponse(expected);
+  } });
+  const input = { expectedRevision: 2, idempotencyKey: edge + 'normalized-offer' + edge,
+    fields: { [id]: edge + '申请\u0085内容' + edge }, comment: edge + '审批\u3000通过' + edge };
+  const original = structuredClone(input);
+  const offer = await client.prepareOffer(id, id, taskView, input);
+  expect(submitted).toEqual(expected);
+  expect(offer.request).toEqual(expected);
+  expect(input).toEqual(original);
+});
+
+it.each([0xfeff, 0x1c, 0x1d, 0x1e, 0x1f, 0x200b])('does not strip non-White_Space codepoint %i from Action values', async codepoint => {
+  const edge = String.fromCodePoint(codepoint), value = edge + '保留' + edge;
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => offerResponse(body) });
+  const offer = await client.prepareOffer(id, id, taskView, { expectedRevision: 2, idempotencyKey: 'preserved', fields: { [id]: value }, comment: value });
+  expect(offer.request.fields[id]).toBe(value);
+  expect(offer.request.comment).toBe(value);
+});
+
+it('accepts FEFF as nonblank field/reason content without applying JavaScript trim', async () => {
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => offerResponse(body) });
+  const offer = await client.prepareOffer(id, id, taskView, { expectedRevision: 2, idempotencyKey: 'feff', fields: { [id]: '\ufeff' }, comment: '\ufeff' });
+  expect(offer.request.fields[id]).toBe('\ufeff');
+  expect(offer.request.comment).toBe('\ufeff');
+});
+
+it.each(['\u0085\u3000', '\u001c\u001d\u001e\u001f'])('rejects S3-blank required fields and reasons without posting: %j', async blank => {
+  let writes = 0;
+  const client = new ConversationRuntimeClient({ request: async () => { writes++; throw new Error('must not post'); } });
+  await expect(client.prepareOffer(id, id, taskView, { expectedRevision: 2, idempotencyKey: 'blank-field', fields: { [id]: blank }, comment: '已核对' })).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.prepareOffer(id, id, taskView, { expectedRevision: 2, idempotencyKey: 'blank-reason', fields: { [id]: '申请' }, comment: blank })).rejects.toMatchObject({ code: 'validation' });
+  expect(writes).toBe(0);
+});
+
+it('normalizes merged Start defaults without changing scalar types, omissions, readonly facts or caller data', async () => {
+  const fieldId = (suffix: number) => 'a1100000-0000-4000-8000-' + String(suffix).padStart(12, '0');
+  const fields: RuntimeField[] = [
+    { ...textField, value: '\u0085 默认值 \u3000' },
+    { ...textField, id: fieldId(2), field_type: 'integer', value: 0 },
+    { ...textField, id: fieldId(3), field_type: 'boolean', value: false },
+    { ...textField, id: fieldId(4), field_type: 'decimal', value: 2.5 },
+    { ...textField, id: fieldId(5), required: false, value: ' 被显式null覆盖 ' },
+    { ...textField, id: fieldId(6), required: false, value: null },
+    { ...textField, id: fieldId(7), readonly: true, value: ' 原只读事实 ' },
+    { ...textField, id: fieldId(8), value: ' 被显式字段覆盖 ' },
+  ];
+  const before = structuredClone(fields);
+  const request = { expectedRevision: 2, idempotencyKey: '\u0085 start-defaults \u3000', fields: { [fieldId(5)]: null, [fieldId(8)]: '\u3000 当前输入 \u0085' } };
+  let submitted: unknown;
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => { submitted = body; return offerResponse(body); } });
+  const offer = await client.prepareOffer(id, id, { kind: 'start', publicationId: id, deploymentId: id, fields }, request);
+  expect(offer.request).toEqual({ publication_id: id, target: { kind: 'start', deployment_id: id },
+    fields: { [id]: '默认值', [fieldId(2)]: 0, [fieldId(3)]: false, [fieldId(4)]: 2.5, [fieldId(5)]: null, [fieldId(8)]: '当前输入' },
+    expected_conversation_revision: 2, idempotency_key: 'start-defaults' });
+  expect(submitted).toEqual(offer.request);
+  expect(fields).toEqual(before);
+  expect(request.fields[fieldId(8)]).toBe('\u3000 当前输入 \u0085');
+});
+
+it('validates declared length bounds against the normalized Action input', async () => {
+  let writes = 0;
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => { writes++; return offerResponse(body); } });
+  const bounded = { ...textField, validation: { ...validation, min_length: 3, max_length: 3 } };
+  const view: OrdinaryInteraction = { kind: 'start', publicationId: id, deploymentId: id, fields: [bounded] };
+  const offer = await client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'length-ok', fields: { [id]: '\u0085 abc \u3000' } });
+  expect(offer.request.fields[id]).toBe('abc');
+  await expect(client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'length-short', fields: { [id]: ' a ' } })).rejects.toMatchObject({ code: 'validation' });
+  expect(writes).toBe(1);
+});
+
+it.each([
+  ['choice', '批准'], ['date', '2026-10-10'], ['datetime', '2026-10-10T10:00:00+00:00'],
+] as const)('normalizes %s input before its declared format validation', async (fieldType, value) => {
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => offerResponse(body) });
+  const field = { ...textField, field_type: fieldType, validation: { ...validation, choices: ['批准'] } };
+  const offer = await client.prepareOffer(id, id, { kind: 'start', publicationId: id, deploymentId: id, fields: [field] },
+    { expectedRevision: 2, idempotencyKey: 'typed-normalization', fields: { [id]: '\u0085 ' + value + ' \u3000' } });
+  expect(offer.request.fields[id]).toBe(value);
+});
+
+it('keeps Unicode composition and internal newlines and defaults an omitted optional comment to empty', async () => {
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => offerResponse(body) });
+  const view = { ...taskView, action: { ...taskView.action!, requires_reason: false } };
+  const offer = await client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'literal-content', fields: { [id]: ' e\u0301\n第二行 ' } });
+  expect(offer.request.fields[id]).toBe('e\u0301\n第二行');
+  expect(offer.request.comment).toBe('');
+});
+
+it.each(['conversation', 'turn', 'revision', 'fields', 'comment', 'key', 'target', 'extra'] as const)('still rejects a mismatched %s in the returned normalized offer', async mismatch => {
+  const foreign = 'a1100000-0000-4000-8000-000000000099';
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => {
+    const response = offerResponse(structuredClone(body));
+    const request = response.request as ActionPreparation;
+    if (mismatch === 'conversation') response.conversation_id = foreign;
+    else if (mismatch === 'turn') response.turn_id = foreign;
+    else if (mismatch === 'revision') response.conversation_revision = 3;
+    else if (mismatch === 'fields') request.fields[id] = '改写';
+    else if (mismatch === 'comment') request.comment = '改写';
+    else if (mismatch === 'key') request.idempotency_key = 'different';
+    else if (mismatch === 'target') request.target = { kind: 'task_action', task_id: foreign };
+    else Object.assign(request, { authority: true });
+    return response;
+  } });
+  await expect(client.prepareOffer(id, id, taskView, { expectedRevision: 2, idempotencyKey: '\u0085 exact-offer ', fields: { [id]: ' 申请 ' }, comment: ' 通过 ' })).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('does not normalize an unknown or readonly field ID into an editable field', async () => {
+  let writes = 0;
+  const client = new ConversationRuntimeClient({ request: async () => { writes++; throw new Error('must not post'); } });
+  const readonlyId = 'a1100000-0000-4000-8000-000000000002';
+  const view: OrdinaryInteraction = { kind: 'start', publicationId: id, deploymentId: id, fields: [textField, { ...textField, id: readonlyId, readonly: true }] };
+  for (const fieldId of ['\u0085' + id, readonlyId, 'unknown']) {
+    await expect(client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'unknown-field', fields: { [id]: '正常', [fieldId]: ' 非法 ' } })).rejects.toMatchObject({ code: 'validation' });
+  }
+  expect(writes).toBe(0);
+});
+
+it('keeps normalized preparation stable on retry and does not rewrite an already retained request', async () => {
+  const posted: unknown[] = [];
+  const client = new ConversationRuntimeClient({ request: async (path, _method, body) => {
+    posted.push(structuredClone(body));
+    return path.endsWith('/action-offers') ? offerResponse(body) : { id };
+  } });
+  const request = { expectedRevision: 2, idempotencyKey: '\u0085 original-offer ', fields: { [id]: ' 原始输入 ' }, comment: '\u3000 原始意见 ' };
+  const first = await client.prepareOffer(id, id, taskView, request);
+  const second = await client.prepareOffer(id, id, taskView, request);
+  expect(posted[1]).toEqual(posted[0]);
+  expect(second.request).toEqual(first.request);
+  const retained = { ...first, request: { ...first.request, fields: { [id]: ' 已保留输入 ' }, comment: '\u0085已保留意见 ' } };
+  const submission = new ConversationActionSubmission(client, retained);
+  await submission.submit();
+  expect(submission.snapshot.request).toEqual(retained.request);
+  expect(posted[2]).toEqual({ offer_hash: retained.integrityHash, expected_conversation_revision: retained.conversationRevision, confirmed: true, idempotency_key: 'confirm-' + retained.id + '-' + retained.integrityHash });
 });

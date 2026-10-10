@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
 from tools.test_lifecycle_fixture import (
     DB_IMAGE,
     GATEWAY_LOCK,
+    SyntheticIntent,
     SyntheticWorkflow,
     closed_environment,
     fresh_name,
+    gateway_for_claim,
     verify_gateway,
 )
 from tools.test_lifecycle_http_smoke import run
@@ -71,3 +75,46 @@ def test_synthetic_workflow_retains_distinct_external_processes():
     assert engine.find_instances("definition-1", "business-1", "trace") == first
     assert engine.find_instances("definition-1", "business-2", "trace") == second
     assert engine.find_instances("definition-2", "business-1", "trace").records == ()
+
+
+def test_synthetic_classifier_selects_only_current_refs_and_does_not_guess_an_action():
+    query, action, ambiguous = uuid4(), uuid4(), uuid4()
+
+    def classify(text, rows):
+        # This tests the deliberately synthetic Port only. It is not Runtime evidence.
+        items = tuple(
+            SimpleNamespace(
+                kind=kind, reference=SimpleNamespace(publication_id=identifier)
+            )
+            for kind, identifier in rows
+        )
+        layers = [
+            None,
+            None,
+            SimpleNamespace(items=items),
+            None,
+            None,
+            SimpleNamespace(text=text),
+        ]
+        return (
+            SyntheticIntent()
+            .classify(SimpleNamespace(layers=layers))
+            .matching_publication_ids
+        )
+
+    both = (("Query", query), ("Action", action))
+    assert classify("show fixture work", both) == (query,)
+    assert classify("synthetic-start-process", both) == (action,)
+    assert classify("synthetic-start-process", (("Query", query),)) == ()
+    assert classify("synthetic-start-process", (*both, ("Action", ambiguous))) == ()
+    assert classify("synthetic-start-process", ()) == ()
+
+
+def test_fixture_gateway_rejects_unknown_mode_before_any_docker_operation():
+    with (
+        pytest.raises(ValueError, match="fixture_gateway_mode_invalid"),
+        gateway_for_claim(
+            Path("unused"), 18141, (), b"synthetic", b"synthetic", mode="other"
+        ),
+    ):
+        pytest.fail("unknown Gateway mode must not start")

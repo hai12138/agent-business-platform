@@ -174,20 +174,22 @@ export class ConversationRuntimeClient {
     throw new DataError('validation', '当前投影不是发起或任务动作');
   }
   async prepareOffer(conversationId: string, turnId: string, interaction: OrdinaryInteraction, request: { expectedRevision: number; idempotencyKey: string; fields: Record<string, RuntimeValue>; comment?: string; targetUserId?: string | null }): Promise<PreparedActionOffer> {
+    const comment = normalizeActionString(request.comment ?? '');
     if (interaction.kind === 'task') {
       const action = interaction.action;
       if (!action?.enabled) throw new DataError('permission', '当前任务动作不可用，请重新读取');
-      if (action.requires_reason && !request.comment?.trim()) throw new DataError('validation', '请填写处理原因');
+      if (action.requires_reason && isBlankActionString(comment)) throw new DataError('validation', '请填写处理原因');
       const requiresTarget = ['transfer', 'delegate', 'add_participant'].includes(action.action);
       if (requiresTarget ? !request.targetUserId || !action.eligible_target_ids.includes(request.targetUserId) : Boolean(request.targetUserId)) throw new DataError('validation', '请选择当前允许的处理人');
     }
     if (Object.keys(request.fields).some(id => !interaction.fields.some(field => field.id === id && !field.readonly))) throw new DataError('validation', '字段不属于当前可编辑范围');
-    for (const field of interaction.fields) if (!field.readonly) validateValue(field, Object.hasOwn(request.fields, field.id) ? request.fields[field.id] : field.value);
     const defaults = Object.fromEntries(interaction.fields.filter(field => !field.readonly && field.value !== null).map(field => [field.id, field.value]));
-    const shared = { publication_id: interaction.publicationId, fields: { ...defaults, ...request.fields }, expected_conversation_revision: request.expectedRevision, idempotency_key: request.idempotencyKey };
+    const fields = Object.fromEntries(Object.entries({ ...defaults, ...request.fields }).map(([id, value]) => [id, typeof value === 'string' ? normalizeActionString(value) : value]));
+    for (const field of interaction.fields) if (!field.readonly) validateValue(field, Object.hasOwn(fields, field.id) ? fields[field.id] : field.value);
+    const shared = { publication_id: interaction.publicationId, fields, expected_conversation_revision: request.expectedRevision, idempotency_key: normalizeActionString(request.idempotencyKey) };
     const body: ActionPreparation = interaction.kind === 'start'
       ? { ...shared, target: { kind: 'start', deployment_id: platformId(interaction.deploymentId) } }
-      : { ...shared, target: { kind: 'task_action', task_id: platformId(interaction.taskId) }, expected_task_revision: interaction.expectedTaskRevision, target_user_id: request.targetUserId ? platformId(request.targetUserId) : null, comment: request.comment ?? '' };
+      : { ...shared, target: { kind: 'task_action', task_id: platformId(interaction.taskId) }, expected_task_revision: interaction.expectedTaskRevision, target_user_id: request.targetUserId ? platformId(request.targetUserId) : null, comment };
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/action-offers', 'POST', body));
     const hash = String(row.integrity_hash);
     if (!/^[a-f0-9]{64}$/.test(hash) || row.conversation_revision !== request.expectedRevision || row.conversation_id !== conversationId || row.turn_id !== turnId || canonical(row.request) !== canonical(body)) throw new DataError('validation', '动作确认摘要与当前输入不一致');
@@ -268,6 +270,21 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 
+/** Only newly prepared Action DTO strings inherit Pydantic's Unicode White_Space stripping.
+ * JS trim() differs: it misses U+0085 and removes U+FEFF. Retained requests stay untouched.
+ */
+function normalizeActionString(value: string): string {
+  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
+
+/** S3 required-field/reason checks use Python str.strip(), also counting U+001C–U+001F. */
+function isBlankActionString(value: string): boolean {
+  return Array.from(value).every(character => {
+    const codepoint = character.charCodeAt(0);
+    return /\p{White_Space}/u.test(character) || codepoint >= 0x1c && codepoint <= 0x1f;
+  });
+}
+
 /** Input feedback from the public projection only; server admission remains authoritative. */
 function validateValue(field: RuntimeField, value: RuntimeValue): void {
   const invalid = () => { throw new DataError('validation', '请核对字段：' + field.label); };
@@ -279,7 +296,7 @@ function validateValue(field: RuntimeField, value: RuntimeValue): void {
     if (typeof value !== 'boolean') invalid();
   } else {
     if (typeof value !== 'string') return invalid();
-    if (value.includes('\0') || field.required && !value.trim() || value.length > 100000 || bounds.min_length !== null && value.length < bounds.min_length || bounds.max_length !== null && value.length > bounds.max_length) invalid();
+    if (value.includes('\0') || field.required && isBlankActionString(value) || value.length > 100000 || bounds.min_length !== null && value.length < bounds.min_length || bounds.max_length !== null && value.length > bounds.max_length) invalid();
     if (field.field_type === 'choice' && !bounds.choices.includes(value)) invalid();
     if (field.field_type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) invalid();
     if (field.field_type === 'datetime' && (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value)))) invalid();

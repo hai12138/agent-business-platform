@@ -16,7 +16,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin), 'isolated loopback server req
 const runId = (backend ? 'real-api-' : 'transport-') + new Date().toISOString().replace(/[^0-9]/g, '') + '-' + randomUUID().slice(0, 8);
 const evidence = path.join(root, '.local', 'test-lifecycle-browser', runId);
 const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-const sourceSnapshot = () => Object.fromEntries(git(['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web', 'tools/frontend-test-lifecycle-browser.cjs', 'pnpm-lock.yaml']).split(/\r?\n/).filter(Boolean).map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
+const sourceSnapshot = () => Object.fromEntries(git(['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web', 'tools/frontend-test-lifecycle-browser.cjs', 'tools/frontend-mixed-conversation-browser.cjs', 'pnpm-lock.yaml']).split(/\r?\n/).filter(Boolean).map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
 function artifactSnapshot(directory) {
   if (!fs.existsSync(directory)) return null;
   const entries = [];
@@ -289,6 +289,7 @@ async function disableBusiness(page, ids) {
 async function businessAction(page, ids) {
   const info = result.fixture;
   await navigate(page, '/businesses/' + ids.business + '/capabilities?version=' + ids.businessVersion);
+  if (await button(page, '选择其他能力').count()) await button(page, '选择其他能力').click();
   await page.getByRole('combobox', { name: '冻结的业务能力', exact: true }).selectOption(info.action_capability_id);
   await button(page, '准备测试候选').click();
   await page.getByRole('combobox', { name: '同版本 TEST 工作流部署', exact: true }).selectOption(info.deployment_id);
@@ -597,6 +598,8 @@ async function main() {
       return;
     }
     const context = await browser.newContext({ viewport: { width: 1448, height: 1086 }, reducedMotion: 'reduce' });
+    await context.exposeBinding('recordUnhandled', (_source, reason) => result.unhandledRejections.push(String(reason)));
+    await context.addInitScript(() => window.addEventListener('unhandledrejection', event => { void window.recordUnhandled(String(event.reason)); }));
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin === origin) return route.continue();
@@ -611,13 +614,20 @@ async function main() {
       page.on('response', async response => {
         if (!response.url().startsWith(origin + '/v1/')) return;
         let body; try { body = await response.json(); } catch { body = null; }
-        result.apiResponses.push({ method: response.request().method(), path: new URL(response.url()).pathname, status: response.status(), body });
+        result.apiResponses.push({ method: response.request().method(), path: new URL(response.url()).pathname, status: response.status(), request: response.request().postDataJSON(), body });
       });
       await login(page, 'reader', '/businesses/' + info.business_id + '/capabilities');
       ids = { actor: info.actor_id, business: info.business_id, businessVersion: info.business_version_id, capability: info.capability_id, candidate: info.candidate_id, policy: info.model_policy.resource_id, policyVersion: info.model_policy.version };
     } else {
       await page.goto(origin + '/tests/test-lifecycle-ui-fixture.html');
       ids = await page.evaluate(() => window.testLifecycleFixture.ids);
+    }
+    if (result.phase === 'mixed-conversation') {
+      assert(backend, 'mixed Conversation requires the actual isolated API');
+      result.boundary = 'REAL_HTTP_POSTGRESQL_GATEWAY_S3_SYNTHETIC_IDENTITY_MODEL_WORKFLOW_PORTS';
+      await require('./frontend-mixed-conversation-browser.cjs')({ browser, page, ids, result, origin, button, navigate, login, screenshot, business, businessAction, createAgent });
+      assert.deepEqual(result.pageErrors, []); assert.deepEqual(result.unhandledRejections, []); assert.deepEqual(result.externalRequests, []);
+      result.status = 'PASS_WITH_LIMITATIONS'; result.ids = ids; return;
     }
     await business(page, ids);
     await createAgent(page, ids);
@@ -640,6 +650,9 @@ async function main() {
     result.sourceHashes = sourceSnapshot();
     result.sourceChangedDuringRun = [...new Set([...Object.keys(result.sourceHashesAtStart), ...Object.keys(result.sourceHashes)])].filter(file => result.sourceHashesAtStart[file] !== result.sourceHashes[file]);
     if (backend) result.frontendArtifactChangedDuringRun = JSON.stringify(result.frontendArtifactHashes) !== JSON.stringify(artifactSnapshot(process.env.TEST_LIFECYCLE_FRONTEND_DIST || path.join(root, '.local/test-lifecycle-ui-api-dist')));
+    if (result.sourceChangedDuringRun.length || result.frontendArtifactChangedDuringRun) {
+      result.status = 'FAIL'; result.error = [result.error, 'Source or frontend artifact changed during browser validation'].filter(Boolean).join('\n'); process.exitCode = 1;
+    }
     fs.writeFileSync(path.join(evidence, 'server.log'), log);
     fs.writeFileSync(path.join(evidence, 'report.json'), JSON.stringify(result, null, 2) + '\n');
     console.log(JSON.stringify({ status: result.status, evidence, checks: result.checks, error: result.error }, null, 2));

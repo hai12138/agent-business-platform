@@ -64,6 +64,7 @@ for directory in (
 
 import psycopg
 import uvicorn
+from agent_platform_api.agent.action_dispatch import ConversationActionDispatcher
 from agent_platform_api.agent.context import LayeredContext
 from agent_platform_api.agent.entry import AgentRuntimeAdministration
 from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
@@ -174,6 +175,19 @@ def isolated_database():
         port = int(docker("port", identifier, "5432/tcp").split(":")[-1])
         if port in (55432, 55433, 55434):
             raise ValueError("shared_database_port_forbidden")
+        print(
+            json.dumps(
+                {
+                    "fixture_resource": "postgres",
+                    "event": "created",
+                    "container_id": identifier,
+                    "container_name": name,
+                    "loopback_port": port,
+                    "storage": "tmpfs",
+                }
+            ),
+            flush=True,
+        )
         dsn = f"postgresql://{DB_USER}:synthetic-test-only@127.0.0.1:{port}/{DB_USER}"
         deadline = time.monotonic() + 30
         while True:
@@ -198,6 +212,16 @@ def isolated_database():
         yield dsn
     finally:
         docker("stop", identifier)
+        print(
+            json.dumps(
+                {
+                    "fixture_resource": "postgres",
+                    "event": "removed",
+                    "container_id": identifier,
+                }
+            ),
+            flush=True,
+        )
 
 
 def verify_gateway(path: Path) -> Path:
@@ -229,7 +253,11 @@ def gateway_for_claim(
     capabilities,
     context_key: bytes,
     forward_key: bytes,
+    *,
+    mode: str = "query",
 ):
+    if mode not in ("query", "action"):
+        raise ValueError("fixture_gateway_mode_invalid")
     lock = json.loads(GATEWAY_LOCK.read_text())
     with tempfile.TemporaryDirectory(
         prefix="agent-test-lifecycle-gateway-"
@@ -242,8 +270,8 @@ def gateway_for_claim(
                         {
                             "capability_id": str(cap.publication_id),
                             "capability_version": cap.capability_version,
-                            "mode": "query",
-                            "tool": "platform_query",
+                            "mode": mode,
+                            "tool": "platform_" + mode,
                         }
                         for cap in capabilities
                     ],
@@ -252,6 +280,7 @@ def gateway_for_claim(
                 }
             )
         )
+        gateway_name = fresh_name("gateway")
         identifier = docker(
             "run",
             "--detach",
@@ -259,7 +288,7 @@ def gateway_for_claim(
             "--pull=never",
             "--platform=linux/amd64",
             "--name",
-            fresh_name("gateway"),
+            gateway_name,
             "--label",
             "agent-test-lifecycle=synthetic-only",
             "--publish",
@@ -283,6 +312,21 @@ def gateway_for_claim(
         )
         try:
             port = int(docker("port", identifier, "18101/tcp").split(":")[-1])
+            print(
+                json.dumps(
+                    {
+                        "fixture_resource": "gateway",
+                        "event": "created",
+                        "container_id": identifier,
+                        "container_name": gateway_name,
+                        "loopback_port": port,
+                        "api_loopback_port": api_port,
+                        "storage": "tmpfs",
+                        "mode": mode,
+                    }
+                ),
+                flush=True,
+            )
             endpoint = f"http://127.0.0.1:{port}"
             deadline = time.monotonic() + 30
             while True:
@@ -304,6 +348,16 @@ def gateway_for_claim(
             yield endpoint
         finally:
             docker("stop", identifier)
+            print(
+                json.dumps(
+                    {
+                        "fixture_resource": "gateway",
+                        "event": "removed",
+                        "container_id": identifier,
+                    }
+                ),
+                flush=True,
+            )
 
 
 class SyntheticWorkflow(ExternalEngine):
@@ -336,11 +390,18 @@ class SyntheticIntent:
     """Explicit deterministic external-model substitute, no network or paid supplier."""
 
     def classify(self, context: LayeredContext) -> IntentClassification:
+        # Explicit fixture marker, never a claim of natural-language model quality.
+        # The router supplied only currently eligible exact references; classification
+        # still cannot confirm a Human Action or grant execution authority.
+        kind = (
+            "Action" if "synthetic-start-process" in context.layers[5].text else "Query"
+        )
+        selected = tuple(item for item in context.layers[2].items if item.kind == kind)
+        if kind == "Action" and len(selected) != 1:
+            return IntentClassification()
         return IntentClassification(
             matching_publication_ids=tuple(
-                item.reference.publication_id
-                for item in context.layers[2].items
-                if item.kind == "Query"
+                item.reference.publication_id for item in selected
             )
         )
 
@@ -458,11 +519,31 @@ def build_fixture(dsn: str, origin: str, frontend: Path):
         "model_policy": MODEL_POLICY.model_dump(mode="json"),
         "worker": "not_started",
         "worker_errors": {},
+        "ordinary_action_deliveries": {},
     }
 
     @app.get("/__test_fixture/info")
     def fixture_info():
-        return info
+        # Read-only assertions for this disposable synthetic database, never a
+        # public-product diagnostics endpoint or caller-supplied execution result.
+        with psycopg.connect(dsn) as connection:
+            counts = connection.execute(
+                "SELECT (SELECT count(*) FROM platform_agent.action_offers), "
+                "(SELECT count(*) FROM platform_agent.action_confirmations), "
+                "(SELECT count(*) FROM platform_agent.action_executions), "
+                "(SELECT count(*) FROM platform_agent.runtime_test_results)"
+            ).fetchone()
+        return {
+            **info,
+            "ordinary_action_counts": dict(
+                zip(
+                    ("offers", "confirmations", "executions", "test_results"),
+                    counts,
+                    strict=True,
+                )
+            ),
+            "synthetic_workflow_start_count": len(workflow.instances),
+        }
 
     _mount_browser(app, origin, frontend.resolve(), tokens)
     return app, runtime, info, context_key, forward_key, dispatcher
@@ -480,6 +561,13 @@ def process_claims(
     dispatcher,
 ):
     attempted: set[UUID] = set()
+    attempted_actions: set[UUID] = set()
+    conversation_dispatcher = RuntimeDispatcher(
+        dispatcher.repository,
+        dispatcher.engine,
+        dispatcher.authorization,
+        admission=runtime.execution,
+    )
     info["worker"] = (
         "verified_gateway_synthetic_model" if installation else "disabled_no_gateway"
     )
@@ -487,7 +575,66 @@ def process_claims(
         return
     while not stopped.wait(0.5):
         for command in dispatcher.repository.pending_commands():
-            dispatcher.dispatch(command.id)
+            admission = dispatcher.repository.admission(command.id)
+            selected = (
+                conversation_dispatcher
+                if admission is not None
+                and admission.authority == "conversation_action"
+                else dispatcher
+            )
+            selected.dispatch(command.id)
+        try:
+            runtime.worker.run_once()
+        except Exception as error:  # noqa: BLE001 -- explicit failure, no model replay
+            info["worker_errors"]["ordinary_routing"] = (
+                type(error).__name__ + ": " + str(error)[:500]
+            )
+        with psycopg.connect(dsn) as connection:
+            confirmations = connection.execute(
+                "SELECT c.id FROM platform_agent.action_confirmations c "
+                "JOIN platform_conversation.heads v ON v.id=c.conversation_id "
+                "WHERE v.mode='runtime' AND NOT EXISTS ("
+                "SELECT 1 FROM platform_agent.action_executions e WHERE e.invocation_id=c.id) "
+                "ORDER BY c.id"
+            ).fetchall()
+        for (identifier,) in confirmations:
+            if identifier in attempted_actions:
+                continue
+            attempted_actions.add(identifier)
+            try:
+                invocation = runtime.confirmations.repository.get(identifier)
+                with gateway_for_claim(
+                    installation,
+                    api_port,
+                    (invocation.capability,),
+                    context_key,
+                    forward_key,
+                    mode="action",
+                ) as endpoint:
+                    delivered = ConversationActionDispatcher(
+                        runtime.execution,
+                        endpoint,
+                        context_key,
+                        profile=DshGatewayProfile.PLATFORM_FORWARDING_LINUX,
+                    ).dispatch(identifier)
+                info["ordinary_action_deliveries"][str(identifier)] = {
+                    "status": delivered.status,
+                    "code": delivered.code,
+                    "outcome_unknown": delivered.outcome_unknown,
+                    "gateway_payload_sha256": json.loads(GATEWAY_LOCK.read_text())[
+                        "payload_sha256"
+                    ],
+                }
+                if (
+                    delivered.status != "success"
+                    or delivered.code
+                    or delivered.outcome_unknown
+                ):
+                    raise ValueError("ordinary_action_delivery_unproven")
+            except Exception as error:  # noqa: BLE001 -- retain unknown delivery, never replay it
+                info["worker_errors"]["action:" + str(identifier)] = (
+                    type(error).__name__ + ": " + str(error)[:500]
+                )
         with psycopg.connect(dsn) as connection:
             rows = connection.execute(
                 "SELECT id FROM platform_agent.runtime_test_claims ORDER BY created_at"
@@ -553,7 +700,10 @@ def main() -> None:
             daemon=True,
         )
         worker.start()
-        print(json.dumps({"origin": origin, **info}), flush=True)
+        print(
+            json.dumps({"origin": origin, "fixture_pid": os.getpid(), **info}),
+            flush=True,
+        )
         try:
             uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
         finally:

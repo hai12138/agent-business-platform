@@ -223,3 +223,96 @@ not a newly repeated combined Chrome-to-PG or real external engine acceptance.
 The next ready action is coordinator cherry-pick of the entry checkpoint plus this
 narrow repair and combined validation. Mixed Query+Action execution and the S7
 reviewable design remain separate follow-up deliverables.
+
+
+## Follow-up: ordinary Conversation normalization and mixed execution — 2026-10-10
+
+The parent explicitly authorized the narrow ordinary-Conversation client repair after
+its P2 was found while validating the mixed Query/Action chain. Work continues on the
+same independent branch; `977d5a4` separately fixes the S7 design/split document only.
+Neither checkpoint integrates the coordinator's newer runtime/knowledge assembly.
+
+A new Action preparation previously sent string fields/comments unchanged while the
+existing Pydantic DTO stripped Unicode White_Space from their edges. The server could
+persist a valid offer and return 201, but the client's exact request comparison then
+rejected it and prevented Human confirmation. The repair normalizes only newly
+prepared Action editable defaults/fields, comment and idempotency key before local
+validation, POST and strict response comparison. It preserves interior content,
+Unicode composition, nonstring scalars, omitted/null fields, readonly facts, unknown
+field rejection and already retained request bodies. It does not relax response
+source checks or re-normalize a historical confirmation.
+
+Unicode handling matches the existing two server rules: Pydantic strips White_Space
+but retains FEFF and U+001C–U+001F; S3's Python required-value check additionally treats
+U+001C–U+001F as blank. JavaScript trim is not an equivalent substitute. The owning
+product change is limited to `conversation-runtime.ts` and its existing unit test.
+
+The isolated fixture now routes an explicit synthetic Action marker through the real
+ordinary Conversation router, retained Human confirmation, fixed Linux Gateway and
+S3 command admission. Query-selected Agent TEST evidence remains the only passing
+Agent evidence. Ordinary Action execution does not create an Agent passing result.
+Each unexecuted confirmation gets one Gateway attempt in this disposable fixture;
+unknown delivery is retained as an error, never automatically retried. Fixture-only
+resource logs record exact owned container IDs/ports without credential values.
+
+Final source verification: 90 focused client checks (50 added), full Web
+119 files / 1,516 tests, lint, TypeScript and build pass. The existing build chunk-size
+warning remains. Independent narrow review found no remaining P1/P2; source diff
+checks pass. The fixture has 16 passing unit checks.
+
+Real HTTP/PG/Gateway evidence is saved separately in
+`.local/test-lifecycle/action-http-normalization-final.result.json`, with source hashes
+in the matching `.sources.json` / `.verification.json`; all eight tracked hashes were
+unchanged during execution. Raw Unicode and normalized requests recover the same
+message/offer/confirmation under the same key; semantic input changes return 409.
+Whitespace-only messages reject with 422; an optional whitespace-only field becomes
+an empty value under the existing contract. S3 retains normalized nonempty fields.
+Nonowner/false-confirmation/hash/revision denials and unconfirmed text/offers create
+no effects; lost confirmation response recovers the original invocation. The ordinary
+Start result is `succeeded`, Instance source is `conversation`, external synthetic
+effect count increases by one and Agent passing-result count increases by zero.
+Disabling TEST availability denies later ordinary Conversation and receipt reads.
+
+Final isolated Chrome passes against the actual App, HTTP API, new PostgreSQL and
+fixed Gateway/S3 graph. Evidence:
+`.local/test-lifecycle-browser/real-api-20261010025031261-5ec0a94a/report.json`.
+The six recorded groups cover Business Query and Action publication, mixed Agent
+assembly/freeze/selected_query TEST/explicit enable, ordinary nonempty Unicode input,
+nonowner rejection, explicit confirmation with actual response-body loss and same-key
+recovery, pending-to-succeeded receipt, GET-only history recovery and disable denial.
+One confirmation/execution/effect is added; no Agent passing result is added. Page
+errors, unhandled rejections and external requests are empty. Source hashes are stable
+and the API artifact is unchanged. Two scoped screenshots were inspected; this is
+not human visual approval or a new full Figma comparison.
+
+The earlier Chrome attempt is retained at
+`.local/test-lifecycle-browser/real-api-20261010024847042-b28b162c/`: its runner omitted
+the real page's explicit “选择其他能力” step when switching from Query to Action on
+the same page. The helper was repaired and a fresh database was used; no assertion
+was weakened or product source changed to accommodate the test.
+
+Final fixture checks: 16 unit tests, Ruff, format check and scoped mypy pass. All
+owned HTTP/browser API processes and PostgreSQL/Gateway containers were stopped and
+verified absent; ports 18141/18143 have no listeners. Exact owned IDs/ports and
+created/removed correspondence are recorded in
+`.local/test-lifecycle/normalized-action-http-resources.json` and
+`normalized-action-browser-final-cleanup.json`; the first browser attempt has its
+own cleanup record. The earlier disconnected residue was matched to its synthetic
+users before targeted cleanup; no shared database, old volume or existing browser
+profile was touched. The worktree also retains the earlier failure evidence.
+
+Handoff: `PASS_WITH_LIMITATIONS`. The only product change is the two-file client
+repair; supporting changes are the three isolated Python fixture/smoke/unit tools,
+two browser runner files and this task record. No backend product, shared assembly,
+contract, grant, migration, dependency or protected path changed. No push/PR.
+
+Real HTTP/PostgreSQL/Gateway/S3 acceptance here uses synthetic IdP, model and external
+Workflow ports. Chrome covers ordinary Start Action with nonempty normalized string
+fields; TaskAction comments and other field types have client unit/DTO checks,
+not new ordinary Task Action HTTP/browser execution evidence. Same-Human mid-flight grant revocation, attachments, real
+Flowable/model/channel operation, Action-only TEST pass and PROD are not claimed.
+Extra Knowledge keeps its prior failure-closed UI boundary: the coordinator confirmed
+its newer processing journal is not an Agent knowledge execution port. These checks
+are against this independent source/artifact, not combined acceptance with the
+coordinator's newer runtime/knowledge/Modal commits. Next ready: coordinator review,
+cherry-pick and focused combined validation; S7-A0 stays with coordinator integration.
