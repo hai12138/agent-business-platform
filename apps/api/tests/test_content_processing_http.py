@@ -21,7 +21,7 @@ from test_content_processing_postgres import Fixture, observed
 from test_content_processing_postgres import governance as governance
 from test_model_credential_ingress import assert_private, request
 
-from agent_platform_api.main import create_app
+from agent_platform_api import main
 
 pytestmark = [pytest.mark.integration, pytest.mark.skipif(DSN is None, reason="owned PG required")]
 
@@ -30,7 +30,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.skipif(DSN is None, reason="o
 def application(governance: Fixture, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PLATFORM_DATABASE_URL", governance.scenario.dsn)
     monkeypatch.delenv("PLATFORM_CAPABILITY_RUNTIME", raising=False)
-    return create_app(access_application=governance.scenario.secured.access)
+    monkeypatch.setattr(
+        main,
+        "build_access_application_from_environment",
+        lambda: governance.scenario.secured.access,
+    )
+    return main.create_production_app()
 
 
 def path(g: Fixture) -> str:
@@ -387,3 +392,28 @@ def test_actual_loopback_http_cancel_and_get_receipt(governance: Fixture, applic
         thread.join(5)
         listener.close()
         assert not thread.is_alive()
+
+
+def test_unconfigured_production_processing_errors_are_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PLATFORM_DATABASE_URL", raising=False)
+    monkeypatch.setattr(main, "build_access_application_from_environment", lambda: None)
+    app = main.create_production_app()
+    base = f"/v1/knowledge-assets/{uuid4()}/ingestions/{uuid4()}/processing"
+    for method, suffix in (
+        ("GET", ""),
+        ("POST", ""),
+        ("POST", "/cancel"),
+        ("GET", f"/command-receipts/{uuid4()}"),
+    ):
+        assert call(app, base + suffix, method)[0] == 503
+
+
+def test_production_malformed_processing_ids_fail_privately(
+    governance: Fixture, application
+) -> None:
+    base = path(governance)
+    assert call(application, base.replace(str(governance.asset), "invalid"))[0] == 422
+    assert call(application, base + "/command-receipts/invalid")[0] == 422
+    assert governance.repository.state(governance.intent).state_revision == 1

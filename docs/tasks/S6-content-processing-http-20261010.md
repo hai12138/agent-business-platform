@@ -66,3 +66,11 @@ Post-fix independent UI review replaced its earlier FAIL with PASS_WITH_LIMITATI
 no remaining confirmed P0/P1/P2 in the reviewed slice. The full current Web suite and
 Vite build also pass (existing chunk-size warning retained); this is before pending
 Business/Agent and directory integrations, which retain their own review blockers.
+
+Production-entry follow-up: all 26 processing HTTP cases now build
+`create_production_app` directly with the synthetic verifier/current real PostgreSQL
+AccessApplication, including the actual loopback server case. Added no-auth configuration
+503 and malformed-ID 422 privacy checks. All passed; scoped Ruff passed. Separately,
+34 existing access HTTP/mount/PostgreSQL tests passed after the integrated middleware
+change. This strengthens factory evidence without introducing a live IdP or engine claim.
+Logs: `processing-production-factory-20261010.*`, `integrated-access-http-20261010.*`.
