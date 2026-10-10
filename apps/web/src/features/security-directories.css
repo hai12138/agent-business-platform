@@ -1,0 +1,10 @@
+.security-stable-id{display:block;font-size:12px;overflow-wrap:anywhere;line-height:1.6}
+.security-metadata-text{overflow-wrap:anywhere;white-space:normal}
+.security-directory-paging{margin-top:16px}
+.security-directory-paging .pagination{flex-wrap:wrap}
+.security-directory-facts{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr);gap:10px 16px;margin:16px 0}
+.security-directory-facts dt{color:var(--text-secondary,#667085)}
+.security-directory-facts dd{margin:0;overflow-wrap:anywhere}
+.security-directory-org-grid{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2fr);gap:20px;align-items:start}
+.security-directory-org-grid .organization-tree{margin-top:16px}
+@media(max-width:1000px){.security-directory-org-grid{grid-template-columns:1fr}}

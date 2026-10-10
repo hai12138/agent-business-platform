@@ -1,0 +1,99 @@
+import {accessToken,platformId,type MemoryAccessToken} from './access';
+import {DataError} from './contracts';
+import {HttpRepository} from './http';
+
+export type OrganizationStatus='enabled'|'disabled'|'archived';
+export interface DirectoryPage<T>{items:T[];next_offset:number|null}
+export interface DirectoryWindow{limit:number;offset:number}
+export interface HumanUser {id:string;status:'enabled'|'disabled';principal_kind:'human';created_at:string;updated_at:string}
+export interface IdentityProvider {id:string;name:string;issuer:string;status:'enabled'|'disabled';created_at:string;updated_at:string}
+export interface HumanIdentityBinding {id:string;platform_user_id:string;identity_provider_id:string;subject:string;status:'enabled'|'unbound';created_at:string;unbound_at:string|null}
+export interface Organization {id:string;name:string;code:string;status:OrganizationStatus;created_at:string;updated_at:string}
+export interface OrganizationUnit extends Organization {organization_id:string;parent_id:string|null;sort_order:number}
+export interface HumanMembership {id:string;platform_user_id:string;organization_unit_id:string;membership_type:string;status:'active'|'inactive';is_primary:boolean;effective_from:string;effective_to:string|null;created_at:string;updated_at:string}
+export const directoryOffsetLimit=10000;
+export const initialDirectoryWindow:DirectoryWindow={limit:50,offset:0};
+const invalid=()=>new DataError('validation','目录响应不符合公开合同，请重新读取');
+function closed(value:unknown,keys:string[]):Record<string,unknown>{
+ if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();
+ const row=value as Record<string,unknown>;
+ if(Object.keys(row).length!==keys.length||keys.some(key=>!Object.hasOwn(row,key)))throw invalid();
+ return row;
+}
+function text(value:unknown):string{if(typeof value!=='string')throw invalid();return value;}
+function time(value:unknown):string{const result=text(value);if(!Number.isFinite(Date.parse(result)))throw invalid();return result;}
+function nullableTime(value:unknown):string|null{return value===null?null:time(value);}
+function status<T extends string>(value:unknown,allowed:readonly T[]):T{if(!allowed.includes(value as T))throw invalid();return value as T;}
+const organizationKeys=['id','name','code','status','created_at','updated_at'];
+function organizationFields(row:Record<string,unknown>):Organization{return {id:platformId(row.id),name:text(row.name),code:text(row.code),status:status(row.status,['enabled','disabled','archived']),created_at:time(row.created_at),updated_at:time(row.updated_at)};}
+function organization(value:unknown):Organization{return organizationFields(closed(value,organizationKeys));}
+function unit(value:unknown,organizationId:string):OrganizationUnit{
+ const row=closed(value,[...organizationKeys,'organization_id','parent_id','sort_order']);
+ if(row.organization_id!==organizationId||typeof row.sort_order!=='number'||!Number.isSafeInteger(row.sort_order))throw invalid();
+ return {...organizationFields(row),organization_id:platformId(row.organization_id),parent_id:row.parent_id===null?null:platformId(row.parent_id),sort_order:row.sort_order};
+}
+function human(value:unknown):HumanUser{const row=closed(value,['id','status','principal_kind','created_at','updated_at']);if(row.principal_kind!=='human')throw invalid();return {id:platformId(row.id),status:status(row.status,['enabled','disabled']),principal_kind:'human',created_at:time(row.created_at),updated_at:time(row.updated_at)};}
+function provider(value:unknown):IdentityProvider{const row=closed(value,['id','name','issuer','status','created_at','updated_at']);return {id:platformId(row.id),name:text(row.name),issuer:text(row.issuer),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at),updated_at:time(row.updated_at)};}
+function binding(value:unknown,userId:string):HumanIdentityBinding{
+ const row=closed(value,['id','platform_user_id','identity_provider_id','subject','status','created_at','unbound_at']);if(row.platform_user_id!==userId)throw invalid();
+ return {id:platformId(row.id),platform_user_id:platformId(row.platform_user_id),identity_provider_id:platformId(row.identity_provider_id),subject:text(row.subject),status:status(row.status,['enabled','unbound']),created_at:time(row.created_at),unbound_at:nullableTime(row.unbound_at)};
+}
+function membership(value:unknown,userId:string):HumanMembership{
+ const row=closed(value,['id','platform_user_id','organization_unit_id','membership_type','status','is_primary','effective_from','effective_to','created_at','updated_at']);
+ if(row.platform_user_id!==userId||typeof row.is_primary!=='boolean')throw invalid();
+ return {id:platformId(row.id),platform_user_id:platformId(row.platform_user_id),organization_unit_id:platformId(row.organization_unit_id),membership_type:text(row.membership_type),status:status(row.status,['active','inactive']),is_primary:row.is_primary,effective_from:time(row.effective_from),effective_to:nullableTime(row.effective_to),created_at:time(row.created_at),updated_at:time(row.updated_at)};
+}
+function rows<T extends {id:string}>(value:unknown,parse:(value:unknown)=>T):T[]{
+ if(!Array.isArray(value))throw invalid();const result=value.map(parse);if(new Set(result.map(row=>row.id)).size!==result.length)throw invalid();return result;
+}
+export function directoryQuery(window:DirectoryWindow=initialDirectoryWindow):string{
+ if(!Number.isSafeInteger(window.limit)||window.limit<1||window.limit>100||!Number.isSafeInteger(window.offset)||window.offset<0||window.offset>directoryOffsetLimit)throw new DataError('validation','目录窗口超出允许范围，请从首页重新读取');
+ return '?limit='+window.limit+'&offset='+window.offset;
+}
+export function directoryCanContinue(page:DirectoryPage<unknown>):boolean{return page.next_offset!==null&&page.next_offset<=directoryOffsetLimit;}
+function page<T extends {id:string}>(value:unknown,window:DirectoryWindow,parse:(value:unknown)=>T):DirectoryPage<T>{
+ const result=closed(value,['items','next_offset']),next=result.next_offset;
+ if(next!==null&&(typeof next!=='number'||!Number.isSafeInteger(next)||next!==window.offset+window.limit))throw invalid();
+ const items=rows(result.items,parse);if(items.length>window.limit)throw invalid();
+ return {items,next_offset:next as number|null};
+}
+function required(value:string):string{if(!value.trim())throw new DataError('validation','名称和编码不能为空');return value.trim();}
+
+/** Public platform DTOs only. No provider lookup, inferred profile, grants or preview fallback. */
+export class SecurityDirectoryClient {
+ constructor(private http:Pick<HttpRepository,'request'>=new HttpRepository(import.meta.env.VITE_API_BASE_URL??'/api'),private token:MemoryAccessToken=accessToken){}
+ private async request(path:string,method='GET',body?:unknown):Promise<unknown>{
+  const generation=this.token.sessionSnapshot();if(!this.token.read())throw new DataError('permission','会话已过期，请重新登录');
+  const result=await this.http.request(path,method,body);
+  if(generation!==this.token.sessionSnapshot()||!this.token.read())throw new DataError('permission','会话已变化，请重新读取');
+  return result;
+ }
+ private changed<T>(value:T):T{this.token.recheck();return value;}
+ async users():Promise<HumanUser[]>{return rows(await this.request('/platform-users'),human);}
+ async user(id:string):Promise<HumanUser>{const result=human(await this.request('/platform-users/'+platformId(id)));if(result.id!==id)throw invalid();return result;}
+ async createUser():Promise<HumanUser>{const result=human(await this.request('/platform-users','POST'));if(result.status!=='enabled')throw invalid();return this.changed(result);}
+ async setUserStatus(id:string,value:HumanUser['status']):Promise<HumanUser>{const result=human(await this.request('/platform-users/'+platformId(id),'PATCH',{status:status(value,['enabled','disabled'])}));if(result.id!==id||result.status!==value)throw invalid();return this.changed(result);}
+ async providers(window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<IdentityProvider>>{return page(await this.request('/identity-providers'+directoryQuery(window)),window,provider);}
+ async bindings(userId:string,window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<HumanIdentityBinding>>{return page(await this.request('/platform-users/'+platformId(userId)+'/identity-bindings'+directoryQuery(window)),window,value=>binding(value,userId));}
+ async organizations(window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<Organization>>{return page(await this.request('/organizations'+directoryQuery(window)),window,organization);}
+ async roots(organizationId:string,window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<OrganizationUnit>>{
+  return page(await this.request('/organizations/'+platformId(organizationId)+'/units'+directoryQuery(window)),window,value=>{const result=unit(value,organizationId);if(result.parent_id!==null)throw invalid();return result;});
+ }
+ async descendants(organizationId:string,unitId:string):Promise<OrganizationUnit[]>{platformId(organizationId);return rows(await this.request('/organization-units/'+platformId(unitId)+'/descendants'),value=>{const result=unit(value,platformId(organizationId));if(result.id===unitId)throw invalid();return result;});}
+ async memberships(userId:string):Promise<HumanMembership[]>{return rows(await this.request('/platform-users/'+platformId(userId)+'/organization-memberships'),value=>membership(value,userId));}
+ async createOrganization(name:string,code:string):Promise<Organization>{const body={name:required(name),code:required(code)};const result=organization(await this.request('/organizations','POST',body));if(result.name!==body.name||result.code!==body.code||result.status!=='enabled')throw invalid();return this.changed(result);}
+ async setOrganizationStatus(id:string,value:OrganizationStatus):Promise<Organization>{const result=organization(await this.request('/organizations/'+platformId(id),'PATCH',{status:status(value,['enabled','disabled','archived'])}));if(result.id!==id||result.status!==value)throw invalid();return this.changed(result);}
+ async createUnit(organizationId:string,name:string,code:string,parentId:string|null,sortOrder:number):Promise<OrganizationUnit>{
+  if(!Number.isSafeInteger(sortOrder))throw new DataError('validation','排序值必须是整数');
+  const body={name:required(name),code:required(code),parent_id:parentId===null?null:platformId(parentId),sort_order:sortOrder};
+  const result=unit(await this.request('/organizations/'+platformId(organizationId)+'/units','POST',body),organizationId);
+  if(result.parent_id!==parentId||result.name!==body.name||result.code!==body.code||result.sort_order!==sortOrder||result.status!=='enabled')throw invalid();return this.changed(result);
+ }
+ async setUnitStatus(row:OrganizationUnit,value:OrganizationStatus):Promise<OrganizationUnit>{platformId(row.organization_id);const result=unit(await this.request('/organization-units/'+platformId(row.id)+'/lifecycle','PATCH',{status:status(value,['enabled','disabled','archived'])}),row.organization_id);if(result.id!==row.id||result.status!==value)throw invalid();return this.changed(result);}
+ async moveUnit(row:OrganizationUnit,parentId:string|null):Promise<OrganizationUnit>{
+  platformId(row.organization_id);if(parentId===row.id)throw new DataError('validation','组织单元不能移动到自身');
+  const result=unit(await this.request('/organization-units/'+platformId(row.id)+'/parent','PATCH',{parent_id:parentId===null?null:platformId(parentId)}),row.organization_id);
+  if(result.id!==row.id||result.parent_id!==parentId)throw invalid();return this.changed(result);
+ }
+}
+export const securityDirectory=new SecurityDirectoryClient();
