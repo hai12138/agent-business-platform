@@ -15,6 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.security_directory.http import is_directory_read
+from agent_platform_api.security_maintenance.http import is_maintenance_path as _maintenance_path
 
 from .application import AccessApplication, Operation
 from .domain import AuthorizationDecision, DecisionEffect
@@ -96,6 +97,7 @@ class AccessMiddleware:
         if (
             private or _processing_control_path(path)
             or is_directory_read(scope.get("method", ""), path)
+            or _maintenance_path(path)
         ):
             original_send = send
 
@@ -429,6 +431,17 @@ def _processing_control_path(path: str) -> bool:
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    # Authenticate first; the dedicated service applies exact Human and target gates.
+    if method in ("GET", "PUT"):
+        for metadata_collection, metadata_suffix in (
+            ("platform-users", "profile"),
+            ("organizations", "metadata"),
+            ("organization-units", "metadata"),
+        ):
+            metadata = re.fullmatch(rf"/v1/{metadata_collection}/([^/]+)/{metadata_suffix}", path)
+            if metadata is not None:
+                UUID(metadata.group(1))
+                return _Route(None)
     # Bounded directories retain current parent/row authority inside SecurityDirectory.
     if is_directory_read(method, path):
         if directory_parent := re.fullmatch(

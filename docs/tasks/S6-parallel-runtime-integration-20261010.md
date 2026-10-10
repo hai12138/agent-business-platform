@@ -197,3 +197,47 @@ authority/runtime/assembly seams. No PROD operation, actual grant, external Chan
 promotion follows from these design assignments. Security `903cf01` plus five exact shared
 patches passed independent review and is next for serial integration; its connection cleanup
 patch is required before claiming the delivered deferred-commit/PG evidence.
+
+## Human metadata and shared production composition checkpoint
+
+Security `903cf01` is integrated as `31a93d8`; Unicode code-point correction `165dcc0`
+is integrated as `563bd7e`. The five reviewed security patches are now applied to the
+shared factory, exact authenticated routes, independent profile catalog/facts, connection
+ownership, migration registration and contract. Directory and processing privacy headers
+remain combined with maintenance; credential-only body limits and redaction are unchanged.
+The fixed 111-action initialization plan still grants no profile read/update. Additive 0065
+is pinned to the security owner's fixed commit; protected 0060 is still excluded.
+
+The connection context now closes owned psycopg connections even when deferred commit
+raises; borrowed ownership, transaction latch and LastAdministrator error mapping remain.
+No existing data was backfilled, no real grants were applied and no actual user profile
+was written. Human contact profiles are optional; the required phone is enforced only
+when an authorized Human explicitly creates/edits that separate profile.
+
+Four new tests use actual `create_production_app`, its real middleware/services and fresh
+random databases on main's owned synthetic PostgreSQL server. Authentication is the
+existing synthetic verifier, not live SSO. They verify independent profile grants, exact
+revision receipts/history and contact-free Outbox facts, metadata CAS against legacy
+writes, six private GET/PUT routes, safe 401/403/422/503, and unconfigured failure. A legacy
+enabled no-op increments revision and invalidates stale metadata; disabling an organization
+rejects even a current revision with 403. The initial test incorrectly expected 409 after
+disable, was rejected by independent review, then corrected without changing product gates.
+A new route-loop name collision was also corrected, preserving file line endings.
+
+After those fixes, combined backend validation passes **270 tests**, with **14 explicitly
+skipped** security-owner PG cases reserved for separate port 55438. This includes new
+production composition, metadata service/authority/HTTP/cleanup, migration registration,
+directory composition, processing HTTP, existing access HTTP/PG and Workflow lifecycle PG.
+The skipped cases are not reported as main-run successes; owner 903cf01 retains its earlier
+14 real-PG evidence with the same closing patch. Shared/source strict mypy (13 files),
+scoped Ruff and baseline validation pass. Joint Web passes **126 files / 1810 tests**,
+nonincremental TypeScript, full ESLint and Vite build (existing chunk warning only).
+
+Evidence lives in ignored `maintenance-joint-backend-20261010.*`,
+`maintenance-production-composition-fixed-20261010.*`,
+`maintenance-composed-types-fixed-20261010.*` and `metadata-joint-*-20261010.*` logs.
+The Mac transport interruption retained the exact HEAD and dirty state; actual commands
+verified both before continuation. Independent shared-source review found no remaining
+confirmed P0/P1/P2. The 41/42/9/5/2 protection groups remain unchanged. Next is the security
+owner's Chrome-to-real-PG run from the fixed integrated source; this checkpoint does not
+claim that browser run, real IdP login, real Flowable/model/Knowledge execution or V1 acceptance.

@@ -118,6 +118,7 @@ from .persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
 from .persistence.runtime_people import PostgresRuntimePeople
 from .persistence.runtime_repository import PostgresRuntimeRepository
 from .persistence.security_directory_repository import PostgresSecurityDirectoryRepository
+from .persistence.security_maintenance_repository import PostgresSecurityMaintenanceRepository
 from .persistence.task_command_repository import PostgresTaskCommandRepository
 from .persistence.task_repository import PostgresTaskRepository
 from .persistence.turn_repository import PostgresTurnRepository
@@ -140,6 +141,8 @@ from .runtime.task_action_service import TaskActionService
 from .runtime.task_service import HumanTaskService
 from .security_directory.api import router as security_directory_router
 from .security_directory.service import SecurityDirectory
+from .security_maintenance.api import router as security_maintenance_router
+from .security_maintenance.service import SecurityMaintenance
 
 
 class HealthResponse(TypedDict):
@@ -217,6 +220,7 @@ def create_app(
     application.include_router(access_router)
     application.include_router(machine_router)
     application.include_router(security_directory_router)
+    application.include_router(security_maintenance_router)
     application.include_router(modeling_router)
     application.include_router(runtime_router)
     application.include_router(integration_router)
@@ -278,6 +282,9 @@ def create_app(
     if access_application is not None:
         application.state.access_application = access_application
         if database_url:
+            application.state.security_maintenance = SecurityMaintenance(
+                access_application, PostgresSecurityMaintenanceRepository(database_url)
+            )
             application.state.security_directory = SecurityDirectory(
                 access_application, PostgresSecurityDirectoryRepository(database_url)
             )

@@ -42,6 +42,11 @@ MODELING_ACTIONS: tuple[ActionDefinition, ...] = tuple(
 ACTION_CATALOG: tuple[ActionDefinition, ...] = (
     ADMIN_ACTIONS
     + MODELING_ACTIONS
+    # Human profile PII is independently granted; never extend bootstrap/ADMIN_ACTIONS.
+    + tuple(
+        ActionDefinition(PermissionDomain.PLATFORM, "platform_user_profile", action)
+        for action in ("read", "update")
+    )
     + tuple(
         ActionDefinition(PermissionDomain.PLATFORM, resource_type, action)
         for resource_type, actions in (

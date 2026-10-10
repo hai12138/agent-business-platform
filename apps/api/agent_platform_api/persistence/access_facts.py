@@ -32,6 +32,9 @@ _RESOURCE_QUERIES = {
     "business_definition": """SELECT id, owner_id AS platform_user_id
         FROM platform_business.businesses WHERE id = %s""",
     "platform_user": "SELECT id, status FROM platform_identity.platform_users WHERE id = %s",
+    # Profile ownership is the existing typed Human, including before a profile exists.
+    "platform_user_profile": """SELECT id, id AS platform_user_id
+        FROM platform_identity.platform_users WHERE id = %s""",
     "identity_provider": "SELECT id FROM platform_identity.identity_providers WHERE id = %s",
     "identity_binding": """SELECT id, platform_user_id FROM platform_identity.identity_bindings
         WHERE id = %s""",
@@ -216,6 +219,9 @@ class PostgresPrincipalDirectory:
             # Runtime resources require their future authoritative directory, never invented facts.
             return missing
         if resource_id is None:
+            # No profile collection authority: only exact, persisted Human targets are valid.
+            if resource_type == "platform_user_profile":
+                return missing
             return ResourceFacts(
                 resource_type,
                 domain,

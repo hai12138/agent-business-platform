@@ -117,13 +117,14 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 63
+    assert len(plan) == 64
     assert [int(Path(name).name[:4]) for name, _ in plan] == [
         *range(1, 60),
         61,
         62,
         63,
         64,
+        65,
     ]
 
 

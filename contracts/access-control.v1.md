@@ -178,6 +178,91 @@ or contact an external provider. Only existing platform-owned tables are queried
 password, token, credential reference value, raw claim bundle or provider-private data
 is selected. Existing mutation routes, last-administrator rules and history are retained.
 
+## Human profile and versioned organization metadata — S6
+
+Authority: the ordinary technical/interface design authorization recorded in the V1
+reuse-first plan and the coordinated acceptance in
+`docs/tasks/S6-security-metadata-revisions-20261010.md`. These additive endpoints operate
+only on platform-owned metadata. They never authenticate, bind, merge, activate, assign
+roles or change organization membership. Existing identity and organization DTOs remain
+unchanged. No existing grant, ADMIN_ACTIONS, bootstrap or fixed test-admin plan is extended.
+
+All six endpoints require a current enabled Human actor. A Service Identity is denied
+with `human_required` even if a supplied policy would otherwise allow its action.
+
+| Path | GET gates and closed response | PUT gates and closed body |
+| --- | --- | --- |
+| `/v1/platform-users/{user_id}/profile` | Exact typed Human `platform_user/read` plus independent `platform_user_profile/read`; `{platform_user_id,revision,profile,updated_at}` | Same Human parent read plus independent `platform_user_profile/update`; `{expected_revision,profile}` |
+| `/v1/organizations/{organization_id}/metadata` | Current exact `organization/read`; existing Organization DTO plus `revision` | Current exact organization read and update; `{expected_revision,name,code}` |
+| `/v1/organization-units/{unit_id}/metadata` | Current exact `organization_unit/read`; existing Unit DTO plus `revision` | Current exact Unit read and update; `{expected_revision,name,code,sort_order}` |
+
+The new profile resource has two Platform catalog actions, read and update. Its resource
+ID and typed owner are the persisted Human ID even before profile creation. It has no
+organization scope facts and no collection action. SELF requires the same typed Human;
+explicit_resources uses exact Human IDs; environment is the trusted server environment;
+matching DENY and missing required facts keep their existing precedence. Basic-user read
+alone does not expose contact attributes. The main User DTO/list does not join profiles.
+
+An absent profile has `profile:null, revision:0, updated_at:null`. A present profile is the
+closed `{name,username,phone,email}` object. Name and username are trimmed Unicode text,
+1–128 characters; ASCII controls (below 32 and DEL 127) are forbidden. Username uniqueness
+is exact and case-sensitive, with no normalization, identity lookup or login meaning.
+Phone is required only when explicitly creating/updating this optional profile: a trimmed
+string of 7–15 ASCII digits with optional leading `+`. Existing profile-less users remain
+valid with no backfill. Email is null or trimmed text up to 254 characters, no ASCII
+controls, with bounded `local@host.suffix` syntax. There is no ownership, verification,
+DNS, delivery or recovery claim. No department, role, lifecycle, external claim or
+identity binding field is accepted. Raw input caps before normalization are 256 characters
+for name/username/code, 64 for phone and 512 for email. PII values are not echoed by input
+validation errors.
+
+Organization/Unit name and code use the same trimmed 1–128-character label rule. Unit
+sort_order is a strict signed 32-bit integer. Metadata PUT never changes status, parent,
+organization, membership or permissions. Existing authorized administrative inspection
+and metadata editing of disabled/archived organizations retain current lifecycle rules;
+a disabled Human profile is readable with permission but cannot be edited.
+
+Revisions are exact integers, not timestamps: profile initial expected_revision is 0;
+existing profile/Organization/Unit expected_revision is at least 1 and below 1000000000.
+The stored revision starts at 1 and each matching update, including a no-op, increments
+by exactly one. A stale revision returns 409 without effects. Stored revision 1000000000
+is readable but cannot be edited. DB-managed revision fields cannot be supplied as a
+write assignment. Organization/Unit legacy lifecycle and move routes also increment this
+revision by trigger, so their updates invalidate old metadata drafts. Those legacy routes
+still have their original non-CAS command contracts; this extension does not retrofit an
+expected_revision requirement or claim their draft conflict protection.
+
+All new reads and writes use the current authenticated transaction and security latch.
+Successful writes return the stored DTO/revision receipt; confirmation is never inferred
+from a submitted draft. Metadata history is immutable and retains aggregate ID/type,
+revision, operation, changed field names, actor, trace and transaction, without contact
+values. The profile Outbox uses only Human ID, revision and changed field names; existing
+Organization/Unit Outbox behavior remains. History/Outbox failure rolls back the mutation.
+Existing last-administrator and identity lifecycle enforcement are unchanged.
+
+Queries are forbidden. Bodies reject unknown fields and type coercion. Malformed input
+returns bounded 422; current revision/unique-alias-or-code/disabled-Human conflict returns
+bounded 409; a missing target after authority resolution returns 404. Authentication,
+authorization and unavailable storage retain safe 401/403/503 behavior. Profile and metadata
+paths, including failed methods and suffixes, carry `Cache-Control: no-store` and
+`Pragma: no-cache` on success and errors. Privacy classification changes response headers
+only; general request-size limits remain separate from credential-specific limits.
+
+Clients retain drafts on 409 and offer an explicit read of the latest record. They do not
+automatically rebase or retry writes. After a missing/invalid response, the outcome remains
+unknown until a current authorized GET is checked; recheck itself performs no write.
+Session changes invalidate pending drafts and late responses. Users confirm an immutable
+target/revision/field snapshot before each PUT. Phone/email summaries are masked; full
+editable data requires the independently authorized exact-profile read.
+
+Migration 0065 is additive, with no contacts/grants/identity backfill. Its guarded down
+is only for an empty isolated installation: it acquires all affected source/history
+tables with ACCESS EXCLUSIVE NOWAIT before checking and holds those locks through DDL.
+An in-flight writer causes migration-busy failure; accepted profiles, revision history or
+advanced revisions prohibit destructive downgrade. Operational rollback withdraws the
+new routes/UI while retaining profile/history/version facts. No migration is executed
+at API startup, and no real security write is authorized by this contract.
+
 ## Writes, version and rollback
 
 Approved CR-S5-001 A1+A2 adds finite Platform catalog entries `business_publication`

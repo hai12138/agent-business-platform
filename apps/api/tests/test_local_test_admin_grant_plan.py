@@ -19,7 +19,7 @@ from test_model_governance_domain import model
 from test_model_governance_http import scenario as scenario
 from test_runtime_postgres import runtime_database as runtime_database
 
-from agent_platform_api.authorization.catalog import ACTION_CATALOG
+from agent_platform_api.authorization.catalog import ACTION_CATALOG, ADMIN_ACTIONS
 from agent_platform_api.authorization.domain import (
     AuthorizationContext,
     DataScope,
@@ -37,6 +37,47 @@ pytestmark = [
 PLAN = json.loads(
     (Path(__file__).parents[2] / "web/src/data/local-test-admin-plan.json").read_text()
 )
+
+
+# Immutable 111-action plan approved before the independent Human-profile extension.
+# Source: local-test-admin-plan.json at 277bb3ae33996d31484e135954c725676b57277d.
+# Catalog growth cannot silently authorize additional local installation grants.
+_APPROVED_PLAN_ACTIONS = (
+    ("platform_user", ("read", "create", "update")),
+    ("identity_provider", ("read", "create", "update")),
+    ("identity_binding", ("read", "create", "delete")),
+    ("service_identity", ("read", "create", "update")),
+    ("service_identity_binding", ("read", "create", "delete")),
+    ("organization", ("read", "create", "update")),
+    ("organization_unit", ("read", "create", "update", "delete")),
+    ("organization_membership", ("read", "create", "update")),
+    ("external_organization_binding", ("read", "create")),
+    ("platform_role", ("read", "create", "update", "delete")),
+    ("business_role", ("read", "create", "update", "delete")),
+    ("platform_role_assignment", ("read", "assign", "revoke")),
+    ("business_role_assignment", ("read", "assign", "revoke")),
+    ("service_role_assignment", ("read", "assign", "revoke")),
+    ("permission_policy", ("read", "update")),
+    ("business_definition", ("read", "create", "update", "propose", "confirm", "bind", "freeze")),
+    ("business_publication", ("read", "test", "publish", "disable")),
+    ("agent_definition", ("read", "create", "update", "freeze")),
+    ("agent_test_runtime", ("read", "test", "deploy", "disable")),
+    ("data_source", ("read", "create", "update", "disable", "discover")),
+    (
+        "enterprise_capability",
+        ("read", "create", "update", "review", "test", "publish", "disable", "deprecate"),
+    ),
+    ("data_egress_policy", ("read", "update")),
+    ("model_registry", ("read", "create", "update", "disable", "test_connection")),
+    ("model_credential", ("read", "provision", "use", "revoke")),
+    ("model_policy", ("read", "create", "update")),
+    ("notification_channel", ("read", "create", "update", "publish", "disable")),
+    ("plugin_manifest", ("read", "create", "update", "publish", "disable")),
+    ("file", ("read", "create", "disable")),
+    ("knowledge_asset", ("read", "create", "update", "ingest", "disable")),
+    ("workflow_deployment", ("deploy",)),
+)
+_PROFILE_ACTIONS = {("platform_user_profile", action) for action in ("read", "update")}
 
 
 def plan():
@@ -78,15 +119,23 @@ def install(v: GrantFixture):
     v.unchanged()
 
 
-def test_fixed_plan_matches_current_catalog_and_preserves_tester_deny_and_environment(grants):
+def test_fixed_plan_stays_frozen_and_preserves_tester_deny_and_environment(grants):
     v = grants
     expected = {
+        (resource_type, action)
+        for resource_type, actions in _APPROVED_PLAN_ACTIONS
+        for action in actions
+    }
+    catalog = {
         (row.resource_type, row.action)
         for row in ACTION_CATALOG
         if row.domain is PermissionDomain.PLATFORM
     }
     actual = {(p["resource_type"], p["action"]) for p in plan()}
-    assert actual == expected and len(actual) == 111 and len(PLAN) == 30
+    assert actual == expected and len(actual) == len(plan()) == 111 and len(PLAN) == 30
+    assert catalog == expected | _PROFILE_ACTIONS
+    assert actual.isdisjoint(_PROFILE_ACTIONS)
+    assert {(row.resource_type, row.action) for row in ADMIN_ACTIONS}.isdisjoint(_PROFILE_ACTIONS)
     install(v)
     secured = v.source.secured
     snapshot = secured.store.policy_snapshot()

@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -58,7 +58,8 @@ def platform_connection(
             connection.row_factory = previous
         return
     try:
-        with psycopg.connect(dsn, row_factory=row_factory) as connection:
+        # Driver __exit__ may raise at deferred commit before closing the connection.
+        with closing(psycopg.connect(dsn, row_factory=row_factory)) as connection, connection:
             with connection.cursor(row_factory=tuple_row) as cursor:
                 row = cursor.execute(
                     "SELECT to_regclass(%s)", ("platform_access.state",)
