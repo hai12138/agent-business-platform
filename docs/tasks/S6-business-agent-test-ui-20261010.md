@@ -316,3 +316,19 @@ its newer processing journal is not an Agent knowledge execution port. These che
 are against this independent source/artifact, not combined acceptance with the
 coordinator's newer runtime/knowledge/Modal commits. Next ready: coordinator review,
 cherry-pick and focused combined validation; S7-A0 stays with coordinator integration.
+
+## Unicode length follow-up — 2026-10-10
+
+Independent review found that frontend UTF-16 length rejected valid non-BMP field
+values and prevented recovery of a historical 251-emoji Task comment. New Action
+field validation and retained comment/message reads now count Unicode code points,
+matching Python/Pydantic. Existing normalization, original retained request/key,
+NUL rejection, ASCII Action keys, ownership and upper limits remain unchanged.
+
+Thirteen additional cases cover emoji/CJK extension characters, combining sequences,
+field min/max/global limits, 500/501-point comments, 16000/16001-point messages and
+lost confirmation recovery with identical body/key. The pre-fix focused run reproduced
+seven failures. After the fix, five focused files / 106 tests, full Web TypeScript,
+changed-file ESLint and diff checks passed; an independent root run of the runtime
+file passed all 85 tests. No new database or browser claim is made for this narrow
+client correction. This checkpoint is isolated from S7 governance implementation.

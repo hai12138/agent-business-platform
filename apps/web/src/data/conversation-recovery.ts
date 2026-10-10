@@ -34,7 +34,7 @@ export async function readRetainedMessages(transport: RecoveryTransport, convers
     if (!Array.isArray(rows) || rows.length > 100) throw invalid();
     for (const value of rows) {
       const row = object(value), id = platformId(row.id);
-      if (row.conversation_id !== conversationId || row.owner_id !== ownerId || row.role !== 'user' || typeof row.text !== 'string' || !row.text.trim() || row.text.length > 16000 || ids.has(id)) throw invalid();
+      if (row.conversation_id !== conversationId || row.owner_id !== ownerId || row.role !== 'user' || typeof row.text !== 'string' || !row.text.trim() || Array.from(row.text).length > 16000 || ids.has(id)) throw invalid();
       ids.add(id); messages.push({ id, turnId: platformId(row.turn_id), text: row.text });
     }
     if (rows.length < 100) return messages;
@@ -57,7 +57,7 @@ function readOffer(value: unknown, conversationId: string, turnId: string, owner
   let prepared: ActionPreparation;
   if (target.kind === 'start') prepared = { ...shared, target: { kind: 'start', deployment_id: platformId(target.deployment_id) } };
   else {
-    if (typeof request.comment !== 'string' || request.comment.length > 500) throw invalid();
+    if (typeof request.comment !== 'string' || Array.from(request.comment).length > 500) throw invalid();
     prepared = { ...shared, target: { kind: 'task_action', task_id: platformId(target.task_id) }, expected_task_revision: positive(request.expected_task_revision), comment: request.comment, target_user_id: request.target_user_id === null ? null : platformId(request.target_user_id) };
   }
   return { id: platformId(row.id), integrityHash: hash(row.integrity_hash), conversationId, turnId, conversationRevision: revision, request: prepared, taskId: prepared.target.kind === 'task_action' ? prepared.target.task_id : undefined };

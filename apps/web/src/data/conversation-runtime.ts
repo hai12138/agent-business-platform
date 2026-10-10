@@ -296,7 +296,8 @@ function validateValue(field: RuntimeField, value: RuntimeValue): void {
     if (typeof value !== 'boolean') invalid();
   } else {
     if (typeof value !== 'string') return invalid();
-    if (value.includes('\0') || field.required && isBlankActionString(value) || value.length > 100000 || bounds.min_length !== null && value.length < bounds.min_length || bounds.max_length !== null && value.length > bounds.max_length) invalid();
+    const length = Array.from(value).length; // Match S3/Python code points, not UTF-16 units.
+    if (value.includes('\0') || field.required && isBlankActionString(value) || length > 100000 || bounds.min_length !== null && length < bounds.min_length || bounds.max_length !== null && length > bounds.max_length) invalid();
     if (field.field_type === 'choice' && !bounds.choices.includes(value)) invalid();
     if (field.field_type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) invalid();
     if (field.field_type === 'datetime' && (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value)))) invalid();

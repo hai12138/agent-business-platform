@@ -401,3 +401,103 @@ it('keeps normalized preparation stable on retry and does not rewrite an already
   expect(submission.snapshot.request).toEqual(retained.request);
   expect(posted[2]).toEqual({ offer_hash: retained.integrityHash, expected_conversation_revision: retained.conversationRevision, confirmed: true, idempotency_key: 'confirm-' + retained.id + '-' + retained.integrityHash });
 });
+
+// S3 uses Python len and the public DTOs use Unicode code points, not UTF-16 units or graphemes.
+it.each(['😀', '𠀀'])('counts non-BMP %s once for normalized Action field bounds', async value => {
+  const posted: ActionPreparation[] = [];
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => { posted.push(body as ActionPreparation); return offerResponse(body); } });
+  const view: OrdinaryInteraction = { kind: 'start', publicationId: id, deploymentId: id,
+    fields: [{ ...textField, validation: { ...validation, min_length: 1, max_length: 1 } }] };
+  const request = { expectedRevision: 2, idempotencyKey: 'unicode-field', fields: { [id]: '\u0085' + value + '\u3000' } };
+  const offer = await client.prepareOffer(id, id, view, request);
+  expect(offer.request.fields[id]).toBe(value);
+  const minimumTwo = { ...view, fields: [{ ...textField, validation: { ...validation, min_length: 2 } }] };
+  await expect(client.prepareOffer(id, id, minimumTwo, request)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.prepareOffer(id, id, view, { ...request, fields: { [id]: value.repeat(2) } })).rejects.toMatchObject({ code: 'validation' });
+  expect(posted).toHaveLength(1);
+});
+
+it('counts combining sequences as distinct code points without rewriting their composition', async () => {
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => offerResponse(body) });
+  const view: OrdinaryInteraction = { kind: 'start', publicationId: id, deploymentId: id,
+    fields: [{ ...textField, validation: { ...validation, min_length: 2, max_length: 2 } }] };
+  const request = { expectedRevision: 2, idempotencyKey: 'combining-field', fields: { [id]: ' e\u0301 ' } };
+  expect((await client.prepareOffer(id, id, view, request)).request.fields[id]).toBe('e\u0301');
+  await expect(client.prepareOffer(id, id, view, { ...request, fields: { [id]: 'é' } })).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('keeps the S3 global field cap and NUL rejection with non-BMP input', async () => {
+  let writes = 0;
+  const client = new ConversationRuntimeClient({ request: async (_path, _method, body) => { writes++; return offerResponse(body); } });
+  const view: OrdinaryInteraction = { kind: 'start', publicationId: id, deploymentId: id, fields: [textField] };
+  const request = { expectedRevision: 2, idempotencyKey: 'global-length', fields: { [id]: '😀'.repeat(100000) } };
+  expect((await client.prepareOffer(id, id, view, request)).request.fields[id]).toBe(request.fields[id]);
+  for (const value of ['😀'.repeat(100001), '😀\0𠀀']) {
+    await expect(client.prepareOffer(id, id, view, { ...request, fields: { [id]: value } })).rejects.toMatchObject({ code: 'validation' });
+  }
+  expect(writes).toBe(1);
+});
+
+it.each([251, 500])('prepares and recovers a %i-codepoint Task comment without changing the original request', async count => {
+  const comment = '😀'.repeat(count), offerKey = 'k'.repeat(160);
+  const writes: unknown[] = [];
+  let retained: ReturnType<typeof offerResponse>;
+  const client = new ConversationRuntimeClient({ request: async (path, method, body) => {
+    if (!method) return { conversation_id: id, turn_id: id, next_offset: null,
+      items: [{ kind: 'action', offer: { ...retained, owner_id: id }, confirmation: null, receipt: null }] };
+    writes.push(structuredClone(body));
+    if (path.endsWith('/action-offers')) { retained = offerResponse(body); return retained; }
+    if (writes.length === 2) throw new Error('response lost');
+    return { id };
+  } });
+  const offer = await client.prepareOffer(id, id, taskView, { expectedRevision: 2, idempotencyKey: '\u0085' + offerKey + '\u3000', fields: { [id]: '𠀀' }, comment: '\u0085' + comment + '\u3000' });
+  expect(offer.request.comment).toBe(comment); expect(offer.request.idempotency_key).toBe(offerKey);
+  const [operation] = await client.operations(id, id, id);
+  if (operation.kind !== 'action') throw new Error('expected retained Action');
+  expect(operation.offer).toEqual(offer);
+  const unknown = new ConversationActionSubmission(client, operation.offer);
+  await expect(unknown.submit()).rejects.toThrow('response lost');
+  const [reloaded] = await client.operations(id, id, id);
+  if (reloaded.kind !== 'action') throw new Error('expected retained Action');
+  const restored = new ConversationActionSubmission(client, reloaded.offer);
+  await expect(restored.submit()).resolves.toEqual({ id });
+  expect(writes).toHaveLength(3); expect(writes[2]).toEqual(writes[1]);
+  expect(restored.snapshot).toEqual(offer);
+});
+
+it('counts original retained comment code points without applying new-offer normalization', async () => {
+  const request: ActionPreparation = { publication_id: id, target: { kind: 'task_action', task_id: id }, expected_task_revision: 4,
+    fields: { [id]: '\u0085 original field \ufeff' }, target_user_id: null, comment: '\u0085' + '😀'.repeat(498) + '\ufeff',
+    expected_conversation_revision: 2, idempotency_key: 'original.offer' };
+  const client = new ConversationRuntimeClient({ request: async () => ({ conversation_id: id, turn_id: id, next_offset: null,
+    items: [{ kind: 'action', offer: { ...offerResponse(request), owner_id: id }, confirmation: null, receipt: null }] }) });
+  const [operation] = await client.operations(id, id, id);
+  expect(operation).toMatchObject({ kind: 'action', offer: { integrityHash: 'ab'.repeat(32), request } });
+  request.comment += '😀';
+  await expect(client.operations(id, id, id)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it.each(['😀', 'k'.repeat(161), 'key\ncontrol', ''])('still rejects an invalid retained Action key %j', async key => {
+  const request: ActionPreparation = { publication_id: id, target: { kind: 'task_action', task_id: id }, expected_task_revision: 4,
+    fields: {}, target_user_id: null, comment: '😀'.repeat(251), expected_conversation_revision: 2, idempotency_key: key };
+  const client = new ConversationRuntimeClient({ request: async () => ({ conversation_id: id, turn_id: id, next_offset: null,
+    items: [{ kind: 'action', offer: { ...offerResponse(request), owner_id: id }, confirmation: null, receipt: null }] }) });
+  await expect(client.operations(id, id, id)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('recovers the maximum Unicode message unchanged and still rejects an overlong or foreign message', async () => {
+  const text = '😀'.repeat(15999) + '𠀀';
+  const message = { id, conversation_id: id, owner_id: id, turn_id: id, role: 'user', text };
+  let sent: unknown;
+  const client = new ConversationRuntimeClient({ request: async (_path, method, body) => {
+    if (method === 'POST') { sent = body; return { id, conversation_id: id, conversation_revision: 2 }; }
+    return [message];
+  } });
+  await client.send(id, { expectedRevision: 1, idempotencyKey: 'm'.repeat(160), text });
+  expect(sent).toEqual({ expected_conversation_revision: 1, idempotency_key: 'm'.repeat(160), text });
+  expect(await client.messages(id, id)).toEqual([{ id, turnId: id, text }]);
+  message.text += '😀';
+  await expect(client.messages(id, id)).rejects.toMatchObject({ code: 'validation' });
+  message.text = text; message.owner_id = 'a1100000-0000-4000-8000-000000000099';
+  await expect(client.messages(id, id)).rejects.toMatchObject({ code: 'validation' });
+});
