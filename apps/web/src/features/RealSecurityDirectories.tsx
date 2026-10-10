@@ -24,10 +24,10 @@ function useDirectoryWindow<T>(read:(window:DirectoryWindow)=>Promise<DirectoryP
  const load=useCallback(()=>read({limit:50,offset}),[read,offset]);const state=useRuntimeRead(load);
  return {...state,offset,previous:offsets.length>1?()=>setOffsets(values=>values.slice(0,-1)):undefined,next:state.data&&directoryCanContinue(state.data)?()=>setOffsets(values=>[...values,state.data!.next_offset!]):undefined};
 }
-/** No total exists: each page is a source window filtered by current authorization. */
+/** Offsets count authorized results only; the contract exposes no source-directory count. */
 export function DirectoryPaging({page,offset,onPrevious,onNext}:{page:DirectoryPage<unknown>;offset:number;onPrevious?:()=>void;onNext?:()=>void}){
  const horizon=page.next_offset!==null&&!directoryCanContinue(page);
- return <div className="security-directory-paging"><Alert tone={horizon?'amber':'blue'}>{horizon?'已到读取窗口上限，目录尚未读完；不能继续翻页。':page.next_offset===null?'已到当前源目录末尾；仅显示当前有权读取的记录，不代表全量目录。':'目录尚未读完；本页没有可见记录时仍可继续下一窗口。'}</Alert><nav className="pagination" aria-label="目录窗口分页"><span className="muted">源窗口起点 {offset} · 本页可见 {page.items.length} 条</span><Button variant="secondary" disabled={!onPrevious} onClick={onPrevious}>上一窗口</Button><Button variant="secondary" disabled={!onNext||horizon} onClick={onNext}>下一窗口</Button></nav></div>;
+ return <div className="security-directory-paging"><Alert tone={horizon?'amber':'blue'}>{horizon?'已到授权结果读取窗口上限，已授权结果尚未读完；不能继续翻页。':page.next_offset===null?'已到已授权结果末页；不代表源全量记录。':'已授权结果尚未读完，可继续下一窗口。'}</Alert><nav className="pagination" aria-label="目录窗口分页"><span className="muted">授权结果起点 {offset} · 本页可见 {page.items.length} 条</span><Button variant="secondary" disabled={!onPrevious} onClick={onPrevious}>上一窗口</Button><Button variant="secondary" disabled={!onNext||horizon} onClick={onNext}>下一窗口</Button></nav></div>;
 }
 export function RealSecurityDirectories({view,id}:{view:SecurityDirectoryView;id?:string}){
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.sessionSnapshot,accessToken.sessionSnapshot);

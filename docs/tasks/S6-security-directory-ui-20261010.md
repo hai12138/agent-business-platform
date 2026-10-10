@@ -1,5 +1,10 @@
 # S6 — Security directory UI and existing Human/organization commands
 
+**Pagination correction:** the original source-window behavior recorded below is
+superseded by `S6-security-directory-authorized-pagination-20261010.md`. Its sparse
+continuation exposed rejected-row positions. Corrected pages operate on the authorized
+sequence and reject partial pages that claim continuation; do not release the old design.
+
 Status: **PASS_WITH_LIMITATIONS** — dedicated UI/client slice; production composition,
 shared routing and final checkpoint are owned by the integration coordinator.
 

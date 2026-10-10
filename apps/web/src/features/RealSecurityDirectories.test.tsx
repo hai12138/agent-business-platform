@@ -22,14 +22,15 @@ function deferred<T>(){let resolve!:(value:T)=>void;let reject!:(value:unknown)=
 async function flush(){for(let i=0;i<6;i++)await Promise.resolve();}
 beforeEach(()=>{h.slots=[];h.cursor=0;h.read=undefined;h.callbacks=[];h.reload.mockClear();accessToken.accept('synthetic-ui',600);});
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();accessToken.clear();});
-it('shows sparse windows as incomplete, and disables next at the explicit horizon without fabricating a total',()=>{
- let html=renderToStaticMarkup(<DirectoryPaging page={{items:[],next_offset:50}} offset={0} onNext={()=>undefined}/>);expect(html).toContain('目录尚未读完');expect(html).toMatch(/aria-busy="false">下一窗口/);expect(html).not.toContain('共 0');
- html=renderToStaticMarkup(<DirectoryPaging page={{items:[],next_offset:10050}} offset={10000} onPrevious={()=>undefined} onNext={()=>undefined}/>);expect(html).toContain('读取窗口上限');expect(html).toMatch(/disabled="" aria-busy="false">下一窗口/);expect(html).not.toContain('已到当前源目录末尾');
- html=renderToStaticMarkup(<DirectoryPaging page={{items:[],next_offset:null}} offset={0}/>);expect(html).toContain('不代表全量目录');
+it('shows authorized pages only, and disables next at the authorized-result horizon without source counts',()=>{
+ const items=Array.from({length:50},(_,index)=>index);
+ let html=renderToStaticMarkup(<DirectoryPaging page={{items,next_offset:50}} offset={0} onNext={()=>undefined}/>);expect(html).toContain('已授权结果尚未读完');expect(html).toContain('授权结果起点');expect(html).toMatch(/aria-busy="false">下一窗口/);expect(html).not.toMatch(/源窗口|源目录|共 0/);
+ html=renderToStaticMarkup(<DirectoryPaging page={{items,next_offset:10050}} offset={10000} onPrevious={()=>undefined} onNext={()=>undefined}/>);expect(html).toContain('读取窗口上限');expect(html).toMatch(/disabled="" aria-busy="false">下一窗口/);expect(html).not.toContain('已到已授权结果末页');
+ html=renderToStaticMarkup(<DirectoryPaging page={{items:[],next_offset:null}} offset={0}/>);expect(html).toContain('已到已授权结果末页');expect(html).toContain('不代表源全量记录');
 });
-it.each([{loading:true},{loading:false,error:'服务请求失败（403）'},{loading:false,data:{items:[],next_offset:50}}])('separates loading, denied and sparse directory states %j',state=>{
+it.each([{loading:true},{loading:false,error:'服务请求失败（403）'},{loading:false,data:{items:[],next_offset:null}}])('separates loading, denied and empty authorized directory states %j',state=>{
  h.read=state;const html=renderToStaticMarkup(<ProviderDirectory/>);
- if(state.loading)expect(html).toContain('正在加载');else if('error' in state)expect(html).toContain('403');else expect(html).toContain('目录尚未读完');
+ if(state.loading)expect(html).toContain('正在加载');else if('error' in state)expect(html).toContain('403');else expect(html).toContain('已到已授权结果末页');
  expect(html).not.toMatch(/确认绑定|新增身份源|private|测试管理员/);
 });
 it('shows authorized provider fields without inventing user or binding counts',()=>{

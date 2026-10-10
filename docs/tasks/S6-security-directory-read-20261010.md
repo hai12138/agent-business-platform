@@ -1,5 +1,11 @@
 # S6 — bounded security directory reads
 
+**Superseded pagination evidence:** independent review after `a617a02` confirmed that
+source-window continuation leaks rejected-row position/count. The original passing tests
+below did not establish that privacy property. Do not release that pagination design.
+The correction and replacement contract are tracked in
+`S6-security-directory-authorized-pagination-20261010.md`.
+
 Status: **PASS_WITH_LIMITATIONS** for the independent module and isolated tests;
 production composition and UI acceptance belong to the integration owner. Baseline
 `6ec23b3fc7ab6891a8c041ae9b1ddcf8e7b23470`, task branch

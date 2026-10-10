@@ -13,6 +13,6 @@ Object.assign(window,{securityDirectoryFixture:{replaceSession:()=>accessToken.a
 function Fixture(){
  const location=useLocation(),path=location.split('?')[0],id=path.startsWith('/security/users/')?path.split('/').at(-1):undefined;
  const view:SecurityDirectoryView=id?'user':path==='/security/organizations'?'organizations':path==='/security/identity-providers'?'providers':path==='/security/identity-bindings'?'bindings':'users';
- return <main style={{padding:20}}>{location.includes('horizon')?<DirectoryPaging page={{items:[],next_offset:10050}} offset={10000} onPrevious={()=>undefined} onNext={()=>{throw new Error('A horizon must never be requested');}}/>:<RealSecurityDirectories view={view} id={id}/>}</main>;
+ return <main style={{padding:20}}>{location.includes('horizon')?<DirectoryPaging page={{items:Array.from({length:50},(_,index)=>index),next_offset:10050}} offset={10000} onPrevious={()=>undefined} onNext={()=>{throw new Error('A horizon must never be requested');}}/>:<RealSecurityDirectories view={view} id={id}/>}</main>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);

@@ -54,7 +54,7 @@ export function directoryCanContinue(page:DirectoryPage<unknown>):boolean{return
 function page<T extends {id:string}>(value:unknown,window:DirectoryWindow,parse:(value:unknown)=>T):DirectoryPage<T>{
  const result=closed(value,['items','next_offset']),next=result.next_offset;
  if(next!==null&&(typeof next!=='number'||!Number.isSafeInteger(next)||next!==window.offset+window.limit))throw invalid();
- const items=rows(result.items,parse);if(items.length>window.limit)throw invalid();
+ const items=rows(result.items,parse);if(items.length>window.limit||next!==null&&items.length!==window.limit)throw invalid();
  return {items,next_offset:next as number|null};
 }
 function required(value:string):string{if(!value.trim())throw new DataError('validation','名称和编码不能为空');return value.trim();}

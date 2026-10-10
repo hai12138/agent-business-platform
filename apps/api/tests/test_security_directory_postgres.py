@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from threading import Event
-from typing import cast
+from typing import Literal, cast
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
@@ -25,9 +27,18 @@ from agent_platform_api.authorization.domain import (
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.service import AuthorizationService
-from agent_platform_api.identity.domain import BindingStatus, IdentityProvider, LifecycleStatus
+from agent_platform_api.identity.domain import (
+    BindingStatus,
+    IdentityBinding,
+    IdentityProvider,
+    LifecycleStatus,
+)
 from agent_platform_api.identity.service import IdentityService
-from agent_platform_api.organization.domain import OrganizationStatus
+from agent_platform_api.organization.domain import (
+    Organization,
+    OrganizationStatus,
+    OrganizationUnit,
+)
 from agent_platform_api.organization.service import OrganizationService
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.access_migrations import AccessMigrationRunner
@@ -42,6 +53,7 @@ from agent_platform_api.persistence.security_directory_repository import (
     PostgresSecurityDirectoryRepository,
 )
 from agent_platform_api.role.service import PlatformRoleService
+from agent_platform_api.security_directory.projection import DirectoryTarget, IdProjection, Resource
 from agent_platform_api.security_directory.service import SecurityDirectory, Window
 
 DSN = os.environ.get("SECURITY_DIRECTORY_TEST_DATABASE_URL")
@@ -341,10 +353,12 @@ def test_postgres_reuses_authenticated_connection_and_serializes_concurrent_revo
     observed: list[int] = []
 
     class PausedSource(PostgresSecurityDirectoryRepository):
-        def providers(self, limit: int, offset: int) -> tuple[IdentityProvider, ...]:
+        def read_page(
+            self, target: DirectoryTarget, projection: IdProjection, limit: int, offset: int
+        ) -> tuple[IdentityProvider | IdentityBinding | Organization | OrganizationUnit, ...]:
             with platform_connection(f.dsn) as connection:
                 observed.append(connection.info.backend_pid)
-            rows = super().providers(limit, offset)
+            rows = super().read_page(target, projection, limit, offset)
             read_started.set()
             assert release_read.wait(5)
             return rows
@@ -377,3 +391,349 @@ def test_postgres_reuses_authenticated_connection_and_serializes_concurrent_revo
     with f.access.authenticated("human"), pytest.raises(AccessDeniedError):
         f.service.providers(Window())
     assert f.store.list_audits()[-1].decision is DecisionEffect.DENY
+
+
+def _insert_rows(f: PgFixture, target: DirectoryTarget, ids: tuple[UUID, ...]) -> None:
+    now = datetime.now(UTC)
+    identity = PostgresIdentityRepository(f.dsn)
+    organization = PostgresOrganizationRepository(f.dsn)
+    provider = identity.get_provider_by_issuer(ISSUER)
+    assert provider is not None
+    for identifier in ids:
+        if target.resource == "identity_provider":
+            identity.add_provider(
+                IdentityProvider(
+                    identifier,
+                    "Synthetic provider",
+                    f"https://{identifier}.example.test",
+                    LifecycleStatus.DISABLED,
+                    now,
+                    now,
+                )
+            )
+        elif target.resource == "identity_binding":
+            assert target.parent_id is not None
+            identity.add_binding(
+                IdentityBinding(
+                    identifier,
+                    target.parent_id,
+                    provider.id,
+                    f"synthetic-{identifier}",
+                    BindingStatus.UNBOUND,
+                    now,
+                    now,
+                )
+            )
+        elif target.resource == "organization":
+            organization.add_organization(
+                Organization(
+                    identifier,
+                    "Synthetic organization",
+                    f"synthetic-{identifier}",
+                    OrganizationStatus.DISABLED,
+                    now,
+                    now,
+                )
+            )
+        else:
+            assert target.parent_id is not None
+            organization.add_unit(
+                OrganizationUnit(
+                    identifier,
+                    target.parent_id,
+                    None,
+                    "Synthetic unit",
+                    f"synthetic-{identifier}",
+                    OrganizationStatus.DISABLED,
+                    0,
+                    now,
+                    now,
+                )
+            )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "resource", ["identity_provider", "identity_binding", "organization", "organization_unit"]
+)
+@pytest.mark.parametrize("default_allowed", [False, True])
+def test_denied_insertions_preserve_every_http_page_for_all_four_directories(
+    pg_fixture: PgFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    resource: Literal["identity_provider", "identity_binding", "organization", "organization_unit"],
+    default_allowed: bool,
+) -> None:
+    f = pg_fixture
+    parent_org = f.organizations.create_organization(name="Parent", code="parent")
+    target = DirectoryTarget(
+        resource,
+        f.user_id
+        if resource == "identity_binding"
+        else parent_org.id
+        if resource == "organization_unit"
+        else None,
+    )
+    paths = {
+        "identity_provider": "/v1/identity-providers",
+        "identity_binding": f"/v1/platform-users/{f.user_id}/identity-bindings",
+        "organization": "/v1/organizations",
+        "organization_unit": f"/v1/organizations/{parent_org.id}/units",
+    }
+    allowed = tuple(UUID(int=value) for value in (100, 300, 500))
+    denied = tuple(UUID(int=value) for value in (1, 99, 101, 200, 301, 400, 501, 600, 999))
+    _insert_rows(f, target, allowed)
+    policies = [f.policy("platform_user")]
+    if resource == "organization_unit":
+        policies.append(f.policy("organization"))
+    if default_allowed:
+        policies.extend(
+            (
+                f.policy(resource),
+                f.policy(
+                    resource,
+                    scope=DataScope.EXPLICIT_RESOURCES,
+                    effect=DecisionEffect.DENY,
+                    ids=denied,
+                ),
+            )
+        )
+    else:
+        policies.append(f.policy(resource, scope=DataScope.EXPLICIT_RESOURCES, ids=allowed))
+    f.grant(tuple(policies))
+    app = composed_app(f.access, f.service, monkeypatch)
+
+    def pages() -> list[dict[str, object]]:
+        result: list[dict[str, object]] = []
+        offset = 0
+        while True:
+            status, payload = request(app, f"{paths[resource]}?limit=2&offset={offset}")
+            assert status == 200
+            page = cast(dict[str, object], payload)
+            result.append(page)
+            if page["next_offset"] is None:
+                return result
+            assert page["next_offset"] == offset + 2
+            assert len(cast(list[object], page["items"])) == 2
+            offset += 2
+            assert offset <= 10
+
+    original = pages()
+    _insert_rows(f, target, denied[:3])
+    assert pages() == original
+    _insert_rows(f, target, denied[3:])
+    assert pages() == original
+    visible_ids = [
+        UUID(item["id"]) for page in original for item in cast(list[dict[str, str]], page["items"])
+    ]
+    assert visible_ids == sorted(set(visible_ids))
+    assert set(allowed) <= set(visible_ids)
+    assert not set(denied) & set(visible_ids)
+    assert original[-1]["next_offset"] is None
+
+
+@pytest.mark.integration
+def test_projection_candidates_and_pages_enforce_actual_parent_root_and_bounds(
+    pg_fixture: PgFixture,
+) -> None:
+    f = pg_fixture
+    org = f.organizations.create_organization(name="Parent", code="parent")
+    other_org = f.organizations.create_organization(name="Other", code="other")
+    unit = f.organizations.create_organization_unit(
+        organization_id=org.id,
+        parent_id=None,
+        name="Root",
+        code="root",
+        sort_order=0,
+    )
+    child = f.organizations.create_organization_unit(
+        organization_id=org.id,
+        parent_id=unit.id,
+        name="Child",
+        code="child",
+        sort_order=0,
+    )
+    other = f.organizations.create_organization_unit(
+        organization_id=other_org.id,
+        parent_id=None,
+        name="Other",
+        code="other",
+        sort_order=0,
+    )
+    roots = DirectoryTarget("organization_unit", org.id)
+    assert f.source.candidates(roots, (unit.id, child.id, other.id, uuid4())) == ((unit.id,), None)
+    assert f.source.candidates(roots, ()) == ((), unit.id)
+    assert f.source.read_page(roots, IdProjection(False, (child.id, other.id)), 101, 0) == ()
+    assert f.source.read_page(roots, IdProjection(True, ()), 101, 0) == (unit,)
+    assert f.source.read_page(roots, IdProjection(True, (unit.id,)), 101, 0) == ()
+    own = f.source.human_bindings(f.user_id, 100, 0)[0]
+    foreign = f.source.human_bindings(f.admin_id, 100, 0)[0]
+    bindings = DirectoryTarget("identity_binding", f.user_id)
+    assert f.source.candidates(bindings, (own.id, foreign.id, uuid4())) == ((own.id,), None)
+    assert f.source.read_page(bindings, IdProjection(False, (foreign.id,)), 1, 0) == ()
+    for resource, parent in (
+        ("identity_binding", None),
+        ("organization_unit", None),
+        ("organization", org.id),
+        ("identity_provider", f.user_id),
+    ):
+        with pytest.raises(ValueError):
+            f.source.candidates(DirectoryTarget(cast("Resource", resource), parent), ())
+    for limit, offset in ((0, 0), (102, 0), (True, 0), (1, -1), (1, 10001), (1, True)):
+        with pytest.raises(ValueError):
+            f.source.read_page(roots, IdProjection(True, ()), limit, offset)
+    for identifiers in ((unit.id, unit.id), tuple(UUID(int=value) for value in range(10001))):
+        with pytest.raises(ValueError):
+            f.source.candidates(roots, identifiers)
+        with pytest.raises(ValueError):
+            f.source.read_page(roots, IdProjection(False, identifiers), 1, 0)
+
+
+@pytest.mark.integration
+def test_parent_order_indexes_reduce_loaded_projection_pages(
+    pg_fixture: PgFixture,
+) -> None:
+    """Temporary fixture-only index qualification, not production migration evidence."""
+    f = pg_fixture
+    org = f.organizations.create_organization(name="Load parent", code="load-parent")
+    provider = PostgresIdentityRepository(f.dsn).get_provider_by_issuer(ISSUER)
+    assert provider is not None
+    root_id = UUID(int=50000)
+    _insert_rows(f, DirectoryTarget("organization_unit", org.id), (root_id,))
+    with psycopg.connect(f.dsn) as connection:
+        connection.execute(
+            """INSERT INTO platform_identity.identity_bindings
+               (id,platform_user_id,identity_provider_id,subject,status,created_at,unbound_at)
+               SELECT md5('binding-load-' || n)::uuid, %s, %s, 'load-' || n,
+                      'unbound', clock_timestamp(), clock_timestamp()
+               FROM generate_series(1,20000) n""",
+            (f.user_id, provider.id),
+        )
+        connection.execute(
+            """INSERT INTO platform_identity.identity_bindings
+               (id,platform_user_id,identity_provider_id,subject,status,created_at,unbound_at)
+               SELECT lpad(to_hex(n),32,'0')::uuid, %s, %s, 'other-load-' || n,
+                      'unbound', clock_timestamp(), clock_timestamp()
+               FROM generate_series(1,20000) n""",
+            (f.admin_id, provider.id),
+        )
+        connection.execute(
+            """INSERT INTO platform_organization.organization_units
+               (id,organization_id,parent_id,name,code,status,sort_order,created_at,updated_at)
+               SELECT lpad(to_hex(n),32,'0')::uuid, %s, %s, 'Synthetic child', 'child-' || n,
+                      'enabled',0,clock_timestamp(),clock_timestamp()
+               FROM generate_series(1,20000) n""",
+            (org.id, root_id),
+        )
+        connection.execute(
+            """INSERT INTO platform_organization.organization_units
+               (id,organization_id,parent_id,name,code,status,sort_order,created_at,updated_at)
+               SELECT lpad(to_hex(n),32,'0')::uuid, %s, NULL, 'Synthetic root', 'root-' || n,
+                      'enabled',0,clock_timestamp(),clock_timestamp()
+               FROM generate_series(50001,50500) n""",
+            (org.id,),
+        )
+        # Let the real deferred last-administrator constraints finish before DDL.
+        connection.commit()
+        connection.execute("ANALYZE platform_identity.identity_bindings")
+        connection.execute("ANALYZE platform_organization.organization_units")
+        statements = {
+            "bindings": (
+                "SELECT id,platform_user_id,identity_provider_id,subject,status,created_at,unbound_at "
+                "FROM platform_identity.identity_bindings "
+                "WHERE platform_user_id=%s AND NOT(id=ANY(%s::uuid[])) "
+                "ORDER BY id LIMIT 101 OFFSET 100",
+                (f.user_id, [UUID(int=value) for value in range(1, 10001)]),
+            ),
+            "roots": (
+                "SELECT id,organization_id,parent_id,name,code,status,sort_order,created_at,updated_at "
+                "FROM platform_organization.organization_units "
+                "WHERE organization_id=%s AND parent_id IS NULL "
+                "AND NOT(id=ANY(%s::uuid[])) ORDER BY id LIMIT 101 OFFSET 100",
+                (org.id, [UUID(int=value) for value in range(50000, 50100)]),
+            ),
+        }
+
+        def explain() -> dict[str, object]:
+            plans: dict[str, object] = {}
+            for name, (statement, arguments) in statements.items():
+                row = connection.execute(
+                    "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement, arguments
+                ).fetchone()
+                assert row is not None
+                plans[name] = row[0][0]
+            return plans
+
+        original = explain()
+        connection.execute(
+            "CREATE INDEX directory_identity_bindings_user_id_idx "
+            "ON platform_identity.identity_bindings(platform_user_id,id)"
+        )
+        connection.execute(
+            "CREATE INDEX directory_root_units_org_id_idx "
+            "ON platform_organization.organization_units(organization_id,id) "
+            "WHERE parent_id IS NULL"
+        )
+        improved = explain()
+        original_text = json.dumps(original)
+        improved_text = json.dumps(improved)
+        assert "directory_identity_bindings_user_id_idx" in improved_text
+        assert "directory_root_units_org_id_idx" in improved_text
+        assert '"Node Type": "Sort"' not in improved_text
+        assert '"Node Type": "Sort"' in original_text or "20000" in original_text
+
+        def compact(value: object) -> object:
+            if isinstance(value, list):
+                return [compact(item) for item in value]
+            if isinstance(value, dict):
+                return {
+                    key: compact(item)
+                    for key, item in value.items()
+                    if key
+                    in (
+                        "bindings",
+                        "roots",
+                        "Plan",
+                        "Plans",
+                        "Node Type",
+                        "Index Name",
+                        "Actual Rows",
+                        "Rows Removed by Filter",
+                        "Shared Hit Blocks",
+                        "Shared Read Blocks",
+                        "Execution Time",
+                        "Planning Time",
+                    )
+                }
+            return value
+
+        print(
+            "directory projection EXPLAIN before/after: "
+            + json.dumps(
+                {
+                    "before": compact(original),
+                    "after": compact(improved),
+                }
+            )
+        )
+    assert (
+        len(
+            f.source.read_page(
+                DirectoryTarget("identity_binding", f.user_id),
+                IdProjection(True, ()),
+                101,
+                100,
+            )
+        )
+        == 101
+    )
+    assert (
+        len(
+            f.source.read_page(
+                DirectoryTarget("organization_unit", org.id),
+                IdProjection(True, ()),
+                101,
+                100,
+            )
+        )
+        == 101
+    )
