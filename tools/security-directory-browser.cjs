@@ -51,6 +51,7 @@ async function main(){
    if(method==='GET'){
     if(pathname==='/platform-users'){await reply(state.users);return;}
     if(/^\/platform-users\/[^/]+$/.test(pathname)){await reply(state.users.find(row=>pathname.endsWith(row.id)));return;}
+    if(pathname.endsWith('/profile')){await reply({platform_user_id:pathname.split('/')[2],revision:0,profile:null,updated_at:null});return;}
     if(pathname.endsWith('/organization-memberships')){await reply([]);return;}
     if(pathname.endsWith('/identity-bindings')){if(pathname.includes(id(3))){await reply({items:[],next_offset:null});return;}const user=pathname.includes(id(1))?1:2;const response={items:[binding(60+user,user,user===1?'first-subject':'second-subject')],next_offset:null};if(user===1&&state.holdBindings)await state.holdBindings.promise;await reply(response);return;}
     if(pathname==='/identity-providers'){if(state.providerDenied){await reply({private:'must not display'},403);return;}await reply(state.paged&&url.searchParams.get('offset')==='0'?{items:Array.from({length:50},(_,i)=>({...provider,id:id(600+i),name:'授权身份源 '+(i+1)})),next_offset:50}:{items:[provider],next_offset:null});return;}

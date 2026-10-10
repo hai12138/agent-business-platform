@@ -1,6 +1,11 @@
 # Human profile and organization command revisions — separate design proposal
 
-Status: **PROPOSED / NOT IMPLEMENTED**. This record is not a grant or a database change.
+**Implementation follow-up:** the later Human/coordinator authorization and the narrowed
+profile/Organization/Unit metadata revision implementation are recorded in
+`S6-security-metadata-revisions-20261010.md`. The proposal below is preserved as its
+historical design basis; it is not a grant or a claim that legacy lifecycle APIs gained CAS.
+
+Historical proposal status: **PROPOSED / NOT IMPLEMENTED**. This record is not a grant or a database change.
 The integration owner requested a precise follow-up proposal, explicitly excluding profile
 fields and CRUD revision changes from the current directory/role delivery.
 

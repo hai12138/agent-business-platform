@@ -5,7 +5,8 @@ import {accessToken} from '../data/access';
 import {DataError,HttpResponseError} from '../data/contracts';
 import {securityDirectory,type Organization} from '../data/security-directory';
 import {Button,Checkbox,Input,Modal,Select} from '../ui/components';
-import {DirectoryPaging,HumanBindingDirectory,HumanCommandDialog,OrganizationCommandDialog,ProviderDirectory,RealSecurityDirectories} from './RealSecurityDirectories';
+import {DirectoryPaging,HumanBindingDirectory,HumanCommandDialog,HumanDetail,OrganizationCommandDialog,OrganizationDirectory,ProviderDirectory,RealSecurityDirectories} from './RealSecurityDirectories';
+import {HumanProfilePanel,RealOrganizationMetadataEditor} from './RealSecurityMetadataEditors';
 
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,read:undefined as undefined|{data?:unknown;loading:boolean;error?:string},callbacks:[] as (()=>Promise<unknown>)[],reload:vi.fn()}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useEffect:()=>undefined,useSyncExternalStore:(_subscribe:unknown,snapshot:()=>unknown)=>snapshot()}));
@@ -84,4 +85,14 @@ it('Human disable explains impact and retains selected status on server last-adm
 });
 it('Human unknown creation cannot be repeated and session replacement cannot publish a receipt',async()=>{
  const pending=deferred<never>(),save=vi.spyOn(securityDirectory,'createUser').mockReturnValue(pending.promise),onSaved=vi.fn();const view=()=>{h.cursor=0;return HumanCommandDialog({onClose:vi.fn(),onSaved});};confirm(view());const old=view();click(old,'确认提交');pending.reject(new DataError('network','network'));await flush();click(old,'确认提交');expect(save).toHaveBeenCalledTimes(1);expect(renderToStaticMarkup(view())).toContain('勿重复创建');expect(onSaved).not.toHaveBeenCalled();
+});
+it('keeps the independent profile panel mounted when basic identity reads invalidate',()=>{
+ h.read={loading:false,data:{id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time}};const view=()=>{h.cursor=0;return HumanDetail({id});};let node=view();const panel=elements(node).find(row=>row.type===HumanProfilePanel);expect(panel?.props).toMatchObject({userId:id,parentReadable:true,enabled:true});
+ h.read={loading:true};node=view();const pending=elements(node).find(row=>row.type===HumanProfilePanel);expect(pending).toBeDefined();expect(pending?.key).toBe(panel?.key);expect(pending?.props).toMatchObject({userId:id,parentReadable:false,enabled:false});
+});
+it('stores the metadata modal outside the directory projection so invalidation preserves its verified receipt',()=>{
+ h.read={loading:false,data:{items:[org],next_offset:null}};const view=()=>{h.cursor=0;return OrganizationDirectory();};let node=view();
+ const read=elements(node).find(row=>typeof row.props.children==='function')!;const table=(read.props.children as (value:unknown)=>ReactNode)(h.read.data);const tableElement=elements(table).find(row=>Array.isArray(row.props.columns))!;const column=(tableElement.props.columns as {key:string;render:(row:Organization)=>ReactNode}[]).find(row=>row.key==='name')!;const nameButton=column.render(org) as ReactElement<{onClick:()=>void}>;nameButton.props.onClick();
+ node=view();const units=elements(node).find(row=>row.props.onMetadata)!;(units.props.onMetadata as (target:unknown)=>void)({kind:'organization',id});node=view();expect(elements(node).some(row=>row.type===RealOrganizationMetadataEditor)).toBe(true);
+ h.read={loading:true};node=view();const modal=elements(node).find(row=>row.type===RealOrganizationMetadataEditor)!;expect(modal).toBeDefined();(modal.props.onSaved as (row:unknown)=>void)({...org,revision:8,name:'已存组织'});node=view();expect(elements(node).some(row=>row.type===RealOrganizationMetadataEditor)).toBe(false);expect(renderToStaticMarkup(node)).toContain('资料保存已确认：已存组织');expect(renderToStaticMarkup(node)).toContain('版本 8');expect(h.reload).toHaveBeenCalled();
 });

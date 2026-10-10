@@ -1,0 +1,24 @@
+from typing import Protocol
+from uuid import UUID
+
+from .domain import HumanProfile, OrganizationMetadata, ProfileRecord, UnitMetadata
+
+
+class SecurityMaintenanceRepository(Protocol):
+    def get_profile(self, user_id: UUID) -> ProfileRecord: ...
+
+    def put_profile(
+        self, user_id: UUID, expected_revision: int, profile: HumanProfile
+    ) -> ProfileRecord: ...
+
+    def get_organization(self, organization_id: UUID) -> OrganizationMetadata | None: ...
+
+    def put_organization(
+        self, organization_id: UUID, expected_revision: int, name: str, code: str
+    ) -> OrganizationMetadata: ...
+
+    def get_unit(self, unit_id: UUID) -> UnitMetadata | None: ...
+
+    def put_unit(
+        self, unit_id: UUID, expected_revision: int, name: str, code: str, sort_order: int
+    ) -> UnitMetadata: ...

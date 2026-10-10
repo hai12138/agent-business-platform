@@ -1,0 +1,242 @@
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from psycopg import errors
+from psycopg.rows import class_row
+
+from agent_platform_api.organization.domain import (
+    Organization,
+    OrganizationStatus,
+    OrganizationUnit,
+)
+from agent_platform_api.security_maintenance.domain import (
+    HumanProfile,
+    MaintenanceConflictError,
+    MaintenanceNotFoundError,
+    MaintenanceValidationError,
+    OrganizationMetadata,
+    ProfileRecord,
+    UnitMetadata,
+    label,
+    revision,
+    sort_order,
+)
+
+from .connection import platform_connection
+
+_ORGANIZATION_COLUMNS = "id, name, code, status, created_at, updated_at, revision"
+_UNIT_COLUMNS = (
+    "id, organization_id, parent_id, name, code, status, sort_order, "
+    "created_at, updated_at, revision"
+)
+_PROFILE_COLUMNS = "platform_user_id, revision, name, username, phone, email, updated_at"
+
+
+@dataclass(frozen=True)
+class _ProfileRow:
+    platform_user_id: UUID
+    revision: int
+    name: str | None
+    username: str | None
+    phone: str | None
+    email: str | None
+    updated_at: datetime | None
+
+    def record(self) -> ProfileRecord:
+        if self.revision == 0:
+            return ProfileRecord(self.platform_user_id, 0, None, None)
+        if self.name is None or self.username is None or self.phone is None:
+            raise RuntimeError("invalid stored profile")
+        return ProfileRecord(
+            self.platform_user_id,
+            self.revision,
+            HumanProfile(self.name, self.username, self.phone, self.email),
+            self.updated_at,
+        )
+
+
+@dataclass(frozen=True)
+class _OrganizationRow(Organization):
+    revision: int
+
+    def record(self) -> OrganizationMetadata:
+        return OrganizationMetadata(
+            Organization(
+                self.id,
+                self.name,
+                self.code,
+                OrganizationStatus(self.status),
+                self.created_at,
+                self.updated_at,
+            ),
+            self.revision,
+        )
+
+
+@dataclass(frozen=True)
+class _UnitRow(OrganizationUnit):
+    revision: int
+
+    def record(self) -> UnitMetadata:
+        return UnitMetadata(
+            OrganizationUnit(
+                self.id,
+                self.organization_id,
+                self.parent_id,
+                self.name,
+                self.code,
+                OrganizationStatus(self.status),
+                self.sort_order,
+                self.created_at,
+                self.updated_at,
+            ),
+            self.revision,
+        )
+
+
+class PostgresSecurityMaintenanceRepository:
+    """CAS, safe history and Outbox share the existing authenticated connection.
+
+    The database owns increments, including legacy writes. No method changes
+    identity bindings, lifecycle, hierarchy, roles or membership.
+    """
+
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+
+    def get_profile(self, user_id: UUID) -> ProfileRecord:
+        with platform_connection(self._dsn, row_factory=class_row(_ProfileRow)) as connection:
+            row: _ProfileRow | None = connection.execute(
+                """SELECT human.id AS platform_user_id, COALESCE(profile.revision, 0) AS revision,
+                          profile.name, profile.username, profile.phone, profile.email,
+                          profile.updated_at
+                   FROM platform_identity.platform_users human
+                   LEFT JOIN platform_identity.human_profiles profile
+                       ON profile.platform_user_id = human.id WHERE human.id = %s""",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                raise MaintenanceNotFoundError("target not found")
+            return row.record()
+
+    def put_profile(
+        self, user_id: UUID, expected_revision: int, profile: HumanProfile
+    ) -> ProfileRecord:
+        revision(expected_revision, initial=True)
+        profile = profile.validated()
+        try:
+            with platform_connection(self._dsn) as connection:
+                human = connection.execute(
+                    "SELECT status FROM platform_identity.platform_users WHERE id = %s FOR UPDATE",
+                    (user_id,),
+                ).fetchone()
+                if human is None:
+                    raise MaintenanceNotFoundError("target not found")
+                if human[0] != "enabled":
+                    raise MaintenanceConflictError("target unavailable for editing")
+                with connection.cursor(row_factory=class_row(_ProfileRow)) as cursor:
+                    if expected_revision == 0:
+                        row = cursor.execute(
+                            """INSERT INTO platform_identity.human_profiles
+                               (platform_user_id, name, username, phone, email)
+                               VALUES (%s, %s, %s, %s, %s)
+                               ON CONFLICT (platform_user_id) DO NOTHING RETURNING """
+                            + _PROFILE_COLUMNS,
+                            (user_id, profile.name, profile.username, profile.phone, profile.email),
+                        ).fetchone()
+                    else:
+                        row = cursor.execute(
+                            """UPDATE platform_identity.human_profiles
+                               SET name = %s, username = %s, phone = %s, email = %s
+                               WHERE platform_user_id = %s AND revision = %s RETURNING """
+                            + _PROFILE_COLUMNS,
+                            (
+                                profile.name,
+                                profile.username,
+                                profile.phone,
+                                profile.email,
+                                user_id,
+                                expected_revision,
+                            ),
+                        ).fetchone()
+                    if row is None:
+                        raise MaintenanceConflictError("metadata revision conflict")
+                    return row.record()
+        except errors.UniqueViolation:
+            raise MaintenanceConflictError("metadata conflict") from None
+        except errors.CheckViolation:
+            raise MaintenanceValidationError("invalid metadata") from None
+
+    def get_organization(self, organization_id: UUID) -> OrganizationMetadata | None:
+        with platform_connection(self._dsn, row_factory=class_row(_OrganizationRow)) as connection:
+            row: _OrganizationRow | None = connection.execute(
+                "SELECT "
+                + _ORGANIZATION_COLUMNS
+                + " FROM platform_organization.organizations WHERE id = %s",
+                (organization_id,),
+            ).fetchone()
+            return None if row is None else row.record()
+
+    def put_organization(
+        self, organization_id: UUID, expected_revision: int, name: str, code: str
+    ) -> OrganizationMetadata:
+        revision(expected_revision)
+        name, code = label(name), label(code)
+        try:
+            with platform_connection(
+                self._dsn, row_factory=class_row(_OrganizationRow)
+            ) as connection:
+                row: _OrganizationRow | None = connection.execute(
+                    """UPDATE platform_organization.organizations
+                       SET name = %s, code = %s, updated_at = clock_timestamp()
+                       WHERE id = %s AND revision = %s RETURNING """
+                    + _ORGANIZATION_COLUMNS,
+                    (name, code, organization_id, expected_revision),
+                ).fetchone()
+                if row is None:
+                    if self.get_organization(organization_id) is None:
+                        raise MaintenanceNotFoundError("target not found")
+                    raise MaintenanceConflictError("metadata revision conflict")
+                return row.record()
+        except errors.UniqueViolation:
+            raise MaintenanceConflictError("metadata conflict") from None
+        except errors.CheckViolation:
+            raise MaintenanceValidationError("invalid metadata") from None
+
+    def get_unit(self, unit_id: UUID) -> UnitMetadata | None:
+        with platform_connection(self._dsn, row_factory=class_row(_UnitRow)) as connection:
+            row: _UnitRow | None = connection.execute(
+                "SELECT "
+                + _UNIT_COLUMNS
+                + " FROM platform_organization.organization_units WHERE id = %s",
+                (unit_id,),
+            ).fetchone()
+            return None if row is None else row.record()
+
+    def put_unit(
+        self, unit_id: UUID, expected_revision: int, name: str, code: str, sort_order: int
+    ) -> UnitMetadata:
+        revision(expected_revision)
+        name, code, order = label(name), label(code), _validated_sort_order(sort_order)
+        try:
+            with platform_connection(self._dsn, row_factory=class_row(_UnitRow)) as connection:
+                row: _UnitRow | None = connection.execute(
+                    """UPDATE platform_organization.organization_units
+                       SET name = %s, code = %s, sort_order = %s, updated_at = clock_timestamp()
+                       WHERE id = %s AND revision = %s RETURNING """
+                    + _UNIT_COLUMNS,
+                    (name, code, order, unit_id, expected_revision),
+                ).fetchone()
+                if row is None:
+                    if self.get_unit(unit_id) is None:
+                        raise MaintenanceNotFoundError("target not found")
+                    raise MaintenanceConflictError("metadata revision conflict")
+                return row.record()
+        except errors.UniqueViolation:
+            raise MaintenanceConflictError("metadata conflict") from None
+        except errors.CheckViolation:
+            raise MaintenanceValidationError("invalid metadata") from None
+
+
+_validated_sort_order = sort_order
