@@ -92,7 +92,7 @@ class AccessMiddleware:
         path = _application_path(scope)
         protected = path == "/v1" or path.startswith("/v1/")
         private = _credential_path(path)
-        if private:
+        if private or _processing_control_path(path):
             original_send = send
 
             async def private_send(message: Message) -> None:
@@ -416,7 +416,22 @@ def _target(
     )
 
 
+def _processing_control_path(path: str) -> bool:
+    # Independent response privacy classification; credential body limits stay separate.
+    return re.fullmatch(
+        r"/v1/knowledge-assets/[^/]+/ingestions/[^/]+/processing"
+        r"(?:/cancel|/command-receipts/[^/]+)?", path
+    ) is not None
+
+
 def _route(method: str, path: str, body: bytes) -> _Route:
+    processing_base = r"/v1/knowledge-assets/[^/]+/ingestions/[^/]+/processing"
+    if method in ("GET", "POST") and re.fullmatch(processing_base, path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(processing_base + r"/cancel", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(processing_base + r"/command-receipts/[^/]+", path):
+        return _Route(None)
     # CR-S6-LOCAL-MODEL-001: authenticate only these five routes. The credential
     # service retains every current permission/owner check under this transaction.
     if _credential_route(method, path):

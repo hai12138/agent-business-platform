@@ -1,14 +1,14 @@
 # Content processing governance v1
 
-Status: internal uncomposed contract; no public route, engine dispatch or admission.
+Status: journal governance with bounded HTTP read/register/cancel composition; no engine dispatch or admission.
 Owner: [S6 processing governance](../docs/tasks/S6-processing-governance.md), under the
 existing V1 delegated technical-design authority. This adds no permission/default grant
 or processing capability to the current [content HTTP contract](content-lifecycle.v1.md).
 
 Current additive continuation: [content-admission.v1](content-admission.v1.md) defines
 0055 target-FK compatibility and configured-generation server composition using this same
-journal/kernel. The legacy service below remains uncomposed; live engine admission and
-transport remain unavailable. Synthetic positive evidence is stored as contract_fixture
+journal/kernel. The legacy service below now has bounded [HTTP control operations](content-processing-http.v1.md);
+live engine admission and transport remain unavailable. Synthetic positive evidence is stored as contract_fixture
 and execution_allowed=false, never promoted into genuine processing evidence.
 
 ## Captured facts versus control history
@@ -53,15 +53,15 @@ State mutations, bounded observation, actor-scoped command key/request digest an
 append share platform_connection/security latch and one transaction. Current revision
 CAS rejects concurrent conflict. Repeated identical transition command keys return the
 stored accepted state; different action/input/revision conflicts. This internal journal
-record is not a newly exposed public command receipt endpoint.
+record is internal; the HTTP continuation exposes only actor-bound cancellation receipts.
 
 ## Current authority and read-only reconciliation
 
-The uncomposed ContentProcessingService reuses ContentService for asset, historical
+ContentProcessingService reuses ContentService for asset, historical
 source and current Human checks; mutations require the existing independent ingest grant.
 Read requires existing read/source authority. It exposes register/read/cancel/reconcile,
 not queue/claim. No service identity impersonates a Human. Existing grants/catalog and
-API middleware remain unchanged.
+permission meanings remain unchanged; the HTTP continuation adds exact authenticated routes.
 
 Reconciliation requires a standalone transaction boundary. Read and authorize the exact
 pending state under the existing latch, release the transaction, call only the injected
@@ -79,7 +79,8 @@ only; they do not prove real RAGFlow status/absence semantics or model admission
 
 ProcessingMigrationRunner explicitly applies 0053 only after the existing content schema
 in a verified owned disposable test DB. The old ContentMigrationRunner and 0050-0052 bytes
-are unchanged. No main/API/UI registration is added. Down is a disposable-fixture test,
+are unchanged. The HTTP continuation composes bounded governance operations without
+queue/claim/reconcile endpoints. Down is a disposable-fixture test,
 fails on unknown dependents and never becomes an operational rollback action.
-Rollout remains disabled; operational rollback leaves new service uncomposed and retains
+Engine rollout remains disabled; operational rollback removes HTTP composition and retains
 all historical records. No engine cleanup, data deletion or old resource reset.

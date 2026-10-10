@@ -1,5 +1,7 @@
 """Trusted additive journal; callers own admission/authority, never an execution queue."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -22,6 +24,13 @@ from .content_repository import PostgresContentRepository
 from .migrations import MIGRATION_ROOT
 
 
+@dataclass(frozen=True)
+class StoredCancellation:
+    accepted: ProcessingState
+    event_id: UUID
+    created_at: datetime
+
+
 class ProcessingMigrationRunner:
     """Explicit additive migration; never called by startup or the old content runner."""
 
@@ -41,6 +50,21 @@ class PostgresProcessingRepository:
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
         self.content = PostgresContentRepository(dsn)
+
+    def cancellation_receipt(
+        self, intent: UUID, actor: UUID, key: UUID
+    ) -> StoredCancellation | None:
+        with platform_connection(self.dsn) as connection:
+            row = connection.execute(
+                "SELECT state,event_id,created_at FROM platform_content.processing_journal "
+                "WHERE intent_id=%s AND actor_id=%s AND command_key=%s AND action='cancel'",
+                (intent, actor, key),
+            ).fetchone()
+        return (
+            StoredCancellation(ProcessingState.model_validate(row[0]), row[1], row[2])
+            if row
+            else None
+        )
 
     def state(self, intent: UUID) -> ProcessingState:
         with platform_connection(self.dsn) as connection:

@@ -56,6 +56,10 @@ from .content.configuration_service import build_configured_generation_service
 from .content.configured_processing import ConfiguredProcessingService
 from .content.domain import ContentError, ContentSettings
 from .content.instance_attachment_api import router as instance_attachment_router
+from .content.processing import ProcessingConflict
+from .content.processing_api import processing_error
+from .content.processing_api import router as content_processing_router
+from .content.processing_service import ContentProcessingService
 from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
 from .identity.api import router as identity_router
@@ -96,6 +100,7 @@ from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
 from .persistence.channel_repository import PostgresChannelRepository
 from .persistence.content_admission_repository import PostgresConfiguredProcessingRepository
+from .persistence.content_processing_repository import PostgresProcessingRepository
 from .persistence.content_repository import PostgresContentRepository
 from .persistence.conversation_repository import PostgresConversationRepository
 from .persistence.discovery_repository import PostgresDiscoveryRepository
@@ -228,9 +233,11 @@ def create_app(
     application.include_router(model_governance_router)
     application.include_router(model_credential_router)
     application.include_router(content_router)
+    application.include_router(content_processing_router)
     application.include_router(attachment_router)
     application.include_router(instance_attachment_router)
     application.add_exception_handler(ContentError, content_error)
+    application.add_exception_handler(ProcessingConflict, processing_error)
     application.add_exception_handler(ChannelError, channel_error)
     application.add_exception_handler(PluginError, plugin_error)
     application.add_exception_handler(MetadataError, metadata_error)
@@ -278,6 +285,9 @@ def create_app(
                 PostgresContentRepository(database_url),
                 access_application,
                 content_settings,
+            )
+            application.state.content_processing_service = ContentProcessingService(
+                application.state.content_service, PostgresProcessingRepository(database_url)
             )
             application.state.configured_generation_service = (
                 build_configured_generation_service(
