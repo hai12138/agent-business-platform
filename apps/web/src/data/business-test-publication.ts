@@ -1,7 +1,8 @@
 import { platformId } from './access';
 import { DataError, HttpResponseError } from './contracts';
 import type { BusinessVersion, CapabilityDeclarationV4 } from './business-modeling-contract';
-import type { RuntimeActionName, RuntimeValue, TaskCommandInput } from './workflow-runtime-contract';
+import type { RuntimeActionName, RuntimeField, RuntimeValue, TaskCommandInput } from './workflow-runtime-contract';
+import { decodeRuntimeField } from './workflow-runtime';
 
 export interface PublicationTransport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
 export type PublicationOperation = 'instances' | 'instance' | 'task' | 'start' | 'task_action';
@@ -73,6 +74,28 @@ function decodeCandidate(value: unknown, version: BusinessVersion, mapping?: Pub
   const normalize = (value: Record<string, unknown>) => ({ ...value, authorization_requirement: { ...object(value.authorization_requirement), workflow_operation: object(value.authorization_requirement).workflow_operation ?? null } });
   if (!['instances', 'instance', 'task', 'start', 'task_action'].includes(String(received.operation)) || !equal(received, expected) || mapping && !equal(mapping, expected) || !equal(normalize(actual), normalize(declaration as unknown as Record<string, unknown>)) || row.business_hash !== version.integrity_hash) throw invalid();
   return { id: platformId(row.id), mapping: expected, declaration, business_hash: hash(row.business_hash), digest: hash(row.digest), created_by: platformId(row.created_by), created_at: text(row.created_at) };
+}
+/** A re-entry form for an existing request, never a projection of current task facts or authority. */
+export function businessActionRecoveryFields(version: BusinessVersion, candidate: BusinessTestCandidate): RuntimeField[] {
+  decodeCandidate(candidate, version, candidate.mapping);
+  if (candidate.declaration.kind !== 'Action') throw invalid();
+  const blueprint = version.blueprint;
+  const task = candidate.mapping.operation === 'task_action'
+    ? blueprint.runtime_definition?.human_tasks.find(item => item.node_id === candidate.mapping.node_id)
+    : undefined;
+  const fields: RuntimeField[] = [];
+  for (const id of candidate.declaration.input_fields) {
+    const definitions = blueprint.fields.filter(field => field.id === id), definitionsUi = blueprint.ui_fields.filter(ui => ui.field_id === id);
+    if (definitions.length !== 1 || definitionsUi.length !== 1) throw new DataError('conflict', '冻结版本缺少唯一字段定义，无法安全恢复原 Action 输入。');
+    const field = definitions[0], ui = definitionsUi[0];
+    if (!ui.visible || !ui.editable || field.source.kind !== 'PlatformOwned'
+      || task && (!task.editable_field_ids.includes(id) || !!ui.node_ids?.length && !ui.node_ids.includes(task.node_id))) continue;
+    fields.push(decodeRuntimeField({ id, label: ui.label, section: ui.section, field_type: field.field_type, required: field.required, readonly: false, validation: field.validation, value: null }));
+  }
+  return fields.sort((a, b) => {
+    const left = blueprint.ui_fields.find(ui => ui.field_id === a.id)!, right = blueprint.ui_fields.find(ui => ui.field_id === b.id)!;
+    return left.order - right.order || a.id.localeCompare(b.id);
+  });
 }
 function decodeTest(value: unknown, candidate: BusinessTestCandidate, ownerId: string): BusinessTestEvidence {
   const row = object(value);

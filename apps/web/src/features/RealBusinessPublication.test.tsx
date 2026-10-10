@@ -1,12 +1,15 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { BusinessVersion } from '../data/business-modeling-contract';
+import type { RuntimeField, TaskInteraction } from '../data/workflow-runtime-contract';
+import { RuntimeFields } from './RuntimeInteraction';
 import { BusinessActionTest, CandidateTest } from './RealBusinessPublication';
 import { BusinessActionRecoveryStore, BusinessTestPublicationClient, type BusinessActionInput, type BusinessTestCandidate } from '../data/business-test-publication';
 import { accessToken } from '../data/access';
 import { HttpResponseError } from '../data/contracts';
 import { runtimeClient } from '../data/runtime-client';
-import { Button, Checkbox, Select } from '../ui/components';
+import { Button, Checkbox, Input, Select, Textarea } from '../ui/components';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => (() => void))[] }));
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useState: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = typeof initial === 'function' ? initial() : initial; return [h.slots[i], (value: unknown) => { h.slots[i] = value; }]; }, useRef: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = { current: initial }; return h.slots[i]; }, useEffect: (effect: () => () => void) => { h.effects.push(effect); }, useCallback: (callback: unknown) => callback }));
@@ -28,13 +31,17 @@ function mount() { cleanups = h.effects.map(effect => effect()); }
 function resetHooks() { cleanups.forEach(fn => fn()); cleanups = []; h.slots = []; h.cursor = 0; h.effects = []; }
 beforeEach(() => { resetHooks(); accessToken.accept('synthetic-business-ui', 600); vi.stubGlobal('window', { sessionStorage: memoryStore() }); });
 afterEach(() => { resetHooks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); accessToken.clear(); });
+function frozenVersion(current: BusinessTestCandidate): BusinessVersion {
+  return { id: current.mapping.business_version_id, business_id: current.mapping.business_id, status: 'Frozen', revision: 2, integrity_hash: current.business_hash, actor_id: owner, trace_id: id(6), frozen_at: now, dependencies: [], readiness: { facts: [], design_ready: true, test_ready: true, production_ready: false, evidence_origin: 'authoritative' }, blueprint: { schema_version: '4', metadata: { name: 'Business', purpose: 'Synthetic recovery test' }, requirements: [], bindings: [], fields: [], ui_fields: [], rules: [], statuses: [], transitions: [], workflow: null, permission_policies: [], capabilities: [current.declaration], runtime_definition: { human_tasks: [{ node_id: 'review', assignment: { mode: 'designated', user_ids: [owner] }, actions: [{ action: 'approve', actor: 'assignee', outcome: null, target_node_id: null, confirmation: true }], forbid_self_approval: false, editable_field_ids: [] }], status_mappings: [] }, configuration: { plugins: [], triggers: [], sla: [], notifications: [], metrics: [], views: [] } } };
+}
 function actionFixture() {
   const current = candidate(), request = vi.fn(), client = new BusinessTestPublicationClient({ request }), evidence = vi.fn();
   const interaction = { deployment: { id: id(30), business_id: id(1), version_id: id(2), business_name: 'Business', environment: 'TEST' as const, ready: true }, fields: [], sources: ['admin_test' as const], confirmation: true as const };
   const read = vi.spyOn(runtimeClient, 'startInteraction').mockResolvedValue(interaction);
   const submit = vi.spyOn(client, 'submitAction').mockImplementation(async (_candidate, _owner, input) => ({ id: id(31), candidate_id: current.id, digest: current.digest, actor_id: owner, command_id: id(32), mode: 'candidate_test', input, request_hash: 'c'.repeat(64), trace_id: id(6), created_at: now }));
-  const view = () => { h.cursor = 0; h.effects = []; return BusinessActionTest({ candidate: current, ownerId: owner, client, onEvidence: evidence }); };
-  return { current, client, request, evidence, interaction, read, submit, view };
+  const source: { version?: BusinessVersion } = { version: frozenVersion(current) };
+  const view = () => { h.cursor = 0; h.effects = []; return BusinessActionTest({ candidate: current, ownerId: owner, client, onEvidence: evidence, version: source.version }); };
+  return { current, client, request, evidence, interaction, read, submit, view, source };
 }
 async function ready(f: ReturnType<typeof actionFixture>) { const initial = f.view(); mount(); choose(initial, id(30)); click(f.view(), '读取目标与前置条件'); await flush(); confirm(f.view()); }
 it('requires current target projection and explicit confirmation before an Action request', async () => {
@@ -141,4 +148,131 @@ it.each(['getItem', 'removeItem'] as const)('contains recovery storage %s failur
   const stored = new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner);
   expect(stored?.key).toBe(f.submit.mock.calls[0][2].idempotency_key);
   expect(f.submit).toHaveBeenCalledOnce();
+});
+
+function enterFields(view: ReactNode, values: Record<string, string | null>, comment: string) {
+  const fields = elements(view).find(element => element.type === RuntimeFields)!;
+  for (const [id, value] of Object.entries(values)) (fields.props.onChange as (id: string, value: string | null) => void)(id, value);
+  const input = elements(view).find(element => element.type === Textarea)!;
+  (input.props.onChange as (event: unknown) => void)({ target: { value: comment } });
+}
+async function lostTask(withField = true) {
+  const f = actionFixture();
+  f.current.mapping = { ...f.current.mapping, operation: 'task_action', node_id: 'review', task_action: 'approve' };
+  f.current.declaration.authorization_requirement.workflow_operation = 'approve';
+  const field: RuntimeField = { id: id(20), label: '合成 Action 输入', section: '恢复字段', field_type: 'text', required: false, readonly: false, validation: { minimum: null, maximum: null, min_length: null, max_length: 100, choices: [] }, value: 'runtime value never prefilled' };
+  if (withField) {
+    f.current.declaration.input_fields = [field.id];
+    const blueprint = f.source.version!.blueprint;
+    blueprint.fields = [{ id: field.id, name: field.label, field_type: field.field_type, required: false, validation: field.validation, classification: 'Internal', source: { kind: 'PlatformOwned', source: null, external_key: null, sync_direction: null }, egress_policy: null }];
+    blueprint.ui_fields = [{ field_id: field.id, label: field.label, section: field.section, order: 1, visible: true, editable: true, node_ids: ['review'] }];
+    blueprint.runtime_definition!.human_tasks[0].editable_field_ids = [field.id];
+  }
+  const interaction = { task: { id: id(30), revision: 4, node_id: 'review', pending_command_id: null }, summary: { business_id: id(1), version_id: id(2) }, fields: withField ? [field] : [], actions: [{ action: 'approve', enabled: true, requires_reason: false, eligible_target_ids: [] }] } as unknown as TaskInteraction;
+  const readTask = vi.spyOn(runtimeClient, 'interaction').mockResolvedValueOnce(interaction);
+  f.submit.mockRejectedValueOnce(new Error('accepted effect but response lost'));
+  const initial = f.view(); mount();
+  (elements(initial).find(element => element.type === Input)!.props.onChange as (event: unknown) => void)({ target: { value: id(30) } });
+  click(f.view(), '读取目标与前置条件'); await flush();
+  enterFields(f.view(), withField ? { [field.id]: 'original synthetic value' } : {}, 'original synthetic comment');
+  confirm(f.view()); click(f.view(), '确认提交 Action 测试');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  const original = structuredClone(f.submit.mock.calls[0][2]);
+  resetHooks(); readTask.mockRejectedValue(new HttpResponseError(403, 'permission', 'current self task no longer readable'));
+  f.view(); mount(); click(f.view(), '读取目标与前置条件'); await flush();
+  return { ...f, field, original, readTask };
+}
+it.each([true, false])('recovers original task request after current interaction 403 with fields=%s, preserving key/revision/comment', async withField => {
+  const f = await lostTask(withField);
+  const recovery = f.view(), markup = renderToStaticMarkup(recovery);
+  expect(markup).toContain('当前目标读取未通过'); expect(markup).toContain('原任务修订 4'); expect(markup).toContain('恢复原 Action 请求');
+  expect(markup).not.toContain('runtime value never prefilled');
+  expect(button(recovery, '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  const projection = elements(recovery).find(element => element.type === RuntimeFields)!;
+  expect(projection.props.values).toEqual({});
+  expect((projection.props.fields as RuntimeField[]).map(field => field.value)).toEqual(withField ? [null] : []);
+  enterFields(recovery, withField ? { [f.field.id]: 'original synthetic value' } : {}, 'original synthetic comment'); confirm(f.view());
+  click(f.view(), '使用同一请求标识恢复 Action');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush();
+  expect(f.submit.mock.calls[1][2]).toEqual(f.original);
+  expect(renderToStaticMarkup(f.view())).toContain('Action Intent');
+  expect(renderToStaticMarkup(f.view())).toContain('当前目标读取未通过');
+  expect(f.evidence).not.toHaveBeenCalled();
+});
+it.each(['field', 'comment'] as const)('sends zero recovery POSTs for a changed original %s after current task 403', async change => {
+  const f = await lostTask();
+  enterFields(f.view(), { [f.field.id]: change === 'field' ? 'changed value' : 'original synthetic value' }, change === 'comment' ? 'changed comment' : 'original synthetic comment');
+  confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
+  await vi.waitFor(() => expect(renderToStaticMarkup(f.view())).toContain('恢复输入与原 Action 不一致'));
+  expect(f.submit).toHaveBeenCalledOnce();
+  expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)?.key).toBe(f.original.idempotency_key);
+});
+it.each(['missing', 'wrong_hash', 'missing_field'] as const)('keeps recovery closed when the current readable Frozen schema is %s', async reason => {
+  const f = await lostTask();
+  if (reason === 'missing') f.source.version = undefined;
+  else if (reason === 'wrong_hash') f.source.version!.integrity_hash = 'f'.repeat(64);
+  else f.source.version!.blueprint.fields = [];
+  const view = f.view(), markup = renderToStaticMarkup(view);
+  expect(markup).toContain('不能恢复 Action');
+  expect(elements(view).some(element => element.type === Button && element.props.children === '使用同一请求标识恢复 Action')).toBe(false);
+  expect(f.submit).toHaveBeenCalledOnce();
+});
+it.each([403, 409])('keeps recovery POST %s unknown and explicitly rechecks its original marker without current task access', async status => {
+  const f = await lostTask();
+  f.submit.mockRejectedValueOnce(new HttpResponseError(status, status === 403 ? 'permission' : 'conflict', 'revoked'));
+  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush();
+  expect(f.submit.mock.calls[1][2]).toEqual(f.original);
+  const markup = renderToStaticMarkup(f.view()); expect(markup).toContain('未获此项独立 TEST 权限'); expect(markup).not.toContain('Action Intent'); expect(markup).not.toContain('命令状态：succeeded');
+  expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)?.key).toBe(f.original.idempotency_key);
+  expect(f.evidence).not.toHaveBeenCalled();
+  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  click(f.view(), '重新核对当前目标'); await flush();
+  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  const reads = f.readTask.mock.calls.length;
+  click(f.view(), '重新核对原请求标识'); await flush();
+  expect(f.readTask).toHaveBeenCalledTimes(reads); expect(f.submit).toHaveBeenCalledTimes(2);
+  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(false);
+  expect(renderToStaticMarkup(f.view())).toContain('当前目标读取未通过');
+  click(f.view(), '使用同一请求标识恢复 Action'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(3)); await flush();
+  expect(f.submit.mock.calls[2][2]).toEqual(f.original); expect(renderToStaticMarkup(f.view())).toContain('Action Intent');
+  expect(f.evidence).not.toHaveBeenCalled();
+});
+it('keeps the rejected original request locked if its recovery marker cannot be reread', async () => {
+  const f = await lostTask(); f.submit.mockRejectedValueOnce(new HttpResponseError(403, 'permission', 'revoked'));
+  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush();
+  vi.spyOn(window.sessionStorage, 'getItem').mockImplementationOnce(() => { throw new Error('storage private detail'); });
+  click(f.view(), '重新核对原请求标识'); await flush();
+  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  expect(renderToStaticMarkup(f.view())).not.toContain('storage private detail');
+  expect(f.submit).toHaveBeenCalledTimes(2); expect(f.evidence).not.toHaveBeenCalled();
+  expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)?.key).toBe(f.original.idempotency_key);
+});
+it('does not POST a rebuilt recovery request after the Human changes during fingerprint matching', async () => {
+  const f = await lostTask();
+  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view());
+  const realDigest = crypto.subtle.digest.bind(crypto.subtle);
+  let resume!: () => void;
+  const pause = new Promise<void>(resolve => { resume = resolve; });
+  vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (algorithm, bytes) => { await pause; return realDigest(algorithm, bytes); });
+  click(f.view(), '使用同一请求标识恢复 Action'); await flush(); accessToken.accept('different-human', 600); resume();
+  await vi.waitFor(() => expect(crypto.subtle.digest).toHaveBeenCalledOnce()); await new Promise(resolve => setTimeout(resolve, 10));
+  expect(f.submit).toHaveBeenCalledOnce();
+});
+it('preserves the original confirmation after storage failure and same-page target reread', async () => {
+  const f = actionFixture();
+  let restore!: () => void;
+  f.submit.mockImplementationOnce(async () => {
+    const fault = vi.spyOn(window.sessionStorage, 'removeItem').mockImplementation(() => { throw new Error('storage unavailable'); });
+    restore = () => fault.mockRestore(); throw new HttpResponseError(422, 'validation', 'rejected');
+  });
+  await ready(f); click(f.view(), '确认提交 Action 测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  const original = structuredClone(f.submit.mock.calls[0][2]); restore();
+  click(f.view(), '重新核对当前目标'); await flush();
+  const rechecked = f.view(), confirmation = elements(rechecked).find(element => element.type === Checkbox)!;
+  expect(confirmation.props.checked).toBe(true); expect(confirmation.props.disabled).toBe(true);
+  expect(button(rechecked, '使用同一请求标识恢复 Action').props.disabled).toBe(false);
+  click(rechecked, '使用同一请求标识恢复 Action'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
+  expect(f.submit.mock.calls[1][2]).toEqual(original);
 });

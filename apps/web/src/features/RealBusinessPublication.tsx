@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { access, accessToken } from '../data/access';
 import type { BusinessVersion } from '../data/business-modeling-contract';
-import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessPublicationError, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
+import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessActionRecoveryFields, businessPublicationError, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { platform } from '../data/service';
 import { runtimeClient } from '../data/runtime-client';
@@ -77,14 +77,14 @@ function VersionPublication({ version, ownerId, client, retainedCandidate }: { v
       <Button busy={command.busy} disabled={!requirement || needsNode && !nodeId || !!retainedCandidate} onClick={() => void command.run(() => client.prepare(version, publicationMapping(version, capabilityId, operation, nodeId)), value => { setPrepared(value); navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + value.id); })}>准备测试候选</Button>
     </>}{command.error && <Alert tone="red">{command.error}</Alert>}
   </Card>
-    {candidate && <CandidateTest key={candidate.id} candidate={candidate} ownerId={ownerId} client={client} existing={currentPublication} onChanged={publications.reload} />}
+    {candidate && <CandidateTest key={candidate.id} version={version} candidate={candidate} ownerId={ownerId} client={client} existing={currentPublication} onChanged={publications.reload} />}
     <Card title="此版本的 TEST 发布" actions={<Button variant="secondary" onClick={publications.reload}>重新读取发布</Button>}>
       {publications.loading ? <Skeleton /> : publications.error ? <Alert tone="red">{publications.error}</Alert> : <><Table rows={publications.data ?? []} rowKey={item => item.publication.id} columns={[{ key: 'name', title: '能力', render: item => item.candidate.declaration.name }, { key: 'state', title: '当前状态', render: item => !item.publication.enabled ? 'TEST 已停用' : item.selectable ? 'TEST 已发布 · 可供装配' : 'TEST 已发布 · 当前依赖不可用' }, { key: 'id', title: '发布 ID / 修订', render: item => item.publication.id + ' / ' + item.publication.revision }, { key: 'action', title: '操作', render: item => <Button variant="secondary" onClick={() => navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + item.candidate.id)}>查看发布与证据</Button> }]} />
         <p className="muted">仅显示当前有权读取的记录；空页不代表不存在发布。停用保留历史且重复发布不会重新启用。</p>
         <div className="actions"><Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>上一页</Button><Button variant="secondary" onClick={() => setOffset(offset + 100)}>下一页</Button></div></>}
     </Card></>;
 }
-export function CandidateTest({ candidate, ownerId, client, existing, onChanged }: { candidate: BusinessTestCandidate; ownerId: string; client: BusinessTestPublicationClient; existing?: BusinessPublicationItem; onChanged: () => void }) {
+export function CandidateTest({ candidate, ownerId, client, existing, onChanged, version }: { version?: BusinessVersion; candidate: BusinessTestCandidate; ownerId: string; client: BusinessTestPublicationClient; existing?: BusinessPublicationItem; onChanged: () => void }) {
   const [evidence, setEvidence] = useState<BusinessTestEvidence>(), [publication, setPublication] = useState<BusinessTestPublication>(), [targetId, setTargetId] = useState('');
   const [queryUnknown, setQueryUnknown] = useState(false), [confirmed, setConfirmed] = useState(false), [disableConfirmed, setDisableConfirmed] = useState(false);
   const command = useOperation(), current = publication ?? existing?.publication, query = candidate.declaration.kind === 'Query';
@@ -95,7 +95,7 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged 
       {candidate.mapping.operation !== 'instances' && <Field label={candidate.mapping.operation === 'task' ? '平台任务 ID' : '平台实例 ID'}><Input value={targetId} disabled={command.busy || queryUnknown} onChange={event => setTargetId(event.target.value)} /></Field>}
       <Button busy={command.busy} disabled={queryUnknown || candidate.mapping.operation !== 'instances' && !targetId.trim()} onClick={() => { setEvidence(undefined); void command.run(() => client.query(candidate, ownerId, targetId.trim()), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行 Query 测试</Button>
       {queryUnknown && <Alert tone="amber">Query 测试响应丢失或无效，不能断言测试失败或通过。当前合同没有测试证据读取接口，本页面不会自动重跑；可在下方明确请求发布，由服务端核验是否已有匹配的持久证据。</Alert>}
-    </> : <BusinessActionTest candidate={candidate} ownerId={ownerId} client={client} onEvidence={setEvidence} />}
+    </> : <BusinessActionTest version={version} candidate={candidate} ownerId={ownerId} client={client} onEvidence={setEvidence} />}
     {evidence && <Alert tone={evidence.state === 'passed' ? 'green' : 'red'} title={evidence.state === 'passed' ? '匹配执行证据已记录' : '测试未通过'}>Test {evidence.id} · Execution {evidence.execution_ref} · {evidence.state}。测试不自动发布。</Alert>}
     {command.error && <Alert tone="red">{command.error}</Alert>}
   </Card><Card title="明确发布到 TEST">
@@ -109,7 +109,7 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged 
   </Card></>;
 }
 
-export function BusinessActionTest({ candidate, ownerId, client, onEvidence }: { candidate: BusinessTestCandidate; ownerId: string; client: BusinessTestPublicationClient; onEvidence: (evidence: BusinessTestEvidence) => void }) {
+export function BusinessActionTest({ candidate, ownerId, client, onEvidence, version }: { version?: BusinessVersion; candidate: BusinessTestCandidate; ownerId: string; client: BusinessTestPublicationClient; onEvidence: (evidence: BusinessTestEvidence) => void }) {
   const [view, setView] = useState<RuntimeStart | TaskInteraction>();
   const [values, setValues] = useState<Record<string, RuntimeValue>>({}), [comment, setComment] = useState(''), [targetUser, setTargetUser] = useState(''), [confirmed, setConfirmed] = useState(false);
   const [recoveryStore] = useState(() => { try { return typeof window === 'undefined' ? undefined : new BusinessActionRecoveryStore(window.sessionStorage); } catch { return undefined; } });
@@ -117,23 +117,32 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence }: {
   const [recovery, setRecovery] = useState(initialRecovery.value);
   const [targetId, setTargetId] = useState(() => { const request = initialRecovery.value?.request; return request?.kind === 'start' ? request.deployment_id : request?.task_id ?? ''; });
   const uncertain = useRef(!!initialRecovery.value);
-  const [intent, setIntent] = useState<BusinessActionHandle | undefined>(initialRecovery.value?.intent), [receipt, setReceipt] = useState<BusinessActionReceipt>(), [rejected, setRejected] = useState(false), [recoveryError, setRecoveryError] = useState('');
+  const [intent, setIntent] = useState<BusinessActionHandle | undefined>(initialRecovery.value?.intent), [receipt, setReceipt] = useState<BusinessActionReceipt>(), [rejected, setRejected] = useState(false), [recoveryError, setRecoveryError] = useState(''), [targetError, setTargetError] = useState('');
   const submission = useRef<BusinessActionSubmission | undefined>(undefined), command = useOperation(), start = candidate.mapping.operation === 'start';
   const readDeployments = useCallback(() => start ? runtimeClient.deployments(candidate.mapping.business_id).then(rows => rows.filter(row => row.version_id === candidate.mapping.business_version_id)) : Promise.resolve([]), [start, candidate]), deployments = useRuntimeRead(readDeployments);
   const task = view && 'task' in view ? view : undefined, action = task?.actions.find(item => item.action === candidate.mapping.task_action);
   const allowed = view && ('deployment' in view ? view.deployment.ready && view.sources.includes('admin_test') : !!action?.enabled && !view.task.pending_command_id);
-  const fields = view?.fields.filter(field => candidate.declaration.input_fields.includes(field.id)).map(field => recovery && !intent ? { ...field, readonly: false, value: null } : field) ?? [], locked = !!submission.current || command.busy;
-  const missing = candidate.declaration.input_fields.some(id => !fields.some(field => field.id === id));
+  const recoveryForm = (() => {
+    if (!recovery || intent) return undefined;
+    if (!version) return { error: '尚未取得当前有权读取的精确 Frozen 版本字段定义，不能恢复 Action。' };
+    try { return { fields: businessActionRecoveryFields(version, candidate) }; }
+    catch { return { error: 'Frozen 版本、候选来源或字段定义不匹配，不能恢复 Action；请重新读取有权访问的精确版本。' }; }
+  })();
+  const restoring = !!recovery && !intent, recoveryReady = !!recoveryForm?.fields;
+  const fields = restoring ? recoveryForm?.fields ?? [] : view?.fields.filter(field => candidate.declaration.input_fields.includes(field.id)) ?? [];
+  const locked = !!submission.current || command.busy;
+  const missing = restoring ? !recoveryReady : candidate.declaration.input_fields.some(id => !fields.some(field => field.id === id));
+  const formReady = restoring ? recoveryReady : !!view;
   async function loadTarget() {
     await command.run(async () => {
       const value = start ? await runtimeClient.startInteraction(targetId) : await runtimeClient.interaction(targetId);
       const source = 'deployment' in value ? value.deployment : value.summary;
       if (source.business_id !== candidate.mapping.business_id || source.version_id !== candidate.mapping.business_version_id || 'task' in value && value.task.node_id !== candidate.mapping.node_id) throw new DataError('conflict', '目标业务、冻结版本或任务节点不匹配。');
       return value;
-    }, value => { setView(value); setConfirmed(false); setRejected(false); });
+    }, value => { setView(value); if (!submission.current) setConfirmed(false); setRejected(false); setTargetError(''); }, reason => { setTargetError(businessPublicationError(reason)); });
   }
   async function submit() {
-    if (!view || !confirmed || !allowed && !recovery || missing || initialRecovery.error) return;
+    if (!formReady || !confirmed || !allowed && !restoring || missing || rejected || initialRecovery.error) return;
     await command.run(async () => {
       if (!submission.current) {
         const key = recovery?.key ?? 'business-action-' + crypto.randomUUID();
@@ -167,22 +176,32 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence }: {
       } else if (submission.current) uncertain.current = true;
     });
   }
+  async function recheckOriginal() {
+    await command.run(async () => {
+      const retained = recoveryStore?.read(candidate.id, ownerId);
+      if (!recovery || !retained || retained.key !== recovery.key || retained.fingerprint !== recovery.fingerprint || JSON.stringify(retained.request) !== JSON.stringify(recovery.request) || retained.intent) throw new DataError('conflict', '原 Action 恢复标识无法核对；仍保留原输入，不发送新动作。');
+    }, () => { setRejected(false); setRecoveryError(''); });
+  }
   return <div className="stack">
     {initialRecovery.error && <Alert tone="red">{initialRecovery.error}</Alert>}
     {recoveryError && <Alert tone="red">{recoveryError}</Alert>}
+    {targetError && <Alert tone="red" title="当前目标读取未通过">{targetError}</Alert>}
+    {recoveryForm?.error && <Alert tone="amber">{recoveryForm.error}</Alert>}
+    {recoveryReady && <Alert title="恢复原 Action 请求">以下字段来自已读取的精确 Frozen 版本，只用于重新填写原请求。原未修改字段请勿填写。当前任务读取失败不证明原动作失败；恢复仍由后端核查当前权限和原命令快照。</Alert>}
     {recovery && !intent && <Alert tone="amber">存在待核实的 Action 请求 {recovery.key}。请重新填写原目标、字段和处理意见；仅允许使用相同输入及请求标识恢复，不创建新动作。</Alert>}
     <Field label={start ? '同版本 TEST 工作流部署' : '平台 Human Task ID'}>{start ? <Select value={targetId} disabled={locked || !!intent || !!initialRecovery.error || !!recovery} onChange={event => { setTargetId(event.target.value); setView(undefined); }}><option value="">请选择精确 TEST 部署</option>{deployments.data?.map(item => <option key={item.id} value={item.id}>{item.business_name} · {item.id} · {item.ready ? '就绪' : '未就绪'}</option>)}</Select> : <Input value={targetId} disabled={locked || !!intent || !!initialRecovery.error || !!recovery} onChange={event => { setTargetId(event.target.value); setView(undefined); }} />}</Field>
     {deployments.error && <Alert tone="red">{deployments.error}</Alert>}
     {start && !deployments.loading && !deployments.error && !deployments.data?.length && <Alert tone="amber">该版本尚无可读取的 TEST 工作流部署。请先完成运行部署与独立执行授权。</Alert>}
     <Button variant="secondary" busy={command.busy} disabled={!targetId || !!submission.current || !!intent || !!initialRecovery.error} onClick={() => void loadTarget()}>读取目标与前置条件</Button>
-    {view && <><p>{task ? '任务修订 ' + task.task.revision + (recovery?.request.kind === 'task_action' ? ' · 原请求修订 ' + recovery.request.expected_revision : '') : '部署目标 ' + targetId}；固定版本 {candidate.mapping.business_version_id}</p><RuntimeFields fields={fields} values={values} disabled={locked} onChange={(id, value) => setValues({ ...values, [id]: value })} />
+    {formReady && <><p>{task ? '任务修订 ' + task.task.revision + (recovery?.request.kind === 'task_action' ? ' · 原请求修订 ' + recovery.request.expected_revision : '') : recovery?.request.kind === 'task_action' ? '原任务修订 ' + recovery.request.expected_revision + ' · 原动作 ' + actionLabels[recovery.request.action] : '部署目标 ' + targetId}；固定版本 {candidate.mapping.business_version_id}</p><RuntimeFields fields={fields} values={values} disabled={locked} onChange={(id, value) => setValues({ ...values, [id]: value })} />
       {(!allowed && !recovery || missing) && <Alert tone="amber">当前动作不可用或声明字段尚未获得可见投影。请核对目标状态、映射及独立执行权限。</Alert>}
       {recovery?.request.kind === 'task_action' && recovery.request.target_user_id && <p>原请求处理人 {recovery.request.target_user_id}</p>}
-      {task && <><Field label={action?.requires_reason ? '处理原因' : '处理意见'}><Textarea maxLength={500} value={comment} disabled={locked} onChange={event => setComment(event.target.value)} /></Field>{!!action?.eligible_target_ids.length && !recovery && <Field label="当前允许的处理人"><Select value={targetUser} disabled={locked} onChange={event => setTargetUser(event.target.value)}><option value="">请选择处理人</option>{action.eligible_target_ids.map(id => <option key={id}>{id}</option>)}</Select></Field>}</>}
+      {(task || recovery?.request.kind === 'task_action') && <><Field label={action?.requires_reason ? '处理原因' : '处理意见'}><Textarea maxLength={500} value={comment} disabled={locked} onChange={event => setComment(event.target.value)} /></Field>{!!action?.eligible_target_ids.length && !recovery && <Field label="当前允许的处理人"><Select value={targetUser} disabled={locked} onChange={event => setTargetUser(event.target.value)}><option value="">请选择处理人</option>{action.eligible_target_ids.map(id => <option key={id}>{id}</option>)}</Select></Field>}</>}
       <Checkbox label="我确认执行此 TEST Action，可能产生隔离环境的业务事实" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
-      {!intent && <Button busy={command.busy} disabled={!confirmed || !allowed && !recovery || missing || rejected || !!initialRecovery.error} onClick={() => void submit()}>{submission.current || recovery ? '使用同一请求标识恢复 Action' : '确认提交 Action 测试'}</Button>}
+      {!intent && <Button busy={command.busy} disabled={!confirmed || !allowed && !restoring || missing || rejected || !!initialRecovery.error} onClick={() => void submit()}>{submission.current || recovery ? '使用同一请求标识恢复 Action' : '确认提交 Action 测试'}</Button>}
       {rejected && <Alert tone="amber">当前授权、修订或前置条件拒绝了请求。输入已保留；首次明确拒绝可重读目标并重新确认。曾有未知响应的请求继续保留原标识和原修订。</Alert>}
       {rejected && <Button variant="secondary" busy={command.busy} onClick={() => void loadTarget()}>重新核对当前目标</Button>}
+      {rejected && recovery && <Button variant="secondary" busy={command.busy} onClick={() => void recheckOriginal()}>重新核对原请求标识</Button>}
     </>}
     {intent && <><p>Action Intent {intent.id} · 请求标识 {intent.input.idempotency_key}</p><p>已受理不代表执行通过；成功命令仍需独立记录测试证据。</p><Button variant="secondary" busy={command.busy} onClick={() => { setReceipt(undefined); void command.run(() => client.receipt(intent, candidate), setReceipt); }}>读取 Action 命令回执</Button></>}
     {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : receipt.state === 'failed' ? 'red' : 'amber'} title={'命令状态：' + receipt.state}>Command {receipt.id} · 修订 {receipt.revision} · 目标 {receipt.target_id}{receipt.error_code && ' · ' + receipt.error_code}{receipt.state === 'outcome_unknown' && '。外部结果未知；必须先通过运行时核对，不可重新执行。'}</Alert>}

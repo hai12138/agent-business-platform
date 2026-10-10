@@ -159,3 +159,67 @@ No frozen contract, migration, permission rule, shared runtime composition or
 protected path changed. No unresolved Source-of-Truth conflict was found. The
 next ready action is coordinator review/cherry-pick and combined validation; this
 window stops after its local checkpoint handoff.
+
+## Follow-up: original Action recovery after completion — 2026-10-10
+
+Entry checkpoint: `8409fef25dbf16eab4ab578e67de96cdc9aec072`. The user explicitly
+requested a Chrome check of the final storage-exception branch, then prioritized
+an independent review's P2: a Task Action could complete after its response was
+lost, while a refreshed current SELF task read returned 403 and hid the original
+request's recovery form. A second Chrome check reproduced the same-page storage
+exception path clearing confirmation while the retained submission stayed locked.
+
+These are frontend recovery defects, not reasons to relax runtime authorization.
+The existing Business publication contract and `BusinessCapabilityActions` permit
+actor/key/full-input matching replay against the retained `command.before` while
+rechecking current Human, capability, role/organization and task-action authority.
+Current task read and original command receipt authority are intentionally separate.
+
+The narrow repair derives blank re-entry fields from the currently readable exact
+Frozen Business Version and matching candidate. It never loads current task values
+into recovery. Original target/action/revision/target Human/key remain fixed in the
+retained envelope. A matching fingerprint and explicit Human confirmation precede
+POST; incorrect fields/comment send no POST. Missing/mismatched Frozen schema remains
+blocked. Current task 403 remains visible; successful receipt recovery is not itself
+Action evidence or publication. A rejected retained request can be explicitly
+rechecked without requiring the current task projection to become readable.
+
+Only the Business client/component/tests, separately owned browser harness and one
+isolated backend regression tool belong to this repair checkpoint. No backend
+product, contract, permission or shared assembly change is required. Uncommitted
+mixed-Agent fixture exploration and the S7 design are deliberately excluded from
+this checkpoint and remain deferred until the P2 handoff.
+
+Verification completed on the final narrow source:
+
+- Business focused checks: 50 tests pass. Full Web: 119 files / 1,466 tests pass;
+  lint, TypeScript, build, baseline validation and diff checks pass. The build
+  retains the existing large-chunk warning. Independent narrow review found no
+  remaining P1/P2.
+- Fresh isolated Chrome: eight recovery cases pass, plus the original eight-group
+  transport fault chain. Wrong fields/comment cause zero POST; explicit marker
+  recheck causes zero HTTP; storage get/remove exceptions recover on the same page
+  and after reload. Task current-read 403 and authoritative replay 403 remain
+  visible. Restored synthetic authority still requires explicit same-body/key
+  submission, with one synthetic transport effect. Both reports have no page
+  errors, unhandled rejections, external requests or source changes during the run.
+  Evidence: `.local/test-lifecycle-browser/transport-20261010021701346-9dbd7f2b/`
+  and `transport-20261010021754738-8803ef25/`. Screenshots were inspected; isolated
+  Chrome and the owned frontend server were stopped.
+- `tools/test_lifecycle_task_recovery_test.py` passes against a fresh isolated real
+  PostgreSQL database and public ASGI routes. The first response body is discarded;
+  natural SELF ownership loss then returns 403 for current task/interaction reads.
+  Two original-body/key recoveries return 202 and the same intent/command; changed
+  comment or revision returns 409; two worker dispatch attempts yield one effect.
+  Removing the current task-action grant causes replay and receipt reads to return
+  403 without changing historical task/command/receipt facts. Ruff, formatting and
+  scoped mypy pass; owned database cleanup succeeds. Evidence:
+  `.local/test-lifecycle/task-self-recovery-asgi.log`.
+
+Status: `PASS_WITH_LIMITATIONS`. Chrome uses the explicitly labelled public UI
+service transport double; the separate real-PG check uses in-process public ASGI,
+synthetic IdP/Workflow ports, and no TCP/browser. These are complementary checks,
+not a newly repeated combined Chrome-to-PG or real external engine acceptance.
+The next ready action is coordinator cherry-pick of the entry checkpoint plus this
+narrow repair and combined validation. Mixed Query+Action execution and the S7
+reviewable design remain separate follow-up deliverables.
