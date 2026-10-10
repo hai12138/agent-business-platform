@@ -1,10 +1,20 @@
 import { platformId } from './access';
-import { DataError } from './contracts';
+import { DataError, HttpResponseError } from './contracts';
 import type { AssembledCapability, FrozenAgentVersion } from './agent-assembly';
 
 interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
 export interface AgentTestConfiguration {
   id: string; revision: number; digest: string; version: FrozenAgentVersion; channels: ('web' | 'h5')[];
+  policy: AgentEntryPolicy;
+}
+export interface AgentEntryPolicy {
+  access: { kind: 'users'; user_ids: string[] } | { kind: 'business_roles'; role_ids: string[] };
+  test_audience_user_ids: string[]; channels: ('web' | 'h5')[];
+}
+export interface AgentTestAvailability {
+  revision: number; enabled: boolean; matches: boolean; configurationId: string;
+  configurationRevision: number; configurationDigest: string; claimId: string; claimHash: string;
+  resultId: string; resultHash: string; modelHash: string; hash: string;
 }
 export interface AgentTestClaim {
   id: string; hash: string; configurationId: string; configurationRevision: number; configurationDigest: string;
@@ -26,6 +36,44 @@ const revision = (value: unknown) => { if (!Number.isSafeInteger(value) || Numbe
 const text = (value: unknown, maximum: number) => { if (typeof value !== 'string' || !value.trim() || value.length > maximum) throw invalid(); return value; };
 const capabilityKeys: (keyof AssembledCapability)[] = ['publication_id', 'candidate_id', 'digest', 'business_id', 'business_version_id', 'business_hash', 'capability_id', 'capability_version'];
 const sameCapability = (a: Record<string, unknown>, b: AssembledCapability) => capabilityKeys.every(key => a[key] === b[key]);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const agentWriteUncertain = (reason: unknown) => !(reason instanceof HttpResponseError && [400, 401, 403, 404, 409, 422].includes(reason.status));
+
+export function decodeAgentEntryPolicy(value: unknown, version: FrozenAgentVersion): AgentEntryPolicy {
+  const row = object(value), selector = object(row.access);
+  const ids = (value: unknown) => {
+    if (!Array.isArray(value) || !value.length || value.length > 200) throw invalid();
+    const result = value.map(platformId);
+    if (new Set(result).size !== result.length) throw invalid();
+    return result;
+  };
+  if (!Array.isArray(row.channels) || !row.channels.length || row.channels.length > 2 ||
+    row.channels.some(channel => !version.configuration.channel_intent.includes(channel)) || new Set(row.channels).size !== row.channels.length) throw invalid();
+  const access = selector.kind === 'users' ? { kind: 'users' as const, user_ids: ids(selector.user_ids) } :
+    selector.kind === 'business_roles' ? { kind: 'business_roles' as const, role_ids: ids(selector.role_ids) } : undefined;
+  if (!access) throw invalid();
+  return { access, test_audience_user_ids: ids(row.test_audience_user_ids), channels: row.channels as ('web' | 'h5')[] };
+}
+
+function decodeConfiguration(value: unknown, version: FrozenAgentVersion): AgentTestConfiguration {
+  const row = object(value), policy = decodeAgentEntryPolicy(row.policy, version);
+  if (row.agent_id !== version.agent_id || row.agent_version_id !== version.id || row.agent_hash !== version.integrity_hash || row.environment !== 'TEST') throw invalid();
+  return { id: platformId(row.id), revision: revision(row.revision), digest: hash(row.digest), version, channels: policy.channels, policy };
+}
+
+function decodeAvailability(value: unknown, configuration: AgentTestConfiguration): AgentTestAvailability {
+  const row = object(value), version = configuration.version;
+  if (row.configuration_id !== configuration.id || row.agent_id !== version.agent_id || row.agent_version_id !== version.id || row.agent_hash !== version.integrity_hash || row.environment !== 'TEST' || typeof row.enabled !== 'boolean' ||
+    !Array.isArray(row.capabilities) || row.capabilities.length !== version.capabilities.length || row.capabilities.some((cap, index) => !sameCapability(object(cap), version.capabilities[index]))) throw invalid();
+  platformId(row.actor_id); platformId(row.trace_id);
+  if (typeof row.changed_at !== 'string' || !Number.isFinite(Date.parse(row.changed_at))) throw invalid();
+  const configurationRevision = revision(row.configuration_revision), configurationDigest = hash(row.configuration_digest);
+  return { configurationId: configuration.id, configurationRevision, configurationDigest,
+    revision: revision(row.revision), enabled: row.enabled,
+    matches: configurationRevision === configuration.revision && configurationDigest === configuration.digest,
+    claimId: platformId(row.claim_id), claimHash: hash(row.claim_hash), resultId: platformId(row.result_id), resultHash: hash(row.result_hash),
+    modelHash: hash(row.model_evidence_hash), hash: hash(row.integrity_hash) };
+}
 
 function decodeClaim(value: unknown, configuration: AgentTestConfiguration, ownerId: string): AgentTestClaim {
   const row = object(value), model = object(row.model_evidence), policy = object(model.policy), version = configuration.version;
@@ -46,10 +94,54 @@ export class AgentRuntimeTestClient {
   async configuration(version: FrozenAgentVersion): Promise<AgentTestConfiguration | null> {
     const value = await this.transport.request('/agents/' + platformId(version.agent_id) + '/versions/' + platformId(version.id) + '/runtime-configuration');
     if (value === null) return null;
-    const row = object(value), policy = object(row.policy);
-    if (row.agent_id !== version.agent_id || row.agent_version_id !== version.id || row.agent_hash !== version.integrity_hash || row.environment !== 'TEST' || !Array.isArray(policy.channels) || !policy.channels.length || policy.channels.length > 2 || policy.channels.some(channel => channel !== 'web' && channel !== 'h5') || new Set(policy.channels).size !== policy.channels.length) throw invalid();
-    return { id: platformId(row.id), revision: revision(row.revision), digest: hash(row.digest), version,
-      channels: policy.channels as ('web' | 'h5')[] };
+    return decodeConfiguration(value, version);
+  }
+  async configure(version: FrozenAgentVersion, previous: AgentTestConfiguration | null, policy: AgentEntryPolicy): Promise<AgentTestConfiguration> {
+    const input = decodeAgentEntryPolicy(policy, version), expected = previous?.revision ?? 0;
+    if (previous && previous.version.id !== version.id) throw invalid();
+    const result = decodeConfiguration(await this.transport.request('/agents/' + platformId(version.agent_id) + '/versions/' + platformId(version.id) + '/runtime-configuration', 'PUT', { expected_revision: expected, policy: input }), version);
+    if (result.revision !== expected + 1 || previous && result.id !== previous.id || !same(result.policy, input)) throw invalid();
+    return result;
+  }
+  /** Read-only recovery. Later revisions never prove that this write succeeded. */
+  async recoverConfiguration(version: FrozenAgentVersion, previous: AgentTestConfiguration | null, policy: AgentEntryPolicy): Promise<AgentTestConfiguration> {
+    const input = decodeAgentEntryPolicy(policy, version), current = await this.configuration(version);
+    if (!current || current.revision !== (previous?.revision ?? 0) + 1 || previous && current.id !== previous.id || !same(current.policy, input)) throw new DataError('conflict', '未读到本次配置的精确下一修订；请对比最新配置，不要重复写入');
+    return current;
+  }
+  async availability(configuration: AgentTestConfiguration): Promise<AgentTestAvailability | null> {
+    const value = await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/availability');
+    return value === null ? null : decodeAvailability(value, configuration);
+  }
+  private deploymentMatches(value: AgentTestAvailability, previous: AgentTestAvailability | null, result: AgentTestReadback) {
+    return value.enabled && value.matches && value.revision === (previous?.revision ?? 0) + 1 && value.resultId === result.resultId && value.resultHash === result.resultHash && value.claimId === result.claim.id && value.claimHash === result.claim.hash && value.modelHash === result.claim.modelHash;
+  }
+  async deploy(configuration: AgentTestConfiguration, previous: AgentTestAvailability | null, result: AgentTestReadback): Promise<AgentTestAvailability> {
+    if (result.state !== 'passed' || !result.matches || !result.resultId || !result.resultHash || result.claim.configurationId !== configuration.id || result.claim.configurationRevision !== configuration.revision || result.claim.configurationDigest !== configuration.digest || previous && previous.configurationId !== configuration.id) throw invalid();
+    const value = decodeAvailability(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/deploy', 'POST', { expected_configuration_revision: configuration.revision, expected_availability_revision: previous?.revision ?? 0, result_id: platformId(result.resultId) }), configuration);
+    if (!this.deploymentMatches(value, previous, result)) throw invalid();
+    return value;
+  }
+  async recoverDeploy(configuration: AgentTestConfiguration, previous: AgentTestAvailability | null, result: AgentTestReadback): Promise<AgentTestAvailability> {
+    const value = await this.availability(configuration);
+    if (!value || !this.deploymentMatches(value, previous, result)) throw new DataError('conflict', '未读到本次启用的精确证据；请重新核对配置、证据与可用性修订');
+    return value;
+  }
+  private disabledMatches(value: AgentTestAvailability, previous: AgentTestAvailability) {
+    return !value.enabled && value.revision === previous.revision + (previous.enabled ? 1 : 0) &&
+      value.configurationRevision === previous.configurationRevision && value.configurationDigest === previous.configurationDigest &&
+      value.resultId === previous.resultId && value.resultHash === previous.resultHash && value.claimId === previous.claimId && value.claimHash === previous.claimHash && value.modelHash === previous.modelHash;
+  }
+  async disable(configuration: AgentTestConfiguration, previous: AgentTestAvailability): Promise<AgentTestAvailability> {
+    if (previous.configurationId !== configuration.id) throw invalid();
+    const value = decodeAvailability(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/disable', 'POST', { expected_availability_revision: revision(previous.revision) }), configuration);
+    if (!this.disabledMatches(value, previous)) throw invalid();
+    return value;
+  }
+  async recoverDisable(configuration: AgentTestConfiguration, previous: AgentTestAvailability): Promise<AgentTestAvailability> {
+    const value = await this.availability(configuration);
+    if (!value || !this.disabledMatches(value, previous)) throw new DataError('conflict', '未读到本次停用的精确修订；请重新读取可用性');
+    return value;
   }
   async request(configuration: AgentTestConfiguration, ownerId: string, channel: 'web' | 'h5', input: string, key: string): Promise<AgentTestClaim> {
     if (!configuration.channels.includes(channel) || !input.trim() || input.trim().length > 16000 || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();
@@ -64,7 +156,7 @@ export class AgentRuntimeTestClient {
     const claim = decodeClaim(row.claim, configuration, platformId(ownerId));
     const states: AgentTestState[] = ['requested', 'accepted', 'routing', 'failed', 'cancelled', 'routing_completed', 'outcome_unproven', 'passed'];
     if (claim.id !== id || !states.includes(row.state as AgentTestState) || typeof row.source_matches_current_configuration !== 'boolean') throw invalid();
-    const view: AgentTestReadback = { claim, state: row.state as AgentTestState, matches: row.source_matches_current_configuration };
+    const view: AgentTestReadback = { claim, state: row.state as AgentTestState, matches: row.source_matches_current_configuration && claim.configurationRevision === configuration.revision && claim.configurationDigest === configuration.digest };
     if (row.attempt === null) {
       if (row.dispatch !== null || row.result !== null || row.state !== 'requested') throw invalid();
       return view;

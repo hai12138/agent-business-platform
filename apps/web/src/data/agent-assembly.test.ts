@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { HttpRepository } from './http';
-import { AgentAssemblyClient } from './agent-assembly';
+import { AgentAssemblyClient, agentFreezePrerequisites } from './agent-assembly';
 import { DataError } from './contracts';
 
 const id = 'a1100000-0000-4000-8000-000000000001';
@@ -139,4 +139,17 @@ it.each([
   }));
   await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code });
   expect(writes).toBe(1);
+});
+
+it('reports missing freeze prerequisites without claiming dependency or runtime readiness', () => {
+  expect(agentFreezePrerequisites({ ...configuration, publication_ids: [], channel_intent: [] })).toHaveLength(3);
+  expect(agentFreezePrerequisites({ ...configuration, model_policy: { resource_id: id, version: '1' } })).toEqual([]);
+});
+
+it('recovers a lost freeze response only by reading the exact retained revision', async () => {
+  const calls: (string | undefined)[] = [];
+  const client = new AgentAssemblyClient({ request: async (_path, method) => { calls.push(method); if (method === 'POST') throw new DataError('network', 'lost'); return [frozen]; } });
+  expect(await client.freeze(id, 2)).toEqual(frozen);
+  expect(calls).toEqual(['POST', undefined]);
+  await expect(client.freeze(id, 3)).rejects.toMatchObject({ code: 'conflict' });
 });

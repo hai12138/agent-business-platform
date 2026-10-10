@@ -135,8 +135,16 @@ export class AgentAssemblyClient {
     return result;
   }
   async freeze(id: string, expected: number): Promise<FrozenAgentVersion> {
-    const result = decodeVersion(await this.transport.request('/agents/' + platformId(id) + '/versions', 'POST',
-      { expected_revision: revision(expected), confirmed: true }));
+    let result: FrozenAgentVersion;
+    try {
+      result = decodeVersion(await this.transport.request('/agents/' + platformId(id) + '/versions', 'POST',
+        { expected_revision: revision(expected), confirmed: true }));
+    } catch (reason) {
+      if (!(reason instanceof DataError) || reason.code !== 'network') throw reason;
+      const matches = (await this.versions(id)).filter(version => version.revision === expected);
+      if (matches.length !== 1) throw new DataError('conflict', '冻结结果未确认，请读取该修订的版本记录；不能假定已冻结');
+      result = matches[0];
+    }
     if (result.agent_id !== id || result.revision !== expected) throw invalid();
     return result;
   }
@@ -192,4 +200,13 @@ export class AgentAssemblyClient {
     if (new Set(keys).size !== keys.length || selected.some(group => !group?.selectable)) throw new DataError('validation', '只能选择当前已发布且依赖可用的精确业务版本');
     return decodeAgentConfiguration({ ...structuredClone(configuration), publication_ids: selected.flatMap(group => group!.capabilities.map(cap => cap.publicationId)) });
   }
+}
+
+/** Local prerequisites are guidance; the authoritative freeze re-resolves every dependency. */
+export function agentFreezePrerequisites(configuration: AgentConfiguration): string[] {
+  const issues: string[] = [];
+  if (!configuration.publication_ids.length) issues.push('请选择至少一个已发布 Business Capability');
+  if (!configuration.model_policy) issues.push('请保存精确模型策略引用');
+  if (!configuration.channel_intent.length) issues.push('请选择至少一个 Web / H5 渠道意图');
+  return issues;
 }

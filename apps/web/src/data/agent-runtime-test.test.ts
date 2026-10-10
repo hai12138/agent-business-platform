@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
 import type { FrozenAgentVersion } from './agent-assembly';
-import { AgentRuntimeTestClient, type AgentTestConfiguration } from './agent-runtime-test';
+import { AgentRuntimeTestClient, decodeAgentEntryPolicy, type AgentTestConfiguration } from './agent-runtime-test';
+import { DataError, HttpResponseError } from './contracts';
 
 const id = 'a1100000-0000-4000-8000-000000000001', other = 'a1100000-0000-4000-8000-000000000002', digest = 'ab'.repeat(32);
 const capability = { publication_id: id, candidate_id: id, digest, business_id: id, business_version_id: id, business_hash: digest, capability_id: id, capability_version: '1' };
 const version: FrozenAgentVersion = { id, agent_id: id, revision: 3, integrity_hash: digest, actor_id: id, trace_id: id, frozen_at: '2026-10-03T00:00:00Z', capabilities: [capability], configuration: { name: '精确 Agent', description: '', instruction: '', model_policy: { resource_id: id, version: '1' }, publication_ids: [id], extra_knowledge: [], channel_intent: ['web', 'h5'], router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' } } };
-const configuration: AgentTestConfiguration = { id, revision: 2, digest, version, channels: ['web', 'h5'] };
+const configuration: AgentTestConfiguration = { id, revision: 2, digest, version, channels: ['web', 'h5'], policy: { access: { kind: 'users', user_ids: [id] }, test_audience_user_ids: [id], channels: ['web', 'h5'] } };
 const claim = { id, configuration_id: id, configuration_revision: 2, configuration_digest: digest, agent_id: id, agent_version_id: id, agent_hash: digest, actor_id: id, environment: 'TEST', channel: 'h5', user_input: '读取当前事项', idempotency_key: 'same-test', integrity_hash: digest, trace_id: id, model_evidence_hash: digest, capabilities: [capability], model_evidence: { policy: { resource_id: id, version: '1' }, pool: 'agent_runtime', task: 'intent_classification', environment: 'TEST', evidence_kind: 'test_adapter' } };
 const attempt = { id, claim_id: id, claim_hash: digest, conversation_id: id, turn_id: id, actor_id: id, trace_id: id };
 const dispatch = { claim_id: id, attempt_id: id, invocation_id: id, invocation_hash: digest, actor_id: id, trace_id: id };
@@ -60,4 +61,115 @@ it('does not invent an absent configuration or accept a configuration for anothe
   expect(await new AgentRuntimeTestClient({ request: async () => null }).configuration(version)).toBeNull();
   const client = new AgentRuntimeTestClient({ request: async () => ({ id, revision: 2, digest, agent_id: id, agent_version_id: other, agent_hash: digest, environment: 'TEST', policy: { channels: ['web'] } }) });
   await expect(client.configuration(version)).rejects.toMatchObject({ code: 'validation' });
+});
+
+const configurationRow = { id, revision: 2, digest, agent_id: id, agent_version_id: id, agent_hash: digest, environment: 'TEST', policy: configuration.policy };
+const availabilityRow = { configuration_id: id, configuration_revision: 2, configuration_digest: digest, agent_id: id, agent_version_id: id, agent_hash: digest,
+  claim_id: id, claim_hash: digest, result_id: id, result_hash: digest, model_evidence_hash: digest, capabilities: [capability], environment: 'TEST', enabled: true, revision: 1, actor_id: id, trace_id: id, changed_at: '2026-10-10T00:00:00Z', integrity_hash: digest };
+const readbackRow = { claim, attempt, dispatch, result, state: 'passed', source_matches_current_configuration: true };
+async function passing() { return new AgentRuntimeTestClient({ request: async () => readbackRow }).read(id, configuration, id); }
+
+it('saves the complete explicit entry policy and rehydrates it without implicit availability', async () => {
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  const client = new AgentRuntimeTestClient({ request: async (path, method, body) => { calls.push({ path, method, body }); return { ...configurationRow, revision: method === 'PUT' ? 3 : 2 }; } });
+  expect(await client.configuration(version)).toEqual(configuration);
+  expect((await client.configure(version, configuration, configuration.policy)).revision).toBe(3);
+  expect(calls[1]).toEqual({ path: '/agents/' + id + '/versions/' + id + '/runtime-configuration', method: 'PUT', body: { expected_revision: 2, policy: configuration.policy } });
+  expect(calls.some(call => call.path.includes('deploy'))).toBe(false);
+});
+
+it.each(['empty-audience', 'duplicate-human', 'platform-role', 'channel-subset', 'empty-channel'])('rejects invalid entry policy before sending: %s', async scenario => {
+  const policy: Record<string, unknown> = { ...structuredClone(configuration.policy) };
+  if (scenario === 'empty-audience') policy.test_audience_user_ids = [];
+  if (scenario === 'duplicate-human') policy.access = { kind: 'users', user_ids: [id, id] };
+  if (scenario === 'platform-role') policy.access = { kind: 'platform_roles', role_ids: [id] };
+  if (scenario === 'channel-subset') policy.channels = ['wecom'];
+  if (scenario === 'empty-channel') policy.channels = [];
+  expect(() => decodeAgentEntryPolicy(policy, version)).toThrow();
+});
+
+it('accepts only exact one-step configuration readback after an uncertain save', async () => {
+  const methods: (string | undefined)[] = [];
+  let row = { ...configurationRow, revision: 3 };
+  const client = new AgentRuntimeTestClient({ request: async (_path, method) => { methods.push(method); if (method === 'PUT') throw new DataError('network', 'lost'); return row; } });
+  await expect(client.configure(version, configuration, configuration.policy)).rejects.toMatchObject({ code: 'network' });
+  expect((await client.recoverConfiguration(version, configuration, configuration.policy)).revision).toBe(3);
+  row = { ...configurationRow, revision: 4 };
+  await expect(client.recoverConfiguration(version, configuration, configuration.policy)).rejects.toMatchObject({ code: 'conflict' });
+  row = { ...configurationRow, revision: 2 };
+  await expect(client.recoverConfiguration(version, configuration, configuration.policy)).rejects.toMatchObject({ code: 'conflict' });
+  expect(methods).toEqual(['PUT', undefined, undefined, undefined]);
+});
+
+it('initial configuration uses expected revision zero and role selectors remain distinct', async () => {
+  const policy = { ...configuration.policy, access: { kind: 'business_roles' as const, role_ids: [other] } };
+  const client = new AgentRuntimeTestClient({ request: async (_path, method, body) => {
+    expect(method).toBe('PUT'); expect(body).toEqual({ expected_revision: 0, policy });
+    return { ...configurationRow, revision: 1, policy };
+  } });
+  expect((await client.configure(version, null, policy)).policy).toEqual(policy);
+});
+
+it('deploys only passing exact evidence with both current revision preconditions', async () => {
+  const result = await passing();
+  const calls: unknown[] = [];
+  const client = new AgentRuntimeTestClient({ request: async (path, method, body) => { calls.push({ path, method, body }); return availabilityRow; } });
+  expect(await client.deploy(configuration, null, result)).toMatchObject({ enabled: true, matches: true, revision: 1, resultId: id });
+  expect(calls).toEqual([{ path: '/agent-runtime-configurations/' + id + '/deploy', method: 'POST', body: { expected_configuration_revision: 2, expected_availability_revision: 0, result_id: id } }]);
+});
+
+it.each(['pending', 'stale', 'other-config', 'changed-digest', 'missing-result'])('does not send a deployment for %s evidence', async scenario => {
+  const evidence = await passing();
+  if (scenario === 'pending') evidence.state = 'requested';
+  if (scenario === 'stale') evidence.matches = false;
+  if (scenario === 'other-config') evidence.claim.configurationId = other;
+  if (scenario === 'changed-digest') evidence.claim.configurationDigest = 'cd'.repeat(32);
+  if (scenario === 'missing-result') evidence.resultId = undefined;
+  const client = new AgentRuntimeTestClient({ request: async () => { throw new Error('must not send'); } });
+  await expect(client.deploy(configuration, null, evidence)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it.each(['result_id', 'result_hash', 'claim_id', 'claim_hash', 'model_evidence_hash', 'revision', 'configuration_digest'])('rejects substituted deployment lineage %s', async key => {
+  const row = { ...availabilityRow, [key]: key === 'revision' ? 2 : key.endsWith('_id') ? other : 'cd'.repeat(32) };
+  await expect(new AgentRuntimeTestClient({ request: async () => row }).deploy(configuration, null, await passing())).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('keeps a drifted historical availability readable and independently disables it', async () => {
+  const drifted = { ...availabilityRow, configuration_revision: 1, configuration_digest: 'cd'.repeat(32) };
+  const calls: unknown[] = [];
+  const client = new AgentRuntimeTestClient({ request: async (path, method, body) => { calls.push({ path, method, body }); return method === 'POST' ? { ...drifted, enabled: false, revision: 2 } : drifted; } });
+  const before = (await client.availability(configuration))!;
+  expect(before).toMatchObject({ enabled: true, matches: false, configurationRevision: 1 });
+  expect(await client.disable(configuration, before)).toMatchObject({ enabled: false, matches: false, revision: 2, configurationRevision: 1 });
+  expect(calls[1]).toEqual({ path: '/agent-runtime-configurations/' + id + '/disable', method: 'POST', body: { expected_availability_revision: 1 } });
+});
+
+it('permits idempotent already-disabled response while preserving exact source evidence', async () => {
+  const client = new AgentRuntimeTestClient({ request: async () => ({ ...availabilityRow, enabled: false }) });
+  const before = (await client.availability(configuration))!;
+  expect((await client.disable(configuration, before)).revision).toBe(1);
+});
+
+it('lost deploy response uses read-only recovery and rejects a later concurrent revision', async () => {
+  const methods: (string | undefined)[] = [], evidence = await passing();
+  let row = availabilityRow;
+  const client = new AgentRuntimeTestClient({ request: async (_path, method) => { methods.push(method); if (method === 'POST') throw new DataError('network', 'lost'); return row; } });
+  await expect(client.deploy(configuration, null, evidence)).rejects.toMatchObject({ code: 'network' });
+  expect((await client.recoverDeploy(configuration, null, evidence)).enabled).toBe(true);
+  row = { ...row, revision: 2 };
+  await expect(client.recoverDeploy(configuration, null, evidence)).rejects.toMatchObject({ code: 'conflict' });
+  expect(methods).toEqual(['POST', undefined, undefined]);
+});
+
+it.each([403, 409, 503])('does not manufacture a configuration success or retry after HTTP %s', async status => {
+  let count = 0;
+  const client = new AgentRuntimeTestClient({ request: async () => { count++; throw new HttpResponseError(status, status === 403 ? 'permission' : 'conflict', 'rejected'); } });
+  await expect(client.configure(version, configuration, configuration.policy)).rejects.toMatchObject({ status });
+  expect(count).toBe(1);
+});
+
+it('never treats server matches=true as current evidence when local revision or digest differs', async () => {
+  const changed = { ...configuration, revision: 3, digest: 'cd'.repeat(32) };
+  const client = new AgentRuntimeTestClient({ request: async () => readbackRow });
+  expect((await client.read(id, changed, id)).matches).toBe(false);
 });
