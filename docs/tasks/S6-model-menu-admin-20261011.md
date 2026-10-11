@@ -1,6 +1,6 @@
 # S6 V1 model menu, deployment admin and probe readiness
 
-Status: implementation checkpoint; actual approved promotion/loading tracked separately below.
+Status: PASS_WITH_LIMITATIONS. Approved implementation and single-account rollout complete.
 Branch: codex/s6-c5-runtime-20261008. Authority: CR-S6-V1-MENU-ADMIN-001 and explicit
 Human approval for only the existing local-access-admin promotion. No other R&D.
 
@@ -66,3 +66,37 @@ That command is plan-only. Execution requires an already reviewed/migrated fresh
 trusted local Keycloak realm, `--execute --operator-record <private approval record>` and
 an interactive terminal for double password entry. A configured existing installation
 is refused; this is not an account reset or alternative public bootstrap endpoint.
+
+## Actual approved rollout and handoff
+
+Implementation checkpoint: a5c5cd1a3e6d823e6dfef41db12624e95a6e5cec (37 files,
+2001 additions / 10 removals). Full staged names/diff were reviewed and checked.
+At 08:05:30 UTC, the same reviewed 0070 bytes were applied to the actual local platform
+and only the verified local-access-admin Human received the dedicated installation
+super-admin role. Policy version is 5 (previously 4); 76 old rules, shared roles, the
+other Human and 163 other tables are unchanged. No account/password or provider/Key
+configuration was created. Private deployment receipt retains exact IDs, trace and
+migration digest; setup journal is empty. Backups and isolated databases are retained.
+
+At 08:05:44 UTC the project API loaded the implementation checkpoint (PID 57249,
+launcher 57248); Web PID 38903 was retained and serves current source with no-cache.
+TLS-verified login/models/API/proxy/OIDC endpoints returned 200 and anonymous readiness
+returned 401. Both new routes are in live OpenAPI. The restart cleared memory Keys,
+as reported beforehand; the existing recorded Key had already expired at 07:50 UTC.
+Postflight verified actual issuer/subject mapping and admin capability, first/second
+model credential read/provision authority, unchanged 46 protected files and production
+source hashes. No real user token, password, Key or supplier request was used to test.
+
+Actual model policy count, egress policy count, provider admissions and connection tests
+remain zero. The API has no probe-policy/provider runtime loaded. These are missing
+configuration/approval conditions, not spent budget. The new setup entry generates only
+a draft; it does not activate a test. Real authenticated browser acceptance remains
+Human work. No unresolved code/state conflict; full suite and supplier qualification
+were intentionally not claimed. The existing build chunk-size warning remains.
+
+Next ready: refresh/login as the approved admin, select the exact TEST model, open
+API Key and connection testing, and read the new readiness panel. Prepare a draft if
+needed; separately confirm the minimum actual-call inputs listed above. Once configured,
+enter the supplier Key personally, read the current test conditions, explicitly confirm
+and click once. Inspect saved status; unknown results must not be automatically retried.
+Stop here; no next phase, other container, S7/0068 or push is started.
