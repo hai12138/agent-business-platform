@@ -1,6 +1,8 @@
 # S6 model selection and explicit TEST re-enable — 2026-10-11
 
 Status: PASS_WITH_LIMITATIONS (bounded code/disposable verification; real enable rollout excluded).
+This records the original code checkpoint. The separately approved actual 0069/exact
+enable-grant rollout is now complete; see [the subsequent record](S6-model-enable-rollout-20261011.md).
 Branch: `codex/s6-c5-runtime-20261008`. Parent checkpoint: `5641bab729226c5bb59b2f0e1200119cf6267a5e`.
 Local checkpoint identifies this task; no push or PR. Stop after this bounded handoff.
 

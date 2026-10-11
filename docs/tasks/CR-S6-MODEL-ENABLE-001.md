@@ -1,9 +1,15 @@
 # CR-S6-MODEL-ENABLE-001 — explicit TEST model re-enable
 
 Status: APPROVED option A by explicit Human reply on 2026-10-11: “批准变更单 A（独立启用权限及确认流程）”. The 2026-10-11 Human request
-asks to fix model selection and provide a Human-confirmed re-enable action; it
-never authorizes changing the actual disabled record or granting actual permissions.
+asks to fix model selection and provide a Human-confirmed re-enable action; this
+original code approval does not authorize actual data or permission changes.
 Selection and action-target repairs proceed independently under existing authority.
+
+Subsequent bounded rollout approval on 2026-10-11 separately authorized verified backup/
+isolated restore, only migration 0069, and one exact TEST enable grant for the named
+existing Human and first disabled model. That rollout is complete; no model was enabled
+and no credential permission was granted. See
+[the rollout record](S6-model-enable-rollout-20261011.md) for evidence and retained gates.
 
 ## Conflict and exact sources
 
@@ -65,5 +71,5 @@ policies, credential generations and provider reservations remain unchanged.
 
 Decision: option A approved. No second approval is required for ordinary implementation,
 review, disposable tests or a local checkpoint. Actual data/grants/service migration
-remain outside this approval. Execution and validation are recorded in
+remain outside this original code approval. Execution and validation are recorded in
 `docs/tasks/S6-model-selection-enable-20261011.md`.
