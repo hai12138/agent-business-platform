@@ -276,6 +276,8 @@ def test_test_post_accepts_once_and_get_only_reads_no_public_dispatch() -> None:
         ("POST", "/credential"),
         ("POST", "/credential/revoke"),
         ("POST", "/connection-tests"),
+        ("GET", "/connection-tests/offer"),
+        ("POST", "/connection-tests/confirm"),
         ("GET", f"/connection-tests/{uuid4()}"),
     ],
 )
@@ -592,7 +594,37 @@ def test_malformed_service_result_is_not_serialized() -> None:
     assert_safe(result)
 
 
-def test_openapi_exposes_only_five_operations_and_write_only_secret() -> None:
+@pytest.mark.parametrize("operation", ["offer", "confirm"])
+def test_manual_probe_default_is_private_unconfigured_and_cannot_dispatch(operation: str) -> None:
+    app, service = configured()
+    body = {
+        "expected_revision": 2,
+        "credential_generation": str(GENERATION),
+        "idempotency_key": str(uuid4()),
+        "offer_hash": "a" * 64,
+        "confirmed": True,
+    }
+    result = request(
+        app,
+        "GET" if operation == "offer" else "POST",
+        PATH + "/connection-tests/" + operation,
+        body if operation == "confirm" else None,
+    )
+    assert result.status == 503 and result.body == {"code": "connection_test_unconfigured"}
+    assert [call[0] for call in service.calls] == ["state"]
+    assert_safe(result)
+    service.error = AccessDeniedError()
+    denied = request(
+        app,
+        "GET" if operation == "offer" else "POST",
+        PATH + "/connection-tests/" + operation,
+        body if operation == "confirm" else None,
+    )
+    assert denied.status == 403 and denied.body == {"code": "access_denied"}
+    assert_safe(denied)
+
+
+def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
     app, _service = configured()
     schema = app.openapi()
     paths = schema["paths"]
@@ -600,6 +632,8 @@ def test_openapi_exposes_only_five_operations_and_write_only_secret() -> None:
         "/v1/model-registry/{identity}/credential": {"get", "post"},
         "/v1/model-registry/{identity}/credential/revoke": {"post"},
         "/v1/model-registry/{identity}/connection-tests": {"post"},
+        "/v1/model-registry/{identity}/connection-tests/offer": {"get"},
+        "/v1/model-registry/{identity}/connection-tests/confirm": {"post"},
         "/v1/model-registry/{identity}/connection-tests/{test_id}": {"get"},
     }
     provision = paths["/v1/model-registry/{identity}/credential"]["post"]

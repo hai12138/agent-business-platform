@@ -582,3 +582,14 @@ requires trusted HTTPS and session clearing. M18 synthetic picker evidence above
 historical; this slice adds no real cross-owner secret picker. Automated 111-test Web,
 typecheck/lint/build evidence is not new browser, keyboard or visual approval. Actual
 TLS/login and real key entry remain pending; see S6-model-shared-integration-20261008.
+
+## 2026-10-10 confirmed model connection probe
+
+M16/M17 retain the existing model detail and credential dialog. ManualModelProbe
+adds read-only conditions followed by a checked confirmation and one explicit submit.
+The view shows the exact endpoint/model, fixed Public probe, currency, maximum charge,
+one attempt and expiry. Unsupported configurations explain the adapter boundary and
+offer no test action. Unknown results remain unknown; result refresh is GET only.
+No navigation or formal Figma file changes. Browser evidence uses transport doubles;
+real supplier, logged-in end-to-end acceptance and Human visual approval are separate.
+See S6-click-model-probe-20261010 and contracts/model-credentials.v1.md.

@@ -39,7 +39,8 @@ def _credential_route(method: str, path: str) -> bool:
     return (
         method in ("GET", "POST") and re.fullmatch(root + r"/credential", path) is not None
         or method == "POST" and re.fullmatch(root + r"/credential/revoke", path) is not None
-        or method == "POST" and re.fullmatch(root + r"/connection-tests", path) is not None
+        or method == "POST"
+        and re.fullmatch(root + r"/connection-tests(?:/confirm)?", path) is not None
         or method == "GET" and re.fullmatch(root + r"/connection-tests/[^/]+", path) is not None
     )
 

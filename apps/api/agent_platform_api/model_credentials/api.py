@@ -18,6 +18,12 @@ from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessConflictError, AccessDeniedError
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.provider_execution.manual_probe import ManualConnectionProbe
+from agent_platform_api.provider_execution.probe_confirmation import (
+    ConfirmConnectionProbe,
+    ConnectionProbeQuote,
+)
 
 from .domain import (
     ConnectionTest,
@@ -257,6 +263,38 @@ async def request_connection_test(
 ) -> ConnectionTest:
     command = await _command(request, RequestConnectionTest)
     return await run_in_threadpool(service.accept_test, identity, command, actor, uuid4())
+
+
+@router.get("/{identity}/connection-tests/offer", response_model=ConnectionProbeQuote)
+async def connection_probe_offer(
+    identity: UUID, request: Request, actor: Actor, service: Service
+) -> ConnectionProbeQuote:
+    # Always apply the credential read/test owner boundary, even when not configured.
+    await run_in_threadpool(service.state, identity, actor, uuid4())
+    probe = getattr(request.app.state, "manual_connection_probe", None)
+    if not isinstance(probe, ManualConnectionProbe):
+        raise CredentialError("connection_test_unconfigured")
+    offer = await run_in_threadpool(probe.offer, identity, actor, uuid4())
+    return ConnectionProbeQuote(
+        offer=offer, offer_hash=snapshot_hash(offer.model_dump(mode="json"))
+    )
+
+
+@router.post(
+    "/{identity}/connection-tests/confirm",
+    response_model=ConnectionTest,
+    status_code=202,
+    openapi_extra=_request_schema(ConfirmConnectionProbe),
+)
+async def confirm_connection_probe(
+    identity: UUID, request: Request, actor: Actor, service: Service
+) -> ConnectionTest:
+    await run_in_threadpool(service.state, identity, actor, uuid4())
+    command = await _command(request, ConfirmConnectionProbe)
+    probe = getattr(request.app.state, "manual_connection_probe", None)
+    if not isinstance(probe, ManualConnectionProbe):
+        raise CredentialError("connection_test_unconfigured")
+    return await run_in_threadpool(probe.confirm, identity, command, actor, uuid4())
 
 
 @router.get("/{identity}/connection-tests/{test_id}", response_model=ConnectionTest)

@@ -8,6 +8,9 @@ operator runs this entry point with their explicitly selected files.
 import argparse
 import os
 import ssl
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -81,6 +84,7 @@ def configured_server(
     *,
     provider_runtime: "ProviderRuntimeConfiguration | None" = None,
     workflow_runtime: "WorkflowRuntimeConfiguration | None" = None,
+    connection_probe_policy: Path | None = None,
 ) -> uvicorn.Server:
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_production_app
@@ -93,6 +97,39 @@ def configured_server(
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
     )
+    if connection_probe_policy is not None:
+        if provider_runtime is not None or "SSLKEYLOGFILE" in os.environ:
+            raise ValueError("connection_probe_exclusive_configuration")
+        from fastapi import FastAPI
+
+        from .provider_execution.manual_probe import ManualConnectionProbe
+        from .provider_execution.probe_policy_file import ConnectionProbePolicyReader
+        from .provider_execution.transport import AdmittedHTTPStransport
+
+        reader = ConnectionProbePolicyReader(connection_probe_policy)
+        if reader.read() is None:
+            raise ValueError("connection_probe_policy_unavailable")
+        probe = ManualConnectionProbe(
+            os.environ["PLATFORM_DATABASE_URL"],
+            application.state.model_credentials,
+            application.state.access_application,
+            reader.read,
+            AdmittedHTTPStransport(),
+        )
+        application.state.manual_connection_probe = probe
+        previous = application.router.lifespan_context
+
+        @asynccontextmanager
+        async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+            async with previous(app):
+                try:
+                    yield
+                finally:
+                    import asyncio
+
+                    await asyncio.to_thread(probe.close)
+
+        application.router.lifespan_context = lifespan
     return uvicorn.Server(
         uvicorn.Config(
             application,

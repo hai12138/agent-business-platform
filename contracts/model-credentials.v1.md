@@ -207,3 +207,58 @@ real adapter can produce its `real_provider` discriminator but never constitute 
 supplier evidence, activate policy, publish an Agent or satisfy V1. See the historical
 connection record and `docs/tasks/S6-real-http-runtime-wiring-20261009.md` for current
 composition, test provenance and retained gates. Public HTTP DTOs are unchanged.
+
+## Explicitly confirmed connection-only profile (2026-10-10)
+
+Authority: the Human's bounded continuation recorded in
+`docs/tasks/S6-click-model-probe-20261010.md`. This additive path removes the need
+to pre-author a dispatch snapshot containing a future credential generation. It does
+not approve real use or change legacy routes, grants, default composition or migrations.
+
+- GET `/v1/model-registry/{id}/connection-tests/offer` returns closed
+  `{offer, offer_hash}` after current owner/test/use/read, exact model-policy, egress
+  and remaining allocation checks. GET never resolves a secret or dispatches.
+- POST `/v1/model-registry/{id}/connection-tests/confirm` accepts only
+  `expected_revision`, `credential_generation`, `idempotency_key`, `offer_hash`, and
+  literal Boolean `confirmed: true`. It returns the existing ConnectionTest DTO (202).
+  The server regenerates the quote, compares its canonical hash, and durably allocates
+  one attempt before dispatching only this newly accepted ID after commit.
+- The offer fields are `registry_id`, `registry_revision`, `credential_generation`,
+  `policy_id`, `policy_revision`, `operator_policy_hash`, `protocol`, `endpoint`,
+  `model_id`, `currency`, `max_cost_minor_units`, `attempts` (1), `expires_at`,
+  and `probe` (`Synthetic connection check`). Expiry is the earliest policy, tariff
+  or credential expiry. No client-supplied price, destination, prompt or secret is accepted.
+
+The routes retain bounded private errors, HTTPS, verified Human identity, no-store
+responses and current owner checks. Missing explicit composition is unconfigured.
+Replays only read an existing receipt. Unknown responses, refresh, page reload, process
+restart and historical accepted requests cannot trigger automatic dispatch. A process
+exit between commit and dispatch can leave an accepted test without execution; no
+automatic recovery or release of its allocation is claimed.
+
+The launcher option `--connection-probe-policy <absolute-private-file>` requires
+`--local-state` and the current separate `start_local_api` record. It is mutually
+exclusive with legacy `--provider-transport` / `--provider-snapshot`. The isolated child
+validates this policy before reading service state. The owner-private JSON must match
+`ConnectionProbePolicy` (connection-probe-policy/1), have a 0700 containing directory
+and 0600 single-link regular file, and no symlink path components. Its provider,
+destination, tariff and budget references, current public IP pins and operator approval
+are explicit inputs, not values selected by the browser. No actual policy is shipped.
+
+Each confirmed probe stores a one-attempt child allocation under the operator's stable
+budget ID. The child version is its admission UUID; optional `probe_policy_hash` and
+`probe_budget_parent_version` preserve the approved source. These fields are omitted
+from legacy serialization. Under the existing security transaction latch, all admissions
+sharing this budget ID count their full reserved ceilings against total money and
+attempt caps, including failed, unknown and unexecuted allocations. Changing a credential
+generation or idempotency key does not reset this cap. The legacy runtime has no new
+shared budget accounting; operators must not reuse this budget ID for other workflows.
+
+Only the existing exact DeepSeek endpoint, `deepseek-chat/1` and `deepseek-flash`
+literal are implemented. Supplier qualification remains pending. Unsupported models,
+protocols and custom endpoints stay saveable metadata but cannot use this test UI.
+After provisioning/replacement changes the registry revision, a separately authorized
+Human must update the existing TEST platform_ai/business_modeling policy to that exact
+revision; this flow never rewrites or grants it. Exactly one matching platform policy,
+cloud data location and no unsupported quota dimensions are required. Egress must
+currently permit Public synthetic content to the exact destination.

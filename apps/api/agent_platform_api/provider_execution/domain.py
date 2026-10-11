@@ -41,10 +41,23 @@ class ProviderAdmission(Definition):
     expires_at: AwareDatetime
     created_at: AwareDatetime
     trace_id: UUID
+    probe_policy_hash: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+    probe_budget_parent_version: str | None = Field(
+        default=None, min_length=1, max_length=200, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def exact_admission(self) -> Self:
         evidence = self.configuration.evidence
+        if (self.probe_policy_hash is None) != (self.probe_budget_parent_version is None):
+            raise ValueError("provider_probe_policy_incomplete")
+        if self.probe_policy_hash is not None and (
+            self.business_id is not None
+            or self.attempt_limit != 1
+            or self.configuration.budget_reference.version != str(self.id)
+            or self.total_minor_units != self.configuration.max_cost_minor_units
+        ):
+            raise ValueError("provider_probe_allocation_invalid")
         if self.configuration.deepseek is not None and (
             self.model_name != self.configuration.deepseek.model
         ):

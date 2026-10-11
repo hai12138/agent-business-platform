@@ -103,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--operator-record", type=Path)
         parser.add_argument("--provider-transport", choices=("real_provider",))
         parser.add_argument("--provider-snapshot", type=Path)
+        parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
@@ -118,6 +119,12 @@ def main(argv: list[str] | None = None) -> int:
         ):
             raise ValueError("explicit_provider_composition_required")
         provider_path: Path | None = args.provider_snapshot
+        if args.connection_probe_policy is not None and (
+            not args.local_state
+            or args.provider_transport is not None
+            or provider_path is not None
+        ):
+            raise ValueError("connection_probe_exclusive_configuration")
         if args.local_state:
             if (
                 args.operator_record is None
@@ -170,6 +177,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 + (
                     [
+                        "--connection-probe-policy",
+                        str(args.connection_probe_policy.absolute()),
+                    ]
+                    if args.connection_probe_policy is not None
+                    else []
+                )
+                + (
+                    [
                         "--provider-transport",
                         args.provider_transport,
                         "--provider-snapshot",
@@ -191,6 +206,18 @@ def main(argv: list[str] | None = None) -> int:
             BASE_KEYS if args.local_state else API_KEYS
         ):
             raise ValueError("closed_api_environment_required")
+        if args.connection_probe_policy is not None:
+            from agent_platform_api.provider_execution.probe_policy_file import (
+                ConnectionProbePolicyReader,
+            )
+
+            if (
+                ConnectionProbePolicyReader(
+                    args.connection_probe_policy.absolute()
+                ).read()
+                is None
+            ):
+                raise ValueError("connection_probe_policy_unavailable")
         reader = None
         if args.provider_transport and provider_path is not None:
             from agent_platform_api.provider_execution.snapshot import (
@@ -212,7 +239,14 @@ def main(argv: list[str] | None = None) -> int:
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
         if reader is None:
             server = configured_server(
-                ORIGINS["api"], str(certificate), str(private_key)
+                ORIGINS["api"],
+                str(certificate),
+                str(private_key),
+                **(
+                    {"connection_probe_policy": args.connection_probe_policy.absolute()}
+                    if args.connection_probe_policy is not None
+                    else {}
+                ),
             )
         else:
             from agent_platform_api.provider_execution.runtime import (

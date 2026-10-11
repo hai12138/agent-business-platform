@@ -1,0 +1,223 @@
+"""Connection-only confirmation under an existing operator ceiling; never a grant.
+
+This module has no startup, network, secret or database side effects. A confirmation
+cannot replace the operator's provider, destination, tariff or aggregate budget.
+"""
+
+from datetime import UTC, datetime
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import AwareDatetime, Field, field_validator, model_validator
+
+from agent_platform_api.business.domain import Definition, ResourceReference
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.model_credentials.domain import CredentialBinding, CredentialError
+from agent_platform_api.model_governance.domain import MetadataRecord, ModelConfiguration
+from agent_platform_api.provider_boundary import DeepSeekChatOptions
+
+from .domain import CONNECTION_PROBE, Digest, ProviderAdmission
+
+
+class ConnectionProbePolicy(Definition):
+    """Trusted operator input, independent of any future model/credential generation."""
+
+    schema_version: Literal["connection-probe-policy/1"] = "connection-probe-policy/1"
+    id: UUID
+    project: Literal["local_acceptance_manual"] = "local_acceptance_manual"
+    environment: Literal["TEST"] = "TEST"
+    action: Literal["allow_confirmed_connection_probe"] = "allow_confirmed_connection_probe"
+    provider_name: str = Field(default="DeepSeek", min_length=1, max_length=80)
+    protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
+    endpoint: Literal["https://api.deepseek.com/chat/completions"]
+    provider: ResourceReference
+    destination: ResourceReference
+    budget: ResourceReference
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    max_cost_minor_units: int = Field(strict=True, gt=0, le=1_000_000)
+    total_minor_units: int = Field(strict=True, gt=0, le=1_000_000_000)
+    attempt_limit: int = Field(strict=True, gt=0, le=100)
+    deepseek: DeepSeekChatOptions
+    allowed_addresses: tuple[str, ...] = Field(min_length=1, max_length=16)
+    expires_at: AwareDatetime
+    approved_by: str = Field(min_length=1, max_length=200)
+    approval_reference: str = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def bounded(self) -> Self:
+        from ipaddress import ip_address
+
+        if (
+            self.max_cost_minor_units > self.total_minor_units
+            or not self.approved_by.strip()
+            or not self.approval_reference.strip()
+            or len(set(self.allowed_addresses)) != len(self.allowed_addresses)
+        ):
+            raise ValueError("connection_probe_policy_invalid")
+        for address in self.allowed_addresses:
+            parsed = ip_address(address)
+            if not parsed.is_global or parsed.is_multicast or str(parsed) != address:
+                raise ValueError("connection_probe_destination_invalid")
+        for reference in (self.provider, self.destination, self.budget):
+            if reference.version.lower() in ("latest", "current") or any(
+                part in reference.version for part in ("*", "?")
+            ):
+                raise ValueError("connection_probe_exact_reference_required")
+        return self
+
+    def supports(self, record: MetadataRecord) -> bool:
+        config = record.configuration
+        return (
+            isinstance(config, ModelConfiguration)
+            and not record.disabled
+            and config.environment == "TEST"
+            and config.type == "Chat"
+            and config.location == "cloud"
+            and config.provider == self.provider_name
+            and config.endpoint == self.endpoint
+            and config.model_id == self.deepseek.model
+        )
+
+
+class ConfirmConnectionProbe(Definition):
+    expected_revision: int = Field(strict=True, ge=1)
+    credential_generation: UUID
+    idempotency_key: UUID
+    offer_hash: Digest
+    confirmed: Literal[True]
+
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def explicit_boolean(cls, value: object) -> bool:
+        if value is not True:
+            raise ValueError("explicit_confirmation_required")
+        return True
+
+
+class ConnectionProbeOffer(Definition):
+    registry_id: UUID
+    registry_revision: int
+    credential_generation: UUID
+    policy_id: UUID
+    policy_revision: int
+    operator_policy_hash: Digest
+    protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
+    endpoint: Literal["https://api.deepseek.com/chat/completions"]
+    model_id: Literal["deepseek-flash"]
+    currency: str
+    max_cost_minor_units: int
+    attempts: Literal[1] = 1
+    expires_at: AwareDatetime
+    probe: Literal["Synthetic connection check"] = "Synthetic connection check"
+
+
+class ConnectionProbeQuote(Definition):
+    offer: ConnectionProbeOffer
+    offer_hash: Digest
+
+
+def make_offer(
+    policy: ConnectionProbePolicy,
+    record: MetadataRecord,
+    binding: CredentialBinding,
+    model_policy: MetadataRecord,
+) -> ConnectionProbeOffer:
+    now = datetime.now(UTC)
+    if (
+        not policy.supports(record)
+        or record.id != binding.registry_id
+        or record.revision != binding.registry_revision
+        or binding.revoked
+        or min(policy.expires_at, policy.deepseek.price_valid_until, binding.expires_at) <= now
+    ):
+        raise CredentialError("connection_test_unconfigured")
+    return ConnectionProbeOffer(
+        registry_id=record.id,
+        registry_revision=record.revision,
+        credential_generation=binding.generation,
+        policy_id=model_policy.id,
+        policy_revision=model_policy.revision,
+        operator_policy_hash=snapshot_hash(policy.model_dump(mode="json")),
+        endpoint=policy.endpoint,
+        model_id=policy.deepseek.model,
+        currency=policy.currency,
+        max_cost_minor_units=policy.max_cost_minor_units,
+        expires_at=min(policy.expires_at, policy.deepseek.price_valid_until, binding.expires_at),
+    )
+
+
+def confirmed_admission(
+    policy: ConnectionProbePolicy,
+    offer: ConnectionProbeOffer,
+    command: ConfirmConnectionProbe,
+    *,
+    identity: UUID,
+    owner: UUID,
+    trace: UUID,
+) -> ProviderAdmission:
+    """Build only after current authority/egress and aggregate ceilings are checked.
+
+    A caller must persist this and its exact test/receipt atomically, and may dispatch
+    only the new test after commit. Construction itself is never execution approval.
+    """
+    from agent_platform_api.provider_boundary import (
+        ProviderOperatorConfiguration,
+        RealProviderEvidence,
+    )
+
+    if (
+        command.offer_hash != snapshot_hash(offer.model_dump(mode="json"))
+        or command.expected_revision != offer.registry_revision
+        or command.credential_generation != offer.credential_generation
+        or offer.operator_policy_hash != snapshot_hash(policy.model_dump(mode="json"))
+        or offer.expires_at <= datetime.now(UTC)
+    ):
+        raise CredentialError("connection_test_conflict")
+    ref = ResourceReference
+    return ProviderAdmission(
+        id=identity,
+        owner_id=owner,
+        registry_id=offer.registry_id,
+        registry_revision=offer.registry_revision,
+        credential_generation=offer.credential_generation,
+        policy_id=offer.policy_id,
+        policy_revision=offer.policy_revision,
+        provider_name=policy.provider_name,
+        model_name=offer.model_id,
+        allowed_addresses=policy.allowed_addresses,
+        total_minor_units=offer.max_cost_minor_units,
+        attempt_limit=1,
+        created_at=datetime.now(UTC),
+        expires_at=offer.expires_at,
+        trace_id=trace,
+        probe_policy_hash=offer.operator_policy_hash,
+        probe_budget_parent_version=policy.budget.version,
+        configuration=ProviderOperatorConfiguration(
+            evidence=RealProviderEvidence(
+                pool="platform_ai",
+                task="business_modeling",
+                provider=policy.provider,
+                model=ref(resource_id=offer.registry_id, version=str(offer.registry_revision)),
+                policy=ref(resource_id=offer.policy_id, version=str(offer.policy_revision)),
+                destination=policy.destination,
+                credential_reference=ref(resource_id=offer.credential_generation, version="1"),
+                approval=ref(resource_id=identity, version="1"),
+                egress_classification="Public",
+            ),
+            protocol=policy.protocol,
+            deepseek=policy.deepseek,
+            endpoint=policy.endpoint,
+            # A durable per-click allocation, with the parent's budget ID retained for
+            # aggregate ceilings. The operator parent version is stored above.
+            budget_reference=ref(resource_id=policy.budget.resource_id, version=str(identity)),
+            currency=policy.currency,
+            max_cost_minor_units=policy.max_cost_minor_units,
+            max_input_bytes=4096,
+            max_output_bytes=8192,
+            timeout_seconds=30,
+            allowed_context="analyst-context/1",
+        ),
+    )
+
+
+assert CONNECTION_PROBE["question"] == "Synthetic connection check"

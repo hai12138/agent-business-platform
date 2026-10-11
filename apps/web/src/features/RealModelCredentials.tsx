@@ -5,6 +5,7 @@ import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {useAccessGrant} from '../ui/access';
 import {Alert,Button,Field,Skeleton,Textarea} from '../ui/components';
+import {ManualModelProbe} from './ManualModelProbe';
 
 const client=new ModelCredentialsClient(platform.http);
 const stateLabels:Record<CredentialState['status'],string>={missing:'尚未录入',available:'临时可用',expired:'已过期，请重新录入',revoked:'已撤销',unavailable:'当前进程不可用，请重新录入'};
@@ -88,10 +89,11 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     </section>
     <section className="stack" aria-label="连接测试">
       <h3>2. 连接测试</h3>
+      {state&&state.test_admission==='unconfigured'&&<ManualModelProbe key={state.generation} row={row} state={state} generation={generation} allowed={!!readable&&!!use&&!!testConnection}/>}
       {!testable&&<p className="muted">测试权限尚未确认或未授予，当前不可测试。</p>}
       <p className="muted">真实测试可能产生费用，需另行确认供应商、预算和发送内容。保存配置或密钥不会授权调用。</p>
-      {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:state?.test_admission==='provider'?<Alert>已配置本次 Provider 测试准入；点击后将执行一次获准的固定探针，可能产生费用，结果未知时不会重试。</Alert>:state?.test_admission==='unconfigured'?<p>尚未配置测试准入，连接测试已禁用。</p>:<p>测试准入状态尚未确认，当前不可测试。</p>}
-      <Button disabled={busy||loading||!testable||state?.status!=='available'||!['synthetic','provider'].includes(state.test_admission)||testRequested||mustRefresh} onClick={()=>void command('test')}>{state?.test_admission==='provider'?'执行一次已准入连接测试':state?.test_admission==='synthetic'?'执行一次合成连接测试':state?.test_admission==='unconfigured'?'连接测试（尚未准入）':'连接测试（待确认）'}</Button>
+      {state?.test_admission==='synthetic'?<Alert>当前仅允许合成传输测试，不联系供应商、不证明真实连接或模型能力。</Alert>:state?.test_admission==='provider'?<Alert>已配置本次 Provider 测试准入；点击后将执行一次获准的固定探针，可能产生费用，结果未知时不会重试。</Alert>:!state&&<p>测试准入状态尚未确认，当前不可测试。</p>}
+      {state?.test_admission!=='unconfigured'&&<Button disabled={busy||loading||!testable||state?.status!=='available'||!['synthetic','provider'].includes(state.test_admission)||testRequested||mustRefresh} onClick={()=>void command('test')}>{state?.test_admission==='provider'?'执行一次已准入连接测试':state?.test_admission==='synthetic'?'执行一次合成连接测试':'连接测试（待确认）'}</Button>}
       {testRequested&&!test&&<Alert tone="amber">测试已提交或结果未知；不会自动重试。未取得测试 ID 时，请核对服务端记录。</Alert>}
       {test&&<><p role="status">{testLabels[test.status]} · 已计入尝试 {test.attempt_count} 次</p><p>证据：{test.evidence_kind==='real_provider'?'真实 Provider':test.evidence_kind==='synthetic_transport'?'合成传输':'尚无成功证据'}</p><p>测试 ID：{test.id} · 修订 {test.registry_revision}</p><Button variant="secondary" disabled={busy||loading||!readable||!testConnection} onClick={()=>void command('refresh')}>读取测试状态</Button></>}
       <p className="muted">测试结果仅属于当前修订和凭据版本；不代表能力已验证、策略生效或 Agent 可执行。</p>
