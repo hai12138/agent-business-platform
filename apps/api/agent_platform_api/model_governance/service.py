@@ -238,6 +238,35 @@ class ModelGovernanceService:
                 disable=True,
             )
 
+    def enable(
+        self, identity: UUID, expected: int, reason: str, subject: Subject, trace: UUID
+    ) -> MetadataRecord:
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace),
+            self.repository.transaction(),
+        ):
+            current = self.get("registry", identity, subject, trace)
+            self.require(
+                subject, "registry", "enable", identity, current.configuration.environment, trace
+            )
+            if current.configuration.environment != "TEST":
+                raise MetadataError("model_enable_test_only")
+            if current.revision != expected:
+                raise MetadataError("metadata_revision_conflict")
+            if not current.disabled:
+                raise MetadataError("model_already_enabled")
+            self.repository.require_enable_migration()
+            return self.repository.save(
+                "registry",
+                current.configuration,
+                subject.id,
+                trace,
+                reason,
+                identity=identity,
+                expected=expected,
+                enable=True,
+            )
+
     def _validate_policy(
         self, config: PolicyConfiguration, subject: Subject, trace: UUID
     ) -> PolicyConfiguration | None:

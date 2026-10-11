@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
@@ -77,6 +77,17 @@ class DisableModel(Reason):
     expected_revision: int = Field(ge=1, strict=True)
 
 
+class EnableModel(DisableModel):
+    confirmed: Literal[True]
+
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def explicit_confirmation(cls, value: object) -> object:
+        if value is not True:
+            raise ValueError("explicit_confirmation_required")
+        return value
+
+
 def get_service(request: Request) -> ModelGovernanceService:
     get_access(request)
     service = getattr(request.app.state, "model_governance", None)
@@ -142,6 +153,11 @@ def disable(identity: UUID, body: DisableModel, service: Service, actor: Actor) 
     return service.disable(identity, body.expected_revision, body.reason, actor, uuid4())
 
 
+@router.post("/v1/model-registry/{identity}/enable", response_model=MetadataRecord)
+def enable(identity: UUID, body: EnableModel, service: Service, actor: Actor) -> MetadataRecord:
+    return service.enable(identity, body.expected_revision, body.reason, actor, uuid4())
+
+
 @router.get("/v1/model-policies", response_model=MetadataPage)
 def policies(
     service: Service,
@@ -197,6 +213,10 @@ def projection(identity: UUID, service: Service, actor: Actor) -> ConstraintProj
 async def metadata_error(_request: Request, error: Exception) -> JSONResponse:
     code = str(error) if isinstance(error, MetadataError) else "metadata_unavailable"
     return JSONResponse(
-        status_code=404 if code.endswith("_not_found") else 409,
+        status_code=503
+        if code == "model_enable_migration_required"
+        else 404
+        if code.endswith("_not_found")
+        else 409,
         content={"code": code, "detail": "Model metadata operation rejected."},
     )

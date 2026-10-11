@@ -52,3 +52,25 @@ describe('authoritative metadata boundary',()=>{
     await expect(new ModelGovernanceClient({request}).projection(id)).rejects.toThrow();
   });
 });
+
+describe('explicit TEST re-enable boundary',()=>{
+  const disabled=()=>readMetadata({...record,disabled:true},'model-registry') as import('./model-governance').MetadataRecord<ModelConfiguration>;
+  it('targets the exact disabled revision and checks the returned transition',async()=>{
+    const request=vi.fn().mockResolvedValue({...record,revision:2,selected_revision:2});
+    const result=await new ModelGovernanceClient({request}).enable(disabled(),'Human confirmation',true);
+    expect(result.disabled).toBe(false);
+    expect(request).toHaveBeenCalledExactlyOnceWith('/model-registry/'+id+'/enable','POST',{expected_revision:1,reason:'Human confirmation',confirmed:true});
+  });
+  it.each(['confirmation','reason','active','prod'])('rejects missing precondition %s before transport',async failure=>{
+    const row=disabled(),request=vi.fn();if(failure==='active')row.disabled=false;if(failure==='prod')row.configuration={...row.configuration,environment:'PROD'};
+    await expect(new ModelGovernanceClient({request}).enable(row,failure==='reason'?' ':'reason',failure!=='confirmation')).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+  });
+  it.each([{id:'a6600000-0000-4000-8000-000000000002'},{revision:3},{disabled:true},{configuration:{...config,name:'changed'}}])('rejects mismatched response %o',async change=>{
+    const request=vi.fn().mockResolvedValue({...record,revision:2,selected_revision:2,...change});
+    await expect(new ModelGovernanceClient({request}).enable(disabled(),'reason',true)).rejects.toThrow();expect(request).toHaveBeenCalledOnce();
+  });
+  it('does not retry unknown write outcome',async()=>{
+    const request=vi.fn().mockRejectedValue(new Error('network unknown'));
+    await expect(new ModelGovernanceClient({request}).enable(disabled(),'reason',true)).rejects.toThrow('network unknown');expect(request).toHaveBeenCalledOnce();
+  });
+});

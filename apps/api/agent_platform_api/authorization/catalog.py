@@ -59,7 +59,10 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
                 ("read", "create", "update", "review", "test", "publish", "disable", "deprecate"),
             ),
             ("data_egress_policy", ("read", "update")),
-            ("model_registry", ("read", "create", "update", "disable", "test_connection")),
+            (
+                "model_registry",
+                ("read", "create", "update", "disable", "enable", "test_connection"),
+            ),
             ("model_credential", ("read", "provision", "use", "revoke")),
             ("model_policy", ("read", "create", "update")),
             ("notification_channel", ("read", "create", "update", "publish", "disable")),

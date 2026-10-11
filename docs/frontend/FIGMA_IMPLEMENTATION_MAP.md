@@ -593,3 +593,15 @@ offer no test action. Unknown results remain unknown; result refresh is GET only
 No navigation or formal Figma file changes. Browser evidence uses transport doubles;
 real supplier, logged-in end-to-end acceptance and Human visual approval are separate.
 See S6-click-model-probe-20261010 and contracts/model-credentials.v1.md.
+
+## M01/M03 model selection and approved enable continuation (2026-10-11)
+
+Within the existing table/detail layout, clicking a row or its keyboard-accessible name
+selects that exact model and records its ID in the URL. No automatic first-row selection
+on refresh/missing ID. Detail, history, credential and connection actions share that ID;
+late responses from another selection are discarded.
+CR-S6-MODEL-ENABLE-001 A adds an explicit disabled-model enable entry and confirmation
+naming exact identity/revision/reason, under independent current TEST enable/read grants.
+Denied authority remains explained in the detail. Enabling is metadata only and cannot
+restore Keys, rebind policies or start a supplier call. Existing Figma files/navigation
+remain unchanged; controlled browser evidence is not Human visual acceptance.

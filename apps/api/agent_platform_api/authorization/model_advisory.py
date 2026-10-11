@@ -15,6 +15,10 @@ def restrict(resource: ResourceFacts, action: str, subject: Subject) -> Resource
         return resource
     valid = resource.facts_complete and subject.kind is SubjectKind.HUMAN
     owner = resource.owner if kind == "model_credential" else None
+    if kind == "model_registry" and action == "enable":
+        facts = resource.model_advisory
+        valid = valid and resource.id is not None and resource.environment == "TEST"
+        valid = valid and facts is not None and facts.registry_disabled
     credential = kind == "model_credential" or action == "test_connection"
     if credential:
         facts = resource.model_advisory
@@ -40,6 +44,8 @@ def intersections(resource: ResourceFacts, action: str) -> tuple[tuple[str, Reso
     """
     if resource.resource_type not in ("model_credential", "model_registry"):
         return ()
+    if resource.resource_type == "model_registry" and action == "enable":
+        return (("read", replace(resource, owner=None)),)
     if resource.resource_type == "model_registry" and action != "test_connection":
         return ()
     facts = resource.model_advisory

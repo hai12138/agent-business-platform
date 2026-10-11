@@ -30,6 +30,8 @@
 .model-registry-table th:nth-child(6) { width: 17%; }
 .model-registry-table .model-name { color: var(--ink); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .model-registry-table tr:has(.model-name[aria-pressed=true]) { background: var(--blue-soft); }
+.model-registry-table tbody tr { cursor: pointer; }
+.model-registry-table .model-name { color: var(--blue); min-height: 32px; }
 .model-registry-table .pagination { margin-top: auto; padding-top: 16px; font-size: 11px; gap: 8px; }
 .model-registry-table .pagination .button { padding-inline: 8px; min-height: 30px; font-size: 11px; }
 .model-registry-detail { display: flex; flex-direction: column; gap: 8px; height: 100%; }
@@ -49,3 +51,6 @@
 .model-detail-actions .button { min-height: 36px; padding-inline: 10px; font-size: 12px; }
 @media(max-width:1100px){.model-registry-columns{grid-template-columns:minmax(0,1fr)}.model-registry-table,.model-registry-detail{min-height:0}.model-registry-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.model-registry-table .filter-bar{flex-wrap:wrap}.model-registry-table .filter-bar>.input:first-child{flex-basis:100%}.model-detail-actions{flex-wrap:wrap}}
+
+.model-enable-action { margin-top: 12px; }
+.model-enable-action p { font-size: 12px; line-height: 20px; color: var(--muted); }

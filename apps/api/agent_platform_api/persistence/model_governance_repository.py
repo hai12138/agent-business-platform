@@ -70,6 +70,14 @@ class PostgresModelGovernanceRepository:
             ).fetchall()
         return tuple(row[0] for row in rows)
 
+    def require_enable_migration(self) -> None:
+        with platform_connection(self.dsn) as connection:
+            row = connection.execute(
+                "SELECT to_regprocedure('platform_model_governance.enable_transition_guard()')"
+            ).fetchone()
+            if row is None or row[0] is None:
+                raise MetadataError("model_enable_migration_required")
+
     def save(
         self,
         kind: Kind,
@@ -81,7 +89,10 @@ class PostgresModelGovernanceRepository:
         identity: UUID | None = None,
         expected: int | None = None,
         disable: bool = False,
+        enable: bool = False,
     ) -> MetadataRecord:
+        if enable and (kind != "registry" or identity is None or disable):
+            raise MetadataError("model_enable_invalid_transition")
         now = datetime.now(UTC)
         with platform_connection(self.dsn) as connection:
             if identity is None:
@@ -114,13 +125,25 @@ class PostgresModelGovernanceRepository:
                 current = self.get(kind, identity)
                 if current.revision != expected:
                     raise MetadataError("metadata_revision_conflict")
+                if enable and (
+                    not current.disabled
+                    or config.environment != "TEST"
+                    or config != current.configuration
+                ):
+                    raise MetadataError("model_enable_invalid_transition")
                 revision = current.revision + 1
                 changed = connection.execute(
                     sql.SQL(
                         "UPDATE {} SET revision=%s,disabled=%s,updated_at=%s "
                         "WHERE id=%s AND revision=%s"
                     ).format(table(kind)),
-                    (revision, current.disabled or disable, now, identity, expected),
+                    (
+                        revision,
+                        False if enable else current.disabled or disable,
+                        now,
+                        identity,
+                        expected,
+                    ),
                 )
                 if changed.rowcount != 1:
                     raise MetadataError("metadata_revision_conflict")
@@ -152,7 +175,13 @@ class PostgresModelGovernanceRepository:
                         ),
                     )
             operation = kind + (
-                ".disabled" if disable else ".created" if revision == 1 else ".revised"
+                ".enabled"
+                if enable
+                else ".disabled"
+                if disable
+                else ".created"
+                if revision == 1
+                else ".revised"
             )
             event_id = uuid4()
             event = {

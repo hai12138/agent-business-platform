@@ -9,7 +9,13 @@ boundary specification: `docs/tasks/CR-S6-001-model-metadata.md`.
 
 Registry identities have immutable environment and monotonically increasing revision.
 Configurations and revision history are immutable. Disable appends a revision and
-records current denial without deleting history/exact references. No enable/delete.
+records current denial without deleting history/exact references. Delete remains forbidden.
+Approved CR-S6-MODEL-ENABLE-001 A (2026-10-11) adds explicit TEST-only re-enable:
+current read plus independently granted model_registry/enable, exact expected_revision,
+nonblank reason and literal confirmed:true are required. Enabled/PROD/stale targets reject.
+It appends an unchanged configuration revision and registry.enabled event atomically;
+it never restores Keys, changes policy bindings, qualifies a model or calls a supplier.
+Ordinary update/credential writes continue to preserve disabled state.
 Policy scope/pool/environment/Agent ownership is immutable; one editable identity
 per `(scope,pool,environment,agent_id)` including null Agent for platform policies.
 Stale expected revisions return 409 without partial writes.
@@ -64,6 +70,7 @@ Current mandatory Data Egress restrictions are an additional runtime gate.
 | GET `/v1/model-registry/{id}/revisions` | limit, offset | model_registry/read |
 | GET `/v1/model-registry/{id}/revisions/{revision}` | none | model_registry/read |
 | POST `/v1/model-registry/{id}/disable` | expected_revision, reason | model_registry/disable |
+| POST `/v1/model-registry/{id}/enable` | expected_revision, reason, confirmed:true | model_registry/enable plus read, exact TEST identity |
 | GET `/v1/model-policies` | limit, offset, optional pool/agent_id | model_policy/read, per row |
 | POST `/v1/model-policies` | configuration, reason | model_policy/create |
 | GET `/v1/model-policies/{id}` | none | model_policy/read |
@@ -98,7 +105,7 @@ migrations are unchanged; construction never migrates or grants permission.
 Immutable histories, exact RESTRICT FKs, ownership guards and deferred current-
 revision/event/reference-completeness checks protect the write transaction. Changes,
 revision content, edges and Outbox commit together. `model-governance.v1` events are
-registry.created/revised/disabled and policy.created/revised. Payloads contain IDs,
+registry.created/revised/disabled/enabled and policy.created/revised. Payloads contain IDs,
 revision, operation, actor and trace; no configuration, endpoint or credential values.
 
 The existing EventDispatcher reads the explicit `model_governance` stream. Installed
@@ -107,6 +114,12 @@ registration is explicit; future_only skips history, replay_existing is explicit
 The existing worker consumes supplied subscriptions and never registers/replays
 automatically. Delivery/inbox/attempts remain separate from immutable events;
 consumer effect and receipt roll back together. No network effect or model activation.
+
+0069_model_registry_enable is explicit and additive after 0048; 0066/0067/0068 remain
+reserved to other work. It changes only Registry transition guards and the closed Outbox
+operation set. Missing 0069 returns 503 model_enable_migration_required. Startup never
+applies it; actual installation migration and independent grants require separate authority.
+Its transactional down refuses retained enable history. Operational rollback retains it.
 
 Apply 0048 then 0049. Down 0049 then 0048 only in newly owned disposable fixtures;
 wrong order/unknown dependencies blocks and rolls back the transaction. 0049 leaves
@@ -118,7 +131,9 @@ disables new entry or deploys a compatible enforcing build. No shared DB/volume 
 Existing M01/M03/A02/M13 routes get real branches through VITE_MODE_MODELS=api,
 VITE_MODE_POLICIES=api and existing VITE_MODE_AGENTS=api as applicable. Authenticated
 transport is reused. No new route/sidebar/Figma edit. Preview stays separate and
-is not imported. Real connection/gateway controls remain disabled. Agent policy
+is not imported. Real connection tests are separately governed by the credential/probe
+contract; gateway controls remain disabled. Explicit row selection persists its exact ID
+in the URL, with no first-row fallback on reload or missing selection. Agent policy
 saves drafts and shows the existing assembly reference without changing it.
 
 Validation belongs to the task: real PG/TCP HTTP and API-process restart, browser

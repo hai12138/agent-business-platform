@@ -110,3 +110,11 @@ independent Human Platform read/create/update/publish/disable, immutable creator
 No automatic grants, external delivery, model-secret authority or Calendar qualification.
 Exact contract: `contracts/notification-channel.v1.md`; implementation/evidence:
 `docs/tasks/S6-channel-governance-20261008.md`.
+
+## 2026-10-11 model re-enable exception
+
+CR-S6-MODEL-ENABLE-001 option A was explicitly approved: independent Human Platform
+`model_registry/enable` plus read, closed confirmation and TEST-only immutable revision /
+Outbox transition. No implicit reactivation via edit or credential save. Actual database
+migration, account grants, old-record enable and supplier calls are excluded from this
+code/disposable-test approval. See the [approved CR](../tasks/CR-S6-MODEL-ENABLE-001.md).

@@ -188,3 +188,15 @@ Human creator owner. Revision actor changes do not transfer ownership. Reuse cur
 Data Scope and security-latch semantics. Service identities cannot administer Channels.
 ADMIN_ACTIONS, bootstrap, existing grants, Business/Task authority and model permissions
 remain unchanged. Publication validates local-intent metadata, not external delivery.
+
+## Approved TEST model re-enable — CR-S6-MODEL-ENABLE-001 A
+
+Explicit Human approval on 2026-10-11 adds `model_registry/enable` as an independent
+Platform action on an existing disabled TEST Registry. Current read authority must also
+pass under the security latch. Explicit-resource/environment/scope/deny rules apply;
+Service/AI, PROD, stale revisions and enabled targets reject. Neither update/disable nor
+administrator bootstrap implies enable; ADMIN_ACTIONS and actual grants are unchanged.
+The closed command requires literal confirmed:true and a reason, writes identical config
+as a new immutable revision with registry.enabled Outbox, and grants no secret, network,
+budget or model-execution authority. Ordinary edits never reverse disabled state.
+Contract: `contracts/model-governance.v1.md`; rollout/grants require separate authority.

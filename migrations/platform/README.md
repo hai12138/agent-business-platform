@@ -138,3 +138,14 @@ Provider test history. Apply only through the explicit migration runner; startup
 migrates. It is not added to the manual environment's approved snapshot here. Joint
 0063/0064 synthetic backup/restore and compatibility evidence belongs to
 `docs/tasks/S6-connection-provider-lifecycle-20261009.md`.
+
+## 0069 explicit TEST model re-enable
+
+CR-S6-MODEL-ENABLE-001 A allocates 0069 after checking S7 reservations 0066/0067 and
+the independent protected 0068 draft. ModelEnableMigrationRunner applies only 0069 after
+0048; it neither registers startup migration nor alters the manual approved manifest.
+Only Registry may reverse disabled in TEST, with identical configuration/digest and an
+atomic registry.enabled event. Existing shared draft_guard and Policy stay unchanged.
+Code approval does not apply this migration or grant enable on the actual platform.
+Down is transactional, RESTRICT, disposable-only and refuses retained enable events;
+operational rollback closes admission while preserving histories.

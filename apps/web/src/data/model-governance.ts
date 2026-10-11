@@ -115,6 +115,12 @@ export class ModelGovernanceClient {
   async disable(row:MetadataRecord<ModelConfiguration>,reason:string){
     return readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/disable','POST',{expected_revision:row.revision,reason}),'model-registry') as MetadataRecord<ModelConfiguration>;
   }
+  async enable(row:MetadataRecord<ModelConfiguration>,reason:string,confirmed:boolean){
+    if(!row.disabled||row.configuration.environment!=='TEST'||!reason.trim()||confirmed!==true)throw new DataError('validation','请核对 TEST 已停用模型并明确确认启用');
+    const result=readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/enable','POST',{expected_revision:row.revision,reason,confirmed:true}),'model-registry') as MetadataRecord<ModelConfiguration>;
+    if(result.id!==row.id||result.revision!==row.revision+1||result.selected_revision!==result.revision||result.disabled||Object.entries(row.configuration).some(([key,value])=>result.configuration[key as keyof ModelConfiguration]!==value)||Object.keys(result.configuration).length!==Object.keys(row.configuration).length)throw invalid();
+    return result;
+  }
   async history<C>(kind:Kind,id:string):Promise<MetadataRecord<C>[]>{
     const values:MetadataRecord<C>[]=[];let offset=0;
     for(let page=0;page<100;page++){
