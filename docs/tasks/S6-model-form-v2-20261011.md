@@ -1,8 +1,10 @@
 # S6 unified model configuration and execution qualification
 
-Status: PASS_WITH_LIMITATIONS (code and isolated acceptance; actual rollout pending).
+Status: PASS_WITH_LIMITATIONS (code, isolated acceptance and local schema/API rollout;
+real provider admission remains unavailable).
 Branch: codex/s6-c5-runtime-20261008.
 Start checkpoint: 114b257be33401ba0e638a174e4b9ce7a0cd687f.
+Implementation checkpoint: b45bc003d296b1865968fd06e797629f66c8cf6a.
 
 Human instruction supersedes the separate API Key/probe panel: optional password in
 create/edit, save without a call, one explicit connection test, and exact successful
@@ -16,10 +18,12 @@ governance/provider contracts. Source order remains P0 > P1 > P2 > P3 > P4 > P5.
 All 46 original dirty paths are protected by private fingerprints. No other R&D,
 S7/0068, real Key/provider request, account/grant change, push or cleanup.
 
-Code and isolated synthetic validation are authorized. Actual database rollout,
-external-call profile/fees and persistent secret storage are not authorized here.
-The memory store remains bounded to thirty minutes and one API process. No restart
-or runtime activation is implicit. No shared policy may be silently overwritten.
+Code and isolated synthetic validation were the initial scope. The subsequent Human
+continuation explicitly includes reviewed 0071 and the matching local API load after
+fresh backup/isolated restore, without row/grant changes or provider composition.
+External-call profile/fees and persistent secret storage remain outside scope.
+The memory store remains bounded to thirty minutes and one API process. Its restart
+clearing was disclosed before the authorized load. Shared policies remain unchanged.
 
 Acceptance: optional/blank Key, exact-target inference, safe bad-Key/timeout/unknown
 states, no duplicate dispatch, qualification invalidation, disabled/Owner/menu denial,
@@ -82,28 +86,44 @@ Private evidence directory: `.local/model-form-v2-20261011/` (excluded from comm
   bounded exact model selection changed. Down restores the original guard, but refuses
   to discard any configuration-command/binding or nonlegacy admission history.
 - All 46 protected original dirty files retained their initial SHA-256 fingerprints.
-  No real Key, paid provider request, actual DB migration, account/grant edit, API
-  restart, S7/0068 operation, other container operation, push or cleanup occurred.
+  No real Key, paid provider request, account/grant edit, S7/0068 operation, other
+  container operation, push or cleanup occurred. The later bounded deployment below
+  applied only 0071 and reloaded only this project's API.
 
-## Runtime and next ready
+## Verified local rollout and next ready
 
-At 2026-10-11 15:38 UTC, verified TLS health returned 200 for login, models, API,
-Web API proxy and Keycloak discovery. API PID 57249 is unchanged from the earlier
-a5c5cd1a3e6d823e6dfef41db12624e95a6e5cec rollout; OpenAPI does not yet contain V2
-configuration routes. Web PID 38903 serves the updated form through Vite. Consequently
-the live form and API are currently different versions, and V2 saving is not usable
-on the actual installation yet. runtime.json records this limitation.
+The initial 15:38 UTC inspection found an old API and hot-updated Web; that incompatibility
+was resolved by the subsequently authorized minimal deployment, not left as acceptance.
+Evidence: `.local/model-form-rollout-20261011/` (excluded from commits).
 
-Next ready is one separately approved coordinated deployment: fresh backup/restore
-verification, actual 0071 migration and verified API load. Restart clears temporary
-Keys; no persistent credential store was introduced. Loading an execution profile also
+- New owner-private backup and isolated restore verified all 172 existing tables by
+  row counts/content fingerprints plus semantic schema equality. Both are retained.
+- Identical reviewed 0071 passed on the restored database, then committed on the local
+  installation at 15:48 UTC. Every existing table remained byte-equivalent by row
+  fingerprints; only two empty immutable tables were added. No actual authority,
+  credential, egress, price or provider admission was created. No other migration ran.
+- At 15:49 UTC API PID 69201 loaded implementation b45bc003; Web PID 38903 was retained.
+  Live OpenAPI contains both configuration-save routes, qualification and invoke.
+  Anonymous requests to three new routes return 401 with no-store. Login, models,
+  API health, Web API proxy and Keycloak discovery return 200 with verified TLS.
+- At 15:50 UTC live OpenAPI confirms optional Key and 30/1024/false/0 defaults. Public
+  Web source contains the explicit missing model/fee/egress explanation stating that
+  saving is unaffected. No provider profile/runtime was loaded. Temporary Keys were
+  cleared by the disclosed API restart.
+- No authenticated writes or fake model/Key were made to the real installation.
+  Successful optional-Key creation and persistence are isolated SQL/service/browser
+  evidence; live checks verify deployed schema/routes/contracts without altering data.
+
+The unified form can now create and save without a Key or real execution profile.
+Real testing and LLM calls remain closed. Loading their execution profile still
 requires exact model compatibility, tariff/currency/validity, per-call and aggregate
 money/attempt ceilings, expiry, provider/destination/budget versions, public IP pins,
 and approved Public probe plus Business-content egress. None is inferred or fabricated.
 These are installation-level approvals; ordinary model creation does not repeat them.
 
-After that rollout, the Human can open model settings, create with an optional Key,
-save, review the displayed target and fee cap, click Test once and read its receipt.
+The Human can now open model settings, create with an optional Key and save the default
+technical strategy. Once real admission is separately ready, the Human supplies a
+Key, reviews the displayed target/fee cap, clicks Test once and reads its receipt.
 A successful exact configuration may then serve an explicitly selected authorized
 Analyst turn via the invoke endpoint. Configuration edits require a new test; unknown
 results require reconciliation, never automatic retry. Current Keys expire within

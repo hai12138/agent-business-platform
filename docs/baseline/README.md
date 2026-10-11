@@ -2,8 +2,9 @@
 
 CR-S6-MODEL-FORM-002 (2026-10-11) explicitly approves the unified optional-Key form
 and exact current execution qualification code/isolated validation. Existing security
-and external approval gates remain; actual 0071 rollout and runtime admission are
-separate. See `contracts/model-configuration.v2.md` and the approved task CR.
+and external approval gates remain. The subsequent bounded local deployment approval
+covers verified 0071 and matching API load; real runtime admission remains separate.
+See `contracts/model-configuration.v2.md` and the approved task CR.
 
 This directory is the repository's canonical product and engineering baseline. It exists so
 design and implementation work can proceed from repository evidence without relying on chat

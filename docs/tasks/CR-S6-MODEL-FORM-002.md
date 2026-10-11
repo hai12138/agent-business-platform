@@ -3,8 +3,11 @@
 Status: approved bounded code and isolated validation by the Human's 2026-10-11
 instruction to remove the separate Key/testing flow, make Key optional in create/edit,
 and make a successfully tested configuration usable by the existing LLM chain.
-Actual database migration, external execution approval and persistent secrets are
-excluded. The existing thirty-minute process-memory limitation remains visible.
+Initial approval excluded actual migration, external execution approval and persistent
+secrets. The Human's subsequent deployment continuation authorizes reviewed 0071 plus
+the matching local API load after fresh backup/isolated restore. It authorizes no other
+migration, row/grant change or provider composition. External execution and persistent
+secrets remain excluded. The thirty-minute process-memory limitation remains visible.
 
 The Human subsequently requested automatic default invocation policy at model creation,
 with optional advanced edits and preservation of existing custom policy. V2 stores
@@ -49,8 +52,10 @@ model wire/receipt, HTTP no-store/TLS/closed/redacted input, existing Analyst co
 revision/owner/menu/disable invalidation, bad Key/timeout/unknown and no duplicate call.
 Use synthetic transport and a fresh isolated database; retain all evidence.
 
-Rollout requires a reviewed backup/restore and separate actual 0071 approval, plus a
-private server profile with exact model/tariff/currency validity, per-call and total
+The subsequently authorized local 0071/API rollout has verified fresh backup/restore
+and unchanged existing rows. It permits empty-Key creation/defaults without runtime
+admission. Enabling real calls still requires a private server profile with exact
+model/tariff/currency validity, per-call and total
 money/attempt ceilings, expiry, provider/destination/budget versions, public IP pins,
 and approved probe/Business content egress. Human supplies real Key and clicks test.
 Rollback closes this runtime/form entry and keeps histories; 0071 down refuses retained

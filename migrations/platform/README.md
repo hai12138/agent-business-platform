@@ -1,5 +1,19 @@
 # Platform identity migration
 
+## 0071 unified model configuration
+
+CR-S6-MODEL-FORM-002 and its bounded local deployment continuation authorize immutable
+configuration-command receipts and per-model/revision/generation bindings. The two
+policy-source views retain public model policies and exact internal bindings. The
+latest 0063 source guard is preserved with only the policy-source selection and exact
+reviewed model ID changed; credential, Analyst, egress and accounting checks remain.
+No account grant, secret material, price, egress rule or execution admission is created.
+Only 0071 is applied explicitly; startup and the old migration manifest remain unchanged.
+Fresh backup/isolated restore and preservation of all 172 existing tables were verified
+before the local rollout. Down refuses retained command/binding or nonlegacy admission
+history; operational rollback retains data and uses a compatible enforcing application.
+See `docs/tasks/S6-model-form-v2-20261011.md` for deployment and runtime evidence.
+
 ## Bounded Provider execution — CR-S6-LOCAL-MODEL-001 / CR-S5-RMD-001 A3
 
 0062 requires 0061 model credentials, current Registry/Policy, 0035 Analyst and 0017 egress
