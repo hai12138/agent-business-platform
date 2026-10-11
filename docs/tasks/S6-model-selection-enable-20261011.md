@@ -92,3 +92,56 @@ Real supplier use remains unqualified: exact policy/revision/price/currency/expe
 attempt count, approved destination IP/egress and approval expiry must be supplied and
 admitted. The operator probe policy/provider runtime remain unconfigured. User enters
 Key and clicks one confirmed call; no test or enable action grants execution authority.
+
+## Loaded checkpoint and concrete pending rollout
+
+Implementation checkpoint: `c404455e7723b96e3f887372641ee271c44cb9e5`.
+The owned API was reloaded through the existing strict TLS launcher; new enable and
+probe routes are present in OpenAPI. Web's transformed RealModelRegistry contains the
+current selection/enable implementation with Cache-Control:no-cache, Pragma:no-cache,
+Expires:0; its existing process was retained. API/Web/login/proxy/OIDC return verified
+TLS 200; anonymous probe/enable reject with 401. Before/after read-only database evidence
+shows both model revisions/disable states unchanged, no 0069 function and zero enable
+grant revisions. Temporary memory Keys were cleared. This diagnoses source selection
+behavior, not the state of a particular user's old browser cache.
+
+The next ready action requires one bounded rollout approval with the target existing
+Human Platform User UUID supplied/verified. Exact proposal (not yet performed):
+
+1. Target only the existing ARM manual platform database, not Keycloak/old AMD or
+   other services. Retain a permission-restricted full custom-format database dump,
+   schema dump, migration hashes and current access-policy version/grants. Restore
+   the backup into a newly owned isolated database and verify model/history/Outbox
+   counts and hashes before any actual schema change. Never overwrite the source.
+2. Apply only reviewed `0069_model_registry_enable.up.sql` in one transaction with
+   bounded lock/statement timeouts. No 0066/0067/0068, startup manifest change, registry
+   UPDATE, queue dispatch or provider policy. Verify the new functions/constraint/trigger,
+   and unchanged actual Registry/config/revision/Outbox facts. Abort on drift or failed
+   restore verification; an unsuccessful migration transaction rolls back atomically.
+3. Verify the named existing Human already has exact model_registry/read. Through the
+   existing governance service/security latch, create a separate narrowly scoped role
+   holding only `model_registry/enable`, environment TEST, EXPLICIT_RESOURCES limited
+   to the Human-selected disabled model ID; assign it only to that Human. Preserve all
+   existing role policies, identity state, administrator actions and credential rights.
+   Existing update/disable is insufficient. No wildcard grant, default/admin expansion,
+   account creation, secret authority or provider spending authority is requested.
+4. Refresh that Human's current access decision and render the now-usable Enable action.
+   The Human—not an automated task—selects and confirms the actual model. Do not invoke
+   enable, save a Key or click a provider test as part of deployment verification.
+
+Risks: replacing/validating the Outbox check and Registry trigger briefly locks metadata
+writes; choose an idle local window and bounded timeouts. An incorrectly chosen Human
+or resource would grant unwanted re-enable authority, so UUID/environment/scope must
+match before grant. A later Human enable appends a revision, leaving old credential and
+policy exact-version bindings stale; it does not revive them or imply model readiness.
+
+Operational rollback revokes only the newly assigned enable grant/assignment through
+current governance, closes the entry or restores the previous compatible enforcing build,
+and retains 0069 plus all immutable history. Once any registry.enabled event exists,
+0069 down intentionally refuses. Never delete events, force a destructive down or restore
+a backup over the live database to conceal accepted activity. Snapshot recovery is to a
+separate owned database for inspection/explicit recovery approval.
+
+Actual deployment remains outside the approved code/disposable-test CR. The parent may
+ask once for this exact rollout plus the existing Human UUID and target model UUID;
+no real model activation or supplier call should be bundled into that approval.
