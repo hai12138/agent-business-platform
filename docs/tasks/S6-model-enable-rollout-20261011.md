@@ -1,6 +1,9 @@
 # S6 bounded enable rollout and credential diagnosis — 2026-10-11
 
 Status: PASS_WITH_LIMITATIONS. Branch: `codex/s6-c5-runtime-20261008`.
+Subsequent Human approval and the completed four-action credential/test grant for only
+the second model are recorded in [the next scoped task](S6-model-key-scope-20261011.md).
+The credential-grant blocker below describes the state at this earlier checkpoint.
 Parent checkpoint: `39380f908bb21b310e8e6eb7cfebd5ed85eee511`.
 Running implementation: `c404455e7723b96e3f887372641ee271c44cb9e5`.
 No production source change or service restart was needed in this continuation.
