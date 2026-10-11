@@ -101,6 +101,8 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
       {loading ? <Skeleton/> : review ? <>
         {!allowed && <Alert tone="amber">当前会话未取得此角色的权限策略更新许可。</Alert>}
         <fieldset disabled={!allowed || busy || blocked} className="form-layout">
+          <Checkbox label="模型菜单 · 当前及后续 TEST 模型" checked={rows.some(row=>row.resource_type==='menu_models'&&row.action==='access'&&row.effect==='allow'&&row.environment==='TEST'&&row.scope==='all')} onChange={event=>{setRows(previous=>event.target.checked?[...previous,draft({resource_type:'menu_models',action:'access',effect:'allow',scope:'all',environment:'TEST',resource_ids:[],business_id:null,business_version_id:null},nextKey.current++)]:previous.filter(row=>!(row.resource_type==='menu_models'&&row.action==='access'&&row.effect==='allow'&&row.environment==='TEST'&&row.scope==='all')));setProposed(null);setConfirmed(false);}}/>
+          <p>菜单授权覆盖模型配置和本人凭据的日常操作。保留其他规则与明确拒绝；不会授予实际调用的费用或外发准入。此角色现有成员都会受影响，请先核对成员并预览完整策略。</p>
           {rows.length === 0 && <Empty title="尚无策略" description="空角色不获得任何默认权限。添加的草稿须逐条预览确认后保存。"/>}
           {rows.map((row, index) => <Card key={row.key} title={'策略 ' + (index + 1)} actions={<Button variant="secondary" aria-label={'移除策略 ' + (index + 1)} onClick={() => { setRows(rows.filter(item => item.key !== row.key)); setProposed(null); setConfirmed(false); }}>移除</Button>}>
             <div className="form-layout">

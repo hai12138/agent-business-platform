@@ -4,6 +4,7 @@ import {credentialError,readConnectionTest,type ConnectionTest,type CredentialSt
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {Alert,Button} from '../ui/components';
+import {ModelProbeReadiness} from './ModelProbeReadiness';
 
 export function supportsManualProbe(config:ModelConfiguration){
   return config.environment==='TEST'&&config.type==='Chat'&&config.location==='cloud'
@@ -33,6 +34,7 @@ export function readProbeQuote(value:unknown,row:MetadataRecord<ModelConfigurati
 }
 
 export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRecord<ModelConfiguration>;state:CredentialState;generation:number;allowed:boolean}){
+  const [readinessRefresh,setReadinessRefresh]=useState(0);
   const [quote,setQuote]=useState<ProbeQuote>(),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<ConnectionTest>(),[submitted,setSubmitted]=useState(false);
   const lock=useRef(false),active=useRef(true);
   useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
@@ -60,11 +62,12 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
         const test=readConnectionTest(await platform.http.request(path+'/'+result.id),row.id,result.registry_revision,result.credential_generation,result.id);
         if(current())setResult(test);
       }
-    }catch(failure){if(current())setError(action==='quote'?'当前无法生成测试确认：请核对操作员连接探针预授权、当前模型策略绑定、出境规则、剩余额度与账户权限。尚未发送模型请求。':credentialError(failure).message);}
+    }catch(failure){if(current()){setReadinessRefresh(n=>n+1);setError(action==='quote'?'尚未生成测试确认，请查看上方就绪检查的具体缺项。未发起模型调用。':credentialError(failure).message);}}
     finally{lock.current=false;if(current())setBusy(false);}
   }
   if(!supported)return <Alert tone="amber">此配置尚无真实连接测试适配器。当前仅实现 DeepSeek 的 deepseek-chat/1，固定官方接口和 deepseek-flash 型号；OpenAI 兼容、自定义地址、其他型号及非 Chat 类型仅可保存配置，不能测试。此限制不代表已完成供应商资格验证。</Alert>;
   return <div className="stack" aria-label="单次连接探针确认">
+    <ModelProbeReadiness key={generation+':'+row.id+':'+row.revision} row={row} generation={generation} refreshKey={readinessRefresh}/>
     <p>读取确认内容不会调用模型。只有下方明确确认并点击，才提交一次固定探针；不会执行历史测试或 Analyst 任务。</p>
     <Button variant="secondary" disabled={!canStart||busy||submitted} onClick={()=>void run('quote')}>读取本次测试条件</Button>
     {quote&&<Alert><p>目标：{quote.offer.endpoint} · {quote.offer.model_id}</p><p>发送内容：{quote.offer.probe}（Public 合成内容，附固定结构化响应要求）</p><p>费用上限：{quote.offer.max_cost_minor_units} 最小货币单位（{quote.offer.currency}）；最多 1 次，不自动重试。有效至 {quote.offer.expires_at}。</p><label><input type="checkbox" checked={confirmed} disabled={busy||submitted} onChange={e=>setConfirmed(e.target.checked)}/>我确认向上述目标发送固定探针，并接受本次费用上限。</label></Alert>}

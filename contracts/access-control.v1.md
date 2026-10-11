@@ -1,5 +1,25 @@
 # Access Control v1 — S1-04 / S1-05
 
+## Approved V1 menu and installation admin extension
+
+CR-S6-V1-MENU-ADMIN-001 adds Platform catalog capabilities `menu_models/access`
+and `installation_admin/access`. Both require ALL scope with no resource/Business selector;
+model menu is TEST-only. The central service maps model menu access to Registry
+read/create/update/disable/enable/test_connection, credential read/provision/use/revoke
+and supporting policy read. Existing exact action APIs and legacy grants are compatible.
+All resource/identity/Owner/state invariants and matching DENY are evaluated before ALLOW.
+Installation admin is Human-only and covers finite known actions in its environment,
+not unknown resources, fabricated Business facts or execution safety/admission.
+
+Public role/assignment/policy and privileged Human/binding changes require current
+installation-admin capability when they can change that capability. Initial operator
+promotion has no public HTTP route. 0070 persists activation and setup progress, and
+protects the last trusted, enabled administrator transactionally. No automatic migration,
+existing-role expansion, password reset or actual default-admin creation occurs on upgrade.
+Fresh default-admin initialization is an explicit deployment hook; initial password comes
+from a TTY, is sent once to Keycloak with temporary=true / UPDATE_PASSWORD, and is never
+stored in the platform journal. Existing unrelated username `admin` is a collision.
+
 Status: implementation contract under approved CR-S1-AC-001 A1+A2; acceptance is recorded
 separately in the task. Read `docs/baseline/ACCESS_CONTROL_BASELINE.md` for authority and scope.
 

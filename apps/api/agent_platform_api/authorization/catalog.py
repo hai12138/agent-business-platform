@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from .domain import PermissionDomain
+from .menus import MENU_ACTIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,10 @@ MODELING_ACTIONS: tuple[ActionDefinition, ...] = tuple(
 ACTION_CATALOG: tuple[ActionDefinition, ...] = (
     ADMIN_ACTIONS
     + MODELING_ACTIONS
+    + tuple(
+        ActionDefinition(PermissionDomain.PLATFORM, resource, action)
+        for resource, action in MENU_ACTIONS
+    )
     # Human profile PII is independently granted; never extend bootstrap/ADMIN_ACTIONS.
     + tuple(
         ActionDefinition(PermissionDomain.PLATFORM, "platform_user_profile", action)

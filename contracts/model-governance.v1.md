@@ -1,5 +1,13 @@
 # Model governance metadata — v1
 
+## V1 menu authorization refinement
+
+Approved CR-S6-V1-MENU-ADMIN-001 lets the central service satisfy the exact TEST model
+operations below through `menu_models/access` or `installation_admin/access`. It does
+not require a separate ALLOW per new model or ordinary action. Explicit DENY, current
+facts, credential Owner, exact revision and confirmation requirements are unchanged.
+No existing grant or assignment is automatically widened. Other protocols stay unsupported.
+
 Authority: CR-S6-001 A1+A2+A3, approved 2026-10-04 04:51:11 UTC. This is
 non-executing metadata: no credential/provider access, verification, activation,
 scheduler, quota reservation, metering or paid call. Full approved field/limit and

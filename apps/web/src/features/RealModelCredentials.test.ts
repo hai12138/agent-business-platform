@@ -53,6 +53,6 @@ describe('disabled TEST model credential controls',()=>{
     expect(markup).toMatch(/<input[^>]*type="password"[^>]*disabled=""/);
     expect(buttonDisabled(markup,'连接测试（待确认）')).toBe(true);
     expect(markup).toContain('平台登录密码不是 API Key');
-    expect(markup).not.toContain('内存最长');expect(markup).toContain('测试准入状态尚未确认');expect(markup).not.toContain('尚未配置测试准入');expect(markup).toContain('model_credential/read、provision、use 的共同授权');expect(markup).not.toContain('替换已有凭据还需');
+    expect(markup).not.toContain('内存最长');expect(markup).toContain('测试准入状态尚未确认');expect(markup).not.toContain('尚未配置测试准入');expect(markup).toContain('模型菜单权限覆盖 TEST 模型');expect(markup).not.toContain('替换已有凭据还需');
   });
 });

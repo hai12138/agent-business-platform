@@ -75,10 +75,10 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     <Alert>TEST 临时凭据仅保存在后端进程内存，不回显、不落盘。有效期 30 分钟，到期不可用。服务重启后需本人重新填写。</Alert>
     <p>模型：{row.configuration.name} · 已保存修订 {row.revision}</p><p className="muted">Provider：{row.configuration.provider} · Model ID：{row.configuration.model_id}。请使用该模型供应商签发的 API Key；平台登录密码不是 API Key。</p>
     {!secureEntry&&readable&&<Alert tone="amber">安全录入需要可信 HTTPS 页面。当前不可填写或提交 API Key。</Alert>}
-    {!readable?<Alert tone="amber">模型配置已保存。密钥读取权限尚未确认或未授予，请联系访问管理员。模型配置与 API Key 分别授权。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {state.expires_at}</>}</p>}
+    {!readable?<Alert tone="amber">模型配置已保存。密钥读取权限尚未确认或未授予，请联系访问管理员。请核对模型菜单权限。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {state.expires_at}</>}</p>}
     {row.disabled&&<Alert tone="amber">模型已停用；可读取凭据状态或撤销当前凭据，不能录入或发起连接测试。</Alert>}
     {readable&&!writable&&!row.disabled&&<Alert tone="amber">当前不可录入 API Key；录入权限尚未确认或未授予，请联系访问管理员。</Alert>}
-    <details className="model-config-help"><summary>查看独立权限要求</summary><p>读取：model_registry/read、model_credential/read。录入：需 model_registry/read、update 与 model_credential/read、provision、use 的共同授权。测试：model_registry/test_connection、model_credential/use。撤销：model_registry/update、model_credential/revoke。服务端逐次核验权限和凭据本人归属。</p></details>
+    <details className="model-config-help"><summary>查看模型菜单权限说明</summary><p>模型菜单权限覆盖 TEST 模型的新增、编辑、启停及本人 API Key 的录入、撤销和测试操作。现有细分授权仍兼容；明确拒绝优先。服务端逐次核验凭据本人归属，费用与外发准入另行确认。</p></details>
     <section className="stack" aria-label="录入 API Key"><h3>1. 录入 API Key</h3>
     <Field label="API Key（仅写入）" required hint="仅在此密码字段填写；不要写入说明、模型配置或浏览器存储。">
       <input ref={secretInput} className="input" type="password" placeholder="由本人粘贴 API Key；保存后清空" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" maxLength={4096} disabled={!writable||!secureEntry||busy||loading||mustRefresh} onChange={event=>setHasSecret(event.currentTarget.value.length>0)}/>

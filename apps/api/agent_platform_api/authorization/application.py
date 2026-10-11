@@ -22,6 +22,7 @@ from .domain import (
     PermissionPolicy,
     ResourceFacts,
     Subject,
+    SubjectKind,
 )
 from .engine import policy_boundaries_match
 from .errors import AccessDeniedError
@@ -293,11 +294,54 @@ class AccessApplication:
                 trace_id,
                 datetime.now(UTC),
             )
+        if decision.allowed and self._protects_installation_admin(operation, resource, snapshot):
+            protected = self._decide(Operation("access", "installation_admin"))
+            if not protected.allowed:
+                decision = replace(
+                    decision,
+                    decision=DecisionEffect.DENY,
+                    decision_code="installation_admin_required",
+                    reason="Access denied.",
+                )
         self.repository.append_audit(decision)
         journal = _decisions.get()
         if journal is not None:
             journal.append(decision)
         return decision
+
+    def _protects_installation_admin(
+        self, operation: Operation, resource: ResourceFacts, snapshot: PolicySnapshot
+    ) -> bool:
+        if operation.action in ("read", "access"):
+            return False
+        admin_roles = {
+            p.role_id
+            for p in snapshot.policies
+            if p.resource_type == "installation_admin"
+            and p.effect is DecisionEffect.ALLOW
+            and p.enabled
+            and p.environment == self.environment
+        }
+        if (
+            operation.resource_type
+            in ("platform_role", "platform_role_assignment", "permission_policy")
+            and operation.resource_id in admin_roles
+        ):
+            return True
+        human = resource.owner
+        if operation.resource_type == "platform_user" and operation.resource_id:
+            human = Subject(operation.resource_id, SubjectKind.HUMAN)
+        if (
+            operation.resource_type == "identity_binding"
+            and operation.target_resource_type == "platform_user"
+            and operation.target_resource_id
+        ):
+            human = Subject(operation.target_resource_id, SubjectKind.HUMAN)
+        return bool(
+            human
+            and human.kind is SubjectKind.HUMAN
+            and admin_roles.intersection(self.directory.principal(human).platform_roles)
+        )
 
     def require(self, operation: Operation) -> AuthorizationDecision:
         decision = self._decide(operation)
@@ -311,6 +355,13 @@ class AccessApplication:
         principal = self.directory.principal(self.current_subject())
         resource = self._resource(operation)
         context = AuthorizationContext(principal, operation.action, resource)
+        # A menu/admin capability admits the same filtered query; every row still checks
+        # current facts and explicit DENY. Legacy scoped-query admission remains below.
+        if self.authorization.authorize(
+            context, snapshot.policies, policy_version=snapshot.version
+        ).allowed:
+            self.require(operation)
+            return
         try:
             for policy in snapshot.policies:
                 validate_policy(policy)
@@ -372,6 +423,8 @@ class AccessApplication:
         expected_version: int,
     ) -> PolicySnapshot:
         self.require(Operation("update", "permission_policy", role_id, role_domain=domain))
+        if any(p.resource_type == "installation_admin" for p in policies):
+            self.require(Operation("access", "installation_admin"))
         snapshot = self.repository.replace_role_policies(
             domain,
             role_id,

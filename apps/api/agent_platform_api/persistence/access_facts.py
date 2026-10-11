@@ -200,6 +200,15 @@ class PostgresPrincipalDirectory:
         environment: str = "default",
         administrative: bool = False,
     ) -> ResourceFacts:
+        from agent_platform_api.authorization.menus import MENU_ACTIONS
+
+        if resource_type in {kind for kind, _ in MENU_ACTIONS}:
+            return ResourceFacts(
+                resource_type,
+                PermissionDomain.PLATFORM,
+                environment=environment,
+                facts_complete=resource_id is None,
+            )
         domain = (
             PermissionDomain.BUSINESS
             if resource_type in _BUSINESS_TYPES

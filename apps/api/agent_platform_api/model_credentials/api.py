@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.authorization.api import get_access
-from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessConflictError, AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
@@ -23,6 +23,12 @@ from agent_platform_api.provider_execution.manual_probe import ManualConnectionP
 from agent_platform_api.provider_execution.probe_confirmation import (
     ConfirmConnectionProbe,
     ConnectionProbeQuote,
+)
+from agent_platform_api.provider_execution.readiness import (
+    ProbeDiagnostics,
+    ProbeReadiness,
+    ProbeSetupInput,
+    ProbeSetupPreview,
 )
 
 from .domain import (
@@ -213,6 +219,26 @@ def get_service(request: Request, _actor: Actor) -> ModelCredentialService:
 Service = Annotated[ModelCredentialService, Depends(get_service)]
 
 
+def get_probe_diagnostics(request: Request, service: Service) -> ProbeDiagnostics:
+    from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
+
+    from .repository import PostgresCredentialRepository
+
+    repository = service.repository
+    if not isinstance(repository, PostgresCredentialRepository):
+        raise HTTPException(503, "diagnostics unavailable")
+    probe = getattr(request.app.state, "manual_connection_probe", None)
+    return ProbeDiagnostics(
+        service,
+        repository.models,
+        PostgresEgressRepository(repository.dsn),
+        probe if isinstance(probe, ManualConnectionProbe) else None,
+    )
+
+
+Diagnostics = Annotated[ProbeDiagnostics, Depends(get_probe_diagnostics)]
+
+
 def _request_schema(model: type[BaseModel]) -> dict[str, Any]:
     return {
         "requestBody": {
@@ -295,6 +321,30 @@ async def confirm_connection_probe(
     if not isinstance(probe, ManualConnectionProbe):
         raise CredentialError("connection_test_unconfigured")
     return await run_in_threadpool(probe.confirm, identity, command, actor, uuid4())
+
+
+@router.get("/{identity}/connection-tests/readiness", response_model=ProbeReadiness)
+async def connection_probe_readiness(
+    identity: UUID, actor: Actor, diagnostics: Diagnostics
+) -> ProbeReadiness:
+    return await run_in_threadpool(diagnostics.read, identity, actor)
+
+
+@router.post(
+    "/{identity}/connection-tests/setup-preview",
+    response_model=ProbeSetupPreview,
+    openapi_extra=_request_schema(ProbeSetupInput),
+)
+async def connection_probe_setup_preview(
+    identity: UUID,
+    request: Request,
+    actor: Actor,
+    diagnostics: Diagnostics,
+    access: Annotated[AccessApplication, Depends(get_access)],
+) -> ProbeSetupPreview:
+    access.require(Operation("access", "installation_admin"))
+    command = await _command(request, ProbeSetupInput)
+    return await run_in_threadpool(diagnostics.preview, identity, command, actor)
 
 
 @router.get("/{identity}/connection-tests/{test_id}", response_model=ConnectionTest)

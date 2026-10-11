@@ -149,3 +149,13 @@ atomic registry.enabled event. Existing shared draft_guard and Policy stay uncha
 Code approval does not apply this migration or grant enable on the actual platform.
 Down is transactional, RESTRICT, disposable-only and refuses retained enable events;
 operational rollback closes admission while preserving histories.
+
+## 0070 explicit V1 installation admin
+
+Approved CR-S6-V1-MENU-ADMIN-001 adds immutable activation, non-secret ordered default
+admin setup journal, and deferred last-installation-admin protection across identity,
+roles and policy changes. It depends on 0001–0004 and does not touch 0068. The explicit
+runner applies only 0070; no startup/manifest auto-migration or automatic grants. Down
+refuses retained setup/activation history; operational rollback preserves history and
+a usable administrator. Actual single-Human promotion requires verified backup/restore
+and separate explicit approval. Shared roles and other users remain unchanged.

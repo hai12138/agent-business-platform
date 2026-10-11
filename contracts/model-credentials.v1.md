@@ -1,5 +1,33 @@
 # TEST model credentials v1 — integration candidate
 
+## V1 menu authorization and read-only diagnostics
+
+Approved CR-S6-V1-MENU-ADMIN-001 refines the legacy grant requirements below: central
+menu/admin capability may satisfy the exact model operations. Credential ownership,
+TEST boundaries, matching DENY, TLS and current generation remain mandatory.
+
+Two additional routes share all existing HTTPS, authentication, closed-input, size,
+no-store and error-redaction requirements:
+
+- GET `/connection-tests/readiness`: returns `model-probe-readiness/1`, exact registry
+  revision, non-secret credential status/expiry and eight separate status/code checks:
+  model, credential, permission, runtime, profile, binding, egress, budget. It does not
+  resolve a Key, reserve money, create an admission, perform DNS or call a supplier.
+  Configuration readiness is not supplier connectivity or commercial-model qualification.
+- POST `/connection-tests/setup-preview`: additionally requires current
+  `installation_admin/access`. Closed input contains expected_revision, currency,
+  per_call_minor_units, total_minor_units, attempt_limit and expires_at. Positive
+  money bounds are 1,000,000 per call / 1,000,000,000 total; attempts 1..100;
+  per-call cannot exceed total and expiry must be future. Output
+  `model-probe-setup-preview/1` derives current revision/generation and fixed supported
+  target. Status is always draft_not_applied; writes_model_policy, grants_egress and
+  dispatches are false. No shared policy or actual configuration is changed.
+
+Missing runtime, expired/missing profile, missing exact policy binding, mandatory egress
+and unconfigured budget are distinct from exhausted capacity. A draft still needs qualified
+model/tariff, versioned provider/destination/budget references, public IP pins, egress,
+operator approval and explicit runtime loading. This entry never invents these values.
+
 Authority: approved development CR-S6-LOCAL-MODEL-001. This additive contract describes
 the integrated TEST boundary. Default composition remains unconfigured; the explicit
 single-process HTTPS launcher opts in. Migration 0061, catalog/advisory and real

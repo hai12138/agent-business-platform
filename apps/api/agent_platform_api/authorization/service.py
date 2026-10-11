@@ -16,6 +16,7 @@ from .domain import (
     TaskActorRelation,
 )
 from .engine import AuthorizationEnginePort, policy_boundaries_match, scope_matches
+from .menus import MENU_ACTIONS, MODEL_MENU, menu_verdict
 
 
 class AuthorizationService:
@@ -54,6 +55,8 @@ class AuthorizationService:
             if denial
             else self._engine.evaluate(context, policies)
         )
+        if denial is None:
+            verdict = menu_verdict(self._engine, context, policies, verdict)
         return AuthorizationDecision(
             subject_id=context.principal.subject.id,
             subject_type=context.principal.subject.kind,
@@ -107,6 +110,12 @@ def _invariant_denial(context: AuthorizationContext, policy_version: int) -> str
             return "facts_unavailable"
     if context.organization_id is not None and resource.organization_id != context.organization_id:
         return "organization_context_mismatch"
+    if (
+        resource.resource_type == "model_credential"
+        and resource.owner is not None
+        and resource.owner != principal.subject
+    ):
+        return "credential_owner_mismatch"
     if resource.resource_type == "human_task":
         return _human_task_denial(context)
     return None
@@ -176,6 +185,12 @@ def validate_policy(policy: PermissionPolicy) -> None:
         or "\x00" in policy.environment
     ):
         raise ValueError("invalid permission policy")
+    if (policy.resource_type, policy.action) in MENU_ACTIONS and (
+        policy.domain is not PermissionDomain.PLATFORM
+        or policy.scope is not DataScope.ALL
+        or (policy.resource_type == MODEL_MENU and policy.environment != "TEST")
+    ):
+        raise ValueError("menu authority requires the installation/environment boundary")
     if policy.domain is PermissionDomain.PLATFORM:
         if policy.business_id is not None or policy.business_version_id is not None:
             raise ValueError("platform policy cannot carry business context")

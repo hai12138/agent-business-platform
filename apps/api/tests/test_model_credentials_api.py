@@ -634,6 +634,8 @@ def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
         "/v1/model-registry/{identity}/connection-tests": {"post"},
         "/v1/model-registry/{identity}/connection-tests/offer": {"get"},
         "/v1/model-registry/{identity}/connection-tests/confirm": {"post"},
+        "/v1/model-registry/{identity}/connection-tests/readiness": {"get"},
+        "/v1/model-registry/{identity}/connection-tests/setup-preview": {"post"},
         "/v1/model-registry/{identity}/connection-tests/{test_id}": {"get"},
     }
     provision = paths["/v1/model-registry/{identity}/credential"]["post"]
@@ -654,3 +656,45 @@ def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
         assert "secret" not in models[model]["properties"]
     assert "HTTPValidationError" not in models
     assert SECRET not in json.dumps(schema)
+
+
+def test_readiness_and_draft_http_keep_https_closed_input_and_admin_boundary() -> None:
+    from test_probe_readiness import command
+    from test_probe_readiness import configured as diagnostics_fixture
+
+    from agent_platform_api.model_credentials.api import get_probe_diagnostics
+
+    case, diagnostics = diagnostics_fixture()
+    app, _ = configured()
+    app.dependency_overrides[get_probe_diagnostics] = lambda: diagnostics
+    app.dependency_overrides[get_subject] = lambda: case.actor
+    path = f"/v1/model-registry/{case.repository.record.id}/connection-tests"
+
+    class Access:
+        allowed = False
+
+        def require(self, operation: object) -> None:
+            if not self.allowed:
+                raise AccessDeniedError()
+
+    access = Access()
+    app.dependency_overrides[get_access] = lambda: access
+    read = request(app, "GET", path + "/readiness")
+    assert read.status == 200 and read.body["ready"] is False
+    assert_safe(read)
+    assert request(app, "GET", path + "/readiness", scheme="http").status == 400
+    assert request(app, "GET", path + "/readiness", query=b"unknown=yes").status == 422
+    body = command(case.repository.record.revision).model_dump(mode="json")
+    assert request(app, "POST", path + "/setup-preview", body).status == 403
+    access.allowed = True
+    assert (
+        request(
+            app, "POST", path + "/setup-preview", body | {"endpoint": "https://unapproved.invalid"}
+        ).status
+        == 422
+    )
+    result = request(app, "POST", path + "/setup-preview", body)
+    assert result.status == 200 and result.body["status"] == "draft_not_applied"
+    assert result.body["dispatches"] is False and result.body["grants_egress"] is False
+    assert_safe(result)
+    assert case.repository.persisted == [] and case.transport.calls == 0

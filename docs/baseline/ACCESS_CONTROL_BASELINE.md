@@ -1,5 +1,30 @@
 # Access Control Baseline
 
+## Approved V1 menu/admin refinement (2026-10-11)
+
+CR-S6-V1-MENU-ADMIN-001 explicitly supersedes the per-action grant requirement below
+for its finite V1 mapping. `menu_models/access` is a Platform ALL/TEST capability for
+current and future TEST Registry operations, credential read/provision/use/revoke,
+and supporting Model Policy read. Services still ask their exact operation; the
+central authorization layer resolves this menu grant after invariant checks. Existing
+policies and members are never rewritten automatically. Explicit DENY, immutable
+credential Human Owner, absent facts, unknown actions and execution admission still deny.
+
+`installation_admin/access` is a reserved Human capability for all known implemented
+functions within this installation/environment. It does not create Business facts,
+Service identities, provider budgets or egress approval. Existing ADMIN_ACTIONS and
+bounded roles remain unchanged. Only an installation administrator may mutate its
+privileged role/policies/assignments or privileged Human identity bindings. Operator-only
+initial promotion is separately approved and audited. Deferred SQL checks retain a
+usable trusted-issuer Human administrator under concurrent revocation.
+
+For a new deployment, explicit operator setup creates username `admin` through the
+supported Keycloak interface, using a password entered by the deployer with mandatory
+first-login change. A durable non-secret setup journal supports partial-failure inspection
+and explicit resumption, never password reset/recreation or reopening completed setup.
+Existing deployments require explicit single-account promotion; no upgrade of shared roles.
+No actual new admin or password is authorized by this implementation.
+
 CR-S6-LOCAL-MODEL-001 A1+A2+A3 (approved 2026-10-08) adds independent Human
 Platform actions `model_credential` read/provision/use/revoke and
 `model_registry` test_connection for the bounded TEST credential child. The Registry

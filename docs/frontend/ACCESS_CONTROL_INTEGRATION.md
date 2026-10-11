@@ -1,5 +1,19 @@
 # S1 Access Control — frontend integration
 
+## V1 model menu and administrator extension
+
+Approved CR-S6-V1-MENU-ADMIN-001 adds a model-menu checkbox in the existing full policy
+editor. It adds/removes only TEST ALL `menu_models/access` ALLOW; other rules, including
+DENY, remain in the complete preview and versioned save. Existing members of that role
+are affected and must be considered before confirmation. Other module matrices are not
+expanded in this slice. Current backend decisions remain authoritative.
+
+Model/Key UI describes the menu grant and retains the existing exact operation checks,
+which are resolved centrally. Diagnostics display individual runtime/profile/binding/
+egress/budget conditions and Key expiry; repeatedly replacing a Key cannot fix missing
+configuration. Only installation admin sees the derived draft preparation entry; backend
+also enforces it. The draft is explicitly not applied and cannot authorize a paid call.
+
 ## Boundary
 
 The existing login and O10/O14 role-management compositions remain the visual boundary.
