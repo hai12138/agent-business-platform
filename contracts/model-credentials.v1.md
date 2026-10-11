@@ -1,5 +1,10 @@
 # TEST model credentials v1 — integration candidate
 
+The approved unified form supplement is [model-configuration.v2](model-configuration.v2.md).
+Its same-destination Key retention and exact current qualification supersede the older
+separate-panel workflow below. Legacy routes/history remain compatible; actual runtime
+activation and supplier qualification are still explicit external gates.
+
 ## V1 menu authorization and read-only diagnostics
 
 Approved CR-S6-V1-MENU-ADMIN-001 refines the legacy grant requirements below: central

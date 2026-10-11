@@ -4,6 +4,17 @@ const id='a6600000-0000-4000-8000-000000000001';
 const config:ModelConfiguration={name:'Draft',provider:'metadata',model_id:'example',endpoint:'https://model.example.test',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 const record={id,revision:1,selected_revision:1,configuration:config,disabled:false,verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id,trace_id:id,reason:'draft',created_at:'2026-10-04T00:00:00Z',updated_at:'2026-10-04T00:00:00Z'};
 describe('authoritative metadata boundary',()=>{
+  it('retains bounded editable technical defaults without granting runtime authority',()=>{
+    const call_settings={timeout_seconds:7,max_output_tokens:256,stream:false,retry_limit:0};
+    const saved=readMetadata({...record,configuration:{...config,call_settings}},'model-registry');
+    expect(saved.configuration).toEqual({...config,call_settings});expect(saved.runtime_eligible).toBe(false);
+    for(const patch of [{timeout_seconds:0},{max_output_tokens:393217},{stream:true},{retry_limit:1},{currency:'USD'}])expect(()=>readMetadata({...record,configuration:{...config,call_settings:{...call_settings,...patch}}},'model-registry')).toThrow();
+  });
+  it('submits optional Key exactly once and never serializes blank Key as a revoke',async()=>{
+    const bodies:unknown[]=[];const request=vi.fn(async(_path:string,_method?:string,body?:unknown)=>{bodies.push(structuredClone(body));return record;});
+    await new ModelGovernanceClient({request}).saveConfiguration(config,'',readMetadata(record,'model-registry') as import('./model-governance').MetadataRecord<ModelConfiguration>);
+    expect(bodies[0]).toMatchObject({configuration:config,expected_revision:1});expect(bodies[0]).not.toHaveProperty('secret');expect(bodies[0]).toHaveProperty('idempotency_key');expect(request).toHaveBeenCalledOnce();
+  });
   it.each([0,-1,65537,true,1.5,'1024'])('rejects invalid declared dimensions %o',embedding_dimensions=>{
     expect(()=>readMetadata({...record,configuration:{...config,type:'Embedding',embedding_dimensions}},'model-registry')).toThrow();
   });

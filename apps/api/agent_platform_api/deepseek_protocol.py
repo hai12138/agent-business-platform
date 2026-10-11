@@ -57,7 +57,7 @@ class _Response(Definition):
     id: str = Field(min_length=1, max_length=200)
     object: Literal["chat.completion"]
     created: Count
-    model: Literal["deepseek-flash"]
+    model: str = Field(min_length=1, max_length=200)
     system_fingerprint: str = Field(min_length=1, max_length=200)
     choices: tuple[_Choice, ...] = Field(min_length=1, max_length=1)
     usage: _Usage
@@ -136,6 +136,7 @@ def parse_response_with_usage(
     usage = response.usage
     if (
         options is None
+        or response.model != options.model
         or options.price_valid_until <= datetime.now(UTC)
         or usage.prompt_tokens + usage.completion_tokens != usage.total_tokens
         or usage.prompt_cache_hit_tokens + usage.prompt_cache_miss_tokens != usage.prompt_tokens

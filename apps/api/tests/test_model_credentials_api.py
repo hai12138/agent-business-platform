@@ -629,6 +629,10 @@ def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
     schema = app.openapi()
     paths = schema["paths"]
     assert {path: set(methods) for path, methods in paths.items()} == {
+        "/v1/model-registry/configuration": {"post"},
+        "/v1/model-registry/{identity}/configuration": {"post"},
+        "/v1/model-registry/{identity}/connection-tests/qualification": {"get"},
+        "/v1/model-registry/{identity}/connection-tests/invoke": {"post"},
         "/v1/model-registry/{identity}/credential": {"get", "post"},
         "/v1/model-registry/{identity}/credential/revoke": {"post"},
         "/v1/model-registry/{identity}/connection-tests": {"post"},

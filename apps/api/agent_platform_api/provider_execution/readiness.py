@@ -78,7 +78,7 @@ class ProbeSetupPreview(Definition):
     credential_generation: UUID | None
     endpoint: Literal["https://api.deepseek.com/chat/completions"]
     protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
-    model_id: Literal["deepseek-flash"] = "deepseek-flash"
+    model_id: str = Field(min_length=1, max_length=200)
     proposed: ProbeSetupInput
     required_operator_inputs: tuple[str, ...] = (
         "qualified_model_and_current_tariff",
@@ -102,7 +102,7 @@ def supported(record: MetadataRecord) -> bool:
         and c.type == "Chat"
         and c.location == "cloud"
         and c.provider == "DeepSeek"
-        and c.model_id == "deepseek-flash"
+        and bool(c.model_id.strip())
         and c.endpoint == "https://api.deepseek.com/chat/completions"
     )
 
@@ -272,11 +272,13 @@ class ProbeDiagnostics:
                 raise CredentialError("credential_revision_conflict")
             if not supported(record):
                 raise CredentialError("connection_test_unconfigured")
+            assert isinstance(record.configuration, ModelConfiguration)
             # No authorization, snapshot, policy, reservation, DNS or transport is created.
             return ProbeSetupPreview(
                 registry_id=identity,
                 registry_revision=record.revision,
                 credential_generation=binding.generation if binding else None,
                 endpoint="https://api.deepseek.com/chat/completions",
+                model_id=record.configuration.model_id,
                 proposed=command,
             )

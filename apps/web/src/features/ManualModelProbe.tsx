@@ -8,12 +8,12 @@ import {ModelProbeReadiness} from './ModelProbeReadiness';
 
 export function supportsManualProbe(config:ModelConfiguration){
   return config.environment==='TEST'&&config.type==='Chat'&&config.location==='cloud'
-    &&config.provider==='DeepSeek'&&config.model_id==='deepseek-flash'
+    &&config.provider==='DeepSeek'&&/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id)
     &&config.endpoint==='https://api.deepseek.com/chat/completions';
 }
 export interface ProbeQuote {
   offer_hash:string;
-  offer:{registry_id:string;registry_revision:number;credential_generation:string;policy_id:string;policy_revision:number;operator_policy_hash:string;protocol:'deepseek-chat/1';endpoint:string;model_id:'deepseek-flash';currency:string;max_cost_minor_units:number;attempts:1;expires_at:string;probe:'Synthetic connection check'};
+  offer:{registry_id:string;registry_revision:number;credential_generation:string;policy_id:string;policy_revision:number;operator_policy_hash:string;protocol:'deepseek-chat/1';endpoint:string;model_id:string;currency:string;max_cost_minor_units:number;attempts:1;expires_at:string;probe:'Synthetic connection check'};
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=/^[0-9a-f]{64}$/;
@@ -65,7 +65,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
     }catch(failure){if(current()){setReadinessRefresh(n=>n+1);setError(action==='quote'?'尚未生成测试确认，请查看上方就绪检查的具体缺项。未发起模型调用。':credentialError(failure).message);}}
     finally{lock.current=false;if(current())setBusy(false);}
   }
-  if(!supported)return <Alert tone="amber">此配置尚无真实连接测试适配器。当前仅实现 DeepSeek 的 deepseek-chat/1，固定官方接口和 deepseek-flash 型号；OpenAI 兼容、自定义地址、其他型号及非 Chat 类型仅可保存配置，不能测试。此限制不代表已完成供应商资格验证。</Alert>;
+  if(!supported)return <Alert tone="amber">此配置尚无真实连接测试适配器。当前仅实现 DeepSeek 的 deepseek-chat/1，固定官方接口及与批准配置精确匹配的型号；OpenAI 兼容、自定义地址及非 Chat 类型仅可保存配置，不能测试。此限制不代表已完成供应商资格验证。</Alert>;
   return <div className="stack" aria-label="单次连接探针确认">
     <ModelProbeReadiness key={generation+':'+row.id+':'+row.revision} row={row} generation={generation} refreshKey={readinessRefresh}/>
     <p>读取确认内容不会调用模型。只有下方明确确认并点击，才提交一次固定探针；不会执行历史测试或 Analyst 任务。</p>

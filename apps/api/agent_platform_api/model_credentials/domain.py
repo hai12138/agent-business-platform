@@ -37,6 +37,7 @@ class CredentialError(Exception):
             "connection_test_unconfigured",
             "connection_test_conflict",
             "connection_test_capacity_exceeded",
+            "model_configuration_unconfigured",
         }
         self.code = code if code in allowed else "credential_unavailable"
         super().__init__(self.code)

@@ -1,5 +1,10 @@
 # Model governance metadata — v1
 
+The legacy metadata projection below remains non-executing. The approved unified form
+adds a separate current owner-specific execution projection and atomic optional-Key
+save in [model-configuration.v2](model-configuration.v2.md). Its exact tested eligibility
+must not be inferred from these legacy metadata flags.
+
 ## V1 menu authorization refinement
 
 Approved CR-S6-V1-MENU-ADMIN-001 lets the central service satisfy the exact TEST model

@@ -35,6 +35,7 @@ from agent_platform_api.persistence.model_governance_repository import (
 )
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 
+from .configuration_binding import ConfigurationBindings
 from .domain import (
     CONNECTION_PROBE,
     ExecutionError,
@@ -66,8 +67,10 @@ class ProviderExecutionService:
         *,
         admitted_ids: frozenset[UUID] = frozenset(),
         transport: ExecutionTransport | None = None,
+        configuration_bindings: ConfigurationBindings | None = None,
     ) -> None:
         self.repository, self.credentials, self.access = repository, credentials, access
+        self.configuration_bindings = configuration_bindings
         self.metadata, self.egress, self.admitted_ids, self.transport = (
             metadata,
             egress,
@@ -100,7 +103,12 @@ class ProviderExecutionService:
             connection_test=source == "connection_test",
         )
         registry = self.metadata.get("registry", admission.registry_id)
-        policy = self.metadata.get("policy", admission.policy_id)
+        internal = (
+            self.configuration_bindings.read(admission.policy_id)
+            if self.configuration_bindings
+            else None
+        )
+        policy = internal or self.metadata.get("policy", admission.policy_id)
         config, selected = registry.configuration, policy.configuration
         if (
             not isinstance(config, ModelConfiguration)
@@ -122,6 +130,12 @@ class ProviderExecutionService:
         ):
             # This finite profile does not silently ignore unsupported policy quota dimensions.
             raise ExecutionError("provider_policy_unqualified")
+        if config.call_settings is not None and (
+            admission.configuration.timeout_seconds > config.call_settings.timeout_seconds
+            or admission.configuration.deepseek is not None
+            and admission.configuration.deepseek.max_tokens > config.call_settings.max_output_tokens
+        ):
+            raise ExecutionError("provider_policy_unqualified")
         snapshot = self.access.repository.policy_snapshot()
         if not snapshot.initialized:
             raise AccessDeniedError()
@@ -129,7 +143,12 @@ class ProviderExecutionService:
             AuthorizationContext(
                 self.access.directory.principal(subject),
                 "read",
-                ResourceFacts("model_policy", PermissionDomain.PLATFORM, policy.id, "TEST"),
+                ResourceFacts(
+                    "model_registry" if internal else "model_policy",
+                    PermissionDomain.PLATFORM,
+                    registry.id if internal else policy.id,
+                    "TEST",
+                ),
             ),
             snapshot.policies,
             policy_version=snapshot.version,
@@ -138,6 +157,26 @@ class ProviderExecutionService:
         self.access.repository.append_audit(decision)
         if not decision.allowed:
             raise AccessDeniedError(decision)
+        if internal:
+            # A per-model selection never relaxes an existing platform ceiling/locality rule.
+            identities = self.metadata.ids("policy", 101, 0)
+            if len(identities) > 100:
+                raise ExecutionError("provider_policy_unqualified")
+            for identity in identities:
+                current = self.metadata.get("policy", identity)
+                limits = current.configuration
+                if (
+                    isinstance(limits, PolicyConfiguration)
+                    and limits.scope == "platform"
+                    and limits.pool == "platform_ai"
+                    and limits.environment == "TEST"
+                ):
+                    if (
+                        current.disabled
+                        or limits.data_location != config.location
+                        or any(value is not None for value in limits.limits.model_dump().values())
+                    ):
+                        raise ExecutionError("provider_policy_unqualified")
         if source == "analyst_job":
             if business is None or business != admission.business_id:
                 raise ExecutionError("provider_business_unapproved")
@@ -309,6 +348,13 @@ class ProviderExecutionService:
                 output_hash=None,
                 completed_at=datetime.now(UTC),
                 trace_id=trace,
+                diagnostic_code=(
+                    "invalid_key"
+                    if str(error) == "provider_invalid_key"
+                    else "timeout"
+                    if isinstance(error, TimeoutError) or str(error) == "provider_timeout"
+                    else "unknown"
+                ),
             )
             self.repository.complete(receipt)
             if not eligibility_rejected:

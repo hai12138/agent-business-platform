@@ -11,6 +11,8 @@ from .snapshot import _unique
 
 
 class ConnectionProbePolicyReader:
+    policy_type: type[ConnectionProbePolicy] = ConnectionProbePolicy
+
     def __init__(self, path: Path) -> None:
         if not path.is_absolute() or ".." in path.parts:
             raise ValueError("connection_probe_policy_path")
@@ -59,9 +61,7 @@ class ConnectionProbePolicyReader:
             )
             if len(data) > 65536 or any(getattr(before, f) != getattr(after, f) for f in fields):
                 return None
-            policy = ConnectionProbePolicy.model_validate(
-                json.loads(data, object_pairs_hook=_unique)
-            )
+            policy = self.policy_type.model_validate(json.loads(data, object_pairs_hook=_unique))
             now = datetime.now(UTC)
             if min(policy.expires_at, policy.deepseek.price_valid_until) <= now:
                 return None

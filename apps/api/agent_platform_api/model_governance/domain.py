@@ -27,6 +27,15 @@ class MetadataError(Exception):
     pass
 
 
+class ModelCallSettings(Definition):
+    """Technical defaults only; never price, money or egress authority."""
+
+    timeout_seconds: int = Field(default=30, strict=True, ge=1, le=120)
+    max_output_tokens: int = Field(default=1024, strict=True, ge=1, le=393216)
+    stream: Literal[False] = False
+    retry_limit: Literal[0] = 0
+
+
 class ModelConfiguration(Definition):
     name: str = Field(min_length=1, max_length=160)
     provider: str = Field(min_length=1, max_length=80)
@@ -35,6 +44,9 @@ class ModelConfiguration(Definition):
     type: Literal["Chat", "Embedding", "Vision", "Reranker"]
     location: Literal["local", "cloud"]
     environment: Environment
+    call_settings: ModelCallSettings | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     credential_reference: str | None = Field(
         default=None, max_length=200, pattern=r"^credential://[A-Za-z0-9][A-Za-z0-9._/-]*$"
     )

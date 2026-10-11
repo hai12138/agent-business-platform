@@ -1,5 +1,11 @@
 # UI and Figma Baseline
 
+Approved CR-S6-MODEL-FORM-002 replaces the separate model credential/probe panel with
+the existing create/edit form: optional password, save, visible bounded test conditions,
+and one explicit test button. Default technical call settings are created automatically
+and editable under a collapsed advanced section. No route/sidebar/Figma-file change.
+Current exact eligibility and temporary Key lifetime must remain visible.
+
 ## Formal source
 
 - Figma file key: `P3nNWP4bZcvk4AezStR52E`.

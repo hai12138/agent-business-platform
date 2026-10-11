@@ -1,13 +1,17 @@
 import {platformId} from './access';
 import type {AgentResourceReference} from './agent-assembly';
 import {DataError} from './contracts';
+import {credentialError} from './model-credentials';
 
 export interface ModelConfiguration {
   name:string;provider:string;model_id:string;endpoint:string;
   type:'Chat'|'Embedding'|'Vision'|'Reranker';location:'local'|'cloud';
   environment:'TEST'|'PROD';credential_reference:string|null;
   embedding_dimensions?:number|null;
+  call_settings?:ModelCallSettings|null;
 }
+export interface ModelCallSettings {timeout_seconds:number;max_output_tokens:number;stream:false;retry_limit:0}
+export const defaultModelCallSettings:ModelCallSettings={timeout_seconds:30,max_output_tokens:1024,stream:false,retry_limit:0};
 export interface Money {amount:string;currency:string}
 export interface PolicyLimits {
   concurrency?:number|null;modeling_concurrency?:number|null;evaluation_concurrency?:number|null;
@@ -60,6 +64,8 @@ export function policyLimitIssues(value:PolicyLimits):string[]{
 }
 export function modelConfigurationIssues(value:ModelConfiguration):string[]{
   const issues:string[]=[];
+  const settings=value.call_settings;
+  if(settings!=null&&(typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).sort().join(',')!=='max_output_tokens,retry_limit,stream,timeout_seconds'||!Number.isSafeInteger(settings.timeout_seconds)||settings.timeout_seconds<1||settings.timeout_seconds>120||!Number.isSafeInteger(settings.max_output_tokens)||settings.max_output_tokens<1||settings.max_output_tokens>393216||settings.stream!==false||settings.retry_limit!==0))issues.push('调用策略须包含有效超时和输出上限；当前适配器不支持流式或自动重试');
   if(value.credential_reference!==null&&(value.credential_reference.length>200||!/^credential:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value.credential_reference)))issues.push('只接受非秘密 credential:// 引用标识；不要填写密钥');
   if(value.embedding_dimensions!=null&&(value.type!=='Embedding'||!Number.isInteger(value.embedding_dimensions)||value.embedding_dimensions<1||value.embedding_dimensions>65536))issues.push('声明维度仅适用于 Embedding，须为 1–65536 的整数');
   return issues;
@@ -74,7 +80,7 @@ export function readMetadata(value:unknown,kind:Kind):MetadataRecord {
   const config=object(row.configuration);
   if(typeof config.name!=='string'||!['TEST','PROD'].includes(String(config.environment)))throw invalid();
   if(kind==='model-registry'){
-    closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference','embedding_dimensions']);
+    closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference','embedding_dimensions','call_settings']);
     for(const key of ['provider','model_id','endpoint'])if(typeof config[key]!=='string')throw invalid();
     if(!['Chat','Embedding','Vision','Reranker'].includes(String(config.type))||!['local','cloud'].includes(String(config.location))||config.credential_reference!==null&&typeof config.credential_reference!=='string')throw invalid();
     if(modelConfigurationIssues(config as unknown as ModelConfiguration).length)throw invalid();
@@ -102,6 +108,16 @@ export class ModelGovernanceClient {
     throw new DataError('validation','结果超出读取范围，请缩小筛选范围');
   }
   models(){return this.list<ModelConfiguration>('model-registry');}
+  async saveConfiguration(configuration:ModelConfiguration,secret:string,current?:MetadataRecord<ModelConfiguration>){
+    if(secret&&typeof window!=='undefined'&&(window.location.protocol!=='https:'||!window.isSecureContext))throw new DataError('validation','API Key 只能通过可信 HTTPS 页面提交');
+    if(secret&&(secret.length>4096||/[^!-~]/.test(secret)||JSON.stringify(configuration).includes(secret)))throw new DataError('validation','API Key 格式无效，或被填入配置字段；请检查输入');
+    const body={configuration,idempotency_key:crypto.randomUUID(),...(current?{expected_revision:current.revision}:{}),...(secret?{secret}:{})};
+    try{
+      const result=readMetadata(await this.transport.request('/model-registry'+(current?'/'+platformId(current.id):'')+'/configuration','POST',body),'model-registry') as MetadataRecord<ModelConfiguration>;
+      if(current&&(result.id!==current.id||result.revision<current.revision||result.revision>current.revision+2))throw invalid();
+      return result;
+    }catch(error){throw credentialError(error);}finally{if('secret'in body)body.secret='';}
+  }
   policies(){return this.list<PolicyConfiguration>('model-policies');}
   async save<C extends ModelConfiguration|PolicyConfiguration>(kind:Kind,configuration:C,reason:string,current?:MetadataRecord<C>):Promise<MetadataRecord<C>>{
     if(!reason.trim())throw new DataError('validation','请填写修订说明');

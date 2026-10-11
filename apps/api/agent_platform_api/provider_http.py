@@ -224,6 +224,8 @@ class ProviderHttpClient:
                 },
             )
             response = connection.getresponse()
+            if response.status in (401, 403):
+                raise ProviderBoundaryError("provider_invalid_key", outcome_unknown=True)
             if response.status != 200 or response.getheader("Content-Type", "").split(";")[0] != (
                 "application/json"
             ):
@@ -280,6 +282,8 @@ class ProviderHttpClient:
             return ProviderUsageResult(output, cost, input_tokens, output_tokens)
         except ProviderBoundaryError:
             raise
+        except TimeoutError:
+            raise ProviderBoundaryError("provider_timeout", outcome_unknown=attempted) from None
         except Exception:
             # No exception chaining: URLs, credentials, payloads and server text stay private.
             raise ProviderBoundaryError(

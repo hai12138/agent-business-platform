@@ -29,19 +29,20 @@ _PRIVATE_HEADERS = [(b"cache-control", b"no-store"), (b"pragma", b"no-cache")]
 
 def _credential_path(path: str) -> bool:
     # Privacy covers malformed methods/suffixes too; admission below stays exact.
-    return re.fullmatch(
-        r"/v1/model-registry/[^/]+/(?:credential|connection-tests)(?:/.*)?", path
+    return path == "/v1/model-registry/configuration" or re.fullmatch(
+        r"/v1/model-registry/[^/]+/(?:credential|connection-tests|configuration)(?:/.*)?", path
     ) is not None
 
 
 def _credential_route(method: str, path: str) -> bool:
     root = r"/v1/model-registry/[^/]+"
     return (
-        method in ("GET", "POST") and re.fullmatch(root + r"/credential", path) is not None
+        method == "POST" and re.fullmatch(r"/v1/model-registry(?:/[^/]+)?/configuration", path) is not None
+        or method in ("GET", "POST") and re.fullmatch(root + r"/credential", path) is not None
         or method == "POST" and re.fullmatch(root + r"/credential/revoke", path) is not None
         or method == "POST"
         and re.fullmatch(
-            root + r"/connection-tests(?:/(?:confirm|setup-preview))?", path
+            root + r"/connection-tests(?:/(?:confirm|setup-preview|invoke))?", path
         ) is not None
         or method == "GET" and re.fullmatch(root + r"/connection-tests/[^/]+", path) is not None
     )

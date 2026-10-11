@@ -1,5 +1,10 @@
 # Architecture Baseline
 
+Approved CR-S6-MODEL-FORM-002 adds optional-Key configuration, technical call defaults
+and immutable exact bindings behind the existing Provider ledger/Analyst worker. Current
+authority, egress, accounting, TLS and dispatch fences remain. Actual deployment and
+external admission are separate; see `contracts/model-configuration.v2.md`.
+
 CR-S5-001 A1+A2 (approved 2026-09-24) adds separate TEST publication/evidence and Agent runtime
 availability records without rewriting Frozen payloads/hashes. Current platform authorization
 still gates DSH Tool -> Platform BusinessCapabilityRuntime -> S3/S4. Conversation start uses a

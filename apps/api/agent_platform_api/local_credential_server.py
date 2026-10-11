@@ -85,6 +85,7 @@ def configured_server(
     provider_runtime: "ProviderRuntimeConfiguration | None" = None,
     workflow_runtime: "WorkflowRuntimeConfiguration | None" = None,
     connection_probe_policy: Path | None = None,
+    model_execution_policy: Path | None = None,
 ) -> uvicorn.Server:
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_production_app
@@ -97,19 +98,30 @@ def configured_server(
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
     )
-    if connection_probe_policy is not None:
+    if connection_probe_policy is not None and model_execution_policy is not None:
+        raise ValueError("connection_probe_exclusive_configuration")
+    if connection_probe_policy is not None or model_execution_policy is not None:
         if provider_runtime is not None or "SSLKEYLOGFILE" in os.environ:
             raise ValueError("connection_probe_exclusive_configuration")
         from fastapi import FastAPI
 
+        from .provider_execution.configured_model import ConfiguredModelRuntime
+        from .provider_execution.configured_model_file import ModelExecutionPolicyReader
         from .provider_execution.manual_probe import ManualConnectionProbe
         from .provider_execution.probe_policy_file import ConnectionProbePolicyReader
         from .provider_execution.transport import AdmittedHTTPStransport
 
-        reader = ConnectionProbePolicyReader(connection_probe_policy)
+        reader: ConnectionProbePolicyReader
+        if model_execution_policy is not None:
+            reader = ModelExecutionPolicyReader(model_execution_policy)
+        else:
+            assert connection_probe_policy is not None
+            reader = ConnectionProbePolicyReader(connection_probe_policy)
         if reader.read() is None:
             raise ValueError("connection_probe_policy_unavailable")
-        probe = ManualConnectionProbe(
+        probe = (
+            ConfiguredModelRuntime if model_execution_policy is not None else ManualConnectionProbe
+        )(
             os.environ["PLATFORM_DATABASE_URL"],
             application.state.model_credentials,
             application.state.access_application,

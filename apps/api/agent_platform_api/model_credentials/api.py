@@ -18,7 +18,14 @@ from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessConflictError, AccessDeniedError
+from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.model_governance.domain import MetadataRecord
+from agent_platform_api.model_governance.service import ModelGovernanceService
+from agent_platform_api.provider_execution.configured_model import (
+    ConfiguredModelRuntime,
+    ModelQualification,
+)
 from agent_platform_api.provider_execution.manual_probe import ManualConnectionProbe
 from agent_platform_api.provider_execution.probe_confirmation import (
     ConfirmConnectionProbe,
@@ -31,6 +38,7 @@ from agent_platform_api.provider_execution.readiness import (
     ProbeSetupPreview,
 )
 
+from .configuration import ModelConfigurationService, SaveConfiguration
 from .domain import (
     ConnectionTest,
     CredentialError,
@@ -219,6 +227,52 @@ def get_service(request: Request, _actor: Actor) -> ModelCredentialService:
 Service = Annotated[ModelCredentialService, Depends(get_service)]
 
 
+def configuration_service(
+    request: Request, credentials: ModelCredentialService
+) -> ModelConfigurationService:
+    metadata = getattr(request.app.state, "model_governance", None)
+    if not isinstance(metadata, ModelGovernanceService):
+        raise HTTPException(503)
+    return ModelConfigurationService(metadata, credentials)
+
+
+@router.post(
+    "/configuration",
+    response_model=MetadataRecord,
+    status_code=201,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": SaveConfiguration.model_json_schema()}},
+        }
+    },
+)
+async def create_configuration(request: Request, actor: Actor, service: Service) -> MetadataRecord:
+    command = await _command(request, SaveConfiguration)
+    return await run_in_threadpool(
+        configuration_service(request, service).save, None, command, actor, uuid4()
+    )
+
+
+@router.post(
+    "/{identity}/configuration",
+    response_model=MetadataRecord,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": SaveConfiguration.model_json_schema()}},
+        }
+    },
+)
+async def update_configuration(
+    identity: UUID, request: Request, actor: Actor, service: Service
+) -> MetadataRecord:
+    command = await _command(request, SaveConfiguration)
+    return await run_in_threadpool(
+        configuration_service(request, service).save, identity, command, actor, uuid4()
+    )
+
+
 def get_probe_diagnostics(request: Request, service: Service) -> ProbeDiagnostics:
     from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 
@@ -304,6 +358,70 @@ async def connection_probe_offer(
     return ConnectionProbeQuote(
         offer=offer, offer_hash=snapshot_hash(offer.model_dump(mode="json"))
     )
+
+
+@router.get("/{identity}/connection-tests/qualification", response_model=ModelQualification)
+async def model_qualification(
+    identity: UUID, request: Request, actor: Actor, service: Service
+) -> ModelQualification:
+    probe = getattr(request.app.state, "manual_connection_probe", None)
+    if isinstance(probe, ConfiguredModelRuntime):
+        return await run_in_threadpool(probe.qualification, identity, actor, uuid4())
+    state = await run_in_threadpool(service.state, identity, actor, uuid4())
+    return ModelQualification(
+        registry_id=identity, registry_revision=state.registry_revision, credential=state
+    )
+
+
+class InvokeConfiguredModel(Definition):
+    conversation_id: UUID
+    turn_id: UUID
+
+
+@router.post("/{identity}/connection-tests/invoke", status_code=202)
+async def invoke_configured_model(
+    identity: UUID, request: Request, actor: Actor, service: Service
+) -> dict[str, str]:
+    """Select exactly one existing accepted turn; never discover or scan historical work."""
+    from contextvars import Context
+    from threading import Thread
+
+    from agent_platform_api.analyst.application import AnalystApplication
+    from agent_platform_api.analyst.provider_service import ProviderAnalystService
+
+    command = await _command(request, InvokeConfiguredModel)
+    probe = getattr(request.app.state, "manual_connection_probe", None)
+    analyst = getattr(request.app.state, "analyst_application", None)
+    if not isinstance(probe, ConfiguredModelRuntime) or not isinstance(analyst, AnalystApplication):
+        raise CredentialError("connection_test_unconfigured")
+    qualified = await run_in_threadpool(probe.qualification, identity, actor, uuid4())
+    if not qualified.runtime_eligible:
+        raise CredentialError("credential_unavailable")
+    # Current API read enforces conversation owner and Business authority before acceptance.
+    await run_in_threadpool(analyst.get_turn, command.conversation_id, command.turn_id)
+    if not probe.slot.acquire(blocking=False):
+        raise CredentialError("connection_test_capacity_exceeded")
+
+    def dispatch() -> None:
+        try:
+            probe.run_analyst(
+                identity,
+                command.conversation_id,
+                command.turn_id,
+                actor,
+                uuid4(),
+                ProviderAnalystService(analyst.service, probe.repository),
+                slot_owned=True,
+            )
+        except Exception:
+            # Existing turn/accounting receipts remain authoritative; never retry or log payloads.
+            pass
+
+    probe.thread = Thread(
+        target=lambda: Context().run(dispatch), name="explicit-configured-model", daemon=True
+    )
+    probe.thread.start()
+    return {"conversation_id": str(command.conversation_id), "turn_id": str(command.turn_id)}
 
 
 @router.post(

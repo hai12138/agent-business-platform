@@ -125,7 +125,7 @@ def test_invalid_configuration_or_insufficient_worst_case_budget_denies_before_s
     elif fault == "endpoint":
         raw["endpoint"] = "https://different.invalid/chat/completions"
     elif fault == "model":
-        raw["deepseek"]["model"] = "unselected-model"
+        raw["deepseek"]["model"] = "invalid model\n"
     elif fault == "options":
         raw["deepseek"] = None
     else:
@@ -140,6 +140,25 @@ def test_invalid_configuration_or_insufficient_worst_case_budget_denies_before_s
         )
     assert not error.value.outcome_unknown
     assert not deepseek.credentials and not deepseek.addresses and not deepseek.requests
+
+
+def test_exact_reviewed_model_is_sent_and_different_response_model_is_rejected(
+    deepseek: OfflineWire,
+) -> None:
+    config = configured()
+    options = config.deepseek.model_copy(update={"model": "deepseek-reviewed-fixture"})
+    config = config.model_copy(update={"deepseek": options})
+    raw = response()
+    raw["model"] = options.model
+    deepseek.raw = json.dumps(raw).encode()
+    client = ProviderHttpClient(config, deepseek.credential)
+    client.generate(evidence=config.evidence, context_kind=config.allowed_context, context={})
+    assert deepseek.requests[-1]["body"]["model"] == options.model
+    raw["model"] = "different-returned-model"
+    deepseek.raw = json.dumps(raw).encode()
+    with pytest.raises(ProviderBoundaryError) as error:
+        client.generate(evidence=config.evidence, context_kind=config.allowed_context, context={})
+    assert error.value.outcome_unknown
 
 
 @pytest.mark.parametrize(

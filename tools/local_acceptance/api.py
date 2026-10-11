@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--provider-transport", choices=("real_provider",))
         parser.add_argument("--provider-snapshot", type=Path)
         parser.add_argument("--connection-probe-policy", type=Path)
+        parser.add_argument("--model-execution-policy", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
@@ -119,7 +120,15 @@ def main(argv: list[str] | None = None) -> int:
         ):
             raise ValueError("explicit_provider_composition_required")
         provider_path: Path | None = args.provider_snapshot
-        if args.connection_probe_policy is not None and (
+        if (
+            args.model_execution_policy is not None
+            and args.connection_probe_policy is not None
+        ):
+            raise ValueError("connection_probe_exclusive_configuration")
+        if (
+            args.connection_probe_policy is not None
+            or args.model_execution_policy is not None
+        ) and (
             not args.local_state
             or args.provider_transport is not None
             or provider_path is not None
@@ -177,10 +186,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 + (
                     [
-                        "--connection-probe-policy",
-                        str(args.connection_probe_policy.absolute()),
+                        "--model-execution-policy"
+                        if args.model_execution_policy is not None
+                        else "--connection-probe-policy",
+                        str(
+                            (
+                                args.model_execution_policy
+                                or args.connection_probe_policy
+                            ).absolute()
+                        ),
                     ]
                     if args.connection_probe_policy is not None
+                    or args.model_execution_policy is not None
                     else []
                 )
                 + (
@@ -206,6 +223,18 @@ def main(argv: list[str] | None = None) -> int:
             BASE_KEYS if args.local_state else API_KEYS
         ):
             raise ValueError("closed_api_environment_required")
+        if args.model_execution_policy is not None:
+            from agent_platform_api.provider_execution.configured_model_file import (
+                ModelExecutionPolicyReader,
+            )
+
+            if (
+                ModelExecutionPolicyReader(
+                    args.model_execution_policy.absolute()
+                ).read()
+                is None
+            ):
+                raise ValueError("model_execution_policy_unavailable")
         if args.connection_probe_policy is not None:
             from agent_platform_api.provider_execution.probe_policy_file import (
                 ConnectionProbePolicyReader,
@@ -243,7 +272,11 @@ def main(argv: list[str] | None = None) -> int:
                 str(certificate),
                 str(private_key),
                 **(
-                    {"connection_probe_policy": args.connection_probe_policy.absolute()}
+                    {"model_execution_policy": args.model_execution_policy.absolute()}
+                    if args.model_execution_policy is not None
+                    else {
+                        "connection_probe_policy": args.connection_probe_policy.absolute()
+                    }
                     if args.connection_probe_policy is not None
                     else {}
                 ),

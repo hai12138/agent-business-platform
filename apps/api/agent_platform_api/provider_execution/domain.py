@@ -128,6 +128,9 @@ class ProviderCompletion(Definition):
     output_hash: Digest | None
     completed_at: AwareDatetime
     trace_id: UUID
+    diagnostic_code: Literal["invalid_key", "timeout", "provider_rejected", "unknown"] | None = (
+        Field(default=None, exclude_if=lambda value: value is None)
+    )
 
     @model_validator(mode="after")
     def confirmed_accounting(self) -> Self:

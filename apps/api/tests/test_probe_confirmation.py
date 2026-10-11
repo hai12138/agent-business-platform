@@ -15,6 +15,7 @@ from test_model_credentials import Repository
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_credentials.domain import CredentialBinding, CredentialError
+from agent_platform_api.provider_execution.configured_model import ModelExecutionPolicy
 from agent_platform_api.provider_execution.probe_confirmation import (
     ConfirmConnectionProbe,
     ConnectionProbePolicy,
@@ -195,3 +196,17 @@ def test_confirmation_requires_literal_boolean_true(value):
     *_, command = fixture()
     with pytest.raises(ValidationError):
         ConfirmConnectionProbe.model_validate(command.model_dump() | {"confirmed": value})
+
+
+@pytest.mark.parametrize("reference", ["", " ", "\t\n"])
+def test_configured_execution_requires_nonblank_independent_approval(reference):
+    policy, *_ = fixture()
+    with pytest.raises(ValidationError):
+        ModelExecutionPolicy.model_validate(
+            policy.model_dump()
+            | {
+                "purpose": "configured_model_execution",
+                "execution_approval_reference": reference,
+                "allow_analyst": True,
+            }
+        )

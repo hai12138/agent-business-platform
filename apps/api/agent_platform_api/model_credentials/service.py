@@ -1,5 +1,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from datetime import datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
@@ -255,6 +256,8 @@ class ModelCredentialService:
         request: ProvisionCredential,
         subject: Subject,
         trace: UUID,
+        *,
+        retained_expiry: datetime | None = None,
     ) -> CredentialState:
         staged: CredentialBinding | None = None
         try:
@@ -305,7 +308,9 @@ class ModelCredentialService:
                     config.model_id,
                     config.endpoint,
                     now,
-                    now + self.store.ttl,
+                    min(now + self.store.ttl, retained_expiry)
+                    if retained_expiry
+                    else now + self.store.ttl,
                 )
                 self.store.stage(staged, request, subject.id)
                 # User reason text may contain an old key. Persist only this owned description.

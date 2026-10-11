@@ -21,6 +21,7 @@ from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
 
+from .domain import ProviderAdmission
 from .probe_confirmation import (
     ConfirmConnectionProbe,
     ConnectionProbeOffer,
@@ -49,6 +50,20 @@ class ManualConnectionProbe:
         self.slot = Lock()
         self.closed = False
         self.thread: Thread | None = None
+
+    def _admission(
+        self,
+        policy: ConnectionProbePolicy,
+        offer: ConnectionProbeOffer,
+        command: ConfirmConnectionProbe,
+        *,
+        identity: UUID,
+        owner: UUID,
+        trace: UUID,
+    ) -> ProviderAdmission:
+        return confirmed_admission(
+            policy, offer, command, identity=identity, owner=owner, trace=trace
+        )
 
     def _execution(self) -> tuple[ModelCredentialService, ProviderExecutionService]:
         # Per-request selection cannot overwrite another request's credential mappings.
@@ -104,7 +119,7 @@ class ManualConnectionProbe:
                 confirmed=True,
                 offer_hash=snapshot_hash(offer.model_dump(mode="json")),
             )
-            admission = confirmed_admission(
+            admission = self._admission(
                 policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
             )
             _, execution = self._execution()
@@ -158,7 +173,7 @@ class ManualConnectionProbe:
                 policy = self.policy()
                 if policy is None:
                     raise CredentialError("connection_test_unconfigured")
-                admission = confirmed_admission(
+                admission = self._admission(
                     policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
                 )
                 credentials, execution = self._execution()

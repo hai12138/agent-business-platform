@@ -103,7 +103,7 @@ class ConnectionProbeOffer(Definition):
     operator_policy_hash: Digest
     protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
     endpoint: Literal["https://api.deepseek.com/chat/completions"]
-    model_id: Literal["deepseek-flash"]
+    model_id: str = Field(min_length=1, max_length=200)
     currency: str
     max_cost_minor_units: int
     attempts: Literal[1] = 1

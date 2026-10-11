@@ -54,7 +54,7 @@ class RealProviderEvidence(Definition):
 class DeepSeekChatOptions(Definition):
     """Explicit operator ceilings; no tariff, budget or credential defaults."""
 
-    model: Literal["deepseek-flash"]
+    model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
     max_tokens: int = Field(gt=0, le=393216, strict=True)
     input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
     output_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
@@ -93,7 +93,10 @@ class ProviderOperatorConfiguration(Definition):
     @model_validator(mode="after")
     def closed_destination(self) -> Self:
         if self.protocol == "deepseek-chat/1":
-            if self.deepseek is None or self.endpoint != "https://api.deepseek.com/chat/completions":
+            if (
+                self.deepseek is None
+                or self.endpoint != "https://api.deepseek.com/chat/completions"
+            ):
                 raise ValueError("deepseek_configuration_invalid")
         elif self.deepseek is not None:
             raise ValueError("deepseek_configuration_invalid")
