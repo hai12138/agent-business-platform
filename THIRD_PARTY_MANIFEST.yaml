@@ -6,6 +6,22 @@ policy:
   candidates_may_not_be_consumed_by_production_code: true
 
 components:
+  - name: PyCA cryptography
+    status: approved_bounded
+    version: 50.0.2
+    license: Apache-2.0 OR BSD-3-Clause
+    source: https://pypi.org/project/cryptography/50.0.2/
+    resolved_artifacts: apps/api/uv.lock
+    mac_arm64_wheel_sha256: fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb
+    linux_arm64_wheel_sha256: f9f6143a8c75945eb960d9eb98905a441394abfa24afaae239d514ffb2586480
+    linux_x86_64_wheel_sha256: 4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856
+    evidence: docs/tasks/S6-model-persistent-key-20261011.md
+    constraints:
+      - CR-S6-MODEL-PERSISTENT-KEY-003; AES-256-GCM through the credential store only.
+      - cffi 2.1.1 (MIT-0) and pycparser 3.11 (BSD-3-Clause) are exact locked dependencies.
+      - Mac ARM tested; Linux ARM/x86 wheels verified, runtime acceptance remains separate.
+      - Installation master key and actual persistent backend activation require explicit approval.
+
   - name: Flowable OSS Engine
     status: hard_frozen
     version: 8.0.0

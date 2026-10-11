@@ -27,6 +27,14 @@ This engineering baseline records direct third-party dependencies and their prov
 
 ## Candidate dependencies
 
+CR-S6-MODEL-PERSISTENT-KEY-003 adds **PyCA cryptography 50.0.2**, licensed under
+Apache-2.0 OR BSD-3-Clause. Preserve its LICENSE, LICENSE.APACHE and LICENSE.BSD.
+Its locked closure adds **cffi 2.1.1** (MIT-0) and **pycparser 3.11** (BSD-3-Clause);
+preserve both distributed LICENSE files. No upstream code is modified. Platform wheels
+and source hashes are recorded in `apps/api/uv.lock`; distribution must also preserve
+notices for the wheel's bundled native components. The local test SBOM, exact installed
+license hashes and public OSV query are evidence for this addition, not a release-wide audit.
+
 LiteLLM and RAGFlow are recorded only as `candidate_pin`. No version, commit, artifact, license conclusion, or production use is approved by S0.
 
 ## Release procedure

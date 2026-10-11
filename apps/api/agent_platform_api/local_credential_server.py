@@ -86,6 +86,7 @@ def configured_server(
     workflow_runtime: "WorkflowRuntimeConfiguration | None" = None,
     connection_probe_policy: Path | None = None,
     model_execution_policy: Path | None = None,
+    credential_master_key_file: Path | None = None,
 ) -> uvicorn.Server:
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_production_app
@@ -98,6 +99,19 @@ def configured_server(
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
     )
+    if credential_master_key_file is not None:
+        from .model_credentials.encrypted_store import EncryptedCredentialStore
+        from .persistence.connection import platform_connection
+
+        dsn = os.environ["PLATFORM_DATABASE_URL"]
+        store = EncryptedCredentialStore(dsn, credential_master_key_file)
+        with platform_connection(dsn) as connection:
+            if connection.execute(
+                "SELECT to_regclass('platform_model_credentials.encrypted_material')"
+            ).fetchone() == (None,):
+                raise ValueError("encrypted_credential_schema_unavailable")
+        # Startup selection only; no exported entries or fallback from the memory store.
+        application.state.model_credentials.store = store
     if connection_probe_policy is not None and model_execution_policy is not None:
         raise ValueError("connection_probe_exclusive_configuration")
     if connection_probe_policy is not None or model_execution_policy is not None:

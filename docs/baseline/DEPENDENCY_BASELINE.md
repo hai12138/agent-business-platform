@@ -2,6 +2,11 @@
 
 ## Authoritative records
 
+CR-S6-MODEL-PERSISTENT-KEY-003 approves the bounded PyCA cryptography credential-store
+dependency recorded in the manifest/lock. Mac ARM isolated tests, synthetic recovery,
+installed license/SBOM and public vulnerability-query evidence are recorded in its task.
+Linux wheels are pinned and verified; Linux runtime/release acceptance is not implied.
+
 `THIRD_PARTY_MANIFEST.yaml` is the hand-maintained direct architecture-dependency register.
 `pnpm-lock.yaml`, `apps/api/uv.lock` and immutable container/image records are authoritative for
 resolved artifacts. `LICENSE_INVENTORY.md` and `THIRD_PARTY_NOTICES.md` define current licensing and

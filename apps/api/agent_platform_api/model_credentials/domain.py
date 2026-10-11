@@ -47,7 +47,7 @@ class CredentialState(Definition):
     registry_id: UUID
     registry_revision: int = Field(ge=1)
     credential_reference: str | None = Field(
-        pattern=r"^credential://test-memory/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
+        pattern=r"^credential://(?:test-memory|encrypted)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
         r"[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
         r"[0-9a-f]{4}-[0-9a-f]{12}$"
     )
@@ -55,7 +55,7 @@ class CredentialState(Definition):
     owner_id: UUID | None
     status: CredentialStatus
     expires_at: datetime | None
-    storage: Literal["process_memory"] = "process_memory"
+    storage: Literal["process_memory", "encrypted_postgres"] = "process_memory"
     test_admission: Admission = "unconfigured"
 
 
@@ -136,12 +136,14 @@ class CredentialBinding:
     model_id: str
     endpoint: str
     created_at: datetime
-    expires_at: datetime
+    expires_at: datetime | None
     revoked: bool = False
+    storage: Literal["process_memory", "encrypted_postgres"] = "process_memory"
 
     @property
     def reference(self) -> str:
-        return f"credential://test-memory/{self.session_id}/{self.generation}"
+        scheme = "encrypted" if self.storage == "encrypted_postgres" else "test-memory"
+        return f"credential://{scheme}/{self.session_id}/{self.generation}"
 
 
 @dataclass(frozen=True, slots=True)

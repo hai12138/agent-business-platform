@@ -13,13 +13,19 @@ const passed={id:testId,registry_id:id,registry_revision:2,credential_generation
 function json(value:unknown,status=200){return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});}
 
 describe('TEST model credential closed response boundary',()=>{
+  it('requires encrypted references and no expiry for persistent states',()=>{
+    const persistent={...state,storage:'encrypted_postgres',expires_at:null,credential_reference:'credential://encrypted/'+session+'/'+generation};
+    expect(readCredentialState(persistent,id,2).storage).toBe('encrypted_postgres');
+    for(const patch of [{expires_at:stamp},{credential_reference:state.credential_reference},{storage:'process_memory'}])expect(()=>readCredentialState({...persistent,...patch},id,2)).toThrow();
+    expect(readCredentialState({...missing,storage:'encrypted_postgres'},id,2).status).toBe('missing');
+  });
   it('reads exact saved revision and every non-secret state, preserving synthetic evidence as synthetic',()=>{
     for(const status of ['available','expired','revoked','unavailable'])expect(readCredentialState({...state,status},id,2).status).toBe(status);
     expect(readCredentialState(missing,id,2).generation).toBeNull();
     expect(readConnectionTest(passed,id,2,generation).evidence_kind).toBe('synthetic_transport');
   });
   it.each([
-    {secret},{api_key:secret},{hint:secret},{suffix:secret},{registry_id:owner},{registry_revision:3},{storage:'database'},{test_admission:'real'},
+    {secret},{api_key:secret},{hint:secret},{suffix:secret},{registry_id:owner},{registry_revision:3},{storage:'database'},{storage:['process_memory']},{test_admission:'real'},
     {status:'verified'},{status:['available']},{test_admission:['synthetic']},{generation:'bad-id'},{owner_id:'external-user'},{expires_at:'now'},
     {credential_reference:'credential://'+secret},{credential_reference:'credential://test-memory/'+secret+'/'+generation},
     {credential_reference:'credential://test-memory/'+session+'/'+owner},{status:'missing'},

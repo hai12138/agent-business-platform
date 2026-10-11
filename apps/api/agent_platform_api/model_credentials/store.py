@@ -7,6 +7,7 @@ from hashlib import sha256
 from hmac import compare_digest, digest
 from secrets import token_bytes
 from threading import RLock
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
@@ -31,6 +32,11 @@ class MemoryCredentialStore:
     timer. Managed memory is not cryptographic zeroization; an idle process may retain
     expired bytes until another operation or process exit.
     """
+
+    storage: Literal["process_memory", "encrypted_postgres"] = "process_memory"
+
+    def expiry(self, now: datetime, retained: datetime | None = None) -> datetime:
+        return min(now + self.ttl, retained) if retained else now + self.ttl
 
     def __init__(
         self,
@@ -58,7 +64,7 @@ class MemoryCredentialStore:
     def _prune(self) -> None:
         now = self.clock()
         for generation, entry in tuple(self._entries.items()):
-            if entry.binding.expires_at <= now:
+            if entry.binding.expires_at is None or entry.binding.expires_at <= now:
                 del self._entries[generation]
 
     def _fingerprint(self, request: ProvisionCredential) -> bytes:
@@ -80,8 +86,10 @@ class MemoryCredentialStore:
             self._prune()
             if (
                 binding.session_id != self.session_id
+                or binding.storage != self.storage
                 or binding.owner_id != actor_id
                 or binding.revoked
+                or binding.expires_at is None
                 or binding.expires_at <= self.clock()
                 or binding.expires_at <= binding.created_at
                 or binding.expires_at - binding.created_at > self.ttl

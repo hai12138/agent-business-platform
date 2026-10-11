@@ -4,7 +4,12 @@ Approved CR-S6-MODEL-FORM-002 replaces the separate model credential/probe panel
 the existing create/edit form: optional password, save, visible bounded test conditions,
 and one explicit test button. Default technical call settings are created automatically
 and editable under a collapsed advanced section. No route/sidebar/Figma-file change.
-Current exact eligibility and temporary Key lifetime must remain visible.
+Current exact eligibility and actual Key storage mode/lifetime must remain visible.
+CR-S6-MODEL-PERSISTENT-KEY-003 permits a same-form test action that first saves dirty/new
+configuration and reads conditions, then requires a distinct explicit click after showing
+target and fee. Missing conditions remain actionable with readable blockers. Encrypted
+storage has no default expiry; legacy temporary mode stays labeled. Explicit confirmed
+Key revocation/deletion remains in the same form, with backup-retention disclosure.
 
 ## Formal source
 

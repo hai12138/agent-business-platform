@@ -1,5 +1,9 @@
 # Canonical Baseline
 
+CR-S6-MODEL-PERSISTENT-KEY-003 approves encrypted persistent model credentials and
+same-form save/preflight before explicit test confirmation. Actual master-key creation
+and deployment remain separately gated. See `contracts/model-credentials-persistent.v1.md`.
+
 CR-S6-MODEL-FORM-002 (2026-10-11) explicitly approves the unified optional-Key form
 and exact current execution qualification code/isolated validation. Existing security
 and external approval gates remain. The subsequent bounded local deployment approval

@@ -38,8 +38,12 @@ from .domain import (
     SyntheticResult,
     TestCode,
 )
-from .ports import CredentialAuthority, CredentialRepository, SyntheticConnectionTransport
-from .store import MemoryCredentialStore
+from .ports import (
+    CredentialAuthority,
+    CredentialRepository,
+    CredentialStore,
+    SyntheticConnectionTransport,
+)
 
 
 class ModelCredentialService:
@@ -49,7 +53,7 @@ class ModelCredentialService:
         self,
         repository: CredentialRepository,
         authority: CredentialAuthority,
-        store: MemoryCredentialStore,
+        store: CredentialStore,
         transport: SyntheticConnectionTransport | None = None,
     ) -> None:
         if transport is not None and transport.evidence_kind != "synthetic_transport":
@@ -174,7 +178,7 @@ class ModelCredentialService:
             if binding.revoked:
                 status = "revoked"
                 self.store.discard(binding.generation)
-            elif binding.expires_at <= self.store.clock():
+            elif binding.expires_at is not None and binding.expires_at <= self.store.clock():
                 status = "expired"
                 self.store.discard(binding.generation)
             elif self._matches(record, binding):
@@ -190,6 +194,7 @@ class ModelCredentialService:
             owner_id=binding.owner_id if binding else None,
             status=status,
             expires_at=binding.expires_at if binding else None,
+            storage=binding.storage if binding else self.store.storage,
             test_admission=(
                 "synthetic"
                 if self._transport
@@ -308,9 +313,8 @@ class ModelCredentialService:
                     config.model_id,
                     config.endpoint,
                     now,
-                    min(now + self.store.ttl, retained_expiry)
-                    if retained_expiry
-                    else now + self.store.ttl,
+                    self.store.expiry(now, retained_expiry),
+                    storage=self.store.storage,
                 )
                 self.store.stage(staged, request, subject.id)
                 # User reason text may contain an old key. Persist only this owned description.

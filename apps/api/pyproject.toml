@@ -5,6 +5,7 @@ description = "Phase 4 / S0 FastAPI engineering baseline"
 requires-python = "==3.12.7"
 dependencies = [
   "casbin==1.43.0",
+  "cryptography==50.0.2",
   "fastapi==0.141.1",
   "psycopg[binary]==3.3.6",
   "uvicorn==0.53.0",

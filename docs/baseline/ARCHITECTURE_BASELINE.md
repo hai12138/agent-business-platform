@@ -1,5 +1,12 @@
 # Architecture Baseline
 
+CR-S6-MODEL-PERSISTENT-KEY-003 adds an explicit encrypted PostgreSQL credential store
+using PyCA AES-256-GCM and a separately managed owner-private installation key. Exact
+owner/revision/generation and existing authority gates remain. Legacy memory records
+are never exported; no startup key generation or fallback is allowed. Activation and
+master-key setup require separate approval; persistent history cannot be rolled back
+destructively. Contract: `contracts/model-credentials-persistent.v1.md`.
+
 Approved CR-S6-MODEL-FORM-002 adds optional-Key configuration, technical call defaults
 and immutable exact bindings behind the existing Provider ledger/Analyst worker. Current
 authority, egress, accounting, TLS and dispatch fences remain. Actual deployment and

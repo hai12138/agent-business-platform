@@ -1,5 +1,9 @@
 # TEST model credentials v1 — integration candidate
 
+Approved CR-S6-MODEL-PERSISTENT-KEY-003 supplements storage/lifecycle through
+[encrypted credentials](model-credentials-persistent.v1.md). Its explicit encrypted mode
+supersedes memory-only/expiry statements below. Actual master/deployment remains gated.
+
 The approved unified form supplement is [model-configuration.v2](model-configuration.v2.md).
 Its same-destination Key retention and exact current qualification supersede the older
 separate-panel workflow below. Legacy routes/history remain compatible; actual runtime
@@ -17,7 +21,7 @@ no-store and error-redaction requirements:
 - GET `/connection-tests/readiness`: returns `model-probe-readiness/1`, exact registry
   revision, non-secret credential status/expiry and eight separate status/code checks:
   model, credential, permission, runtime, profile, binding, egress, budget. It does not
-  resolve a Key, reserve money, create an admission, perform DNS or call a supplier.
+  expose a Key, reserve money, create an admission, perform DNS or call a supplier.
   Configuration readiness is not supplier connectivity or commercial-model qualification.
 - POST `/connection-tests/setup-preview`: additionally requires current
   `installation_admin/access`. Closed input contains expected_revision, currency,

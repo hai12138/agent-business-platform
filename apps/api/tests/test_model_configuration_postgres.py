@@ -90,7 +90,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_chain():
+def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_chain(
+    tmp_path, encrypted=False
+):
     assert DSN
     target = conninfo_to_dict(DSN)
     assert (target["host"], target["port"], target["user"]) == (
@@ -124,6 +126,10 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         runner(DSN).up()
     with psycopg.connect(DSN) as c:
         c.execute((MIGRATION_ROOT / "0071_model_configuration_binding.up.sql").read_text())
+        if encrypted:
+            c.execute((MIGRATION_ROOT / "0072_encrypted_model_credentials.up.sql").read_text())
+            c.execute((MIGRATION_ROOT / "0072_encrypted_model_credentials.down.sql").read_text())
+            c.execute((MIGRATION_ROOT / "0072_encrypted_model_credentials.up.sql").read_text())
     secured = secured_fixture.__wrapped__(DSN)
     role = secured.roles.create_role(code="model-form", name="Synthetic model menu")
     secured.roles.assign_user(role.id, secured.reader_id)
@@ -149,10 +155,18 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     grant((menu,))
     actor = Subject(secured.reader_id, SubjectKind.HUMAN)
     metadata = ModelGovernanceService(PostgresModelGovernanceRepository(DSN), secured.access)
+    store = MemoryCredentialStore()
+    if encrypted:
+        from test_encrypted_credentials import synthetic_key_file
+
+        from agent_platform_api.model_credentials.encrypted_store import EncryptedCredentialStore
+
+        key_file = synthetic_key_file(tmp_path)
+        store = EncryptedCredentialStore(DSN, key_file)
     credentials = ModelCredentialService(
         PostgresCredentialRepository(DSN),
         PlatformCredentialAuthority(secured.access),
-        MemoryCredentialStore(),
+        store,
     )
     forms = ModelConfigurationService(metadata, credentials)
     secured.app.state.model_governance = metadata
@@ -252,6 +266,12 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         and second.expires_at == first.expires_at
         and second.generation != first.generation
     )
+    if encrypted:
+        from test_encrypted_credentials import verify_restart_restore_and_failure
+
+        verify_restart_restore_and_failure(
+            credentials, metadata, row, actor, DSN, tmp_path, key_file
+        )
     provider = configured()
     policy = ModelExecutionPolicy(
         id=uuid4(),
@@ -288,6 +308,15 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     )
     transport = SyntheticExecution()
     runtime = ConfiguredModelRuntime(DSN, credentials, secured.access, lambda: policy, transport)
+    from agent_platform_api.provider_execution.readiness import ProbeDiagnostics
+
+    readiness = ProbeDiagnostics(credentials, metadata.repository, egress, runtime).read(
+        row.id, actor
+    )
+    assert next(c for c in readiness.checks if c.key == "binding").code == (
+        "binding_created_on_confirmation"
+    )
+    assert transport.sent == 0
     assert not runtime.qualification(row.id, actor, uuid4()).runtime_eligible
     cmd = command(runtime.offer(row.id, actor, uuid4()))
     accepted = runtime.confirm(row.id, cmd, actor, uuid4())
@@ -420,6 +449,12 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         )
         runtime.qualification(row.id, actor, uuid4())
         assert failed_transport.sent == 1
+    if encrypted:
+        from test_encrypted_credentials import verify_replace_revoke_and_legacy
+
+        row = verify_replace_revoke_and_legacy(
+            credentials, metadata, forms, runtime, row, actor, DSN
+        )
     metadata.disable(row.id, row.revision, "Synthetic disable", actor, uuid4())
     with pytest.raises(CredentialError):
         runtime.offer(row.id, actor, uuid4())

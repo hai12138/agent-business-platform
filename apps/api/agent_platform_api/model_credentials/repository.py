@@ -38,7 +38,8 @@ from .domain import (
 
 _BINDING_SELECT = """
 SELECT g.registry_id,r.registry_revision,g.generation,g.owner_id,g.session_id,
-       g.provider,g.model_id,g.endpoint,g.created_at,g.expires_at,r.revoked
+       g.provider,g.model_id,g.endpoint,g.created_at,g.expires_at,r.revoked,
+       COALESCE(to_jsonb(g)->>'storage','process_memory') AS storage
 FROM platform_model_credentials.owner o
 JOIN platform_model_credentials.binding_revision r
   ON r.registry_id=o.registry_id AND r.registry_revision=o.current_revision
@@ -215,7 +216,7 @@ class PostgresCredentialRepository:
                 config.provider,
                 config.model_id,
                 config.endpoint,
-            ) or binding.expires_at <= binding.created_at:
+            ) or (binding.expires_at is not None and binding.expires_at <= binding.created_at):
                 raise CredentialError("credential_generation_conflict")
             # Owner/CAS checks above govern recovery after an ordinary metadata edit.
             # Revocation retires the old generation without reattaching its reference;
@@ -265,11 +266,13 @@ class PostgresCredentialRepository:
             ):
                 raise CredentialError("credential_revision_conflict")
             if not revoke:
+                storage_column = ",storage" if binding.storage == "encrypted_postgres" else ""
+                storage_value = (binding.storage,) if storage_column else ()
                 connection.execute(
                     "INSERT INTO platform_model_credentials.generation "
                     "(generation,registry_id,owner_id,session_id,provider,model_id,endpoint,"
-                    "created_at,expires_at,provision_revision) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    "created_at,expires_at,provision_revision" + storage_column + ") "
+                    "VALUES (" + ",".join(["%s"] * (10 + len(storage_value))) + ")",
                     (
                         binding.generation,
                         binding.registry_id,
@@ -281,7 +284,8 @@ class PostgresCredentialRepository:
                         binding.created_at,
                         binding.expires_at,
                         binding.registry_revision,
-                    ),
+                    )
+                    + storage_value,
                 )
             operation = "revoke" if revoke else "provision"
             connection.execute(
@@ -345,7 +349,8 @@ class PostgresCredentialRepository:
                 "to_jsonb(t)->>'provider_admission_id' AS provider_admission_id,"
                 "to_jsonb(t)->>'provider_completion_id' AS provider_completion_id,"
                 "t.created_at,t.completed_at,g.owner_id,g.session_id,g.provider,g.model_id,"
-                "g.endpoint,g.created_at AS binding_created_at,g.expires_at,r.revoked "
+                "g.endpoint,g.created_at AS binding_created_at,g.expires_at,r.revoked, "
+                "COALESCE(to_jsonb(g)->>'storage','process_memory') AS storage "
                 "FROM platform_model_credentials.connection_test t "
                 "JOIN platform_model_credentials.generation g ON g.generation=t.generation "
                 "JOIN platform_model_credentials.binding_revision r "
@@ -367,6 +372,7 @@ class PostgresCredentialRepository:
             created_at=row.pop("binding_created_at"),
             expires_at=row.pop("expires_at"),
             revoked=row.pop("revoked"),
+            storage=row.pop("storage"),
         )
         admission = row.pop("provider_admission_id")
         return ConnectionTestRecord(

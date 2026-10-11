@@ -32,7 +32,9 @@ save and never retries automatically. Server-generated keys preserve compatibili
 older callers; deterministic replay requires the caller's original key. Durable receipts
 contain metadata-only request hashes and whether a Key was supplied, never a secret hash.
 Replays recheck current authority/revision; secret replays also require the original
-in-memory fingerprint and reject changed material or a restarted/expired store.
+store's matching material and reject changed/retired material. Memory mode rejects a
+restarted/expired store; explicitly configured encrypted mode may recover exact current
+material after restart under [the persistent supplement](model-credentials-persistent.v1.md).
 
 The optional configuration.call_settings object contains timeout_seconds (integer 1..120),
 max_output_tokens (integer 1..393216), stream:false, retry_limit:0. New V2 models initialize

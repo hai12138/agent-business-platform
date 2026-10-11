@@ -52,14 +52,14 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const revisions=useRuntimeRead(historyRead);
   const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setModal('edit');};
   const current=()=>active.current&&generation===accessToken.snapshot()&&selectedRef.current===selectedId;
-  async function save(){
+  async function save(checkConnection=false){
     if(saveLock.current||!current())return;setSubmitted(true);
     if(modal==='disable'&&!reason.trim()||modal==='edit'&&issues.length>0)return;
     saveLock.current=true;setBusy(true);setError('');
     try{
       const result=modal==='disable'&&editing?await client.disable(editing,reason):await client.saveConfiguration(form,secretInput.current?.value??'',editing);
       if(!current())return;
-      saveSelection.current=result.id;navigate('/settings/models?model='+encodeURIComponent(result.id));setNotice('配置已保存；修订 '+result.revision+'。保存没有调用模型。');
+      saveSelection.current=result.id;navigate('/settings/models?model='+encodeURIComponent(result.id));setNotice('配置已保存；修订 '+result.revision+'。'+(checkConnection?'正在同页检查测试条件；请核对条件后确认一次连接测试。':'保存没有调用模型。'));
       if(modal==='edit'){setEditing(result);setForm(structuredClone(result.configuration));setSecretDirty(false);setModal('edit');}else setModal('');
       state.reload();
     }catch(e){if(current()){if(e instanceof DataError&&e.code==='permission'){setModal('');setEditing(undefined);setForm(initialModelConfiguration());setHistory([]);setNotice(e.message);state.reload();}else setError(e instanceof Error?e.message:'保存失败；输入已保留');}}
@@ -78,10 +78,10 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         <p className="muted model-config-intro">保存配置后可在此测试；API Key 可稍后补充。</p>
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
         <Field label="协议" hint="仅此适配器已实现；供应商型号还须与批准的服务器配置精确匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
-        <Field label="API Key（可选）" hint="编辑时留空保留已有 Key。仅用于当前 TEST 服务，最长 30 分钟。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" maxLength={4096} disabled={!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
+        <Field label="API Key（可选）" hint="编辑时留空保留已有 Key；输入不会回显。保存后显示服务端实际存储方式。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" maxLength={4096} disabled={!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API Key。</Alert>}
-        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
-        {!editing&&<Button variant="secondary" disabled>测试连接（请先保存配置）</Button>}
+        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} saving={busy} onSaveForTest={()=>save(true)} onRevoked={async()=>{const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API Key 已撤销并删除存储材料；可在当前表单输入新的 Key。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
+        {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击先保存并检查当前配置；显示目标和费用后，由您确认发送一次测试。</p></>}
         <div className="model-config-summary"><span>{form.environment} · {form.type==='Chat'?'对话模型':form.type} · {form.location==='cloud'?'云端':'本地'}</span><span>配置草稿 · 未验证</span></div>
         <Disclosure title="高级设置（环境、模型类型）">
           <div className="grid-2">

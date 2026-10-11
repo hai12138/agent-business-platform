@@ -4,7 +4,7 @@ export interface CredentialTarget {id:string;revision:number;selected_revision:n
 export interface CredentialState {
   registry_id:string;registry_revision:number;credential_reference:string|null;generation:string|null;owner_id:string|null;
   status:'missing'|'available'|'expired'|'revoked'|'unavailable';expires_at:string|null;
-  storage:'process_memory';test_admission:'unconfigured'|'synthetic'|'provider';
+  storage:'process_memory'|'encrypted_postgres';test_admission:'unconfigured'|'synthetic'|'provider';
 }
 export interface ConnectionTest {
   id:string;registry_id:string;registry_revision:number;credential_generation:string;
@@ -31,13 +31,13 @@ function target(row:CredentialTarget,operation:'read'|'revoke'|'provision'|'test
 }
 export function readCredentialState(value:unknown,id:string,revision:number):CredentialState{
   const row=object(value,['registry_id','registry_revision','credential_reference','generation','owner_id','status','expires_at','storage','test_admission']);
-  if(!validId(id)||row.registry_id!==id||!Number.isSafeInteger(revision)||revision<1||row.registry_revision!==revision||row.storage!=='process_memory'||(typeof row.test_admission!=='string'||!['unconfigured','synthetic','provider'].includes(row.test_admission))||(typeof row.status!=='string'||!['missing','available','expired','revoked','unavailable'].includes(row.status)))throw invalid();
+  if(!validId(id)||row.registry_id!==id||!Number.isSafeInteger(revision)||revision<1||row.registry_revision!==revision||typeof row.storage!=='string'||!['process_memory','encrypted_postgres'].includes(row.storage)||(typeof row.test_admission!=='string'||!['unconfigured','synthetic','provider'].includes(row.test_admission))||(typeof row.status!=='string'||!['missing','available','expired','revoked','unavailable'].includes(row.status)))throw invalid();
   if(row.status==='missing'){
     if(row.generation!==null||row.credential_reference!==null||row.owner_id!==null||row.expires_at!==null)throw invalid();
   }else{
-    if(!validId(row.generation)||!validId(row.owner_id)||!timestamp(row.expires_at)||typeof row.credential_reference!=='string')throw invalid();
+    if(!validId(row.generation)||!validId(row.owner_id)||(row.storage==='encrypted_postgres'?row.expires_at!==null:!timestamp(row.expires_at))||typeof row.credential_reference!=='string')throw invalid();
     const pieces=row.credential_reference.split('/');
-    if(pieces.length!==5||pieces[0]!=='credential:'||pieces[1]!==''||pieces[2]!=='test-memory'||!validId(pieces[3])||pieces[4]!==row.generation)throw invalid();
+    if(pieces.length!==5||pieces[0]!=='credential:'||pieces[1]!==''||pieces[2]!== (row.storage==='encrypted_postgres'?'encrypted':'test-memory')||!validId(pieces[3])||pieces[4]!==row.generation)throw invalid();
   }
   return {...row} as unknown as CredentialState;
 }

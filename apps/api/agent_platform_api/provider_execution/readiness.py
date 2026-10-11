@@ -1,4 +1,4 @@
-"""Non-secret readiness and draft derivation. Never resolves a Key or dispatches work."""
+"""Non-secret readiness and draft derivation. Never exposes a Key or dispatches work."""
 
 from datetime import UTC, datetime
 from typing import Literal, Protocol
@@ -190,45 +190,51 @@ class ProbeDiagnostics:
                 if policy
                 else "probe_profile_missing_or_expired",
             )
-            identities = self.metadata.ids("policy", 101, 0)
-            matches = []
-            for item in identities[:100]:
-                candidate = self.metadata.get("policy", item)
-                c = candidate.configuration
-                if (
-                    isinstance(c, PolicyConfiguration)
-                    and c.scope == "platform"
-                    and c.pool == "platform_ai"
-                    and (ref := c.bindings.get("business_modeling"))
-                    and ref.resource_id == identity
-                    and ref.version == str(record.revision)
-                ):
-                    matches.append(candidate)
-            if len(identities) > 100 or len(matches) > 1:
-                add("binding", "blocked", "model_policy_ambiguous")
-            elif not matches:
-                add("binding", "blocked", "model_policy_binding_missing")
+            from .configured_model import ConfiguredModelRuntime
+
+            if isinstance(probe, ConfiguredModelRuntime):
+                # Exact private binding is created on confirmation, never via shared policy edits.
+                add("binding", "ready", "binding_created_on_confirmation")
             else:
-                c = matches[0].configuration
-                valid = (
-                    isinstance(c, PolicyConfiguration)
-                    and not matches[0].disabled
-                    and c.environment == "TEST"
-                    and c.data_location == "cloud"
-                    and all(value is None for value in c.limits.model_dump().values())
-                )
-                add(
-                    "binding",
-                    "ready" if valid else "blocked",
-                    "ready" if valid else "provider_policy_unqualified",
-                )
-                if probe is not None:
-                    try:
-                        probe.access.require(Operation("read", "model_policy", matches[0].id))
-                    except AccessDeniedError:
-                        checks[2] = ReadinessCheck(
-                            key="permission", status="blocked", code="connection_test_denied"
-                        )
+                identities = self.metadata.ids("policy", 101, 0)
+                matches = []
+                for item in identities[:100]:
+                    candidate = self.metadata.get("policy", item)
+                    c = candidate.configuration
+                    if (
+                        isinstance(c, PolicyConfiguration)
+                        and c.scope == "platform"
+                        and c.pool == "platform_ai"
+                        and (ref := c.bindings.get("business_modeling"))
+                        and ref.resource_id == identity
+                        and ref.version == str(record.revision)
+                    ):
+                        matches.append(candidate)
+                if len(identities) > 100 or len(matches) > 1:
+                    add("binding", "blocked", "model_policy_ambiguous")
+                elif not matches:
+                    add("binding", "blocked", "model_policy_binding_missing")
+                else:
+                    c = matches[0].configuration
+                    valid = (
+                        isinstance(c, PolicyConfiguration)
+                        and not matches[0].disabled
+                        and c.environment == "TEST"
+                        and c.data_location == "cloud"
+                        and all(value is None for value in c.limits.model_dump().values())
+                    )
+                    add(
+                        "binding",
+                        "ready" if valid else "blocked",
+                        "ready" if valid else "provider_policy_unqualified",
+                    )
+                    if probe is not None:
+                        try:
+                            probe.access.require(Operation("read", "model_policy", matches[0].id))
+                        except AccessDeniedError:
+                            checks[2] = ReadinessCheck(
+                                key="permission", status="blocked", code="connection_test_denied"
+                            )
             egress = self.egress.policies()
             if not any(
                 p.scope == "platform" and p.environment == "TEST" and p.effect == "allow"

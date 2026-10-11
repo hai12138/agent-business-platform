@@ -1,5 +1,10 @@
 # Technology Stack
 
+Approved CR-S6-MODEL-PERSISTENT-KEY-003 selects pinned PyCA cryptography AES-256-GCM
+for an explicitly configured persistent model credential store. The PostgreSQL ciphertext
+and independently managed master-key file stay separate; this adds no credential service
+or supplier protocol. See the persistent credential contract and dependency manifest.
+
 This file records approved V1 technology boundaries. Exact consumable versions, commits, hashes and
 digests are authoritative in `THIRD_PARTY_MANIFEST.yaml`, lockfiles and `infra/images.lock`.
 

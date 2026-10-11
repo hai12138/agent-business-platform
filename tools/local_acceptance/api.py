@@ -105,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--provider-snapshot", type=Path)
         parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument("--model-execution-policy", type=Path)
+        parser.add_argument("--credential-master-key-file", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
@@ -120,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         ):
             raise ValueError("explicit_provider_composition_required")
         provider_path: Path | None = args.provider_snapshot
+        if args.credential_master_key_file is not None and not args.local_state:
+            raise ValueError("persistent_credentials_require_local_state")
         if (
             args.model_execution_policy is not None
             and args.connection_probe_policy is not None
@@ -186,6 +189,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 + (
                     [
+                        "--credential-master-key-file",
+                        str(args.credential_master_key_file.absolute()),
+                    ]
+                    if args.credential_master_key_file is not None
+                    else []
+                )
+                + (
+                    [
                         "--model-execution-policy"
                         if args.model_execution_policy is not None
                         else "--connection-probe-policy",
@@ -235,6 +246,10 @@ def main(argv: list[str] | None = None) -> int:
                 is None
             ):
                 raise ValueError("model_execution_policy_unavailable")
+        if args.credential_master_key_file is not None:
+            from agent_platform_api.model_credentials.key_file import MasterKeyFile
+
+            MasterKeyFile(args.credential_master_key_file.absolute()).read()
         if args.connection_probe_policy is not None:
             from agent_platform_api.provider_execution.probe_policy_file import (
                 ConnectionProbePolicyReader,
@@ -272,6 +287,13 @@ def main(argv: list[str] | None = None) -> int:
                 str(certificate),
                 str(private_key),
                 **(
+                    {
+                        "credential_master_key_file": args.credential_master_key_file.absolute()
+                    }
+                    if args.credential_master_key_file is not None
+                    else {}
+                ),
+                **(
                     {"model_execution_policy": args.model_execution_policy.absolute()}
                     if args.model_execution_policy is not None
                     else {
@@ -298,6 +320,11 @@ def main(argv: list[str] | None = None) -> int:
                     reader,
                     AdmittedHTTPStransport(),
                     transport_mode="real_provider",
+                ),
+                **(
+                    {"credential_master_key_file": args.credential_master_key_file.absolute()}
+                    if args.credential_master_key_file is not None
+                    else {}
                 ),
             )
         server.run()

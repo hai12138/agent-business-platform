@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -11,10 +13,30 @@ from .domain import (
     CommandReceipt,
     ConnectionTestRecord,
     CredentialBinding,
+    ProvisionCredential,
     SyntheticProbe,
     SyntheticResult,
     TestStatus,
 )
+
+
+class CredentialStore(Protocol):
+    session_id: UUID
+    storage: Literal["process_memory", "encrypted_postgres"]
+    clock: Callable[[], datetime]
+
+    def expiry(self, now: datetime, retained: datetime | None = None) -> datetime | None: ...
+    def stage(
+        self, binding: CredentialBinding, request: ProvisionCredential, actor_id: UUID
+    ) -> None: ...
+    def replay_matches(
+        self, generation: UUID, actor_id: UUID, request: ProvisionCredential
+    ) -> bool | None: ...
+    def activate(self, committed: CredentialBinding) -> None: ...
+    def available(self, binding: CredentialBinding) -> bool: ...
+    def reject_secret_in_text(self, registry_id: UUID, owner_id: UUID, text: str) -> None: ...
+    def resolve(self, binding: CredentialBinding) -> SecretStr: ...
+    def discard(self, generation: UUID) -> None: ...
 
 
 class CredentialAuthority(Protocol):

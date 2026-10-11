@@ -128,7 +128,12 @@ def make_offer(
         or record.id != binding.registry_id
         or record.revision != binding.registry_revision
         or binding.revoked
-        or min(policy.expires_at, policy.deepseek.price_valid_until, binding.expires_at) <= now
+        or min(
+            policy.expires_at,
+            policy.deepseek.price_valid_until,
+            binding.expires_at or policy.expires_at,
+        )
+        <= now
     ):
         raise CredentialError("connection_test_unconfigured")
     return ConnectionProbeOffer(
@@ -142,7 +147,11 @@ def make_offer(
         model_id=policy.deepseek.model,
         currency=policy.currency,
         max_cost_minor_units=policy.max_cost_minor_units,
-        expires_at=min(policy.expires_at, policy.deepseek.price_valid_until, binding.expires_at),
+        expires_at=min(
+            policy.expires_at,
+            policy.deepseek.price_valid_until,
+            binding.expires_at or policy.expires_at,
+        ),
     )
 
 

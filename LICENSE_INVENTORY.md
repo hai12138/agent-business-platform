@@ -21,6 +21,9 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | Vitest | 5.0.1 | MIT | Web unit tests |
 | @types/react / @types/react-dom | 19.3.0 / 19.3.0 | MIT | Web type declarations |
 | FastAPI | 0.141.1 | MIT | Platform HTTP interface |
+| PyCA cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | Approved bounded AES-256-GCM credential encryption; CR-S6-MODEL-PERSISTENT-KEY-003 |
+| cffi | 2.1.1 | MIT-0 | Locked cryptography dependency; preserve installed license |
+| pycparser | 3.11 | BSD-3-Clause | Locked cffi dependency; preserve installed license |
 | Uvicorn | 0.53.0 | BSD-3-Clause | Local ASGI runtime |
 | Psycopg / psycopg-binary | 3.3.6 | LGPL-3.0-only | PostgreSQL repository/test driver and governed external PostgreSQL Provider Adapter (CR-S4-001 A3); pins/artifact hashes unchanged |
 | pytest | 9.1.1 | MIT | Python tests |
