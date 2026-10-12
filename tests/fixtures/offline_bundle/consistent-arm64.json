@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "target_platform": "linux/arm64",
+  "services": {
+    "database": {
+      "image": "example.invalid/database:1.0.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "platform": "linux/arm64",
+      "depends_on": []
+    },
+    "application": {
+      "image": "example.invalid/application:1.0.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "platform": "linux/arm64",
+      "depends_on": ["database"]
+    }
+  },
+  "artifacts": [
+    {
+      "kind": "image",
+      "reference": "example.invalid/database:1.0.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "version": "1.0.0",
+      "platform": "linux/arm64",
+      "file": "images/database.tar",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "kind": "image",
+      "reference": "example.invalid/application:1.0.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "version": "1.0.0",
+      "platform": "linux/arm64",
+      "file": "images/application.tar",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ]
+}
