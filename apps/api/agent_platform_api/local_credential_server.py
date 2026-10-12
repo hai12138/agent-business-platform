@@ -87,7 +87,10 @@ def configured_server(
     connection_probe_policy: Path | None = None,
     model_execution_policy: Path | None = None,
     credential_master_key_file: Path | None = None,
+    model_credential_reveal_enabled: bool = False,
 ) -> uvicorn.Server:
+    if model_credential_reveal_enabled and credential_master_key_file is None:
+        raise ValueError("persistent_credentials_required_for_reveal")
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_production_app
 
@@ -98,6 +101,7 @@ def configured_server(
         agent_runtime_management_enabled=True,
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
+        model_credential_reveal_enabled=model_credential_reveal_enabled,
     )
     if credential_master_key_file is not None:
         from .model_credentials.encrypted_store import EncryptedCredentialStore

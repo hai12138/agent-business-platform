@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument("--model-execution-policy", type=Path)
         parser.add_argument("--credential-master-key-file", type=Path)
+        parser.add_argument("--model-key-reveal", action="store_true")
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
@@ -123,6 +125,10 @@ def main(argv: list[str] | None = None) -> int:
         provider_path: Path | None = args.provider_snapshot
         if args.credential_master_key_file is not None and not args.local_state:
             raise ValueError("persistent_credentials_require_local_state")
+        if args.model_key_reveal and (
+            not args.local_state or args.credential_master_key_file is None
+        ):
+            raise ValueError("persistent_credentials_required_for_reveal")
         if (
             args.model_execution_policy is not None
             and args.connection_probe_policy is not None
@@ -195,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.credential_master_key_file is not None
                     else []
                 )
+                + (["--model-key-reveal"] if args.model_key_reveal else [])
                 + (
                     [
                         "--model-execution-policy"
@@ -280,9 +287,15 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.update(local_state_environment(profile, environment))
         from agent_platform_api.local_credential_server import configured_server
 
+        server_factory = (
+            partial(configured_server, model_credential_reveal_enabled=True)
+            if args.model_key_reveal
+            else configured_server
+        )
+
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
         if reader is None:
-            server = configured_server(
+            server = server_factory(
                 ORIGINS["api"],
                 str(certificate),
                 str(private_key),
@@ -311,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
                 AdmittedHTTPStransport,
             )
 
-            server = configured_server(
+            server = server_factory(
                 ORIGINS["api"],
                 str(certificate),
                 str(private_key),

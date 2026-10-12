@@ -54,6 +54,20 @@ def test_tls_failure_precedes_application_assembly(monkeypatch: pytest.MonkeyPat
         launcher.configured_server("https://test.invalid:8443", "unused", "unused")
 
 
+def test_reveal_opt_in_requires_persistent_store_before_tls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forbidden(*args: object) -> int:
+        pytest.fail("TLS checked before persistent reveal prerequisite")
+
+    monkeypatch.setattr(launcher, "verify_server_tls", forbidden)
+    with pytest.raises(ValueError, match="persistent_credentials_required_for_reveal"):
+        launcher.configured_server(
+            "https://localhost:19444", "unused", "unused",
+            model_credential_reveal_enabled=True,
+        )
+
+
 def test_server_is_one_loopback_process_even_with_worker_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -77,6 +91,7 @@ def test_server_is_one_loopback_process_even_with_worker_environment(
             "agent_runtime_management_enabled": True,
             "provider_runtime": None,
             "workflow_runtime": None,
+            "model_credential_reveal_enabled": False,
         }
     ]
     assert config.app is application
@@ -148,6 +163,7 @@ def test_explicit_synthetic_runtime_is_forwarded_without_starting_server(
             "provider_runtime": config,
             "agent_runtime_management_enabled": True,
             "workflow_runtime": None,
+            "model_credential_reveal_enabled": False,
         }
     ]
     assert not server.started and server.config.workers == 1 and server.config.reload is False

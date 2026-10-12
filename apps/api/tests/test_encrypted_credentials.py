@@ -92,7 +92,13 @@ def test_explicit_startup_never_falls_back_to_memory(monkeypatch, condition):
         model_credentials=SimpleNamespace(store=original)
     ))
     monkeypatch.setattr(launcher, "verify_server_tls", lambda *args: 19444)
-    monkeypatch.setattr(main, "create_production_app", lambda **kwargs: application)
+    factory_calls = []
+
+    def factory(**kwargs):
+        factory_calls.append(kwargs)
+        return application
+
+    monkeypatch.setattr(main, "create_production_app", factory)
     monkeypatch.setenv("PLATFORM_DATABASE_URL", "synthetic-no-database-connection")
 
     def construct(*_args):
@@ -112,14 +118,17 @@ def test_explicit_startup_never_falls_back_to_memory(monkeypatch, condition):
         server = launcher.configured_server(
             "https://localhost:19444", "synthetic-cert", "synthetic-tls-key",
             credential_master_key_file=Path("/synthetic-not-read/master.json"),
+            model_credential_reveal_enabled=True,
         )
         assert not server.started and server.config.app is application
         assert application.state.model_credentials.store is encrypted
+        assert factory_calls[0]["model_credential_reveal_enabled"] is True
     else:
         with pytest.raises((CredentialError, ValueError)):
             launcher.configured_server(
                 "https://localhost:19444", "synthetic-cert", "synthetic-tls-key",
                 credential_master_key_file=Path("/synthetic-not-read/master.json"),
+                model_credential_reveal_enabled=True,
             )
         assert application.state.model_credentials.store is original
 
