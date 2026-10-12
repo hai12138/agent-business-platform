@@ -1,5 +1,9 @@
 # Provider unknown — safe diagnostic gap
 
+Historical `a712c7d` checkpoint. Later default-no-op internal implementation is recorded in
+[private observer continuation](S6-provider-private-observer-20261012.md); the production sink
+remains unconfigured and undeployed. The original assessment below is retained as history.
+
 Status: **PASS_WITH_LIMITATIONS** for offline characterization and this proposal.
 Entry: `7397adb2792773b27aca0c64abbfe4dd2df8e41c`, branch
 `codex/deepseek-connection-20261012`. No production instrumentation is implemented or deployed.

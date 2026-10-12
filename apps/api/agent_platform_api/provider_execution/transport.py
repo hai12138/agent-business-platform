@@ -9,6 +9,7 @@ from agent_platform_api.provider_http import ProviderHttpClient, ProviderUsageRe
 from .deadline import NetworkDeadline
 from .destination import PinnedHTTPSConnection, resolve_destination
 from .domain import ExecutionError, ProviderAdmission
+from .observer import ProviderStage, exception_class, observe_failure
 
 
 class ExecutionTransport(Protocol):
@@ -61,5 +62,10 @@ class AdmittedHTTPStransport:
                 cancelled=cancelled,
                 network_deadline=deadline,
             )
+        except Exception as error:
+            observe_failure(
+                ProviderStage.DISPATCH_FAILED, exception_class(ProviderStage.DISPATCH_FAILED, error)
+            )
+            raise
         finally:
             deadline.close()

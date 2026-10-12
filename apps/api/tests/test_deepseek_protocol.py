@@ -146,6 +146,7 @@ def test_exact_reviewed_model_is_sent_and_different_response_model_is_rejected(
     deepseek: OfflineWire,
 ) -> None:
     config = configured()
+    assert config.deepseek is not None
     options = config.deepseek.model_copy(update={"model": "deepseek-reviewed-fixture"})
     config = config.model_copy(update={"deepseek": options})
     raw = response()

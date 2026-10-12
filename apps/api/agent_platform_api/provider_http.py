@@ -25,6 +25,13 @@ from agent_platform_api.provider_boundary import (
     require_provider_configuration,
 )
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
+from agent_platform_api.provider_execution.observer import (
+    FailureClass,
+    ProviderStage,
+    exception_class,
+    observe,
+    observe_failure,
+)
 
 
 @dataclass(frozen=True, repr=False)
@@ -123,6 +130,7 @@ class ProviderHttpClient:
         )
         connection: http.client.HTTPSConnection | None = None
         attempted = False
+        failure_stage = ProviderStage.DISPATCH_FAILED
 
         def price_deadline() -> float:
             # Sample monotonic first so mapping a wall-clock price cutoff cannot
@@ -196,8 +204,11 @@ class ProviderHttpClient:
             if network_deadline is not None:
                 network_deadline.limit(deadline)
             # Finish TLS without a credential; a revoke during handshake must deny send.
+            failure_stage = ProviderStage.TLS_FAILED
             if connection.sock is None:
                 connection.connect()
+            observe(ProviderStage.TLS_CONNECTED)
+            failure_stage = ProviderStage.DISPATCH_FAILED
             # A price can expire while DNS/TLS or the authority transaction blocks.
             # Check after TLS before key resolution, then again immediately pre-send.
             deadline = min(deadline, price_deadline())
@@ -213,6 +224,9 @@ class ProviderHttpClient:
             if time.monotonic() >= deadline:
                 raise TimeoutError
             attempted = True
+            failure_stage = ProviderStage.REQUEST_FAILED
+            # Entry alone proves neither a socket write nor supplier acceptance.
+            observe(ProviderStage.REQUEST_ENTERED)
             connection.request(
                 "POST",
                 target.path or "/",
@@ -223,15 +237,24 @@ class ProviderHttpClient:
                     "Authorization": "Bearer " + secret,
                 },
             )
+            failure_stage = ProviderStage.HTTP_STATUS_FAILED
             response = connection.getresponse()
+            observe(ProviderStage.HTTP_STATUS_RECEIVED, http_status=response.status)
             if response.status in (401, 403):
+                observe_failure(
+                    ProviderStage.HTTP_REJECTED, FailureClass.HTTP_REJECTED, response.status
+                )
                 raise ProviderBoundaryError("provider_invalid_key", outcome_unknown=True)
             if response.status != 200 or response.getheader("Content-Type", "").split(";")[0] != (
                 "application/json"
             ):
+                observe_failure(
+                    ProviderStage.HTTP_REJECTED, FailureClass.HTTP_REJECTED, response.status
+                )
                 raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
             parts: list[bytes] = []
             size = 0
+            failure_stage = ProviderStage.RESPONSE_READ_FAILED
             # Bound the entire response envelope, and enforce a total read deadline.
             while True:
                 remaining = deadline - time.monotonic()
@@ -251,14 +274,18 @@ class ProviderHttpClient:
                 parts.append(chunk)
                 size += len(chunk)
                 if size > configuration.max_output_bytes:
+                    observe_failure(ProviderStage.RESPONSE_READ_FAILED, FailureClass.OUTPUT_LIMIT)
                     raise ProviderBoundaryError(
                         "provider_output_limit_exceeded", outcome_unknown=True
                     )
+            failure_stage = ProviderStage.DECODE_FAILED
             raw = json.loads(
                 b"".join(parts).decode("utf-8"),
                 object_pairs_hook=_unique_object,
                 parse_constant=_invalid_constant,
             )
+            observe(ProviderStage.RESPONSE_DECODED)
+            failure_stage = ProviderStage.VALIDATION_FAILED
             if deepseek_request is not None:
                 output, cost, input_tokens, output_tokens = parse_response_with_usage(
                     configuration, raw
@@ -279,12 +306,16 @@ class ProviderHttpClient:
                 IntentClassification.model_validate(output)
             else:
                 TypeAdapter(AnalystResponse).validate_python(output)
+            observe(ProviderStage.RESPONSE_VALIDATED)
             return ProviderUsageResult(output, cost, input_tokens, output_tokens)
-        except ProviderBoundaryError:
+        except ProviderBoundaryError as error:
+            observe_failure(failure_stage, exception_class(failure_stage, error))
             raise
-        except TimeoutError:
+        except TimeoutError as error:
+            observe_failure(failure_stage, exception_class(failure_stage, error))
             raise ProviderBoundaryError("provider_timeout", outcome_unknown=attempted) from None
-        except Exception:
+        except Exception as error:
+            observe_failure(failure_stage, exception_class(failure_stage, error))
             # No exception chaining: URLs, credentials, payloads and server text stay private.
             raise ProviderBoundaryError(
                 "provider_response_unproven" if attempted else "provider_configuration_unavailable",

@@ -14,7 +14,7 @@ import pytest
 from pydantic import JsonValue, SecretStr
 from test_deepseek_protocol import configured, response
 from test_deepseek_protocol import deepseek as deepseek
-from test_model_credentials import Fixture
+from test_model_credentials import MATERIAL, Fixture
 from test_provider_http import OfflineConnection, OfflineWire
 from test_provider_http import wire as wire
 
@@ -35,7 +35,8 @@ SECRET = "SYNTHETIC_DIAGNOSTIC_SECRET_MARKER"
 
 def private_output(caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
-    assert SECRET not in captured.out + captured.err + caplog.text
+    for marker in (SECRET, MATERIAL):
+        assert marker not in captured.out + captured.err + caplog.text
     assert all(record.exc_info is None and record.stack_info is None for record in caplog.records)
 
 
@@ -208,6 +209,7 @@ class OfflineExecution(ProviderExecutionService):
 
     def __init__(self, credentials: ModelCredentialService, ledger: ReceiptFailureLedger) -> None:
         self.repository, self.credentials = ledger, credentials
+        self._observer = None
         self.transport = self
         self.admitted_ids = frozenset({ledger.record.id})
         self.calls = 0

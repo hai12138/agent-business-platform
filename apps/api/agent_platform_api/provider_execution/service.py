@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import JsonValue, SecretStr, TypeAdapter
+from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.authorization.application import AccessApplication
@@ -44,6 +44,14 @@ from .domain import (
     ProviderCompletion,
     ProviderResultRejected,
 )
+from .observer import (
+    FailureClass,
+    ObservedCall,
+    ProviderObserver,
+    ProviderStage,
+    exception_class,
+    observing,
+)
 from .repository import ProviderExecutionRepository
 from .transport import ExecutionTransport
 
@@ -68,9 +76,11 @@ class ProviderExecutionService:
         admitted_ids: frozenset[UUID] = frozenset(),
         transport: ExecutionTransport | None = None,
         configuration_bindings: ConfigurationBindings | None = None,
+        observer: ProviderObserver | None = None,
     ) -> None:
         self.repository, self.credentials, self.access = repository, credentials, access
         self.configuration_bindings = configuration_bindings
+        self._observer = observer
         self.metadata, self.egress, self.admitted_ids, self.transport = (
             metadata,
             egress,
@@ -271,6 +281,8 @@ class ProviderExecutionService:
                 raise ExecutionError("provider_already_claimed")
 
         # Only this successful committed insertion may proceed. Lost process => reserved unknown.
+        observation = ObservedCall(self._observer, claim.id, admission.id, trace)
+        observation.emit(ProviderStage.DISPATCH_ENTERED)
         eligibility_rejected = False
 
         def current_workload() -> None:
@@ -314,8 +326,10 @@ class ProviderExecutionService:
                 return True
 
         try:
-            result = self.transport.run(admission, context, resolve, cancelled)
+            with observing(observation):
+                result = self.transport.run(admission, context, resolve, cancelled)
             validated: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(result.output)
+            observation.emit(ProviderStage.RESPONSE_VALIDATED)
             output: JsonValue = validated.model_dump(mode="json")
             receipt = ProviderCompletion(
                 claim_id=claim.id,
@@ -331,6 +345,12 @@ class ProviderExecutionService:
                 trace_id=trace,
             )
         except Exception as error:
+            stage = (
+                ProviderStage.VALIDATION_FAILED
+                if isinstance(error, ValidationError)
+                else ProviderStage.DISPATCH_FAILED
+            )
+            observation.fail(stage, exception_class(stage, error))
             status: Literal["unknown", "blocked"] = (
                 "blocked"
                 if isinstance(error, ExecutionError)
@@ -356,7 +376,7 @@ class ProviderExecutionService:
                     else "unknown"
                 ),
             )
-            self.repository.complete(receipt)
+            self._complete_observed(receipt, observation)
             if not eligibility_rejected:
                 try:
                     with self.repository.transaction():
@@ -368,7 +388,7 @@ class ProviderExecutionService:
                 # Preserve unknown accounting after send, without inventing model failure.
                 raise ProviderResultRejected("provider_current_state_rejected") from None
             raise ExecutionError("provider_call_" + status) from None
-        self.repository.complete(receipt)
+        self._complete_observed(receipt, observation)
         try:
             with self.repository.transaction():
                 self._current(admission, subject, trace, source, business_id)
@@ -383,6 +403,14 @@ class ProviderExecutionService:
             )
             raise ProviderResultRejected(code) from None
         return ProviderOutcome(receipt, output)
+
+    def _complete_observed(self, receipt: ProviderCompletion, observation: ObservedCall) -> None:
+        try:
+            self.repository.complete(receipt)
+        except Exception:
+            observation.emit(ProviderStage.RECEIPT_WRITE_FAILED, FailureClass.STORAGE_ERROR)
+            raise
+        observation.emit(ProviderStage.RECEIPT_COMMITTED)
 
     def require_current_result(self, claim_id: UUID, subject: Subject, trace: UUID) -> None:
         """Recheck immediately in the consuming transaction; no request or secret resolution."""
