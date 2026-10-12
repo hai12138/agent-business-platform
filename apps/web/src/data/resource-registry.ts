@@ -62,11 +62,15 @@ export function mapEnterpriseOutput(input:Record<string,unknown>,mapping:FieldMa
  if(!mapping.length)throw new DataError('validation','请配置字段映射');
  const output:Record<string,unknown>={};
  for(const field of mapping){if(!field.source||!field.target)throw new DataError('validation','映射字段不能为空');
- const value=field.source.split('.').reduce<unknown>((current,key)=>current&&typeof current==='object'?Reflect.get(current,key):undefined,input);
+ let value=field.source.split('.').reduce<unknown>((current,key)=>current&&typeof current==='object'?Reflect.get(current,key):undefined,input);
  if((value===undefined||value===null)&&field.required)throw new DataError('validation','缺少必填来源字段：'+field.source);
+ if(value!=null&&(field.transform==='去除首尾空格'||field.transform==='敏感信息脱敏')){
+  if(typeof value!=='string')throw new DataError('validation','转换只接受字符串：'+field.source);
+  value=field.transform==='去除首尾空格'?value.trim():value.replace(/.(?=.{4})/g,'*');
+ }
  if(value!=null&&field.type){const valid=field.type==='array'?Array.isArray(value):field.type==='integer'?typeof value==='number'&&Number.isInteger(value):field.type==='number'?typeof value==='number'&&Number.isFinite(value):field.type==='object'?typeof value==='object'&&!Array.isArray(value):typeof value===field.type;if(!valid)throw new DataError('validation','字段类型不符合契约：'+field.source+' / '+field.type);}
  if(value!=null&&field.enum&&!field.enum.includes(value as Scalar))throw new DataError('validation','字段枚举不在契约范围：'+field.source);
- output[field.target]=value==null?null:field.transform==='去除首尾空格'?String(value).trim():field.transform==='敏感信息脱敏'?String(value).replace(/.(?=.{4})/g,'*'):value;
+ output[field.target]=value==null?null:value;
  }return output;
 }
 export async function saveEnterpriseMapping(record:RecordModel,mapping:FieldMapping[],sample:Record<string,unknown>,service:PlatformService=platform) {

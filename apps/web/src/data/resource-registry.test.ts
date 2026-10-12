@@ -29,6 +29,30 @@ it('discovers only checked known candidates and refuses missing or altered requi
  await expect(saveEnterpriseMapping(contract,[{source:'status',target:'status',required:false,type:'string',transform:'保持原值'}],{status:'ready'},service)).rejects.toThrow('必要输出');
  expect(()=>mapEnterpriseOutput({status:'unknown'},[{source:'status',target:'status',required:true,type:'string',enum:['ready'],transform:'保持原值'}])).toThrow('枚举');
 });
+it.each(['去除首尾空格','敏感信息脱敏'])('rejects non-string %s before saving or recording validation success',async transform=>{
+ const service=new PlatformService(new MockRepository(undefined,[]),new HttpRepository('/unused',async()=>{throw new Error('No network allowed');}));
+ const original=[{source:'count',target:'count',required:true,type:'integer',transform:'保持原值'}];
+ const candidate=[{...original[0],transform}];
+ const record=await service.create('capabilities',{name:'Synthetic typed output',description:'',status:'Draft',fields:{scope:'enterprise',mapping:JSON.stringify(original),sample:JSON.stringify({count:7}),contract_validation:'待验证',mapping_validated:false}});
+ expect(mapEnterpriseOutput({count:7},original)).toEqual({count:7});
+ await expect(saveEnterpriseMapping(record,candidate,{count:7},service)).rejects.toMatchObject({code:'validation'});
+ expect(await service.get('capabilities',record.id)).toEqual(record);
+ const invalid=await service.create('capabilities',{name:'Synthetic invalid conversion',description:'',status:'Draft',fields:{scope:'enterprise',mapping:JSON.stringify(candidate),sample:JSON.stringify({count:7}),contract_validation:'待验证',mapping_validated:false}});
+ await expect(validateEnterpriseMapping(invalid,service)).rejects.toMatchObject({code:'validation'});
+ expect(await service.get('capabilities',invalid.id)).toEqual(invalid);
+});
+it('validates the transformed output enum and retains valid string and optional-null behavior',async()=>{
+ const service=new PlatformService(new MockRepository(undefined,[]),new HttpRepository('/unused',async()=>{throw new Error('No network allowed');}));
+ const mapping=[{source:'status',target:'status',required:true,type:'string',enum:['ready'],transform:'去除首尾空格'}];
+ expect(mapEnterpriseOutput({status:' ready '},mapping)).toEqual({status:'ready'});
+ expect(mapEnterpriseOutput({note:null},[{source:'note',target:'note',required:false,type:'string',transform:'去除首尾空格'}])).toEqual({note:null});
+ expect(mapEnterpriseOutput({note:'private1234'},[{source:'note',target:'note',required:true,type:'string',transform:'敏感信息脱敏'}])).toEqual({note:'*******1234'});
+ const changed=[{...mapping[0],enum:[' ready ']}];
+ const record=await service.create('capabilities',{name:'Synthetic output enum',description:'',status:'Draft',fields:{scope:'enterprise',mapping:JSON.stringify(changed),sample:JSON.stringify({status:' ready '}),contract_validation:'待验证',mapping_validated:false}});
+ await expect(saveEnterpriseMapping(record,changed,{status:' ready '},service)).rejects.toThrow('枚举');
+ await expect(validateEnterpriseMapping(record,service)).rejects.toThrow('枚举');
+ expect(await service.get('capabilities',record.id)).toEqual(record);
+});
 it('rejects an event binding to an unknown or deprecated source',async()=>{
  const service=new PlatformService(new MockRepository(undefined,[]),new HttpRepository());
  const input={name:'外部结果',source:'missing',signature_ref:'credential://preview/signature',event_id:'eventId',correlation:'instanceId'};
