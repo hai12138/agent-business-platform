@@ -2,27 +2,38 @@
 
 Status: **PASS_WITH_LIMITATIONS** for this handoff only; V1 has not been accepted.
 Branch: `codex/deepseek-connection-20261012`. Source checkpoint before this document:
-`69b508cfdaf177aea199ee25e296b288e50e5824`. This document is the sole new repository path
-in the closing task. Product logic, W04 candidate and running services are preserved.
+`78426aa85bf8c55a04eb148acee3dfa094d914ec`. Original handoff `7397adb` is extended here;
+this document is the sole changed repository path in the closing task. Product logic,
+W04 candidate and running services are preserved. No full-product completion or test-count
+completion percentage is claimed.
+
+Sources: AGENTS, canonical README, CONTEXT, historical PROJECT_STATUS, Architecture,
+Frozen UI, Execution and V1 DoD baselines, ADR index, the linked owning task/CR records,
+public source/locks and retained synthetic evidence. P0 > P1 > P2 > P3 > P4 > P5 applies.
+No applicable repository `.agents/skills` catalog was found. Scope is this handoff plus
+read-only health/source/cross-impact checks; stop after the local documentation checkpoint.
 
 ## 1. 只读部署与健康快照
 
-Observed: **2026-10-12 12:49:18 UTC / 2026-10-12 20:49:18 +08:00**.
+Latest observed: **2026-10-12 16:45:32 UTC / 2026-10-13 00:45:32 +08:00**.
 Strict TLS verification used the existing public CA certificate. No authenticated
 credential endpoint, real Key page, Provider, external database or customer API was read/called.
 
 | Surface | Actual observation | Version qualification |
 | --- | --- | --- |
-| API `https://localhost:19444/health` | 200, `status=ok`, `phase=S0` | Public OpenAPI returns version `0.1.0`; the existing guarded reveal route is registered. The API does not expose a build SHA. Four current on-disk API/key-service files match `1b16110`; retained activation record is [S6 saved-Key repair](S6-model-key-explicit-reveal-20261012.md). This is not a fresh proof of the complete loaded Python snapshot. |
+| API `https://localhost:19444/health` | 200, `status=ok`, `phase=S0` | Public OpenAPI returns version `0.1.0`, unchanged schema hash `2710ec5a02558b5aa8392e9f4def1e35862c0fe094dbb6af3b7683aa2d035c68`; the existing guarded reveal route is registered. API exposes no build SHA. Four selected on-disk API/key-service files still match `1b16110`; retained activation record is [S6 saved-Key repair](S6-model-key-explicit-reveal-20261012.md). Its process cwd is the isolated source, which now contains undeployed candidates; selected disk fingerprints do not re-attest its complete loaded Python snapshot. |
 | Web `https://localhost:19443/` | 200, SPA mount present | Running release base is `web-release-1b16110`. `SavedModelKey.tsx`, `RealModelRegistry.tsx` and `real-model-form.css` byte-match `10b79f2`, confirming the display repair in that release. Do not describe the whole mixed release as a clean current HEAD build. |
 | Web→API `https://localhost:19443/api/health` | 200, `status=ok`, `phase=S0` | Existing proxy is healthy; no login, permission, model quality or Provider acceptance is inferred. |
 
 Safe supporting evidence remains outside commits:
-`.local/manual-handoff-20261013/health.json` and
-`.local/manual-handoff-20261013/deployment-source-checks.json`.
+`.local/manual-handoff-20261013/final/health.json` and
+`.local/manual-handoff-20261013/final/deployment-source-checks.json`.
+The original 12:49 UTC snapshots remain historical, not the latest health observation.
 The served release's W11 interview hook, W07 user-import code, W08 mapping helper and
-navigation still byte-match their `1b16110` versions. The local source commits below
-are not automatically running code. Existing API/Web processes were not stopped or reloaded.
+navigation still byte-match their `1b16110` versions. The three served W19 production
+files also match `1b16110`, not `d746acf`. Web source checks cover ten selected files,
+not a whole-release provenance claim. The local source commits below are not automatically
+running code. Existing API/Web processes were not stopped or reloaded.
 
 ## 2. 已部署与仅本地的区别
 
@@ -32,12 +43,20 @@ are not automatically running code. Existing API/Web processes were not stopped 
 | W11-a minimal Business chain | `aed3c4e`; next-window correction `19413de`; [task](W11-a-minimal-business-chain-20261012.md) | Local, undeployed. Recorded 27 disposable PG cases, 140 affected Web tests and synthetic browser closure. Production code difference is the interview hook; other changes are test/harness/docs. Synthetic Draft→Proposal→explicit confirm→Revision 2 is not real Provider/model acceptance. |
 | W07-a organization/user import | `9cd181d`; CR draft `c2acd6d`; [task](W07-a-organization-import-isolated-20261012.md), [CR](CR-W07-IMPORT-001-real-import-and-menu-impact.md) | Mock/Hybrid closure only, undeployed. Recorded 131 Web files / 1882 tests and lint/type/build. Real import endpoint, source authority, durable receipts and storage are not approved/implemented by that checkpoint. |
 | W08 mapping output validation | `69b508c`; `.local/w08-mapping-logic-20261012/evidence.json` and `vitest-report.json` | Two-file local checkpoint, undeployed. 29 targeted synthetic tests, scoped lint, typecheck and build pass; failed transforms cannot save or mark passed. The isolated tree still contains protected W04 dirt, so this is not a clean whole-product release artifact. |
+| Provider diagnostic fault characterization | `a712c7d`; [gap record](S6-provider-diagnostic-gap-20261012.md) | Offline tests/proposal only. Recorded 245 cases characterize redacted faults, receipt failure and retained unknown/no resend. No historic supplier root cause established. The diagnostic test was subsequently extended in `7baf9bf`; latest same-file evidence below supersedes its earlier hash. |
+| Private Provider observer candidate | `7baf9bf`; [record](S6-provider-private-observer-20261012.md) | Local source, undeployed, **default no-op**. Recorded 332 targeted offline cases including 73 observer cases; closed UUID/stage/class/status/time projection. No production sink, log adapter, retention/export or activation. Current API gains no new stage visibility; the two historic unknowns remain unresolved. |
+| W19-a customer wording | `d746acf`; [record](W19-a-customer-copy-20261012.md) | Three production text files plus isolated tests/fixtures/record, undeployed. Recorded 105 affected tests, lint/type/build and 11 synthetic browser checks. Unavailable/denied/error/Mock disclosures remain. This is the first contextual slice, not all-UI/Figma/Human acceptance or implemented missing backends. |
+| W22-a dual architecture / offline checker | `78426aa`; [record](W22-a-dual-architecture-static-20261012.md) | Four-file static checker/test/fictional-metadata/record package; 20 offline tests and Ruff/strict mypy pass. **No installable offline bundle or fresh dual-architecture acceptance.** ARM core locks are dev qualification only; DSH is linux-x64; app archives/mirror/admission and fresh installer coverage remain gaps. No image pull/build/load or migration. |
 | W04-b seven-menu candidate | No W04-b commit; [proposed CR](CR-W04-b-V1-menu-wiring-20261012.md), [record](W04-b-menu-wiring-20261012.md) | **FAIL: staging approval blocked.** 31 paths remain uncommitted and unstaged. Candidate unit/PG evidence and 13 synthetic browser checks do not constitute final committed same-SHA W04 acceptance or installed account validation. |
+
+Counts in this inventory describe each package's recorded validation and may overlap.
+They are not summed, translated to a product completion rate, or treated as real integration.
+Documentation checkpoints `19413de`, `c2acd6d` and `7397adb` change records, not live behavior.
 
 The W04 browser evidence identifies base HEAD `c2acd6d` and candidate fingerprint
 `7da3d5160765a5b0d330d5c9b95988fc137186ee614ddbf77ceffc15a8435e89`.
-All 31 protected candidate hashes matched before and after W08 and this closing check.
-The Git index was empty at entry and after W08. Only this handoff document may be staged.
+All 31 protected candidate hashes still match after W08, diagnosis, W19, W22 and this
+closing check. The Git index is empty at entry; only this handoff document may be staged.
 
 ## 3. 明日第一步：由 Key Owner 人工检查，仅报告状态
 
@@ -115,26 +134,63 @@ infer that no request was written. Inspect the original retained status under se
 read authority; never convert unknown into a released call allowance or successful generation.
 
 Original policy expires **2026-10-12 14:06 UTC = 2026-10-12 22:06 +08:00**.
-At the health observation **2026-10-12 12:49 UTC / 20:49 +08:00 it had not expired**.
-The earlier wording “already expired” at 12:38 UTC was incorrect and is superseded here.
-Tonight, no remaining attempts are used and no policy/budget is renewed. On **2026-10-13**
-the old window is expired; any real connection/generation requires a newly explicit finite
+At the original health observation **2026-10-12 12:49 UTC / 20:49 +08:00 it had not expired**;
+the earlier wording “already expired” at 12:38 UTC was incorrect. At the latest closing
+observation **16:45 UTC / 2026-10-13 00:45 +08:00 it is expired**.
+No remaining attempts are used and no policy/budget is renewed. Any real connection/generation
+on **2026-10-13** requires a newly explicit finite
 window, model/revision, allowed operation count and total fee/budget boundary plus actual
 current admission. Do not invent prices, reuse old ceilings as new authorization, auto-renew,
 or send a sensitive request simply because the user said “tomorrow”.
 
-## 8. 收尾与停止
+## 8. 后续包的交叉影响核对
 
-Read-only listener check found no listener on task-owned browser `19274` or disposable PG
-`55432`. The W04 tmpfs PG was stopped/auto-removed; its browser/Vite profile/server closed.
-The W11 task records its temporary server closure; it was not restarted here. Existing
-production and shared processes were preserved. Health is a limited process/proxy observation,
-not authenticated account, Key, model, Provider, real import or whole-V1 acceptance.
+- Reused the tested file hashes: `7baf9bf` observer/diagnostic code and tests, `d746acf`
+  copy/fixtures and `78426aa` checker/fixtures are unchanged. `a712c7d` diagnostic tests
+  deliberately have the later `7baf9bf` extension and its targeted regression evidence;
+  they are not falsely described as still byte-identical to the earlier checkpoint.
+- Both production execution constructors omit `observer`; its constructor defaults to
+  None, returns before sampling the observer clock, and has no logging/file sink. Event
+  fields are only claim/admission/trace UUIDs, closed stage/class, bounded elapsed time and
+  optional numeric status. No raw exception, Key/input/header/body enters that projection.
+  Existing synthetic privacy/sink-failure evidence is reused; no live log/secret is read.
+  A future trusted callback/log adapter and retention/access still need separate review.
+- W19's complete release-page context remains: “生产版本发布、回滚和完整渠道管理尚未开放。
+  您可以查看测试环境中的业务实例和 Agent；本页暂无发布统计。” The related-page next step
+  does not hide this amber gap. Unsupported backends and Human visual approval remain open.
+- W22's `example.invalid` fixture and W19 fixture have no references in production Web/API,
+  services, infra or existing Web build configuration. No release manifest/image/installer
+  is modified. Static hashes are metadata only, not real archive bytes or runtime acceptance.
+- No cross-impact defect requiring code repair was found. Full Web/API/DB/browser suites
+  and large builds were not repeated for this document-only package. Reuse is limited to
+  unchanged tested paths; it is not a combined clean-artifact or current live E2E claim.
 
-Minimum next action on 2026-10-13: Human owner checks saved-Key display and reports only state;
-then make the bounded W04/source decisions and review W11 deployment. Actual calls wait for
-new finite authorization. No automation, automatic approval, notification/send or further
-implementation phase is created by this handoff.
+W22 records **64 registered migrations versus 68 present files**, highest 0072; existing
+hashes match, but 0069–0072 are unregistered. Missing numbers are not an inferred apply
+order. Fresh installer scope/order, ARM DSH or reviewed foreign-service execution, app
+archives, private mirrors and candidate admission need owning decisions before packaging.
+
+## 9. 收尾、人工门槛与停止
+
+Latest read-only listener check found none on task test ports **19270–19279** (including
+W04 19274 / W19 19276) or disposable PG **55432**. Retained W04/W11/W19 records report
+their browser/server/disposable DB closure; no temporary process was started in this
+closing task. Existing API/Web listeners remain; shared processes were preserved.
+The closing tools are complete, no background task/automation is created, and no service
+is stopped or reloaded. Evidence: `.local/manual-handoff-20261013/final/activity-check.json`.
+This is task-port/record evidence, not an inventory of unrelated machine activity. Health
+does not prove authenticated accounts, Key visibility, models, Provider, real import or V1.
+
+Minimum next action for the planned **2026-10-13 Human session**: existing Key owner checks
+saved-Key display and reports only state as section 3 describes. Review candidate diffs and
+approve exact clean artifacts/load/rollback separately before expecting W11/W07/W08/W19
+candidate behavior in the installed UI. W04 remains frozen pending trusted direct approval;
+real organization import needs the source/field/identity decisions and approved ledger
+contract. Provider diagnostics need a safe reviewed sink plus separate load/enable;
+supplier calls need new finite authorization. W22 installation needs separate per-target
+artifact/mirror/installer/resource/security and native-machine acceptance scope. No grants,
+private master, migration, external call, deployment or budget is authorized by this handoff.
+Stop here at these Human/security gates; do not start another feature or deploy candidates.
 
 ## Appendix — exact frozen W04 31-path approval scope
 
