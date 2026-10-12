@@ -17,7 +17,7 @@ const id=(n:number)=>'a8840000-0000-4000-8000-'+String(n).padStart(12,'0');
 const stamp=new Date().toISOString(),owner=id(90);
 const model:MetadataRecord<ModelConfiguration>={id:id(1),revision:1,selected_revision:1,disabled:false,configuration:{...initialModelConfiguration(),name:'隔离分析模型',call_settings:{...defaultModelCallSettings}},verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:owner,trace_id:id(91),reason:'Synthetic fixture',created_at:stamp,updated_at:stamp};
 const records=new MockRepository(undefined,[]);
-const fixture={calls:[] as {path:string;method:string}[],invokes:0,confirms:0,messages:0,ready:true,loss:false,rejectInvoke:false,invalidResourceId:false,conversation:undefined as AnalystConversation|undefined,readBusiness:()=>business(),readReadiness:()=>repository.readiness(fixture.conversation!)};
+const fixture={calls:[] as {path:string;method:string}[],invokes:0,confirms:0,messages:0,ready:true,loss:false,rejectInvoke:false,invalidResourceId:false,holdQualification:false,qualificationWaits:0,releaseQualification:undefined as (()=>void)|undefined,holdInvoke:false,invokeWaits:0,releaseInvoke:undefined as (()=>void)|undefined,conversation:undefined as AnalystConversation|undefined,readBusiness:()=>business(),readReadiness:()=>repository.readiness(fixture.conversation!)};
 const repository=new AnalystMockRepository(records,owner,{generate:async job=>{
   if(job.context.conversation_history.filter(m=>m.role==='user').length===1)return {kind:'questions',questions:['请补充需要登记、复核和归档的步骤。']};
   const text=job.context.message.text.startsWith('请根据以下修改')?'登记 → 复核资料 → 归档':'登记 → 复核 → 归档';
@@ -41,6 +41,7 @@ window.fetch=async(input,init)=>{
   try{
     if(path==='/model-registry')return Response.json({items:[model],next_offset:null});
     if(path.endsWith('/connection-tests/qualification')){
+      if(fixture.holdQualification){fixture.qualificationWaits++;await new Promise<void>(resolve=>{fixture.releaseQualification=()=>{fixture.releaseQualification=undefined;resolve();};});}
       const credential={registry_id:model.id,registry_revision:1,credential_reference:`credential://encrypted/${id(80)}/${id(10)}`,generation:id(10),owner_id:owner,status:'available',expires_at:null,storage:'encrypted_postgres',test_admission:'provider'};
       const test={id:id(60),registry_id:model.id,registry_revision:1,credential_generation:id(10),status:'passed',evidence_kind:'synthetic_transport',code:null,attempt_count:1,created_at:stamp,completed_at:stamp,provider_completion_id:id(60)};
       return Response.json({registry_id:model.id,registry_revision:1,credential,test,runtime_eligible:fixture.ready,evidence_kind:'synthetic_transport',diagnostic_code:null});
@@ -49,6 +50,7 @@ window.fetch=async(input,init)=>{
       fixture.invokes++;if(!fixture.conversation||body.conversation_id!==fixture.conversation.id)throw new Error('wrong fixture source');
       if(fixture.rejectInvoke)return Response.json({code:'synthetic_service_unavailable'},{status:503});
       await repository.runPending(fixture.conversation,body.turn_id);
+      if(fixture.holdInvoke){fixture.invokeWaits++;await new Promise<void>(resolve=>{fixture.releaseInvoke=()=>{fixture.releaseInvoke=undefined;resolve();};});}
       if(fixture.loss)throw new TypeError('Synthetic response loss');
       return Response.json({conversation_id:body.conversation_id,turn_id:body.turn_id},{status:202});
     }
@@ -75,4 +77,5 @@ window.fetch=async(input,init)=>{
   }catch(error){if(error instanceof TypeError)throw error;return Response.json({code:'synthetic_fixture_rejected'},{status:422});}
 };
 accessToken.accept('synthetic-phase1-only',600);
+window.history.replaceState({},'', '/businesses/new');
 createRoot(document.getElementById('root')!).render(<main style={{padding:24}}><p>隔离 UI 合成验证；不代表真实模型或数据库。</p><BusinessInterview/></main>);

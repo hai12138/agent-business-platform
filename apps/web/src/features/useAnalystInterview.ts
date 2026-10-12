@@ -28,6 +28,7 @@ export function useAnalystInterview() {
   const modelTarget=model?model.id+':'+model.revision:'';
   const modelRef=useRef(modelTarget);modelRef.current=modelTarget;
   const mounted=useRef(true);
+  const currentBusiness=(id:string|null)=>mounted.current&&accessToken.snapshot()===generation&&window.location.pathname==='/businesses/new'&&new URL(window.location.href).searchParams.get('analyst')===id;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
     if(!api)return;
@@ -54,6 +55,14 @@ export function useAnalystInterview() {
   const pendingInput = useRef<{ intent: string; key: string } | undefined>(undefined);
   const confirmation = useRef<{ intent: string; key: string } | undefined>(undefined);
   const sendLock=useRef(false);
+
+  useEffect(() => {
+    if (!conversation || conversation.id === identifier) return;
+    setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
+    setRoles([]);setReadiness(undefined);setError('');setDispatchIssue(false);setBusy(false);
+    setLoading(!!identifier);pendingInput.current=undefined;confirmation.current=undefined;
+    sendLock.current=false;startKey.current=crypto.randomUUID();
+  }, [identifier, conversation?.id]);
 
   useEffect(() => {
     let active = true;
@@ -123,7 +132,8 @@ export function useAnalystInterview() {
     if (busy || sendLock.current || !text.trim()) return false;
     sendLock.current=true;
     setBusy(true); setError('');
-    const current=()=>mounted.current&&accessToken.snapshot()===generation&&(!api||modelRef.current===modelTarget);
+    let activeId=identifier;
+    const current=()=>currentBusiness(activeId)&&(!api||modelRef.current===modelTarget);
     try {
       if(api){
         if(!model)throw new Error('请先选择已经完成连接测试的业务分析模型。');
@@ -136,12 +146,17 @@ export function useAnalystInterview() {
       const business = draft ?? await platform.get('businesses', retained.business_id);
       if(!current())return false;
       setConversation(retained); setDraft(business);
-      if (!conversation) navigate('/businesses/new?analyst=' + encodeURIComponent(retained.id)+(api?'&model='+encodeURIComponent(modelId):''), true);
+      if (!conversation) {
+        navigate('/businesses/new?analyst=' + encodeURIComponent(retained.id)+(api?'&model='+encodeURIComponent(modelId):''), true);
+        activeId=retained.id;
+      }
       const intent = JSON.stringify([retained.id, retained.revision, business.revision, text]);
       if (pendingInput.current?.intent !== intent) pendingInput.current = { intent, key: crypto.randomUUID() };
       const accepted = await analyst.send(retained, business.revision, text, pendingInput.current.key);
       if(!current())return false;
-      setTurn(accepted); setProposal(undefined);setDispatchIssue(false);setMessages(await analyst.messages(retained));
+      const history=await analyst.messages(retained);
+      if(!current())return false;
+      setTurn(accepted); setProposal(undefined);setDispatchIssue(false);setMessages(history);
       pendingInput.current = undefined;
       if(api&&model){
         try{await configured.invoke(model,retained,accepted,current);}
@@ -155,8 +170,8 @@ export function useAnalystInterview() {
   async function readAnalysis(){
     if(busy||!conversation||!turn)return;
     setBusy(true);
-    try{const retained=await analyst.turn(conversation,turn.id);setTurn(retained);setMessages(await analyst.messages(conversation));if(retained.status!=='accepted'){setDispatchIssue(false);setError('');}}
-    catch(reason){setError(failure(reason));}finally{setBusy(false);}
+    try{const retained=await analyst.turn(conversation,turn.id);if(!currentBusiness(conversation.id))return;const history=await analyst.messages(conversation);if(!currentBusiness(conversation.id))return;setTurn(retained);setMessages(history);if(retained.status!=='accepted'){setDispatchIssue(false);setError('');}}
+    catch(reason){if(currentBusiness(conversation.id))setError(failure(reason));}finally{if(currentBusiness(conversation.id))setBusy(false);}
   }
 
   async function decide(accept: boolean) {
@@ -167,15 +182,22 @@ export function useAnalystInterview() {
         const intent = JSON.stringify([conversation.id, turn.id, proposal.id, draft.revision]);
         if (confirmation.current?.intent !== intent) confirmation.current = { intent, key: crypto.randomUUID() };
         await analyst.confirm(conversation, turn, proposal, draft.revision, confirmation.current.key);
-        setDraft(await platform.get('businesses', conversation.business_id));
-        setProposal(await analyst.proposal(conversation, turn));
+        if(!currentBusiness(conversation.id))return false;
+        const saved=await platform.get('businesses', conversation.business_id);
+        if(!currentBusiness(conversation.id))return false;
+        setDraft(saved);
+        const confirmed=await analyst.proposal(conversation, turn);
+        if(!currentBusiness(conversation.id))return false;
+        setProposal(confirmed);
         confirmation.current = undefined;
       } else {
-        setProposal(await analyst.reject(conversation, turn, proposal, draft.revision));
+        const rejected=await analyst.reject(conversation, turn, proposal, draft.revision);
+        if(!currentBusiness(conversation.id))return false;
+        setProposal(rejected);
       }
       return true;
-    } catch (reason) { setError(failure(reason)); return false; }
-    finally { setBusy(false); }
+    } catch (reason) { if(currentBusiness(conversation.id))setError(failure(reason)); return false; }
+    finally { if(currentBusiness(conversation.id))setBusy(false); }
   }
 
   async function bindRole(nodeId: string, resourceId: string) {
@@ -186,10 +208,13 @@ export function useAnalystInterview() {
       const resource = roles.find(item => item.id === resourceId);
       if (!need || !resource) throw new Error('请重新读取当前节点的资源需求和角色候选');
       await analyst.bind(conversation, draft.revision, need.id, resource);
-      setDraft(await platform.get('businesses', conversation.business_id));
+      if(!currentBusiness(conversation.id))return false;
+      const saved=await platform.get('businesses', conversation.business_id);
+      if(!currentBusiness(conversation.id))return false;
+      setDraft(saved);
       return true;
-    } catch (reason) { setError(failure(reason)); return false; }
-    finally { setBusy(false); }
+    } catch (reason) { if(currentBusiness(conversation.id))setError(failure(reason)); return false; }
+    finally { if(currentBusiness(conversation.id))setBusy(false); }
   }
 
   return { analyst, conversation, draft, setDraft, messages, turn, proposal, roles, readiness, error, busy, loading, send, decide, bindRole,

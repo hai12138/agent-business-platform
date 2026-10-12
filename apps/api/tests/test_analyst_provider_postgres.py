@@ -398,6 +398,120 @@ def test_interview_creates_only_pending_proposal(
     assert v.service.modeling.get(v.admission.business_id) == before
 
 
+def test_synthetic_provider_business_requires_confirmation_and_reloads_one_revision(
+    provider_case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_analyst_resources import RoleWorkflowModel
+
+    from agent_platform_api.analyst.domain import AnalystConfirmationRequest, StructuredInterview
+    from agent_platform_api.business.domain import ResourceKind
+    from agent_platform_api.business.errors import ModelingError, RevisionConflict
+    from agent_platform_api.business.proposals import DetectNeed, Interview, ResourceNeed
+    from agent_platform_api.provider_http import ProviderUsageResult
+
+    v = provider_case
+    assert v.admission.business_id is not None
+    business_id = v.admission.business_id
+    secured = v.ledger.source.source.secured
+    before = v.service.modeling.get(business_id)
+    context = v.service.context(v.service.repository.get(v.conversation), v.turn)
+    workflow = RoleWorkflowModel(secured.admin_id, "Unprovided reviewer").analyze(context)
+    response = StructuredInterview(
+        interview=Interview(
+            statement="Synthetic workflow proposal with unresolved resources",
+            operations=workflow.interview.operations
+            + (
+                DetectNeed(
+                    value=ResourceNeed(
+                        kind=ResourceKind.CAPABILITY,
+                        description="Unprovided lookup capability",
+                    )
+                ),
+            ),
+        )
+    )
+    original = v.transport.run
+
+    def run(*args: object, **kwargs: object) -> ProviderUsageResult:
+        original(*args, **kwargs)
+        return ProviderUsageResult(response.model_dump(mode="json"), 1, 2, 3)
+
+    monkeypatch.setattr(v.transport, "run", run)
+    completed = v.worker.run(v.conversation, v.turn)
+    assert isinstance(completed, ProviderAnalystTurn) and completed.status == "proposal"
+    assert completed.evidence_kind == "synthetic_transport"
+    assert v.service.modeling.get(business_id) == before
+
+    with secured.access.authenticated("reader-token"):
+        proposal = v.app.get_proposal(v.conversation, v.turn)
+        assert proposal.status == "pending" and proposal.base_revision == before.revision
+        assert {item.section for item in proposal.diff} >= {
+            "fields",
+            "workflow",
+            "statuses",
+            "runtime_definition",
+            "requirements",
+        }
+        assert v.app.readiness(v.conversation).test_ready is False
+        request = AnalystConfirmationRequest(
+            proposal_id=proposal.id,
+            expected_conversation_revision=1,
+            expected_business_revision=before.revision,
+            idempotency_key="synthetic-business-confirm",
+        )
+        with pytest.raises(RevisionConflict, match="draft_revision_conflict"):
+            v.app.confirm(
+                v.conversation,
+                v.turn,
+                request.model_copy(
+                    update={
+                        "expected_business_revision": before.revision + 1,
+                        "idempotency_key": "stale-business-confirm",
+                    }
+                ),
+            )
+        assert v.service.modeling.get(business_id) == before
+        confirmation = v.app.confirm(v.conversation, v.turn, request)
+        assert confirmation.actor_id == secured.reader_id
+        assert confirmation.business_revision == before.revision + 1
+        assert v.app.confirm(v.conversation, v.turn, request) == confirmation
+        with pytest.raises(ModelingError, match="proposal_closed"):
+            v.app.confirm(
+                v.conversation,
+                v.turn,
+                request.model_copy(update={"idempotency_key": "second-business-confirm"}),
+            )
+
+        # A new repository instance represents detail/refresh reads, not a cached proposal.
+        reloaded_modeling = ModelingService(PostgresBusinessRepository(v.ledger.source.source.dsn))
+        reloaded = AnalystApplication(
+            ModelingApplication(secured.access, reloaded_modeling),
+            PostgresAnalystRepository(v.ledger.source.source.dsn),
+        )
+        saved = reloaded_modeling.get(business_id)
+        history = reloaded_modeling.history(business_id)
+        assert saved.revision == 2
+        assert saved.blueprint.workflow == proposal.proposed.workflow
+        assert saved.blueprint.fields == proposal.proposed.fields
+        assert saved.blueprint.statuses == proposal.proposed.statuses
+        assert saved.blueprint.runtime_definition == proposal.proposed.runtime_definition
+        assert all(item.confirmed for item in saved.blueprint.requirements)
+        assert {revision.number for revision in history} == {1, 2}
+        persisted_revision = next(revision for revision in history if revision.number == 2)
+        assert persisted_revision.blueprint == saved.blueprint
+        assert reloaded.get_proposal(v.conversation, v.turn).status == "confirmed"
+        assert reloaded.get_turn(v.conversation, v.turn).proposal_id == proposal.id
+        needs = {(item.kind, item.description) for item in saved.blueprint.requirements}
+        assert (ResourceKind.ROLE, "Unprovided reviewer") in needs
+        assert (ResourceKind.CAPABILITY, "Unprovided lookup capability") in needs
+        assert saved.blueprint.bindings == ()
+        readiness = reloaded.readiness(v.conversation)
+        missing = {fact.detail for fact in readiness.facts if fact.state == "MissingDependency"}
+        assert {"Unprovided reviewer", "Unprovided lookup capability"} <= missing
+        assert not readiness.test_ready and not readiness.production_ready
+    assert v.transport.sent == 1 and v.worker.run_once() == ()
+
+
 def completed_payload(v: Case) -> dict[str, Any]:
     import json
 
