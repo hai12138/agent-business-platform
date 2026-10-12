@@ -42,8 +42,12 @@ from .service import ProviderExecutionService
 class ModelExecutionPolicy(ConnectionProbePolicy):
     # Distinct approval; a probe-only policy cannot authorize Business content.
     purpose: Literal["configured_model_execution"]
+    registry_id: UUID
     execution_approval_reference: str = Field(min_length=1, max_length=500)
     allow_analyst: bool = Field(strict=True)
+
+    def supports(self, record: MetadataRecord) -> bool:
+        return record.id == self.registry_id and super().supports(record)
 
     @field_validator("execution_approval_reference")
     @classmethod

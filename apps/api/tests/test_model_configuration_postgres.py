@@ -276,6 +276,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     policy = ModelExecutionPolicy(
         id=uuid4(),
         purpose="configured_model_execution",
+        registry_id=row.id,
         execution_approval_reference="isolated synthetic only",
         allow_analyst=True,
         endpoint=config.endpoint,

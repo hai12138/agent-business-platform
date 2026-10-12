@@ -200,13 +200,33 @@ def test_confirmation_requires_literal_boolean_true(value):
 
 @pytest.mark.parametrize("reference", ["", " ", "\t\n"])
 def test_configured_execution_requires_nonblank_independent_approval(reference):
-    policy, *_ = fixture()
+    policy, record, *_ = fixture()
     with pytest.raises(ValidationError):
         ModelExecutionPolicy.model_validate(
             policy.model_dump()
             | {
                 "purpose": "configured_model_execution",
+                "registry_id": record.id,
                 "execution_approval_reference": reference,
                 "allow_analyst": True,
             }
         )
+
+
+def test_configured_execution_is_limited_to_one_registry():
+    policy, record, binding, model_policy, _, _ = fixture()
+    fields = policy.model_dump() | {
+        "purpose": "configured_model_execution",
+        "execution_approval_reference": "one synthetic registry only",
+        "allow_analyst": False,
+    }
+    with pytest.raises(ValidationError):
+        ModelExecutionPolicy.model_validate(fields)
+    scoped = ModelExecutionPolicy.model_validate(fields | {"registry_id": record.id})
+    assert scoped.supports(record)
+    assert scoped.supports(record.model_copy(update={"revision": record.revision + 1}))
+    other = record.model_copy(update={"id": uuid4()})
+    other_binding = replace(binding, registry_id=other.id)
+    assert not scoped.supports(other)
+    with pytest.raises(CredentialError, match="unconfigured"):
+        make_offer(scoped, other, other_binding, model_policy)
