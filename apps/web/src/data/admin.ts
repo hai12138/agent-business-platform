@@ -1,4 +1,4 @@
-import { DataError, type RecordModel } from './contracts';
+import { DataError, type RecordModel, type RepositoryMutation } from './contracts';
 import { platform, type PlatformService } from './service';
 import { requireRoleManagement } from './control-plane';
 export interface UserFieldDifference {field:'name'|'phone'|'department';before:string;after:string;authority:string}
@@ -6,33 +6,34 @@ export interface UserImportRow { line:number;name:string;phone:string;department
 function userDifferences(user:RecordModel,row:Pick<UserImportRow,'name'|'phone'|'department'>):UserFieldDifference[]{
   return (['name','phone','department'] as const).flatMap(field=>{const before=String(field==='name'?user.name:user.fields[field]??'');return before===row[field]?[]:[{field,before,after:row[field],authority:String(user.fields['authority_'+field]??'platform')}];});
 }
-export function csvRows(text:string):string[][]{
-  const rows:string[][]=[];let row:string[]=[];let field='';let quoted=false;
-  for(let i=0;i<text.length;i++){const char=text[i];if(char==='"'){if(quoted&&text[i+1]==='"'){field+='"';i++;}else quoted=!quoted;}else if(char===','&&!quoted){row.push(field);field='';}else if(char==='\n'&&!quoted){row.push(field.replace(/\r$/,''));rows.push(row);row=[];field='';}else field+=char;}
+export function csvRowsWithLines(text:string):{cells:string[];line:number}[]{
+  const rows:{cells:string[];line:number}[]=[];let row:string[]=[];let field='';let quoted=false;let line=1,rowLine=1;
+  for(let i=0;i<text.length;i++){const char=text[i];if(char==='"'){if(quoted&&text[i+1]==='"'){field+='"';i++;}else quoted=!quoted;}else if(char===','&&!quoted){row.push(field);field='';}else if(char==='\n'&&!quoted){row.push(field.replace(/\r$/,''));rows.push({cells:row,line:rowLine});row=[];field='';rowLine=line+1;}else field+=char;if(char==='\n')line++;}
   if(quoted)throw new DataError('validation','CSV 引号未闭合');
-  if(field||row.length){row.push(field);rows.push(row);}return rows;
+  if(field||row.length){row.push(field);rows.push({cells:row,line:rowLine});}return rows;
 }
+export function csvRows(text:string):string[][]{return csvRowsWithLines(text).map(row=>row.cells);}
 export async function previewUserImport(text:string,service:PlatformService=platform):Promise<UserImportRow[]>{
-  const rows=csvRows(text.replace(/^\uFEFF/,''));const header=rows.shift()?.map(v=>v.trim());
+  const rows=csvRowsWithLines(text.replace(/^\uFEFF/,''));const header=rows.shift()?.cells.map(v=>v.trim());
   if(!header||!['name','phone','department'].every(key=>header.includes(key)))throw new DataError('validation','CSV 需包含 name,phone,department 列');
   if(rows.length>500)throw new DataError('validation','单次预览最多 500 行');
   const users=await service.list('users');const units=await service.list('units');const seen=new Set<string>();
   const unitPath=(unit:RecordModel)=>{const names:string[]=[];const visited=new Set<string>();let current:RecordModel|undefined=unit;while(current){if(visited.has(current.id))return '';visited.add(current.id);names.unshift(current.name);current=units.find(parent=>parent.id===current?.fields.parent_id);}return names.join('/');};
-  return rows.filter(row=>row.some(Boolean)).map((cells,index)=>{
+  return rows.map(({cells,line})=>{
     const value=(key:string)=>(cells[header.indexOf(key)]??'').trim();const name=value('name');const phone=value('phone');const department=value('department');
     const source=value('source_system');const externalId=value('external_id');const operation=value('operation')||'upsert';const stableMatches=source&&externalId?users.filter(user=>user.fields.source_system===source&&user.fields.external_id===externalId):[];
     const matches=units.filter(unit=>(unit.name===department||unitPath(unit)===department)&&unit.status==='enabled');const identityKey=source&&externalId?source+'::'+externalId:phone;
     if(operation==='deleted'){
-      const current=stableMatches[0];const error=seen.has(identityKey)?'文件内主体重复':stableMatches.length!==1?'外部删除未匹配唯一已有主体':current.fields.principal_kind!=='human'?'Service Identity 不能导入为 Human User':current.fields.authority_status!==source?'来源没有主体生命周期字段权威':'';
-      seen.add(identityKey);return {line:index+2,name:current?.name??name,phone:String(current?.fields.phone??phone),department:String(current?.fields.department??department),unitId:'',source,externalId,existingId:current?.id,expectedRevision:current?.revision,operation,differences:[],error};
+      const current=stableMatches[0];const error=cells.length>header.length?'数据列超过表头':seen.has(identityKey)?'文件内主体重复':stableMatches.length!==1?'外部删除未匹配唯一已有主体':current.fields.principal_kind!=='human'?'Service Identity 不能导入为 Human User':current.fields.authority_status!==source?'来源没有主体生命周期字段权威':'';
+      seen.add(identityKey);return {line,name:current?.name??name,phone:String(current?.fields.phone??phone),department:String(current?.fields.department??department),unitId:'',source,externalId,existingId:current?.id,expectedRevision:current?.revision,operation,differences:[],error};
     }
     const differences=stableMatches[0]?userDifferences(stableMatches[0],{name,phone,department}):[];
-    const error=!name?'名称为空':!/^\d{7,15}$/.test(phone)?'手机号格式无效':seen.has(identityKey)?'文件内主体重复':matches.length!==1?'组织单元不存在或名称不唯一':stableMatches.length>1?'稳定外部标识冲突':!!source!==!!externalId?'来源与外部 ID 必须同时提供':users.some(user=>user.id!==stableMatches[0]?.id&&user.fields.phone===phone)?'联系方式冲突，需要稳定外部标识确认；不会自动合并':stableMatches[0]?.status==='disabled'?'已有主体已停用，不自动恢复':differences.some(item=>item.authority!==source)?'字段权威不属于当前来源：'+differences.filter(item=>item.authority!==source).map(item=>item.field+' → '+item.authority).join('、'):'';
-    seen.add(identityKey);return {line:index+2,name,phone,department,unitId:matches[0]?.id??'',source,externalId,existingId:stableMatches[0]?.id,expectedRevision:stableMatches[0]?.revision,operation,differences,error:operation!=='upsert'?'不支持的来源操作':error};
+    const error=cells.length>header.length?'数据列超过表头':!name?'名称为空':!/^\d{7,15}$/.test(phone)?'手机号格式无效':seen.has(identityKey)?'文件内主体重复':matches.length!==1?'组织单元不存在或名称不唯一':stableMatches.length>1?'稳定外部标识冲突':!!source!==!!externalId?'来源与外部 ID 必须同时提供':users.some(user=>user.id!==stableMatches[0]?.id&&user.fields.phone===phone)?'联系方式冲突，需要稳定外部标识确认；不会自动合并':stableMatches[0]?.status==='disabled'?'已有主体已停用，不自动恢复':differences.some(item=>item.authority!==source)?'字段权威不属于当前来源：'+differences.filter(item=>item.authority!==source).map(item=>item.field+' → '+item.authority).join('、'):'';
+    seen.add(identityKey);return {line,name,phone,department,unitId:matches[0]?.id??'',source,externalId,existingId:stableMatches[0]?.id,expectedRevision:stableMatches[0]?.revision,operation,differences,error:operation!=='upsert'?'不支持的来源操作':error};
   });
 }
 export async function commitUserImport(plan:UserImportRow[],service:PlatformService=platform){
-  if(service.modeFor('users')==='api'||service.modeFor('memberships')==='api')throw new DataError('unsupported','用户批量导入与来源字段权威 API 尚未提供');
+  if(['users','memberships','units','organizations'].some(module=>service.modeFor(module as 'users'|'memberships'|'units'|'organizations')==='api'))throw new DataError('unsupported','用户批量导入与来源字段权威 API 尚未提供');
   const results:{line:number;status:string}[]=[];
   for(const row of plan.filter(item=>!item.error)){
     try{
@@ -41,16 +42,24 @@ export async function commitUserImport(plan:UserImportRow[],service:PlatformServ
       if(previous&&(!row.source||!row.externalId||previous.fields.source_system!==row.source||previous.fields.external_id!==row.externalId))throw new DataError('conflict','来源与稳定外部标识不一致，不覆盖已有主体');
       if(row.operation==='deleted'){
         if(!previous||previous.revision!==row.expectedRevision||previous.fields.principal_kind!=='human'||previous.fields.authority_status!==row.source)throw new DataError('conflict','主体修订或生命周期字段权威已变化，请重新预览');
-        if(previous.status!=='disabled')await service.setStatus(previous,'disabled');results.push({line:row.line,status:'已停用，历史成员关系与身份事实保留'});continue;
+        if(previous.status!=='disabled')await service.mock.commit({updates:[{...previous,status:'disabled'}],creates:[]});results.push({line:row.line,status:'已停用，历史成员关系与身份事实保留'});continue;
       }
       if(row.operation&&row.operation!=='upsert')throw new DataError('validation','不支持的来源操作');
-      const unit=await service.get('units',row.unitId);if(unit.status!=='enabled')throw new DataError('conflict','组织单元已停用，请重新预览');
+      if(!row.name||!/^\d{7,15}$/.test(row.phone))throw new DataError('validation','用户姓名或手机号无效，请重新预览');
+      const unit=await service.get('units',row.unitId);const organization=await service.get('organizations',String(unit.fields.organization_id));if(unit.status!=='enabled'||organization.status!=='enabled')throw new DataError('conflict','组织或单元已停用，请重新预览');
       if(previous&&(previous.status!=='enabled'||previous.fields.principal_kind!=='human'||previous.revision!==row.expectedRevision))throw new DataError('conflict','主体状态或基础修订已变化，请重新预览');
       if(previous&&userDifferences(previous,row).some(item=>item.authority!==row.source))throw new DataError('conflict','字段权威不属于当前来源，禁止覆盖');
       const users=await service.list('users');if(users.some(user=>user.id!==previous?.id&&(user.fields.phone===row.phone||row.source&&row.externalId&&user.fields.source_system===row.source&&user.fields.external_id===row.externalId)))throw new DataError('conflict','联系方式或外部标识已被使用，请重新预览');
-      const user=previous?userDifferences(previous,row).length?await service.save({...previous,name:row.name,fields:{...previous.fields,...input.fields}}):previous:await service.create('users',{...input,fields:{...input.fields,authority_name:row.source||'platform',authority_phone:row.source||'platform',authority_department:row.source||'platform',authority_status:row.source||'platform'}});
       const memberships=await service.list('memberships');
-      if(!memberships.some(item=>item.fields.platform_user_id===user.id&&item.fields.organization_unit_id===row.unitId))await service.create('memberships',{name:user.name,description:'CSV 导入成员关系',status:'active',fields:{platform_user_id:user.id,organization_unit_id:row.unitId,membership_type:'employee',is_primary:false}});
+      const userId=previous?.id??crypto.randomUUID();const changed=previous&&userDifferences(previous,row).length>0;
+      const creates:Array<RepositoryMutation['creates'][number]>=previous?[]:[{module:'users',id:userId,input:{...input,fields:{...input.fields,authority_name:row.source||'platform',authority_phone:row.source||'platform',authority_department:row.source||'platform',authority_status:row.source||'platform'}}}];
+      if(!memberships.some(item=>item.fields.platform_user_id===userId&&item.fields.organization_unit_id===row.unitId))creates.push({module:'memberships',id:crypto.randomUUID(),input:{name:row.name,description:'CSV 导入成员关系',status:'active',fields:{platform_user_id:userId,organization_unit_id:row.unitId,membership_type:'employee',is_primary:false}}});
+      const mutation:RepositoryMutation={
+        updates:changed?[{...previous,name:row.name,fields:{...previous.fields,...input.fields}}]:[],
+        creates,
+        checks:[unit,organization,...(previous&&!changed?[previous]:[])],
+      };
+      if(mutation.updates.length||mutation.creates.length)await service.mock.commit(mutation);
       results.push({line:row.line,status:'已导入'});
     }catch(reason){results.push({line:row.line,status:String(reason)});}
   }

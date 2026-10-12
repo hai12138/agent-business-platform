@@ -8,5 +8,6 @@ export async function previewMappedUsers(table:ImportTable,mapping:Record<string
  if(!mapping.external_id)throw new DataError('validation','请选择来源内唯一用户标识列');
  let sourceColumn='__import_source';while(table.headers.includes(sourceColumn))sourceColumn+='_';
  const augmented={...table,headers:[...table.headers,sourceColumn],rows:table.rows.map(row=>[...table.headers.map((_,index)=>row[index]??''),source.trim()])};
- return previewUserImport(mapImportColumns(augmented,{...mapping,source_system:sourceColumn}),service);
+ const rows=await previewUserImport(mapImportColumns(augmented,{...mapping,source_system:sourceColumn}),service);
+ return rows.map((row,index)=>({...row,line:table.lineNumbers[index],error:table.rowErrors[index]||row.error}));
 }
