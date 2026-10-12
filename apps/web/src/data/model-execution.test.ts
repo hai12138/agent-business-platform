@@ -1,0 +1,57 @@
+import { expect,it,vi } from 'vitest';
+import { ConfiguredAnalystClient,modelExecutionMessage,readModelQualification } from './model-execution';
+import type { AnalystConversation,AnalystTurn } from './analyst-contract';
+import type { MetadataRecord,ModelConfiguration } from './model-governance';
+import { initialModelConfiguration } from '../features/model-provider-presets';
+
+const id=(n:number)=>'a8830000-0000-4000-8000-'+String(n).padStart(12,'0');
+const stamp='2026-10-12T00:00:00Z';
+const row:MetadataRecord<ModelConfiguration>={id:id(1),revision:2,selected_revision:2,disabled:false,configuration:initialModelConfiguration(),verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id(90),trace_id:id(91),reason:'Synthetic test',created_at:stamp,updated_at:stamp};
+const credential={registry_id:row.id,registry_revision:row.revision,credential_reference:`credential://encrypted/${id(80)}/${id(10)}`,generation:id(10),owner_id:id(90),status:'available',expires_at:null,storage:'encrypted_postgres',test_admission:'provider'};
+const test={id:id(60),registry_id:row.id,registry_revision:row.revision,credential_generation:id(10),status:'passed',evidence_kind:'synthetic_transport',code:null,attempt_count:1,created_at:stamp,completed_at:stamp,provider_completion_id:id(60)};
+const qualified=()=>({registry_id:row.id,registry_revision:row.revision,credential:{...credential},test:{...test},runtime_eligible:true,evidence_kind:'synthetic_transport',diagnostic_code:null});
+const conversation={id:id(20),owner_id:id(90),business_id:id(21),status:'active'} as AnalystConversation;
+const turn={id:id(30),conversation_id:conversation.id,owner_id:conversation.owner_id,business_id:conversation.business_id,status:'accepted'} as AnalystTurn;
+
+it('decodes exact persistent qualification without relabelling synthetic evidence',()=>{
+  const q=readModelQualification(qualified(),row);
+  expect(q.credential.storage).toBe('encrypted_postgres');expect(q.evidence_kind).toBe('synthetic_transport');
+  expect(modelExecutionMessage(q)).toContain('模拟');expect(JSON.stringify(q)).not.toContain('secret');
+});
+it.each(['revision','generation','owner','missing receipt','status','evidence','unexpected','boolean','credential'])('rejects invalid qualification: %s',fault=>{
+  const value=qualified();
+  if(fault==='revision')value.registry_revision++;
+  if(fault==='generation')value.test.credential_generation=id(11);
+  if(fault==='owner')value.credential.owner_id='invalid';
+  if(fault==='missing receipt')delete (value.test as Partial<typeof test>).provider_completion_id;
+  if(fault==='status')value.test.status='unknown';
+  if(fault==='evidence')value.evidence_kind='real_provider';
+  if(fault==='unexpected')Object.assign(value,{secret:'must never be read'});
+  if(fault==='boolean')Object.assign(value,{runtime_eligible:'true'});
+  if(fault==='credential')value.credential.status='unavailable';
+  expect(()=>readModelQualification(value,row)).toThrow();
+});
+it('sends only the exact accepted turn through the selected model, once under concurrent clicks',async()=>{
+  const posts:unknown[]=[];
+  const request=vi.fn(async(path:string,method?:string,body?:unknown)=>{if(method==='POST'){posts.push(body);expect(path).toBe('/model-registry/'+row.id+'/connection-tests/invoke');return {conversation_id:conversation.id,turn_id:turn.id};}return qualified();});
+  const client=new ConfiguredAnalystClient({request});
+  const results=await Promise.allSettled([client.invoke(row,conversation,turn),client.invoke(row,conversation,turn)]);
+  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+  expect(posts).toEqual([{conversation_id:conversation.id,turn_id:turn.id}]);
+  await client.qualification(row);expect(posts).toHaveLength(1);
+});
+it.each(['unknown response','mismatched receipt'])('never retries after %s',async fault=>{
+  const request=vi.fn(async(_path:string,method?:string)=>{if(method==='POST'){if(fault==='unknown response')throw new Error('synthetic response loss');return {conversation_id:conversation.id,turn_id:id(31)};}return qualified();});
+  const client=new ConfiguredAnalystClient({request});
+  await expect(client.invoke(row,conversation,turn)).rejects.toThrow();await expect(client.invoke(row,conversation,turn)).rejects.toThrow('已经提交');
+  expect(request.mock.calls.filter(c=>c[1]==='POST')).toHaveLength(1);
+});
+it.each(['qualification revoked','foreign owner','completed turn','foreign conversation','session changed','disabled model'])('blocks dispatch on %s',async fault=>{
+  const q=qualified();if(fault==='qualification revoked')q.runtime_eligible=false;if(fault==='foreign owner')q.credential.owner_id=id(92);
+  const request=vi.fn(async()=>q),client=new ConfiguredAnalystClient({request});
+  const selected=fault==='disabled model'?{...row,disabled:true}:row;
+  const selectedTurn=fault==='completed turn'?{...turn,status:'questions' as const}:fault==='foreign conversation'?{...turn,conversation_id:id(22)}:turn;
+  let checks=0;
+  await expect(client.invoke(selected,conversation,selectedTurn,()=>fault!=='session changed'||++checks===1)).rejects.toThrow();
+  expect(request.mock.calls.every(c=>c.length<2)).toBe(true);
+});

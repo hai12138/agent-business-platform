@@ -11,11 +11,12 @@ export function StructuredProposalDiff({record,proposal,review}:{record:RecordMo
 export function StructuredDefinitionDiff({before,after,sections,statement}:{before:BusinessBlueprint;after:BusinessBlueprint;sections:string[];statement:string}){
  return <StructuredReviewDiff review={reviewDefinitionDiff(before,after,sections)} statement={statement}/>;
 }
-export function StructuredReviewDiff({review,statement}:{review:DefinitionReview;statement:string}){
+export function StructuredReviewDiff({review,statement,customer=false}:{review:DefinitionReview;statement:string;customer?:boolean}){
  const {previous,next,sections}=review;
  if(!review.reviewable)return <Alert tone="red" title="差异待核实">{review.error}</Alert>;
- return <><Alert title={statement}>结构化建议尚未写入正式草稿。接受后通过服务验证并生成新 Revision；不会创建企业全局资源或授予角色。</Alert><div className="formal-diff spaced"><div><h3>当前定义</h3>{sections.map(section=><p className="spaced formal-code" key={section}><strong>{definitionLabels[section]}</strong><br/>{previous[section]}</p>)}</div><div><h3>变更后</h3>{sections.map(section=><p className="spaced formal-code" key={section}><strong>{definitionLabels[section]}</strong><br/>{next[section]}</p>)}</div></div><Alert title="影响范围">仅更新当前 Active Draft。未验证的必需依赖仍阻止冻结；已有版本保持不变。</Alert></>;
+ return <><Alert title={statement}>结构化建议尚未写入正式草稿。接受后通过服务验证并生成新 Revision；不会创建企业全局资源或授予角色。</Alert><div className="formal-diff spaced"><div><h3>当前定义</h3>{sections.map(section=><p className="spaced formal-code" key={section}><strong>{definitionLabels[section]}</strong><br/>{customer?customerDetail(previous[section]):previous[section]}</p>)}</div><div><h3>变更后</h3>{sections.map(section=><p className="spaced formal-code" key={section}><strong>{definitionLabels[section]}</strong><br/>{customer?customerDetail(next[section]):next[section]}</p>)}</div></div><Alert title="影响范围">仅更新当前 Active Draft。未验证的必需依赖仍阻止冻结；已有版本保持不变。</Alert></>;
 }
+function customerDetail(value:string){return value.replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi,'资源引用');}
 export function ProposalAcceptButton({reviewable,disabled=false,busy=false,onAccept,children}:{reviewable:boolean;disabled?:boolean;busy?:boolean;onAccept:()=>void;children:ReactNode}){
  const blocked=!reviewable||disabled||busy;
  return <Button disabled={blocked} busy={busy} onClick={()=>{if(!blocked)onAccept();}}>{children}</Button>;

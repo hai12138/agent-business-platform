@@ -1,18 +1,45 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { accessToken } from '../data/access';
 import type { AnalystConversation, AnalystMessage, AnalystProposal, AnalystResource, AnalystTurn } from '../data/analyst-contract';
 import { analystDraftDefinition, createAnalystWorkspace } from '../data/analyst-workspace';
 import type { BusinessReadiness } from '../data/business-workspace';
 import type { RecordModel } from '../data/contracts';
 import { platform } from '../data/service';
 import { navigate, useLocation } from '../ui/router';
+import { ConfiguredAnalystClient, modelExecutionMessage, type ModelQualification } from '../data/model-execution';
+import type { MetadataRecord, ModelConfiguration } from '../data/model-governance';
 
 const analyst = createAnalystWorkspace(platform);
+const configured = new ConfiguredAnalystClient(platform.http);
 const failure = (reason: unknown) => reason instanceof Error ? reason.message : '分析请求失败，输入已保留';
 
 /** HTTP only accepts Human input; delivery is independently owned by the selected repository. */
 export function useAnalystInterview() {
   const location = useLocation();
   const identifier = new URL(location, window.location.origin).searchParams.get('analyst');
+  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+  const api=platform.modeFor('businesses')==='api';
+  const [models,setModels]=useState<MetadataRecord<ModelConfiguration>[]>([]);
+  const [modelId,setModelId]=useState(()=>new URL(location,window.location.origin).searchParams.get('model')??'');
+  const [modelQualification,setModelQualification]=useState<ModelQualification>();
+  const [modelError,setModelError]=useState(''),[modelLoading,setModelLoading]=useState(api);
+  const [dispatchIssue,setDispatchIssue]=useState(false);
+  const model=models.find(row=>row.id===modelId);
+  const modelTarget=model?model.id+':'+model.revision:'';
+  const modelRef=useRef(modelTarget);modelRef.current=modelTarget;
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  useEffect(()=>{
+    if(!api)return;
+    let active=true;setModels([]);setModelQualification(undefined);setModelError('');setModelLoading(true);
+    void configured.models().then(rows=>{if(active)setModels(rows);}).catch(()=>{if(active)setModelError('无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(active)setModelLoading(false);});
+    return()=>{active=false;};
+  },[api,generation]);
+  useEffect(()=>{
+    let active=true;setModelQualification(undefined);setModelError('');
+    if(api&&model){setModelLoading(true);void configured.qualification(model).then(q=>{if(active)setModelQualification(q);}).catch(()=>{if(active)setModelError('未取得此模型的当前调用状态，请重新选择或到模型配置中检查。');}).finally(()=>{if(active)setModelLoading(false);});}
+    return()=>{active=false;};
+  },[api,generation,model?.id,model?.revision]);
   const [conversation, setConversation] = useState<AnalystConversation>();
   const [draft, setDraft] = useState<RecordModel>();
   const [messages, setMessages] = useState<AnalystMessage[]>([]);
@@ -26,6 +53,7 @@ export function useAnalystInterview() {
   const startKey = useRef(crypto.randomUUID());
   const pendingInput = useRef<{ intent: string; key: string } | undefined>(undefined);
   const confirmation = useRef<{ intent: string; key: string } | undefined>(undefined);
+  const sendLock=useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -50,7 +78,7 @@ export function useAnalystInterview() {
   }, [identifier, conversation?.id]);
 
   useEffect(() => {
-    if (!conversation || !turn || !['accepted', 'generating'].includes(turn.status)) return;
+    if (!conversation || !turn || dispatchIssue || !['accepted', 'generating'].includes(turn.status)) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
@@ -64,7 +92,7 @@ export function useAnalystInterview() {
     };
     timer = setTimeout(() => { void refresh(); }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [conversation, turn?.id, turn?.status]);
+  }, [conversation, turn?.id, turn?.status,dispatchIssue]);
 
   useEffect(() => {
     let active = true;
@@ -92,21 +120,43 @@ export function useAnalystInterview() {
   }, [conversation, draft?.revision]);
 
   async function send(name: string, text: string) {
-    if (busy || !text.trim()) return false;
+    if (busy || sendLock.current || !text.trim()) return false;
+    sendLock.current=true;
     setBusy(true); setError('');
+    const current=()=>mounted.current&&accessToken.snapshot()===generation&&(!api||modelRef.current===modelTarget);
     try {
+      if(api){
+        if(!model)throw new Error('请先选择已经完成连接测试的业务分析模型。');
+        const q=await configured.qualification(model);
+        if(!current())return false;
+        setModelQualification(q);
+        if(!q.runtime_eligible)throw new Error(modelExecutionMessage(q));
+      }
       const retained = conversation ?? await analyst.start({ name, goal: text, channel: 'web', idempotency_key: startKey.current });
       const business = draft ?? await platform.get('businesses', retained.business_id);
+      if(!current())return false;
       setConversation(retained); setDraft(business);
-      if (!conversation) navigate('/businesses/new?analyst=' + encodeURIComponent(retained.id), true);
+      if (!conversation) navigate('/businesses/new?analyst=' + encodeURIComponent(retained.id)+(api?'&model='+encodeURIComponent(modelId):''), true);
       const intent = JSON.stringify([retained.id, retained.revision, business.revision, text]);
       if (pendingInput.current?.intent !== intent) pendingInput.current = { intent, key: crypto.randomUUID() };
       const accepted = await analyst.send(retained, business.revision, text, pendingInput.current.key);
-      setTurn(accepted); setProposal(undefined); setMessages(await analyst.messages(retained));
+      if(!current())return false;
+      setTurn(accepted); setProposal(undefined);setDispatchIssue(false);setMessages(await analyst.messages(retained));
       pendingInput.current = undefined;
+      if(api&&model){
+        try{await configured.invoke(model,retained,accepted,current);}
+        catch{if(current()){setDispatchIssue(true);setError('说明已保存，但尚未确认模型调用结果。请读取分析状态或检查模型配置；不会重复发送本轮调用。');}}
+      }
       return true;
-    } catch (reason) { setError(failure(reason)); return false; }
-    finally { setBusy(false); }
+    } catch (reason) { if(current())setError(failure(reason)); return false; }
+    finally { sendLock.current=false;if(mounted.current)setBusy(false); }
+  }
+
+  async function readAnalysis(){
+    if(busy||!conversation||!turn)return;
+    setBusy(true);
+    try{const retained=await analyst.turn(conversation,turn.id);setTurn(retained);setMessages(await analyst.messages(conversation));if(retained.status!=='accepted'){setDispatchIssue(false);setError('');}}
+    catch(reason){setError(failure(reason));}finally{setBusy(false);}
   }
 
   async function decide(accept: boolean) {
@@ -142,5 +192,6 @@ export function useAnalystInterview() {
     finally { setBusy(false); }
   }
 
-  return { analyst, conversation, draft, setDraft, messages, turn, proposal, roles, readiness, error, busy, loading, send, decide, bindRole };
+  return { analyst, conversation, draft, setDraft, messages, turn, proposal, roles, readiness, error, busy, loading, send, decide, bindRole,
+    api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readAnalysis };
 }
