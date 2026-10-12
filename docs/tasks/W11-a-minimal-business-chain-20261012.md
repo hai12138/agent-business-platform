@@ -62,13 +62,15 @@ Real-Key display/recovery, live qualification, one bounded real generation,
 model output quality and Human visual acceptance remain unverified. The live
 API/Web services were not switched to this W11-a source.
 
-Tomorrow's shortest Human-led path is: sign in to the existing HTTPS UI;
-check the configured DeepSeek model and personally verify the saved-Key state;
-perform the separately approved single connection test only after confirming
-its current fee/admission bounds; open Create Business, select that model and
-send one short business description; read the retained Turn and Proposal; review
-its typed diff and missing resources; explicitly confirm only if correct; then
-open Business detail, refresh, and verify the same Revision and readiness gaps.
-Unknown results require reading the retained status, not resending. The existing
-approval bounds remain CNY 20 aggregate, one connection test, at most three
-Business generations and zero automatic retries.
+The current test policy expires at 22:06 on 2026-10-12 and has only one attempt
+remaining. Its earlier ceiling of CNY 20 aggregate, one connection test and at
+most three Business generations does not provide a usable window or multiple
+attempts tomorrow. No policy or budget is automatically renewed. Tomorrow's
+Human-led path first requires a newly authorized finite test window and exact
+attempt/fee bounds. Then sign in to the existing HTTPS UI, personally verify
+the saved-Key state, and perform only the calls admitted by that new window.
+For an admitted Business generation: open Create Business, select the model,
+send one short description, read the retained Turn and Proposal, review its
+typed diff and missing resources, explicitly confirm only if correct, then
+open Business detail and refresh to check the same Revision and readiness gaps.
+An unknown result requires reading the retained status, never a resend.
