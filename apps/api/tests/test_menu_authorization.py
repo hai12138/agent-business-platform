@@ -145,6 +145,19 @@ def test_shared_role_and_legacy_rules_are_not_rewritten():
     assert snapshot == (ordinary,)
 
 
+def test_menu_union_and_current_membership_revocation_preserve_deny_precedence():
+    principal, menu = fixture()
+    other_role = uuid4()
+    resource = ResourceFacts("model_registry", PermissionDomain.PLATFORM, uuid4(), "TEST")
+    combined = replace(principal, platform_roles=(other_role, menu.role_id))
+    assert decide(combined, (menu,), resource, "read").allowed
+    assert not decide(
+        replace(combined, platform_roles=(other_role,)), (menu,), resource, "read"
+    ).allowed
+    deny = replace(menu, id=uuid4(), role_id=other_role, effect=DecisionEffect.DENY)
+    assert decide(combined, (menu, deny), resource, "read").decision_code == "explicit_deny"
+
+
 @pytest.mark.parametrize(
     "scope", [DataScope.SELF_OWNED, DataScope.EXPLICIT_RESOURCES, DataScope.ORGANIZATION]
 )

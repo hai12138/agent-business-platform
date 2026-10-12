@@ -20,7 +20,7 @@ import psycopg
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from test_access_http import SecuredHttp, SyntheticVerifier
+from test_access_http import SecuredHttp, SyntheticVerifier, access_request
 from test_access_http import secured as secured
 from test_access_postgres import DSN
 from test_access_postgres import database as database
@@ -178,6 +178,64 @@ def request(
             return response.status, json.load(response)
     except HTTPError as error:
         return error.code, json.load(error)
+
+
+def test_direct_model_api_rechecks_menu_roles_and_current_revocation(
+    origin: str, scenario: Scenario
+) -> None:
+    secured = scenario.secured
+    identity = create(origin)["id"]
+    path = "model-registry/" + identity
+    scenario.grant(())
+    assert access_request(secured.app, "GET", "/v1/" + path)[0] == 401
+    assert request(origin, path)[0] == 403
+    assert request(origin, path, token="admin-token")[0] == 403
+    assert request(origin, "model-registry")[1]["items"] == []
+
+    menu_role = secured.roles.create_role(code="http-model-menu", name="HTTP model menu")
+    secured.roles.assign_user(menu_role.id, secured.reader_id)
+    menu_policy = PermissionPolicy(
+        uuid4(),
+        menu_role.id,
+        PermissionDomain.PLATFORM,
+        "access",
+        "menu_models",
+        DecisionEffect.ALLOW,
+        environment="TEST",
+    )
+    secured.store.replace_role_policies(
+        PermissionDomain.PLATFORM,
+        menu_role.id,
+        (menu_policy,),
+        expected_version=secured.store.policy_snapshot().version,
+        actor_id=secured.admin_id,
+    )
+    assert request(origin, path)[0] == 200
+    assert any(row["id"] == identity for row in request(origin, "model-registry")[1]["items"])
+
+    secured.store.replace_role_policies(
+        PermissionDomain.PLATFORM,
+        menu_role.id,
+        (),
+        expected_version=secured.store.policy_snapshot().version,
+        actor_id=secured.admin_id,
+    )
+    assert request(origin, path)[0] == 403
+    assert request(origin, "model-registry")[1]["items"] == []
+    scenario.grant(
+        (
+            PermissionPolicy(
+                uuid4(),
+                scenario.role,
+                PermissionDomain.PLATFORM,
+                "access",
+                "installation_admin",
+                DecisionEffect.ALLOW,
+                environment="TEST",
+            ),
+        )
+    )
+    assert request(origin, path)[0] == 200
 
 
 def create(origin: str) -> dict[str, Any]:
