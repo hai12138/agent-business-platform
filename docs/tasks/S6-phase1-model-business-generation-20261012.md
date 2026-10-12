@@ -2,7 +2,8 @@
 
 Status: PASS_WITH_LIMITATIONS for the authorized source and synthetic closure.
 The final fact-based Business browser, affected units, lint, typechecks and build pass.
-Persistent activation, real Provider generation and Human acceptance remain pending.
+Local persistent activation passed under the later explicit approval.
+Real Provider generation, real-Key recovery and Human acceptance remain pending.
 Sole writer on `codex/s6-c5-runtime-20261008`.
 Start HEAD: `eacc5748dbd7ba69c4d9ddeeadc7fa06bdf4b0a2`.
 
@@ -282,3 +283,58 @@ connection test and three Business generations, zero retries, conservative input
 reserves and usage accounting. No Key is supplied yet. The Human enters it through the
 ready HTTPS form; the agent never reads, fills, submits or migrates that Key. No real model
 request is authorized before that user step and exact execution admission is established.
+
+
+## Actual bounded persistent activation — 2026-10-12
+
+Code checkpoint: `9ee4dafe9d254cc8d94dbbbe8e0bb4dec3db162b` (the thirteen owned paths).
+The Human-confirmed private configuration authenticated a fresh host TCP connection
+to the exact approved Mac platform database. No old password was requested or reused;
+container trust was not substituted for host authentication.
+
+Ignored evidence: `.local/model-persistent-key-20261011/rollout/`.
+
+- `host-tcp.json` and `backup-restore.json`: PASS. The protected database dump is
+  1,419,480 bytes, SHA-256
+  `e0124d5717d69993bb9c8a31196c45a895a676f94d50dd84cff1f15344592aef`.
+  A new retained isolated restore matched all 174 table record fingerprints and
+  schema/ACL, with only the four previously verified equivalent AND-parenthesis
+  normalizations. Rollout directory 0700, dump 0600.
+- `dependencies-installed.json`: only locked cryptography50.0.2/cffi2.1.1/pycparser3.11
+  official Mac wheels added; all 28 existing API package versions unchanged.
+- `master-created.json`: dedicated approved external master and independent backup,
+  CSPRNG 32-byte key, UUID, closed schema, owner-private 0700/0600, regular single-link
+  files with independent inodes. Non-overwrite and internal equality/reader validation
+  passed; no secret value or secret-derived digest was printed or committed.
+- `restore-0072.json`, then `target-0072.json`: exactly 0072 SHA-256
+  `85ad1fc045b9c9cc0f2161770a1383c3e2f14d78c2b74ffedb1ff9110678f0d0`
+  applied first in the restored fixture and then the approved target. All 174 existing
+  table/row fingerprints unchanged; new encrypted-material table empty; historical
+  generations remain process_memory. No other pending migration or down ran.
+- `store-factory-preflight.json`, `api-switch.json`: explicit EncryptedCredentialStore
+  selection passed before stopping the old API. One switch through the same closed
+  local-state start entry, with a fresh scoped approval record and explicit master path.
+  API PID 69201 became 96704 (launcher96703); Web38903 retained. New server command,
+  owner and sole listener verified. CA-verified API/Web/proxy/identity health all200;
+  three anonymous protected routes401 with no-store; current public Web source verified.
+  OpenAPI supports both storage modes; the actual factory/launch evidence establishes
+  selection, rather than inferring live storage from a schema enum alone.
+- `protection-after-activation.json`: all 46 protected contents/statuses and all nine
+  other available worktree HEAD/status hashes unchanged, eleven registrations retained.
+  No push, PR, reset, cleanup, grant or unrelated service/container change.
+
+This establishes local schema, private master/dependency configuration and serving
+backend activation. It does not establish real-Key restart recovery, real Provider
+connectivity, monetary execution admission, model quality or Human visual acceptance.
+The process was not given provider/probe/model-execution policy flags; no Provider,
+Analyst or historical queue was enabled by this activation and no real model request
+was sent. Old volatile Keys were neither read nor migrated; the Human re-enters the
+Key through the current HTTPS model form and verifies its encrypted-storage status.
+
+Safe handoff flow: login, open existing model configuration, choose the intended
+DeepSeek/deepseek-flash configuration, enter Key personally and save. Saving makes
+no model request. Blank edits preserve only valid current material, so an old volatile
+binding still requires re-entry. Actual calls await the user-provided Key and exact
+execution policy/egress/token/usage accounting for CNY20 aggregate, one connection plus
+at most three Business generations and zero retries. No such real call is claimed.
+The parent receives this task's ordinary final reply; no cross-thread tool is used.
