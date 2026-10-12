@@ -2,7 +2,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
-import type {CredentialState} from '../data/model-credentials';
+import {credentialTargetAllows,type CredentialState} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {CredentialControls,RealModelCredentials} from './RealModelCredentials';
 import {RealModelRegistry} from './RealModelRegistry';
@@ -21,14 +21,17 @@ function buttonDisabled(markup:string,label:string){
 afterEach(()=>{reads.rows=[];accessToken.clear();});
 
 describe('disabled TEST model credential controls',()=>{
-  it('keeps the actual registry management entry reachable for a disabled current TEST revision',()=>{
+  it('keeps unified metadata editing reachable for a disabled current TEST revision without the removed credential panel',()=>{
     reads.rows=[row];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
-    expect(buttonDisabled(markup,'API Key 与连接测试')).toBe(false);
-    expect(markup.indexOf('API Key 与连接测试')).toBeLessThan(markup.indexOf('模型注册表'));
+    expect(buttonDisabled(markup,'编辑配置')).toBe(false);
+    expect(markup).toContain('此模型已停用，不能发起连接测试');
+    expect(markup).not.toContain('API Key 与连接测试');
   });
-  it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as const}}])('keeps historical and PROD registry entry disabled %o',patch=>{
-    reads.rows=[{...row,...patch}];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
-    expect(buttonDisabled(markup,'API Key 与连接测试')).toBe(true);
+  it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as const}}])('keeps historical and PROD targets out of credential actions %o',patch=>{
+    const target={...row,...patch};reads.rows=[target];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
+    expect(credentialTargetAllows(target,'read')).toBe(false);
+    expect(buttonDisabled(markup,'编辑配置')).toBe(false);
+    expect(markup).not.toContain('API Key 与连接测试');
   });
   it('renders enabled read and revoke alongside disabled provision for the retained unavailable binding',()=>{
     const markup=renderToStaticMarkup(createElement(CredentialControls,controls));

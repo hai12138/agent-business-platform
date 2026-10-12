@@ -29,10 +29,13 @@ from .domain import (
     ConnectionTestRecord,
     CredentialBinding,
     CredentialError,
+    CredentialRevealStatus,
     CredentialState,
     CredentialStatus,
     ProvisionCredential,
     RequestConnectionTest,
+    RevealCredential,
+    RevealedCredential,
     RevokeCredential,
     SyntheticProbe,
     SyntheticResult,
@@ -55,11 +58,16 @@ class ModelCredentialService:
         authority: CredentialAuthority,
         store: CredentialStore,
         transport: SyntheticConnectionTransport | None = None,
+        *,
+        reveal_enabled: bool = False,
     ) -> None:
+        if type(reveal_enabled) is not bool:
+            raise CredentialError("credential_store_configuration")
         if transport is not None and transport.evidence_kind != "synthetic_transport":
             raise CredentialError("connection_test_unconfigured")
         self.repository, self.authority, self.store = repository, authority, store
         self._transport = transport
+        self._reveal_enabled = reveal_enabled
         self._provider: ProviderExecutionService | None = None
         self._provider_admissions: Mapping[UUID, UUID] = MappingProxyType({})
         self._provider_eligibility: Callable[[UUID, UUID], bool] | None = None
@@ -211,6 +219,85 @@ class ModelCredentialService:
                 subject, registry_id, binding.owner_id if binding else None, trace, operation="read"
             )
             return self._state(record, binding)
+
+    def _reveal_authority(self, registry: UUID, owner: UUID, actor: Subject, trace: UUID) -> None:
+        self._require(actor, registry, owner, trace, operation="use")
+        self.authority.require(actor, "model_registry", "update", registry, owner, trace)
+
+    def reveal_status(
+        self, registry_id: UUID, actor: Subject, trace: UUID
+    ) -> CredentialRevealStatus:
+        """Metadata only: never activates, resolves or decrypts credential material."""
+        with self.repository.transaction():
+            record, binding = self._current(registry_id)
+            self._require(
+                actor, registry_id, binding.owner_id if binding else None, trace, operation="read"
+            )
+            status: Literal["missing", "stored", "revoked", "expired", "unavailable"] = "missing"
+            allowed = False
+            if binding:
+                status = "unavailable"
+                if binding.revoked:
+                    status = "revoked"
+                elif binding.expires_at is not None and binding.expires_at <= self.store.clock():
+                    status = "expired"
+                elif (
+                    self._matches(record, binding)
+                    and self.repository.committed_binding(binding.generation) == binding
+                    and binding.storage == self.store.storage
+                    and binding.session_id == self.store.session_id
+                ):
+                    status = "stored"
+                if self._reveal_enabled and status == "stored":
+                    try:
+                        self._reveal_authority(registry_id, binding.owner_id, actor, trace)
+                        allowed = True
+                    except (AccessDeniedError, CredentialError):
+                        pass
+            return CredentialRevealStatus(
+                registry_id=record.id,
+                registry_revision=record.revision,
+                generation=binding.generation if binding else None,
+                status=status,
+                feature_enabled=self._reveal_enabled,
+                reveal_allowed=allowed,
+            )
+
+    def reveal(
+        self, registry_id: UUID, request: RevealCredential, actor: Subject, trace: UUID
+    ) -> RevealedCredential:
+        """The separately enabled explicit owner response is not a Provider dispatch."""
+        if not self._reveal_enabled:
+            raise CredentialError("credential_reveal_unconfigured")
+        if request.confirmed is not True:
+            raise CredentialError("credential_denied")
+        with self.repository.transaction():
+            record, binding = self._current(registry_id)
+            if binding is None:
+                raise CredentialError("credential_unavailable")
+            self._reveal_authority(registry_id, binding.owner_id, actor, trace)
+            binding = self.use_binding(
+                registry_id, request.expected_revision, request.generation, actor, trace
+            )
+            secret = self.store.resolve(binding)
+            # Keep the security latch, and fail closed if state/authority changes during resolution.
+            current_record, current_binding = self._current(registry_id)
+            self._reveal_authority(registry_id, binding.owner_id, actor, trace)
+            if (
+                current_binding != binding
+                or not self._matches(current_record, binding)
+                or binding.revoked
+                or binding.expires_at is not None
+                and binding.expires_at <= self.store.clock()
+                or self.repository.committed_binding(binding.generation) != binding
+            ):
+                raise CredentialError("credential_unavailable")
+            return RevealedCredential(
+                registry_id=record.id,
+                registry_revision=record.revision,
+                generation=binding.generation,
+                secret=secret,
+            )
 
     def use_binding(
         self,

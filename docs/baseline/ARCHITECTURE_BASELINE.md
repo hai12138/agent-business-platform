@@ -1,5 +1,11 @@
 # Architecture Baseline
 
+CR-S6-MODEL-REVEAL-001 permits only a separately enabled, owner-authorized response
+that reads the exact current encrypted model Key for display when its editor opens.
+Normal model and credential routes remain non-secret; no browser persistence, grant,
+provider call or credential lifecycle mutation follows from this read. See
+`contracts/model-key-reveal.v1.md`.
+
 CR-S6-MODEL-PERSISTENT-KEY-003 adds an explicit encrypted PostgreSQL credential store
 using PyCA AES-256-GCM and a separately managed owner-private installation key. Exact
 owner/revision/generation and existing authority gates remain. Legacy memory records

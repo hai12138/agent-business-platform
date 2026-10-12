@@ -5,7 +5,8 @@ it does not change historical revisions or automatically migrate an installation
 
 All routes use existing authenticated Human sessions, bounded 16 KiB closed JSON,
 HTTPS, no-store/no-cache, current owner/menu/DENY checks and redacted errors. Secret
-values are write-only password inputs and never returned, logged or persisted.
+values are write-only password inputs and never returned or logged by ordinary routes.
+The separately enabled owner-only editor response is specified in `model-key-reveal.v1.md`.
 
 - POST `/v1/model-registry/configuration`: configuration, optional secret. Creates
   metadata, optionally provisions a Key, returns MetadataRecord (201).

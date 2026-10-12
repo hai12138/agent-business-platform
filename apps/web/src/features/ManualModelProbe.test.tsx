@@ -19,9 +19,10 @@ function button(node:ReactNode,label:string){return elements(node).find(e=>e.typ
 async function flush(){for(let i=0;i<12;i++)await Promise.resolve();}
 beforeEach(()=>{h.slots=[];h.cursor=0;accessToken.accept('synthetic-probe-test',600);});
 afterEach(()=>{vi.restoreAllMocks();accessToken.clear();});
-it('rejects unsupported protocols, models, addresses and non-Chat configurations',()=>{
+it('rejects unsupported protocols, addresses and non-Chat configurations while leaving model approval to the server',()=>{
   expect(supportsManualProbe(row.configuration)).toBe(true);
-  for(const change of [{provider:'OpenAI-compatible'},{model_id:'other-model'},{endpoint:'https://other.invalid'},{type:'Embedding' as const},{environment:'PROD' as const}])expect(supportsManualProbe({...row.configuration,...change})).toBe(false);
+  for(const change of [{provider:'OpenAI-compatible'},{endpoint:'https://other.invalid'},{type:'Embedding' as const},{environment:'PROD' as const}])expect(supportsManualProbe({...row.configuration,...change})).toBe(false);
+  expect(supportsManualProbe({...row.configuration,model_id:'other-model'})).toBe(true);
 });
 it('rejects forged, stale, excessive or mismatched quote fields',()=>{
   expect(readProbeQuote(quote(),row,state).offer.attempts).toBe(1);

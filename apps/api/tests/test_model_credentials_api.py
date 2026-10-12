@@ -634,6 +634,8 @@ def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
         "/v1/model-registry/{identity}/connection-tests/qualification": {"get"},
         "/v1/model-registry/{identity}/connection-tests/invoke": {"post"},
         "/v1/model-registry/{identity}/credential": {"get", "post"},
+        "/v1/model-registry/{identity}/credential/reveal-status": {"get"},
+        "/v1/model-registry/{identity}/credential/reveal": {"post"},
         "/v1/model-registry/{identity}/credential/revoke": {"post"},
         "/v1/model-registry/{identity}/connection-tests": {"post"},
         "/v1/model-registry/{identity}/connection-tests/offer": {"get"},

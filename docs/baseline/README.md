@@ -1,5 +1,9 @@
 # Canonical Baseline
 
+CR-S6-MODEL-REVEAL-001 and the Human's editor-reopen clarification permit an owner-only,
+separately enabled saved-Key display in the existing model editor. See
+`contracts/model-key-reveal.v1.md`; live activation remains separate.
+
 CR-S6-MODEL-PERSISTENT-KEY-003 approves encrypted persistent model credentials and
 same-form save/preflight before explicit test confirmation. Actual master-key creation
 and deployment remain separately gated. See `contracts/model-credentials-persistent.v1.md`.

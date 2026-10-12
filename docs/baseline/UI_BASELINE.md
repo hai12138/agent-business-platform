@@ -1,5 +1,11 @@
 # UI and Figma Baseline
 
+The approved owner-only saved-Key exception displays the complete current Key when its
+configuration editor opens. The read-only display and blank replacement input are separate;
+closing the editor clears browser display state without deleting the encrypted server Key.
+Current-session, model, revision, generation and dirty-input guards apply. The exception
+adds no route or navigation. See `contracts/model-key-reveal.v1.md`.
+
 Approved CR-S6-MODEL-FORM-002 replaces the separate model credential/probe panel with
 the existing create/edit form: optional password, save, visible bounded test conditions,
 and one explicit test button. Default technical call settings are created automatically

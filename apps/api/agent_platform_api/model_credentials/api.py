@@ -42,15 +42,21 @@ from .configuration import ModelConfigurationService, SaveConfiguration
 from .domain import (
     ConnectionTest,
     CredentialError,
+    CredentialRevealStatus,
     CredentialState,
     ProvisionCredential,
     RequestConnectionTest,
+    RevealCredential,
     RevokeCredential,
 )
 from .service import ModelCredentialService
 
 MAX_REQUEST_BYTES = 16_384
-_PRIVATE_HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+_PRIVATE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+}
 
 
 class CredentialApiError(BaseModel):
@@ -305,6 +311,26 @@ def _request_schema(model: type[BaseModel]) -> dict[str, Any]:
 @router.get("/{identity}/credential", response_model=CredentialState)
 async def credential(identity: UUID, actor: Actor, service: Service) -> CredentialState:
     return await run_in_threadpool(service.state, identity, actor, uuid4())
+
+
+@router.get("/{identity}/credential/reveal-status", response_model=CredentialRevealStatus)
+async def credential_reveal_status(
+    identity: UUID, actor: Actor, service: Service
+) -> CredentialRevealStatus:
+    return await run_in_threadpool(service.reveal_status, identity, actor, uuid4())
+
+
+@router.post("/{identity}/credential/reveal", openapi_extra=_request_schema(RevealCredential))
+async def reveal_credential(
+    identity: UUID, request: Request, actor: Actor, service: Service
+) -> JSONResponse:
+    command = await _command(request, RevealCredential)
+    result = await run_in_threadpool(service.reveal, identity, command, actor, uuid4())
+    # The only explicit plaintext serialization boundary; generic DTO dumps exclude it.
+    return JSONResponse(
+        content=result.model_dump(mode="json") | {"secret": result.secret.get_secret_value()},
+        headers=_PRIVATE_HEADERS,
+    )
 
 
 @router.post(

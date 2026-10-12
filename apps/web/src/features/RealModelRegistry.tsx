@@ -9,6 +9,7 @@ import {Link,navigate,useLocation} from '../ui/router';
 import {ModelRegistryView} from './ModelRegistryView';
 import {ModelEnableAction} from './ModelEnableAction';
 import {ModelFormConnection} from './ModelFormConnection';
+import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
 import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
@@ -32,7 +33,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const [touched,setTouched]=useState<Partial<Record<keyof ModelConfiguration|'reason',boolean>>>({}),[submitted,setSubmitted]=useState(false);
   const saveLock=useRef(false),secretInput=useRef<HTMLInputElement>(null);
   const [secretDirty,setSecretDirty]=useState(false);
-  const secureKey=window.isSecureContext&&window.location.protocol==='https:';
+  const secureKey=typeof window!=='undefined'&&window.isSecureContext&&window.location.protocol==='https:';
   const touch=(field:keyof ModelConfiguration|'reason')=>setTouched(previous=>({...previous,[field]:true}));
   const fieldErrors=modelConnectionFieldErrors(form);
   const visibleErrors=Object.fromEntries(Object.entries(fieldErrors).filter(([key])=>submitted||touched[key as keyof ModelConfiguration]));
@@ -78,9 +79,10 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         <p className="muted model-config-intro">保存配置后可在此测试；API Key 可稍后补充。</p>
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
         <Field label="协议" hint="仅此适配器已实现；供应商型号还须与批准的服务器配置精确匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
-        <Field label="API Key（可选）" hint="编辑时留空保留已有 Key；输入不会回显。保存后显示服务端实际存储方式。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" maxLength={4096} disabled={!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
+        {editing&&credentialTargetAllows(editing,'read')&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
+        <Field label="API Key（可选）" hint="更换输入框始终为空；留空保留服务端已保存的 Key，输入新值后旧测试结果立即失效。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新 Key 以更换':'输入 API Key'} maxLength={4096} disabled={!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API Key。</Alert>}
-        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} saving={busy} onSaveForTest={()=>save(true)} onRevoked={async()=>{const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API Key 已撤销并删除存储材料；可在当前表单输入新的 Key。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
+        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} saving={busy} onSaveForTest={()=>save(true)} onRevoked={async()=>{const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API Key 已撤销并删除存储材料；可在当前表单输入新的 Key。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击先保存并检查当前配置；显示目标和费用后，由您确认发送一次测试。</p></>}
         <div className="model-config-summary"><span>{form.environment} · {form.type==='Chat'?'对话模型':form.type} · {form.location==='cloud'?'云端':'本地'}</span><span>配置草稿 · 未验证</span></div>
         <Disclosure title="高级设置（环境、模型类型）">
