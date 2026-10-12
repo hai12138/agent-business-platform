@@ -26,7 +26,7 @@ it('retains explicit 403 denial while other independent windows succeed', async 
 it('keeps network, missing routes and validation failures distinct from successful zero rows', async () => {
   for (const error of [new DataError('network', 'private'), new HttpResponseError(404, 'not_found', 'private'), new Error('private')]) {
     const data = await setup({ agents: async () => { throw error; } }).service.load();
-    expect(data.agents).toEqual({ status: 'error', message: expect.stringContaining('未将失败结果计为零') }); expect(JSON.stringify(data)).not.toContain('private');
+    expect(data.agents).toEqual({ status: 'error', message: '暂无法加载此区域的数据，请重试。' }); expect(JSON.stringify(data)).not.toContain('private');
   }
 });
 it('preserves sparse cursors without fetching, inferring completion, or collecting global totals', async () => {

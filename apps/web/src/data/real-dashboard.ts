@@ -33,7 +33,7 @@ async function read<T>(operation: () => Promise<T>): Promise<DashboardRead<T>> {
   catch (error) {
     if (error instanceof HttpResponseError && error.status === 403) return { status: 'denied', message: '当前账号没有此区域的读取权限（403）。请联系管理员按所需范围授权。' };
     if (error instanceof DataError && error.code === 'permission') return { status: 'denied', message: '身份或权限校验未通过，请重新验证当前会话。' };
-    return { status: 'error', message: '此区域读取失败，未将失败结果计为零。请重试。' };
+    return { status: 'error', message: '暂无法加载此区域的数据，请重试。' };
   }
 }
 function business(record: RecordModel): DashboardBusiness {

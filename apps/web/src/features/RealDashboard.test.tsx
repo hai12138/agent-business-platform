@@ -13,15 +13,17 @@ function task(node: string, candidate: string, state: RuntimeTask['state'] = 'un
 it('retains the formal regions with explicit unavailable aggregate metrics and bounded windows', () => {
   const html = render(); for (const title of ['工作台', '我的待办', '业务进展', 'Agent 概况', '运行概况', '最近变更', '待接入数据需求', '知识需求提醒']) expect(html).toContain(title);
   for (const style of ['f9-dashboard', 'dashboard-main', 'dashboard-bottom', 'metrics']) expect(html).toContain(style);
-  expect(html).toContain('最多 100 条'); expect(html).toContain('不是全量统计'); expect(html).toContain('尚未提供全局告警查询'); expect(html).toContain('尚未提供真实发布汇总'); expect(html).not.toContain('良好');
+  expect(html).toContain('最多 100 条'); expect(html).toContain('本页数量不是全部记录的总数'); expect(html).toContain('全局告警查询尚未开放'); expect(html).toContain('发布统计暂不可用'); expect(html).not.toContain('良好');
+  expect(html).toContain('暂无法获取的数据以“—”显示'); expect(html).toContain('整体健康状态：暂无法获取');
+  expect(html).not.toMatch(/授权读取窗口|不作推断|真实发布汇总|API Contract|Mock|Hybrid|待接入与验收/);
 });
 it('makes denial visible in its region without replacing it with an empty success or hiding other regions', () => {
   const value = data(); value.businesses = { status: 'denied', message: '业务读取拒绝（403）' };
-  const html = render(value); expect(html).toContain('业务读取拒绝（403）'); expect(html).not.toContain('当前窗口没有可见业务'); expect(html).toContain('TEST 工作流部署：0'); expect(html).toContain('Agent 概况');
+  const html = render(value); expect(html).toContain('业务读取拒绝（403）'); expect(html).not.toContain('本页暂无可见业务'); expect(html).toContain('测试环境工作流部署：0'); expect(html).toContain('Agent 概况');
 });
 it('uses the verified subject for own candidate tasks and does not display another user or completed tasks', () => {
   const value = data(); value.tasks = { status: 'ok', value: { items: [task('my-task', actor), task('other-task', 'u1'), task('completed-task', actor, 'completed')], next_cursor: 'secret-cursor-not-for-display' } };
-  const html = render(value); expect(html).toContain('my-task'); expect(html).not.toContain('other-task'); expect(html).not.toContain('completed-task'); expect(html).not.toContain('private-engine'); expect(html).not.toContain('secret-cursor'); expect(html).toContain('后续仍有读取窗口');
+  const html = render(value); expect(html).toContain('my-task'); expect(html).not.toContain('other-task'); expect(html).not.toContain('completed-task'); expect(html).not.toContain('private-engine'); expect(html).not.toContain('secret-cursor'); expect(html).toContain('更多记录请进入对应列表查看');
 });
 it.each(['unclaimed', 'assigned', 'in_progress'] as const)('shows a candidate task only before claim: %s', state => {
   const value = data(); value.tasks = { status: 'ok', value: { items: [task('candidate-window-task', actor, state)], next_cursor: null } };
@@ -43,9 +45,9 @@ it.each([
 });
 it('does not interpret confirmed requirements as satisfied knowledge or production readiness', () => {
   const value = data(); value.businesses = { status: 'ok', value: [{ id: actor, name: 'Contract review', description: 'Review evidence', revision: 4, updatedAt: '2026-10-09T00:00:00Z', needs: [{ id: actor, description: 'Need governing policy', kind: 'knowledge_asset', mandatory: true, confirmed: true }] }] };
-  const html = render(value); expect(html).toContain('Need governing policy'); expect(html).toContain('需求声明已确认'); expect(html).toContain('需求确认不代表知识已满足'); expect(html).not.toMatch(/Test Ready|Production Ready/); expect(html).toContain('/resources/requirements?business=');
+  const html = render(value); expect(html).toContain('Need governing policy'); expect(html).toContain('需求声明已确认'); expect(html).toContain('确认需求后仍须核验知识是否满足'); expect(html).not.toMatch(/Test Ready|Production Ready/); expect(html).toContain('/resources/requirements?business=');
 });
 it('does not convert runtime read errors into zero activity or health', () => {
   const value = data(); value.instances = { status: 'error', message: '实例读取失败' }; value.deployments = { status: 'denied', message: '部署拒绝（403）' };
-  const html = render(value); expect(html).toContain('实例读取失败'); expect(html).toContain('部署拒绝（403）'); expect(html).not.toContain('活动业务实例：0'); expect(html).not.toContain('TEST 工作流部署：0');
+  const html = render(value); expect(html).toContain('实例读取失败'); expect(html).toContain('部署拒绝（403）'); expect(html).not.toContain('活动业务实例：0'); expect(html).not.toContain('测试环境工作流部署：0');
 });
