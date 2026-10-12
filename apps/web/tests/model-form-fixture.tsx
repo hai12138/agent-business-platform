@@ -11,7 +11,7 @@ import '../src/ui/workspaces.css';
 const id=(n:number)=>'a8820000-0000-4000-8000-'+String(n).padStart(12,'0');
 const stamp=new Date().toISOString();
 const row:MetadataRecord<ModelConfiguration>={id:id(1),revision:1,selected_revision:1,disabled:false,configuration:{...initialModelConfiguration(),name:'Fixture model'},verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id(90),trace_id:id(91),reason:'Synthetic fixture',created_at:stamp,updated_at:stamp};
-const fixture={rows:[] as typeof row[],calls:[] as {path:string;method:string;hasSecret:boolean}[],hasKey:false,savedKey:'',passed:false,confirms:0,pollReads:0,revealReads:0,revealDelayMs:0,mode:'pass',persistent:true,runtimeReady:true,revoked:false,replaceSession:()=>accessToken.accept('synthetic-replacement-session',600)};
+const fixture={rows:[] as typeof row[],calls:[] as {path:string;method:string;hasSecret:boolean}[],hasKey:false,savedKey:'',passed:false,confirms:0,pollReads:0,revealReads:0,revealDelayMs:0,statusDelayMs:0,statusMode:'stored' as 'stored'|'rejected'|'403'|'404'|'featureoff'|'nonowner',mode:'pass',persistent:true,runtimeReady:true,revoked:false,replaceSession:()=>accessToken.accept('synthetic-replacement-session',600)};
 declare global{interface Window{modelFormFixture:typeof fixture}}
 window.modelFormFixture=fixture;
 const nativeFetch=window.fetch.bind(window);
@@ -31,7 +31,12 @@ window.fetch=async(input,init)=>{
  if(path.endsWith('/revisions'))return Response.json({items:[row],next_offset:null});
  const generation=id(10+row.revision);
  const credential={registry_id:row.id,registry_revision:row.revision,credential_reference:fixture.hasKey?`credential://${fixture.persistent?'encrypted':'test-memory'}/${id(80)}/${generation}`:null,generation:fixture.hasKey?generation:null,owner_id:fixture.hasKey?id(90):null,status:fixture.revoked?'revoked':fixture.hasKey?'available':'missing',expires_at:fixture.hasKey&&!fixture.persistent?new Date(Date.now()+600000).toISOString():null,storage:fixture.persistent?'encrypted_postgres':'process_memory',test_admission:'provider'};
- if(path.endsWith('/credential/reveal-status'))return Response.json({registry_id:row.id,registry_revision:row.revision,generation:credential.generation,status:fixture.hasKey?'stored':'missing',feature_enabled:true,reveal_allowed:fixture.hasKey});
+ if(path.endsWith('/credential/reveal-status')){
+  if(fixture.statusDelayMs)await new Promise(resolve=>setTimeout(resolve,fixture.statusDelayMs));
+  if(fixture.statusMode==='rejected')throw new Error('synthetic status request failed');
+  if(fixture.statusMode==='403'||fixture.statusMode==='404')return Response.json({code:'synthetic_denial'},{status:Number(fixture.statusMode)});
+  return Response.json({registry_id:row.id,registry_revision:row.revision,generation:credential.generation,status:fixture.hasKey?'stored':'missing',feature_enabled:fixture.statusMode!=='featureoff',reveal_allowed:fixture.hasKey&&fixture.statusMode==='stored'});
+ }
  if(path.endsWith('/credential/reveal')){fixture.revealReads++;if(fixture.revealDelayMs)await new Promise(resolve=>setTimeout(resolve,fixture.revealDelayMs));return Response.json({registry_id:row.id,registry_revision:row.revision,generation,secret:fixture.savedKey});}
  if(path.endsWith('/credential/revoke')){fixture.revoked=true;fixture.passed=false;row.revision++;row.selected_revision=row.revision;return Response.json({...credential,status:'revoked',registry_revision:row.revision});}
  if(path.endsWith('/offer')&&!fixture.runtimeReady)return Response.json({code:'probe_runtime_not_loaded'},{status:503});

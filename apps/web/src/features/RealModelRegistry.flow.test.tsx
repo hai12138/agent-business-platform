@@ -7,6 +7,7 @@ import {Button,Field,Modal,PageHeader} from '../ui/components';
 import {RegistrySession,ModelConnectionFields} from './RealModelRegistry';
 import {RealModelCredentials} from './RealModelCredentials';
 import {ModelFormConnection} from './ModelFormConnection';
+import {SavedModelKey} from './SavedModelKey';
 import {initialModelConfiguration,initialModelReason,applyModelProviderPreset,modelConnectionFieldErrors} from './model-provider-presets';
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,rows:[] as unknown[],reload:vi.fn(),navigate:vi.fn()}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useEffect:()=>undefined}));
@@ -40,7 +41,7 @@ it('single-flights the unified save and retains exactly the returned registry an
   click(node,'保存配置');click(node,'保存配置');expect(save).toHaveBeenCalledExactlyOnceWith(initialModelConfiguration(),'',undefined);
   expect(elements(view()).find(e=>e.type===Modal)!.props.dismissible).toBe(false);
   const result={...saved(),revision:3,selected_revision:3};late.resolve(result);await flush();
-  expect(elements(view()).find(e=>e.type===ModelFormConnection)!.props.row).toEqual(result);expect(h.reload).toHaveBeenCalledOnce();
+  expect(elements(view()).find(e=>e.type===ModelFormConnection)!.props.row).toEqual(result);expect(elements(view()).find(e=>e.type===SavedModelKey)!.props.row).toEqual(result);expect(h.reload).toHaveBeenCalledOnce();
 });
 it('cancel never saves and reopening resets uncommitted values and validation',()=>{
   const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration');change(open(),{name:'unsaved',endpoint:''});click(view(),'取消');expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(false);
@@ -56,7 +57,7 @@ it('preserves draft after a conflict without claiming success or entering the ke
   vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockRejectedValue(new DataError('conflict','409 conflict'));change(open(),{name:'keep my draft'});click(view(),'保存配置');await flush();const node=view();expect((fields(node).props.form as ModelConfiguration).name).toBe('keep my draft');expect(elements(node).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);
 });
 it('PROD creation remains metadata only and never opens TEST key entry',async()=>{
-  const record={...saved(),configuration:{...initialModelConfiguration(),environment:'PROD' as const}};vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(record);change(open(),{environment:'PROD'});click(view(),'保存配置');await flush();expect(elements(view()).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);
+  const record={...saved(),configuration:{...initialModelConfiguration(),environment:'PROD' as const}};vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(record);change(open(),{environment:'PROD'});click(view(),'保存配置');await flush();expect(elements(view()).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);expect(elements(view()).some(e=>e.type===SavedModelKey)).toBe(true);
 });
 it('applies declared defaults without overwriting custom existing endpoints or models',()=>{
   const original=initialModelConfiguration();expect(applyModelProviderPreset(original,'OpenAI-compatible')).toMatchObject({provider:'OpenAI-compatible',model_id:'',endpoint:''});
