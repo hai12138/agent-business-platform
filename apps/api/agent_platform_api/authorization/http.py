@@ -37,14 +37,21 @@ def _credential_path(path: str) -> bool:
 def _credential_route(method: str, path: str) -> bool:
     root = r"/v1/model-registry/[^/]+"
     return (
-        method == "POST" and re.fullmatch(r"/v1/model-registry(?:/[^/]+)?/configuration", path) is not None
-        or method in ("GET", "POST") and re.fullmatch(root + r"/credential", path) is not None
-        or method == "POST" and re.fullmatch(root + r"/credential/revoke", path) is not None
+        method == "POST"
+        and re.fullmatch(r"/v1/model-registry(?:/[^/]+)?/configuration", path) is not None
+        or method in ("GET", "POST")
+        and re.fullmatch(root + r"/credential", path) is not None
+        or method == "GET"
+        and re.fullmatch(root + r"/credential/reveal-status", path) is not None
         or method == "POST"
-        and re.fullmatch(
-            root + r"/connection-tests(?:/(?:confirm|setup-preview|invoke))?", path
-        ) is not None
-        or method == "GET" and re.fullmatch(root + r"/connection-tests/[^/]+", path) is not None
+        and re.fullmatch(root + r"/credential/reveal", path) is not None
+        or method == "POST"
+        and re.fullmatch(root + r"/credential/revoke", path) is not None
+        or method == "POST"
+        and re.fullmatch(root + r"/connection-tests(?:/(?:confirm|setup-preview|invoke))?", path)
+        is not None
+        or method == "GET"
+        and re.fullmatch(root + r"/connection-tests/[^/]+", path) is not None
     )
 
 
@@ -460,8 +467,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(processing_base + r"/command-receipts/[^/]+", path):
         return _Route(None)
-    # CR-S6-LOCAL-MODEL-001: authenticate only these five routes. The credential
-    # service retains every current permission/owner check under this transaction.
+    # Closed credential routes, including CR-S6-MODEL-REVEAL-001, authenticate here.
+    # The service retains every current permission/owner check under this transaction.
     if _credential_route(method, path):
         return _Route(None)
     # Closed content routes authenticate here; ContentService checks current independent
