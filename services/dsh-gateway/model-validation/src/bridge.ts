@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createMessage } from '@deepseek-ai/dsh-llm'
 import { DeepSeekAdapter, DeepSeekFileStore, DeepSeekUploadIndex, resolveAdapterOptions } from '@deepseek-ai/dsh-llm-deepseek'
+import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const KEY = /^[\x21-\x7E]+$/
@@ -14,11 +16,23 @@ const ENDPOINT = 'https://api.deepseek.com/chat/completions'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type Receipt = Record<string, Json>
+type Scope = {
+  open: boolean
+  sends: number
+  late: number
+  limit: 'response' | 'text' | null
+  handle: string | null
+  note: ((count: number) => void) | null
+  settled: boolean
+  receipt: Receipt | null
+  finish: ((value: Receipt) => Receipt) | null
+}
 type Dependencies = {
   resolveCredential: (snapshot: Receipt) => Promise<string | null> | string | null
   isCurrent: (snapshot: Receipt) => Promise<boolean> | boolean
   consumeOnce: (executionId: string, digest: string) => Receipt
   finishOnce: (claimHandle: string, receipt: Receipt) => Receipt
+  noteDispatch?: (claimHandle: string, count: number) => void
   signal?: AbortSignal
   indexPath: string
   userId: string
@@ -27,6 +41,8 @@ type Dependencies = {
   analystCommand?: string[]
 }
 
+const executions = new AsyncLocalStorage<Scope>()
+const scopes = new Map<string, Scope>()
 export const transport = { open: false, simulated: 0, blocked: 0, bodies: [] as Json[] }
 export const mappingGaps: string[] = []
 let fixture: (input: string, init: RequestInit) => Promise<Response> = async () => {
@@ -35,6 +51,7 @@ let fixture: (input: string, init: RequestInit) => Promise<Response> = async () 
 
 export function setFixture(next: (input: string, init: RequestInit) => Promise<Response>) { fixture = next }
 export function resetTransport() { transport.open = false; transport.simulated = 0; transport.blocked = 0; transport.bodies = [] }
+export function lateBlocks(executionId: string) { return scopes.get(executionId)?.late ?? 0 }
 
 function blocked(code: string): never {
   transport.blocked += 1
@@ -44,10 +61,14 @@ function blocked(code: string): never {
 export function installFetch() {
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const scope = executions.getStore()
     if (href.startsWith('file:') || href.startsWith('http:')) blocked('offline_channel_blocked')
-    if (!transport.open) blocked('offline_fenced')
+    if (!scope) blocked('offline_unscoped')
+    if (!scope.open) { scope.late += 1; blocked('offline_fenced') }
     if (href !== ENDPOINT) blocked('offline_unexpected_url')
+    scope.sends += 1
     transport.simulated += 1
+    scope.note?.(scope.sends)
     if (typeof init?.body === 'string') {
       try { transport.bodies.push(JSON.parse(init.body) as Json) } catch { transport.bodies.push(null) }
     }
@@ -57,8 +78,14 @@ export function installFetch() {
     const reader = response.body.getReader()
     const signal = init?.signal
     let size = 0
+    let cancelled = false
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
+        if (scope.limit || cancelled) {
+          await reader.cancel().catch(() => undefined)
+          controller.error(Object.assign(new Error('limit'), { code: 'OUTPUT_LIMIT' }))
+          return
+        }
         const abort = signal
           ? new Promise<'abort'>(resolve => {
             if (signal.aborted) resolve('abort')
@@ -69,33 +96,78 @@ export function installFetch() {
           reader.read().then(value => ({ kind: 'read' as const, value })),
           ...(abort ? [abort.then(() => ({ kind: 'abort' as const, value: undefined }))] : []),
         ])
-        if (outcome.kind === 'abort') {
+        if (outcome.kind === 'abort' || scope.limit) {
+          cancelled = true
           await reader.cancel(signal?.reason).catch(() => undefined)
-          const reason = signal?.reason
+          const reason = scope.limit ? Object.assign(new Error('limit'), { code: 'OUTPUT_LIMIT' }) : signal?.reason
           controller.error(reason instanceof Error ? reason : Object.assign(new Error('aborted'), { name: 'AbortError' }))
           return
         }
         const chunk = outcome.value
         if (chunk.done) { controller.close(); return }
         size += chunk.value.byteLength
-        if (size > RESPONSE_LIMIT) { transport.open = false; controller.error(Object.assign(new Error('limit'), { code: 'OUTPUT_LIMIT' })); return }
+        if (size > RESPONSE_LIMIT) {
+          scope.limit = 'response'
+          scope.open = false
+          cancelled = true
+          await reader.cancel().catch(() => undefined)
+          controller.error(Object.assign(new Error('limit'), { code: 'OUTPUT_LIMIT' }))
+          return
+        }
         controller.enqueue(chunk.value)
       },
-      cancel(reason) { return reader.cancel(reason) },
+      cancel(reason) { cancelled = true; return reader.cancel(reason) },
     })
     return new Response(stream, { status: response.status, headers: response.headers })
   }
 }
 
-export function canonicalHash(value: Json): string {
-  return createHash('sha256').update(canonical(value)).digest('hex')
+function compareKeys(left: string, right: string) {
+  const a = Array.from(left)
+  const b = Array.from(right)
+  const count = Math.min(a.length, b.length)
+  for (let index = 0; index < count; index += 1) {
+    const delta = (a[index].codePointAt(0) ?? 0) - (b[index].codePointAt(0) ?? 0)
+    if (delta) return delta
+  }
+  return a.length - b.length
+}
+
+function pythonNumber(value: number): string {
+  if (!Number.isFinite(value)) throw Object.assign(new Error('non-json-number'), { code: 'invalid_config' })
+  if (Object.is(value, -0)) return '-0.0'
+  if (Number.isSafeInteger(value)) return String(value)
+  const sign = value < 0 ? '-' : ''
+  const abs = Math.abs(value)
+  let exp = Math.floor(Math.log10(abs))
+  if (abs / 10 ** exp >= 10) exp += 1
+  if (exp >= 16 || exp <= -5) {
+    let mantissa = (abs / 10 ** exp).toPrecision(15)
+    if (mantissa.includes('e') || mantissa.includes('E')) mantissa = String(Number(mantissa))
+    if (mantissa.includes('.')) mantissa = mantissa.replace(/0+$/, '').replace(/\.$/, '')
+    const exponent = (exp < 0 ? '-' : '+') + String(Math.abs(exp)).padStart(2, '0')
+    return sign + mantissa + 'e' + exponent
+  }
+  let text = abs.toPrecision(15)
+  if (text.includes('e') || text.includes('E')) text = abs.toFixed(15)
+  if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '')
+  if (!text.includes('.')) text += '.0'
+  return sign + text
 }
 
 function canonical(value: Json): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (value === null) return 'null'
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  if (typeof value === 'number') return pythonNumber(value)
+  if (typeof value === 'string') return JSON.stringify(value)
+  if (typeof value !== 'object') throw Object.assign(new Error('non-json'), { code: 'invalid_config' })
   if (Array.isArray(value)) return '[' + value.map(item => canonical(item)).join(',') + ']'
-  const keys = Object.keys(value).sort()
+  const keys = Object.keys(value).sort(compareKeys)
   return '{' + keys.map(key => JSON.stringify(key) + ':' + canonical(value[key] as Json)).join(',') + '}'
+}
+
+export function canonicalHash(value: Json): string {
+  return createHash('sha256').update(canonical(value)).digest('hex')
 }
 
 function snapshotHash(snapshot: Receipt): string {
@@ -103,6 +175,12 @@ function snapshotHash(snapshot: Receipt): string {
   delete copy.integrity_hash
   delete copy.status
   return canonicalHash(copy as Json)
+}
+
+function freeze<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
+  for (const key of Object.keys(value as object)) freeze((value as Record<string, unknown>)[key])
+  return Object.freeze(value)
 }
 
 function invalid(request: Receipt, code = 'invalid_config'): Receipt {
@@ -151,6 +229,7 @@ function validate(raw: Receipt): string | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'invalid_config'
   if (raw.purpose === 'connection_probe') return sameKeys(input, ['kind']) && input.kind === 'connection_probe' ? null : 'invalid_config'
   if (!sameKeys(input, ['kind', 'context']) || input.kind !== 'analyst_context' || !input.context || typeof input.context !== 'object' || Array.isArray(input.context)) return 'invalid_config'
+  try { canonical(input.context as Json) } catch { return 'invalid_config' }
   return Buffer.byteLength(JSON.stringify(input.context)) <= 16384 ? null : 'invalid_config'
 }
 
@@ -175,15 +254,42 @@ function httpClass(code: string, status: number | null): { code: string; transpo
   if (code === 'INVALID_REQUEST' || status === 400 || status === 413) return { code: 'invalid_request', transport: 'rejected' }
   if (code === 'SERVER' || (status !== null && status >= 500)) return { code: 'provider_server_error', transport: 'rejected' }
   if (code === 'TIMEOUT') return { code: 'timeout', transport: 'unknown' }
-  if (code === 'STREAM_CLOSED' || code === 'EMPTY_RESPONSE') return { code: 'incomplete_response', transport: 'unknown' }
-  if (code === 'TRANSPORT' || code === 'OUTPUT_LIMIT') return { code: code === 'OUTPUT_LIMIT' ? 'invalid_content' : 'transport_error', transport: 'unknown' }
+  if (code === 'STREAM_CLOSED') return { code: 'incomplete_response', transport: 'unknown' }
+  if (code === 'TRANSPORT') return { code: 'transport_error', transport: 'unknown' }
   return null
 }
 
-function analyst(text: string, command: string[]): { ok: boolean; output?: Json; code?: string } {
-  const result = spawnSync(command[0], [...command.slice(1), 'validate'], { input: text, encoding: 'utf8' })
-  if (result.status !== 0 || !result.stdout) return { ok: false, code: 'validator_unavailable' }
-  return JSON.parse(result.stdout) as { ok: boolean; output?: Json; code?: string }
+function analyst(text: string, command: string[], signal: AbortSignal): Promise<{ ok: boolean; output?: Json; code?: string }> {
+  if (!command.length || signal.aborted) return Promise.resolve({ ok: false, code: signal.aborted ? 'timeout' : 'validator_unavailable' })
+  return new Promise(resolve => {
+    const child = spawn(command[0], [...command.slice(1), 'validate'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: {
+        PATH: process.env.PATH ?? '',
+        PYTHONPATH: process.env.PYTHONPATH ?? '',
+        PYTHONNOUSERSITE: '1',
+      },
+    })
+    let out = ''
+    let settled = false
+    const done = (value: { ok: boolean; output?: Json; code?: string }) => {
+      if (settled) return
+      settled = true
+      signal.removeEventListener('abort', onAbort)
+      resolve(value)
+    }
+    const onAbort = () => { child.kill('SIGKILL'); done({ ok: false, code: 'timeout' }) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    child.stdout.on('data', chunk => { out += chunk })
+    child.stdin.end(text)
+    child.on('close', status => {
+      if (signal.aborted) return done({ ok: false, code: 'timeout' })
+      if (status !== 0 || !out) return done({ ok: false, code: 'validator_unavailable' })
+      try { done(JSON.parse(out) as { ok: boolean; output?: Json; code?: string }) }
+      catch { done({ ok: false, code: 'validator_unavailable' }) }
+    })
+    child.on('error', () => done({ ok: false, code: 'validator_unavailable' }))
+  })
 }
 
 function prompt(request: Receipt): string {
@@ -196,71 +302,146 @@ async function aborted(signal: AbortSignal) {
   await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
 }
 
+function stopCode(signal: AbortSignal, external?: AbortSignal) {
+  return external?.aborted ? 'cancelled' : signal.aborted ? 'timeout' : 'timeout'
+}
+
+export async function remoteMarkerNames(): Promise<string[]> {
+  const ctx = new Context()
+  await ctx.plugin(LlmRuntime)
+  return remoteMethods(ctx.llm).map(marker => marker.method)
+}
+
+export function probeLate(): Promise<{ added: number; late: number; overwritten: boolean }> {
+  const scope = executions.getStore()
+  if (!scope) return Promise.resolve({ added: 0, late: 0, overwritten: false })
+  const before = scope.sends
+  return (async () => {
+    try { await globalThis.fetch(ENDPOINT) } catch { /* closed execution fence */ }
+    let overwritten = false
+    if (scope.settled && scope.finish && scope.receipt) {
+      try {
+        scope.finish({ ...scope.receipt, output: 'late-other-owner', output_hash: null })
+        overwritten = true
+      } catch { overwritten = false }
+    }
+    return { added: scope.sends - before, late: scope.late, overwritten }
+  })()
+}
+
 export async function runModel(raw: Receipt, dependencies: Dependencies): Promise<Receipt> {
-  const request = structuredClone(raw)
+  let request: Receipt
+  try { request = freeze(structuredClone(raw)) } catch { return invalid(raw ?? {}, 'invalid_config') }
   const problem = validate(request)
   if (problem) return invalid(request, problem)
+  let digest: string
+  try { digest = canonicalHash(request as Json) } catch { return invalid(request, 'invalid_config') }
   const snapshot = request.snapshot as Receipt
   const external = dependencies.signal
-  if (external?.aborted) return receipt(request, { error: { stage: 'dispatch', code: 'cancelled', http_status: null } })
-  const claimed = dependencies.consumeOnce(request.execution_id as string, canonicalHash(request as Json))
+  const deadline = new AbortController()
+  const timer = setTimeout(() => deadline.abort(), snapshot.timeout_ms as number)
+  const stop = new AbortController()
+  const signal = external ? AbortSignal.any([deadline.signal, stop.signal, external]) : AbortSignal.any([deadline.signal, stop.signal])
+  const scope: Scope = { open: false, sends: 0, late: 0, limit: null, handle: null, note: null, settled: false, receipt: null, finish: null }
+  scopes.set(request.execution_id as string, scope)
+  try {
+    return await executions.run(scope, () => execute(request, snapshot, digest, dependencies, scope, signal, deadline.signal, external, stop))
+  } finally {
+    clearTimeout(timer)
+    scope.open = false
+  }
+}
+
+async function execute(request: Receipt, snapshot: Receipt, digest: string, dependencies: Dependencies, scope: Scope, signal: AbortSignal, deadline: AbortSignal, external: AbortSignal | undefined, stop: AbortController): Promise<Receipt> {
+  const unsent = (code: string, stage: string) => receipt(request, { transport_state: 'not_sent', dispatch_count: scope.sends, error: { stage, code, http_status: null } })
+  if (external?.aborted) return unsent('cancelled', 'dispatch')
+  const claimed = dependencies.consumeOnce(request.execution_id as string, digest)
   if (claimed.kind === 'pending') return receipt(request, { transport_state: 'unknown', dispatch_count: claimed.dispatch_count as number, error: { stage: 'dispatch', code: 'duplicate_in_flight', http_status: null } })
   if (claimed.kind === 'conflict') return receipt(request, { error: { stage: 'dispatch', code: 'idempotency_conflict', http_status: null } })
   if (claimed.kind === 'terminal') {
-    if (!await dependencies.isCurrent(snapshot)) return receipt(request, { error: { stage: 'authorization', code: 'state_changed', http_status: null } })
+    if (signal.aborted) return unsent(stopCode(signal, external), external?.aborted ? 'dispatch' : 'authorization')
+    const allowed = await Promise.race([
+      Promise.resolve(dependencies.isCurrent(snapshot)),
+      aborted(signal).then(() => 'deadline' as const),
+    ])
+    if (allowed === 'deadline' || signal.aborted) return unsent(stopCode(signal, external), 'authorization')
+    if (!allowed) return unsent('state_changed', 'authorization')
     return claimed.receipt as Receipt
   }
   const handle = claimed.claimHandle as string
+  scope.handle = handle
+  scope.note = count => dependencies.noteDispatch?.(handle, count)
   const finish = (value: Receipt) => {
-    try { return dependencies.finishOnce(handle, value) } catch { return { ...value, error: { stage: 'receipt', code: 'internal_error', http_status: null }, output: null, output_hash: null } }
+    scope.receipt = value
+    scope.finish = next => dependencies.finishOnce(handle, next)
+    try {
+      const stored = dependencies.finishOnce(handle, value)
+      scope.settled = true
+      scope.receipt = stored
+      return stored
+    } catch {
+      return { ...value, error: { stage: 'receipt', code: 'internal_error', http_status: null }, output: null, output_hash: null }
+    }
   }
-  if (!await dependencies.isCurrent(snapshot)) return finish(receipt(request, { error: { stage: 'authorization', code: 'state_changed', http_status: null } }))
-  const deadline = new AbortController()
-  const timer = setTimeout(() => deadline.abort(), snapshot.timeout_ms as number)
-  const signal = external ? AbortSignal.any([deadline.signal, external]) : deadline.signal
+  if (signal.aborted) return finish(unsent(stopCode(signal, external), 'authorization'))
+  const first = await Promise.race([
+    Promise.resolve(dependencies.isCurrent(snapshot)),
+    aborted(signal).then(() => 'deadline' as const),
+  ])
+  if (first === 'deadline' || signal.aborted) return finish(unsent(stopCode(signal, external), 'authorization'))
+  if (!first) return finish(unsent('state_changed', 'authorization'))
+  const raced = await Promise.race([
+    Promise.resolve(dependencies.resolveCredential(snapshot)).then(value => ({ kind: 'value' as const, value })),
+    aborted(signal).then(() => ({ kind: 'abort' as const, value: null })),
+  ])
+  if (raced.kind === 'abort' || signal.aborted) {
+    const code = stopCode(signal, external)
+    return finish(unsent(code, code === 'cancelled' ? 'dispatch' : 'credential'))
+  }
+  if (raced.value == null) return finish(unsent('credential_missing', 'credential'))
+  if (!KEY.test(raced.value)) return finish(unsent('credential_invalid', 'credential'))
+  if (signal.aborted) return finish(unsent(stopCode(signal, external), 'credential'))
+  const still = await Promise.race([
+    Promise.resolve(dependencies.isCurrent(snapshot)),
+    aborted(signal).then(() => 'deadline' as const),
+  ])
+  if (still === 'deadline' || signal.aborted) return finish(unsent(stopCode(signal, external), 'authorization'))
+  if (!still) return finish(unsent('state_changed', 'authorization'))
+  const key = raced.value
+  let rawConfig: Record<string, unknown> = {
+    protocol: 'chat-completions', baseURL: snapshot.base_url, apiKeyEnv: 'FIXTURE_KEY', thinking: 'disabled', reasoningEffort: 'off',
+    maxTokens: snapshot.max_output_tokens, streamIdleTimeoutMs: dependencies.streamIdleTimeoutMs ?? 30_000,
+    retryPolicy: { mode: 'normal', maxRetries: 0 },
+    models: [{ id: snapshot.model, inputModalities: ['text'], contextWindow: 128000, maxTokens: snapshot.max_output_tokens }],
+  }
+  const ctx = new Context()
+  await ctx.plugin(LlmRuntime)
+  const adapter = new DeepSeekAdapter({
+    options: () => resolveAdapterOptions(rawConfig),
+    resolveApiKey: async () => key,
+    resolveUserId: () => dependencies.userId as never,
+    resolveFiles: () => new DeepSeekFileStore({ index: new DeepSeekUploadIndex(dependencies.indexPath) }),
+    prepareExtensions: () => Promise.resolve({ fields: {}, accept: () => Promise.resolve() }),
+  })
+  ctx.llm.registerAdapter(['deepseek-official'], adapter)
+  if (signal.aborted) return finish(unsent(stopCode(signal, external), 'dispatch'))
+  scope.open = true
+  transport.open = true
+  const prepared = await ctx.llm.prepareCall({ provider: 'deepseek-official', model: snapshot.model as string, reasoningEffort: 'off' as never, maxTokens: snapshot.max_output_tokens as number }, signal)
+  if (dependencies.replaceConfig) rawConfig = dependencies.replaceConfig
+  let text = ''
+  let tools = false
+  let usage: ReturnType<typeof usageOf> = { usage_state: 'unavailable', usage: null }
+  let finishReason: string | null = null
+  let failure: { code?: string; status?: number } | null = null
+  let emptyComplete = false
+  const messages = [createMessage({ role: 'user', content: [{ type: 'text', text: prompt(request) }], source: { kind: 'user' } })]
   try {
-    const raced = await Promise.race([
-      Promise.resolve(dependencies.resolveCredential(snapshot)).then(value => ({ kind: 'value' as const, value })),
-      aborted(signal).then(() => ({ kind: 'abort' as const, value: null })),
-    ])
-    if (raced.kind === 'abort' || signal.aborted) {
-      transport.open = false
-      const code = external?.aborted && !deadline.signal.aborted ? 'cancelled' : 'timeout'
-      return finish(receipt(request, { transport_state: 'unknown', error: { stage: code === 'cancelled' ? 'dispatch' : 'credential', code, http_status: null } }))
-    }
-    if (raced.value == null) return finish(receipt(request, { error: { stage: 'credential', code: 'credential_missing', http_status: null } }))
-    if (!KEY.test(raced.value)) return finish(receipt(request, { error: { stage: 'credential', code: 'credential_invalid', http_status: null } }))
-    const key = raced.value
-    let rawConfig: Record<string, unknown> = {
-      protocol: 'chat-completions', baseURL: snapshot.base_url, apiKeyEnv: 'FIXTURE_KEY', thinking: 'disabled', reasoningEffort: 'off',
-      maxTokens: snapshot.max_output_tokens, streamIdleTimeoutMs: dependencies.streamIdleTimeoutMs ?? 30_000,
-      retryPolicy: { mode: 'normal', maxRetries: 0 },
-      models: [{ id: snapshot.model, inputModalities: ['text'], contextWindow: 128000, maxTokens: snapshot.max_output_tokens }],
-    }
-    const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    const adapter = new DeepSeekAdapter({
-      options: () => resolveAdapterOptions(rawConfig),
-      resolveApiKey: async () => key,
-      resolveUserId: () => dependencies.userId as never,
-      resolveFiles: () => new DeepSeekFileStore({ index: new DeepSeekUploadIndex(dependencies.indexPath) }),
-      prepareExtensions: () => Promise.resolve({ fields: {}, accept: () => Promise.resolve() }),
-    })
-    ctx.llm.registerAdapter(['deepseek-official'], adapter)
-    transport.open = true
-    const prepared = await ctx.llm.prepareCall({ provider: 'deepseek-official', model: snapshot.model as string, reasoningEffort: 'off' as never, maxTokens: snapshot.max_output_tokens as number }, signal)
-    if (dependencies.replaceConfig) rawConfig = dependencies.replaceConfig
-    let text = ''
-    let tools = false
-    let usage: ReturnType<typeof usageOf> = { usage_state: 'unavailable', usage: null }
-    let finishReason: string | null = null
-    let failure: { code?: string; status?: number } | null = null
-    let limited = false
-    const messages = [createMessage({ role: 'user', content: [{ type: 'text', text: prompt(request) }], source: { kind: 'user' } })]
     for await (const chunk of prepared.stream({ ...prepared.config, messages, signal })) {
+      if (scope.limit) break
       if (chunk.type === 'text-delta') {
         const next = text + chunk.text
-        if (Buffer.byteLength(next) > TEXT_LIMIT) { limited = true; deadline.abort(); break }
+        if (Buffer.byteLength(next) > TEXT_LIMIT) { scope.limit = 'text'; scope.open = false; stop.abort(); break }
         text = next
       } else if (chunk.type === 'tool-call-delta') tools = true
       else if (chunk.type === 'usage') usage = usageOf(chunk.usage)
@@ -269,70 +450,87 @@ export async function runModel(raw: Receipt, dependencies: Dependencies): Promis
         else if (chunk.reason.kind === 'tool-calls') { finishReason = 'tool_calls'; tools = true }
         else if (chunk.reason.kind === 'max-tokens') finishReason = 'max_tokens'
         else if (chunk.reason.kind === 'aborted') { finishReason = 'cancelled'; failure = chunk.reason.failure }
+        else if (chunk.reason.failure?.code === 'EMPTY_RESPONSE') { emptyComplete = true; finishReason = 'error' }
         else { finishReason = 'error'; failure = chunk.reason.failure }
       }
     }
-    const sends = transport.simulated
-    if (failure || limited || signal.aborted && finishReason == null) {
-      const upstream = failure?.code ?? (limited ? 'OUTPUT_LIMIT' : 'ABORTED')
-      const status = typeof failure?.status === 'number' ? failure.status : null
-      const mapped = upstream === 'ABORTED'
-        ? { code: deadline.signal.aborted && !external?.aborted ? 'timeout' : 'cancelled', transport: 'unknown' }
-        : httpClass(upstream, status)
-      if (!mapped) mappingGaps.push(upstream)
-      const resolved = mapped ?? { code: 'internal_error', transport: 'unknown' }
-      const stage = resolved.transport === 'rejected' ? 'http' : resolved.code === 'cancelled' ? 'dispatch' : resolved.code === 'invalid_content' ? 'content' : 'stream'
-      return finish(receipt(request, {
-        dispatch_count: sends, transport_state: resolved.transport, finish_reason: finishReason, ...usage,
-        error: { stage, code: resolved.code, http_status: status },
-      }))
-    }
-    if (!await dependencies.isCurrent(snapshot)) return finish(receipt(request, { dispatch_count: sends, transport_state: finishReason ? 'complete' : 'unknown', finish_reason: finishReason, ...usage, error: { stage: 'authorization', code: 'state_changed', http_status: null } }))
-    let content: Receipt = { content_state: 'invalid', output: null }
-    if (request.purpose === 'connection_probe') {
-      const ok = finishReason === 'stop' && !tools && text.trim().length > 0
-      content = ok ? { content_state: 'probe_ok', output: text } : { content_state: 'invalid', output: null }
-    } else if (finishReason === 'stop' && !tools) {
-      const checked = analyst(text, dependencies.analystCommand ?? [])
-      content = checked.ok ? { content_state: 'analyst_valid', output: checked.output as Json } : { content_state: 'invalid', output: null }
-    }
-    const contentError = content.content_state === 'probe_ok' || content.content_state === 'analyst_valid' ? null : { stage: 'content', code: 'invalid_content', http_status: null }
-    const usageError = contentError || usage.usage_state === 'reported' ? null : { stage: 'usage', code: usage.usage_state === 'invalid' ? 'usage_invalid' : 'usage_unavailable', http_status: null }
-    const output = content.output as Json
-    return finish(receipt(request, {
-      dispatch_count: sends, transport_state: 'complete', finish_reason: finishReason, content_state: content.content_state as string,
-      ...usage, error: contentError ?? usageError, output, output_hash: output == null ? null : canonicalHash({ output }),
-    }))
-  } finally {
-    clearTimeout(timer)
-    transport.open = false
+  } catch (error) {
+    const code = (error as { code?: string }).code
+    if (code && !scope.limit) failure = { code }
   }
+  scope.open = false
+  const sends = scope.sends
+  if (scope.limit) {
+    return finish(receipt(request, {
+      dispatch_count: sends, transport_state: 'complete', finish_reason: finishReason, content_state: 'invalid', ...usage,
+      error: { stage: 'content', code: 'invalid_content', http_status: null }, output: null, output_hash: null,
+    }))
+  }
+  if (failure || (signal.aborted && finishReason == null && !emptyComplete)) {
+    const upstream = failure?.code ?? 'ABORTED'
+    const status = typeof failure?.status === 'number' ? failure.status : null
+    const mapped = upstream === 'ABORTED'
+      ? { code: deadline.aborted && !external?.aborted ? 'timeout' : 'cancelled', transport: sends === 0 ? 'not_sent' : 'unknown' }
+      : httpClass(upstream, status)
+    if (!mapped) mappingGaps.push(upstream)
+    const resolved = mapped ?? { code: 'internal_error', transport: sends === 0 ? 'not_sent' : 'unknown' }
+    const stage = resolved.transport === 'rejected' ? 'http' : resolved.code === 'cancelled' ? 'dispatch' : resolved.code === 'invalid_content' ? 'content' : 'stream'
+    return finish(receipt(request, {
+      dispatch_count: sends, transport_state: resolved.transport, finish_reason: finishReason, ...usage,
+      error: { stage, code: resolved.code, http_status: status },
+    }))
+  }
+  if (signal.aborted && !emptyComplete) return finish(receipt(request, { dispatch_count: sends, transport_state: sends === 0 ? 'not_sent' : 'unknown', ...usage, error: { stage: 'stream', code: stopCode(signal, external), http_status: null } }))
+  const allowed = await Promise.race([
+    Promise.resolve(dependencies.isCurrent(snapshot)),
+    aborted(signal).then(() => 'deadline' as const),
+  ])
+  if (allowed === 'deadline' || signal.aborted) return finish(receipt(request, { dispatch_count: sends, transport_state: 'unknown', finish_reason: finishReason, ...usage, error: { stage: 'authorization', code: stopCode(signal, external), http_status: null } }))
+  if (!allowed) return finish(receipt(request, { dispatch_count: sends, transport_state: finishReason ? 'complete' : 'unknown', finish_reason: finishReason, ...usage, output: null, error: { stage: 'authorization', code: 'state_changed', http_status: null } }))
+  let content: Receipt = { content_state: 'invalid', output: null }
+  if (request.purpose === 'connection_probe') {
+    const ok = finishReason === 'stop' && !tools && text.trim().length > 0 && !emptyComplete
+    content = ok ? { content_state: 'probe_ok', output: text } : { content_state: 'invalid', output: null }
+  } else if (finishReason === 'stop' && !tools && !emptyComplete) {
+    const checked = await analyst(text, dependencies.analystCommand ?? [], signal)
+    if (checked.code === 'timeout') return finish(receipt(request, { dispatch_count: sends, transport_state: 'complete', finish_reason: finishReason, content_state: 'not_checked', ...usage, error: { stage: 'content', code: 'timeout', http_status: null } }))
+    content = checked.ok ? { content_state: 'analyst_valid', output: checked.output as Json } : { content_state: 'invalid', output: null }
+  }
+  const contentError = content.content_state === 'probe_ok' || content.content_state === 'analyst_valid' ? null : { stage: 'content', code: 'invalid_content', http_status: null }
+  const usageError = contentError || usage.usage_state === 'reported' ? null : { stage: 'usage', code: usage.usage_state === 'invalid' ? 'usage_invalid' : 'usage_unavailable', http_status: null }
+  const output = content.output as Json
+  return finish(receipt(request, {
+    dispatch_count: sends, transport_state: 'complete', finish_reason: finishReason, content_state: content.content_state as string,
+    ...usage, error: contentError ?? usageError, output, output_hash: output == null ? null : canonicalHash({ output }),
+  }))
 }
 
 export async function reusePrepared(raw: Receipt, dependencies: Dependencies): Promise<{ first: number; second: string | null; sends: number }> {
-  const request = structuredClone(raw)
+  const request = freeze(structuredClone(raw))
   const snapshot = request.snapshot as Receipt
-  const key = await dependencies.resolveCredential(snapshot)
-  let fetchesAtSecond = 0
-  const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  const adapter = new DeepSeekAdapter({
-    options: () => resolveAdapterOptions({ protocol: 'chat-completions', baseURL: snapshot.base_url, thinking: 'disabled', reasoningEffort: 'off', maxTokens: snapshot.max_output_tokens, retryPolicy: { mode: 'normal', maxRetries: 0 }, models: [{ id: snapshot.model, inputModalities: ['text'] }] }),
-    resolveApiKey: async () => key ?? '',
-    resolveUserId: () => dependencies.userId as never,
-    resolveFiles: () => new DeepSeekFileStore({ index: new DeepSeekUploadIndex(dependencies.indexPath) }),
-    prepareExtensions: () => Promise.resolve({ fields: {}, accept: () => Promise.resolve() }),
+  const scope: Scope = { open: true, sends: 0, late: 0, limit: null, handle: null, note: null, settled: false, receipt: null, finish: null }
+  return executions.run(scope, async () => {
+    const key = await dependencies.resolveCredential(snapshot)
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new DeepSeekAdapter({
+      options: () => resolveAdapterOptions({ protocol: 'chat-completions', baseURL: snapshot.base_url, thinking: 'disabled', reasoningEffort: 'off', maxTokens: snapshot.max_output_tokens, retryPolicy: { mode: 'normal', maxRetries: 0 }, models: [{ id: snapshot.model, inputModalities: ['text'] }] }),
+      resolveApiKey: async () => key ?? '',
+      resolveUserId: () => dependencies.userId as never,
+      resolveFiles: () => new DeepSeekFileStore({ index: new DeepSeekUploadIndex(dependencies.indexPath) }),
+      prepareExtensions: () => Promise.resolve({ fields: {}, accept: () => Promise.resolve() }),
+    })
+    ctx.llm.registerAdapter(['deepseek-official'], adapter)
+    transport.open = true
+    const prepared = await ctx.llm.prepareCall({ provider: 'deepseek-official', model: snapshot.model as string, reasoningEffort: 'off' as never, maxTokens: snapshot.max_output_tokens as number })
+    const messages = [createMessage({ role: 'user', content: [{ type: 'text', text: 'Reply with OK.' }], source: { kind: 'user' } })]
+    for await (const _chunk of prepared.stream({ ...prepared.config, messages })) { /* drain once */ }
+    const first = scope.sends
+    scope.open = true
+    let second: string | null = null
+    try { for await (const _chunk of prepared.stream({ ...prepared.config, messages })) { /* rejected before dispatch */ } }
+    catch (error) { second = (error as { code?: string }).code ?? null }
+    scope.open = false
+    return { first, second, sends: scope.sends }
   })
-  ctx.llm.registerAdapter(['deepseek-official'], adapter)
-  transport.open = true
-  const prepared = await ctx.llm.prepareCall({ provider: 'deepseek-official', model: snapshot.model as string, reasoningEffort: 'off' as never, maxTokens: snapshot.max_output_tokens as number })
-  const messages = [createMessage({ role: 'user', content: [{ type: 'text', text: 'Reply with OK.' }], source: { kind: 'user' } })]
-  for await (const _chunk of prepared.stream({ ...prepared.config, messages })) { /* drain once */ }
-  const first = transport.simulated
-  let second: string | null = null
-  try { for await (const _chunk of prepared.stream({ ...prepared.config, messages })) { /* rejected before dispatch */ } }
-  catch (error) { second = (error as { code?: string }).code ?? null }
-  fetchesAtSecond = transport.simulated
-  transport.open = false
-  return { first, second, sends: fetchesAtSecond }
 }

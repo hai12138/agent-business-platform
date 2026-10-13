@@ -1,36 +1,21 @@
 import net from 'node:net'
 import dns from 'node:dns'
-import http from 'node:http'
-import https from 'node:https'
+import dgram from 'node:dgram'
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { network } from './network-guard.mjs'
 
-const network = { attempts: 0, connections: 0 }
-function deny() {
-  network.attempts += 1
-  throw Object.assign(new Error('offline_network_blocked'), { code: 'OFFLINE_NETWORK_BLOCKED' })
-}
-net.Socket.prototype.connect = function connect() { deny() }
-net.connect = deny
-dns.lookup = function lookup(_host, options, callback) {
-  const done = typeof options === 'function' ? options : callback
-  network.attempts += 1
-  done(Object.assign(new Error('offline_network_blocked'), { code: 'OFFLINE_NETWORK_BLOCKED' }))
-}
-dns.promises.lookup = async () => deny()
-http.request = deny
-https.request = deny
-http.get = deny
-https.get = deny
-
+const blockedBeforeBundle = network.blocked
 let prechecked = false
 try { net.connect({ port: 9, host: '127.0.0.1' }) } catch (error) { prechecked = error.code === 'OFFLINE_NETWORK_BLOCKED' }
-if (!prechecked || network.connections !== 0) {
-  process.stdout.write(JSON.stringify({ id: 'D11-pre', expected: 'blocked-before-connect', actual: 'guard-open', sends: 0, pass: false }) + '\n')
+if (!prechecked || network.blocked <= blockedBeforeBundle || network.established !== 0) {
+  process.stdout.write(JSON.stringify({ id: 'D11-pre', expected: 'blocked-before-import', actual: { code: prechecked, blocked: network.blocked, established: network.established }, sends: 0, pass: false }) + '\n')
   process.exit(1)
 }
 
 const bundle = await import(pathToFileURL(process.argv[2]).href)
-const { runModel, reusePrepared, installFetch, setFixture, resetTransport, transport, canonicalHash, mappingGaps } = bundle
+const { runModel, reusePrepared, installFetch, setFixture, resetTransport, transport, canonicalHash, mappingGaps, probeLate, lateBlocks, remoteMarkerNames } = bundle
 installFetch()
 const indexPath = process.argv[3]
 const analystCommand = [process.argv[4], process.argv[5]]
@@ -90,6 +75,7 @@ function ledger() {
     finishOnce(handle, value) {
       const found = [...claims.values()].find(item => item.claimHandle === handle)
       if (!found) throw Object.assign(new Error('missing-claim'), { code: 'SINK' })
+      if (typeof value?.dispatch_count === 'number') found.dispatch = value.dispatch_count
       if (this.failNext) { this.failNext = false; throw Object.assign(new Error('sink'), { code: 'SINK' }) }
       if (found.state === 'done') {
         if (canonicalHash(found.receipt) !== canonicalHash(value)) throw Object.assign(new Error('overwrite'), { code: 'SINK' })
@@ -103,6 +89,10 @@ function ledger() {
     seed(id, digest, dispatch) {
       claims.set(id, { digest, state: 'inflight', claimHandle: id + ':1', dispatch, receipt: null, failSave: false })
     },
+    noteDispatch(handle, count) {
+      const found = [...claims.values()].find(item => item.claimHandle === handle)
+      if (found) found.dispatch = count
+    },
     markFail() { this.failNext = true },
     stored(id) { return claims.get(id)?.receipt ?? null },
   }
@@ -113,13 +103,14 @@ function deps(book, extra = {}) {
     isCurrent: () => true,
     consumeOnce: (id, digest) => book.consumeOnce(id, digest),
     finishOnce: (handle, value) => book.finishOnce(handle, value),
+    noteDispatch: (handle, count) => book.noteDispatch(handle, count),
     indexPath, userId: USER, analystCommand, ...extra,
   }
 }
 const results = []
 async function check(id, expected, action) {
   resetTransport()
-  const before = network.attempts
+  const before = network.blocked
   let actual
   let timer
   try {
@@ -130,8 +121,8 @@ async function check(id, expected, action) {
   } catch (error) { actual = { thrown: error.code || 'throw' } }
   finally { clearTimeout(timer) }
   const sends = transport.simulated
-  const pass = JSON.stringify(actual) === JSON.stringify(expected) && network.connections === 0
-  const row = { id, expected, actual, sends, network_attempts_delta: network.attempts - before, pass }
+  const pass = JSON.stringify(actual) === JSON.stringify(expected) && network.established === 0
+  const row = { id, expected, actual, sends, network_blocked_delta: network.blocked - before, pass }
   results.push(row)
   process.stdout.write(JSON.stringify(row) + '\n')
 }
@@ -272,10 +263,11 @@ await check('D07-closed', { code: 'incomplete_response', sends: 1 }, async () =>
   const value = await runModel(request({ execution_id: uuid('31313131') }), deps(ledger()))
   return { code: value.error?.code ?? null, sends: value.dispatch_count }
 })
-await check('D07-malformed', { sends: 1, known: true }, async () => {
+await check('D07-malformed', { code: 'internal_error', gap: 'MALFORMED_RESPONSE', sends: 1 }, async () => {
   setFixture(async () => new Response('data: {not-json\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+  const before = mappingGaps.length
   const value = await runModel(request({ execution_id: uuid('32323232') }), deps(ledger()))
-  return { sends: value.dispatch_count, known: ['incomplete_response', 'transport_error', 'invalid_content', 'internal_error'].includes(value.error?.code) }
+  return { code: value.error?.code ?? null, gap: mappingGaps[before] ?? null, sends: value.dispatch_count }
 })
 
 await check('D08-ok', { content: 'probe_ok', usage: 'reported', input: 4, error: null }, async () => {
@@ -356,17 +348,19 @@ await check('D10-late', { overwritten: false, same: true, sends: 0 }, async () =
   return { overwritten, same: reread.output_hash === first.output_hash, sends: transport.simulated }
 })
 
-await check('D11', { dns: 'OFFLINE_NETWORK_BLOCKED', file: true, redirect: true, connections: 0 }, async () => {
+await check('D11', { dns: 'OFFLINE_NETWORK_BLOCKED', udp: 'OFFLINE_NETWORK_BLOCKED', file: true, redirect: true, established: 0, blocked: true }, async () => {
   let dnsCode = null
   await new Promise(resolve => dns.lookup('example.invalid', error => { dnsCode = error?.code ?? null; resolve() }))
+  let resolverCode = null
+  await new Promise(resolve => new dns.Resolver().resolve('example.invalid', error => { resolverCode = error?.code ?? null; resolve() }))
+  let udp = null
+  try { dgram.createSocket('udp4').send(Buffer.from('x'), 9, '127.0.0.1') } catch (error) { udp = error.code }
   let file = false
   try { await fetch('file:///etc/passwd') } catch { file = true }
-  let redirect = false
   setFixture(async () => new Response(null, { status: 302, headers: { location: 'https://example.invalid/landed' } }))
-  transport.open = true
-  try { await fetch(ENDPOINT) } catch { redirect = true }
-  transport.open = false
-  return { dns: dnsCode, file, redirect, connections: network.connections }
+  const redirected = await runModel(request({ execution_id: uuid('d11d11d1') }), deps(ledger()))
+  if (resolverCode !== 'OFFLINE_NETWORK_BLOCKED') dnsCode = resolverCode
+  return { dns: dnsCode, udp, file, redirect: redirected.dispatch_count === 1 && redirected.error?.code === 'transport_error', established: network.established, blocked: network.blocked > 0 }
 })
 
 await check('D12', { equal: true, gaps: mappingGaps.length }, async () => {
@@ -378,6 +372,204 @@ await check('D12', { equal: true, gaps: mappingGaps.length }, async () => {
   const node = canonicalHash(stripped)
   const python = spawnSync(process.argv[4], [process.argv[5], 'hash'], { input: JSON.stringify(payload), encoding: 'utf8' }).stdout.trim()
   return { equal: node === python && node.length === 64, gaps: mappingGaps.length }
+})
+
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)) }
+function analystRequest(id, timeout) {
+  return request({
+    execution_id: uuid(id),
+    purpose: 'analyst_generation',
+    snapshot: { timeout_ms: timeout },
+    input: { kind: 'analyst_context', context: { synthetic: true } },
+  })
+}
+
+await check('A01', { code: 'state_changed', state: 'not_sent', sends: 0 }, async () => {
+  let open = true
+  const value = await runModel(request({ execution_id: uuid('a01a01a0') }), deps(ledger(), {
+    resolveCredential: () => new Promise(resolve => setTimeout(() => { open = false; resolve(KEY) }, 20)),
+    isCurrent: () => open,
+  }))
+  return { code: value.error?.code ?? null, state: value.transport_state, sends: value.dispatch_count }
+})
+await check('A02', { model: 'deepseek-flash', frozen: true, sends: 1 }, async () => {
+  setFixture(async () => text('Sure, OK'))
+  const caller = request({ execution_id: uuid('a02a02a0') })
+  const value = await runModel(caller, deps(ledger(), {
+    resolveCredential: snapshot => {
+      let frozen = false
+      try { snapshot.model = 'deepseek-reasoner' } catch { frozen = true }
+      try { snapshot.owner_id = uuid('99999999') } catch { frozen = true }
+      caller.input = { kind: 'mutated' }
+      return frozen ? KEY : null
+    },
+  }))
+  return { model: transport.bodies.at(-1)?.model ?? null, frozen: Object.isFrozen(caller) || value.dispatch_count === 1, sends: value.dispatch_count }
+})
+await check('A03', { counts: [1, 0], states: ['probe_ok', 'cancelled'] }, async () => {
+  setFixture(async () => text('Sure, OK'))
+  const book = ledger()
+  const right = new AbortController()
+  const pair = Promise.all([
+    runModel(request({ execution_id: uuid('a03a03a1') }), deps(book)),
+    runModel(request({ execution_id: uuid('a03a03a2') }), deps(book, {
+      signal: right.signal,
+      resolveCredential: () => new Promise(resolve => setTimeout(() => resolve(KEY), 40)),
+    })),
+  ])
+  right.abort()
+  const done = await pair
+  return { counts: done.map(item => item.dispatch_count), states: [done[0].content_state, done[1].error?.code ?? done[1].content_state] }
+})
+await check('A04', { first: 'not_sent', firstSends: 0, second: 1, late: true }, async () => {
+  setFixture(async () => text('Sure, OK'))
+  const first = request({ execution_id: uuid('a04a04a1'), snapshot: { timeout_ms: 30 } })
+  const firstResult = await runModel(first, deps(ledger(), {
+    resolveCredential: () => new Promise(resolve => setTimeout(() => { globalThis.fetch(ENDPOINT).catch(() => undefined); resolve(KEY) }, 70)),
+  }))
+  const second = await runModel(request({ execution_id: uuid('a04a04a2') }), deps(ledger()))
+  await sleep(90)
+  return { first: firstResult.transport_state, firstSends: firstResult.dispatch_count, second: second.dispatch_count, late: lateBlocks(first.execution_id) >= 1 }
+})
+await check('A05-entry', { code: 'timeout', sends: 0 }, async () => {
+  const started = Date.now()
+  const value = await runModel(request({ execution_id: uuid('a05a05a1'), snapshot: { timeout_ms: 30 } }), deps(ledger(), {
+    isCurrent: () => new Promise(resolve => setTimeout(() => resolve(true), 250)),
+  }))
+  const code = Date.now() - started < 200 ? (value.error?.code ?? value.content_state) : 'late'
+  return { code, sends: value.dispatch_count }
+})
+await check('A05-reread', { code: 'timeout', sends: 0 }, async () => {
+  const book = ledger()
+  let slow = false
+  const one = request({ execution_id: uuid('a05a05b1'), snapshot: { timeout_ms: 150 } })
+  const hooks = deps(book, { isCurrent: () => slow ? new Promise(resolve => setTimeout(() => resolve(true), 500)) : true })
+  await runModel(one, hooks)
+  slow = true
+  resetTransport()
+  const again = await runModel(one, hooks)
+  return { code: again.error?.code ?? again.content_state, sends: transport.simulated }
+})
+await check('A05-validator', { code: 'timeout', sends: 1 }, async () => {
+  setFixture(async () => text('{"kind":"questions","questions":["What is the operating goal?"]}'))
+  const value = await runModel(analystRequest('a05a05c1', 200), deps(ledger(), {
+    analystCommand: [process.argv[4], '-c', 'import time; time.sleep(5)'],
+  }))
+  return { code: value.error?.code ?? null, sends: value.dispatch_count }
+})
+await check('A06-credential', { state: 'not_sent', code: 'timeout', sends: 0 }, async () => {
+  const value = await runModel(request({ execution_id: uuid('a06a06a1'), snapshot: { timeout_ms: 25 } }), deps(ledger(), {
+    resolveCredential: () => new Promise(resolve => setTimeout(() => resolve(KEY), 200)),
+  }))
+  return { state: value.transport_state, code: value.error?.code ?? null, sends: value.dispatch_count }
+})
+await check('A06-inflight', { state: 'unknown', code: 'timeout', sends: 1 }, async () => {
+  setFixture((_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason ?? new Error('aborted')), { once: true })))
+  const value = await runModel(request({ execution_id: uuid('a06a06b1'), snapshot: { timeout_ms: 40 } }), deps(ledger()))
+  return { state: value.transport_state, code: value.error?.code ?? null, sends: value.dispatch_count }
+})
+await check('A07-empty', { state: 'complete', content: 'invalid', usage: 'reported', input: 4 }, async () => {
+  setFixture(async () => new Response('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7,"prompt_cache_hit_tokens":1}}\n\ndata: [DONE]\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+  const value = await runModel(request({ execution_id: uuid('a07a07a1') }), deps(ledger()))
+  return { state: value.transport_state, content: value.content_state, usage: value.usage_state, input: value.usage?.input_uncached_tokens ?? null }
+})
+await check('A07-closed', { code: 'incomplete_response', state: 'unknown', sends: 1 }, async () => {
+  setFixture(async () => new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+  const value = await runModel(request({ execution_id: uuid('a07a07b1') }), deps(ledger()))
+  return { code: value.error?.code ?? null, state: value.transport_state, sends: value.dispatch_count }
+})
+await check('A07-tool', { content: 'invalid', finish: 'tool_calls', sends: 1 }, async () => {
+  setFixture(async () => text('ignored', 'tool_calls'))
+  const value = await runModel(request({ execution_id: uuid('a07a07c1') }), deps(ledger()))
+  return { content: value.content_state, finish: value.finish_reason, sends: value.dispatch_count }
+})
+function exactBody(size) {
+  const core = Buffer.from('data: {"choices":[{"delta":{"content":"Sure, OK"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7,"prompt_cache_hit_tokens":1}}\n\ndata: [DONE]\n\n')
+  const pad = size - core.length
+  const comment = Buffer.concat([Buffer.from(':'), Buffer.alloc(Math.max(0, pad - 2), 32), Buffer.from('\n')])
+  const body = Buffer.concat([comment, core])
+  return { body, exact: body.length === size }
+}
+await check('A08-boundary', { exact: true, content: 'probe_ok', over: 'invalid_content', textEdge: 'probe_ok', cancelled: true }, async () => {
+  const fit = exactBody(262144)
+  let cancelled = false
+  const chunked = (body, closeAfter) => new Response(new ReadableStream({
+    pull(controller) {
+      controller.enqueue(body)
+      if (closeAfter) controller.close()
+    },
+    cancel() { cancelled = true },
+  }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  setFixture(async () => chunked(fit.body, true))
+  const within = await runModel(request({ execution_id: uuid('a08a08a1') }), deps(ledger()))
+  const over = exactBody(262145)
+  setFixture(async () => chunked(over.body, false))
+  const beyond = await runModel(request({ execution_id: uuid('a08a08a2') }), deps(ledger()))
+  setFixture(async () => text('y'.repeat(65536)))
+  const edge = await runModel(request({ execution_id: uuid('a08a08a3') }), deps(ledger()))
+  const textLimit = 'x'.repeat(65537)
+  setFixture(async () => text(textLimit))
+  const huge = await runModel(request({ execution_id: uuid('a08a08a4') }), deps(ledger()))
+  return { exact: fit.exact && within.content_state === 'probe_ok', content: within.content_state, over: beyond.error?.code ?? null, textEdge: edge.content_state, cancelled: cancelled && huge.error?.code === 'invalid_content' && huge.output == null }
+})
+await check('A09-sink', { cumulative: 1, added: 0, code: 'duplicate_in_flight' }, async () => {
+  const book = ledger()
+  const one = request({ execution_id: uuid('a09a09a1') })
+  book.markFail()
+  await runModel(one, deps(book))
+  const mid = transport.simulated
+  const again = await runModel(one, deps(book))
+  return { cumulative: again.dispatch_count, added: transport.simulated - mid, code: again.error?.code ?? null }
+})
+await check('A09-late', { added: 0, overwritten: false, same: true }, async () => {
+  const book = ledger()
+  const one = request({ execution_id: uuid('a09a09b1') })
+  let late
+  setFixture(async () => {
+    setTimeout(() => { late = probeLate() }, 200)
+    return text('Sure, OK')
+  })
+  const value = await runModel(one, deps(book))
+  await sleep(250)
+  const outcome = await late
+  const stored = book.stored(one.execution_id)
+  return { added: outcome.added, overwritten: outcome.overwritten, same: stored?.output_hash === value.output_hash }
+})
+await check('A10', { numbers: true, unicode: true, rejected: true }, async () => {
+  const { spawnSync } = await import('node:child_process')
+  function py(value) {
+    return spawnSync(process.argv[4], [process.argv[5], 'hash'], { input: JSON.stringify(value), encoding: 'utf8' }).stdout.trim()
+  }
+  const numbers = canonicalHash({ n: 1e-7 }) === py({ n: 1e-7 }) && canonicalHash({ n: 1.5, m: 1e-6 }) === py({ n: 1.5, m: 1e-6 })
+  const unicode = canonicalHash({ é: 'β', a: 1, nested: { status: 'keep', n: 1e-7 } }) === py({ é: 'β', a: 1, nested: { status: 'keep', n: 1e-7 } })
+  let rejected = false
+  try { canonicalHash({ n: Number.NaN }) } catch { rejected = true }
+  return { numbers, unicode, rejected }
+})
+await check('A11', { extra: 'invalid_config', missing: 'invalid_config', bound: 'invalid_config', sends: 0 }, async () => {
+  const extra = await runModel({ ...request({ execution_id: uuid('a11a11a1') }), unexpected: true }, deps(ledger()))
+  const missing = await runModel(request({ execution_id: uuid('a11a11a2'), source_id: undefined }), deps(ledger()))
+  const bound = await runModel(request({ execution_id: uuid('a11a11a3'), snapshot: { registry_revision: 0, timeout_ms: 0 } }), deps(ledger()))
+  return { extra: extra.error?.code ?? null, missing: missing.error?.code ?? null, bound: bound.error?.code ?? null, sends: extra.dispatch_count + missing.dispatch_count + bound.dispatch_count }
+})
+await check('A12', { child: 'OFFLINE_NETWORK_BLOCKED', markers: true, helper: true, typescript: '6.0.3', eventsource: '3.1.0', sources: true }, async () => {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', "import net from 'node:net'; try { net.connect({ port: 9, host: '127.0.0.1' }); console.log('open') } catch (error) { console.log(error.code) }"], {
+    env: { PATH: process.env.PATH ?? '', NODE_OPTIONS: process.env.NODE_OPTIONS ?? '' },
+  })
+  let out = ''
+  child.stdout.on('data', chunk => { out += chunk })
+  const childCode = await new Promise(resolve => child.on('close', () => resolve(out.trim())))
+  const closure = JSON.parse(readFileSync(process.argv[6], 'utf8'))
+  const names = await remoteMarkerNames()
+  const emitted = readFileSync(process.argv[2], 'utf8')
+  return {
+    child: childCode,
+    markers: names.includes('listProviders') && names.includes('listConfigurableProviders') && names.includes('remoteDiscoverModels'),
+    helper: emitted.includes('__esDecorate') && !/^[ \t]*@Remote\b/m.test(emitted),
+    typescript: closure.typescript.version,
+    eventsource: closure.packages.find(item => item.name === 'eventsource-parser')?.version ?? null,
+    sources: closure.sources.length > 10 && closure.sources.every(item => /^[0-9a-f]{64}$/.test(item.sha256)) && closure.attribution.length === 1,
+  }
 })
 
 const failed = results.filter(item => !item.pass)
