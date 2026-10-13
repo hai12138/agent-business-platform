@@ -8,7 +8,7 @@ import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {readinessKeys} from '../data/probe-readiness';
 import {platform} from '../data/service';
 import {Button} from '../ui/components';
-import {ModelFormConnection} from './ModelFormConnection';
+import {ModelFormConnection,resetConnectionAttemptsForTests} from './ModelFormConnection';
 import {initialModelConfiguration} from './model-provider-presets';
 
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[]}));
@@ -55,13 +55,15 @@ function render(row=primary){h.cursor=0;h.effects=[];return ModelFormConnection(
 function mount(view:ReactNode){void view;const cleanups=h.effects.map(effect=>effect());return ()=>{for(const cleanup of cleanups)cleanup?.();};}
 function button(node:ReactNode,label='测试连接'){const found=elements(node).find(item=>item.type===Button&&item.props.children===label);if(!found)throw new Error(`missing ${label}`);return found;}
 function click(node:ReactNode,label='测试连接'){(button(node,label).props.onClick as ()=>void)();}
+function activate(node:ReactNode,label='测试连接'){const control=button(node,label);if(control.props.disabled)return 'disabled';(control.props.onClick as ()=>void)();return 'clicked';}
+function idempotencyKey(spy:{mock:{calls:unknown[][]}},index=0){return (posts(spy)[index][2] as {idempotency_key:string}).idempotency_key;}
 function posts(spy:{mock:{calls:unknown[][]}}){return spy.mock.calls.filter(call=>call[1]==='POST');}
 async function flush(){for(let i=0;i<30;i++)await Promise.resolve();}
 function route(responses:(path:string,method:string|undefined,body:unknown)=>unknown){
   return vi.spyOn(platform.http,'request').mockImplementation(async (path,method,body)=>responses(String(path),method,body));
 }
 
-beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];accessToken.clear();accessToken.accept('synthetic-connection-flow',600);session=accessToken.snapshot();});
+beforeEach(()=>{resetConnectionAttemptsForTests();h.slots=[];h.cursor=0;h.effects=[];accessToken.clear();accessToken.accept('synthetic-connection-flow',600);session=accessToken.snapshot();});
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();accessToken.clear();});
 
 it('shows a completed historical unknown without locking the new offer',async()=>{
@@ -164,7 +166,12 @@ it('does not confirm when the offer is expired or the budget is exhausted',async
   const cleanup=mount(render());
   await flush();
   vi.spyOn(Date,'now').mockReturnValue(openedAt+120_000);
-  click(render());
+  const expired=render();
+  expect(button(expired).props.disabled).toBe(true);
+  expect(activate(expired)).toBe('disabled');
+  expect(posts(request)).toHaveLength(0);
+  expect(button(expired,'更新测试条件').props.disabled).toBe(false);
+  expect(activate(expired,'更新测试条件')).toBe('clicked');
   await flush();
   expect(posts(request)).toHaveLength(0);
   expect(renderToStaticMarkup(render())).toContain('测试配置：测试配置缺失或已到期');
@@ -177,7 +184,9 @@ it('does not confirm when the offer is expired or the budget is exhausted',async
   const node=render();
   expect(renderToStaticMarkup(node)).toContain('费用与次数：已达到批准的费用或次数上限');
   expect(button(node).props.disabled).toBe(true);
-  click(node);
+  expect(activate(node)).toBe('disabled');
+  expect(button(node,'更新测试条件').props.disabled).toBe(false);
+  expect(activate(node,'更新测试条件')).toBe('clicked');
   await flush();
   expect(posts(blocked)).toHaveLength(0);
   next();
@@ -218,4 +227,112 @@ it.each([
   expect(posts(request)).toHaveLength(1);
   expect(renderToStaticMarkup(render())).toContain('结果未知；不会自动重试。');
   cleanup();
+});
+
+it('holds a lost confirm for review and does not let the old unknown clear it',async()=>{
+  vi.useFakeTimers();
+  const historical=connection(primary,oldTestId);
+  const request=route((path,method)=>{
+    if(path.endsWith('/confirm')&&method==='POST')return Promise.reject(new DataError('network','请求结果未知'));
+    if(path.endsWith('/qualification'))return qualification(primary,historical);
+    if(path.endsWith('/offer'))return quote(primary);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const cleanup=mount(render());
+  await flush();
+  click(render());
+  await flush();
+  await vi.advanceTimersByTimeAsync(3_000);
+  const node=render();
+  const html=renderToStaticMarkup(node);
+  const key=idempotencyKey(request);
+  expect(html).toContain('本次确认结果待核实');
+  expect(html).toContain(key);
+  expect(html).toContain('结果未知；不会自动重试。');
+  expect(activate(node)).toBe('disabled');
+  await flush();
+  expect(posts(request)).toHaveLength(1);
+  expect(posts(request).every(call=>(call[2] as {idempotency_key:string}).idempotency_key===key)).toBe(true);
+  cleanup();
+  h.slots=[];
+  const reopened=mount(render());
+  await flush();
+  const again=render();
+  const reopenedHtml=renderToStaticMarkup(again);
+  expect(reopenedHtml).toContain('本次确认结果待核实');
+  expect(reopenedHtml).toContain(key);
+  expect(activate(again)).toBe('disabled');
+  expect(posts(request)).toHaveLength(1);
+  reopened();
+});
+
+it('keeps an explicit rejection from resending and uses a new key only after another click',async()=>{
+  vi.useFakeTimers();
+  const historical=connection(primary,oldTestId);
+  const request=route((path,method)=>{
+    if(path.endsWith('/confirm')&&method==='POST')return Promise.reject(new DataError('conflict','模型或凭据修订已变化'));
+    if(path.endsWith('/qualification'))return qualification(primary,historical);
+    if(path.endsWith('/offer'))return quote(primary);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const cleanup=mount(render());
+  await flush();
+  click(render());
+  await flush();
+  await vi.advanceTimersByTimeAsync(3_000);
+  const node=render();
+  const html=renderToStaticMarkup(node);
+  const key=idempotencyKey(request);
+  expect(posts(request)).toHaveLength(1);
+  expect(html).toContain(key);
+  expect(html).toContain('模型或凭据修订已变化');
+  expect(html).not.toContain('本次确认结果待核实');
+  expect(activate(node)).toBe('clicked');
+  await flush();
+  expect(posts(request)).toHaveLength(2);
+  expect(idempotencyKey(request,1)).not.toBe(key);
+  cleanup();
+});
+
+it('keeps a late confirm with its model across close, switch, and return',async()=>{
+  const historical=connection(primary,oldTestId);
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null,created_at:'2026-10-13T03:20:00Z'});
+  const pending=deferred<ConnectionTest>();
+  const request=route((path,method)=>{
+    if(path.includes(primary.id)&&path.endsWith('/confirm')&&method==='POST')return pending.promise;
+    if(path.includes(primary.id)&&path.endsWith('/qualification'))return qualification(primary,historical);
+    if(path.includes(primary.id)&&path.endsWith('/offer'))return quote(primary);
+    if(path.includes(other.id)&&path.endsWith('/qualification'))return qualification(other,connection(other,oldTestId));
+    if(path.includes(other.id)&&path.endsWith('/offer'))return quote(other);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const first=mount(render(primary));
+  await flush();
+  click(render(primary));
+  await flush();
+  const key=idempotencyKey(request);
+  first();
+  h.slots=[];
+  const reopened=mount(render(primary));
+  await flush();
+  expect(renderToStaticMarkup(render(primary))).toContain(key);
+  expect(activate(render(primary))).toBe('disabled');
+  reopened();
+  const switched=mount(render(other));
+  await flush();
+  pending.resolve(accepted);
+  await flush();
+  const away=renderToStaticMarkup(render(other));
+  expect(away).toContain('deepseek-reasoner');
+  expect(away).not.toContain(key);
+  expect(away).not.toContain('测试已受理');
+  switched();
+  const back=mount(render(primary));
+  await flush();
+  const returned=renderToStaticMarkup(render(primary));
+  expect(returned).toContain('测试已受理，正在自动读取本次结果。');
+  expect(returned).toContain(key);
+  expect(posts(request)).toHaveLength(1);
+  expect(activate(render(primary))).toBe('disabled');
+  back();
 });
