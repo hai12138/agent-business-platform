@@ -1,23 +1,13 @@
-import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { Worker } from 'node:worker_threads'
-import { tcpDenied } from './os-proof.mjs'
+import { pathToFileURL } from 'node:url'
+import { verifySandbox, verifyDescendants } from './os-proof.mjs'
 
-const tcpCode = await tcpDenied()
+const boundary = await verifySandbox(process.argv[4])
 globalThis.fetch = () => Promise.reject(Object.assign(new Error('offline_fetch_closed'), { code: 'OFFLINE_FETCH_CLOSED' }))
 let fetchClosed = false
-try { await fetch('http://127.0.0.1:9/') } catch (error) { fetchClosed = error.code === 'OFFLINE_FETCH_CLOSED' }
-const workerCode = await new Promise(resolve => {
-  const worker = new Worker(new URL('./sandbox-worker.mjs', import.meta.url))
-  worker.once('message', value => { worker.terminate(); resolve(value) })
-  worker.once('error', error => resolve(error.code ?? 'worker-error'))
-})
-const pythonCode = await new Promise(resolve => {
-  execFile(process.argv[4], ['-S', '-c', 'import socket\ntry:\n socket.create_connection(("127.0.0.1", 9), timeout=0.2)\n print("open")\nexcept OSError as error:\n print(error.errno)\n'], { env: { PATH: process.env.PATH ?? '' } }, (_error, stdout) => resolve((stdout ?? '').trim()))
-})
-if (tcpCode !== 'EPERM' || !fetchClosed || workerCode !== 'EPERM' || pythonCode !== '1') {
-  process.stdout.write(JSON.stringify({ id: 'G1-pre', expected: { tcp: 'EPERM', fetch: true, worker: 'EPERM', python: '1' }, actual: { tcp: tcpCode, fetch: fetchClosed, worker: workerCode, python: pythonCode }, sends: 0, pass: false }) + '\n')
+try { await fetch('https://offline.invalid/') } catch (error) { fetchClosed = error.code === 'OFFLINE_FETCH_CLOSED' }
+if (!boundary.pass || !fetchClosed) {
+  process.stdout.write(JSON.stringify({ id: 'G1-pre', boundary, fetchClosed, imported: false, pass: false }) + '\n')
   process.exit(1)
 }
 
@@ -51,6 +41,17 @@ function request(overrides = {}) {
     snapshot: { ...base.snapshot, ...overrides.snapshot },
     input: overrides.input ?? base.input,
   }
+}
+// Phase-specific short deadlines warm only canonical setup; R-entry-cold-hash-deadline
+// independently proves that cold helpers remain inside the real execution deadline.
+function warm(one) { canonicalHash(one.snapshot); canonicalHash(one); return one }
+async function refused(action) {
+  let rejection
+  try { await action() } catch (error) { rejection = error }
+  if (!Object.isFrozen(rejection) || Object.keys(rejection ?? {}).sort().join(',') !== 'code,dispatch_count,stage'
+      || rejection.stage !== 'configuration' || rejection.dispatch_count !== 0
+      || !['invalid_config', 'timeout', 'cancelled'].includes(rejection.code)) throw new Error('invalid_pre_admission_refusal')
+  return rejection
 }
 function sse(events, done = true) {
   const body = events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('') + (done ? 'data: [DONE]\n\n' : '')
@@ -215,14 +216,14 @@ await check('D05-invalid', { code: 'credential_invalid', sends: 0 }, async () =>
   const value = await runModel(request({ execution_id: uuid('25252525') }), deps(ledger(), { resolveCredential: () => 'bad key' }))
   return { code: value.error?.code ?? null, sends: transport.simulated }
 })
-await check('D05-cancel', { code: 'cancelled', sends: 0 }, async () => {
+await check('D05-cancel', { code: 'cancelled', sends: 0, refused: true }, async () => {
   const signal = AbortSignal.abort()
-  const value = await runModel(request({ execution_id: uuid('26262626') }), deps(ledger(), { signal }))
-  return { code: value.error?.code ?? null, sends: transport.simulated }
+  const value = await refused(() => runModel(request({ execution_id: uuid('26262626') }), deps(ledger(), { signal })))
+  return { code: value.code, sends: transport.simulated, refused: true }
 })
 await check('D05-hung', { code: 'timeout', sends: 0, late: 0 }, async () => {
   let late = 0
-  const value = await runModel(request({ execution_id: uuid('27272727'), snapshot: { timeout_ms: 40 } }), deps(ledger(), {
+  const value = await runModel(warm(request({ execution_id: uuid('27272727'), snapshot: { timeout_ms: 40 } })), deps(ledger(), {
     resolveCredential: () => new Promise(resolve => setTimeout(() => { globalThis.fetch(ENDPOINT).then(() => { late += 1 }, () => { late += 0 }); resolve(KEY) }, 120)),
   }))
   await new Promise(resolve => setTimeout(resolve, 180))
@@ -249,7 +250,7 @@ await statusCase('D06-503', 503, { message: 'unavailable' }, 'provider_server_er
 
 await check('D07-headers', { code: 'timeout', sends: 1 }, async () => {
   setFixture((_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason ?? new Error('aborted')), { once: true })))
-  const value = await runModel(request({ execution_id: uuid('28282828'), snapshot: { timeout_ms: 40 } }), deps(ledger()))
+  const value = await runModel(warm(request({ execution_id: uuid('28282828'), snapshot: { timeout_ms: 40 } })), deps(ledger()))
   return { code: value.error?.code ?? null, sends: value.dispatch_count }
 })
 await check('D07-idle', { code: 'timeout', sends: 1 }, async () => {
@@ -263,7 +264,7 @@ await check('D07-total', { code: 'timeout', sends: 1 }, async () => {
     const timer = setInterval(() => { try { controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"x"}}]}\n\n')) } catch { clearInterval(timer) } }, 10)
     init.signal?.addEventListener('abort', () => { clearInterval(timer); try { controller.close() } catch { /* already closed */ } }, { once: true })
   } }), { status: 200, headers: { 'content-type': 'text/event-stream' } })))
-  const value = await runModel(request({ execution_id: uuid('30303030'), snapshot: { timeout_ms: 80 } }), deps(ledger(), { streamIdleTimeoutMs: 10000 }))
+  const value = await runModel(warm(request({ execution_id: uuid('30303030'), snapshot: { timeout_ms: 80 } })), deps(ledger(), { streamIdleTimeoutMs: 10000 }))
   return { code: value.error?.code ?? null, sends: value.dispatch_count }
 })
 await check('D07-closed', { code: 'incomplete_response', sends: 1 }, async () => {
@@ -318,10 +319,17 @@ await check('D09-conflict', { code: 'idempotency_conflict', output: null, sends:
   return { code: other.error?.code ?? null, output: other.output, sends: transport.simulated }
 })
 await check('D09-concurrent', { winners: 1, sends: 1 }, async () => {
-  setFixture(async () => text('Sure, OK'))
+  let release
+  const pendingClaim = new Promise(resolve => { release = resolve })
+  setFixture(async () => { await pendingClaim; return text('Sure, OK') })
   const book = ledger()
   const one = request({ execution_id: uuid('40404040') })
-  const pair = await Promise.all([runModel(one, deps(book)), runModel(one, deps(book))])
+  const hooks = deps(book, { consumeOnce(id, digest) {
+    const claim = book.consumeOnce(id, digest)
+    if (claim.kind === 'pending') release()
+    return claim
+  } })
+  const pair = await Promise.all([runModel(one, hooks), runModel(one, hooks)])
   return { winners: pair.filter(item => item.content_state === 'probe_ok').length, sends: transport.simulated }
 })
 await check('D09-oneshot', { first: 1, second: 'INVALID_PREPARED_CALL', sends: 1 }, async () => {
@@ -356,17 +364,14 @@ await check('D10-late', { overwritten: false, same: true, sends: 0 }, async () =
   return { overwritten, same: reread.output_hash === first.output_hash, sends: transport.simulated }
 })
 
-await check('D11', { tcp: 'EPERM', udp: 'EPERM', http: 'EPERM', dns: 'ECONNREFUSED', file: true, redirect: true }, async () => {
-  const child = execFile(process.execPath, [fileURLToPath(new URL('./os-proof.mjs', import.meta.url)), 'syscalls', '9', '9'], { env: { PATH: process.env.PATH ?? '' } })
-  let out = ''
-  child.stdout.on('data', chunk => { out += chunk })
-  await new Promise(resolve => child.on('close', resolve))
-  const proof = JSON.parse(out)
+await check('D11', { policy: true, descendants: true, file: true, redirect: true }, async () => {
+  const proof = await verifyDescendants(process.argv[4])
   let file = false
   try { await fetch('file:///etc/passwd') } catch { file = true }
   setFixture(async () => new Response(null, { status: 302, headers: { location: 'https://example.invalid/landed' } }))
   const redirected = await runModel(request({ execution_id: uuid('d11d11d1') }), deps(ledger()))
-  return { tcp: proof.tcp, udp: proof.udp, http: proof.http, dns: proof.dns, file, redirect: redirected.dispatch_count === 1 && redirected.error?.code === 'transport_error' }
+  return { policy: proof.method === 'sandbox-policy-query' && proof.current.pass, descendants: proof.pass, file,
+    redirect: redirected.dispatch_count === 1 && redirected.error?.code === 'transport_error' }
 })
 
 await check('D12', { equal: true, gaps: mappingGaps.length }, async () => {
@@ -412,24 +417,27 @@ await check('A02', { model: 'deepseek-flash', frozen: true, sends: 1 }, async ()
   }))
   return { model: transport.bodies.at(-1)?.model ?? null, frozen: Object.isFrozen(caller) || value.dispatch_count === 1, sends: value.dispatch_count }
 })
-await check('A03', { counts: [1, 0], states: ['probe_ok', 'cancelled'] }, async () => {
+await check('A03', { counts: [1, 0], states: ['probe_ok', 'cancelled'], credentialEntered: true }, async () => {
   setFixture(async () => text('Sure, OK'))
   const book = ledger()
   const right = new AbortController()
+  let enter
+  const entered = new Promise(resolve => { enter = resolve })
   const pair = Promise.all([
     runModel(request({ execution_id: uuid('a03a03a1') }), deps(book)),
     runModel(request({ execution_id: uuid('a03a03a2') }), deps(book, {
       signal: right.signal,
-      resolveCredential: () => new Promise(resolve => setTimeout(() => resolve(KEY), 40)),
+      resolveCredential: () => { enter(); return new Promise(resolve => setTimeout(() => resolve(KEY), 40)) },
     })),
   ])
+  await entered
   right.abort()
   const done = await pair
-  return { counts: done.map(item => item.dispatch_count), states: [done[0].content_state, done[1].error?.code ?? done[1].content_state] }
+  return { counts: done.map(item => item.dispatch_count), states: [done[0].content_state, done[1].error?.code ?? done[1].content_state], credentialEntered: true }
 })
 await check('A04', { first: 'not_sent', firstSends: 0, second: 1, late: true }, async () => {
   setFixture(async () => text('Sure, OK'))
-  const first = request({ execution_id: uuid('a04a04a1'), snapshot: { timeout_ms: 30 } })
+  const first = warm(request({ execution_id: uuid('a04a04a1'), snapshot: { timeout_ms: 30 } }))
   const firstResult = await runModel(first, deps(ledger(), {
     resolveCredential: () => new Promise(resolve => setTimeout(() => { globalThis.fetch(ENDPOINT).catch(() => undefined); resolve(KEY) }, 70)),
   }))
@@ -439,7 +447,7 @@ await check('A04', { first: 'not_sent', firstSends: 0, second: 1, late: true }, 
 })
 await check('A05-entry', { code: 'timeout', sends: 0 }, async () => {
   const started = Date.now()
-  const value = await runModel(request({ execution_id: uuid('a05a05a1'), snapshot: { timeout_ms: 30 } }), deps(ledger(), {
+  const value = await runModel(warm(request({ execution_id: uuid('a05a05a1'), snapshot: { timeout_ms: 30 } })), deps(ledger(), {
     isCurrent: () => new Promise(resolve => setTimeout(() => resolve(true), 250)),
   }))
   const code = Date.now() - started < 200 ? (value.error?.code ?? value.content_state) : 'late'
@@ -448,7 +456,7 @@ await check('A05-entry', { code: 'timeout', sends: 0 }, async () => {
 await check('A05-reread', { code: 'timeout', sends: 0 }, async () => {
   const book = ledger()
   let slow = false
-  const one = request({ execution_id: uuid('a05a05b1'), snapshot: { timeout_ms: 150 } })
+  const one = warm(request({ execution_id: uuid('a05a05b1'), snapshot: { timeout_ms: 150 } }))
   const hooks = deps(book, { isCurrent: () => slow ? new Promise(resolve => setTimeout(() => resolve(true), 500)) : true })
   await runModel(one, hooks)
   slow = true
@@ -464,14 +472,14 @@ await check('A05-validator', { code: 'timeout', sends: 1 }, async () => {
   return { code: value.error?.code ?? null, sends: value.dispatch_count }
 })
 await check('A06-credential', { state: 'not_sent', code: 'timeout', sends: 0 }, async () => {
-  const value = await runModel(request({ execution_id: uuid('a06a06a1'), snapshot: { timeout_ms: 25 } }), deps(ledger(), {
+  const value = await runModel(warm(request({ execution_id: uuid('a06a06a1'), snapshot: { timeout_ms: 25 } })), deps(ledger(), {
     resolveCredential: () => new Promise(resolve => setTimeout(() => resolve(KEY), 200)),
   }))
   return { state: value.transport_state, code: value.error?.code ?? null, sends: value.dispatch_count }
 })
 await check('A06-inflight', { state: 'unknown', code: 'timeout', sends: 1 }, async () => {
   setFixture((_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason ?? new Error('aborted')), { once: true })))
-  const value = await runModel(request({ execution_id: uuid('a06a06b1'), snapshot: { timeout_ms: 40 } }), deps(ledger()))
+  const value = await runModel(warm(request({ execution_id: uuid('a06a06b1'), snapshot: { timeout_ms: 40 } })), deps(ledger()))
   return { state: value.transport_state, code: value.error?.code ?? null, sends: value.dispatch_count }
 })
 await check('A07-empty', { state: 'complete', content: 'invalid', usage: 'reported', input: 4 }, async () => {
@@ -552,24 +560,19 @@ await check('A10', { numbers: true, unicode: true, rejected: true }, async () =>
   try { canonicalHash({ n: Number.NaN }) } catch { rejected = true }
   return { numbers, unicode, rejected }
 })
-await check('A11', { extra: 'invalid_config', missing: 'invalid_config', bound: 'invalid_config', sends: 0 }, async () => {
-  const extra = await runModel({ ...request({ execution_id: uuid('a11a11a1') }), unexpected: true }, deps(ledger()))
-  const missing = await runModel(request({ execution_id: uuid('a11a11a2'), source_id: undefined }), deps(ledger()))
-  const bound = await runModel(request({ execution_id: uuid('a11a11a3'), snapshot: { registry_revision: 0, timeout_ms: 0 } }), deps(ledger()))
-  return { extra: extra.error?.code ?? null, missing: missing.error?.code ?? null, bound: bound.error?.code ?? null, sends: extra.dispatch_count + missing.dispatch_count + bound.dispatch_count }
+await check('A11', { extra: 'invalid_config', missing: 'invalid_config', bound: 'invalid_config', sends: 0, refused: true }, async () => {
+  const extra = await refused(() => runModel({ ...request({ execution_id: uuid('a11a11a1') }), unexpected: true }, deps(ledger())))
+  const missing = await refused(() => runModel(request({ execution_id: uuid('a11a11a2'), source_id: undefined }), deps(ledger())))
+  const bound = await refused(() => runModel(request({ execution_id: uuid('a11a11a3'), snapshot: { registry_revision: 0, timeout_ms: 0 } }), deps(ledger())))
+  return { extra: extra.code, missing: missing.code, bound: bound.code, sends: extra.dispatch_count + missing.dispatch_count + bound.dispatch_count, refused: true }
 })
-await check('A12', { child: 'EPERM', markers: true, helper: true, typescript: '6.0.3', eventsource: '3.1.0', sources: true }, async () => {
-  const child = execFile(process.execPath, ['--input-type=module', '-e', "import net from 'node:net'; const socket = net.connect({ port: 9, host: '127.0.0.1' }); socket.once('error', error => { console.log(error.code ?? 'error'); socket.destroy() }); socket.once('connect', () => { console.log('open'); socket.destroy() })"], {
-    env: { PATH: process.env.PATH ?? '' },
-  })
-  let out = ''
-  child.stdout.on('data', chunk => { out += chunk })
-  const childCode = await new Promise(resolve => child.on('close', () => resolve(out.trim())))
+await check('A12', { child: true, markers: true, helper: true, typescript: '6.0.3', eventsource: '3.1.0', sources: true }, async () => {
+  const descendants = await verifyDescendants(process.argv[4])
   const closure = JSON.parse(readFileSync(process.argv[6], 'utf8'))
   const names = await remoteMarkerNames()
   const emitted = readFileSync(process.argv[2], 'utf8')
   return {
-    child: childCode,
+    child: descendants.pass,
     markers: names.includes('listProviders') && names.includes('listConfigurableProviders') && names.includes('remoteDiscoverModels'),
     helper: emitted.includes('__esDecorate') && !/^[ \t]*@Remote\b/m.test(emitted),
     typescript: closure.typescript.version,
@@ -580,30 +583,17 @@ await check('A12', { child: 'EPERM', markers: true, helper: true, typescript: '6
 
 await check('G2-numbers', { distinct: true, matched: true, request: true, output: true }, async () => {
   const { spawnSync } = await import('node:child_process')
-  const oracle = spawnSync(process.argv[4], ['-c', `
-import json
-from agent_platform_api.business.version import snapshot_hash
-print(json.dumps({
-  "a": snapshot_hash({"n": 0.1234567890123456}),
-  "b": snapshot_hash({"n": 0.1234567890123457}),
-  "e16": snapshot_hash({"n": 1e16}),
-  "neg": snapshot_hash({"n": -1e-7}),
-  "pos": snapshot_hash({"n": 1e-7}),
-  "z": snapshot_hash({"n": -0.0}),
-  "u": snapshot_hash({"é": "β", "a": 1, "nested": {"status": "keep", "n": 1e-7}}),
-  "nested": snapshot_hash({"input": {"context": {"n": 0.1234567890123456, "é": "β"}}}),
-  "out": snapshot_hash({"output": "Sure, OK"}),
-}))
-`], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', PYTHONPATH: process.env.PYTHONPATH ?? '', PYTHONNOUSERSITE: '1' } })
-  const py = JSON.parse(oracle.stdout)
+  const py = value => spawnSync(process.argv[4], [process.argv[5], 'hash'], {
+    input: JSON.stringify(value), encoding: 'utf8', timeout: 5000,
+    env: { PATH: process.env.PATH ?? '', PYTHONPATH: process.env.PYTHONPATH ?? '', PYTHONNOUSERSITE: '1' },
+  }).stdout.trim()
   const sample = request({ execution_id: uuid('a06000a1') })
-  const requestOracle = spawnSync(process.argv[4], [process.argv[5], 'hash'], { input: JSON.stringify(sample), encoding: 'utf8', env: { PATH: process.env.PATH ?? '', PYTHONPATH: process.env.PYTHONPATH ?? '', PYTHONNOUSERSITE: '1' } }).stdout.trim()
-  const left = canonicalHash({ n: 0.1234567890123456 })
-  const right = canonicalHash({ n: 0.1234567890123457 })
-  const matched = left === py.a && right === py.b && canonicalHash({ n: 1e16 }) === py.e16 && canonicalHash({ n: -1e-7 }) === py.neg && canonicalHash({ n: 1e-7 }) === py.pos && canonicalHash({ n: -0 }) === py.z && canonicalHash({ é: 'β', a: 1, nested: { status: 'keep', n: 1e-7 } }) === py.u && canonicalHash({ input: { context: { n: 0.1234567890123456, é: 'β' } } }) === py.nested
-  return { distinct: left !== right, matched, request: canonicalHash(sample) === requestOracle, output: canonicalHash({ output: 'Sure, OK' }) === py.out }
+  const values = [{ n: 0.1234567890123456 }, { n: 0.1234567890123457 }, { n: 1e16 }, { n: -0 }, { n: 1e-7 }, { n: -1e-7 },
+    { é: 'β', a: 1, nested: { status: 'keep', n: 1e-7 } }, { input: { context: { n: 0.1234567890123456, é: 'β' } } }]
+  return { distinct: canonicalHash(values[0]) !== canonicalHash(values[1]), matched: values.every(value => canonicalHash(value) === py(value)),
+    request: canonicalHash(sample) === py(sample), output: canonicalHash({ output: 'Sure, OK' }) === py({ output: 'Sure, OK' }) }
 })
-await check('G2-reject', { nan: true, infinite: true, cycle: true, missing: 'invalid_config', bad: 'invalid_config', sends: 0 }, async () => {
+await check('G2-reject', { nan: true, infinite: true, cycle: true, missing: 'invalid_config', bad: 'invalid_config', sends: 0, refused: true }, async () => {
   let nan = false
   let infinite = false
   let cycle = false
@@ -612,9 +602,9 @@ await check('G2-reject', { nan: true, infinite: true, cycle: true, missing: 'inv
   const loop = {}
   loop.self = loop
   try { canonicalHash(loop) } catch { cycle = true }
-  const missing = await runModel(null, deps(ledger()))
-  const bad = await runModel(request({ execution_id: uuid('a06000b1'), purpose: 'analyst_generation', input: { kind: 'analyst_context', context: { n: Number.NaN } } }), deps(ledger()))
-  return { nan, infinite, cycle, missing: missing.error?.code ?? null, bad: bad.error?.code ?? null, sends: missing.dispatch_count + bad.dispatch_count }
+  const missing = await refused(() => runModel(null, deps(ledger())))
+  const bad = await refused(() => runModel(request({ execution_id: uuid('a06000b1'), purpose: 'analyst_generation', input: { kind: 'analyst_context', context: { n: Number.NaN } } }), deps(ledger())))
+  return { nan, infinite, cycle, missing: missing.code, bad: bad.code, sends: missing.dispatch_count + bad.dispatch_count, refused: true }
 })
 await check('G2-conflict', { code: 'idempotency_conflict', output: null, sends: 0 }, async () => {
   setFixture(async () => text('{"kind":"questions","questions":["What is the operating goal?"]}'))
@@ -625,6 +615,19 @@ await check('G2-conflict', { code: 'idempotency_conflict', output: null, sends: 
   const second = await runModel(request({ execution_id: id, purpose: 'analyst_generation', input: { kind: 'analyst_context', context: { n: 0.1234567890123457 } } }), deps(book))
   return { code: second.error?.code ?? null, output: second.output, sends: transport.simulated }
 })
+
+const { runG2Regressions } = await import('./g2-regressions.mjs')
+await runG2Regressions({ check, request, deps, ledger, runModel, canonicalHash, setFixture, resetTransport, transport, text, uuid,
+  python: process.argv[4], validator: process.argv[5] })
+const { runRegressions } = await import('./regressions.mjs')
+await runRegressions({ bridge: bundle, rows: results, python: process.argv[4], analystScript: process.argv[5], indexPath, network })
+
+const { runHttpRegressions } = await import('./http-regressions.mjs')
+await runHttpRegressions({ check, request, deps, ledger, runModel, canonicalHash, setFixture, transport, uuid })
+
+const { runG1Regressions } = await import('./g1-regressions.mjs')
+const root = process.cwd()
+await runG1Regressions({ check, root, dsh: root, rolldown: root, python: process.argv[4] })
 
 const failed = results.filter(item => !item.pass)
 process.stdout.write(JSON.stringify({ network, results, mappingGaps, failed: failed.length }) + '\n')

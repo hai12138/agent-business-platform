@@ -1,92 +1,164 @@
-import net from 'node:net'
-import dns from 'node:dns'
-import dgram from 'node:dgram'
-import http from 'node:http'
-import { execFile } from 'node:child_process'
-import { pathToFileURL } from 'node:url'
+import { spawn } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
-export function tcpDenied(port = 9) {
+
+const OPERATIONS = ['network-outbound', 'network-inbound', 'network-bind']
+const QUERY = String.raw`
+import ctypes, json, os, sys
+try:
+    library = ctypes.CDLL('/usr/lib/libsandbox.1.dylib', use_errno=True)
+    check = library.sandbox_check
+    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    check.restype = ctypes.c_int
+    target = int(sys.argv[1])
+    operations = ('network-outbound', 'network-inbound', 'network-bind')
+    def inspect(pid):
+        result = {}
+        for operation in operations:
+            ctypes.set_errno(0)
+            result[operation] = check(pid, operation.encode('ascii'), 0)
+        return result
+    print(json.dumps({'method': 'sandbox_check', 'target_pid': target,
+                      'target': inspect(target), 'python': inspect(os.getpid())}))
+except Exception:
+    print(json.dumps({'method': 'sandbox_check', 'error': 'query_unavailable'}))
+    sys.exit(1)
+`
+
+export const cleanEnvironment = () => ({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin' })
+
+// Only the launcher requests a new process group. Killing it cannot affect an
+// existing service; descendants keep the inherited OS sandbox.
+export function runBounded(command, args, {
+  timeoutMs = 3000, maxBytes = 16384, env = cleanEnvironment(), cwd,
+  ownProcessGroup = false, spawnProcess = spawn,
+} = {}) {
   return new Promise(resolve => {
-    const socket = net.connect({ port, host: '127.0.0.1' })
-    const finish = code => { socket.destroy(); resolve(code) }
-    socket.once('error', error => finish(error.code ?? 'error'))
-    socket.once('connect', () => finish('open'))
+    let child
+    let stdout = ''
+    let stderr = ''
+    let bytes = 0
+    let timedOut = false
+    let outputLimited = false
+    let completed = false
+    let stopping = false
+    let timer
+    let cleanupTimer
+    const finish = (code, signal = null, error = null) => {
+      if (completed) return
+      completed = true
+      clearTimeout(timer)
+      clearTimeout(cleanupTimer)
+      resolve({ code, signal, error, timed_out: timedOut, output_limited: outputLimited, stdout, stderr })
+    }
+    const stop = () => {
+      if (stopping || completed) return
+      stopping = true
+      // A broken child must not keep the supervisor waiting for a close event.
+      cleanupTimer = setTimeout(() => {
+        child?.stdout?.destroy()
+        child?.stderr?.destroy()
+        child?.unref?.()
+        finish(null, 'SIGKILL', 'cleanup_timeout')
+      }, 1000)
+      try {
+        if (ownProcessGroup && child?.pid) process.kill(-child.pid, 'SIGKILL')
+        else child?.kill('SIGKILL')
+      } catch { /* already exited */ }
+    }
+    try {
+      child = spawnProcess(command, args, { cwd, env, detached: ownProcessGroup, stdio: ['ignore', 'pipe', 'pipe'] })
+    } catch { finish(null, null, 'spawn_failed'); return }
+    const collect = target => chunk => {
+      bytes += Buffer.byteLength(chunk)
+      if (bytes > maxBytes) {
+        if (!outputLimited) { outputLimited = true; stop() }
+        return
+      }
+      if (target === 'out') stdout += chunk
+      else stderr += chunk
+    }
+    child.stdout.on('data', collect('out'))
+    child.stderr.on('data', collect('err'))
+    child.once('error', () => finish(null, null, 'spawn_failed'))
+    child.once('close', (code, signal) => finish(code, signal))
+    timer = setTimeout(() => { timedOut = true; stop() }, timeoutMs)
   })
 }
 
-export function udpDenied(port = 9) {
+export function policyProofPasses(proof, targetPid) {
+  const denied = value => value && typeof value === 'object'
+    && Object.keys(value).length === OPERATIONS.length
+    && OPERATIONS.every(operation => value[operation] === 1)
+  return proof?.method === 'sandbox_check' && proof.target_pid === targetPid
+    && denied(proof.target) && denied(proof.python)
+}
+
+// FILTER_NONE (0) reads OS policy without creating a socket, resolving a name,
+// sending a packet, or opening a listener. Unknown results fail closed.
+// This Mac-only check supports the exact deny-network profile; it does not
+// claim Linux coverage or count actual network connections.
+export async function verifySandbox(python, options = {}) {
+  if (process.platform !== 'darwin' || typeof python !== 'string' || !python) {
+    return { method: 'sandbox-policy-query', pass: false, error: 'unsupported_query' }
+  }
+  const result = await runBounded(python, ['-I', '-S', '-c', QUERY, String(process.pid)], options)
+  let proof = null
+  try { proof = JSON.parse(result.stdout) } catch { /* finite failure below */ }
+  return {
+    method: 'sandbox-policy-query',
+    pass: result.code === 0 && !result.timed_out && !result.output_limited && !result.error && policyProofPasses(proof, process.pid),
+    proof,
+    execution: { code: result.code, error: result.error, timed_out: result.timed_out, output_limited: result.output_limited },
+  }
+}
+
+async function verifyWorker(python) {
   return new Promise(resolve => {
-    const socket = dgram.createSocket('udp4')
+    let worker
     let settled = false
-    const finish = code => {
+    let timer
+    const finish = async value => {
       if (settled) return
       settled = true
-      try { socket.close() } catch { /* already closed */ }
-      resolve(code)
+      clearTimeout(timer)
+      let cleanupTimer
+      try {
+        const cleaned = await Promise.race([
+          worker?.terminate().then(() => true, () => false),
+          new Promise(resolve => { cleanupTimer = setTimeout(() => resolve(false), 1000) }),
+        ])
+        if (!cleaned) { worker?.unref(); value = { pass: false, error: 'worker_cleanup_failed' } }
+      } finally { clearTimeout(cleanupTimer) }
+      resolve(value)
     }
-    socket.once('error', error => finish(error.code ?? 'error'))
-    try { socket.send(Buffer.from('x'), port, '127.0.0.1', error => { if (error) finish(error.code ?? 'error') }) }
-    catch (error) { finish(error.code ?? 'error') }
+    try { worker = new Worker(new URL('./sandbox-worker.mjs', import.meta.url), { workerData: { python } }) }
+    catch { resolve({ pass: false, error: 'worker_start_failed' }); return }
+    worker.once('message', value => finish(value))
+    worker.once('error', () => finish({ pass: false, error: 'worker_failed' }))
+    worker.once('exit', () => { if (!settled) finish({ pass: false, error: 'worker_no_proof' }) })
+    timer = setTimeout(() => finish({ pass: false, error: 'worker_timeout' }), 5000)
   })
 }
 
-export function httpDenied() {
-  return new Promise(resolve => {
-    const request = http.get('http://127.0.0.1:9/', () => resolve('open'))
-    request.once('error', error => resolve(error.code ?? 'error'))
-  })
-}
-
-export function dnsDenied(port = 9) {
-  return new Promise(resolve => {
-    const resolver = new dns.Resolver()
-    resolver.setServers([`127.0.0.1:${port}`])
-    resolver.resolve4('example.invalid', error => resolve(error?.code ?? 'ok'))
-  })
-}
-
-function workerDenied() {
-  return new Promise(resolve => {
-    const worker = new Worker(new URL('./sandbox-worker.mjs', import.meta.url))
-    worker.once('message', value => { worker.terminate(); resolve(value) })
-    worker.once('error', error => resolve(error.code ?? 'worker-error'))
-  })
-}
-
-function childDenied() {
-  return new Promise(resolve => {
-    execFile(process.execPath, ['--input-type=module', '-e', "import net from 'node:net'; const socket = net.connect({ port: 9, host: '127.0.0.1' }); socket.once('error', error => { console.log(error.code ?? 'error'); socket.destroy() }); socket.once('connect', () => { console.log('open'); socket.destroy() })"], {
-      env: { PATH: process.env.PATH ?? '' },
-    }, (_error, stdout) => resolve((stdout ?? '').trim() || 'fail'))
-  })
-}
-
-function pythonDenied(python) {
-  return new Promise(resolve => {
-    execFile(python, ['-S', '-c', 'import socket\ntry:\n socket.create_connection(("127.0.0.1", 9), timeout=0.2)\n print("tcp:open")\nexcept OSError as error:\n print("tcp:" + str(error.errno))\ntry:\n socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("127.0.0.1", 9))\n print("udp:open")\nexcept OSError as error:\n print("udp:" + str(error.errno))\n'], {
-      env: { PATH: process.env.PATH ?? '' },
-    }, (_error, stdout) => {
-      const lines = Object.fromEntries((stdout ?? '').trim().split('\n').filter(Boolean).map(line => line.split(':')))
-      resolve({ tcp: lines.tcp ?? 'fail', udp: lines.udp ?? 'fail' })
-    })
-  })
+export async function verifyDescendants(python) {
+  const current = await verifySandbox(python)
+  if (!current.pass) return { method: 'sandbox-policy-query', pass: false, current }
+  const [childResult, worker] = await Promise.all([
+    runBounded(process.execPath, [fileURLToPath(import.meta.url), 'self', python], { timeoutMs: 5000 }),
+    verifyWorker(python),
+  ])
+  let node = null
+  try { node = JSON.parse(childResult.stdout) } catch { /* reject below */ }
+  const nodePass = childResult.code === 0 && !childResult.timed_out && !childResult.error && !childResult.output_limited && node?.pass === true
+  return { method: 'sandbox-policy-query', pass: nodePass && worker?.pass === true, current, node, worker }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const mode = process.argv[2] ?? 'syscalls'
-  const udpPort = Number(process.argv[3] ?? 9)
-  const tcpPort = Number(process.argv[4] ?? 9)
-  const python = process.argv[5] ?? ''
-  const proof = {
-    tcp: await tcpDenied(tcpPort),
-    udp: await udpDenied(udpPort),
-    http: await httpDenied(),
-    dns: await dnsDenied(udpPort),
-  }
-  if (mode === 'descendants') {
-    proof.worker = await workerDenied()
-    proof.child = await childDenied()
-    if (python) proof.python = await pythonDenied(python)
-  }
+  const mode = process.argv[2]
+  const proof = mode === 'self' ? await verifySandbox(process.argv[3])
+    : mode === 'descendants' ? await verifyDescendants(process.argv[3])
+      : { method: 'sandbox-policy-query', pass: false, error: 'invalid_mode' }
   process.stdout.write(JSON.stringify(proof) + '\n')
+  process.exit(proof.pass ? 0 : 1)
 }
