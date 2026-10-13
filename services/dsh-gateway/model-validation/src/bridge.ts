@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createMessage } from '@deepseek-ai/dsh-llm'
@@ -122,52 +121,63 @@ export function installFetch() {
   }
 }
 
-function compareKeys(left: string, right: string) {
-  const a = Array.from(left)
-  const b = Array.from(right)
-  const count = Math.min(a.length, b.length)
-  for (let index = 0; index < count; index += 1) {
-    const delta = (a[index].codePointAt(0) ?? 0) - (b[index].codePointAt(0) ?? 0)
-    if (delta) return delta
-  }
-  return a.length - b.length
-}
+const HASH_LIMIT = 1_048_576
+const hashCache = new Map<string, string>()
 
-function pythonNumber(value: number): string {
-  if (!Number.isFinite(value)) throw Object.assign(new Error('non-json-number'), { code: 'invalid_config' })
-  if (Object.is(value, -0)) return '-0.0'
-  if (Number.isSafeInteger(value)) return String(value)
-  const sign = value < 0 ? '-' : ''
-  const abs = Math.abs(value)
-  let exp = Math.floor(Math.log10(abs))
-  if (abs / 10 ** exp >= 10) exp += 1
-  if (exp >= 16 || exp <= -5) {
-    let mantissa = (abs / 10 ** exp).toPrecision(15)
-    if (mantissa.includes('e') || mantissa.includes('E')) mantissa = String(Number(mantissa))
-    if (mantissa.includes('.')) mantissa = mantissa.replace(/0+$/, '').replace(/\.$/, '')
-    const exponent = (exp < 0 ? '-' : '+') + String(Math.abs(exp)).padStart(2, '0')
-    return sign + mantissa + 'e' + exponent
+function assertJson(value: unknown, seen = new Set<object>()): void {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw Object.assign(new Error('non-json-number'), { code: 'invalid_config' })
+    return
   }
-  let text = abs.toPrecision(15)
-  if (text.includes('e') || text.includes('E')) text = abs.toFixed(15)
-  if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '')
-  if (!text.includes('.')) text += '.0'
-  return sign + text
-}
-
-function canonical(value: Json): string {
-  if (value === null) return 'null'
-  if (typeof value === 'boolean') return value ? 'true' : 'false'
-  if (typeof value === 'number') return pythonNumber(value)
-  if (typeof value === 'string') return JSON.stringify(value)
   if (typeof value !== 'object') throw Object.assign(new Error('non-json'), { code: 'invalid_config' })
-  if (Array.isArray(value)) return '[' + value.map(item => canonical(item)).join(',') + ']'
-  const keys = Object.keys(value).sort(compareKeys)
-  return '{' + keys.map(key => JSON.stringify(key) + ':' + canonical(value[key] as Json)).join(',') + '}'
+  if (seen.has(value)) throw Object.assign(new Error('cycle'), { code: 'invalid_config' })
+  seen.add(value)
+  if (Array.isArray(value)) {
+    for (const item of value) assertJson(item, seen)
+    return
+  }
+  for (const key of Object.keys(value)) assertJson((value as Record<string, unknown>)[key], seen)
+}
+
+function encode(value: unknown): unknown {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value
+  if (typeof value === 'number') {
+    const bytes = Buffer.alloc(8)
+    bytes.writeDoubleBE(value, 0)
+    return { $f: bytes.toString('hex') }
+  }
+  if (Array.isArray(value)) return value.map(item => encode(item))
+  const encoded: Record<string, unknown> = {}
+  for (const key of Object.keys(value as object)) encoded[key] = encode((value as Record<string, unknown>)[key])
+  return encoded
 }
 
 export function canonicalHash(value: Json): string {
-  return createHash('sha256').update(canonical(value)).digest('hex')
+  assertJson(value)
+  const payload = JSON.stringify(encode(value))
+  if (Buffer.byteLength(payload) > HASH_LIMIT) throw Object.assign(new Error('hash-limit'), { code: 'invalid_config' })
+  const cached = hashCache.get(payload)
+  if (cached) return cached
+  const python = process.env.OFFLINE_PYTHON
+  const script = process.env.OFFLINE_CANONICAL
+  if (!python || !script) throw Object.assign(new Error('hash-helper-missing'), { code: 'invalid_config' })
+  const child = spawnSync(python, [script], {
+    input: payload,
+    encoding: 'utf8',
+    timeout: 5000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 256,
+    env: {
+      PATH: process.env.PATH ?? '',
+      PYTHONPATH: process.env.PYTHONPATH ?? '',
+      PYTHONNOUSERSITE: '1',
+    },
+  })
+  const digest = (child.stdout ?? '').trim()
+  if (child.status !== 0 || !/^[0-9a-f]{64}$/.test(digest)) throw Object.assign(new Error('hash-helper'), { code: 'invalid_config' })
+  hashCache.set(payload, digest)
+  return digest
 }
 
 function snapshotHash(snapshot: Receipt): string {
@@ -183,8 +193,20 @@ function freeze<T>(value: T): T {
   return Object.freeze(value)
 }
 
+function bareInvalid(code = 'invalid_config'): Receipt {
+  return {
+    contract: 'platform-dsh-model-offline/0', execution_id: '', source_id: '', purpose: '', snapshot_hash: '',
+    evidence_kind: 'synthetic_transport', dispatch_count: 0, transport_state: 'not_sent', finish_reason: null,
+    content_state: 'not_checked', usage_state: 'unavailable', usage: null, output: null, output_hash: null,
+    error: { stage: 'configuration', code, http_status: null },
+  }
+}
+
 function invalid(request: Receipt, code = 'invalid_config'): Receipt {
-  return receipt(request, { transport_state: 'not_sent', content_state: 'not_checked', dispatch_count: 0, error: { stage: 'configuration', code, http_status: null } })
+  try {
+    if (!request || typeof request !== 'object' || Array.isArray(request)) return bareInvalid(code)
+    return receipt(request, { transport_state: 'not_sent', content_state: 'not_checked', dispatch_count: 0, error: { stage: 'configuration', code, http_status: null } })
+  } catch { return bareInvalid(code) }
 }
 
 function receipt(request: Receipt, patch: Receipt): Receipt {
@@ -229,7 +251,7 @@ function validate(raw: Receipt): string | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'invalid_config'
   if (raw.purpose === 'connection_probe') return sameKeys(input, ['kind']) && input.kind === 'connection_probe' ? null : 'invalid_config'
   if (!sameKeys(input, ['kind', 'context']) || input.kind !== 'analyst_context' || !input.context || typeof input.context !== 'object' || Array.isArray(input.context)) return 'invalid_config'
-  try { canonical(input.context as Json) } catch { return 'invalid_config' }
+  try { assertJson(input.context) } catch { return 'invalid_config' }
   return Buffer.byteLength(JSON.stringify(input.context)) <= 16384 ? null : 'invalid_config'
 }
 
@@ -330,8 +352,9 @@ export function probeLate(): Promise<{ added: number; late: number; overwritten:
 }
 
 export async function runModel(raw: Receipt, dependencies: Dependencies): Promise<Receipt> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return bareInvalid()
   let request: Receipt
-  try { request = freeze(structuredClone(raw)) } catch { return invalid(raw ?? {}, 'invalid_config') }
+  try { request = freeze(structuredClone(raw)) } catch { return bareInvalid() }
   const problem = validate(request)
   if (problem) return invalid(request, problem)
   let digest: string

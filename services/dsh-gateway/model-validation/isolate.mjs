@@ -1,19 +1,27 @@
-import net from 'node:net'
-import dns from 'node:dns'
-import dgram from 'node:dgram'
-import { spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
-import { network } from './network-guard.mjs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import { tcpDenied } from './os-proof.mjs'
 
-const blockedBeforeBundle = network.blocked
-let prechecked = false
-try { net.connect({ port: 9, host: '127.0.0.1' }) } catch (error) { prechecked = error.code === 'OFFLINE_NETWORK_BLOCKED' }
-if (!prechecked || network.blocked <= blockedBeforeBundle || network.established !== 0) {
-  process.stdout.write(JSON.stringify({ id: 'D11-pre', expected: 'blocked-before-import', actual: { code: prechecked, blocked: network.blocked, established: network.established }, sends: 0, pass: false }) + '\n')
+const tcpCode = await tcpDenied()
+globalThis.fetch = () => Promise.reject(Object.assign(new Error('offline_fetch_closed'), { code: 'OFFLINE_FETCH_CLOSED' }))
+let fetchClosed = false
+try { await fetch('http://127.0.0.1:9/') } catch (error) { fetchClosed = error.code === 'OFFLINE_FETCH_CLOSED' }
+const workerCode = await new Promise(resolve => {
+  const worker = new Worker(new URL('./sandbox-worker.mjs', import.meta.url))
+  worker.once('message', value => { worker.terminate(); resolve(value) })
+  worker.once('error', error => resolve(error.code ?? 'worker-error'))
+})
+const pythonCode = await new Promise(resolve => {
+  execFile(process.argv[4], ['-S', '-c', 'import socket\ntry:\n socket.create_connection(("127.0.0.1", 9), timeout=0.2)\n print("open")\nexcept OSError as error:\n print(error.errno)\n'], { env: { PATH: process.env.PATH ?? '' } }, (_error, stdout) => resolve((stdout ?? '').trim()))
+})
+if (tcpCode !== 'EPERM' || !fetchClosed || workerCode !== 'EPERM' || pythonCode !== '1') {
+  process.stdout.write(JSON.stringify({ id: 'G1-pre', expected: { tcp: 'EPERM', fetch: true, worker: 'EPERM', python: '1' }, actual: { tcp: tcpCode, fetch: fetchClosed, worker: workerCode, python: pythonCode }, sends: 0, pass: false }) + '\n')
   process.exit(1)
 }
 
+const { network } = await import('./network-guard.mjs')
 const bundle = await import(pathToFileURL(process.argv[2]).href)
 const { runModel, reusePrepared, installFetch, setFixture, resetTransport, transport, canonicalHash, mappingGaps, probeLate, lateBlocks, remoteMarkerNames } = bundle
 installFetch()
@@ -121,7 +129,7 @@ async function check(id, expected, action) {
   } catch (error) { actual = { thrown: error.code || 'throw' } }
   finally { clearTimeout(timer) }
   const sends = transport.simulated
-  const pass = JSON.stringify(actual) === JSON.stringify(expected) && network.established === 0
+  const pass = JSON.stringify(actual) === JSON.stringify(expected)
   const row = { id, expected, actual, sends, network_blocked_delta: network.blocked - before, pass }
   results.push(row)
   process.stdout.write(JSON.stringify(row) + '\n')
@@ -348,19 +356,17 @@ await check('D10-late', { overwritten: false, same: true, sends: 0 }, async () =
   return { overwritten, same: reread.output_hash === first.output_hash, sends: transport.simulated }
 })
 
-await check('D11', { dns: 'OFFLINE_NETWORK_BLOCKED', udp: 'OFFLINE_NETWORK_BLOCKED', file: true, redirect: true, established: 0, blocked: true }, async () => {
-  let dnsCode = null
-  await new Promise(resolve => dns.lookup('example.invalid', error => { dnsCode = error?.code ?? null; resolve() }))
-  let resolverCode = null
-  await new Promise(resolve => new dns.Resolver().resolve('example.invalid', error => { resolverCode = error?.code ?? null; resolve() }))
-  let udp = null
-  try { dgram.createSocket('udp4').send(Buffer.from('x'), 9, '127.0.0.1') } catch (error) { udp = error.code }
+await check('D11', { tcp: 'EPERM', udp: 'EPERM', http: 'EPERM', dns: 'ECONNREFUSED', file: true, redirect: true }, async () => {
+  const child = execFile(process.execPath, [fileURLToPath(new URL('./os-proof.mjs', import.meta.url)), 'syscalls', '9', '9'], { env: { PATH: process.env.PATH ?? '' } })
+  let out = ''
+  child.stdout.on('data', chunk => { out += chunk })
+  await new Promise(resolve => child.on('close', resolve))
+  const proof = JSON.parse(out)
   let file = false
   try { await fetch('file:///etc/passwd') } catch { file = true }
   setFixture(async () => new Response(null, { status: 302, headers: { location: 'https://example.invalid/landed' } }))
   const redirected = await runModel(request({ execution_id: uuid('d11d11d1') }), deps(ledger()))
-  if (resolverCode !== 'OFFLINE_NETWORK_BLOCKED') dnsCode = resolverCode
-  return { dns: dnsCode, udp, file, redirect: redirected.dispatch_count === 1 && redirected.error?.code === 'transport_error', established: network.established, blocked: network.blocked > 0 }
+  return { tcp: proof.tcp, udp: proof.udp, http: proof.http, dns: proof.dns, file, redirect: redirected.dispatch_count === 1 && redirected.error?.code === 'transport_error' }
 })
 
 await check('D12', { equal: true, gaps: mappingGaps.length }, async () => {
@@ -552,9 +558,9 @@ await check('A11', { extra: 'invalid_config', missing: 'invalid_config', bound: 
   const bound = await runModel(request({ execution_id: uuid('a11a11a3'), snapshot: { registry_revision: 0, timeout_ms: 0 } }), deps(ledger()))
   return { extra: extra.error?.code ?? null, missing: missing.error?.code ?? null, bound: bound.error?.code ?? null, sends: extra.dispatch_count + missing.dispatch_count + bound.dispatch_count }
 })
-await check('A12', { child: 'OFFLINE_NETWORK_BLOCKED', markers: true, helper: true, typescript: '6.0.3', eventsource: '3.1.0', sources: true }, async () => {
-  const child = spawn(process.execPath, ['--input-type=module', '-e', "import net from 'node:net'; try { net.connect({ port: 9, host: '127.0.0.1' }); console.log('open') } catch (error) { console.log(error.code) }"], {
-    env: { PATH: process.env.PATH ?? '', NODE_OPTIONS: process.env.NODE_OPTIONS ?? '' },
+await check('A12', { child: 'EPERM', markers: true, helper: true, typescript: '6.0.3', eventsource: '3.1.0', sources: true }, async () => {
+  const child = execFile(process.execPath, ['--input-type=module', '-e', "import net from 'node:net'; const socket = net.connect({ port: 9, host: '127.0.0.1' }); socket.once('error', error => { console.log(error.code ?? 'error'); socket.destroy() }); socket.once('connect', () => { console.log('open'); socket.destroy() })"], {
+    env: { PATH: process.env.PATH ?? '' },
   })
   let out = ''
   child.stdout.on('data', chunk => { out += chunk })
@@ -570,6 +576,54 @@ await check('A12', { child: 'OFFLINE_NETWORK_BLOCKED', markers: true, helper: tr
     eventsource: closure.packages.find(item => item.name === 'eventsource-parser')?.version ?? null,
     sources: closure.sources.length > 10 && closure.sources.every(item => /^[0-9a-f]{64}$/.test(item.sha256)) && closure.attribution.length === 1,
   }
+})
+
+await check('G2-numbers', { distinct: true, matched: true, request: true, output: true }, async () => {
+  const { spawnSync } = await import('node:child_process')
+  const oracle = spawnSync(process.argv[4], ['-c', `
+import json
+from agent_platform_api.business.version import snapshot_hash
+print(json.dumps({
+  "a": snapshot_hash({"n": 0.1234567890123456}),
+  "b": snapshot_hash({"n": 0.1234567890123457}),
+  "e16": snapshot_hash({"n": 1e16}),
+  "neg": snapshot_hash({"n": -1e-7}),
+  "pos": snapshot_hash({"n": 1e-7}),
+  "z": snapshot_hash({"n": -0.0}),
+  "u": snapshot_hash({"é": "β", "a": 1, "nested": {"status": "keep", "n": 1e-7}}),
+  "nested": snapshot_hash({"input": {"context": {"n": 0.1234567890123456, "é": "β"}}}),
+  "out": snapshot_hash({"output": "Sure, OK"}),
+}))
+`], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', PYTHONPATH: process.env.PYTHONPATH ?? '', PYTHONNOUSERSITE: '1' } })
+  const py = JSON.parse(oracle.stdout)
+  const sample = request({ execution_id: uuid('a06000a1') })
+  const requestOracle = spawnSync(process.argv[4], [process.argv[5], 'hash'], { input: JSON.stringify(sample), encoding: 'utf8', env: { PATH: process.env.PATH ?? '', PYTHONPATH: process.env.PYTHONPATH ?? '', PYTHONNOUSERSITE: '1' } }).stdout.trim()
+  const left = canonicalHash({ n: 0.1234567890123456 })
+  const right = canonicalHash({ n: 0.1234567890123457 })
+  const matched = left === py.a && right === py.b && canonicalHash({ n: 1e16 }) === py.e16 && canonicalHash({ n: -1e-7 }) === py.neg && canonicalHash({ n: 1e-7 }) === py.pos && canonicalHash({ n: -0 }) === py.z && canonicalHash({ é: 'β', a: 1, nested: { status: 'keep', n: 1e-7 } }) === py.u && canonicalHash({ input: { context: { n: 0.1234567890123456, é: 'β' } } }) === py.nested
+  return { distinct: left !== right, matched, request: canonicalHash(sample) === requestOracle, output: canonicalHash({ output: 'Sure, OK' }) === py.out }
+})
+await check('G2-reject', { nan: true, infinite: true, cycle: true, missing: 'invalid_config', bad: 'invalid_config', sends: 0 }, async () => {
+  let nan = false
+  let infinite = false
+  let cycle = false
+  try { canonicalHash({ n: Number.NaN }) } catch { nan = true }
+  try { canonicalHash({ n: Number.POSITIVE_INFINITY }) } catch { infinite = true }
+  const loop = {}
+  loop.self = loop
+  try { canonicalHash(loop) } catch { cycle = true }
+  const missing = await runModel(null, deps(ledger()))
+  const bad = await runModel(request({ execution_id: uuid('a06000b1'), purpose: 'analyst_generation', input: { kind: 'analyst_context', context: { n: Number.NaN } } }), deps(ledger()))
+  return { nan, infinite, cycle, missing: missing.error?.code ?? null, bad: bad.error?.code ?? null, sends: missing.dispatch_count + bad.dispatch_count }
+})
+await check('G2-conflict', { code: 'idempotency_conflict', output: null, sends: 0 }, async () => {
+  setFixture(async () => text('{"kind":"questions","questions":["What is the operating goal?"]}'))
+  const book = ledger()
+  const id = uuid('a06000c1')
+  await runModel(request({ execution_id: id, purpose: 'analyst_generation', input: { kind: 'analyst_context', context: { n: 0.1234567890123456 } } }), deps(book))
+  resetTransport()
+  const second = await runModel(request({ execution_id: id, purpose: 'analyst_generation', input: { kind: 'analyst_context', context: { n: 0.1234567890123457 } } }), deps(book))
+  return { code: second.error?.code ?? null, output: second.output, sends: transport.simulated }
 })
 
 const failed = results.filter(item => !item.pass)

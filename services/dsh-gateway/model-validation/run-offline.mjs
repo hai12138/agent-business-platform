@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
+import { tcpDenied } from './os-proof.mjs'
 
 const root = process.argv[2]
 const dsh = process.argv[3]
@@ -10,8 +11,12 @@ const python = process.argv[5]
 const node = process.execPath
 const validation = join(root, 'services/dsh-gateway/model-validation')
 const cache = join(validation, '.cache')
-const guard = join(validation, 'network-guard.mjs')
 const typescriptDir = join(dsh, 'node_modules/.pnpm/typescript@6.0.3/node_modules/typescript')
+const boundary = await tcpDenied()
+if (boundary !== 'EPERM') {
+  process.stdout.write(JSON.stringify({ id: 'G1-entry', expected: 'EPERM', actual: boundary, imported: false }) + '\n')
+  process.exit(1)
+}
 mkdirSync(cache, { recursive: true })
 const bundle = join(cache, 'model-offline.mjs')
 const build = spawn(node, [join(validation, 'build.mjs'), validation, bundle, rolldown, dsh, typescriptDir], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -31,13 +36,14 @@ const evidence = {
   bundle_sha256: createHash('sha256').update(built).digest('hex'),
   closure: JSON.parse(closureText),
 }
-const child = spawn(node, ['--import', guard, join(validation, 'isolate.mjs'), bundle, join(cache, 'files-v3.json'), python, join(validation, 'validate_analyst.py'), closurePath, guard], {
+const child = spawn(node, [join(validation, 'isolate.mjs'), bundle, join(cache, 'files-v3.json'), python, join(validation, 'validate_analyst.py'), closurePath], {
   cwd: root,
   env: {
     PATH: process.env.PATH,
     PYTHONPATH: [validation, join(root, 'apps/api')].join(delimiter),
-    NODE_OPTIONS: `--import ${guard}`,
     OFFLINE_PYTHON: python,
+    OFFLINE_CANONICAL: join(validation, 'canonical_hash.py'),
+    PYTHONNOUSERSITE: '1',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
