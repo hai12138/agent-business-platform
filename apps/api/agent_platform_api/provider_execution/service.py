@@ -53,7 +53,7 @@ from .observer import (
     observing,
 )
 from .repository import ProviderExecutionRepository
-from .transport import ExecutionTransport
+from .transport import ClaimExecutionTransport, ExecutionTransport
 
 
 @dataclass(frozen=True, repr=False)
@@ -74,7 +74,7 @@ class ProviderExecutionService:
         egress: PostgresEgressRepository,
         *,
         admitted_ids: frozenset[UUID] = frozenset(),
-        transport: ExecutionTransport | None = None,
+        transport: ExecutionTransport | ClaimExecutionTransport | None = None,
         configuration_bindings: ConfigurationBindings | None = None,
         observer: ProviderObserver | None = None,
     ) -> None:
@@ -327,10 +327,27 @@ class ProviderExecutionService:
 
         try:
             with observing(observation):
-                result = self.transport.run(admission, context, resolve, cancelled)
-            validated: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(result.output)
+                if isinstance(self.transport, ClaimExecutionTransport):
+                    result = self.transport.run_claim(claim, admission, context, resolve, cancelled)
+                else:
+                    result = self.transport.run(admission, context, resolve, cancelled)
+            if result.content_kind == "connection_probe":
+                if (
+                    source != "connection_test"
+                    or not isinstance(result.output, str)
+                    or not result.output.strip()
+                    or len(result.output.encode("utf-8")) > admission.configuration.max_output_bytes
+                ):
+                    raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+                output: JsonValue = result.output
+            elif result.content_kind == "analyst":
+                validated: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(
+                    result.output
+                )
+                output = validated.model_dump(mode="json")
+            else:
+                raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
             observation.emit(ProviderStage.RESPONSE_VALIDATED)
-            output: JsonValue = validated.model_dump(mode="json")
             receipt = ProviderCompletion(
                 claim_id=claim.id,
                 status="passed",

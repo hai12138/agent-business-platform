@@ -88,21 +88,34 @@ def configured_server(
     model_execution_policy: Path | None = None,
     credential_master_key_file: Path | None = None,
     model_credential_reveal_enabled: bool = False,
+    development_platform_access: bool = False,
 ) -> uvicorn.Server:
+    if type(development_platform_access) is not bool:
+        raise ValueError("invalid_development_platform_access")
     if model_credential_reveal_enabled and credential_master_key_file is None:
         raise ValueError("persistent_credentials_required_for_reveal")
     port = verify_server_tls(origin, certificate, private_key)
-    from .main import create_production_app
+    from .main import create_development_app, create_production_app
 
     # Only explicitly supplied, trusted Python configurations enable background work.
     # Do not discover engine credentials or change the closed CLI environment.
-    application = create_production_app(
-        model_credentials_enabled=True,
-        agent_runtime_management_enabled=True,
-        provider_runtime=provider_runtime,
-        workflow_runtime=workflow_runtime,
-        model_credential_reveal_enabled=model_credential_reveal_enabled,
-    )
+    if development_platform_access:
+        application = create_development_app(
+            development_platform_access=True,
+            model_credentials_enabled=True,
+            agent_runtime_management_enabled=True,
+            provider_runtime=provider_runtime,
+            workflow_runtime=workflow_runtime,
+            model_credential_reveal_enabled=model_credential_reveal_enabled,
+        )
+    else:
+        application = create_production_app(
+            model_credentials_enabled=True,
+            agent_runtime_management_enabled=True,
+            provider_runtime=provider_runtime,
+            workflow_runtime=workflow_runtime,
+            model_credential_reveal_enabled=model_credential_reveal_enabled,
+        )
     if credential_master_key_file is not None:
         from .model_credentials.encrypted_store import EncryptedCredentialStore
         from .persistence.connection import platform_connection

@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -40,6 +40,9 @@ class ProviderUsageResult:
     cost_minor_units: int
     input_tokens: int
     output_tokens: int
+    # A connection probe is plain completed text, not an Analyst business response.
+    # Existing transports keep their original typed Analyst result by default.
+    content_kind: Literal["analyst", "connection_probe"] = "analyst"
 
 
 class _ProviderResponse(Definition):

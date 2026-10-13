@@ -1,5 +1,13 @@
 # Product Baseline
 
+The Human's 2026-10-13 temporary development exception defers Platform page/function
+RBAC allocation until the core platform works. Explicit local development composition
+may suspend those role/menu checks; strict production behavior remains the default.
+Identity, resource ownership and model execution/financial constraints remain separate.
+See `TEMPORARY_PLATFORM_ACCESS.md` and
+`../tasks/S6-dsh-platform-offline-integration-20261013.md`. This approval covers code
+and offline validation only, not loading services or changing real account grants.
+
 ## Product identity
 
 Agent业务产出平台 is a general platform for discovering, modeling, publishing and operating

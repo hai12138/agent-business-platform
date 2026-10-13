@@ -31,7 +31,11 @@ from .analyst.api import router as analyst_router
 from .analyst.application import AnalystApplication
 from .authorization.api import router as access_router
 from .authorization.application import AccessApplication
-from .authorization.configuration import build_access_application_from_environment
+from .authorization.configuration import (
+    build_access_application_from_environment,
+    build_development_access_application_from_environment,
+)
+from .authorization.development import PlatformAccessMode
 from .authorization.http import AccessMiddleware
 from .authorization.machine import MachineAdministration
 from .authorization.machine_api import router as machine_router
@@ -179,9 +183,7 @@ def create_app(
         ):
             raise ValueError("Agent management requires one authenticated TEST database graph")
     if agent_runtime_services is not None and access_application is None:
-        raise ValueError(
-            "Agent Runtime composition requires an authenticated access application"
-        )
+        raise ValueError("Agent Runtime composition requires an authenticated access application")
     if model_credentials is not None and access_application is None:
         raise ValueError("Model credentials require authenticated application composition")
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
@@ -194,22 +196,16 @@ def create_app(
     if organization_service is None:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
         if database_url:
-            organization_service = OrganizationService(
-                PostgresOrganizationRepository(database_url)
-            )
+            organization_service = OrganizationService(PostgresOrganizationRepository(database_url))
     if identity_service is not None:
         application.state.identity_service = identity_service
     if organization_service is not None:
         application.state.organization_service = organization_service
     database_url = os.getenv("PLATFORM_DATABASE_URL")
     if platform_role_service is None and database_url:
-        platform_role_service = PlatformRoleService(
-            PostgresPlatformRoleRepository(database_url)
-        )
+        platform_role_service = PlatformRoleService(PostgresPlatformRoleRepository(database_url))
     if business_role_service is None and database_url:
-        business_role_service = BusinessRoleService(
-            PostgresBusinessRoleRepository(database_url)
-        )
+        business_role_service = BusinessRoleService(PostgresBusinessRoleRepository(database_url))
     if platform_role_service is not None:
         application.state.platform_role_service = platform_role_service
     if business_role_service is not None:
@@ -290,12 +286,8 @@ def create_app(
             )
             content_settings = ContentSettings(
                 file_max_bytes=int(os.getenv("CONTENT_FILE_MAX_BYTES", "2097152")),
-                request_max_bytes=int(
-                    os.getenv("CONTENT_REQUEST_MAX_BYTES", "3145728")
-                ),
-                stored_bytes_limit=int(
-                    os.getenv("CONTENT_STORED_BYTES_LIMIT", "67108864")
-                ),
+                request_max_bytes=int(os.getenv("CONTENT_REQUEST_MAX_BYTES", "3145728")),
+                stored_bytes_limit=int(os.getenv("CONTENT_STORED_BYTES_LIMIT", "67108864")),
             )
             application.state.content_service = ContentService(
                 PostgresContentRepository(database_url),
@@ -305,10 +297,8 @@ def create_app(
             application.state.content_processing_service = ContentProcessingService(
                 application.state.content_service, PostgresProcessingRepository(database_url)
             )
-            application.state.configured_generation_service = (
-                build_configured_generation_service(
-                    application.state.content_service, knowledge_configurations
-                )
+            application.state.configured_generation_service = build_configured_generation_service(
+                application.state.content_service, knowledge_configurations
             )
             application.state.channel_service = ChannelService(
                 PostgresChannelRepository(database_url), access_application
@@ -336,7 +326,14 @@ def create_app(
                 integration_settings = None
             if integration_settings is not None:
                 capability_services = build_capability_services(
-                    database_url, integration_settings
+                    database_url,
+                    integration_settings,
+                    authorization=(
+                        access_application.authorization
+                        if access_application.authorization.platform_access_mode
+                        is PlatformAccessMode.DEVELOPMENT
+                        else None
+                    ),
                 )
                 runtime_dependencies = RuntimeDependencyValidator(
                     capability_services.catalog.base,
@@ -406,9 +403,7 @@ def create_app(
                 application.state.conversation_service,
             )
             application.state.analyst_application = AnalystApplication(
-                ModelingApplication(
-                    access_application, application.state.modeling_service
-                ),
+                ModelingApplication(access_application, application.state.modeling_service),
                 PostgresAnalystRepository(database_url),
             )
         application.add_middleware(
@@ -442,14 +437,10 @@ def create_app(
         application.state.agent_entry = agent_runtime_services.entry
         application.state.conversation_service = agent_runtime_services.conversations
         application.state.conversation_turns = agent_runtime_services.turns
-        application.state.conversation_interactions = (
-            agent_runtime_services.interactions
-        )
+        application.state.conversation_interactions = agent_runtime_services.interactions
         application.state.agent_invocations = agent_runtime_services.invocations
         application.state.conversation_actions = agent_runtime_services.confirmations
-        application.state.conversation_action_execution = (
-            agent_runtime_services.execution
-        )
+        application.state.conversation_action_execution = agent_runtime_services.execution
         application.state.conversation_operations = agent_runtime_services.operations
     if machine_administration is not None:
         application.state.machine_administration = machine_administration
@@ -514,7 +505,8 @@ async def organization_conflict(_request: Request, _error: Exception) -> JSONRes
 
 
 def create_production_app(
-    *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
+    *,
+    knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials_enabled: bool = False,
     model_credential_reveal_enabled: bool = False,
@@ -522,8 +514,67 @@ def create_production_app(
     provider_runtime: ProviderRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
-    """There is no configuration option to disable the production authorization boundary."""
+    """Production always enforces RBAC; it accepts no development-mode parameter."""
     access = build_access_application_from_environment()
+    if (
+        access is not None
+        and access.authorization.platform_access_mode is not PlatformAccessMode.ENFORCED
+    ):
+        raise ValueError("production_requires_enforced_access")
+    return _create_authenticated_app(
+        access,
+        knowledge_configurations=knowledge_configurations,
+        knowledge_profiles=knowledge_profiles,
+        model_credentials_enabled=model_credentials_enabled,
+        model_credential_reveal_enabled=model_credential_reveal_enabled,
+        agent_runtime_management_enabled=agent_runtime_management_enabled,
+        provider_runtime=provider_runtime,
+        workflow_runtime=workflow_runtime,
+    )
+
+
+def create_development_app(
+    *,
+    development_platform_access: bool,
+    knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
+    knowledge_profiles: KnowledgeProfiles | None = None,
+    model_credentials_enabled: bool = False,
+    model_credential_reveal_enabled: bool = False,
+    agent_runtime_management_enabled: bool = False,
+    provider_runtime: ProviderRuntimeConfiguration | None = None,
+    workflow_runtime: WorkflowRuntimeConfiguration | None = None,
+) -> FastAPI:
+    """Explicit local factory; still authenticates and retains resource/execution guards."""
+    if development_platform_access is not True:
+        raise ValueError("explicit_development_platform_access_required")
+    access = build_development_access_application_from_environment()
+    if access is None or access.environment.upper() == "PROD":
+        raise ValueError("development_access_unavailable")
+    if access.authorization.platform_access_mode is not PlatformAccessMode.DEVELOPMENT:
+        raise ValueError("development_access_unavailable")
+    return _create_authenticated_app(
+        access,
+        knowledge_configurations=knowledge_configurations,
+        knowledge_profiles=knowledge_profiles,
+        model_credentials_enabled=model_credentials_enabled,
+        model_credential_reveal_enabled=model_credential_reveal_enabled,
+        agent_runtime_management_enabled=agent_runtime_management_enabled,
+        provider_runtime=provider_runtime,
+        workflow_runtime=workflow_runtime,
+    )
+
+
+def _create_authenticated_app(
+    access: AccessApplication | None,
+    *,
+    knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
+    knowledge_profiles: KnowledgeProfiles | None = None,
+    model_credentials_enabled: bool = False,
+    model_credential_reveal_enabled: bool = False,
+    agent_runtime_management_enabled: bool = False,
+    provider_runtime: ProviderRuntimeConfiguration | None = None,
+    workflow_runtime: WorkflowRuntimeConfiguration | None = None,
+) -> FastAPI:
     if model_credential_reveal_enabled and not model_credentials_enabled:
         raise ValueError("explicit credential service required for reveal")
     credentials = None
@@ -531,13 +582,17 @@ def create_production_app(
         if access is None or access.environment != "TEST":
             raise ValueError("TEST authenticated single-process profile required")
         credentials = build_model_credentials(
-            os.environ["PLATFORM_DATABASE_URL"], access,
-            worker_processes=1, reload_enabled=False,
+            os.environ["PLATFORM_DATABASE_URL"],
+            access,
+            worker_processes=1,
+            reload_enabled=False,
             reveal_enabled=model_credential_reveal_enabled,
         )
     application = create_app(
-        access_application=access, knowledge_configurations=knowledge_configurations,
-        knowledge_profiles=knowledge_profiles, model_credentials=credentials,
+        access_application=access,
+        knowledge_configurations=knowledge_configurations,
+        knowledge_profiles=knowledge_profiles,
+        model_credentials=credentials,
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
@@ -558,9 +613,7 @@ def secured_openapi(application: FastAPI) -> dict[str, object]:
     schema = get_openapi(
         title=application.title, version=application.version, routes=application.routes
     )
-    schema.setdefault("components", {}).setdefault("securitySchemes", {})[
-        "PlatformBearer"
-    ] = {
+    schema.setdefault("components", {}).setdefault("securitySchemes", {})["PlatformBearer"] = {
         "type": "http",
         "scheme": "bearer",
     }

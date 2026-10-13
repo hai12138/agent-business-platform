@@ -101,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--certificate", type=Path, required=True)
         parser.add_argument("--private-key", type=Path, required=True)
         parser.add_argument("--local-state", action="store_true")
+        parser.add_argument("--development-platform-access", action="store_true")
         parser.add_argument("--operator-record", type=Path)
         parser.add_argument("--provider-transport", choices=("real_provider",))
         parser.add_argument("--provider-snapshot", type=Path)
@@ -112,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
             "--serve", action="store_true", help="internal closed-process entry"
         )
         args = parser.parse_args(argv)
+        if args.development_platform_access and not args.local_state:
+            raise ValueError("development_access_requires_local_state")
         sys.path.insert(0, str(ROOT / "apps/api"))
         profile = parse_local_launch_profile(args.profile.read_text())
         if (
@@ -203,6 +206,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 + (["--model-key-reveal"] if args.model_key_reveal else [])
                 + (
+                    ["--development-platform-access"]
+                    if args.development_platform_access
+                    else []
+                )
+                + (
                     [
                         "--model-execution-policy"
                         if args.model_execution_policy is not None
@@ -292,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.model_key_reveal
             else configured_server
         )
+        if args.development_platform_access:
+            server_factory = partial(server_factory, development_platform_access=True)
 
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
         if reader is None:
@@ -335,7 +345,9 @@ def main(argv: list[str] | None = None) -> int:
                     transport_mode="real_provider",
                 ),
                 **(
-                    {"credential_master_key_file": args.credential_master_key_file.absolute()}
+                    {
+                        "credential_master_key_file": args.credential_master_key_file.absolute()
+                    }
                     if args.credential_master_key_file is not None
                     else {}
                 ),

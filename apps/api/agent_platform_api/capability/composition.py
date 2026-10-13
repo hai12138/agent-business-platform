@@ -53,7 +53,12 @@ class CapabilityServices:
     discovery_jobs: DatabaseDiscoveryJobs
 
 
-def build_capability_services(dsn: str, settings: IntegrationSettings) -> CapabilityServices:
+def build_capability_services(
+    dsn: str,
+    settings: IntegrationSettings,
+    *,
+    authorization: AuthorizationService | None = None,
+) -> CapabilityServices:
     """No migration, bootstrap, implicit policy, I/O or credential disclosure at construction."""
     database = conninfo_to_dict(dsn).get("dbname")
     if not isinstance(database, str) or not database:
@@ -84,7 +89,9 @@ def build_capability_services(dsn: str, settings: IntegrationSettings) -> Capabi
     authority = CapabilityAuthorization(
         PostgresAccessRepository(dsn),
         PostgresPrincipalDirectory(dsn),
-        AuthorizationService(CasbinAuthorizationEngine()),
+        authorization
+        if authorization is not None
+        else AuthorizationService(CasbinAuthorizationEngine()),
         PostgresEgressRepository(dsn),
     )
     test_repository = PostgresCapabilityTestRepository(dsn)

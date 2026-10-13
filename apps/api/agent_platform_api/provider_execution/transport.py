@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Literal, Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 from pydantic import JsonValue, SecretStr
 
@@ -8,7 +8,7 @@ from agent_platform_api.provider_http import ProviderHttpClient, ProviderUsageRe
 
 from .deadline import NetworkDeadline
 from .destination import PinnedHTTPSConnection, resolve_destination
-from .domain import ExecutionError, ProviderAdmission
+from .domain import ExecutionError, ProviderAdmission, ProviderClaim
 from .observer import ProviderStage, exception_class, observe_failure
 
 
@@ -18,6 +18,27 @@ class ExecutionTransport(Protocol):
 
     def run(
         self,
+        admission: ProviderAdmission,
+        context: JsonValue,
+        resolve: Callable[[], SecretStr],
+        cancelled: Callable[[], bool],
+    ) -> ProviderUsageResult: ...
+
+
+@runtime_checkable
+class ClaimExecutionTransport(Protocol):
+    """A transport receiving the platform's already-reserved execution identity.
+
+    The claim owns purpose and identity; neither comes from model input. Legacy
+    transports remain unchanged, and production composition is not selected here.
+    """
+
+    @property
+    def evidence_kind(self) -> Literal["real_provider", "synthetic_transport"]: ...
+
+    def run_claim(
+        self,
+        claim: ProviderClaim,
         admission: ProviderAdmission,
         context: JsonValue,
         resolve: Callable[[], SecretStr],

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from .catalog import is_known_action
+from .development import PlatformAccessMode, development_verdict
 from .domain import (
     AuthorizationContext,
     AuthorizationDecision,
@@ -23,10 +24,21 @@ class AuthorizationService:
     """Consumes current authoritative facts and returns a safe audit-ready decision."""
 
     def __init__(
-        self, engine: AuthorizationEnginePort, *, clock: Callable[[], datetime] | None = None
+        self,
+        engine: AuthorizationEnginePort,
+        *,
+        clock: Callable[[], datetime] | None = None,
+        platform_access_mode: PlatformAccessMode = PlatformAccessMode.ENFORCED,
     ) -> None:
+        if not isinstance(platform_access_mode, PlatformAccessMode):
+            raise ValueError("invalid_platform_access_mode")
         self._engine = engine
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._platform_access_mode = platform_access_mode
+
+    @property
+    def platform_access_mode(self) -> PlatformAccessMode:
+        return self._platform_access_mode
 
     def authorize(
         self,
@@ -39,23 +51,30 @@ class AuthorizationService:
         evaluated_at = self._clock()
         context = replace(context, evaluated_at=evaluated_at)
         denial = _invariant_denial(context, policy_version)
-        if denial is None:
+        development = (
+            development_verdict(context, self._platform_access_mode) if not denial else None
+        )
+        if denial is None and development is None:
             try:
                 for policy in policies:
                     validate_policy(policy)
             except ValueError:
                 denial = "invalid_policy"
-        if denial is None and any(
-            policy_boundaries_match(context, policy) and scope_matches(context, policy) is None
-            for policy in policies
+        if (
+            denial is None
+            and development is None
+            and any(
+                policy_boundaries_match(context, policy) and scope_matches(context, policy) is None
+                for policy in policies
+            )
         ):
             denial = "facts_unavailable"
         verdict = (
             EngineVerdict(DecisionEffect.DENY, denial)
             if denial
-            else self._engine.evaluate(context, policies)
+            else development or self._engine.evaluate(context, policies)
         )
-        if denial is None:
+        if denial is None and development is None:
             verdict = menu_verdict(self._engine, context, policies, verdict)
         return AuthorizationDecision(
             subject_id=context.principal.subject.id,

@@ -11,6 +11,7 @@ from agent_platform_api.persistence.access_repository import PostgresAccessRepos
 
 from .application import AccessApplication
 from .casbin_adapter import CasbinAuthorizationEngine
+from .development import PlatformAccessMode
 from .service import AuthorizationService
 
 
@@ -50,9 +51,32 @@ def read_bootstrap_configuration_from_environment() -> BootstrapConfiguration | 
 
 def build_access_application_from_environment() -> AccessApplication | None:
     """Missing/invalid security configuration is unavailable, never an authorization bypass."""
+    return _build_access_application(PlatformAccessMode.ENFORCED)
+
+
+def build_development_access_application_from_environment() -> AccessApplication | None:
+    """Only the explicit local-development factory calls this; no environment mode switch."""
+    return _build_access_application(PlatformAccessMode.DEVELOPMENT)
+
+
+def build_development_worker_authorization() -> AuthorizationService:
+    """Explicit CLI activation; persisted Human actors still require current directory facts."""
+    configuration = read_bootstrap_configuration_from_environment()
+    if configuration is None:
+        raise ValueError("development_access_unavailable")
+    if configuration.environment.upper() == "PROD":
+        raise ValueError("development_prod_forbidden")
+    return AuthorizationService(
+        CasbinAuthorizationEngine(), platform_access_mode=PlatformAccessMode.DEVELOPMENT
+    )
+
+
+def _build_access_application(mode: PlatformAccessMode) -> AccessApplication | None:
     configuration = read_bootstrap_configuration_from_environment()
     if configuration is None:
         return None
+    if mode is PlatformAccessMode.DEVELOPMENT and configuration.environment.upper() == "PROD":
+        raise ValueError("development_prod_forbidden")
     try:
         verifier = KeycloakIntrospectionVerifier(
             issuer=configuration.trusted_issuer,
@@ -67,6 +91,6 @@ def build_access_application_from_environment() -> AccessApplication | None:
         PostgresAccessRepository(configuration.dsn),
         PostgresPrincipalDirectory(configuration.dsn),
         verifier,
-        AuthorizationService(CasbinAuthorizationEngine()),
+        AuthorizationService(CasbinAuthorizationEngine(), platform_access_mode=mode),
         environment=configuration.environment,
     )

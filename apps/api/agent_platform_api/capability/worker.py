@@ -26,8 +26,12 @@ class CapabilityTestWorker:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--poll", action="store_true", help="continuously observe queued TEST runs")
+    parser.add_argument("--development-platform-access", action="store_true")
     args = parser.parse_args(argv)
     try:
+        from agent_platform_api.authorization.configuration import (
+            build_development_worker_authorization,
+        )
         from agent_platform_api.integrations.settings import read_integration_settings
         from agent_platform_api.persistence.capability_test_repository import (
             PostgresCapabilityTestRepository,
@@ -39,7 +43,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if settings is None:
             raise ValueError("capability_worker_not_enabled")
         dsn = os.environ["PLATFORM_DATABASE_URL"]
-        services = build_capability_services(dsn, settings)
+        services = build_capability_services(
+            dsn,
+            settings,
+            authorization=(
+                build_development_worker_authorization()
+                if args.development_platform_access
+                else None
+            ),
+        )
         worker = CapabilityTestWorker(services.testing, PostgresCapabilityTestRepository(dsn))
         while True:
             for run in worker.run_once():
