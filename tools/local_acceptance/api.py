@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--provider-snapshot", type=Path)
         parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument("--model-execution-policy", type=Path)
+        parser.add_argument("--dsh-artifact-manifest", type=Path)
         parser.add_argument("--credential-master-key-file", type=Path)
         parser.add_argument("--model-key-reveal", action="store_true")
         parser.add_argument(
@@ -115,6 +116,14 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         if args.development_platform_access and not args.local_state:
             raise ValueError("development_access_requires_local_state")
+        if args.dsh_artifact_manifest is not None and (
+            not args.local_state
+            or args.model_execution_policy is None
+            or args.connection_probe_policy is not None
+            or args.provider_transport is not None
+            or args.provider_snapshot is not None
+        ):
+            raise ValueError("dsh_explicit_model_policy_required")
         sys.path.insert(0, str(ROOT / "apps/api"))
         profile = parse_local_launch_profile(args.profile.read_text())
         if (
@@ -189,6 +198,14 @@ def main(argv: list[str] | None = None) -> int:
                 ]
                 + (
                     [
+                        "--dsh-artifact-manifest",
+                        str(args.dsh_artifact_manifest.absolute()),
+                    ]
+                    if args.dsh_artifact_manifest is not None
+                    else []
+                )
+                + (
+                    [
                         "--local-state",
                         "--operator-record",
                         str(args.operator_record.resolve()),
@@ -249,6 +266,15 @@ def main(argv: list[str] | None = None) -> int:
             BASE_KEYS if args.local_state else API_KEYS
         ):
             raise ValueError("closed_api_environment_required")
+        dsh_artifact = None
+        if args.dsh_artifact_manifest is not None:
+            from agent_platform_api.provider_execution.dsh_transport import (
+                DshArtifactConfiguration,
+            )
+
+            dsh_artifact = DshArtifactConfiguration.from_manifest(
+                args.dsh_artifact_manifest.absolute()
+            )
         if args.model_execution_policy is not None:
             from agent_platform_api.provider_execution.configured_model_file import (
                 ModelExecutionPolicyReader,
@@ -302,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.development_platform_access:
             server_factory = partial(server_factory, development_platform_access=True)
+        if dsh_artifact is not None:
+            server_factory = partial(server_factory, dsh_artifact=dsh_artifact)
 
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
         if reader is None:

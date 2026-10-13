@@ -69,6 +69,11 @@ def main() -> int:
     names = ["test_dsh_model_integration.py"]
     if not args.integration_only:
         names += [
+            "test_dsh_host_boundary.py",
+            "test_dsh_composition.py",
+            "test_dsh_host_integration.py",
+            "test_dsh_callback_deadline.py",
+            "test_security_maintenance_connection_cleanup.py",
             "test_dsh_offline_cleanup.py",
             "test_platform_development_access.py",
             "test_authorization_decision.py",

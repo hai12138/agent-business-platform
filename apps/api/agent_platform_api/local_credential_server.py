@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
+    from .provider_execution.dsh_transport import DshArtifactConfiguration
     from .provider_execution.runtime import ProviderRuntimeConfiguration
     from .runtime.local_runtime import WorkflowRuntimeConfiguration
 
@@ -89,11 +90,23 @@ def configured_server(
     credential_master_key_file: Path | None = None,
     model_credential_reveal_enabled: bool = False,
     development_platform_access: bool = False,
+    dsh_artifact: "DshArtifactConfiguration | None" = None,
 ) -> uvicorn.Server:
     if type(development_platform_access) is not bool:
         raise ValueError("invalid_development_platform_access")
     if model_credential_reveal_enabled and credential_master_key_file is None:
         raise ValueError("persistent_credentials_required_for_reveal")
+    if dsh_artifact is not None:
+        if (
+            provider_runtime is not None
+            or (connection_probe_policy is None and model_execution_policy is None)
+            or (connection_probe_policy is not None and model_execution_policy is not None)
+        ):
+            raise ValueError("dsh_explicit_policy_composition_required")
+        from .provider_execution.dsh_transport import DshArtifactConfiguration
+
+        if not isinstance(dsh_artifact, DshArtifactConfiguration):
+            raise ValueError("dsh_artifact_configuration_required")
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_development_app, create_production_app
 
@@ -140,7 +153,11 @@ def configured_server(
         from .provider_execution.configured_model_file import ModelExecutionPolicyReader
         from .provider_execution.manual_probe import ManualConnectionProbe
         from .provider_execution.probe_policy_file import ConnectionProbePolicyReader
-        from .provider_execution.transport import AdmittedHTTPStransport
+        from .provider_execution.transport import (
+            AdmittedHTTPStransport,
+            ClaimExecutionTransport,
+            ExecutionTransport,
+        )
 
         reader: ConnectionProbePolicyReader
         if model_execution_policy is not None:
@@ -150,6 +167,13 @@ def configured_server(
             reader = ConnectionProbePolicyReader(connection_probe_policy)
         if reader.read() is None:
             raise ValueError("connection_probe_policy_unavailable")
+        selected_transport: ExecutionTransport | ClaimExecutionTransport
+        if dsh_artifact is None:
+            selected_transport = AdmittedHTTPStransport()
+        else:
+            from .provider_execution.dsh_transport import DshExecutionTransport
+
+            selected_transport = DshExecutionTransport(dsh_artifact)
         probe = (
             ConfiguredModelRuntime if model_execution_policy is not None else ManualConnectionProbe
         )(
@@ -157,7 +181,7 @@ def configured_server(
             application.state.model_credentials,
             application.state.access_application,
             reader.read,
-            AdmittedHTTPStransport(),
+            selected_transport,
         )
         application.state.manual_connection_probe = probe
         previous = application.router.lifespan_context

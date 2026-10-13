@@ -390,6 +390,8 @@ class ProviderExecutionService:
                     if str(error) == "provider_invalid_key"
                     else "timeout"
                     if isinstance(error, TimeoutError) or str(error) == "provider_timeout"
+                    else "provider_rejected"
+                    if str(error) == "provider_rejected"
                     else "unknown"
                 ),
             )

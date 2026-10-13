@@ -71,8 +71,12 @@ def _finish_process(
     return "terminated"
 
 
-class DshOfflineExecutionTransport:
-    evidence_kind: Literal["synthetic_transport"] = "synthetic_transport"
+class _DshExecutionTransport:
+    """Shared claim/receipt/stdio mechanics; transport selection is trusted composition."""
+
+    evidence_kind: Literal["real_provider", "synthetic_transport"] = "synthetic_transport"
+    contract = "platform-dsh-model-offline/0"
+    child_receives_secret = True
 
     def __init__(
         self,
@@ -147,7 +151,7 @@ class DshOfflineExecutionTransport:
             "wire_stream": True,
         }
         request: dict[str, JsonValue] = {
-            "contract": "platform-dsh-model-offline/0",
+            "contract": self.contract,
             "execution_id": str(claim.source_id),
             "source_id": str(claim.source_id),
             "purpose": purpose,
@@ -156,7 +160,9 @@ class DshOfflineExecutionTransport:
             if purpose == "connection_probe"
             else {"kind": "analyst_context", "context": context},
         }
-        receipt = self._exchange(request, resolve, cancelled, entered + config.timeout_seconds)
+        end = entered + config.timeout_seconds
+        handler = self._http_handler(admission, resolve, cancelled, end)
+        receipt = self._exchange(request, resolve, cancelled, end, http=handler)
         if time.monotonic() >= entered + config.timeout_seconds:
             raise ProviderBoundaryError("provider_timeout", outcome_unknown=True)
         self.last_observation = {
@@ -169,7 +175,7 @@ class DshOfflineExecutionTransport:
             or receipt.get("source_id") != str(claim.source_id)
             or receipt.get("purpose") != purpose
             or receipt.get("snapshot_hash") != snapshot_hash(cast(dict[str, object], snapshot))
-            or receipt.get("evidence_kind") != "synthetic_transport"
+            or receipt.get("evidence_kind") != self.evidence_kind
             or receipt.get("dispatch_count") not in (0, 1)
         ):
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
@@ -179,6 +185,9 @@ class DshOfflineExecutionTransport:
             mapped = (
                 "provider_invalid_key"
                 if code == "auth_rejected"
+                else "provider_rejected"
+                if code
+                in {"quota_exceeded", "rate_limited", "invalid_request", "provider_server_error"}
                 else ("provider_timeout" if code == "timeout" else "provider_response_unproven")
             )
             raise ProviderBoundaryError(mapped, outcome_unknown=receipt["dispatch_count"] == 1)
@@ -232,12 +241,32 @@ class DshOfflineExecutionTransport:
             content_kind="connection_probe" if purpose == "connection_probe" else "analyst",
         )
 
+    def _http_handler(
+        self,
+        admission: ProviderAdmission,
+        resolve: Callable[[], SecretStr],
+        cancelled: Callable[[], bool],
+        deadline: float,
+    ) -> Callable[[JsonValue], JsonValue] | None:
+        return None
+
+    def _start_frame(self, request: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        return {"type": "start", "request": request, "fixture": self.fixture}
+
+    def _child_credential(self, resolve: Callable[[], SecretStr]) -> JsonValue:
+        material = resolve().get_secret_value()
+        if not hmac.compare_digest(material, self._allowed_credential):
+            raise ProviderBoundaryError("provider_offline_credential_rejected")
+        return material
+
     def _exchange(
         self,
         request: dict[str, JsonValue],
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
         deadline: float,
+        *,
+        http: Callable[[JsonValue], JsonValue] | None = None,
     ) -> dict[str, JsonValue]:
         validation = self.runner.parent
         profile = validation / "deny-network.sb"
@@ -284,9 +313,7 @@ class DshOfflineExecutionTransport:
             assert child.stdin is not None and child.stdout is not None
             os.set_blocking(child.stdin.fileno(), False)
             os.set_blocking(child.stdout.fileno(), False)
-            pending = bytearray(
-                _encoded({"type": "start", "request": request, "fixture": self.fixture})
-            )
+            pending = bytearray(_encoded(self._start_frame(request)))
             if len(pending) > _LIMIT:
                 raise ProviderBoundaryError("provider_configuration_invalid")
             selector.register(child.stdin, selectors.EVENT_WRITE)
@@ -340,19 +367,13 @@ class DshOfflineExecutionTransport:
                             ready = True
                         elif kind == "callback" and ready:
                             operation = message.get("operation")
-                            value: bool | str
+                            value: JsonValue
                             if operation == "current":
                                 value = not cancelled()
                             elif operation == "credential":
-                                secret = resolve()
-                                material = secret.get_secret_value()
-                                if not hmac.compare_digest(material, self._allowed_credential):
-                                    raise ProviderBoundaryError(
-                                        "provider_offline_credential_rejected"
-                                    )
-                                value = material
-                                del material
-                                del secret
+                                value = self._child_credential(resolve)
+                            elif operation == "http" and http is not None and sends == 1:
+                                value = http(message.get("payload"))
                             else:
                                 raise ProviderBoundaryError(
                                     "provider_response_unproven",
@@ -368,7 +389,7 @@ class DshOfflineExecutionTransport:
                             )
                             # Lost IPC after handing off a secret cannot prove no dispatch.
                             # A complete verified receipt may still explicitly prove not_sent.
-                            if operation == "credential":
+                            if operation == "credential" and self.child_receives_secret:
                                 credential_released = True
                             del value
                             if child.stdin not in [
@@ -445,3 +466,7 @@ class DshOfflineExecutionTransport:
                     raise ProviderBoundaryError(
                         "provider_offline_cleanup_unproven", outcome_unknown=True
                     )
+
+
+class DshOfflineExecutionTransport(_DshExecutionTransport):
+    """Synthetic-only compatibility entry; retains its credential and OS network fences."""

@@ -2,7 +2,7 @@ import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
-import {DataError} from '../data/contracts';
+import {DataError,HttpResponseError} from '../data/contracts';
 import {HttpRepository} from '../data/http';
 import type {ConnectionTest,CredentialState} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
@@ -443,6 +443,73 @@ it('ignores an older accepted read after a concurrent read established the termi
   const requests=request.mock.calls.length;
   await vi.advanceTimersByTimeAsync(5_000);
   expect(request.mock.calls).toHaveLength(requests);
+  expect(posts(request)).toHaveLength(1);
+  cleanup();
+});
+
+
+it('shows the finite provider rejection without inventing success or retrying',async()=>{
+  const request=route(path=>path.endsWith('/qualification')?qualification(primary,connection(primary,newTestId),'provider_rejected'):path.endsWith('/offer')?quote(primary):Promise.reject(new Error('unexpected synthetic request')));
+  const cleanup=mount(render());await flush();
+  const html=renderToStaticMarkup(render());
+  expect(html).toContain('供应商拒绝了本次请求');
+  expect(html).toContain('不会自动重试');
+  expect(html).not.toContain('测试通过');
+  expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+
+it.each([
+  ['qualification',401],['qualification',403],['offer',401],['offer',403],['readiness',401],['readiness',403],
+] as const)('preserves %s HTTP %s instead of claiming missing configuration',async(endpoint,status)=>{
+  const request=route(path=>{
+    if(path.endsWith('/'+endpoint))throw new HttpResponseError(status,'permission','Untrusted diagnostic must not be shown');
+    if(path.endsWith('/qualification'))return qualification(primary,connection(primary,oldTestId));
+    if(path.endsWith('/offer'))throw new DataError('validation','Synthetic offer unavailable');
+    throw new Error('unexpected synthetic request');
+  });
+  const cleanup=mount(render());await flush();
+  const node=render(),html=renderToStaticMarkup(node);
+  expect(html).toContain('（'+status+'）');
+  expect(html).toContain('不会自动重发测试');
+  expect(html).not.toContain('请先保存 API Key');
+  expect(html).not.toContain('Untrusted diagnostic');
+  expect(activate(node)).toBe('disabled');
+  expect(posts(request)).toHaveLength(0);
+  if(endpoint==='offer')expect(request.mock.calls.some(call=>String(call[0]).endsWith('/readiness'))).toBe(false);
+  cleanup();
+});
+
+it('keeps an uncertain confirmation locked when a later read is forbidden',async()=>{
+  let denied=false;
+  const request=route((path,method)=>{
+    if(method==='POST')throw new DataError('network','Synthetic lost confirmation');
+    if(denied)throw new HttpResponseError(403,'permission','Untrusted diagnostic');
+    return path.endsWith('/qualification')?qualification(primary,connection(primary,oldTestId)):quote(primary);
+  });
+  const cleanup=mount(render());await flush();click(render());await flush();
+  denied=true;activate(render(),'更新测试条件');await flush();
+  const node=render(),html=renderToStaticMarkup(node);
+  expect(html).toContain('（403）');
+  expect(html).toContain('本次确认结果待核实');
+  expect(activate(node)).toBe('disabled');
+  expect(posts(request)).toHaveLength(1);
+  cleanup();
+});
+
+it('stops forbidden polling without resending an accepted test',async()=>{
+  vi.useFakeTimers();let submitted=false;
+  const request=route((path,method)=>{
+    if(method==='POST'){submitted=true;return connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});}
+    if(submitted)throw new HttpResponseError(403,'permission','Untrusted diagnostic');
+    return path.endsWith('/qualification')?qualification(primary,connection(primary,oldTestId)):quote(primary);
+  });
+  const cleanup=mount(render());await flush();click(render());await flush();
+  await vi.advanceTimersByTimeAsync(3000);
+  const reads=request.mock.calls.length;
+  const node=render();expect(renderToStaticMarkup(node)).toContain('（403）');
+  expect(activate(node)).toBe('disabled');
+  await vi.advanceTimersByTimeAsync(10000);expect(request.mock.calls).toHaveLength(reads);
   expect(posts(request)).toHaveLength(1);
   cleanup();
 });

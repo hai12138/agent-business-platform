@@ -37,6 +37,12 @@ function confirmationOutcome(error:unknown):'explicit'|'uncertain'{
   if(error instanceof DataError)return ['permission','conflict','not_found'].includes(error.code)?'explicit':'uncertain';
   return 'uncertain';
 }
+function readPermissionError(failure:unknown){
+  if(failure instanceof HttpResponseError&&failure.status===401)return '当前会话已失效（401），请重新登录；不会自动重发测试。';
+  if(failure instanceof HttpResponseError&&failure.status===403)return '当前会话无权读取模型测试状态（403）；不会自动重发测试。';
+  if(failure instanceof DataError&&failure.code==='permission')return '当前会话或凭据权限不足；不会自动重发测试。';
+  return undefined;
+}
 /** Test isolation only. Production attempts stay until the owning confirm settles. */
 export function resetConnectionAttemptsForTests(){attempts.clear();}
 
@@ -59,7 +65,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     setPolling(true);
     timer.current=setTimeout(()=>{
       timer.current=undefined;
-      void refresh(run,testId,true,count).catch(()=>{if(current(run))scheduleRead(run,testId,count+1);});
+      void refresh(run,testId,true,count).catch(failure=>{if(current(run)){const denied=readPermissionError(failure);if(denied){setQuote(undefined);setPolling(false);setError(denied);}else scheduleRead(run,testId,count+1);}});
     },Math.min(600+count*200,2000));
   }
   async function refresh(run:number,testId?:string,poll=false,count=0){
@@ -80,7 +86,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       setResult(test);
       setEligible(qualification.runtime_eligible===true&&test.status==='passed'&&!!test.provider_completion_id);
       const code=qualification.diagnostic_code;
-      setDiagnostic(code==='invalid_key'?'供应商拒绝了 API Key，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
+      setDiagnostic(code==='invalid_key'?'供应商拒绝了 API Key，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='provider_rejected'?'供应商拒绝了本次请求；请核对模型、账户状态和调用限制，不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
       if(unfinished(test)&&(owned?.phase!=='inflight'&&owned?.phase!=='unverified'&&owned?.phase!=='rejected')){setQuote(undefined);scheduleRead(run,test.id,count+1);return;}
       stopPolling();setPolling(false);
     }else if(poll&&tracked){scheduleRead(run,tracked,count+1);return;}
@@ -88,21 +94,21 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     if(owned?.phase==='inflight'||owned?.phase==='unverified'){setQuote(undefined);return;}
     if(value.status==='available'&&!row.disabled){
       try{const next=readProbeQuote(await platform.http.request(path+'/offer'),row,value);if(current(run)&&follow.current===stamp)setQuote(next);}
-      catch{if(current(run)&&follow.current===stamp)await blockers(run,stamp);}
+      catch(failure){if(current(run)&&follow.current===stamp){const denied=readPermissionError(failure);if(denied){setQuote(undefined);setError(denied);}else await blockers(run,stamp);}}
     }else if(!row.disabled&&current(run)&&follow.current===stamp)await blockers(run,stamp);
   }
   async function blockers(run:number,stamp:string|undefined){
     try{
       const status=readProbeReadiness(await platform.http.request(path+'/readiness'),row.id,row.revision);
       if(current(run)&&follow.current===stamp)setError(status.checks.filter(c=>c.status!=='ready').map(c=>readinessLabels[c.key]+'：'+readinessMessages[c.code]).join('；')+'。保存配置不受影响，尚未发送测试。');
-    }catch{if(current(run)&&follow.current===stamp)setError('未取得可确认的测试条件。请先保存 API Key；服务器的型号、价格、调用额度与数据外发设置需由部署管理员配置。保存配置不受影响。');}
+    }catch(failure){if(current(run)&&follow.current===stamp)setError(readPermissionError(failure)??'未取得可确认的测试条件。请先保存 API Key；服务器的型号、价格、调用额度与数据外发设置需由部署管理员配置。保存配置不受影响。');}
   }
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;runRef.current++;stopPolling();};},[]);
   useEffect(()=>{const listener=()=>setAttemptTick(value=>value+1);attemptListeners.add(listener);return()=>{attemptListeners.delete(listener);};},[]);
   useEffect(()=>{
     const run=++runRef.current;follow.current=undefined;stopPolling();setPolling(false);setBusy(false);setQualifiedTarget('');setState(undefined);setResult(undefined);setQuote(undefined);setError('');
     if(!active||dirty){setEligible(false);setQuote(undefined);setResult(undefined);setDiagnostic('');return()=>{runRef.current++;follow.current=undefined;stopPolling();};}
-    void refresh(run).catch(()=>{if(current(run))setError('无法读取当前凭据和测试状态，请重新打开配置。');});
+    void refresh(run).catch(failure=>{if(current(run))setError(readPermissionError(failure)??'无法读取当前凭据和测试状态，请重新打开配置。');});
     return()=>{runRef.current++;follow.current=undefined;stopPolling();};
   },[row.id,row.revision,generation,active,dirty]);
   // A confirm can settle after its original editor closed. The current editor owns
@@ -120,7 +126,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     const run=runRef.current;
     if(!current(run))return;
     lock.current=true;setBusy(true);
-    try{await refresh(run);}catch{if(current(run))setError('预检读取失败，尚未发送测试；请稍后重试预检。');}
+    try{await refresh(run);}catch(failure){if(current(run))setError(readPermissionError(failure)??'预检读取失败，尚未发送测试；请稍后重试预检。');}
     finally{lock.current=false;if(current(run))setBusy(false);}
   }
   async function test(){
@@ -146,7 +152,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       if(!current(run)||follow.current!==stamp)return;
       follow.current=accepted.id;setResult(accepted);setEligible(false);setDiagnostic('');
       if(unfinished(accepted))scheduleRead(run,accepted.id);
-      else void refresh(run,accepted.id,true).catch(()=>{if(current(run)&&follow.current===accepted.id)setError('测试已提交；读取结果暂不可用，重新打开配置只会读取状态。');});
+      else void refresh(run,accepted.id,true).catch(failure=>{if(current(run)&&follow.current===accepted.id)setError(readPermissionError(failure)??'测试已提交；读取结果暂不可用，重新打开配置只会读取状态。');});
     }catch(failure){
       const explicit=confirmationOutcome(failure)==='explicit';
       settleAttempt(record.scope,idempotencyKey,{phase:explicit?'rejected':'unverified',error:credentialError(failure).message});

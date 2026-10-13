@@ -8,14 +8,16 @@ site = os.environ.get("OFFLINE_PYTHON_SITE")
 if site:
     sys.path.append(site)
 
-from pydantic import TypeAdapter, ValidationError
-
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.version import snapshot_hash
+from pydantic import TypeAdapter, ValidationError
 
 
 def main() -> int:
     mode = sys.argv[1]
+    if mode == "schema":
+        print(json.dumps(TypeAdapter(AnalystResponse).json_schema(), allow_nan=False))
+        return 0
     raw = sys.stdin.read()
     if mode == "hash":
         print(snapshot_hash(json.loads(raw)))
@@ -26,7 +28,7 @@ def main() -> int:
         print(json.dumps({"ok": False, "code": "invalid_json"}))
         return 0
     try:
-        value = TypeAdapter(AnalystResponse).validate_python(payload)
+        value: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(payload)
     except ValidationError:
         print(json.dumps({"ok": False, "code": "schema"}))
         return 0

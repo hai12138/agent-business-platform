@@ -31,7 +31,7 @@ from .probe_confirmation import (
 )
 from .repository import ProviderExecutionRepository
 from .service import ProviderExecutionService
-from .transport import ExecutionTransport
+from .transport import ClaimExecutionTransport, ExecutionTransport
 
 
 class ManualConnectionProbe:
@@ -41,7 +41,7 @@ class ManualConnectionProbe:
         credentials: ModelCredentialService,
         access: AccessApplication,
         policy: Callable[[], ConnectionProbePolicy | None],
-        transport: ExecutionTransport,
+        transport: ExecutionTransport | ClaimExecutionTransport,
     ) -> None:
         self.dsn, self.credentials, self.access = dsn, credentials, access
         self.policy, self.transport = policy, transport
