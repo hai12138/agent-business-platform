@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
 import {DataError} from '../data/contracts';
+import {HttpRepository} from '../data/http';
 import type {ConnectionTest,CredentialState} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {readinessKeys} from '../data/probe-readiness';
@@ -247,7 +248,7 @@ it('holds a lost confirm for review and does not let the old unknown clear it',a
   const html=renderToStaticMarkup(node);
   const key=idempotencyKey(request);
   expect(html).toContain('本次确认结果待核实');
-  expect(html).toContain(key);
+  expect(html).not.toContain(key);
   expect(html).toContain('结果未知；不会自动重试。');
   expect(activate(node)).toBe('disabled');
   await flush();
@@ -260,7 +261,7 @@ it('holds a lost confirm for review and does not let the old unknown clear it',a
   const again=render();
   const reopenedHtml=renderToStaticMarkup(again);
   expect(reopenedHtml).toContain('本次确认结果待核实');
-  expect(reopenedHtml).toContain(key);
+  expect(reopenedHtml).not.toContain(key);
   expect(activate(again)).toBe('disabled');
   expect(posts(request)).toHaveLength(1);
   reopened();
@@ -284,7 +285,7 @@ it('keeps an explicit rejection from resending and uses a new key only after ano
   const html=renderToStaticMarkup(node);
   const key=idempotencyKey(request);
   expect(posts(request)).toHaveLength(1);
-  expect(html).toContain(key);
+  expect(html).not.toContain(key);
   expect(html).toContain('模型或凭据修订已变化');
   expect(html).not.toContain('本次确认结果待核实');
   expect(activate(node)).toBe('clicked');
@@ -315,7 +316,8 @@ it('keeps a late confirm with its model across close, switch, and return',async(
   h.slots=[];
   const reopened=mount(render(primary));
   await flush();
-  expect(renderToStaticMarkup(render(primary))).toContain(key);
+  expect(renderToStaticMarkup(render(primary))).toContain('本次确认结果待核实');
+  expect(renderToStaticMarkup(render(primary))).not.toContain(key);
   expect(activate(render(primary))).toBe('disabled');
   reopened();
   const switched=mount(render(other));
@@ -331,8 +333,116 @@ it('keeps a late confirm with its model across close, switch, and return',async(
   await flush();
   const returned=renderToStaticMarkup(render(primary));
   expect(returned).toContain('测试已受理，正在自动读取本次结果。');
-  expect(returned).toContain(key);
+  expect(returned).not.toContain(key);
   expect(posts(request)).toHaveLength(1);
   expect(activate(render(primary))).toBe('disabled');
   back();
+});
+
+it.each(['passed','failed','unknown'] as const)('replaces the accepted receipt with its %s terminal result',async status=>{
+  vi.useFakeTimers();
+  const historical=connection(primary,oldTestId);
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});
+  const completed=connection(primary,newTestId,{status,...(status==='passed'?{code:null,evidence_kind:'synthetic_transport',provider_completion_id:newTestId}:status==='failed'?{code:'connection_test_failed',evidence_kind:'synthetic_transport'}:{})});
+  let submitted=false;
+  const request=route((path,method)=>{
+    if(path.endsWith('/confirm')&&method==='POST'){submitted=true;return accepted;}
+    if(path.endsWith('/qualification'))return qualification(primary,submitted?completed:historical);
+    if(path.endsWith('/offer'))return quote(primary);
+    throw new Error('unexpected synthetic request');
+  });
+  const cleanup=mount(render());await flush();click(render());await flush();
+  expect(renderToStaticMarkup(render())).toContain('测试已受理');
+  await vi.advanceTimersByTimeAsync(800);
+  const html=renderToStaticMarkup(render());
+  expect(html).toContain(status==='passed'?'测试通过':status==='failed'?'测试失败':'结果未知；不会自动重试。');
+  expect(html).not.toContain('测试已受理');
+  expect(html).not.toContain('正在只读核对本次测试');
+  expect(html).not.toContain(idempotencyKey(request));
+  const reads=request.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(request.mock.calls).toHaveLength(reads);
+  expect(posts(request)).toHaveLength(1);
+  cleanup();
+});
+
+it.each([
+  ['HTTP 503',503,'{}'],['HTTP 500',500,'{}'],['HTTP 408',408,'{}'],
+  ['invalid JSON',200,'{'],['invalid receipt',200,'{}'],
+] as const)('retains the uncertain attempt after %s through the real HTTP client',async(_label,status,response)=>{
+  const transport=vi.fn<typeof fetch>(async(input,init)=>{
+    if(init?.method==='POST')return new Response(response,{status});
+    const path=String(input);
+    if(path.endsWith('/qualification'))return Response.json(qualification(primary,connection(primary,oldTestId)));
+    if(path.endsWith('/offer'))return Response.json(quote(primary));
+    throw new Error('unexpected synthetic request');
+  });
+  const client=new HttpRepository('/synthetic',transport,accessToken);
+  vi.spyOn(platform.http,'request').mockImplementation(client.request.bind(client));
+  const first=mount(render());await flush();click(render());await flush();
+  expect(renderToStaticMarkup(render())).toContain('本次确认结果待核实');
+  expect(activate(render())).toBe('disabled');
+  expect(activate(render(),'更新测试条件')).toBe('clicked');await flush();
+  expect(activate(render())).toBe('disabled');
+  first();h.slots=[];
+  const second=mount(render());await flush();
+  expect(renderToStaticMarkup(render())).toContain('本次确认结果待核实');
+  expect(activate(render())).toBe('disabled');
+  expect(transport.mock.calls.filter(call=>call[1]?.method==='POST')).toHaveLength(1);
+  second();
+});
+
+it('does not carry the previous login attempt into a denied new session',async()=>{
+  const pending=deferred<ConnectionTest>();
+  let denied=false;
+  const request=route((path,method)=>{
+    if(denied)throw new DataError('permission','synthetic permission denial');
+    if(method==='POST')return pending.promise;
+    return path.endsWith('/qualification')?qualification(primary,connection(primary,oldTestId)):quote(primary);
+  });
+  const first=mount(render());await flush();click(render());await flush();
+  first();h.slots=[];
+  accessToken.clear();accessToken.accept('synthetic-different-session',600);session=accessToken.snapshot();denied=true;
+  const second=mount(render());await flush();
+  pending.resolve(connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null}));await flush();
+  const html=renderToStaticMarkup(render());
+  expect(html).not.toContain('本次确认结果待核实');
+  expect(html).not.toContain('测试已受理');
+  expect(html).not.toContain(idempotencyKey(request));
+  expect(activate(render())).toBe('disabled');
+  expect(posts(request)).toHaveLength(1);
+  second();
+});
+
+it('ignores an older accepted read after a concurrent read established the terminal result',async()=>{
+  vi.useFakeTimers();
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});
+  const completed=connection(primary,newTestId,{status:'passed',code:null,evidence_kind:'synthetic_transport',provider_completion_id:newTestId});
+  const oldRead=deferred<ReturnType<typeof qualification>>();
+  let reads=0;
+  const request=route((path,method)=>{
+    if(method==='POST')return accepted;
+    if(path.endsWith('/offer'))return quote(primary);
+    if(path.endsWith('/qualification')){
+      reads++;
+      if(reads===1)return qualification(primary,connection(primary,oldTestId));
+      if(reads===2)return oldRead.promise;
+      return {...qualification(primary,completed),runtime_eligible:true};
+    }
+    throw new Error('unexpected synthetic request');
+  });
+  const cleanup=mount(render());await flush();click(render());await flush();
+  await vi.advanceTimersByTimeAsync(700);
+  expect(activate(render(),'更新测试条件')).toBe('clicked');await flush();
+  expect(renderToStaticMarkup(render())).toContain('模拟测试通过，此配置仅用于模拟业务验证。');
+  oldRead.resolve(qualification(primary,accepted));await flush();
+  const html=renderToStaticMarkup(render());
+  expect(html).toContain('模拟测试通过，此配置仅用于模拟业务验证。');
+  expect(html).not.toContain('正在只读核对本次测试');
+  expect(button(render()).props.disabled).toBe(false);
+  const requests=request.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(request.mock.calls).toHaveLength(requests);
+  expect(posts(request)).toHaveLength(1);
+  cleanup();
 });
