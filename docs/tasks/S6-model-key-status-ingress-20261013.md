@@ -5,6 +5,10 @@ fix; **actual installed repair NOT_VERIFIED**. W04 continuation remains **FAIL /
 approval blocked**. Entry `a9e2cc5f50f5528a4518cbb50c6dff9e41bf86c8`, branch
 `codex/deepseek-connection-20261012`. No deployment, restart or real Provider call.
 
+This is the historical pre-deployment checkpoint. Subsequent same-goal controlled API
+activation is recorded in [activation](S6-model-key-status-activation-20261013.md);
+real Human Key display and the real LLM Business journey remain unverified.
+
 ## Reported Human observation and scope
 
 On 2026-10-13 the Human reported login `local-access-admin`, no Key replacement/save, and
@@ -66,7 +70,7 @@ The function-local formatting and stale “five routes” comment are corrected;
 of the middleware file is preserved.
 
 **134 targeted tests PASS, zero skips** across the new ingress suite, existing reveal,
-credential API and non-integration credential-ingress suites. The 13 new cases cover both
+credential API and non-integration credential-ingress suites. The 11 new cases cover both
 exact paths, missing session before service, foreign Human owner, Service Identity, current
 credential-read denial, feature off, wrong method/suffix, no-store and zero Provider effects.
 Tests run in an empty environment with only explicit public source paths; DNS/socket entry
