@@ -11,10 +11,11 @@ import {readProbeQuote,type ProbeQuote} from './ManualModelProbe';
 const credentials=new ModelCredentialsClient(platform.http);
 const maxResultReads=25;
 type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void};
+function unfinished(test?:ConnectionTest){return !!test&&test.completed_at===null;}
 
 export function ModelFormConnection({row,generation,dirty,active=true,saving=false,onSaveForTest,onRevoked,onCredentialState}:Props){
-  const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[submitted,setSubmitted]=useState(false),[polling,setPolling]=useState(false);
-  const mounted=useRef(true),lock=useRef(false),runRef=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[polling,setPolling]=useState(false);
+  const mounted=useRef(true),lock=useRef(false),runRef=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),follow=useRef<string|undefined>(undefined);
   const target=row.id+':'+row.revision+':'+generation,targetRef=useRef(target);targetRef.current=target;
   const activeRef=useRef(active),dirtyRef=useRef(dirty);activeRef.current=active;dirtyRef.current=dirty;
   const [revokeConfirm,setRevokeConfirm]=useState(false);
@@ -33,77 +34,82 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
   }
   async function refresh(run:number,testId?:string,poll=false,count=0){
     if(!current(run))return;
+    const stamp=follow.current;
     if(!poll){setEligible(false);setQuote(undefined);setResult(undefined);setDiagnostic('');setError('');}
     const qualification=readModelQualification(await platform.http.request(path+'/qualification'),row);
-    if(!current(run))return;
+    if(!current(run)||follow.current!==stamp)return;
     const value=qualification.credential;
     setState(value);onCredentialState?.(value.status==='available');
     const test=qualification.test&&value.generation?readConnectionTest(qualification.test,row.id,row.revision,value.generation):undefined;
-    if(testId&&test?.id!==testId){scheduleRead(run,testId,count+1);return;}
+    const tracked=testId??stamp;
+    if(tracked&&test?.id!==tracked){scheduleRead(run,tracked,count+1);return;}
     if(test){
-      setResult(test);setSubmitted(true);
+      setResult(test);
       setEligible(qualification.runtime_eligible===true&&test.status==='passed'&&!!test.provider_completion_id);
       const code=qualification.diagnostic_code;
       setDiagnostic(code==='invalid_key'?'供应商拒绝了 API Key，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
-      if(test.status==='accepted'||test.status==='unknown'&&test.completed_at===null)scheduleRead(run,test.id,count+1);
-      else setPolling(false);
-    }else if(poll){scheduleRead(run,testId,count+1);return;}
-    else{setSubmitted(false);setPolling(false);}
-    if(poll||test)return;
+      if(unfinished(test)){setQuote(undefined);scheduleRead(run,test.id,count+1);return;}
+      setPolling(false);
+    }else if(poll){scheduleRead(run,tracked,count+1);return;}
+    else setPolling(false);
     if(value.status==='available'&&!row.disabled){
-      try{const next=readProbeQuote(await platform.http.request(path+'/offer'),row,value);if(current(run))setQuote(next);}
-      catch{await blockers(run);}
-    }else if(!row.disabled){await blockers(run);}
+      try{const next=readProbeQuote(await platform.http.request(path+'/offer'),row,value);if(current(run)&&follow.current===stamp)setQuote(next);}
+      catch{if(current(run)&&follow.current===stamp)await blockers(run,stamp);}
+    }else if(!row.disabled&&current(run)&&follow.current===stamp)await blockers(run,stamp);
   }
-  async function blockers(run:number){
+  async function blockers(run:number,stamp:string|undefined){
     try{
       const status=readProbeReadiness(await platform.http.request(path+'/readiness'),row.id,row.revision);
-      if(current(run))setError(status.checks.filter(c=>c.status!=='ready').map(c=>readinessLabels[c.key]+'：'+readinessMessages[c.code]).join('；')+'。保存配置不受影响，尚未发送测试。');
-    }catch{if(current(run))setError('未取得可确认的测试条件。请先保存 API Key；服务器的型号、价格、调用额度与数据外发设置需由部署管理员配置。保存配置不受影响。');}
+      if(current(run)&&follow.current===stamp)setError(status.checks.filter(c=>c.status!=='ready').map(c=>readinessLabels[c.key]+'：'+readinessMessages[c.code]).join('；')+'。保存配置不受影响，尚未发送测试。');
+    }catch{if(current(run)&&follow.current===stamp)setError('未取得可确认的测试条件。请先保存 API Key；服务器的型号、价格、调用额度与数据外发设置需由部署管理员配置。保存配置不受影响。');}
   }
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;runRef.current++;stopPolling();};},[]);
   useEffect(()=>{
-    const run=++runRef.current;stopPolling();setPolling(false);
-    if(!active||dirty){setEligible(false);setQuote(undefined);setResult(undefined);setDiagnostic('');return()=>{runRef.current++;stopPolling();};}
+    const run=++runRef.current;follow.current=undefined;stopPolling();setPolling(false);
+    if(!active||dirty){setEligible(false);setQuote(undefined);setResult(undefined);setDiagnostic('');return()=>{runRef.current++;follow.current=undefined;stopPolling();};}
     void refresh(run).catch(()=>{if(current(run))setError('无法读取当前凭据和测试状态，请重新打开配置。');});
-    return()=>{runRef.current++;stopPolling();};
+    return()=>{runRef.current++;follow.current=undefined;stopPolling();};
   },[row.id,row.revision,generation,active,dirty]);
   async function test(){
     if(lock.current||!active||saving||row.disabled)return;
     if(dirty&&onSaveForTest){await onSaveForTest();return;}
     const run=runRef.current;
-    if(!current(run)||submitted)return;
+    if(!current(run)||unfinished(result))return;
     if(!state?.generation||state.status!=='available'||!quote||Date.parse(quote.offer.expires_at)<=Date.now()){
       lock.current=true;setBusy(true);try{await refresh(run);}catch{if(current(run))setError('预检读取失败，尚未发送测试；请稍后重试预检。');}finally{lock.current=false;if(current(run))setBusy(false);}return;
     }
-    lock.current=true;setBusy(true);setSubmitted(true);setError('');
+    lock.current=true;setBusy(true);setError('');
+    const stamp=`pending:${quote.offer_hash}`;
+    follow.current=stamp;
     try{
       const value=await platform.http.request(path+'/confirm','POST',{expected_revision:row.revision,credential_generation:state.generation,idempotency_key:crypto.randomUUID(),offer_hash:quote.offer_hash,confirmed:true});
+      if(!current(run)||follow.current!==stamp)return;
       const accepted=readConnectionTest(value,row.id,row.revision,state.generation);
-      if(current(run)){
-        setResult(accepted);setEligible(false);
-        if(accepted.status==='accepted'||accepted.status==='unknown'&&accepted.completed_at===null)scheduleRead(run,accepted.id);
-        else void refresh(run,accepted.id,true).catch(()=>{if(current(run))setError('测试已提交；读取结果暂不可用，重新打开配置只会读取状态。');});
-      }
-    }catch(failure){if(current(run)){setError(credentialError(failure).message);scheduleRead(run);}}
+      follow.current=accepted.id;
+      setResult(accepted);setEligible(false);setDiagnostic('');
+      if(unfinished(accepted))scheduleRead(run,accepted.id);
+      else void refresh(run,accepted.id,true).catch(()=>{if(current(run)&&follow.current===accepted.id)setError('测试已提交；读取结果暂不可用，重新打开配置只会读取状态。');});
+    }catch(failure){if(current(run)&&follow.current===stamp){follow.current=undefined;setError(credentialError(failure).message);scheduleRead(run);}}
     finally{lock.current=false;if(current(run))setBusy(false);}
   }
   async function revoke(){
     const run=runRef.current;
     if(lock.current||!current(run)||!state?.generation||!revokeConfirm||saving)return;
     lock.current=true;setBusy(true);setError('');
-    try{await credentials.revoke(row,state,'Explicit credential removal',crypto.randomUUID());if(current(run)){runRef.current++;stopPolling();setPolling(false);setEligible(false);setResult(undefined);setQuote(undefined);setSubmitted(true);setState({...state,status:'revoked'});onCredentialState?.(false);setRevokeConfirm(false);setError('API Key 已撤销并删除存储材料。');await onRevoked?.();}}
+    try{await credentials.revoke(row,state,'Explicit credential removal',crypto.randomUUID());if(current(run)){runRef.current++;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setResult(undefined);setQuote(undefined);setState({...state,status:'revoked'});onCredentialState?.(false);setRevokeConfirm(false);setError('API Key 已撤销并删除存储材料。');await onRevoked?.();}}
     catch(failure){if(current(run))setError(credentialError(failure).message);}
     finally{lock.current=false;if(mounted.current&&accessToken.snapshot()===generation)setBusy(false);}
   }
   const visibleResult=dirty?undefined:result;
+  const offerReady=!!quote&&Date.parse(quote.offer.expires_at)>Date.now();
+  const waiting=!!visibleResult&&unfinished(visibleResult);
   return <div className="stack" aria-label="模型连接测试">
     <p className="muted">{state?.storage==='encrypted_postgres'?(state.status==='available'?'API Key 已加密持久保存，重启后可恢复；没有默认过期时间，留空保留。':'当前采用加密持久存储；Key 尚未可用，请保存或核对存储状态。'):(state?.status==='available'?`当前为临时存储，有效至 ${state.expires_at}；重启须重新输入。`:'API Key 尚未可用；旧临时记录不会自动迁移，请重新输入。')} {state?.storage==='process_memory'&&'本服务尚未启用持久化，临时 Key 最长 30 分钟。'}</p>
     {!dirty&&quote&&<p>测试向 {quote.offer.model_id} 发送一条固定测试内容，最多 1 次，费用上限 {testFee(quote)}。点击即确认本次调用。</p>}
-    <Button variant="secondary" disabled={busy||saving||submitted&&!dirty||row.disabled} onClick={()=>void test()}>测试连接</Button>
+    <Button variant="secondary" disabled={busy||saving||row.disabled||(!dirty&&(waiting||!offerReady))} onClick={()=>void test()}>测试连接</Button>
     {dirty&&<p className="muted">当前输入尚未保存，旧测试结果不适用于本次输入。点击将先保存配置和 API Key；核对新版本的目标与费用后，再明确确认一次发送。</p>}
     {row.disabled&&<p className="muted">模型已停用，请先完成独立启用操作。</p>}
-    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):'测试通过；运行配置或调用额度尚未满足，当前不可调用。'):visibleResult.status==='accepted'||visibleResult.status==='unknown'&&visibleResult.completed_at===null?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API Key。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
+    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):'测试通过；运行配置或调用额度尚未满足，当前不可调用。'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API Key。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
     {!dirty&&polling&&<p className="muted">正在只读核对本次测试；不会重新发送模型请求。</p>}
     {!dirty&&diagnostic&&<Alert tone="amber">{diagnostic}</Alert>}
     {error&&<Alert tone="amber">{error}</Alert>}

@@ -1,0 +1,221 @@
+import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {accessToken} from '../data/access';
+import {DataError} from '../data/contracts';
+import type {ConnectionTest,CredentialState} from '../data/model-credentials';
+import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
+import {readinessKeys} from '../data/probe-readiness';
+import {platform} from '../data/service';
+import {Button} from '../ui/components';
+import {ModelFormConnection} from './ModelFormConnection';
+import {initialModelConfiguration} from './model-provider-presets';
+
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[]}));
+vi.mock('react',async original=>({...await original<typeof import('react')>(),
+  useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},
+  useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
+  useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
+}));
+
+const owner='a8800000-0000-4000-8000-0000000000aa';
+const credentialGeneration='a8800000-0000-4000-8000-0000000000bb';
+const oldTestId='edd4fb3b-96c3-48c5-862a-568c70596bb4';
+const newTestId='a8800000-0000-4000-8000-0000000000cc';
+const policyId='1962355f-760f-45c6-aba2-eb5a9bb8e596';
+const createdAt='2026-10-12T09:06:41Z';
+const completedAt='2026-10-12T09:06:44Z';
+let session=0;
+
+function model(id:string,modelId='deepseek-flash'){
+  return {id,revision:10,selected_revision:10,disabled:false,configuration:{...initialModelConfiguration(),model_id:modelId}} as MetadataRecord<ModelConfiguration>;
+}
+const primary=model('25ed537d-1f09-479d-8f40-b37b31d99bab');
+const other=model('a8800000-0000-4000-8000-0000000000d1','deepseek-reasoner');
+
+function credential(row:MetadataRecord<ModelConfiguration>):CredentialState{
+  return {registry_id:row.id,registry_revision:row.revision,credential_reference:`credential://encrypted/${owner}/${credentialGeneration}`,generation:credentialGeneration,owner_id:owner,status:'available',expires_at:null,storage:'encrypted_postgres',test_admission:'provider'};
+}
+function connection(row:MetadataRecord<ModelConfiguration>,id:string,patch:Partial<ConnectionTest>={}):ConnectionTest{
+  return {id,registry_id:row.id,registry_revision:row.revision,credential_generation:credentialGeneration,status:'unknown',evidence_kind:null,code:'connection_test_unknown',attempt_count:1,created_at:createdAt,completed_at:completedAt,...patch};
+}
+function qualification(row:MetadataRecord<ModelConfiguration>,test:ConnectionTest|null,diagnostic:'invalid_key'|'timeout'|'provider_rejected'|'unknown'|null=test?.status==='unknown'?'unknown':null){
+  return {registry_id:row.id,registry_revision:row.revision,credential:credential(row),test,runtime_eligible:false,evidence_kind:test?.evidence_kind??null,diagnostic_code:diagnostic};
+}
+function quote(row:MetadataRecord<ModelConfiguration>,minor=211,currency='CNY',expiresAt=new Date(Date.now()+60_000).toISOString()){
+  return {offer_hash:'a'.repeat(64),offer:{registry_id:row.id,registry_revision:row.revision,credential_generation:credentialGeneration,policy_id:policyId,policy_revision:1,operator_policy_hash:'b'.repeat(64),protocol:'deepseek-chat/1' as const,endpoint:row.configuration.endpoint,model_id:row.configuration.model_id,currency,max_cost_minor_units:minor,attempts:1 as const,expires_at:expiresAt,probe:'Synthetic connection check' as const}};
+}
+function readiness(row:MetadataRecord<ModelConfiguration>,blocked?:'budget'|'profile'){
+  const checks=readinessKeys.map(key=>({key,status:blocked===key||blocked==='budget'&&key==='budget'||blocked==='profile'&&key==='profile'?'blocked':'ready',code:blocked==='budget'&&key==='budget'?'connection_test_capacity_exceeded':blocked==='profile'&&key==='profile'?'probe_profile_missing_or_expired':'ready'}));
+  return {schema_version:'model-probe-readiness/1',registry_id:row.id,registry_revision:row.revision,credential_status:'available',credential_expires_at:null,ready:checks.every(item=>item.status==='ready'),checks};
+}
+function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
+function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
+function render(row=primary){h.cursor=0;h.effects=[];return ModelFormConnection({row,generation:session,dirty:false});}
+function mount(view:ReactNode){void view;const cleanups=h.effects.map(effect=>effect());return ()=>{for(const cleanup of cleanups)cleanup?.();};}
+function button(node:ReactNode,label='测试连接'){const found=elements(node).find(item=>item.type===Button&&item.props.children===label);if(!found)throw new Error(`missing ${label}`);return found;}
+function click(node:ReactNode,label='测试连接'){(button(node,label).props.onClick as ()=>void)();}
+function posts(spy:{mock:{calls:unknown[][]}}){return spy.mock.calls.filter(call=>call[1]==='POST');}
+async function flush(){for(let i=0;i<30;i++)await Promise.resolve();}
+function route(responses:(path:string,method:string|undefined,body:unknown)=>unknown){
+  return vi.spyOn(platform.http,'request').mockImplementation(async (path,method,body)=>responses(String(path),method,body));
+}
+
+beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];accessToken.clear();accessToken.accept('synthetic-connection-flow',600);session=accessToken.snapshot();});
+afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();accessToken.clear();});
+
+it('shows a completed historical unknown without locking the new offer',async()=>{
+  const historical=connection(primary,oldTestId);
+  const request=route((path)=>path.endsWith('/qualification')?qualification(primary,historical):path.endsWith('/offer')?quote(primary):Promise.reject(new Error(`unexpected ${path}`)));
+  const cleanup=mount(render());
+  await flush();
+  const node=render();
+  expect(renderToStaticMarkup(node)).toContain('结果未知；不会自动重试。');
+  expect(renderToStaticMarkup(node)).toContain('结果未知；保留费用预留，不自动重试。');
+  expect(request.mock.calls.some(call=>String(call[0]).endsWith('/offer'))).toBe(true);
+  expect(button(node).props.disabled).toBe(false);
+  expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+
+it('reopens onto the same completed unknown and still does not send',async()=>{
+  const historical=connection(primary,oldTestId);
+  const late=deferred<unknown>();
+  let opened=0;
+  const request=route((path)=>{
+    if(!path.endsWith('/qualification'))return path.endsWith('/offer')?quote(primary):Promise.reject(new Error(`unexpected ${path}`));
+    opened+=1;
+    return opened===1?late.promise:qualification(primary,historical);
+  });
+  const first=mount(render());
+  first();
+  h.slots=[];
+  const second=mount(render());
+  await flush();
+  late.resolve(qualification(primary,connection(primary,'a8800000-0000-4000-8000-0000000000ee',{status:'failed',evidence_kind:'synthetic_transport',code:'connection_test_failed'})));
+  await flush();
+  const node=render();
+  expect(renderToStaticMarkup(node)).toContain('结果未知；不会自动重试。');
+  expect(renderToStaticMarkup(node)).not.toContain('测试失败');
+  expect(button(node).props.disabled).toBe(false);
+  expect(posts(request)).toHaveLength(0);
+  second();
+});
+
+it('sends one confirm for repeated clicks and then follows only the returned test',async()=>{
+  vi.useFakeTimers();
+  const historical=connection(primary,oldTestId);
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null,created_at:'2026-10-13T02:50:00Z'});
+  const pending=deferred<ConnectionTest>();
+  let qualificationResult:ConnectionTest|null=historical;
+  const request=route((path,method)=>{
+    if(path.endsWith('/confirm')&&method==='POST')return pending.promise;
+    if(path.endsWith('/qualification'))return qualification(primary,qualificationResult);
+    if(path.endsWith('/offer'))return quote(primary);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const cleanup=mount(render());
+  await flush();
+  const ready=render();
+  click(ready);click(ready);
+  expect(posts(request)).toHaveLength(1);
+  expect(posts(request)[0][0]).toBe(`/model-registry/${primary.id}/connection-tests/confirm`);
+  expect(posts(request)[0][2]).toMatchObject({expected_revision:10,credential_generation:credentialGeneration,offer_hash:'a'.repeat(64),confirmed:true});
+  pending.resolve(accepted);
+  qualificationResult=historical;
+  await flush();
+  await vi.advanceTimersByTimeAsync(700);
+  const node=render();
+  expect(renderToStaticMarkup(node)).toContain('测试已受理，正在自动读取本次结果。');
+  expect(renderToStaticMarkup(node)).not.toContain('结果未知；不会自动重试。');
+  expect(button(node).props.disabled).toBe(true);
+  expect(posts(request)).toHaveLength(1);
+  cleanup();
+});
+
+it('ignores a late response after the model changes',async()=>{
+  const late=deferred<ReturnType<typeof qualification>>();
+  const failed=connection(primary,'a8800000-0000-4000-8000-0000000000ee',{status:'failed',evidence_kind:'synthetic_transport',code:'connection_test_failed'});
+  const request=route((path)=>{
+    if(path.includes(primary.id)&&path.endsWith('/qualification'))return late.promise;
+    if(path.includes(other.id)&&path.endsWith('/qualification'))return qualification(other,connection(other,oldTestId));
+    if(path.includes(other.id)&&path.endsWith('/offer'))return quote(other);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const first=mount(render(primary));
+  first();
+  const second=mount(render(other));
+  await flush();
+  late.resolve(qualification(primary,failed,null));
+  await flush();
+  const node=render(other);
+  const html=renderToStaticMarkup(node);
+  expect(html).toContain('结果未知；不会自动重试。');
+  expect(html).toContain('deepseek-reasoner');
+  expect(html).not.toContain('测试失败');
+  expect(posts(request)).toHaveLength(0);
+  second();
+});
+
+it('does not confirm when the offer is expired or the budget is exhausted',async()=>{
+  const historical=connection(primary,oldTestId);
+  const openedAt=Date.now();
+  const request=route((path)=>path.endsWith('/qualification')?qualification(primary,historical):path.endsWith('/offer')?quote(primary,211,'CNY',new Date(openedAt+60_000).toISOString()):readiness(primary,'profile'));
+  const cleanup=mount(render());
+  await flush();
+  vi.spyOn(Date,'now').mockReturnValue(openedAt+120_000);
+  click(render());
+  await flush();
+  expect(posts(request)).toHaveLength(0);
+  expect(renderToStaticMarkup(render())).toContain('测试配置：测试配置缺失或已到期');
+  cleanup();
+  h.slots=[];
+  vi.spyOn(Date,'now').mockRestore();
+  const blocked=route((path)=>path.endsWith('/qualification')?qualification(primary,historical):path.endsWith('/offer')?Promise.reject(new Error('synthetic capacity')):readiness(primary,'budget'));
+  const next=mount(render());
+  await flush();
+  const node=render();
+  expect(renderToStaticMarkup(node)).toContain('费用与次数：已达到批准的费用或次数上限');
+  expect(button(node).props.disabled).toBe(true);
+  click(node);
+  await flush();
+  expect(posts(blocked)).toHaveLength(0);
+  next();
+});
+
+it('keeps waiting on an unfinished test without using unknown as the completion signal',async()=>{
+  vi.useFakeTimers();
+  const unfinished=connection(primary,oldTestId,{code:null,completed_at:null});
+  const request=route((path)=>path.endsWith('/qualification')?qualification(primary,unfinished):Promise.reject(new Error(`unexpected ${path}`)));
+  const cleanup=mount(render());
+  await flush();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const node=render();
+  expect(renderToStaticMarkup(node)).toContain('测试已受理，正在自动读取本次结果。');
+  expect(button(node).props.disabled).toBe(true);
+  expect(request.mock.calls.some(call=>String(call[0]).endsWith('/offer'))).toBe(false);
+  expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+
+it.each([
+  ['rejected confirmation',new DataError('conflict','模型或凭据修订已变化')],
+  ['lost confirmation response',new DataError('network','请求结果未知')],
+] as const)('does not post again after a %s',async (_label,failure)=>{
+  vi.useFakeTimers();
+  const historical=connection(primary,oldTestId);
+  const request=route((path,method)=>{
+    if(path.endsWith('/confirm')&&method==='POST')return Promise.reject(failure);
+    if(path.endsWith('/qualification'))return qualification(primary,historical);
+    if(path.endsWith('/offer'))return quote(primary);
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const cleanup=mount(render());
+  await flush();
+  click(render());
+  await flush();
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(posts(request)).toHaveLength(1);
+  expect(renderToStaticMarkup(render())).toContain('结果未知；不会自动重试。');
+  cleanup();
+});
