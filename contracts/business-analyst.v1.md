@@ -47,6 +47,7 @@ extra actor/result/authority fields. Each operation applies its S2 grant, not me
 | POST /{id}/messages | text, both expected revisions, idempotency_key → accepted Turn |
 | GET /{id}/messages | ordered retained messages |
 | GET /{id}/turns/{turn_id} | exact Conversation's Turn |
+| GET /{id}/turns/{turn_id}/execution-status | exact authorized Turn's retained provider completion projection; no dispatch or mutation |
 | POST /{id}/turns/{turn_id}/cancel | expected_conversation_revision, expected_turn_revision |
 | GET /{id}/turns/{turn_id}/proposal | referenced S2 Proposal, validation and diff |
 | POST /{id}/turns/{turn_id}/confirm | proposal_id, both expected revisions, idempotency_key |
@@ -69,6 +70,34 @@ or all-Business discovery. Current Business read authority and exact Human owner
 apply before returning records. Ordering is created_at then id descending. This read
 does not start a Turn, change a Draft, resolve credentials or dispatch a model request.
 Missing services and authorization failures never fall back to preview data.
+
+### Bounded execution observation — CR-S6-BUSINESS-STATUS-001
+
+GET `/{id}/turns/{turn_id}/execution-status` is a read-only supplement with the same
+current Human, Business read and exact Conversation owner requirements. It returns
+exactly `conversation_id`, `turn_id`, `turn_revision`, `execution_state`,
+`diagnostic_code`, `completed_at`. State is one of `not_started`, `pending`, `unknown`,
+`blocked`, `result_pending`, `completed`. Diagnostic is null or the existing bounded
+`invalid_key|timeout|provider_rejected|unknown`; time is null or an ISO timestamp.
+
+An accepted legacy Turn with no job is not_started. A provider Turn requires an exact
+retained admission and claim (job ID/source/context, owner and Business); no completion
+means pending. Unknown/blocked completion takes precedence over the Turn lifecycle.
+A passed completion with a generating Turn is result_pending, not a Business success.
+Other terminal lifecycle states project completed, without inventing a passed receipt.
+For questions/proposal, the retained result must additionally match the passed
+completion, receipt evidence kind and canonical output hash; inconsistency is 409.
+Legacy terminal states may have null diagnostic/time. No-completion projections have
+null diagnostic/time; known completions retain their actual diagnostic and completion
+time. A missing or inconsistent provider association fails finitely (409), and a
+missing configured status service returns 503. Such errors are not pending results.
+
+This projection never rewrites immutable receipts or Turn history, resolves a secret,
+releases unknown accounting, applies a Proposal or starts/retries a model. Current Key
+availability or the expired dispatch window does not erase an already retained result.
+The browser stops automatic polling on unknown/blocked/result_pending, read error or
+its finite observation deadline; only an explicit read may subsequently query again.
+An expired UI observation deadline means result unconfirmed, not model failure.
 
 ## Independent delivery
 

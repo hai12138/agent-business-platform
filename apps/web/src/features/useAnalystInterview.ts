@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
-import type { AnalystConversation, AnalystMessage, AnalystProposal, AnalystResource, AnalystTurn } from '../data/analyst-contract';
+import type { AnalystConversation, AnalystExecutionStatus, AnalystMessage, AnalystProposal, AnalystResource, AnalystTurn } from '../data/analyst-contract';
 import { analystDraftDefinition, createAnalystWorkspace } from '../data/analyst-workspace';
 import type { BusinessReadiness } from '../data/business-workspace';
 import { DataError, HttpResponseError, type RecordModel } from '../data/contracts';
@@ -16,12 +16,15 @@ function httpFailure(reason: unknown): string | undefined {
     if (reason.status === 401) return '当前会话已失效（401），请重新登录。';
     if (reason.status === 403) return '当前账号无权执行此操作（403），请联系管理员核对权限。';
     if (reason.status === 404) return '请求的模型或业务记录不存在（404），请重新读取当前状态。';
-    if (reason.status === 409) return '当前状态与请求冲突（409），请重新读取当前状态。';
+    if (reason.status === 409) return '当前状态暂未就绪或已经变化（409），请重新读取当前状态。';
     if (reason.status === 429) return '当前请求受到调用限制（429），请核对调用条件。';
     return '请求未完成（HTTP ' + reason.status + '），请读取当前状态并检查服务。';
   }
   if (reason instanceof DataError && reason.code === 'permission') return '当前账号无权执行此操作，请联系管理员核对权限。';
 }
+const pendingTurn=(turn:AnalystTurn)=>turn.status==='accepted'||turn.status==='generating';
+const stopsPolling=(value:AnalystExecutionStatus|undefined)=>!!value&&['unknown','blocked','result_pending'].includes(value.execution_state);
+const observationWindowMs=60000;
 const failure = (reason: unknown) => httpFailure(reason) ?? (reason instanceof Error ? reason.message : '分析请求失败，输入已保留');
 function invocationFailure(reason: unknown): string {
   const status = httpFailure(reason);
@@ -48,6 +51,9 @@ export function useAnalystInterview() {
   const [modelQualification,setModelQualification]=useState<ModelQualification>();
   const [modelError,setModelError]=useState(''),[modelLoading,setModelLoading]=useState(api);
   const [dispatchIssue,setDispatchIssue]=useState(false),[readIssue,setReadIssue]=useState(false),[invocationSent,setInvocationSent]=useState(false);
+  const [executionStatus,setExecutionStatus]=useState<AnalystExecutionStatus>();
+  const [pollingPaused,setPollingPaused]=useState(false);
+  const observation=useRef<{key:string;deadline:number;reads:number;paused:boolean}|undefined>(undefined);
   const [scopeGeneration,setScopeGeneration]=useState(generation),[readVersion,setReadVersion]=useState(0);
   const queryModelId=new URL(location,window.location.origin).searchParams.get('model')??'';
   useEffect(()=>{setModelId(queryModelId);},[identifier,queryModelId,generation]);
@@ -89,7 +95,7 @@ export function useAnalystInterview() {
     retainedEpoch.current=routeEpoch;
     setScopeGeneration(generation);
     setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
-    setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setBusy(false);
+    setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;setBusy(false);
     setLoading(!!identifier);pendingInput.current=undefined;confirmation.current=undefined;
     sendLock.current=false;sendOperation.current=undefined;startKey.current=crypto.randomUUID();
   }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
@@ -109,6 +115,10 @@ export function useAnalystInterview() {
           if (active&&currentBusiness(identifier)) {
             setScopeGeneration(generation);setReadIssue(false);setConversation(retained); setDraft(business); setMessages(history); setTurn(last);
             setError('');
+            if(last?.execution_kind==='provider_execution'){
+              try{const evidence=await analyst.executionStatus(retained,last);if(active&&currentBusiness(identifier)){setExecutionStatus(evidence);setPollingPaused(stopsPolling(evidence));}}
+              catch(reason){if(active&&currentBusiness(identifier)){setPollingPaused(true);setReadIssue(true);setError(failure(reason));}}
+            }
           }
         } catch (reason) { if (active&&currentBusiness(identifier)){setReadIssue(true);setError(failure(reason));} }
         finally { if (active&&currentBusiness(identifier)) setLoading(false); }
@@ -118,21 +128,37 @@ export function useAnalystInterview() {
   }, [identifier,generation,readVersion,routeEpoch]);
 
   useEffect(() => {
-    if (scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||!['accepted', 'generating'].includes(turn.status)) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        const current = await analyst.turn(conversation, turn.id);
-        const history = await analyst.messages(conversation);
-        if (!active||!currentBusiness(conversation.id)) return;
-        setReadIssue(false);setTurn(current); setMessages(history);
-        if (current.status === 'accepted' || current.status === 'generating') timer = setTimeout(() => { void refresh(); }, 750);
-      } catch (reason) { if (active&&currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));} }
+    if (loading||scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||pollingPaused||!pendingTurn(turn)) return;
+    const key=generation+':'+routeEpoch+':'+conversation.id+':'+turn.id;
+    if(observation.current?.key!==key)observation.current={key,deadline:performance.now()+observationWindowMs,reads:0,paused:false};
+    const budget=observation.current;
+    let active=true;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const current=()=>active&&currentBusiness(conversation.id)&&observation.current===budget;
+    const pause=()=>{if(current()){budget.paused=true;setPollingPaused(true);if(timer)clearTimeout(timer);}};
+    if(budget.paused||performance.now()>=budget.deadline){pause();return;}
+    const deadlineTimer=setTimeout(pause,Math.max(0,budget.deadline-performance.now()));
+    const valid=()=>{if(!current()||budget.paused)return false;if(performance.now()>=budget.deadline){pause();return false;}return true;};
+    const refresh=async()=>{
+      if(!valid())return;
+      if(budget.reads>=12){pause();return;}
+      budget.reads++;
+      try{
+        const retained=await analyst.turn(conversation,turn.id);
+        if(!valid())return;
+        const evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
+        if(!valid())return;
+        if(stopsPolling(evidence)){setTurn(retained);setExecutionStatus(evidence);pause();return;}
+        const history=!pendingTurn(retained)?await analyst.messages(conversation):undefined;
+        if(!valid())return;
+        setReadIssue(false);setTurn(retained);setExecutionStatus(evidence);if(history)setMessages(history);
+        if(pendingTurn(retained))timer=setTimeout(()=>{void refresh();},Math.min(2000*2**Math.min(budget.reads-1,2),8000));
+        else {clearTimeout(deadlineTimer);setPollingPaused(false);}
+      }catch(reason){if(current()){pause();setReadIssue(true);setError(failure(reason));}}
     };
-    timer = setTimeout(() => { void refresh(); }, 250);
-    return () => { active = false; clearTimeout(timer); };
-  }, [conversation, turn?.id, turn?.status,dispatchIssue,readIssue,generation,identifier]);
+    timer=setTimeout(()=>{void refresh();},budget.reads?Math.min(2000*2**Math.min(budget.reads-1,2),8000):250);
+    return()=>{active=false;if(timer)clearTimeout(timer);clearTimeout(deadlineTimer);};
+  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,pollingPaused,loading,generation,identifier,routeEpoch]);
 
   useEffect(() => {
     let active = true;
@@ -160,7 +186,7 @@ export function useAnalystInterview() {
   }, [conversation,draft?.revision,generation,identifier,readVersion]);
 
   async function send(name: string, text: string) {
-    if (conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
+    if (stopsPolling(executionStatus)||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
     const operation=Symbol('analyst-send');sendOperation.current=operation;sendLock.current=true;
     let recorded=false;
     setBusy(true); setError('');
@@ -189,7 +215,7 @@ export function useAnalystInterview() {
       if (pendingInput.current?.intent !== intent) pendingInput.current = { intent, key: crypto.randomUUID() };
       const accepted = await analyst.send(retained, business.revision, text, pendingInput.current.key);
       if(!current())return false;
-      recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);
+      recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;
       const history=await analyst.messages(retained);
       if(!current())return false;
       setMessages(history);
@@ -206,13 +232,16 @@ export function useAnalystInterview() {
   async function readAnalysis(){
     if(busy)return;
     if(!conversation||!turn){setReadVersion(value=>value+1);return;}
-    setBusy(true);
+    setBusy(true);setPollingPaused(true);if(observation.current)observation.current.paused=true;
     try{
       const retained=await analyst.turn(conversation,turn.id);
       if(!currentBusiness(conversation.id))return;
+      const evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
+      if(!currentBusiness(conversation.id))return;
       const history=await analyst.messages(conversation);
       if(!currentBusiness(conversation.id))return;
-      setTurn(retained);setMessages(history);setReadIssue(false);setError('');
+      setTurn(retained);setExecutionStatus(evidence);setMessages(history);setReadIssue(false);setError('');
+      if(!pendingTurn(retained)&&!stopsPolling(evidence))setPollingPaused(false);
       if(retained.status!=='accepted')setDispatchIssue(false);
       if(retained.proposal_id){const next=await analyst.proposal(conversation,retained);if(currentBusiness(conversation.id))setProposal(next);}
     }catch(reason){if(currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));}}
@@ -273,9 +302,9 @@ export function useAnalystInterview() {
   }
 
   const scoped=!routeNeedsRestore&&scopeGeneration===generation&&(!conversation||conversation.id===identifier);
-  const waiting=scoped&&!!turn&&['accepted','generating'].includes(turn.status);
+  const waiting=scoped&&!!turn&&(pendingTurn(turn)||stopsPolling(executionStatus));
   const canContinue=scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
   return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft,messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
-    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,readAnalysis,waiting,canContinue,continueAnalysis,rolesLoading,rolesError,
-    sendBlocked:conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
+    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,readAnalysis,waiting,canContinue,continueAnalysis,rolesLoading,rolesError,
+    sendBlocked:stopsPolling(executionStatus)||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
 }

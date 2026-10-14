@@ -23,6 +23,7 @@ export class AnalystWorkspaceService {
   if(turn.status==='accepted')this.accepted?.(conversation,turn);return turn;
  }
  turn(conversation:AnalystConversation,turnId:string){return this.repository.turn(conversation,turnId);}
+ executionStatus(conversation:AnalystConversation,turn:AnalystTurn){return this.repository.executionStatus(conversation,turn);}
  messages(conversation:AnalystConversation){return this.repository.messages(conversation);}
  cancel(conversation:AnalystConversation,turn:AnalystTurn){return this.repository.cancel(conversation,turn.id,{expected_conversation_revision:conversation.revision,expected_turn_revision:turn.revision});}
  archive(conversation:AnalystConversation){return this.repository.archive(conversation,{expected_conversation_revision:conversation.revision});}

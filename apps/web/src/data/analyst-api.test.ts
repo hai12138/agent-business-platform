@@ -269,3 +269,46 @@ it.each(['foreign business','duplicate','mixed owners','too many'])('rejects inv
  const repository=new AnalystHttpRepository(new HttpRepository('/api',async()=>Response.json(rows)));
  await expect(repository.list(businessId)).rejects.toMatchObject({code:'validation'});
 });
+
+it.each(['not_started','pending','unknown','blocked','result_pending','completed'] as const)('reads exact %s execution evidence without a write',async execution_state=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const observed=await new AnalystHttpRepository({request:async()=>providerTurn(null)}).turn(owner,turnId);
+ const hasCompletion=['unknown','blocked','result_pending'].includes(execution_state);
+ const evidence={conversation_id:conversationId,turn_id:turnId,turn_revision:observed.revision,execution_state,diagnostic_code:execution_state==='unknown'?'timeout':null,completed_at:hasCompletion?timestamp:null};
+ const calls:{path:string;method:string}[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{calls.push({path:String(input),method:init?.method??'GET'});return Response.json(evidence);}));
+ expect(await new AnalystWorkspaceService(repository).executionStatus(owner,observed)).toEqual(evidence);
+ expect(calls).toEqual([{path:'/api/v1/analyst-conversations/'+conversationId+'/turns/'+turnId+'/execution-status',method:'GET'}]);
+});
+it.each(['conversation','turn','revision','extra','missing','state','diagnostic','time','no completion','pending diagnostic','completed diagnostic without time'])('rejects execution status with invalid %s',async fault=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const observed=await new AnalystHttpRepository({request:async()=>providerTurn(null)}).turn(owner,turnId);
+ const evidence:Record<string,unknown>={conversation_id:conversationId,turn_id:turnId,turn_revision:observed.revision,execution_state:'unknown',diagnostic_code:'timeout',completed_at:timestamp};
+ if(fault==='conversation')evidence.conversation_id=businessId;
+ if(fault==='turn')evidence.turn_id=businessId;
+ if(fault==='revision')evidence.turn_revision=observed.revision+1;
+ if(fault==='extra')evidence.raw_error='MUST NOT BE ACCEPTED';
+ if(fault==='missing')delete evidence.completed_at;
+ if(fault==='state')evidence.execution_state='success';
+ if(fault==='diagnostic')evidence.diagnostic_code='RAW_PROVIDER_MESSAGE';
+ if(fault==='time')evidence.completed_at='October 14, 2026';
+ if(fault==='no completion')evidence.completed_at=null;
+ if(fault==='pending diagnostic'){evidence.execution_state='pending';evidence.completed_at=null;}
+ if(fault==='completed diagnostic without time'){evidence.execution_state='completed';evidence.completed_at=null;}
+ const repository=new AnalystHttpRepository({request:async()=>evidence});
+ await expect(repository.executionStatus(owner,observed)).rejects.toMatchObject({code:'validation'});
+});
+it.each([401,403,409,503])('preserves execution status HTTP %s without fallback',async status=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const observed=await new AnalystHttpRepository({request:async()=>providerTurn(null)}).turn(owner,turnId);
+ const calls:string[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(_input,init)=>{calls.push(init?.method??'GET');return Response.json({code:'synthetic_status_unavailable'},{status});}));
+ await expect(repository.executionStatus(owner,observed)).rejects.toMatchObject({status});expect(calls).toEqual(['GET']);
+});
+it.each(['failed','cancelled'])('preserves an existing bounded diagnostic on completed execution for a %s turn',async status=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const observed=await new AnalystHttpRepository({request:async()=>({...providerTurn(null),status,revision:3})}).turn(owner,turnId);
+ const evidence={conversation_id:conversationId,turn_id:turnId,turn_revision:observed.revision,execution_state:'completed',diagnostic_code:'unknown',completed_at:timestamp};
+ const repository=new AnalystHttpRepository({request:async()=>evidence});
+ expect(await repository.executionStatus(owner,observed)).toEqual(evidence);
+});

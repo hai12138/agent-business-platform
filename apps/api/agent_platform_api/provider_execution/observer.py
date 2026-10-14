@@ -11,9 +11,14 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
+import psycopg
 from pydantic import ValidationError
 
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.provider_boundary import ProviderBoundaryError
+
+from .domain import ExecutionError
 
 MAX_ELAPSED_MS = 86_400_000
 
@@ -26,6 +31,8 @@ class ProviderStage(StrEnum):
     RESPONSE_DECODED = "response_decoded"
     RESPONSE_VALIDATED = "response_validated"
     DISPATCH_FAILED = "dispatch_failed"
+    CURRENT_STATE_FAILED = "current_state_failed"
+    CREDENTIAL_RESOLUTION_FAILED = "credential_resolution_failed"
     TLS_FAILED = "tls_failed"
     REQUEST_FAILED = "request_failed"
     HTTP_STATUS_FAILED = "http_status_failed"
@@ -185,6 +192,16 @@ def exception_class(stage: ProviderStage, error: Exception) -> FailureClass:
     # Type/control-flow classification only. The exception is never retained or sent to a sink.
     if isinstance(error, TimeoutError):
         return FailureClass.TIMEOUT
+    if stage in {ProviderStage.CURRENT_STATE_FAILED, ProviderStage.CREDENTIAL_RESOLUTION_FAILED}:
+        # QueryCanceled is a storage failure; its type alone does not establish
+        # whether a deadline, an operator cancellation or another DB cause applied.
+        if isinstance(error, psycopg.DatabaseError):
+            return FailureClass.STORAGE_ERROR
+        if isinstance(
+            error, (AccessDeniedError, CredentialError, ExecutionError, ProviderBoundaryError)
+        ):
+            return FailureClass.BOUNDARY_REJECTED
+        return FailureClass.INTERNAL_ERROR
     if isinstance(error, ssl.SSLError):
         return FailureClass.TLS_ERROR
     if isinstance(error, (json.JSONDecodeError, UnicodeError)):

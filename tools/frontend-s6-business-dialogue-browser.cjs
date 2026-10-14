@@ -32,8 +32,8 @@ async function main(){
   await page.getByRole('textbox',{name:'补充说明',exact:true}).fill('由资料员登记，复核员检查完整性。通过后归档，缺资料时退回补充。');await button('发送 ↗').click();
   await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.readError=503);
   await page.getByText(/HTTP 503/).first().waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
-  await button('读取分析状态').click();await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
-  await page.evaluate(()=>window.s6DialogueFixture.release('proposal'));await button('查看变更提案').waitFor();
+  await button('读取分析状态').click();await page.getByText(/已暂停自动查询/).waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
+  await page.evaluate(()=>window.s6DialogueFixture.release('proposal'));await button('读取分析状态').click();await button('查看变更提案').waitFor();
   const before=await page.evaluate(()=>window.s6DialogueFixture.readBusiness());assert.equal((before.blueprint.workflow?.nodes??[]).length,0);
   await button('查看变更提案').click();const proposal=page.getByRole('dialog',{name:'业务变更提案',exact:true});await proposal.waitFor();await screenshot('03-proposal');
   await proposal.getByRole('button',{name:'继续修改',exact:true}).click();await page.reload();await button('查看变更提案').waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),0);assert.equal(((await page.evaluate(()=>window.s6DialogueFixture.readBusiness())).blueprint.workflow?.nodes??[]).length,0);
@@ -44,6 +44,22 @@ async function main(){
   result.checks.push('503 visible / status read never invokes / pending proposal immutable across reload / explicit synthetic confirmation persists Draft / missing role explained');
   await page.evaluate(()=>{window.s6DialogueFixture.discoveryError=403;window.s6DialogueFixture.openResume();});await page.getByText(/HTTP 403/).waitFor();assert.equal(await page.getByRole('link',{name:'继续业务分析',exact:true}).count(),0);result.checks.push('scoped discovery 403 stays explicit');
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
+  await page.goto(origin+'/businesses/new');await page.evaluate(()=>window.s6DialogueFixture.providerOutcome='unknown');
+  await page.getByLabel('业务分析模型',{exact:true}).selectOption({index:1});await page.getByRole('textbox',{name:/业务名称/}).fill('虚构未知结果观察');
+  await page.getByRole('textbox',{name:'补充说明',exact:true}).fill('仅用于离线观察回执，不调用真实模型。');await button('发送 ↗').click();
+  await page.getByText(/本次调用结果未知，已停止自动查询/).waitFor();
+  assert.equal(await page.getByText('业务分析师正在分析…',{exact:true}).count(),0);assert(await button('发送 ↗').isDisabled());
+  const callsBefore=await page.evaluate(()=>window.s6DialogueFixture.calls.length);await page.waitForTimeout(3200);
+  assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.length),callsBefore);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
+  const postsBefore=await page.evaluate(()=>window.s6DialogueFixture.calls.filter(call=>call.method==='POST').length);
+  await button('读取分析状态').click();await button('读取分析状态').isEnabled();await page.getByText(/本次调用结果未知，已停止自动查询/).waitFor();
+  await page.waitForTimeout(500);const manualCalls=await page.evaluate(()=>window.s6DialogueFixture.calls.slice(-3));
+  assert.equal(manualCalls.length,3);assert(manualCalls.every(call=>call.method==='GET'));assert(manualCalls.some(call=>call.path.endsWith('/execution-status')));
+  assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.filter(call=>call.method==='POST').length),postsBefore);
+  const callsAfter=await page.evaluate(()=>window.s6DialogueFixture.calls.length);await page.waitForTimeout(2500);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.length),callsAfter);
+  await screenshot('05-unknown-stopped');result.checks.push('provider unknown stops spinner and queries / manual read only / no duplicate invoke');
+  assert.deepEqual(errors,[]);
   result.status='PASS';await context.close();
  }catch(error){result.error=String(error);if(page){await page.screenshot({path:path.join(evidence,'failure.png'),fullPage:true});fs.writeFileSync(path.join(evidence,'failure.txt'),await page.locator('body').innerText());}throw error;}
  finally{if(browser)await browser.close();await server.close();fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify({evidence,...result}));}

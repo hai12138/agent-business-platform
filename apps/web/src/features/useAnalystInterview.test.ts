@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0,
   effects: [] as (() => void | (() => void))[], cleanups: [] as (() => void)[],
   request: vi.fn(), get: vi.fn(),
-  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), proposal:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
+  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), executionStatus:vi.fn(), proposal:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
 }));
 vi.mock('react', async original => ({...await original<typeof import('react')>(),
   useState:(initial:unknown) => {const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},
@@ -40,6 +40,7 @@ beforeEach(()=>{
   h.request.mockImplementation(async (_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:turn.id}:q);
   h.analyst.start.mockResolvedValue(conversation);h.analyst.get.mockResolvedValue(conversation);h.analyst.send.mockResolvedValue(turn);
   h.analyst.messages.mockResolvedValue([]);h.analyst.turn.mockResolvedValue({...turn,status:'failed'});
+  h.analyst.executionStatus.mockImplementation(async(_conversation,retained)=>({conversation_id:retained.conversation_id,turn_id:retained.id,turn_revision:retained.revision,execution_state:'pending',diagnostic_code:null,completed_at:null}));
   h.analyst.readiness.mockResolvedValue({facts:[]});h.analyst.resources.mockResolvedValue({candidates:[]});
   h.get.mockResolvedValue({id:id(21),module:'businesses',revision:1,name:'Synthetic business',fields:{},links:[]});
 });
@@ -97,7 +98,7 @@ it('keeps normal 202 pending, disables a fresh continuation and never sends on p
   expect(state.sendBlocked).toBe(true);expect(await state.send('Synthetic','second')).toBe(false);
   expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
 });
-it('recovers a polling network error with GET only and resumes generating reads',async()=>{
+it('recovers a polling network error with a manual GET while preserving the generating state',async()=>{
   vi.useFakeTimers();await reopen('generating');await effects();
   h.analyst.turn.mockRejectedValueOnce(new DataError('network','读取失败'));
   await vi.advanceTimersByTimeAsync(300);let state=render();await effects();
@@ -189,4 +190,72 @@ it('recovers a pre-dispatch continuation read failure but never unlocks an uncer
  await state.continueAnalysis();state=render();expect(state.dispatchIssue).toBe(true);expect(state.canContinue).toBe(false);
  await state.readAnalysis();state=render();expect(state.turn?.status).toBe('accepted');expect(state.dispatchIssue).toBe(true);expect(state.canContinue).toBe(false);
  await state.continueAnalysis();expect(continuation).toHaveBeenCalledTimes(2);
+});
+it('bounds unchanged generating polling and keeps manual recovery read-only without rearming it',async()=>{
+ vi.useFakeTimers();await reopen('generating');await effects();
+ await vi.advanceTimersByTimeAsync(61000);let state=render();await effects();
+ const reads=h.analyst.turn.mock.calls.length;
+ expect(reads).toBeLessThanOrEqual(15);expect(state.pollingPaused).toBe(true);expect(state.sendBlocked).toBe(true);
+ await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads);
+ await state.readAnalysis();state=render();await effects();
+ expect(state.turn?.status).toBe('generating');expect(state.pollingPaused).toBe(true);
+ const manualReads=h.analyst.turn.mock.calls.length;expect(manualReads).toBe(reads+1);
+ await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(manualReads);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each(['unknown','blocked','result_pending'] as const)('reads provider %s once and stops automatic polling without unlocking the generating turn',async execution_state=>{
+ vi.useFakeTimers();const legacy=await h.analyst.send();
+ h.analyst.send.mockResolvedValue({...legacy,execution_kind:'provider_execution',revision:2,status:'generating'});
+ h.analyst.executionStatus.mockImplementation(async(_conversation,retained)=>({conversation_id:retained.conversation_id,turn_id:retained.id,turn_revision:retained.revision,execution_state,diagnostic_code:execution_state==='unknown'?'timeout':null,completed_at:stamp}));
+ await reopen('generating');await effects();await vi.advanceTimersByTimeAsync(1000);const state=render();await effects();
+ expect(state.executionStatus?.execution_state).toBe(execution_state);expect(state.pollingPaused).toBe(true);expect(state.sendBlocked).toBe(true);expect(state.canContinue).toBe(false);
+ const reads=h.analyst.turn.mock.calls.length;await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each([409,503])('stops when provider status is HTTP %s and keeps manual recovery to one read',async status=>{
+ vi.useFakeTimers();const legacy=await h.analyst.send();h.analyst.send.mockResolvedValue({...legacy,execution_kind:'provider_execution',revision:2,status:'generating'});
+ h.analyst.executionStatus.mockRejectedValueOnce(new HttpResponseError(status,'validation','UNTRUSTED'));
+ let state=await reopen('generating');await effects();
+ expect(state.readIssue).toBe(true);expect(state.error).toContain(String(status));expect(state.error).not.toContain('UNTRUSTED');
+ const reads=h.analyst.turn.mock.calls.length;await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads);
+ await state.readAnalysis();state=render();await effects();expect(state.readIssue).toBe(false);expect(state.pollingPaused).toBe(true);
+ await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads+1);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('keeps an unknown completion locked even when the retained provider turn says failed',async()=>{
+ const legacy=await h.analyst.send();h.analyst.send.mockResolvedValue({...legacy,execution_kind:'provider_execution',revision:3,status:'failed'});
+ h.analyst.executionStatus.mockImplementation(async(_conversation,retained)=>({conversation_id:retained.conversation_id,turn_id:retained.id,turn_revision:retained.revision,execution_state:'unknown',diagnostic_code:null,completed_at:stamp}));
+ const state=await reopen('failed'),sends=h.analyst.send.mock.calls.length;
+ expect(state.executionStatus?.execution_state).toBe('unknown');expect(state.sendBlocked).toBe(true);
+ expect(await state.send('Retained','Must not resend')).toBe(false);expect(h.analyst.send.mock.calls).toHaveLength(sends);
+});
+it('does not renew the observation deadline when accepted becomes generating',async()=>{
+ vi.useFakeTimers();await reopen('accepted');await effects();await vi.advanceTimersByTimeAsync(45000);
+ const accepted=await h.analyst.send();h.analyst.turn.mockResolvedValue({...accepted,status:'generating'});
+ await vi.advanceTimersByTimeAsync(8000);render();await effects();await vi.advanceTimersByTimeAsync(8000);
+ expect(render().pollingPaused).toBe(true);
+ const reads=h.analyst.turn.mock.calls.length;await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads);
+ expect(h.analyst.executionStatus).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('stops at the observation deadline while a read is in flight and ignores its late result',async()=>{
+ vi.useFakeTimers();await reopen('generating');await effects();const generating=await h.analyst.send();
+ let release!:(value:unknown)=>void;h.analyst.turn.mockReturnValueOnce(new Promise(resolve=>{release=resolve;}));
+ await vi.advanceTimersByTimeAsync(300);await vi.advanceTimersByTimeAsync(60000);
+ expect(render().pollingPaused).toBe(true);const histories=h.analyst.messages.mock.calls.length;
+ release({...generating,status:'questions'});await flush();expect(render().turn?.status).toBe('generating');expect(h.analyst.messages.mock.calls).toHaveLength(histories);
+});
+it('uses an explicit terminal read after the budget without inventing a failure or resending',async()=>{
+ vi.useFakeTimers();await reopen('generating');await effects();await vi.advanceTimersByTimeAsync(61000);let state=render();await effects();
+ const retained=await h.analyst.send();h.analyst.turn.mockResolvedValue({...retained,status:'questions'});
+ await state.readAnalysis();state=render();await effects();expect(state.turn?.status).toBe('questions');expect(state.pollingPaused).toBe(false);expect(state.sendBlocked).toBe(false);
+ const reads=h.analyst.turn.mock.calls.length;await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('discards a late execution-status projection after the account and route have changed',async()=>{
+ const legacy=await h.analyst.send();h.analyst.send.mockResolvedValue({...legacy,execution_kind:'provider_execution',revision:2,status:'generating'});
+ let release!:(value:unknown)=>void;h.analyst.executionStatus.mockReturnValueOnce(new Promise(resolve=>{release=resolve;}));
+ await reopen('generating');
+ accessToken.clear();accessToken.accept('synthetic-next-owner',600);window.location.href='https://app.invalid/businesses/new';render();await effects();
+ release({conversation_id:legacy.conversation_id,turn_id:legacy.id,turn_revision:2,execution_state:'unknown',diagnostic_code:'timeout',completed_at:stamp});await flush();const state=render();
+ expect(state.executionStatus).toBeUndefined();expect(state.turn).toBeUndefined();expect(state.messages).toHaveLength(0);expect(state.pollingPaused).toBe(false);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });

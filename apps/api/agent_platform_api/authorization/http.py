@@ -664,7 +664,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/analyst-conversations/[^/]+(?:/(?:messages|readiness)|/resources/[^/]+"
-        r"|/turns/[^/]+(?:/proposal)?)?",
+        r"|/turns/[^/]+(?:/(?:proposal|execution-status))?)?",
         path,
     ):
         return _Route(None)

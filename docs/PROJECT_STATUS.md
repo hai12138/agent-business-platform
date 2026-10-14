@@ -2,6 +2,22 @@
 
 ## Current record — 2026-10-14
 
+The [Business terminal observation repair](tasks/S6-business-analysis-status-20261014.md)
+addresses the Human's endless analysis spinner and GET loop. Finite read-only
+reconciliation found two independent provider attempts: one blocked, one unknown;
+the second Turn still generating while its completion had already closed. No Proposal
+exists and Draft is still revision 1. This does not establish the historical unknown's
+root cause. The candidate adds an owner-authorized, read-only receipt projection and
+a 60-second bounded browser observation period, with explicit single reads afterward.
+Unknown remains unknown, blocks another send and never releases or retries accounting.
+Private finite diagnostic observations retain callback error classes without changing
+execution semantics. Scoped offline tests and isolated Chrome checks pass; candidate
+loading is pending. No new provider request, quota/window change or migration occurs.
+The next gate is exact local candidate validation/loading, preserving the existing
+approval expiry. Real Business Proposal/confirmation/Draft/restart closure is unpassed.
+
+## Previous dialogue recovery — 2026-10-14
+
 The [Business dialogue recovery task](tasks/S6-business-dialogue-recovery-20261014.md)
 repairs natural conversation, truthful ongoing/error states, role-action eligibility and
 owner-scoped recovery from Business context. A read-only reconciliation found the Human's

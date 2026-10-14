@@ -1,6 +1,6 @@
 import { platformId } from './access';
 import { decodeAnalystConfirmation,decodeAnalystConversation,decodeAnalystMessage,decodeAnalystPreviewVersion,decodeAnalystProposal,decodeAnalystTurn } from './analyst-api';
-import type { AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationContext,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,LegacyAnalystTurn } from './analyst-contract';
+import type { AnalystExecutionStatus,AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationContext,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,LegacyAnalystTurn } from './analyst-contract';
 import { adaptBusiness,decodeBlueprint } from './business-api';
 import type { BusinessBlueprint,BusinessDto,BusinessVersion,Dependency,Readiness,ResourceKind,ResourceReference,Workflow } from './business-modeling-contract';
 import { DataError,type Module,type RecordInput,type RecordModel,type Repository } from './contracts';
@@ -110,6 +110,10 @@ export class AnalystMockRepository implements AnalystRepository {
    if(retained.request.idempotency_key!==normalized.idempotency_key||retained.input_hash!==hash)conflict();return retained;
   }
   return structuredClone(turn);
+ }
+ async executionStatus(reference:AnalystConversation,observed:AnalystTurn):Promise<AnalystExecutionStatus>{
+  const retained=await this.turn(reference,observed.id);if(retained.revision!==observed.revision)conflict();
+  return {conversation_id:reference.id,turn_id:retained.id,turn_revision:retained.revision,execution_state:retained.status==='accepted'?'not_started':retained.status==='generating'?'pending':'completed',diagnostic_code:null,completed_at:null};
  }
  async turn(reference:AnalystConversation,turnId:string):Promise<AnalystTurn>{const {conversation}=await this.current(reference);return previewTurn(payload(await this.records.get('messages',platformId(turnId)),'turn'),conversation);}
  async messages(reference:AnalystConversation):Promise<AnalystMessage[]>{const {conversation}=await this.current(reference);return (await this.records.list('messages')).filter(row=>row.fields.analyst_kind==='message').map(row=>decodeAnalystMessage(payload(row,'message'))).filter(row=>row.conversation_id===conversation.id&&row.owner_id===this.owner);}

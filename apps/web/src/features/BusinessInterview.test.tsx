@@ -49,3 +49,19 @@ it('explains missing usable roles without offering a dead mapping action',()=>{
  const html=renderToStaticMarkup(<BusinessInterview/>);
  expect(html).not.toContain('指定已有角色');expect(html).toContain('当前没有可绑定的已有角色');
 });
+it.each([['unknown','本次调用结果未知'],['blocked','本次调用未完成'],['result_pending','调用回执已取得，但业务结果仍待核实']])('presents %s execution evidence ahead of a stale turn state without a spinner', (execution_state,message)=>{
+ Object.assign(h.state,{turn:{status:'failed'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state,diagnostic_code:'timeout'}});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain(message);expect(html).toContain('读取分析状态');expect(html).not.toContain('class="spinner"');expect(html).not.toContain('本次分析未完成，输入和历史已保留');expect(html).not.toContain('继续本轮分析');
+});
+it('labels a UI observation deadline as unconfirmed rather than model failure',()=>{
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,pollingPaused:true});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('结果待核实');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('本次分析未完成');expect(html).not.toContain('class="spinner"');
+});
+it('does not keep a generating spinner while execution status reads are unavailable',()=>{
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,readIssue:true,error:'请求未完成（HTTP 503）'});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('HTTP 503');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('class="spinner"');
+});
+it('gives an unknown execution receipt priority over a retained cancelled turn',()=>{
+ Object.assign(h.state,{turn:{status:'cancelled'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'unknown'}});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('本次调用结果未知');expect(html).toContain('读取分析状态');expect(html).not.toContain('本轮分析已取消');expect(html).not.toContain('class="spinner"');
+});

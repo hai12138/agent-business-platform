@@ -336,7 +336,11 @@ class ProviderExecutionService:
                         trace,
                         connection_test=source == "connection_test",
                     )
-            except Exception:
+            except Exception as error:
+                observation.fail(
+                    ProviderStage.CREDENTIAL_RESOLUTION_FAILED,
+                    exception_class(ProviderStage.CREDENTIAL_RESOLUTION_FAILED, error),
+                )
                 eligibility_rejected = True
                 raise ProviderBoundaryError("provider_credential_unavailable") from None
 
@@ -352,7 +356,11 @@ class ProviderExecutionService:
                     self._current(admission, subject, trace, source, business_id)
                     current_workload()
                 return False
-            except Exception:
+            except Exception as error:
+                observation.fail(
+                    ProviderStage.CURRENT_STATE_FAILED,
+                    exception_class(ProviderStage.CURRENT_STATE_FAILED, error),
+                )
                 eligibility_rejected = True
                 return True
 

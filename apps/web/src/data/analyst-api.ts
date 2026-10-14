@@ -2,7 +2,7 @@ import { platformId } from './access';
 import { decodeBlueprint } from './business-api';
 import { decodePluginRuntime } from './plugin-runtime-contract';
 import { DataError } from './contracts';
-import type { AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystOperation,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,ProviderAnalystJob,ProviderAnalystResult,ProviderAnalystTurn } from './analyst-contract';
+import type { AnalystExecutionStatus,AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystOperation,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,ProviderAnalystJob,ProviderAnalystResult,ProviderAnalystTurn } from './analyst-contract';
 import type { BusinessDto,BusinessVersion,Readiness,ResourceKind } from './business-modeling-contract';
 
 export interface AnalystTransport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
@@ -142,6 +142,19 @@ export class AnalystHttpRepository implements AnalystRepository {
   if(JSON.stringify(result.request)!==JSON.stringify(body))return invalid();return result;
  }
  async turn(owner:AnalystConversation,turnId:string):Promise<AnalystTurn>{const result=turn(await this.transport.request(path(owner.id)+'/turns/'+platformId(turnId)),owner);if(result.id!==turnId)return invalid();return result;}
+ async executionStatus(owner:AnalystConversation,observed:AnalystTurn):Promise<AnalystExecutionStatus>{
+  if(observed.conversation_id!==owner.id||observed.owner_id!==owner.owner_id||observed.business_id!==owner.business_id)return invalid();
+  const row=object(await this.transport.request(path(owner.id)+'/turns/'+platformId(observed.id)+'/execution-status'));
+  const fields=['conversation_id','turn_id','turn_revision','execution_state','diagnostic_code','completed_at'];
+  if(Object.keys(row).length!==fields.length||fields.some(field=>!Object.hasOwn(row,field)))return invalid();
+  const result:AnalystExecutionStatus={conversation_id:platformId(row.conversation_id),turn_id:platformId(row.turn_id),turn_revision:positive(row.turn_revision),execution_state:choice(row.execution_state,['not_started','pending','unknown','blocked','result_pending','completed']),diagnostic_code:row.diagnostic_code===null?null:choice(row.diagnostic_code,['invalid_key','timeout','provider_rejected','unknown'] as const),completed_at:row.completed_at===null?null:timestamp(row.completed_at)};
+  if(result.conversation_id!==owner.id||result.turn_id!==observed.id||result.turn_revision!==observed.revision)return invalid();
+  if(result.completed_at!==null&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(result.completed_at))return invalid();
+  if(['not_started','pending'].includes(result.execution_state)&&(result.diagnostic_code!==null||result.completed_at!==null))return invalid();
+  if(['unknown','blocked','result_pending'].includes(result.execution_state)&&result.completed_at===null)return invalid();
+  if(result.diagnostic_code!==null&&result.completed_at===null)return invalid();
+  return result;
+ }
  async messages(owner:AnalystConversation):Promise<AnalystMessage[]>{
   const result=array(await this.transport.request(path(owner.id)+'/messages'),message);
   if(result.some(row=>row.conversation_id!==owner.id||row.owner_id!==owner.owner_id))return invalid();return result;

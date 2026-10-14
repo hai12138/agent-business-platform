@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import ValidationError
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.business.domain import Business, ResourceKind
@@ -9,6 +10,9 @@ from agent_platform_api.business.proposals import Proposal
 from agent_platform_api.business.readiness import Readiness
 from agent_platform_api.business.resources import Resolution
 from agent_platform_api.business.version import BusinessVersion
+from agent_platform_api.provider_execution.domain import ExecutionError
+from agent_platform_api.provider_execution.manual_probe import ManualConnectionProbe
+from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
 
 from .application import AnalystApplication
 from .domain import (
@@ -24,6 +28,11 @@ from .domain import (
     AnalystRevisionRequest,
     AnalystStart,
     StoredAnalystTurn,
+)
+from .execution_status import (
+    AnalystExecutionStatus,
+    ExecutionStatusUnavailable,
+    execution_status,
 )
 
 router = APIRouter(prefix="/v1/analyst-conversations", tags=["business-analyst"])
@@ -86,6 +95,33 @@ def messages(identifier: UUID, app: AnalystDependency) -> tuple[AnalystMessage, 
 @router.get("/{identifier}/turns/{turn_id}", response_model=StoredAnalystTurn)
 def turn(identifier: UUID, turn_id: UUID, app: AnalystDependency) -> StoredAnalystTurn:
     return app.get_turn(identifier, turn_id)
+
+
+@router.get("/{identifier}/turns/{turn_id}/execution-status", response_model=AnalystExecutionStatus)
+def read_execution_status(
+    identifier: UUID, turn_id: UUID, request: Request, app: AnalystDependency
+) -> AnalystExecutionStatus:
+    retained = app.get_turn(identifier, turn_id)
+    conversation = app.get(identifier)
+    if (
+        retained.id != turn_id
+        or retained.conversation_id != conversation.id
+        or retained.owner_id != conversation.owner_id
+        or retained.business_id != conversation.business_id
+    ):
+        raise HTTPException(409, "analyst_execution_status_not_ready")
+    probe = getattr(request.app.state, "manual_connection_probe", None)
+    ledger = probe.repository if isinstance(probe, ManualConnectionProbe) else None
+    if not isinstance(ledger, ProviderExecutionRepository):
+        ledger = None
+    try:
+        return execution_status(retained, ledger)
+    except ExecutionStatusUnavailable:
+        raise HTTPException(503, "analyst_execution_status_unavailable") from None
+    except (ExecutionError, ValidationError):
+        raise HTTPException(409, "analyst_execution_status_not_ready") from None
+    except Exception:
+        raise HTTPException(503, "analyst_execution_status_unavailable") from None
 
 
 @router.post("/{identifier}/turns/{turn_id}/cancel", response_model=StoredAnalystTurn)

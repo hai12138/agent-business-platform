@@ -4,7 +4,7 @@ import {accessToken} from '../src/data/access';
 import {AnalystMockRepository} from '../src/data/analyst-mock';
 import {analystPreviewGenerator} from '../src/data/analyst-preview';
 import {MockRepository} from '../src/data/mock';
-import type {AnalystConversation} from '../src/data/analyst-contract';
+import type {AnalystConversation,AnalystTurn} from '../src/data/analyst-contract';
 import {defaultModelCallSettings,type MetadataRecord,type ModelConfiguration} from '../src/data/model-governance';
 import {initialModelConfiguration} from '../src/features/model-provider-presets';
 import {platform} from '../src/data/service';
@@ -22,7 +22,7 @@ platform.overrides.businesses='api';
 const records=new MockRepository(window.sessionStorage,[]);
 let releaseGeneration:(()=>void)|undefined;
 let answer:'questions'|'proposal'='questions';
-const fixture={hold:true,release:(next:'questions'|'proposal'='questions')=>{answer=next;releaseGeneration?.();releaseGeneration=undefined;},readError:0,discoveryError:0,openResume:()=>{if(fixture.conversation)navigate('/businesses/'+fixture.conversation.business_id);},calls:[] as {path:string;method:string}[],invokes:0,confirms:0,messages:0,ready:true,loss:false,rejectInvoke:false,invalidResourceId:false,holdQualification:false,qualificationWaits:0,releaseQualification:undefined as (()=>void)|undefined,holdInvoke:false,invokeWaits:0,releaseInvoke:undefined as (()=>void)|undefined,conversation:JSON.parse(window.sessionStorage.getItem('s6-dialogue-conversation')??'null') as AnalystConversation|undefined,readBusiness:()=>business(),readReadiness:()=>repository.readiness(fixture.conversation!)};
+const fixture={providerOutcome:null as null|'unknown',hold:true,release:(next:'questions'|'proposal'='questions')=>{answer=next;releaseGeneration?.();releaseGeneration=undefined;},readError:0,discoveryError:0,openResume:()=>{if(fixture.conversation)navigate('/businesses/'+fixture.conversation.business_id);},calls:[] as {path:string;method:string}[],invokes:0,confirms:0,messages:0,ready:true,loss:false,rejectInvoke:false,invalidResourceId:false,holdQualification:false,qualificationWaits:0,releaseQualification:undefined as (()=>void)|undefined,holdInvoke:false,invokeWaits:0,releaseInvoke:undefined as (()=>void)|undefined,conversation:JSON.parse(window.sessionStorage.getItem('s6-dialogue-conversation')??'null') as AnalystConversation|undefined,readBusiness:()=>business(),readReadiness:()=>repository.readiness(fixture.conversation!)};
 const repository=new AnalystMockRepository(records,owner,{generate:async job=>{
   if(fixture.hold)await new Promise<void>(resolve=>{releaseGeneration=resolve;});
   if(answer==='questions')return {kind:'questions',questions:['请补充需要登记、复核和归档的步骤。\n\n这些步骤中有哪些例外情况？']};
@@ -35,6 +35,13 @@ async function business(){
   if(!fixture.conversation)throw new Error('fixture conversation required');
   const row=await records.get('businesses',fixture.conversation.business_id);
   return {id:row.id,draft_id:row.fields.draft_id,owner_id:owner,revision:row.revision,blueprint:JSON.parse(String(row.fields.s2_blueprint)),created_at:row.fields.analyst_created_at,updated_at:row.updatedAt};
+}
+function observedTurn(turn:AnalystTurn):AnalystTurn{
+  if(!fixture.providerOutcome||turn.execution_kind==='provider_execution'||turn.status!=='generating'||!turn.job)return turn;
+  const {model_policy_ref:_policy,evidence_kind:_evidence,...contextBase}=turn.job.context;
+  void _policy;void _evidence;
+  const context={...contextBase,schema_version:'provider-analyst-context/1' as const};
+  return {...turn,status:'generating',execution_kind:'provider_execution',evidence_kind:null,job:{...turn.job,context,provider_admission_id:id(92),context_canonical:JSON.stringify(context)},provider_result:null,provider_result_canonical:null};
 }
 // Empty catalog is intentional: the normal proposal needs roles, not external APIs.
 // The negative case injects an invalid API candidate; the production decoder stays strict.
@@ -71,8 +78,8 @@ window.fetch=async(input,init)=>{
       }
       if(suffix==='/readiness')return Response.json(await repository.readiness(fixture.conversation));
       if(suffix.startsWith('/resources/'))return Response.json(resourceResponse());
-      const match=/^\/turns\/([^/]+)(?:\/(proposal|confirm))?$/.exec(suffix);
-      if(match){if(fixture.readError&&method==='GET'){const status=fixture.readError;fixture.readError=0;return Response.json({code:'synthetic_read_failed'},{status});}if(match[2]==='proposal')return Response.json(await repository.proposal(fixture.conversation,match[1]));if(match[2]==='confirm'){fixture.confirms++;return Response.json(await repository.confirm(fixture.conversation,match[1],body));}return Response.json(await repository.turn(fixture.conversation,match[1]));}
+      const match=/^\/turns\/([^/]+)(?:\/(proposal|confirm|execution-status))?$/.exec(suffix);
+      if(match){if(fixture.readError&&method==='GET'){const status=fixture.readError;fixture.readError=0;return Response.json({code:'synthetic_read_failed'},{status});}if(match[2]==='execution-status'){const retained=observedTurn(await repository.turn(fixture.conversation,match[1]));return Response.json(fixture.providerOutcome?{conversation_id:retained.conversation_id,turn_id:retained.id,turn_revision:retained.revision,execution_state:'unknown',diagnostic_code:'timeout',completed_at:stamp}:await repository.executionStatus(fixture.conversation,retained));}if(match[2]==='proposal')return Response.json(await repository.proposal(fixture.conversation,match[1]));if(match[2]==='confirm'){fixture.confirms++;return Response.json(await repository.confirm(fixture.conversation,match[1],body));}return Response.json(observedTurn(await repository.turn(fixture.conversation,match[1])));}
     }
     if(path.startsWith('/businesses/')&&fixture.conversation){
       if(path.endsWith('/readiness'))return Response.json(await repository.readiness(fixture.conversation));

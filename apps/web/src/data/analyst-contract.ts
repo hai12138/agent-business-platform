@@ -26,6 +26,8 @@ export type ProviderEvidenceKind='real_provider'|'synthetic_transport';
 export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[]}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string}
 export interface ProviderAnalystTurn extends Omit<LegacyAnalystTurn,'execution_kind'|'status'|'evidence_kind'|'job'> {execution_kind:'provider_execution';status:Exclude<LegacyAnalystTurn['status'],'accepted'>;evidence_kind:ProviderEvidenceKind|null;job:ProviderAnalystJob;provider_result:ProviderAnalystResult|null;provider_result_canonical:string|null}
 export type AnalystTurn=LegacyAnalystTurn|ProviderAnalystTurn;
+/** Read-only execution evidence. This does not change the retained Turn or authorize a retry. */
+export interface AnalystExecutionStatus {conversation_id:string;turn_id:string;turn_revision:number;execution_state:'not_started'|'pending'|'unknown'|'blocked'|'result_pending'|'completed';diagnostic_code:null|'invalid_key'|'timeout'|'provider_rejected'|'unknown';completed_at:string|null}
 
 export interface AnalystRepository {
  start(request:AnalystStart):Promise<AnalystConversation>;
@@ -33,6 +35,7 @@ export interface AnalystRepository {
  list(businessId:string):Promise<AnalystConversation[]>;
  send(conversation:AnalystConversation,request:AnalystMessageRequest):Promise<AnalystTurn>;
  turn(conversation:AnalystConversation,turnId:string):Promise<AnalystTurn>;
+ executionStatus(conversation:AnalystConversation,turn:AnalystTurn):Promise<AnalystExecutionStatus>;
  messages(conversation:AnalystConversation):Promise<AnalystMessage[]>;
  cancel(conversation:AnalystConversation,turnId:string,request:AnalystCancellationRequest):Promise<AnalystTurn>;
  archive(conversation:AnalystConversation,request:AnalystArchiveRequest):Promise<AnalystConversation>;
