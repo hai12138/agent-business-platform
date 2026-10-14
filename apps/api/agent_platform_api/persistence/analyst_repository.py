@@ -181,6 +181,17 @@ class PostgresAnalystRepository:
             ).fetchone()
         return self._turn(row[0]) if row else None
 
+    def has_open_turn(self, conversation_id: UUID) -> bool:
+        # The application mutation transaction holds the shared security latch;
+        # the check and new accepted Turn insertion therefore serialize together.
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT EXISTS(SELECT 1 FROM platform_business.analyst_turns "
+                "WHERE conversation_id=%s AND status IN (%s,%s))",
+                (conversation_id, "accepted", "generating"),
+            ).fetchone()
+        return bool(row and row[0])
+
     def pending(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
         """Trusted delivery input, not an owner-visible cross-conversation listing."""
         return self._pending(limit, None)

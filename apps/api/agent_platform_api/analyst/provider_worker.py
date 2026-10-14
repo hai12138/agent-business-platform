@@ -18,8 +18,10 @@ from .domain import (
     AnalystResponse,
     ProviderAnalystReceipt,
     ProviderAnalystResult,
+    ProviderAnalystTurn,
     StoredAnalystTurn,
 )
+from .execution_status import execution_status
 from .provider_service import ProviderAnalystService
 from .worker import AnalystWorkerAuthority
 
@@ -111,6 +113,26 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                 # Actual accounting survives; lost current authority is not a model failure.
                 raise
             except Exception:
+                # A terminal unknown ledger receipt is not a proved failed model
+                # generation. Retain the cancellable Turn and never redispatch it.
+                try:
+                    with self.access_repository.transaction():
+                        receipt = self.provider.repository.completion(job.id)
+                        unknown = receipt is not None and receipt.status == "unknown"
+                        if unknown:
+                            retained = repository.turn(conversation_id, turn_id)
+                            if not isinstance(retained, ProviderAnalystTurn) or retained.job != job:
+                                raise AnalystError("analyst_generation_correlation_conflict")
+                            if (
+                                execution_status(retained, self.provider.repository).execution_state
+                                != "unknown"
+                            ):
+                                raise AnalystError("analyst_provider_receipt_conflict")
+                except Exception:
+                    # An unreadable/mismatched receipt is not proof of failure either.
+                    raise ProviderResultRejected("provider_result_unavailable") from None
+                if unknown:
+                    raise ProviderResultRejected("provider_call_unknown") from None
                 try:
                     with self.access_repository.transaction():
                         current = repository.get(conversation_id)

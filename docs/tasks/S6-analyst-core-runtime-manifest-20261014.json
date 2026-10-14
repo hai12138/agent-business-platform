@@ -1,0 +1,88 @@
+{
+  "status": "REVIEW_ONLY_NOT_DEPLOYED",
+  "base_commit": "bbb394fa32b30bfc490463c7f01e347baacb5009",
+  "upstream_dsh_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+  "production_files": [
+    {
+      "path": "apps/api/agent_platform_api/analyst/domain.py",
+      "sha256": "e8d74e68db13bdf919bdad96265c5357732e90cd99e3b5f79ff5333d290ec603"
+    },
+    {
+      "path": "apps/api/agent_platform_api/analyst/provider_service.py",
+      "sha256": "1f6959e43fd3c17427ba515fdeee2dfa1d82f16f6cc4ef05317ae5f194d6c989"
+    },
+    {
+      "path": "apps/api/agent_platform_api/analyst/provider_worker.py",
+      "sha256": "c38b5ebd5f4e958526ad43da95a09c312e54ac5304e9f9c956dcbb9bb64378e0"
+    },
+    {
+      "path": "apps/api/agent_platform_api/analyst/service.py",
+      "sha256": "0084b76fd3ca10cd4145b486328846245f0d502e4d0159f9ccfe1a0a49dab8a7"
+    },
+    {
+      "path": "apps/api/agent_platform_api/persistence/analyst_repository.py",
+      "sha256": "d0c44233632dc8dc4dc85d12ecf86e31ad703bb00007584d7128e42a649baa35"
+    },
+    {
+      "path": "apps/api/agent_platform_api/provider_boundary.py",
+      "sha256": "d50ed2b67bad1f06ba76551e1208082efc991d6809e1c24b212c2f5ce623e136"
+    },
+    {
+      "path": "apps/api/agent_platform_api/provider_execution/configured_model.py",
+      "sha256": "dac01224b21545d3fb736901c0e28670e845919b078bca57b80fa32a929479c6"
+    },
+    {
+      "path": "apps/api/agent_platform_api/provider_execution/dsh_offline.py",
+      "sha256": "2399a7aae78078a9b4ca05a00f0fdf4971c74854d4c2fd1ad4e90ed85ef3cc6d"
+    },
+    {
+      "path": "apps/api/agent_platform_api/provider_execution/dsh_transport.py",
+      "sha256": "e104e74b7b4aab7a2c785d447aaf104e0c866ae29921ef782d5eb0a713729752"
+    },
+    {
+      "path": "apps/api/agent_platform_api/provider_execution/service.py",
+      "sha256": "e97688a9a2dfe0c6b8e3e56c41a3de9cd40675097f1903274ac19cb5c5f37e4b"
+    },
+    {
+      "path": "apps/web/src/data/analyst-api.ts",
+      "sha256": "68e09feda4d83de090087920427644935f8762256748f0fac390b1f28d1cf965"
+    },
+    {
+      "path": "apps/web/src/data/analyst-contract.ts",
+      "sha256": "67a16ed7adf70213ee789af37eec7c4bd6bf0c4fd77916116186cc50bcc13cce"
+    },
+    {
+      "path": "apps/web/src/data/model-execution.ts",
+      "sha256": "ca10882890d14f480fee562bbe08893273e909cb424d1b5d91c47a7dc88b9488"
+    },
+    {
+      "path": "apps/web/src/features/AnalystProposalReview.tsx",
+      "sha256": "bbc398813040dd7be07de8d1f008503dbdd94b5b320ead6664e0f2e4e1a1532c"
+    },
+    {
+      "path": "apps/web/src/features/BusinessWorkspace.tsx",
+      "sha256": "2b41eb5673727c5a0da2fb8b874a4a4802c30d16e54dee91d1c86c4860dd5e53"
+    },
+    {
+      "path": "apps/web/src/features/useAnalystInterview.ts",
+      "sha256": "3e4a16dd300ed094c132244f663f2efc5f6dcb3b707c4e3c781bc40df4a3b544"
+    },
+    {
+      "path": "services/dsh-gateway/model-validation/host-runner.mjs",
+      "sha256": "007bd46f4972a70071148001a33c4ce47bb6b91171f4e01cc232cff39679527d"
+    },
+    {
+      "path": "services/dsh-gateway/model-validation/validate_analyst.py",
+      "sha256": "1ed62786fd3a66f6d195b03fec41c264ede7b3ba8adb42f6f21c617cc78a46db"
+    },
+    {
+      "path": "services/dsh-gateway/model-validation/model-host.mjs",
+      "source": "services/dsh-gateway/model-validation/.cache/analyst-bundle.mjs",
+      "sha256": "77feafa49bcef62290f5f8561cc1278103c5deeff0e396ebbb99810246768e16"
+    }
+  ],
+  "migration_count": 0,
+  "quota_changes": false,
+  "real_requests": 0,
+  "whole_tree_load": false
+}

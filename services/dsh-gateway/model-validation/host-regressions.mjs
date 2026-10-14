@@ -163,8 +163,14 @@ await check('H7-hanging-host-bounded-and-no-second-send', async () => {
 })
 
 // Full stdio child uses the same callback surface the Python HTTPS host uses.
-async function runnerCase({ credential = true, extraStart = false, invalidReply = false } = {}) {
-  const input = request()
+async function runnerCase({ credential = true, extraStart = false, invalidReply = false,
+  maxProfile = false, cancelPhase = null, chunkSize = 31, badSequence = false } = {}) {
+  const input = request(maxProfile ? { purpose: 'analyst_generation',
+    input: { kind: 'analyst_context', context: { synthetic: true } },
+    snapshot: { reasoning_effort: 'max', max_output_tokens: 32768 } } : {})
+  const streamId = uuid(90)
+  let remaining = Buffer.from(body(JSON.stringify({ kind: 'questions', questions: ['What needs inspection?'] })))
+  let streamSequence = 0, cancelCount = 0
   const frames = []
   let httpCalls = 0
   const child = spawn(process.execPath, [join(directory, 'host-runner.mjs'), bundle, bundleHash, python, indexPath], {
@@ -194,11 +200,34 @@ async function runnerCase({ credential = true, extraStart = false, invalidReply 
           const payload = frame.payload
           if (Object.keys(payload).sort().join(',') !== 'body,method,url' || payload.body.includes('host-owned-credential')) return reject(new Error('credential_leak'))
           value = { status: 200, content_type: 'text/event-stream', body_base64: Buffer.from(body()).toString('base64'), ...(invalidReply ? { fixture: true } : {}) }
+        } else if (frame.operation === 'http_open') {
+          httpCalls++
+          assert.equal(maxProfile, true)
+          assert.deepEqual(Object.keys(frame.payload).sort(), ['body', 'method', 'url'])
+          const wire = JSON.parse(frame.payload.body)
+          assert.deepEqual(wire.thinking, { type: 'enabled' })
+          assert.equal(wire.reasoning_effort, 'max')
+          assert.equal(wire.max_tokens, 32768)
+          assert.equal(frame.payload.body.includes('host-owned-credential'), false)
+          if (cancelPhase === 'open') { child.stdin.write('{"type":"cancel"}\n'); continue }
+          value = { status: 200, content_type: 'text/event-stream', stream_id: streamId }
+        } else if (frame.operation === 'http_read') {
+          assert.deepEqual(frame.payload, { stream_id: streamId, sequence: streamSequence })
+          if (cancelPhase === 'read') { child.stdin.write('{"type":"cancel"}\n'); continue }
+          const chunk = remaining.subarray(0, chunkSize)
+          remaining = remaining.subarray(chunk.length)
+          value = { sequence: streamSequence + (badSequence ? 1 : 0),
+            chunk_base64: chunk.toString('base64'), done: remaining.length === 0 }
+          streamSequence++
+        } else if (frame.operation === 'http_cancel') {
+          cancelCount++
+          assert.deepEqual(frame.payload, { ...(cancelPhase === 'open' ? {} : { stream_id: streamId }), reason: 'cancelled' })
+          value = { closed: true }
         } else if (frame.operation !== 'current') return reject(new Error('unexpected_callback'))
         child.stdin.write(JSON.stringify({ type: 'reply', id: frame.id, value }) + '\n')
       }
     })
-    child.on('close', code => resolve({ code, frames, httpCalls, stderr, tail: raw }))
+    child.on('close', code => resolve({ code, frames, httpCalls, cancelCount, streamSequence, stderr, tail: raw }))
   })
   child.stdin.write(JSON.stringify({ type: 'start', request: input, ...(extraStart ? { fixture: {} } : {}) }) + '\n')
   try { return await result } finally { clearTimeout(timer) }
@@ -230,6 +259,98 @@ await check('H10-closed-host-response-no-promotion', async () => {
   const result = await runnerCase({ invalidReply: true })
   assert.equal(result.httpCalls, 1)
   assert.notEqual(result.frames.find(frame => frame.type === 'result')?.receipt?.content_state, 'probe_ok')
+})
+
+await check('H11-stream-pull-max-reasoning-and-single-send', async () => {
+  const result = await runnerCase({ maxProfile: true })
+  assert.equal(result.code, 0)
+  assert.equal(result.httpCalls, 1)
+  assert.equal(result.cancelCount, 0)
+  assert.ok(result.streamSequence > 2)
+  const receipt = result.frames.find(frame => frame.type === 'result')?.receipt
+  assert.equal(receipt?.content_state, 'analyst_valid')
+  assert.deepEqual(receipt?.output, { kind: 'questions', questions: ['What needs inspection?'] })
+})
+
+await check('H12-stream-cancel-reaches-host-during-open-and-read', async () => {
+  for (const cancelPhase of ['open', 'read']) {
+    const result = await runnerCase({ maxProfile: true, cancelPhase })
+    assert.equal(result.httpCalls, 1)
+    assert.equal(result.cancelCount, 1)
+    const receipt = result.frames.find(frame => frame.type === 'result')?.receipt
+    assert.equal(receipt?.dispatch_count, 1)
+    assert.equal(receipt?.transport_state, 'unknown')
+    assert.equal(receipt?.error?.code, 'cancelled')
+    assert.equal(receipt?.output, null)
+  }
+})
+
+await check('H13-stream-corrupted-sequence-refuses-no-resend', async () => {
+  const result = await runnerCase({ maxProfile: true, badSequence: true })
+  assert.equal(result.httpCalls, 1)
+  assert.equal(result.cancelCount, 1)
+  assert.notEqual(result.frames.find(frame => frame.type === 'result')?.receipt?.content_state, 'analyst_valid')
+})
+
+await check('H14-native-dsh-idle-timer-observes-stream-progress', async () => {
+  const input = request({ purpose: 'analyst_generation', input: {
+    kind: 'analyst_context', context: { synthetic: true },
+  }, snapshot: { reasoning_effort: 'max', max_output_tokens: 32768 } })
+  let sends = 0
+  const output = { kind: 'questions', questions: ['Which devices?'] }
+  const reasoning = 'fixture-private-reasoning-never-in-receipt'
+  const pieces = Array.from({ length: 8 }, () => 'data: ' + JSON.stringify({
+    choices: [{ delta: { reasoning_content: reasoning } }],
+  }) + '\n\n').concat(body(JSON.stringify(output)))
+  const started = performance.now()
+  const receipt = await bridge.runHostModel(input, dependencies({ streamIdleTimeoutMs: 100 }), async () => {
+    sends++
+    return new Response(new ReadableStream({ async pull(controller) {
+      await new Promise(resolve => setTimeout(resolve, 30))
+      const piece = pieces.shift()
+      if (piece === undefined) controller.close()
+      else controller.enqueue(new TextEncoder().encode(piece))
+    } }), { headers: { 'content-type': 'text/event-stream' } })
+  })
+  assert.equal(sends, 1)
+  assert.ok(performance.now() - started > 200)
+  assert.equal(receipt.content_state, 'analyst_valid')
+  assert.deepEqual(receipt.output, output)
+  assert.equal(JSON.stringify(receipt).includes(reasoning), false)
+  assert.deepEqual(bridge.transport.bodies, [])
+})
+
+await check('H15-native-dsh-idle-timeout-closes-stream-with-finite-reason', async () => {
+  const input = request({ purpose: 'analyst_generation', input: {
+    kind: 'analyst_context', context: { synthetic: true },
+  }, snapshot: { reasoning_effort: 'max', max_output_tokens: 32768 } })
+  let sends = 0, cause = null, closed = false
+  const receipt = await bridge.runHostModel(input, dependencies({ streamIdleTimeoutMs: 50 }), async (_wire, signal) => {
+    sends++
+    signal.addEventListener('abort', () => { cause = signal.reason?.code ?? null }, { once: true })
+    return new Response(new ReadableStream({ pull: () => new Promise(() => {}), cancel: () => { closed = true } }),
+      { headers: { 'content-type': 'text/event-stream' } })
+  })
+  assert.equal(sends, 1)
+  assert.equal(cause, 'LLM_STREAM_IDLE_TIMEOUT')
+  assert.equal(closed, true)
+  assert.equal(receipt.error?.code, 'timeout')
+  assert.equal(receipt.output, null)
+})
+
+await check('H16-wire-only-history-dedup-keeps-different-turn-same-text', async () => {
+  const current = { id: uuid(800), text: 'Repeated phrase is valid across turns' }
+  const earlier = { ...current, id: uuid(801) }
+  const context = { message: current, conversation_history: [earlier, current] }
+  const before = JSON.stringify(context)
+  const receipt = await bridge.runHostModel(request({ purpose: 'analyst_generation',
+    input: { kind: 'analyst_context', context }, snapshot: { reasoning_effort: 'max' } }), dependencies(), async wire => {
+    const sent = JSON.parse(JSON.parse(wire.body).messages[1].content)
+    assert.deepEqual(sent, { message: current, conversation_history: [earlier] })
+    return response('{"kind":"questions","questions":["Which devices?"]}')
+  })
+  assert.equal(receipt.content_state, 'analyst_valid')
+  assert.equal(JSON.stringify(context), before)
 })
 
 process.exit(cases.some(row => !row.pass) ? 1 : 0)

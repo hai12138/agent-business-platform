@@ -61,9 +61,9 @@ it('does not keep a generating spinner while execution status reads are unavaila
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,readIssue:true,error:'请求未完成（HTTP 503）'});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('HTTP 503');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('class="spinner"');
 });
-it('gives an unknown execution receipt priority over a retained cancelled turn',()=>{
+it('preserves the unknown receipt while explaining the explicitly ended lifecycle',()=>{
  Object.assign(h.state,{turn:{status:'cancelled'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'unknown'}});
- const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('本次调用结果未知');expect(html).toContain('读取分析状态');expect(html).not.toContain('本轮分析已取消');expect(html).not.toContain('class="spinner"');
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('本轮已结束，调用结果仍未知');expect(html).toContain('手动开始新一轮');expect(html).toContain('读取分析状态');expect(html).not.toContain('本轮分析已取消');expect(html).not.toContain('class="spinner"');
 });
 it('allows composing unsent text during an unknown turn while submission remains disabled',()=>{
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,inputBlocked:false,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:null}});
@@ -71,4 +71,21 @@ it('allows composing unsent text during an unknown turn while submission remains
 });
 it('keeps an archived conversation composer disabled independently of submission',()=>{
  Object.assign(h.state,{conversation:{status:'archived'},sendBlocked:true,inputBlocked:true});const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toMatch(/<textarea[^>]*disabled/);expect(html).not.toContain('可先整理补充说明');
+});
+
+it('offers explicit end only when the hook has verified a cancellable unknown receipt',()=>{
+ Object.assign(h.state,{turn:{status:'generating'},canEndTurn:true,waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'timeout'}});
+ expect(renderToStaticMarkup(<BusinessInterview/>)).toContain('结束本轮，保留记录');
+ h.state.canEndTurn=false;expect(renderToStaticMarkup(<BusinessInterview/>)).not.toContain('结束本轮，保留记录');
+});
+it('advertises highest reasoning only with the server profile and retains synthetic qualification',()=>{
+ h.state.modelQualification={analyst_execution_profile:'business-analyst-max/1'};
+ expect(renderToStaticMarkup(<BusinessInterview/>)).toContain('最高推理配置，不受 Agent 调用额度策略限制');
+ h.state.modelQualification={};expect(renderToStaticMarkup(<BusinessInterview/>)).not.toContain('最高推理配置');
+});
+it('distinguishes explicit historical unknown acknowledgement from cancelling a pending Turn',()=>{
+ Object.assign(h.state,{turn:{status:'failed'},canStartNewRound:true,canEndTurn:false,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'timeout'}});
+ const before=renderToStaticMarkup(<BusinessInterview/>);expect(before).toContain('保留记录，开始新一轮');expect(before).not.toContain('结束本轮，保留记录');
+ Object.assign(h.state,{historicalRoundReleased:true,canStartNewRound:false,sendBlocked:false});
+ const after=renderToStaticMarkup(<BusinessInterview/>);expect(after).toContain('旧轮记录和未知回执已保留');expect(after).toContain('手动提交新一轮');expect(after).not.toContain('本轮已结束');
 });

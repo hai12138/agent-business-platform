@@ -1,5 +1,11 @@
 # Architecture Baseline
 
+CR-S6-ANALYST-CORE-002 separates Analyst capacity/maximum reasoning from published-Agent
+model policy limits. Pinned DSH receives bounded stream progress without synchronous
+full database checks per network chunk. Pre-dispatch/application authority, serialized
+in-call revocation monitoring, single claims, metering and Human confirmation remain.
+See `../../contracts/business-analyst-core.v2.md`; no live activation is authorized.
+
 CR-S6-DSH-BUSINESS-CORE-001 separates retained connection proof from fresh Business
 admission. A changed/expired old approval window does not erase a proven connection
 for the same owner/model revision/credential generation. Current authority, model,

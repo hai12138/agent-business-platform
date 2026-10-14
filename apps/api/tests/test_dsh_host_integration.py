@@ -20,10 +20,20 @@ import pytest
 from dsh_integration_support import FIXTURE_KEY, FIXTURE_TOKEN, CountingTransport, IntegrationCase
 from pydantic import JsonValue, SecretStr
 
-from agent_platform_api.analyst.domain import AnalystConfirmationRequest, AnalystError
-from agent_platform_api.provider_boundary import ProviderBoundaryError
+from agent_platform_api.analyst.domain import AnalystConfirmationRequest, ProviderAnalystContext
+from agent_platform_api.analyst.provider_service import ProviderAnalystService
+from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.provider_boundary import (
+    ProviderBoundaryError,
+    ProviderOperatorConfiguration,
+)
 from agent_platform_api.provider_execution import dsh_offline, dsh_transport
-from agent_platform_api.provider_execution.domain import ProviderAdmission, ProviderClaim
+from agent_platform_api.provider_execution.domain import (
+    ProviderAdmission,
+    ProviderClaim,
+    ProviderResultRejected,
+)
 from agent_platform_api.provider_execution.dsh_transport import (
     DshArtifactConfiguration,
     DshExecutionTransport,
@@ -83,6 +93,7 @@ class ObservedHostTransport(DshExecutionTransport):
     def __init__(self, configuration: DshArtifactConfiguration) -> None:
         super().__init__(configuration)
         self.calls = 0
+        self.current_checks = 0
         self.safe_error: dict[str, JsonValue] | None = None
         self.model_matches: bool | None = None
 
@@ -135,8 +146,13 @@ class ObservedHostTransport(DshExecutionTransport):
         self.calls += 1
         options = admission.configuration.deepseek
         self.model_matches = options is not None and options.model == admission.model_name
+
+        def observed_current() -> bool:
+            self.current_checks += 1
+            return cancelled()
+
         try:
-            return super().run_claim(claim, admission, context, resolve, cancelled)
+            return super().run_claim(claim, admission, context, resolve, observed_current)
         except Exception as error:
             frame = error.__traceback__
             while frame is not None and frame.tb_next is not None:
@@ -203,6 +219,9 @@ class SocketPlan:
     retain_http_tail: bool = False
     tail_reads: int = 0
     read_size: int = 65536
+    reasoning: str = ""
+    reasoning_tokens: int = 0
+    reads: int = 0
     finish_reason: str = "stop"
     requests: int = 0
     connections: int = 0
@@ -226,6 +245,20 @@ class SocketPlan:
             },
             {**common, "choices": [{"index": 0, "delta": {}, "finish_reason": self.finish_reason}]},
         ]
+        if self.reasoning:
+            chunks.insert(
+                0,
+                {
+                    **common,
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {"reasoning_content": self.reasoning},
+                            "finish_reason": None,
+                        }
+                    ],
+                },
+            )
         if self.usage:
             chunks[-1]["usage"] = {
                 "prompt_tokens": 5,
@@ -233,6 +266,7 @@ class SocketPlan:
                 "total_tokens": 7,
                 "prompt_cache_hit_tokens": 1,
                 "prompt_cache_miss_tokens": 4,
+                "completion_tokens_details": {"reasoning_tokens": self.reasoning_tokens},
             }
         return (
             "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks) + "data: [DONE]\n\n"
@@ -268,6 +302,7 @@ def host_factory(
                 return "text/event-stream" if plan.status == 200 else "application/json"
 
             def read1(self, size: int) -> bytes:
+                plan.reads += 1
                 if plan.timeout:
                     raise TimeoutError("synthetic socket timeout")
                 if not self.remaining and plan.retain_http_tail:
@@ -385,9 +420,12 @@ def test_host_done_still_requires_dsh_usage_finish_and_analyst_schema(
     )
     transport = host_factory(plan)
     worker = case.analyst_worker(conversation, turn, case_transport(transport))
-    with pytest.raises(AnalystError, match="^analyst_generation_failed$"):
+    with pytest.raises(ProviderResultRejected, match="^provider_call_unknown$"):
         worker.run(conversation.id, turn.id)
     assert case.modeling.get(conversation.business_id) == original
+    stored = case.analyst.service.repository.turn(conversation.id, turn.id)
+    assert stored is not None and stored.status == "generating" and stored.proposal_id is None
+    assert not case.state.data["proposals"]
     assert plan.tail_reads == 0 and plan.closed == 1 and plan.authorized
     assert transport.calls == transport.sent == plan.requests == 1
     observation = transport.last_observation
@@ -505,3 +543,177 @@ def test_host_analyst_still_requires_schema_proposal_and_human_confirmation(
     assert plan.authorized and plan.closed == 1
     assert transport.calls == transport.sent == plan.requests == 1
     assert plan.tail_reads == 0
+
+
+@pytest.mark.parametrize("read_size", [1, 32768])
+def test_analyst_max_native_dsh_stream_reasoning_and_metering(
+    host_factory: HostFactory, read_size: int, record_property: Callable[[str, object], None]
+) -> None:
+    case = IntegrationCase()
+    conversation, turn = case.start_turn()
+    service = ProviderAnalystService(case.analyst.service, case.ledger)
+    admission = case.admission(service.context(conversation, turn.id))
+    raw = admission.configuration.model_dump(mode="json")
+    raw.update(
+        execution_profile="business-analyst-max/1",
+        timeout_seconds=600,
+        max_input_bytes=131072,
+        max_output_bytes=262144,
+        max_cost_minor_units=1,
+    )
+    assert isinstance(raw["deepseek"], dict)
+    raw["deepseek"]["max_tokens"] = 32768
+    # A cost above the retained reservation field remains honest metering,
+    # not a business Analyst rejection.
+    raw["deepseek"]["output_minor_units_per_million"] = 1_000_000
+    admission = admission.model_copy(
+        update={
+            "configuration": ProviderOperatorConfiguration.model_validate(raw),
+        }
+    )
+    case.state.data["admissions"][admission.id] = admission
+    output = {"kind": "questions", "questions": ["Which fictional devices require inspection?"]}
+    reason = "fixture-private-reasoning-must-not-be-retained"
+    plan = SocketPlan(
+        json.dumps(output),
+        reasoning=reason,
+        reasoning_tokens=1,
+        read_size=read_size,
+        retain_http_tail=True,
+    )
+    transport = host_factory(plan)
+    execution = case.execution(admission, case_transport(transport))
+    worker = ProviderAnalystWorker(
+        service, case.access, execution, admissions={turn.id: admission.id}
+    )
+    try:
+        completed = worker.run(conversation.id, turn.id)
+    except Exception:
+        pytest.fail(transport.diagnostic(plan), pytrace=False)
+    assert completed.status == "questions", transport.diagnostic(plan)
+    assert completed.questions == tuple(output["questions"])
+    assert plan.wire["thinking"] == {"type": "enabled"}
+    assert plan.wire["reasoning_effort"] == "max" and plan.wire["max_tokens"] == 32768
+    assert plan.requests == plan.closed == transport.sent == 1 and plan.tail_reads == 0
+    assert plan.reads > 1 if read_size == 1 else plan.reads == 1
+    observation = transport.last_observation
+    assert observation is not None and isinstance(observation["usage"], dict)
+    assert observation["usage"]["reasoning_tokens"] == 1
+    assert observation["usage"]["output_tokens"] == 2
+    assert reason not in json.dumps(observation)
+    assert reason not in completed.model_dump_json()
+    completion = next(iter(case.state.data["completions"].values()))
+    assert completion.status == "passed" and completion.cost_minor_units == 3
+    assert (completion.input_tokens, completion.output_tokens) == (5, 2)
+    assert transport.current_checks <= 20
+    if read_size == 1:
+        assert plan.reads > 20 * transport.current_checks
+    record_property(
+        "stream_metrics",
+        json.dumps(
+            {
+                "chunk_size": read_size,
+                "reads": plan.reads,
+                "current_checks": transport.current_checks,
+                "sends": plan.requests,
+                "result": completed.status,
+                "reasoning_tokens": 1,
+                "output_tokens": completion.output_tokens,
+                "cost_minor_units": completion.cost_minor_units,
+                "thinking": plan.wire["thinking"],
+                "reasoning_effort": plan.wire["reasoning_effort"],
+                "max_tokens": plan.wire["max_tokens"],
+            }
+        ),
+    )
+
+
+def test_max_context_escape_envelope_crosses_real_ipc_once(
+    host_factory: HostFactory, record_property: Callable[[str, object], None]
+) -> None:
+    case = IntegrationCase()
+    conversation, turn = case.start_turn()
+    context = ProviderAnalystService(case.analyst.service, case.ledger).context(
+        conversation, turn.id
+    )
+    raw_context = context.model_dump(mode="json")
+    raw_context["conversation_history"] = [
+        {**raw_context["message"], "id": str(uuid4()), "text": "\\" * 4000} for _ in range(16)
+    ] + [raw_context["message"]]
+    while len(dsh_offline._encoded(raw_context)) > 130000:
+        raw_context["conversation_history"][-2]["text"] = raw_context["conversation_history"][-2][
+            "text"
+        ][:-100]
+    context = ProviderAnalystContext.model_validate(raw_context)
+    assert 125000 < len(dsh_offline._encoded(context.model_dump(mode="json"))) < 131072
+    admission = case.admission(context)
+    raw = admission.configuration.model_dump(mode="json")
+    raw.update(
+        execution_profile="business-analyst-max/1",
+        timeout_seconds=600,
+        max_input_bytes=131072,
+        max_output_bytes=262144,
+    )
+    raw["deepseek"]["max_tokens"] = 32768
+    admission = admission.model_copy(
+        update={
+            "configuration": ProviderOperatorConfiguration.model_validate(raw),
+        }
+    )
+    identity = uuid4()
+    context_json = context.model_dump(mode="json")
+    claim = ProviderClaim(
+        id=identity,
+        source_id=identity,
+        admission_id=admission.id,
+        owner_id=admission.owner_id,
+        source="analyst_job",
+        business_id=conversation.business_id,
+        context_hash=snapshot_hash(context_json),
+        evidence_hash="0" * 64,
+        reserved_minor_units=1,
+        egress_revisions=((uuid4(), 1),),
+        created_at=admission.created_at,
+        trace_id=uuid4(),
+    )
+    plan = SocketPlan('{"kind":"questions","questions":["Which devices?"]}')
+    transport = host_factory(plan)
+    result = transport.run_claim(
+        claim, admission, context_json, lambda: SecretStr(FIXTURE_KEY), lambda: False
+    )
+    assert result.output == {"kind": "questions", "questions": ["Which devices?"]}
+    assert plan.requests == transport.sent == plan.closed == 1
+    wire_body = json.dumps(plan.wire, ensure_ascii=False, separators=(",", ":"))
+    assert 262144 < len(wire_body.encode()) < 524288
+    envelope = dsh_offline._encoded(
+        {
+            "type": "callback",
+            "id": 3,
+            "operation": "http_open",
+            "payload": {
+                "url": admission.configuration.endpoint,
+                "method": "POST",
+                "body": wire_body,
+            },
+        }
+    )
+    assert 524288 < len(envelope) < 1048576
+    sent_context = json.loads(plan.wire["messages"][1]["content"])
+    assert len(sent_context["conversation_history"]) == 16
+    assert all(
+        item["id"] != str(context.message.id) for item in sent_context["conversation_history"]
+    )
+    assert len(context.conversation_history) == 17
+    record_property(
+        "envelope_metrics",
+        json.dumps(
+            {
+                "context_bytes": len(dsh_offline._encoded(context_json)) - 1,
+                "wire_bytes": len(wire_body.encode()),
+                "ipc_bytes": len(envelope),
+                "sends": plan.requests,
+                "history_before": 17,
+                "history_sent": 16,
+            }
+        ),
+    )

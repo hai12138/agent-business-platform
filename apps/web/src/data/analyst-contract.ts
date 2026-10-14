@@ -20,7 +20,8 @@ export interface AnalystGenerationContext {pool_kind:'platform_ai';task:'busines
 export interface AnalystGenerationJob {id:string;turn_id:string;context_hash:string;context:AnalystGenerationContext}
 export interface LegacyAnalystTurn {execution_kind?:never;id:string;conversation_id:string;owner_id:string;business_id:string;request:AnalystMessageRequest;input_hash:string;message_id:string;revision:number;status:'accepted'|'generating'|'questions'|'proposal'|'cancelled'|'failed';evidence_kind:'test_adapter';job:AnalystGenerationJob|null;questions:string[];proposal_id:string|null;result_hash:string|null;trace_id:string;created_at:string;updated_at:string}
 
-export type ProviderAnalystContext=Omit<AnalystGenerationContext,'model_policy_ref'|'evidence_kind'>&{schema_version:'provider-analyst-context/1'};
+export interface AnalystPendingProposal {id:string;business_id:string;base_revision:number;status:'pending';interview:AnalystProposal['interview']}
+export type ProviderAnalystContext=Omit<AnalystGenerationContext,'model_policy_ref'|'evidence_kind'>&{schema_version:'provider-analyst-context/1';pending_proposal?:AnalystPendingProposal|null};
 export interface ProviderAnalystJob {id:string;turn_id:string;context_hash:string;context:ProviderAnalystContext;provider_admission_id:string;context_canonical:string}
 export type ProviderEvidenceKind='real_provider'|'synthetic_transport';
 export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[]}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string}

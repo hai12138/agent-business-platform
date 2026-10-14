@@ -28,6 +28,7 @@ from agent_platform_api.persistence.connection import (
     platform_connection,
     require_standalone_dispatch,
 )
+from agent_platform_api.provider_boundary import ANALYST_EXECUTION_PROFILE
 
 from .configuration_binding import ConfigurationBindings
 from .domain import CONNECTION_PROBE, ExecutionError, ProviderAdmission, ProviderCompletion
@@ -47,7 +48,7 @@ class ModelExecutionPolicy(ConnectionProbePolicy):
     registry_id: UUID
     execution_approval_reference: str = Field(min_length=1, max_length=500)
     allow_analyst: bool = Field(strict=True)
-    # Explicit local TEST policy only. Per-request ceilings and accounting remain.
+    # Retained for old policies/probes. Analyst profiles use technical accounting bounds.
     analyst_budget_mode: Literal["enforced", "meter_only"] = "enforced"
 
     def supports(self, record: MetadataRecord) -> bool:
@@ -83,6 +84,9 @@ class ModelQualification(Definition):
     runtime_blocker: RuntimeBlocker | None = "not_tested"
     evidence_kind: Literal["real_provider", "synthetic_transport"] | None = None
     diagnostic_code: Literal["invalid_key", "timeout", "provider_rejected", "unknown"] | None = None
+    analyst_execution_profile: Literal["business-analyst-max/1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ConfiguredModelRuntime(ManualConnectionProbe):
@@ -187,7 +191,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 updated_at=now,
                 reason="Exact model execution binding",
             )
-            if connection_test or policy.analyst_budget_mode == "enforced":
+            if connection_test:
                 self._capacity(policy)
             return make_offer(policy, record, binding, selected)
 
@@ -207,12 +211,37 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             confirmed=True,
             offer_hash=snapshot_hash(offer.model_dump(mode="json")),
         )
-        value = self._admission(
+        value = super()._admission(
             policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+        )
+        options = value.configuration.deepseek
+        assert options is not None
+        # A positive reservation is an accounting representation, not a user budget.
+        # Use the existing ledger's hard input-usage range (including provider framing)
+        # and the Analyst output bound; do not inherit probe/Agent monetary ceilings.
+        estimate = (
+            1048576 * options.input_minor_units_per_million
+            + 32768 * options.output_minor_units_per_million
+            + 999999
+        ) // 1000000
+        if not 1 <= estimate <= 1000000:
+            raise ExecutionError("provider_accounting_range_exceeded")
+        configuration = value.configuration.model_copy(
+            update={
+                "execution_profile": ANALYST_EXECUTION_PROFILE,
+                "timeout_seconds": 600,
+                "max_input_bytes": 131072,
+                "max_output_bytes": 262144,
+                "max_cost_minor_units": estimate,
+                "deepseek": options.model_copy(update={"max_tokens": 32768}),
+            }
         )
         return ProviderAdmission.model_validate(
             value.model_dump()
             | {
+                "configuration": configuration.model_dump(),
+                "total_minor_units": estimate,
+                "attempt_limit": 1,
                 "probe_policy_hash": None,
                 "probe_budget_parent_version": None,
             }
@@ -379,7 +408,13 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 execution._business_preflight(candidate, actor, trace)
             except Exception as error:
                 return result.model_copy(update={"runtime_blocker": self._runtime_blocker(error)})
-            return result.model_copy(update={"runtime_eligible": True, "runtime_blocker": None})
+            return result.model_copy(
+                update={
+                    "runtime_eligible": True,
+                    "runtime_blocker": None,
+                    "analyst_execution_profile": ANALYST_EXECUTION_PROFILE,
+                }
+            )
 
     def _analyst_candidate(
         self,

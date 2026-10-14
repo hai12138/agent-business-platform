@@ -1,5 +1,10 @@
 # DSH model host v1 — explicit local candidate
 
+CR-S6-ANALYST-CORE-002 adds profile-selected Analyst maximum reasoning, pull-stream IPC
+and periodic revocation monitoring. See `business-analyst-core.v2.md`. These supersede
+the disabled-thinking/full-body/per-read checks below only for that explicit profile;
+legacy/probe and historical hashes stay compatible. This is offline work, not rollout.
+
 The later Human-approved CR-S6-DSH-BUSINESS-CORE-001 separately opens the bounded
 local core-loop continuation; it supersedes the closed-Business/window-only rollout
 restriction below for that task. See `model-configuration.v2.md` and its task record.

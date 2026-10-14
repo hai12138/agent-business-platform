@@ -13,8 +13,10 @@ from test_business_postgres import modeling_database as modeling_database
 
 from agent_platform_api.analyst.domain import (
     AnalystGenerationContext,
+    AnalystGenerationResult,
     AnalystMessageRequest,
     AnalystStart,
+    Questions,
 )
 
 pytestmark = [
@@ -23,7 +25,7 @@ pytestmark = [
 ]
 
 
-def test_queued_turn_context_stops_at_its_message_and_has_a_bounded_untrusted_history(
+def test_sequential_turn_context_stops_at_its_message_and_has_a_bounded_untrusted_history(
     analyst: AnalystScenario, secured: SecuredHttp
 ) -> None:
     with secured.access.authenticated("reader-token"):
@@ -35,8 +37,9 @@ def test_queued_turn_context_stops_at_its_message_and_has_a_bounded_untrusted_hi
                 idempotency_key="queued-context",
             )
         )
-        turns = tuple(
-            analyst.app.send(
+        jobs = []
+        for index, text in enumerate(("First request", "Future request", "Later request")):
+            turn = analyst.app.send(
                 conversation.id,
                 AnalystMessageRequest(
                     expected_conversation_revision=1,
@@ -45,18 +48,35 @@ def test_queued_turn_context_stops_at_its_message_and_has_a_bounded_untrusted_hi
                     idempotency_key=str(index),
                 ),
             )
-            for index, text in enumerate(("First request", "Future request", "Later request"))
+            prepared = analyst.app.prepare_generation(conversation.id, turn.id)
+            jobs.append(prepared)
+            analyst.app.complete_generation(
+                conversation.id,
+                turn.id,
+                AnalystGenerationResult(
+                    job_id=prepared.id,
+                    turn_id=turn.id,
+                    context_hash=prepared.context_hash,
+                    response=Questions(questions=("A synthetic clarification",)),
+                ),
+            )
+        job = jobs[0]
+        assert analyst.app.get_turn(conversation.id, job.turn_id).job == job
+        assert job.context.conversation_history == analyst.app.repository.context_messages(
+            conversation.id, job.context.message.id, 100
         )
-        job = analyst.app.prepare_generation(conversation.id, turns[0].id)
-        assert job.context.message.id == turns[0].message_id
         assert tuple(message.text for message in job.context.conversation_history) == (
             "First request",
         )
         assert tuple(message.text for message in analyst.app.messages(conversation.id)) == (
             "First request",
+            "A synthetic clarification",
             "Future request",
+            "A synthetic clarification",
             "Later request",
+            "A synthetic clarification",
         )
+        assert len(jobs[-1].context.conversation_history) == 5
     # The public context contract bounds history without altering any retained message text.
     history = tuple(job.context.message.model_copy(update={"id": uuid4()}) for _ in range(100))
     value = {**job.context.model_dump(), "conversation_history": history}

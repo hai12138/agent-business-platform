@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0,
   effects: [] as (() => void | (() => void))[], cleanups: [] as (() => void)[],
   request: vi.fn(), get: vi.fn(),
-  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), executionStatus:vi.fn(), proposal:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
+  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), executionStatus:vi.fn(), proposal:vi.fn(), confirm:vi.fn(), cancel:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
 }));
 vi.mock('react', async original => ({...await original<typeof import('react')>(),
   useState:(initial:unknown) => {const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},
@@ -309,4 +309,108 @@ it('keeps a 403-refused invocation locked if the fresh read has already started 
  h.request.mockImplementation(async(_path:string,method?:string)=>{if(method==='POST')throw new HttpResponseError(403,'permission','Denied');return q;});
  let state=await mount();await state.send('Synthetic','Description');state=render();const accepted=await h.analyst.send();h.analyst.turn.mockResolvedValue({...accepted,status:'generating',job:{id:id(950)}});
  await state.readAnalysis();state=render();expect(state.sendBlocked).toBe(true);expect(state.canContinue).toBe(false);expect(state.inputBlocked).toBe(false);await state.continueAnalysis();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+
+async function reopenUnknown(status='generating',execution_state='unknown'){
+ const retained=await h.analyst.send();h.analyst.send.mockResolvedValue({...retained,execution_kind:'provider_execution',revision:2,status});
+ h.analyst.executionStatus.mockImplementation(async(_conversation,current)=>({conversation_id:current.conversation_id,turn_id:current.id,turn_revision:current.revision,execution_state,diagnostic_code:execution_state==='unknown'?'timeout':null,completed_at:execution_state==='pending'?null:stamp}));
+ return reopen(status);
+}
+it('ends a retained unknown only on a Human action and a fresh cancelled read, then sends a distinct turn in the same conversation',async()=>{
+ let state=await reopenUnknown();const original=state.turn!,conversation=state.conversation!,sends=h.analyst.send.mock.calls.length;
+ expect(state.canEndTurn).toBe(true);expect(state.sendBlocked).toBe(true);expect(h.analyst.cancel).not.toHaveBeenCalled();
+ const cancelled={...original,status:'cancelled',revision:3};h.analyst.cancel.mockResolvedValue(cancelled);
+ let finish!:(value:unknown)=>void;h.analyst.turn.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+ const ending=state.endCurrentTurn();await flush();state=render();expect(state.sendBlocked).toBe(true);
+ await state.endCurrentTurn();expect(h.analyst.cancel).toHaveBeenCalledOnce();expect(h.analyst.cancel).toHaveBeenCalledWith(conversation,original);
+ finish(cancelled);expect(await ending).toBe(true);state=render();
+ expect(state.turn?.status).toBe('cancelled');expect(state.executionStatus?.execution_state).toBe('unknown');expect(state.sendBlocked).toBe(false);expect(state.canEndTurn).toBe(false);
+ expect(h.analyst.send.mock.calls).toHaveLength(sends);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+ const next={...original,id:id(970),status:'accepted',revision:1,execution_kind:undefined,job:null};h.analyst.send.mockResolvedValue(next);h.request.mockImplementation(async(_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:next.id}:q);
+ expect(await state.send('Retained','继续补充新说明')).toBe(true);expect(h.analyst.start).not.toHaveBeenCalled();
+ expect(h.analyst.send).toHaveBeenLastCalledWith(conversation,1,'继续补充新说明',expect.any(String));expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+ expect(render().turn?.id).toBe(next.id);expect(render().executionStatus).toBeUndefined();
+});
+it.each(['POST response lost','GET failed','GET still generating'])('keeps %s cancellation locked until a manual exact cancelled read without a second POST',async fault=>{
+ let state=await reopenUnknown();const original=state.turn!,cancelled={...original,status:'cancelled',revision:3};
+ h.analyst.cancel.mockResolvedValue(cancelled);
+ if(fault==='POST response lost')h.analyst.cancel.mockRejectedValueOnce(new DataError('network','Synthetic cancellation response loss'));
+ else if(fault==='GET failed')h.analyst.turn.mockRejectedValueOnce(new HttpResponseError(503,'network','UNTRUSTED'));
+ expect(await state.endCurrentTurn()).toBe(false);state=render();expect(state.sendBlocked).toBe(true);expect(state.canEndTurn).toBe(false);
+ await state.endCurrentTurn();expect(h.analyst.cancel).toHaveBeenCalledOnce();
+ h.analyst.turn.mockResolvedValue(cancelled);await state.readAnalysis();state=render();
+ expect(state.turn?.status).toBe('cancelled');expect(state.executionStatus?.execution_state).toBe('unknown');expect(state.sendBlocked).toBe(false);
+ expect(h.analyst.cancel).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each([['generating','pending'],['generating','result_pending'],['failed','unknown']])('does not offer unknown cancellation for %s / %s',async(status,evidence)=>{
+ const state=await reopenUnknown(status,evidence);expect(state.canEndTurn).toBe(false);expect(await state.endCurrentTurn()).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();
+});
+it('ignores an old cancellation read after leaving and returning to the same route',async()=>{
+ let state=await reopenUnknown();const original=state.turn!,href=window.location.href,cancelled={...original,status:'cancelled',revision:3};
+ h.analyst.cancel.mockResolvedValue(cancelled);let finish!:(value:unknown)=>void;h.analyst.turn.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+ const ending=state.endCurrentTurn();await flush();window.location.href='https://app.invalid/businesses';render();await effects();window.location.href=href;render();await effects();render();await effects();
+ finish(cancelled);expect(await ending).toBe(false);state=render();expect(state.turn?.status).toBe('generating');expect(state.sendBlocked).toBe(true);expect(h.analyst.cancel).toHaveBeenCalledOnce();
+});
+it('recovers the confirmed Draft and Proposal with reads after the confirmation succeeded but Draft GET failed',async()=>{
+ const accepted=await h.analyst.send();h.analyst.send.mockResolvedValue({...accepted,proposal_id:id(975)});h.analyst.proposal.mockResolvedValue({id:id(975),business_id:id(21),base_revision:1,status:'pending'});
+ await reopen('proposal');await effects();let state=render();expect(state.proposal?.status).toBe('pending');
+ h.analyst.confirm.mockResolvedValue({business_revision:2});h.get.mockRejectedValueOnce(new HttpResponseError(503,'network','UNTRUSTED'));
+ expect(await state.decide(true)).toBe(false);state=render();expect(state.draft?.revision).toBe(1);expect(state.readIssue).toBe(true);
+ expect(await state.decide(true)).toBe(false);expect(h.analyst.confirm).toHaveBeenCalledOnce();
+ h.get.mockResolvedValue({id:id(21),module:'businesses',revision:2,name:'Confirmed synthetic business',fields:{},links:[]});h.analyst.proposal.mockResolvedValue({id:id(975),business_id:id(21),base_revision:1,status:'confirmed'});
+ await state.readAnalysis();state=render();expect(state.draft?.revision).toBe(2);expect(state.draft?.name).toBe('Confirmed synthetic business');expect(state.proposal?.status).toBe('confirmed');expect(state.readIssue).toBe(false);
+ expect(h.analyst.confirm).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('does not release confirmation recovery on a stale Draft paired with a confirmed Proposal',async()=>{
+ const accepted=await h.analyst.send(),pending={id:id(976),business_id:id(21),base_revision:1,status:'pending'};
+ h.analyst.send.mockResolvedValue({...accepted,proposal_id:pending.id});h.analyst.proposal.mockResolvedValue(pending);
+ await reopen('proposal');await effects();let state=render();
+ h.analyst.confirm.mockRejectedValueOnce(new DataError('network','Synthetic confirmation response loss'));
+ expect(await state.decide(true)).toBe(false);state=render();
+ h.analyst.proposal.mockResolvedValue({...pending,status:'confirmed'});
+ await state.readAnalysis();state=render();expect(state.readIssue).toBe(true);expect(state.draft?.revision).toBe(1);expect(state.proposal?.status).toBe('pending');expect(state.sendBlocked).toBe(true);
+ expect(await state.decide(true)).toBe(false);expect(h.analyst.confirm).toHaveBeenCalledOnce();
+ h.get.mockResolvedValue({id:id(21),module:'businesses',revision:2,name:'Committed synthetic business',fields:{},links:[]});
+ await state.readAnalysis();state=render();expect(state.readIssue).toBe(false);expect(state.draft?.revision).toBe(2);expect(state.proposal?.status).toBe('confirmed');expect(h.analyst.confirm).toHaveBeenCalledOnce();
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each(['draft business','proposal business','proposal id'])('rejects mismatched %s in a manual confirmation read before changing the visible Draft',async fault=>{
+ const accepted=await h.analyst.send(),pending={id:id(977),business_id:id(21),base_revision:1,status:'pending'};
+ h.analyst.send.mockResolvedValue({...accepted,proposal_id:pending.id});h.analyst.proposal.mockResolvedValue(pending);
+ await reopen('proposal');await effects();let state=render();
+ h.get.mockResolvedValue({id:fault==='draft business'?id(980):id(21),module:'businesses',revision:2,name:'Uncorrelated synthetic result',fields:{},links:[]});
+ h.analyst.proposal.mockResolvedValue({...pending,id:fault==='proposal id'?id(981):pending.id,business_id:fault==='proposal business'?id(982):id(21),status:'confirmed'});
+ await state.readAnalysis();state=render();expect(state.readIssue).toBe(true);expect(state.draft?.revision).toBe(1);expect(state.proposal?.status).toBe('pending');expect(h.analyst.confirm).not.toHaveBeenCalled();
+});
+it('opens a distinct round from historical failed unknown only after an explicit action and fresh read, never a cancel or old invocation',async()=>{
+ let state=await reopenUnknown('failed');const original=state.turn!,conversation=state.conversation!,sends=h.analyst.send.mock.calls.length;
+ expect(state.sendBlocked).toBe(true);expect(state.canStartNewRound).toBe(true);expect(state.canEndTurn).toBe(false);
+ expect(await state.startNewRound()).toBe(true);state=render();expect(state.historicalRoundReleased).toBe(true);expect(state.sendBlocked).toBe(false);
+ expect(state.turn?.status).toBe('failed');expect(state.executionStatus?.execution_state).toBe('unknown');expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.analyst.send.mock.calls).toHaveLength(sends);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+ const next={...original,id:id(985),revision:1,status:'accepted',execution_kind:undefined,job:null};h.analyst.send.mockResolvedValue(next);h.request.mockImplementation(async(_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:next.id}:q);
+ expect(await state.send('Retained','Explicit separate follow-up')).toBe(true);expect(render().turn?.id).toBe(next.id);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it.each(['pending','blocked','result_pending','wrong turn','generating','read failure'])('keeps a historical round locked after a fresh %s read',async fault=>{
+ let state=await reopenUnknown('failed');const original=state.turn!;
+ if(fault==='read failure')h.analyst.turn.mockRejectedValueOnce(new HttpResponseError(503,'network','UNTRUSTED'));
+ else if(fault==='wrong turn'||fault==='generating')h.analyst.turn.mockResolvedValue({...original,id:fault==='wrong turn'?id(987):original.id,status:fault==='generating'?'generating':'failed'});
+ else h.analyst.executionStatus.mockImplementation(async(_conversation,current)=>({conversation_id:current.conversation_id,turn_id:current.id,turn_revision:current.revision,execution_state:fault,diagnostic_code:null,completed_at:fault==='pending'?null:stamp}));
+ expect(await state.startNewRound()).toBe(false);state=render();expect(state.sendBlocked).toBe(true);expect(state.historicalRoundReleased).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each(['account','route ABA'])('ignores a historical acknowledgement after a %s change, including duplicate clicks before the read finishes',async change=>{
+ let state=await reopenUnknown('failed');const original=state.turn!,href=window.location.href,reads=h.analyst.turn.mock.calls.length;
+ let finish!:(value:unknown)=>void;h.analyst.turn.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+ const opening=state.startNewRound();await flush();expect(await state.startNewRound()).toBe(false);expect(h.analyst.turn.mock.calls).toHaveLength(reads+1);
+ if(change==='account'){accessToken.clear();accessToken.accept('synthetic-next-owner',600);}
+ window.location.href='https://app.invalid/businesses';render();await effects();window.location.href=href;render();await effects();render();await effects();
+ finish(original);expect(await opening).toBe(false);state=render();expect(state.historicalRoundReleased).toBe(false);expect(state.sendBlocked).toBe(true);expect(state.turn?.status).toBe('failed');
+ expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('discards a late manual Draft recovery after an account change without applying it to the next session',async()=>{
+ const state=await reopen('questions');let finish!:(value:unknown)=>void;
+ h.get.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));const reading=state.readAnalysis();await flush();
+ accessToken.clear();accessToken.accept('synthetic-different-owner',600);window.location.href='https://app.invalid/businesses/new';render();await effects();render();await effects();
+ finish({id:id(21),module:'businesses',revision:9,name:'Must remain in old session',fields:{},links:[]});await reading;
+ expect(render().draft).toBeUndefined();expect(render().messages).toHaveLength(0);expect(render().turn).toBeUndefined();
+ expect(h.analyst.confirm).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });

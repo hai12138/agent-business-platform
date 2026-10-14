@@ -184,6 +184,16 @@ class AnalystTurn(Definition):
     updated_at: datetime
 
 
+class PendingAnalystProposal(Definition):
+    """Unconfirmed advice, never an authoritative Draft or an execution grant."""
+
+    id: UUID
+    business_id: UUID
+    base_revision: int = Field(ge=1)
+    status: Literal["pending"] = "pending"
+    interview: Interview
+
+
 class ProviderAnalystContext(Definition):
     """Versioned authoritative input; it makes no claim of completed provider evidence."""
 
@@ -195,6 +205,18 @@ class ProviderAnalystContext(Definition):
     authoritative_draft: Blueprint
     message: AnalystMessage
     conversation_history: tuple[AnalystMessage, ...] = Field(max_length=100)
+    pending_proposal: PendingAnalystProposal | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def proposal_is_current_advice(self) -> Self:
+        if self.pending_proposal is not None and (
+            self.pending_proposal.business_id != self.business_id
+            or self.pending_proposal.base_revision != self.business_revision
+        ):
+            raise ValueError("analyst_pending_proposal_conflict")
+        return self
 
 
 class ProviderAnalystJob(Definition):
@@ -236,7 +258,7 @@ class ProviderAnalystResult(Definition):
     context_hash: str = Field(pattern="^[a-f0-9]{64}$")
     response: AnalystResponse
     receipt: ProviderAnalystReceipt
-    output_canonical: str = Field(min_length=1, max_length=32768)
+    output_canonical: str = Field(min_length=1, max_length=327680)
 
     @model_validator(mode="after")
     def exact_output(self) -> Self:
@@ -276,7 +298,7 @@ class ProviderAnalystTurn(Definition):
     updated_at: datetime
     execution_kind: Literal["provider_execution"] = "provider_execution"
     provider_result: ProviderAnalystResult | None = None
-    provider_result_canonical: str | None = Field(default=None, max_length=131072)
+    provider_result_canonical: str | None = Field(default=None, max_length=2097152)
 
     @model_validator(mode="after")
     def exact_evidence(self) -> Self:
@@ -351,6 +373,7 @@ class AnalystRepository(Protocol):
     def archive_record(self, conversation_id: UUID) -> AnalystConversation | None: ...
     def turn(self, conversation_id: UUID, identifier: UUID) -> StoredAnalystTurn: ...
     def existing_turn(self, conversation_id: UUID, key: str) -> StoredAnalystTurn | None: ...
+    def has_open_turn(self, conversation_id: UUID) -> bool: ...
     def pending(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]: ...
     def pending_provider(
         self, identifiers: tuple[UUID, ...], limit: int = 100

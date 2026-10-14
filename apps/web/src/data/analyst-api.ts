@@ -2,7 +2,7 @@ import { platformId } from './access';
 import { decodeBlueprint } from './business-api';
 import { decodePluginRuntime } from './plugin-runtime-contract';
 import { DataError } from './contracts';
-import type { AnalystExecutionStatus,AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystOperation,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,ProviderAnalystJob,ProviderAnalystResult,ProviderAnalystTurn } from './analyst-contract';
+import type { AnalystExecutionStatus,AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystOperation,AnalystPendingProposal,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,ProviderAnalystJob,ProviderAnalystResult,ProviderAnalystTurn } from './analyst-contract';
 import type { BusinessDto,BusinessVersion,Readiness,ResourceKind } from './business-modeling-contract';
 
 export interface AnalystTransport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
@@ -43,7 +43,16 @@ function canonicalEqual(encoded:unknown,value:unknown,max:number):string {
 function providerJob(value:unknown):ProviderAnalystJob {
  const row=object(value),context=object(row.context);
  if('model_policy_ref' in context||'evidence_kind' in context)return invalid();
- return {id:platformId(row.id),turn_id:platformId(row.turn_id),context_hash:hash(row.context_hash),provider_admission_id:platformId(row.provider_admission_id),context_canonical:canonicalEqual(row.context_canonical,row.context,1048576),context:{schema_version:choice(context.schema_version,['provider-analyst-context/1']),pool_kind:choice(context.pool_kind,['platform_ai']),task:choice(context.task,['business_modeling']),business_id:platformId(context.business_id),business_revision:positive(context.business_revision),authoritative_draft:decodeBlueprint(context.authoritative_draft),message:message(context.message),conversation_history:array(context.conversation_history,message,100)}};
+ return {id:platformId(row.id),turn_id:platformId(row.turn_id),context_hash:hash(row.context_hash),provider_admission_id:platformId(row.provider_admission_id),context_canonical:canonicalEqual(row.context_canonical,row.context,1048576),context:{schema_version:choice(context.schema_version,['provider-analyst-context/1']),pool_kind:choice(context.pool_kind,['platform_ai']),task:choice(context.task,['business_modeling']),business_id:platformId(context.business_id),business_revision:positive(context.business_revision),authoritative_draft:decodeBlueprint(context.authoritative_draft),message:message(context.message),conversation_history:array(context.conversation_history,message,100),...(Object.hasOwn(context,'pending_proposal')?{pending_proposal:pendingProposal(context.pending_proposal,context.business_id,context.business_revision)}:{})}};
+}
+function pendingProposal(value:unknown,businessId:unknown,revision:unknown):AnalystPendingProposal|null{
+ if(value===null)return null;
+ const row=object(value),fields=['id','business_id','base_revision','status','interview'];
+ if(Object.keys(row).length!==fields.length||fields.some(field=>!Object.hasOwn(row,field)))return invalid();
+ const interview=object(row.interview),operations=array(interview.operations,operation,50);
+ if(Object.keys(interview).length!==2||!Object.hasOwn(interview,'statement')||!operations.length)return invalid();
+ const result:AnalystPendingProposal={id:platformId(row.id),business_id:platformId(row.business_id),base_revision:positive(row.base_revision),status:choice(row.status,['pending']),interview:{statement:text(interview.statement,8000),operations}};
+ if(result.business_id!==businessId||result.base_revision!==revision)return invalid();return result;
 }
 function providerResult(value:unknown):ProviderAnalystResult|null {
  if(value===null)return null;
@@ -51,7 +60,7 @@ function providerResult(value:unknown):ProviderAnalystResult|null {
  let decoded:ProviderAnalystResult['response'];
  if(kind==='questions') {const questions=array(response.questions,v=>text(v,1000),12);if(!questions.length)return invalid();decoded={kind,questions};}
  else {const interview=object(response.interview),operations=array(interview.operations,operation,50);if(!operations.length)return invalid();decoded={kind,interview:{statement:text(interview.statement,8000),operations}};}
- return {job_id:platformId(row.job_id),turn_id:platformId(row.turn_id),context_hash:hash(row.context_hash),response:decoded,receipt:{claim_id:platformId(receipt.claim_id),evidence_kind:choice(receipt.evidence_kind,['real_provider','synthetic_transport'])},output_canonical:canonicalEqual(row.output_canonical,{output:row.response},32768)};
+ return {job_id:platformId(row.job_id),turn_id:platformId(row.turn_id),context_hash:hash(row.context_hash),response:decoded,receipt:{claim_id:platformId(receipt.claim_id),evidence_kind:choice(receipt.evidence_kind,['real_provider','synthetic_transport'])},output_canonical:canonicalEqual(row.output_canonical,{output:row.response},327680)};
 }
 function turn(value:unknown,owner:AnalystConversation):AnalystTurn{
  const row=object(value);
@@ -59,7 +68,7 @@ function turn(value:unknown,owner:AnalystConversation):AnalystTurn{
  let result:AnalystTurn;
  if(row.execution_kind===undefined){result={...common,status:choice(row.status,['accepted','generating','questions','proposal','cancelled','failed']),evidence_kind:choice(row.evidence_kind,['test_adapter']),job:job(row.job)};}
  else {
-  const provider:ProviderAnalystTurn={...common,execution_kind:choice(row.execution_kind,['provider_execution']),status:choice(row.status,['generating','questions','proposal','cancelled','failed']),evidence_kind:row.evidence_kind===null?null:choice(row.evidence_kind,['real_provider','synthetic_transport'] as const),job:providerJob(row.job),provider_result:providerResult(row.provider_result),provider_result_canonical:row.provider_result_canonical===null?null:canonicalEqual(row.provider_result_canonical,row.provider_result,131072)};
+  const provider:ProviderAnalystTurn={...common,execution_kind:choice(row.execution_kind,['provider_execution']),status:choice(row.status,['generating','questions','proposal','cancelled','failed']),evidence_kind:row.evidence_kind===null?null:choice(row.evidence_kind,['real_provider','synthetic_transport'] as const),job:providerJob(row.job),provider_result:providerResult(row.provider_result),provider_result_canonical:row.provider_result_canonical===null?null:canonicalEqual(row.provider_result_canonical,row.provider_result,2097152)};
   const receipt=provider.provider_result;
   if(provider.revision<2)return invalid();
   if(provider.status==='questions'||provider.status==='proposal'){

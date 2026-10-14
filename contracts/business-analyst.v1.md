@@ -1,5 +1,9 @@
 # Business Analyst Conversation — v1 (S5 TEST)
 
+Human-approved CR-S6-ANALYST-CORE-002 supplements this contract with independent
+maximum-reasoning Analyst execution, explicit uncertain-turn closure and readonly
+Draft recovery: see `business-analyst-core.v2.md`. Old unknown receipts are unchanged.
+
 Authority: S5 and CR-S5-001/002 A1+A2. This owner-only modeling dialogue reuses S2, not Agent
 entry or Runtime Business authority. It creates no global resource, permission, publication or
 deployment. The Platform AI modeling test policy is separate from user-configured Agent models;

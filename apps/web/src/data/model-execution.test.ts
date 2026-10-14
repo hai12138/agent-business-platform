@@ -19,6 +19,14 @@ it('decodes exact persistent qualification without relabelling synthetic evidenc
   expect(q.credential.storage).toBe('encrypted_postgres');expect(q.evidence_kind).toBe('synthetic_transport');
   expect(modelExecutionMessage(q)).toContain('模拟');expect(JSON.stringify(q)).not.toContain('secret');
 });
+it('retains the explicit business Analyst execution profile while accepting absent or null legacy fields',()=>{
+ expect(readModelQualification({...qualified(),analyst_execution_profile:'business-analyst-max/1'},row).analyst_execution_profile).toBe('business-analyst-max/1');
+ expect(readModelQualification({...qualified(),analyst_execution_profile:null},row).analyst_execution_profile).toBeNull();
+ expect(readModelQualification(qualified(),row).analyst_execution_profile).toBeUndefined();
+});
+it.each(['max','business-analyst-max/2',true,{},undefined])('rejects an invalid explicit Analyst execution profile %s',analyst_execution_profile=>{
+ expect(()=>readModelQualification({...qualified(),analyst_execution_profile},row)).toThrow();
+});
 it.each(['revision','generation','owner','missing receipt','status','evidence','unexpected','boolean','credential'])('rejects invalid qualification: %s',fault=>{
   const value=qualified();
   if(fault==='revision')value.registry_revision++;

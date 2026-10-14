@@ -7,6 +7,8 @@ from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, model_va
 
 from agent_platform_api.business.domain import Definition, ResourceReference
 
+ANALYST_EXECUTION_PROFILE = "business-analyst-max/1"
+
 
 class ProviderBoundaryError(Exception):
     """Only bounded technical codes cross this boundary; never provider exception text."""
@@ -81,17 +83,35 @@ class ProviderOperatorConfiguration(Definition):
     evidence: RealProviderEvidence
     protocol: Literal["s5-structured-json/1", "deepseek-chat/1"]
     deepseek: DeepSeekChatOptions | None = None
+    execution_profile: Literal["business-analyst-max/1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     endpoint: str = Field(min_length=1, max_length=2048, repr=False)
     budget_reference: ResourceReference
     currency: str = Field(pattern="^[A-Z]{3}$")
     max_cost_minor_units: int = Field(gt=0, le=1000000, strict=True)
     max_input_bytes: int = Field(gt=0, le=1048576, strict=True)
     max_output_bytes: int = Field(gt=0, le=1048576, strict=True)
-    timeout_seconds: int = Field(gt=0, le=120, strict=True)
+    timeout_seconds: int = Field(gt=0, le=600, strict=True)
     allowed_context: Literal["agent-context/1", "analyst-context/1"]
 
     @model_validator(mode="after")
     def closed_destination(self) -> Self:
+        if self.execution_profile is None:
+            if self.timeout_seconds > 120:
+                raise ValueError("provider_timeout_limit_invalid")
+        elif (
+            self.protocol != "deepseek-chat/1"
+            or self.evidence.pool != "platform_ai"
+            or self.evidence.task != "business_modeling"
+            or self.allowed_context != "analyst-context/1"
+            or self.timeout_seconds != 600
+            or self.max_input_bytes != 131072
+            or self.max_output_bytes != 262144
+            or self.deepseek is None
+            or self.deepseek.max_tokens != 32768
+        ):
+            raise ValueError("analyst_execution_profile_invalid")
         if self.protocol == "deepseek-chat/1":
             if (
                 self.deepseek is None

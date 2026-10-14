@@ -1,0 +1,94 @@
+# Business Analyst core execution supplement
+
+Authority: Human-approved CR-S6-ANALYST-CORE-002 (2026-10-14). Retain existing
+Conversation/Proposal/confirmation/Draft boundaries. This is not live activation.
+
+## Independent Analyst execution
+
+Model strategy/consumption limits govern published Agent applications. Trusted
+Analyst admission uses optional `configuration.execution_profile=business-analyst-max/1`;
+None is excluded from historical/default dumps. Only Analyst/platform-modeling may
+use it. Probe/Agent behavior and old claims remain compatible. Keep exact selected
+model and persistent credential; no implicit supplier/model swap or reasoning downgrade.
+
+Pinned DSH supports thinking enabled/reasoning max. Profile requests and host checks
+those exact values. Offline wire evidence does not prove supplier execution. Reasoning
+text is never retained, logged or shown. Reasoning tokens are a subset of completion
+tokens, not an additional charge. No tools, automatic retry or global resource creation.
+
+No aggregate/per-call financial quota rejects Analyst requests. Usage and price-based
+metering remain truthful; unknown stays unknown. Positive ledger reservation represents
+estimated maximum technical use, not spendable user credit. Keep association/numeric
+representation invariants; do not fabricate missing usage/tariffs. Real dispatch still
+requires a valid separately approved activation and explicit Human action.
+
+Initial technical resource profile: total 600 seconds, idle 120 seconds, output 32768
+tokens, context 128 KiB, final content 256 KiB, SSE wire 16 MiB. These bound resource
+use, not spending. Do not silently reduce them by Agent policy or probe call settings.
+Keep saved probe defaults unchanged. Optional qualification `analyst_execution_profile`
+reports the effective profile; old servers must not be advertised as maximum reasoning.
+
+## Streaming and authority
+
+Host alone retains the real Key, DNS/IP/TLS and final pre-send checks. Internal pull
+stream sends bounded chunks to DSH as they arrive, preserving its idle progress.
+At most one POST and one outstanding read; no native network fallback. A serialized
+monitor rechecks current authority every second during execution. Chunk processing
+uses a cheap cancellation/deadline signal; revocation/error closes I/O. Dispatch and
+result application still require full current checks. No cached decision authorizes
+another action. Finite read-count/byte/timing diagnostics exclude bodies/secrets.
+HTTP 200/DONE never prove valid finish, content or usage by themselves.
+
+## Context and proposals
+
+Use current Draft and dialogue plus optional explicitly non-authoritative
+`pending_proposal` reference/interview for the same Business/base revision. Existing
+provider context /1 gains this optional field; exclude None to preserve old hashes.
+All new context participates in canonical hashing. Stale/confirmed/rejected proposals
+never replace current Draft. Keep stable IDs and current BPMN/workflow/data/UI
+contracts, with no parallel workflow language. Concise guidance distinguishes questions,
+proposals and accepted facts. Full Python/domain validation remains mandatory even
+when schema annotations sent to the model are reduced; no hard-coded test Business.
+If valid provider JSON is rejected by the exact `invalid_proposal` domain validation,
+end that Turn as failed before persisting any Proposal. Retain the passed transport
+receipt and its metering, leave Draft unchanged, and permit a later explicit Human
+message. This does not relabel database, authority, revision or unknown failures.
+
+## Explicit uncertain-turn closure and read recovery
+
+Reuse owner/revision-checked turn cancel for accepted/generating Turns. A known unknown
+completion remains immutable when its generating Turn is cancelled. The page offers
+`结束本轮，保留记录` with explicit confirmation; it does not refund or retry. Fresh
+readback of that exact cancelled Turn permits a new explicit message/new Turn. Lost
+cancel response allows read recovery only. Pending/result_pending cannot use this
+shortcut; old claims cannot be reinvoked. Server send refuses new messages while an
+accepted/generating Turn is open, after checking exact stored idempotent replay.
+
+New worker failures whose exact claim already has an unknown completion retain the
+generating lifecycle until explicit cancellation; a completed unknown must not be
+folded into a generic failed Turn. Historical failed Turns remain terminal and immutable.
+For an old failed Turn with an exact completed unknown receipt, the page offers an
+explicit `保留记录，开始新一轮` confirmation, followed by fresh Turn/status reads. It
+does not POST cancellation or rewrite that terminal row; only a later Human message
+creates a new Turn. Pending/result_pending/blocked receipts cannot use this exception.
+
+Manual read recovery reloads matching Turn/history/Proposal/current Draft. A committed
+confirmation followed by GET failure recovers the stored revision without another
+confirmation/model call. Scope changes discard late UI responses. No cancelled result
+creates a late Proposal; unknown accounting remains visible after closure.
+If Proposal is confirmed, its matching Draft must have revision greater than the
+Proposal base revision before a confirmation recovery lock is cleared. A raced old
+Draft read remains a read conflict, never evidence that the confirmed change is visible.
+
+Historical context canonical strings retain their 1,048,576-character contract ceiling;
+new profile input additionally enforces 128 KiB UTF-8. Output canonical allows 327,680
+characters, provider-result canonical 2,097,152, accounting for JSON escaping and
+envelopes while preserving the 256 KiB raw final-content transport limit.
+
+## Evidence and rollback
+
+Offline acceptance includes real pinned DSH/synthetic transport, full workflow/data/UI
+Proposal, explicit accept/reject, conflict/idempotency, unknown/new-turn isolation,
+readonly recovery and isolated PostgreSQL stop/start readback. Real model semantics
+and production deployment remain unproven. Future rollback selects the prior artifact
+with new dispatch closed, preserving history; evaluate new optional payload fields.

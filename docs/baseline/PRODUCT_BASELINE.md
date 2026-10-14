@@ -1,5 +1,13 @@
 # Product Baseline
 
+CR-S6-ANALYST-CORE-002 (Human-approved 2026-10-14) separates Business Analyst from
+model strategies/consumption limits for published Agent applications. Analyst uses
+the selected model's highest supported reasoning without invocation/financial quota.
+Ownership, credentials, data egress, metering, revisions and Human confirmation remain.
+An explicitly ended unknown Turn may precede a new Human-initiated Turn in the same
+Business without replay. See `../../contracts/business-analyst-core.v2.md`; this task
+is offline implementation/validation, not deployment or real-request authorization.
+
 CR-S6-COMPOSER-SCOPE-001 (Human continuation 2026-10-14) clarifies local fictitious
 Business core testing: within the same current Human/model and unchanged finite
 operator approval, newly created owned Conversations and Drafts are not restricted

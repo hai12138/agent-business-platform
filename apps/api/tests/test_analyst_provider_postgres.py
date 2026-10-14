@@ -275,14 +275,15 @@ def test_after_send_current_loss_retains_actual_receipt_without_applying_result(
 
 
 def test_unknown_result_is_accounted_and_never_automatically_retried(provider_case: Case) -> None:
-    from agent_platform_api.analyst.domain import AnalystError
+    from agent_platform_api.analyst.domain import AnalystCancellationRequest, AnalystError
+    from agent_platform_api.provider_execution.domain import ProviderResultRejected
 
     v = provider_case
     v.transport.fail = True
-    with pytest.raises(AnalystError, match="analyst_generation_failed"):
+    with pytest.raises(ProviderResultRejected, match="provider_call_unknown"):
         v.worker.run(v.conversation, v.turn)
     retained = v.service.repository.turn(v.conversation, v.turn)
-    assert isinstance(retained, ProviderAnalystTurn) and retained.status == "failed"
+    assert isinstance(retained, ProviderAnalystTurn) and retained.status == "generating"
     receipt = v.ledger.repository.completion(retained.job.id)
     assert receipt is not None and receipt.status == "unknown" and receipt.evidence_kind is None
     assert v.ledger.repository.usage(v.admission.id) == (1, 5)
@@ -290,10 +291,74 @@ def test_unknown_result_is_accounted_and_never_automatically_retried(provider_ca
     with pytest.raises(AnalystError, match="analyst_turn_not_accepted"):
         v.worker.run(v.conversation, v.turn)
     assert v.transport.sent == 1 and len(v.service.repository.messages(v.conversation)) == 1
+    secured = v.ledger.source.source.secured
+    with secured.access.authenticated("reader-token"):
+        message = AnalystMessageRequest(
+            expected_conversation_revision=1,
+            expected_business_revision=1,
+            idempotency_key="explicit-next-turn",
+            text="Synthetic new facts after retaining the unknown record",
+        )
+        with pytest.raises(AnalystError, match="analyst_turn_in_progress"):
+            v.app.send(v.conversation, message)
+        ended = v.app.cancel(
+            v.conversation,
+            v.turn,
+            AnalystCancellationRequest(
+                expected_conversation_revision=1,
+                expected_turn_revision=retained.revision,
+            ),
+        )
+        assert ended.status == "cancelled"
+        assert v.app.get_turn(v.conversation, v.turn) == ended
+        next_turn = v.app.send(v.conversation, message)
+        assert next_turn.id != retained.id and next_turn.status == "accepted"
+    assert v.ledger.repository.completion(retained.job.id) == receipt
+    assert v.transport.sent == 1 and v.worker.run_once() == ()
 
 
 class _Rollback(Exception):
     pass
+
+
+def test_two_concurrent_new_messages_create_only_one_open_turn(provider_case: Case) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from agent_platform_api.analyst.domain import AnalystCancellationRequest, AnalystError
+
+    v = provider_case
+    access = v.ledger.source.source.secured.access
+    with access.authenticated("reader-token"):
+        v.app.cancel(
+            v.conversation,
+            v.turn,
+            AnalystCancellationRequest(expected_conversation_revision=1, expected_turn_revision=1),
+        )
+    barrier = Barrier(2)
+
+    def send(index: int) -> tuple[str, UUID | None]:
+        barrier.wait(timeout=5)
+        with access.authenticated("reader-token"):
+            try:
+                turn = v.app.send(
+                    v.conversation,
+                    AnalystMessageRequest(
+                        expected_conversation_revision=1,
+                        expected_business_revision=1,
+                        idempotency_key=f"parallel-new-{index}",
+                        text=f"Synthetic next facts {index}",
+                    ),
+                )
+                return turn.status, turn.id
+            except AnalystError as error:
+                return str(error), None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(send, (1, 2)))
+    assert sorted(status for status, _ in results) == ["accepted", "analyst_turn_in_progress"]
+    assert len(v.service.repository.messages(v.conversation)) == 2
+    assert v.transport.sent == 0
 
 
 def prepared_payload(v: Case) -> dict[str, Any]:

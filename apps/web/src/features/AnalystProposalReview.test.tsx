@@ -75,6 +75,14 @@ it.each([{busy:true},{proposal:{...proposal,status:'confirmed' as const}},{propo
  button.props.onClick();
  expect(input.onDecide).not.toHaveBeenCalled();
 });
+it('keeps the review dismissible and offers a read-only recovery without repeating an uncertain confirmation',async()=>{
+ const input={...props(),readRequired:true,onRead:vi.fn().mockResolvedValue(undefined)},view=AnalystProposalReview(input);
+ const html=renderToStaticMarkup(view);expect(html).toContain('读取提案和草稿');expect(view.props.dismissible).toBe(true);
+ const accept=acceptButton(view);expect(accept.props.disabled).toBe(true);accept.props.onClick();expect(input.onDecide).not.toHaveBeenCalled();
+ const read=Children.toArray(view.props.footer.props.children).find(child=>isValidElement<{children:ReactNode}>(child)&&child.props.children==='读取提案和草稿');
+ if(!isValidElement<{onClick:()=>void}>(read))throw new Error('Read recovery button missing');
+ read.props.onClick();await Promise.resolve();expect(input.onRead).toHaveBeenCalledOnce();expect(input.onDecide).not.toHaveBeenCalled();
+});
 
 it('preserves the existing v4 metadata confirmation',()=>{
  const next={...legacy,metadata:{...legacy.metadata,purpose:'Human updated purpose'}},input=props({...proposal,proposed:next,diff:[{section:'metadata',before:'old',after:'new'}]});

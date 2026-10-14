@@ -34,7 +34,7 @@ from agent_platform_api.persistence.egress_repository import PostgresEgressRepos
 from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
-from agent_platform_api.provider_boundary import ProviderBoundaryError
+from agent_platform_api.provider_boundary import ANALYST_EXECUTION_PROFILE, ProviderBoundaryError
 
 from .configuration_binding import ConfigurationBindings
 from .domain import (
@@ -98,6 +98,9 @@ class ProviderExecutionService:
         connection_test: bool = False,
     ) -> PolicySnapshot:
         """Current common checks; a read-only candidate does not authorize dispatch."""
+        analyst_profile = admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE
+        if analyst_profile and connection_test:
+            raise ExecutionError("provider_workload_mismatch")
         if (
             admission.id not in self.admitted_ids
             or subject.kind is not SubjectKind.HUMAN
@@ -138,14 +141,20 @@ class ProviderExecutionService:
             or config.model_id != admission.model_name
             or config.type != "Chat"
             or selected.data_location != config.location
-            or any(value is not None for value in selected.limits.model_dump().values())
+            or not analyst_profile
+            and any(value is not None for value in selected.limits.model_dump().values())
         ):
-            # This finite profile does not silently ignore unsupported policy quota dimensions.
+            # Legacy admissions retain their policy ceilings; Analyst has its own profile.
             raise ExecutionError("provider_policy_unqualified")
-        if config.call_settings is not None and (
-            admission.configuration.timeout_seconds > config.call_settings.timeout_seconds
-            or admission.configuration.deepseek is not None
-            and admission.configuration.deepseek.max_tokens > config.call_settings.max_output_tokens
+        if (
+            not analyst_profile
+            and config.call_settings is not None
+            and (
+                admission.configuration.timeout_seconds > config.call_settings.timeout_seconds
+                or admission.configuration.deepseek is not None
+                and admission.configuration.deepseek.max_tokens
+                > config.call_settings.max_output_tokens
+            )
         ):
             raise ExecutionError("provider_policy_unqualified")
         snapshot = self.access.repository.policy_snapshot()
@@ -169,7 +178,7 @@ class ProviderExecutionService:
         self.access.repository.append_audit(decision)
         if not decision.allowed:
             raise AccessDeniedError(decision)
-        if internal:
+        if internal and not analyst_profile:
             # A per-model selection never relaxes an existing platform ceiling/locality rule.
             identities = self.metadata.ids("policy", 101, 0)
             if len(identities) > 100:

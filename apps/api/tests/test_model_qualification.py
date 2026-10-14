@@ -390,13 +390,14 @@ def exhausted(runtime: MemoryRuntime, mode: str) -> None:
     )
 
 
-def test_default_enforces_aggregate_but_explicit_meter_mode_preserves_probe_limit(
+def test_analyst_profile_ignores_aggregate_modes_but_preserves_probe_limit(
     runtime: MemoryRuntime,
 ) -> None:
     assert runtime.current_policy.analyst_budget_mode == "enforced"
     exhausted(runtime, "enforced")
     observed = qualification(runtime)
-    assert not observed.runtime_eligible and observed.runtime_blocker == "budget_exhausted"
+    assert observed.runtime_eligible and observed.runtime_blocker is None
+    assert observed.analyst_execution_profile == "business-analyst-max/1"
     exhausted(runtime, "meter_only")
     assert qualification(runtime).runtime_eligible
     with pytest.raises(CredentialError, match="connection_test_capacity_exceeded"):
@@ -424,7 +425,19 @@ def test_meter_only_business_has_fresh_exact_admission_and_one_send(runtime: Mem
     assert len(fresh) == 1
     assert fresh[0].business_id == conversation.business_id and fresh[0].attempt_limit == 1
     assert fresh[0].probe_policy_hash is None and fresh[0].probe_budget_parent_version is None
-    assert fresh[0].configuration.max_cost_minor_units == fresh[0].total_minor_units == 10
+    options = fresh[0].configuration.deepseek
+    assert options is not None
+    expected_reservation = (
+        1048576 * options.input_minor_units_per_million
+        + 32768 * options.output_minor_units_per_million
+        + 999999
+    ) // 1000000
+    assert fresh[0].configuration.execution_profile == "business-analyst-max/1"
+    assert (
+        fresh[0].configuration.max_cost_minor_units
+        == fresh[0].total_minor_units
+        == expected_reservation
+    )
     assert all(
         item.cost_minor_units == 1 for item in runtime.case.state.data["completions"].values()
     )

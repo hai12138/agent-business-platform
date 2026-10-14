@@ -28,7 +28,7 @@ from dsh_integration_support import (
 from pydantic import JsonValue, SecretStr, TypeAdapter
 
 from agent_platform_api.analyst.application import AnalystApplication
-from agent_platform_api.analyst.domain import AnalystConfirmationRequest, AnalystError
+from agent_platform_api.analyst.domain import AnalystConfirmationRequest
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.application import ModelingApplication
 from agent_platform_api.business.errors import RevisionConflict
@@ -405,7 +405,9 @@ def test_analyst_claim_rejects_connection_probe_content_kind(
     }
     transport = ProbeLabelTransport(transport_factory(json.dumps(response)).inner)
     worker = case.analyst_worker(conversation, turn, transport)
-    with pytest.raises(AnalystError, match="^analyst_generation_failed$"):
+    from agent_platform_api.provider_execution.domain import ProviderResultRejected
+
+    with pytest.raises(ProviderResultRejected, match="^provider_call_unknown$"):
         worker.run(conversation.id, turn.id)
     assert transport.calls == transport.inner.sent == 1, json.dumps(transport.evidence())
     observed = transport.inner.last_observation
@@ -416,7 +418,7 @@ def test_analyst_claim_rejects_connection_probe_content_kind(
     assert not case.state.data["proposals"] and not case.state.data["confirmations"]
     assert len(case.modeling.history(conversation.business_id)) == 1
     stored = case.analyst.service.repository.turn(conversation.id, turn.id)
-    assert stored.status == "failed" and stored.proposal_id is None
+    assert stored.status == "generating" and stored.proposal_id is None
     receipts = tuple(case.state.data["completions"].values())
     assert len(receipts) == 1 and receipts[0].status == "unknown"
     assert receipts[0].output_hash is None and receipts[0].evidence_kind is None

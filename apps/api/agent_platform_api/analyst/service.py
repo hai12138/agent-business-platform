@@ -109,6 +109,8 @@ class AnalystService:
             if existing.input_hash != digest:
                 raise AnalystError("analyst_idempotency_conflict")
             return existing
+        if self.repository.has_open_turn(conversation.id):
+            raise AnalystError("analyst_turn_in_progress")
         business = self.modeling.get(conversation.business_id)
         if business.revision != request.expected_business_revision:
             raise RevisionConflict(request.expected_business_revision, business.revision)

@@ -2,18 +2,25 @@
 
 import base64
 import hashlib
+import importlib.util
 import json
 import threading
 import time
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from dsh_integration_support import IntegrationCase
-from pydantic import SecretStr
+from pydantic import SecretStr, TypeAdapter
 
-from agent_platform_api.provider_boundary import ProviderBoundaryError
+from agent_platform_api.analyst.domain import AnalystResponse
+from agent_platform_api.provider_boundary import (
+    ProviderBoundaryError,
+    ProviderOperatorConfiguration,
+)
 from agent_platform_api.provider_execution import dsh_transport as host
 
 
@@ -48,6 +55,8 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
         def read1(self, size: int) -> bytes:
             state["events"].append("read")
+            if state.get("before_read"):
+                state["before_read"]()
             if state["fail_read"]:
                 raise TimeoutError
             if not state["body"] and state["retain_tail"]:
@@ -76,12 +85,18 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             assert headers["Authorization"] == "Bearer fixture-host-only-canary"
             assert b"fixture-host-only-canary" not in body
             state["events"].append("send")
+            if state.get("during_request"):
+                state["during_request"]()
 
         def getresponse(self) -> Response:
+            if state.get("before_headers"):
+                state["before_headers"]()
             return Response()
 
         def close(self) -> None:
             state["events"].append("close")
+            if state.get("on_close"):
+                state["on_close"]()
 
     def destination(*_args: object) -> tuple[str, int, str]:
         state["events"].append("dns")
@@ -404,3 +419,299 @@ def test_callback_copies_identity_context_and_propagates_failure() -> None:
             host._bounded_callback(rejected, time.monotonic() + 1)
     finally:
         identity.reset(token)
+
+
+def analyst_stream(state: dict[str, Any]) -> host._HostStream:
+    admission = state["admission"]
+    raw = admission.configuration.model_dump(mode="json")
+    raw.update(
+        execution_profile="business-analyst-max/1",
+        timeout_seconds=600,
+        max_input_bytes=131072,
+        max_output_bytes=262144,
+    )
+    raw["deepseek"]["max_tokens"] = 32768
+    state["admission"] = admission.model_copy(
+        update={
+            "configuration": ProviderOperatorConfiguration.model_validate(raw),
+            "business_id": uuid4(),
+        }
+    )
+    wire = json.loads(state["payload"]["body"])
+    wire.update(
+        thinking={"type": "enabled"},
+        reasoning_effort="max",
+        max_tokens=32768,
+        response_format={"type": "json_object"},
+    )
+    state["payload"]["body"] = json.dumps(wire)
+
+    def current() -> bool:
+        state["current_calls"] += 1
+        return bool(state["cancel"])
+
+    return host._HostStream(state["admission"], state["resolve"], current, time.monotonic() + 3)
+
+
+def test_analyst_pull_has_bounded_chunks_and_no_current_per_chunk(boundary: dict[str, Any]) -> None:
+    stream = analyst_stream(boundary)
+    body = b"data: " + b"x" * 70000 + b"\n\ndata: [DONE]\n\n"
+    boundary.update(body=body, retain_tail=True)
+    opened = stream.operation("http_open", boundary["payload"])
+    assert isinstance(opened, dict)
+    checks = boundary["current_calls"]
+    chunks: list[bytes] = []
+    while True:
+        reply = stream.operation(
+            "http_read", {"stream_id": opened["stream_id"], "sequence": len(chunks)}
+        )
+        assert isinstance(reply, dict)
+        chunk = base64.b64decode(str(reply["chunk_base64"]))
+        assert 0 < len(chunk) <= 32768
+        chunks.append(chunk)
+        if reply["done"]:
+            break
+    assert b"".join(chunks) == body and len(chunks) == 3
+    assert boundary["current_calls"] == checks == 5
+    assert boundary["events"].count("send") == boundary["events"].count("close") == 1
+
+
+@pytest.mark.parametrize("mutation", ["off", "downgrade", "retry", "duplicate-open", "sequence"])
+def test_analyst_stream_refuses_downgrade_or_extra_actions(
+    boundary: dict[str, Any], mutation: str
+) -> None:
+    stream = analyst_stream(boundary)
+    wire = json.loads(boundary["payload"]["body"])
+    if mutation == "off":
+        wire["thinking"] = {"type": "disabled"}
+    elif mutation == "downgrade":
+        wire["reasoning_effort"] = "high"
+    elif mutation == "retry":
+        wire["retry"] = 1
+    boundary["payload"]["body"] = json.dumps(wire)
+    with pytest.raises(ProviderBoundaryError):
+        opened = stream.operation("http_open", boundary["payload"])
+        assert isinstance(opened, dict)
+        if mutation == "duplicate-open":
+            stream.operation("http_open", boundary["payload"])
+        elif mutation == "sequence":
+            stream.operation("http_read", {"stream_id": opened["stream_id"], "sequence": 1})
+    assert boundary["events"].count("send") == (
+        1 if mutation in {"duplicate-open", "sequence"} else 0
+    )
+
+
+@pytest.mark.parametrize("phase", ["write", "headers", "body"])
+@pytest.mark.parametrize("reason", ["cancelled", "timeout"])
+def test_analyst_stream_cancel_interrupts_pending_io(
+    boundary: dict[str, Any], phase: str, reason: str
+) -> None:
+    stream = analyst_stream(boundary)
+    waiting, closed = threading.Event(), threading.Event()
+    boundary["on_close"] = closed.set
+
+    def block() -> None:
+        waiting.set()
+        assert closed.wait(1), "cancel failed to close the pending synthetic I/O"
+        raise OSError("synthetic closed socket")
+
+    errors = []
+    if phase == "body":
+        opened = stream.operation("http_open", boundary["payload"])
+        assert isinstance(opened, dict)
+        boundary["before_read"] = block
+        operation, payload = "http_read", {"stream_id": opened["stream_id"], "sequence": 0}
+        cancel = {"stream_id": opened["stream_id"]}
+    else:
+        boundary["during_request" if phase == "write" else "before_headers"] = block
+        operation, payload, cancel = "http_open", boundary["payload"], {}
+
+    def run() -> None:
+        try:
+            stream.operation(operation, payload)
+        except ProviderBoundaryError as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    assert waiting.wait(1)
+    assert stream.operation("http_cancel", {**cancel, "reason": reason}) == {"closed": True}
+    worker.join(1)
+    assert not worker.is_alive() and len(errors) == 1
+    assert errors[0].code == "provider_" + reason and errors[0].outcome_unknown
+    assert boundary["events"].count("send") == boundary["events"].count("close") == 1
+
+
+def test_analyst_stream_watcher_revokes_without_chunk_db_checks(
+    boundary: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(host, "_CURRENT_INTERVAL", 0.01)
+    stream = analyst_stream(boundary)
+    opened = stream.operation("http_open", boundary["payload"])
+    assert isinstance(opened, dict)
+    boundary["cancel"] = True
+    assert stream.monitor is not None
+    stream.monitor.join(1)
+    assert not stream.monitor.is_alive() and boundary["current_calls"] == 6
+    with pytest.raises(ProviderBoundaryError, match="provider_cancelled"):
+        stream.operation("http_read", {"stream_id": opened["stream_id"], "sequence": 0})
+    assert "read" not in boundary["events"] and boundary["events"].count("close") == 1
+
+
+def test_analyst_schema_reduction_preserves_operations_and_named_fields(
+    record_property: Callable[[str, object], None],
+) -> None:
+    path = Path(__file__).parents[3] / "services/dsh-gateway/model-validation/validate_analyst.py"
+    spec = importlib.util.spec_from_file_location("offline_analyst_schema", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    original = TypeAdapter(AnalystResponse).json_schema()
+    reduced = module.prompt_schema(original)
+    assert reduced["discriminator"] == original["discriminator"]
+    assert reduced["oneOf"] == original["oneOf"]
+    assert set(reduced["$defs"]) == set(original["$defs"])
+
+    # Every schema's validation constraints and every union member survive;
+    # only human-readable annotations may disappear.
+    def compare(before: Any, after: Any, named: bool = False) -> None:
+        if isinstance(before, dict):
+            permitted = set() if named else {"title", "description", "default", "examples"}
+            assert set(after) == set(before) - permitted
+            for key in after:
+                compare(
+                    before[key],
+                    after[key],
+                    not named
+                    and key in {"properties", "$defs", "patternProperties", "dependentSchemas"},
+                )
+        elif isinstance(before, list):
+            assert len(before) == len(after)
+            for left, right in zip(before, after, strict=True):
+                compare(left, right)
+        else:
+            assert before == after
+
+    compare(original, reduced)
+    assert len(json.dumps(reduced)) < len(json.dumps(original))
+    record_property(
+        "schema_metrics",
+        json.dumps(
+            {
+                "before_bytes": len(
+                    json.dumps(original, ensure_ascii=False, separators=(",", ":")).encode()
+                ),
+                "after_bytes": len(
+                    json.dumps(reduced, ensure_ascii=False, separators=(",", ":")).encode()
+                ),
+                "definitions_before": len(original["$defs"]),
+                "definitions_after": len(reduced["$defs"]),
+            }
+        ),
+    )
+    assert module.prompt_schema(
+        {
+            "properties": {
+                "title": {"type": "string", "title": "Display label"},
+                "default": {"const": "fixed"},
+            },
+            "required": ["title", "default"],
+        }
+    ) == {
+        "properties": {"title": {"type": "string"}, "default": {"const": "fixed"}},
+        "required": ["title", "default"],
+    }
+
+
+def test_analyst_close_does_not_wait_model_budget_for_pending_monitor(
+    boundary: dict[str, Any],
+) -> None:
+    stream = analyst_stream(boundary)
+    stream.operation("http_open", boundary["payload"])
+    assert stream.monitor is not None
+    stream.stop.set()
+    stream.monitor.join(1)
+    release = threading.Event()
+    stream.monitor = threading.Thread(target=release.wait)
+    stream.monitor.start()
+    started = time.monotonic()
+    try:
+        stream.operation("close", None)
+        assert time.monotonic() - started < 1.5
+        assert boundary["events"].count("close") == 1
+    finally:
+        release.set()
+        stream.monitor.join(1)
+
+
+def test_analyst_monitor_revocation_interrupts_request_write(
+    boundary: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(host, "_CURRENT_INTERVAL", 0.01)
+    stream = analyst_stream(boundary)
+    closed = threading.Event()
+    boundary["on_close"] = closed.set
+
+    def blocked_write() -> None:
+        boundary["cancel"] = True
+        assert closed.wait(1), "authority monitor must cover the blocked request write"
+        raise OSError("synthetic closed socket")
+
+    boundary["during_request"] = blocked_write
+    with pytest.raises(ProviderBoundaryError, match="provider_cancelled"):
+        stream.operation("http_open", boundary["payload"])
+    assert boundary["current_calls"] == 5  # Four dispatch checks and one monitor.
+    assert boundary["events"].count("send") == boundary["events"].count("close") == 1
+    assert "read" not in boundary["events"]
+
+
+@pytest.mark.parametrize("phase", ["before-start", "first-current", "credential"])
+def test_generic_close_fences_late_predispatch_callbacks(
+    boundary: dict[str, Any], phase: str
+) -> None:
+    stream = analyst_stream(boundary)
+    entered, release = threading.Event(), threading.Event()
+    errors: list[ProviderBoundaryError] = []
+    original_current, original_resolve = stream.cancelled, stream.resolve
+
+    def block() -> None:
+        entered.set()
+        assert release.wait(1)
+
+    if phase == "first-current":
+
+        def current() -> bool:
+            block()
+            return original_current()
+
+        stream.cancelled = current
+    elif phase == "credential":
+
+        def credential() -> SecretStr:
+            block()
+            return original_resolve()
+
+        stream.resolve = credential
+    else:
+        stream.operation("close", None)
+        release.set()
+
+    def run() -> None:
+        try:
+            stream.operation("http_open", boundary["payload"])
+        except ProviderBoundaryError as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        if phase != "before-start":
+            assert entered.wait(1)
+            stream.operation("close", None)
+    finally:
+        release.set()
+        worker.join(1)
+    assert not worker.is_alive() and len(errors) == 1
+    assert errors[0].code == "provider_cancelled" and not errors[0].outcome_unknown
+    assert "send" not in boundary["events"]
+    assert boundary["events"].count("tls") == boundary["events"].count("close")

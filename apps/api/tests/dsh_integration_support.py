@@ -320,6 +320,12 @@ class MemoryAnalystRepository:
             None,
         )
 
+    def has_open_turn(self, conversation_id: UUID) -> bool:
+        return any(
+            turn.conversation_id == conversation_id and turn.status in ("accepted", "generating")
+            for turn in self.state.data["turns"].values()
+        )
+
     def save_turn(
         self, turn: StoredAnalystTurn, expected: int, message: AnalystMessage | None = None
     ) -> None:

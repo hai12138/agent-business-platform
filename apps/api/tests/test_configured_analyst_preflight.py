@@ -18,6 +18,7 @@ from agent_platform_api.analyst.domain import AnalystError, AnalystMessageReques
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.errors import RevisionConflict
+from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_credentials.api import get_service, get_subject, router
 from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.provider_execution.domain import ExecutionError
@@ -170,16 +171,34 @@ def test_accepted_turn_with_retained_job_cannot_restart(runtime: MemoryRuntime) 
 
 def test_historical_accepted_turn_with_newer_message_is_rejected(runtime: MemoryRuntime) -> None:
     conversation, turn = runtime.case.start_turn()
-    with runtime.case.access.authenticated(FIXTURE_TOKEN):
-        runtime.case.analyst.send(
-            conversation.id,
-            AnalystMessageRequest(
-                expected_conversation_revision=conversation.revision,
-                expected_business_revision=1,
-                idempotency_key="synthetic-later-message",
-                text="A newer fictional question",
-            ),
-        )
+    # A retained pre-single-open-turn history remains a valid negative fixture.
+    # Construct those old rows through the repository; new send now rejects them.
+    request = AnalystMessageRequest(
+        expected_conversation_revision=conversation.revision,
+        expected_business_revision=1,
+        idempotency_key="synthetic-later-message",
+        text="A newer fictional question",
+    )
+    later = turn.model_copy(
+        update={
+            "id": uuid4(),
+            "message_id": uuid4(),
+            "request": request,
+            "input_hash": snapshot_hash(request.model_dump(mode="json")),
+        }
+    )
+    original_message = runtime.case.analyst.repository.messages(conversation.id)[0]
+    runtime.case.analyst.repository.save_turn(
+        later,
+        0,
+        original_message.model_copy(
+            update={
+                "id": later.message_id,
+                "turn_id": later.id,
+                "text": request.text,
+            }
+        ),
+    )
     before = deepcopy(runtime.case.state.data)
     with pytest.raises(AnalystError, match="analyst_turn_context_conflict"):
         preflight(runtime, conversation.id, turn.id)

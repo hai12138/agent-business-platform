@@ -1,5 +1,9 @@
 # Unified TEST model configuration
 
+CR-S6-ANALYST-CORE-002 supersedes Analyst use of saved probe/Agent limits: see
+`business-analyst-core.v2.md`. Probe defaults and published-Agent policy remain intact;
+optional qualification `analyst_execution_profile` reports the effective Analyst profile.
+
 Authority: CR-S6-MODEL-FORM-002. This supplements legacy metadata/credential routes;
 it does not change historical revisions or automatically migrate an installation.
 

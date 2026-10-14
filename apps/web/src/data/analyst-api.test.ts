@@ -213,6 +213,43 @@ function providerTurn(kind:'real_provider'|'synthetic_transport'|null='synthetic
  return {...accepted,status:kind===null?'generating':'questions',revision:kind===null?2:3,execution_kind:'provider_execution',job,evidence_kind:kind,questions:kind===null?[]:response.questions,result_hash:kind===null?null:'d'.repeat(64),provider_result:result,provider_result_canonical:result===null?null:JSON.stringify(result)};
 }
 
+it('preserves a pending proposal as bounded non-authoritative context without replacing the Draft',async()=>{
+ const fixture=providerTurn(null),pending={id:proposalId,business_id:businessId,base_revision:1,status:'pending',interview:pendingProposal.interview};
+ Object.assign(fixture.job.context,{pending_proposal:pending});fixture.job.context_canonical=JSON.stringify(fixture.job.context);
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId),decoded=await new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId);
+ if(decoded.execution_kind!=='provider_execution')throw new Error('Wrong receipt variant');
+ expect(decoded.job.context.pending_proposal).toEqual(pending);expect(decoded.job.context.authoritative_draft.metadata.purpose).toBe(startRequest.goal);
+});
+it.each(['foreign business','stale revision','confirmed','unexpected field','empty operations'])('rejects invalid pending proposal context: %s',async fault=>{
+ const fixture=providerTurn(null),pending={id:proposalId,business_id:businessId,base_revision:1,status:'pending',interview:structuredClone(pendingProposal.interview)};
+ if(fault==='foreign business')pending.business_id=ownerId;if(fault==='stale revision')pending.base_revision=2;if(fault==='confirmed')pending.status='confirmed';if(fault==='unexpected field')Object.assign(pending,{trusted:true});if(fault==='empty operations')pending.interview.operations=[];
+ Object.assign(fixture.job.context,{pending_proposal:pending});fixture.job.context_canonical=JSON.stringify(fixture.job.context);
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ await expect(new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId)).rejects.toMatchObject({code:'validation'});
+});
+it('accepts the bounded larger Analyst result envelope without weakening its canonical relationship',async()=>{
+ const fixture=providerTurn(),response={kind:'interview',interview:{statement:'Large synthetic structured result',operations:Array.from({length:50},()=>({kind:'set_metadata',value:{name:'Synthetic',purpose:'x'.repeat(3000)}}))}};
+ const result={...fixture.provider_result!,response,output_canonical:JSON.stringify({output:response})};
+ const payload={...fixture,status:'proposal',questions:[],proposal_id:proposalId,provider_result:result,provider_result_canonical:JSON.stringify(result)};
+ expect(result.output_canonical.length).toBeGreaterThan(32768);expect(payload.provider_result_canonical.length).toBeGreaterThan(131072);
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId),decoded=await new AnalystHttpRepository({request:async()=>payload}).turn(owner,turnId);
+ if(decoded.execution_kind!=='provider_execution')throw new Error('Wrong receipt variant');
+ expect(decoded.provider_result?.output_canonical).toBe(result.output_canonical);
+ result.output_canonical=JSON.stringify({output:{kind:'questions',questions:['Forged']}});payload.provider_result_canonical=JSON.stringify(result);
+ await expect(new AnalystHttpRepository({request:async()=>payload}).turn(owner,turnId)).rejects.toMatchObject({code:'validation'});
+});
+it.each(['output','result'])('rejects a valid JSON %s envelope above its explicit transport projection cap',async kind=>{
+ const fixture=providerTurn();if(kind==='output')fixture.provider_result!.output_canonical+=' '.repeat(327680);fixture.provider_result_canonical=JSON.stringify(fixture.provider_result);if(kind==='result')fixture.provider_result_canonical+=' '.repeat(2097152);
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ await expect(new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId)).rejects.toMatchObject({code:'validation'});
+});
+it('cancels the exact provider Turn via HTTP and preserves the unknown readback without invoking again',async()=>{
+ const original=providerTurn(null),cancelled={...original,status:'cancelled',revision:3},writes:unknown[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{const path=String(input);if(init?.method==='POST'){expect(path).toMatch(/\/cancel$/);writes.push(JSON.parse(String(init.body)));return Response.json(cancelled);}return Response.json(path.endsWith('/execution-status')?{conversation_id:conversationId,turn_id:turnId,turn_revision:3,execution_state:'unknown',diagnostic_code:'timeout',completed_at:timestamp}:path.endsWith('/turns/'+turnId)?cancelled:conversation);}));
+ const owner=await repository.get(conversationId);const retained=await repository.cancel(owner,turnId,{expected_conversation_revision:1,expected_turn_revision:2});
+ const fresh=await repository.turn(owner,turnId);expect(fresh).toEqual(retained);expect(await repository.executionStatus(owner,fresh)).toMatchObject({execution_state:'unknown',diagnostic_code:'timeout',turn_revision:3});expect(writes).toEqual([{expected_conversation_revision:1,expected_turn_revision:2}]);
+});
+
 it.each(['real_provider','synthetic_transport',null] as const)('preserves the actual Provider receipt kind %s without relabeling legacy evidence',async kind=>{
  const fixture=providerTurn(kind),repo=new AnalystHttpRepository({request:async()=>fixture});
  const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);

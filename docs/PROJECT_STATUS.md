@@ -2,6 +2,23 @@
 
 ## Current record — 2026-10-14
 
+The Human approved [Analyst core offline closure](tasks/S6-analyst-core-offline-20261014.md)
+and CR-S6-ANALYST-CORE-002: published-Agent strategy/consumption limits do not restrict
+Business Analyst; it requests the selected model's highest supported reasoning. Codex
+owns both frontend and backend. Base is `bbb394f`; implementation and isolated offline
+verification are **PASS_WITH_LIMITATIONS**. The final pinned-DSH/synthetic-SSE/real-PG
+chain passed questions → full workflow/form Proposal → explicit confirmation → Draft
+revision 2. After disposable PostgreSQL restart a fresh application process read the
+same Draft hash, confirmed Proposal and unchanged three ledger records. Exact invalid
+Proposal domain rejection now ends failed without an endless generating state; it
+does not hide authority/storage/version failures. No live load/restart, real request,
+quota/account change or activation renewal occurred. The previous activation is expired.
+The [minimum load plan](tasks/S6-analyst-core-minimal-load-plan-20261014.md) is a future
+review item only. Preserve W04 and main-repository changes. Real Proposal/confirmation/
+Draft/restart acceptance remains unproven until explicitly tested with the supplier.
+
+## Previous stream-terminal record — 2026-10-14
+
 The [DSH stream terminal investigation](tasks/S6-dsh-stream-terminal-20261014.md)
 follows the Human's next explicit saved-Turn invocation. It received HTTP 200 after
 4.3 seconds, then a current-state TimeoutError near the unchanged 30-second total

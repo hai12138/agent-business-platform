@@ -8,6 +8,8 @@ import { verifySandbox } from './os-proof.mjs'
 
 const LIMIT = 524288
 const RESPONSE_LIMIT = 262144
+const STREAM_CHUNK = 32768
+const STREAM_LIMIT = 16 * 1024 * 1024
 const [bundle, bundleHash, python, indexPath] = process.argv.slice(2)
 const output = value => process.stdout.write(JSON.stringify(value) + '\n')
 const terminalOutput = value => new Promise((resolve, reject) => {
@@ -77,6 +79,53 @@ function hostResponse(value) {
   })
 }
 
+async function streamedHostResponse(payload, signal) {
+  let opened, sequence = 0, size = 0, stopped = false
+  const close = async () => {
+    if (stopped) return
+    stopped = true
+    signal.removeEventListener('abort', onAbort)
+    const reason = signal.reason?.code === 'LLM_STREAM_IDLE_TIMEOUT' ? 'timeout' : 'cancelled'
+    await ask('http_cancel', { ...(opened ? { stream_id: opened.stream_id } : {}), reason })
+  }
+  const onAbort = () => { void close() }
+  if (signal.aborted) throw new Error('host_stream_cancelled')
+  const opening = ask('http_open', payload)
+  signal.addEventListener('abort', onAbort, { once: true })
+  opened = await opening
+  if (!keys(opened, ['status', 'content_type', 'stream_id'])
+    || !Number.isSafeInteger(opened.status) || opened.status < 200 || opened.status > 599
+    || typeof opened.content_type !== 'string' || opened.content_type.length > 128 || /[\r\n]/.test(opened.content_type)
+    || typeof opened.stream_id !== 'string' || !/^[a-f0-9-]{36}$/i.test(opened.stream_id)) throw new Error('host_response_invalid')
+  if (signal.aborted || stopped) { await close(); throw new Error('host_stream_cancelled') }
+  const stream = new ReadableStream({
+    async pull(controller) {
+      try {
+        if (stopped || signal.aborted) throw new Error('host_stream_cancelled')
+        const value = await ask('http_read', { stream_id: opened.stream_id, sequence })
+        if (!keys(value, ['sequence', 'chunk_base64', 'done']) || value.sequence !== sequence
+          || typeof value.done !== 'boolean' || typeof value.chunk_base64 !== 'string'
+          || value.chunk_base64.length > Math.ceil(STREAM_CHUNK / 3) * 4
+          || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value.chunk_base64)) throw new Error('host_chunk_invalid')
+        const bytes = Buffer.from(value.chunk_base64, 'base64')
+        if (bytes.length > STREAM_CHUNK || bytes.toString('base64') !== value.chunk_base64
+          || bytes.length === 0 && !value.done) throw new Error('host_chunk_invalid')
+        size += bytes.length
+        if (size > STREAM_LIMIT || stopped || signal.aborted) throw new Error('host_stream_limit')
+        sequence++
+        if (bytes.length) controller.enqueue(bytes)
+        if (value.done) {
+          stopped = true
+          signal.removeEventListener('abort', onAbort)
+          controller.close()
+        }
+      } catch (error) { void close(); controller.error(error) }
+    },
+    cancel: close,
+  }, { highWaterMark: 1 })
+  return new Response(stream, { status: opened.status, headers: { 'content-type': opened.content_type } })
+}
+
 try {
   if (![bundle, python, indexPath].every(value => typeof value === 'string' && isAbsolute(value))
     || !/^[a-f0-9]{64}$/.test(bundleHash ?? '')) throw new Error('configuration_invalid')
@@ -112,7 +161,9 @@ try {
       },
       signal: abort.signal, indexPath, userId: message.request.snapshot.owner_id,
       analystCommand: [python, join(dirname(fileURLToPath(import.meta.url)), 'validate_analyst.py')],
-    }, async payload => hostResponse(await ask('http', payload)))
+    }, async (payload, signal) => message.request.snapshot.reasoning_effort === 'max'
+      ? streamedHostResponse(payload, signal)
+      : hostResponse(await ask('http', payload)))
     await terminalOutput({ type: 'result', receipt })
   } catch (error) {
     const code = ['invalid_config', 'timeout', 'cancelled'].includes(error?.code) ? error.code : 'internal_error'

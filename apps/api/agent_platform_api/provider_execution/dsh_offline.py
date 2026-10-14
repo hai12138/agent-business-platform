@@ -9,12 +9,15 @@ import hashlib
 import hmac
 import json
 import os
+import queue
 import re
 import selectors
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable
+from contextvars import copy_context
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -117,6 +120,7 @@ class _DshExecutionTransport:
         self.last_observation = None
         self.cleanup_status = "not_started"
         config, options = admission.configuration, admission.configuration.deepseek
+        analyst_max = getattr(config, "execution_profile", None) == "business-analyst-max/1"
         if (
             config.protocol != "deepseek-chat/1"
             or options is None
@@ -126,11 +130,15 @@ class _DshExecutionTransport:
             or not isinstance(context, dict)
             or claim.context_hash != snapshot_hash(cast(dict[str, object], context))
             or (claim.source == "analyst_job") != (admission.business_id is not None)
+            or analyst_max
+            and claim.source != "analyst_job"
         ):
             raise ProviderBoundaryError("provider_configuration_invalid")
         if options.price_valid_until <= datetime.now(UTC):
             raise ProviderBoundaryError("provider_price_unavailable")
-        if _cost(options, CONTEXT_TOKEN_CEILING, options.max_tokens) > config.max_cost_minor_units:
+        if not analyst_max and (
+            _cost(options, CONTEXT_TOKEN_CEILING, options.max_tokens) > config.max_cost_minor_units
+        ):
             raise ProviderBoundaryError("provider_budget_insufficient")
         purpose = "connection_probe" if claim.source == "connection_test" else "analyst_generation"
         snapshot: dict[str, JsonValue] = {
@@ -147,7 +155,7 @@ class _DshExecutionTransport:
             "timeout_ms": config.timeout_seconds * 1000,
             "max_output_tokens": options.max_tokens,
             "retry_limit": 0,
-            "reasoning_effort": "off",
+            "reasoning_effort": "max" if analyst_max else "off",
             "wire_stream": True,
         }
         request: dict[str, JsonValue] = {
@@ -162,7 +170,8 @@ class _DshExecutionTransport:
         }
         end = entered + config.timeout_seconds
         handler = self._http_handler(admission, resolve, cancelled, end)
-        receipt = self._exchange(request, resolve, cancelled, end, http=handler)
+        stream = self._stream_handler(admission, resolve, cancelled, end) if analyst_max else None
+        receipt = self._exchange(request, resolve, cancelled, end, http=handler, stream=stream)
         if time.monotonic() >= entered + config.timeout_seconds:
             raise ProviderBoundaryError("provider_timeout", outcome_unknown=True)
         self.last_observation = {
@@ -217,17 +226,23 @@ class _DshExecutionTransport:
             cast(int, total),
         )
         prompt = uncached + cached
+        reasoning = usage.get("reasoning_tokens")
         if (
             prompt + completion != total
             or total > CONTEXT_TOKEN_CEILING
             or completion > options.max_tokens
             or usage.get("cache_write_tokens") not in (None, 0)
-            or usage.get("reasoning_tokens") not in (None, 0)
+            or (
+                reasoning is not None
+                and (not _count(reasoning) or cast(int, reasoning) > completion)
+            )
+            or not analyst_max
+            and reasoning not in (None, 0)
             or options.price_valid_until <= datetime.now(UTC)
         ):
             raise ProviderBoundaryError("provider_usage_unproven", outcome_unknown=True)
         cost = _cost(options, prompt, completion)
-        if cost > config.max_cost_minor_units:
+        if not analyst_max and cost > config.max_cost_minor_units:
             raise ProviderBoundaryError("provider_usage_unproven", outcome_unknown=True)
         if cancelled():
             raise ProviderBoundaryError("provider_cancelled", outcome_unknown=True)
@@ -250,6 +265,15 @@ class _DshExecutionTransport:
     ) -> Callable[[JsonValue], JsonValue] | None:
         return None
 
+    def _stream_handler(
+        self,
+        admission: ProviderAdmission,
+        resolve: Callable[[], SecretStr],
+        cancelled: Callable[[], bool],
+        deadline: float,
+    ) -> Callable[[str, JsonValue], JsonValue] | None:
+        return None
+
     def _start_frame(self, request: dict[str, JsonValue]) -> dict[str, JsonValue]:
         return {"type": "start", "request": request, "fixture": self.fixture}
 
@@ -267,6 +291,7 @@ class _DshExecutionTransport:
         deadline: float,
         *,
         http: Callable[[JsonValue], JsonValue] | None = None,
+        stream: Callable[[str, JsonValue], JsonValue] | None = None,
     ) -> dict[str, JsonValue]:
         validation = self.runner.parent
         profile = validation / "deny-network.sb"
@@ -302,6 +327,15 @@ class _DshExecutionTransport:
         timed_out = False
         child = None
         selector = selectors.DefaultSelector()
+        read_jobs: queue.Queue[tuple[int, str, JsonValue] | None] = queue.Queue(maxsize=1)
+        read_results: queue.Queue[tuple[int, JsonValue, BaseException | None]] = queue.Queue(
+            maxsize=1
+        )
+        reader: threading.Thread | None = None
+        reader_stopped = threading.Event()
+        wake_read: int | None = None
+        pending_pull = False
+        frame_limit = 1048576 if stream is not None else _LIMIT
         try:
             child = subprocess.Popen(
                 command,
@@ -315,10 +349,39 @@ class _DshExecutionTransport:
             os.set_blocking(child.stdin.fileno(), False)
             os.set_blocking(child.stdout.fileno(), False)
             pending = bytearray(_encoded(self._start_frame(request)))
-            if len(pending) > _LIMIT:
+            if len(pending) > frame_limit:
                 raise ProviderBoundaryError("provider_configuration_invalid")
             selector.register(child.stdin, selectors.EVENT_WRITE)
             selector.register(child.stdout, selectors.EVENT_READ)
+            if stream is not None:
+                wake_read, wake_write = os.pipe()
+                os.set_blocking(wake_read, False)
+                selector.register(wake_read, selectors.EVENT_READ)
+                context = copy_context()
+
+                def read_stream() -> None:
+                    try:
+                        while not reader_stopped.is_set() and (job := read_jobs.get()) is not None:
+                            identity, operation, payload = job
+                            value: JsonValue = None
+                            failure: BaseException | None = None
+                            try:
+                                assert stream is not None
+                                value = stream(operation, payload)
+                            except BaseException as error:
+                                failure = error
+                            read_results.put_nowait((identity, value, failure))
+                            try:
+                                os.write(wake_write, b"x")
+                            except OSError:
+                                return
+                    finally:
+                        os.close(wake_write)
+
+                reader = threading.Thread(
+                    target=lambda: context.run(read_stream), daemon=True, name="dsh-stream-read"
+                )
+                reader.start()
             incoming = bytearray()
             ready = False
             checked = 0.0
@@ -328,7 +391,9 @@ class _DshExecutionTransport:
                     raise ProviderBoundaryError(
                         "provider_timeout", outcome_unknown=sends == 1 or credential_released
                     )
-                if now - checked >= 0.1:
+                if stream is not None:
+                    stream("poll", None)
+                elif now - checked >= 0.1:
                     checked = now
                     if cancelled():
                         raise ProviderBoundaryError(
@@ -336,6 +401,16 @@ class _DshExecutionTransport:
                         )
                 events = selector.select(min(0.05, deadline - now))
                 for event, _mask in events:
+                    if wake_read is not None and event.fileobj == wake_read:
+                        os.read(wake_read, 1)
+                        identity, value, failure = read_results.get_nowait()
+                        pending_pull = False
+                        if failure is not None:
+                            raise failure
+                        pending.extend(_encoded({"type": "reply", "id": identity, "value": value}))
+                        if child.stdin not in [key.fileobj for key in selector.get_map().values()]:
+                            selector.register(child.stdin, selectors.EVENT_WRITE)
+                        continue
                     if event.fileobj is child.stdin:
                         count = os.write(child.stdin.fileno(), pending)
                         del pending[:count]
@@ -349,7 +424,7 @@ class _DshExecutionTransport:
                             outcome_unknown=sends == 1 or credential_released,
                         )
                     incoming.extend(chunk)
-                    if len(incoming) > _LIMIT:
+                    if len(incoming) > frame_limit:
                         raise ProviderBoundaryError(
                             "provider_response_unproven",
                             outcome_unknown=sends == 1 or credential_released,
@@ -368,13 +443,29 @@ class _DshExecutionTransport:
                             ready = True
                         elif kind == "callback" and ready:
                             operation = message.get("operation")
-                            value: JsonValue
+                            value = None
                             if operation == "current":
                                 value = not cancelled()
                             elif operation == "credential":
                                 value = self._child_credential(resolve)
                             elif operation == "http" and http is not None and sends == 1:
                                 value = http(message.get("payload"))
+                            elif (
+                                operation in {"http_open", "http_read", "http_cancel"}
+                                and stream is not None
+                                and sends == 1
+                            ):
+                                if operation in {"http_open", "http_read"}:
+                                    if pending_pull or type(message.get("id")) is not int:
+                                        raise ProviderBoundaryError(
+                                            "provider_response_unproven", outcome_unknown=True
+                                        )
+                                    pending_pull = True
+                                    read_jobs.put_nowait(
+                                        (message["id"], operation, message.get("payload"))
+                                    )
+                                    continue
+                                value = stream(operation, message.get("payload"))
                             else:
                                 raise ProviderBoundaryError(
                                     "provider_response_unproven",
@@ -448,6 +539,22 @@ class _DshExecutionTransport:
             ) from None
         finally:
             selector.close()
+            reader_stopped.set()
+            stream_cleanup_failed = False
+            if stream is not None:
+                try:
+                    stream("close", None)
+                except Exception:
+                    stream_cleanup_failed = True
+                try:
+                    read_jobs.put_nowait(None)
+                except queue.Full:
+                    pass
+            if reader is not None and reader.ident is not None:
+                reader.join(timeout=max(0.0, deadline - time.monotonic()))
+                stream_cleanup_failed = stream_cleanup_failed or reader.is_alive()
+            if wake_read is not None:
+                os.close(wake_read)
             if child is not None:
                 try:
                     self.cleanup_status = _finish_process(
@@ -464,7 +571,10 @@ class _DshExecutionTransport:
                                 self.cleanup_status = "cleanup_unproven"
                     if self.last_observation is not None:
                         self.last_observation["cleanup_status"] = self.cleanup_status
-                if self.cleanup_status in {"signal_denied", "cleanup_unproven"}:
+                if stream_cleanup_failed or self.cleanup_status in {
+                    "signal_denied",
+                    "cleanup_unproven",
+                }:
                     # Cleanup still blocks every result; retain a proven timeout cause
                     # separately from the unproven process exit, without permitting retry.
                     raise ProviderBoundaryError(

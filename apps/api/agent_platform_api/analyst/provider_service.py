@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from agent_platform_api.business.errors import RevisionConflict
+from agent_platform_api.business.errors import ModelingError, RevisionConflict
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
 
@@ -14,12 +14,12 @@ from .domain import (
     AnalystError,
     AnalystMessage,
     AnalystTurn,
+    PendingAnalystProposal,
     ProviderAnalystContext,
     ProviderAnalystJob,
     ProviderAnalystResult,
     ProviderAnalystTurn,
     Questions,
-    StoredAnalystTurn,
 )
 from .service import AnalystService
 
@@ -40,12 +40,35 @@ class ProviderAnalystService:
         messages = self.repository.context_messages(conversation.id, turn.message_id, 100)
         if not messages or messages[-1].id != turn.message_id:
             raise AnalystError("analyst_message_not_found")
+        pending = None
+        for message in reversed(messages):
+            if message.role != "assistant":
+                continue
+            prior = self.repository.turn(conversation.id, message.turn_id)
+            if prior.status != "proposal" or prior.proposal_id is None:
+                continue
+            proposal = self.modeling.get_proposal(business.id, prior.proposal_id)
+            if (
+                proposal.status == "pending"
+                and proposal.business_id == business.id
+                and proposal.base_revision == business.revision
+                and proposal.actor_id == conversation.owner_id
+                and proposal.created_at <= turn.created_at
+            ):
+                pending = PendingAnalystProposal(
+                    id=proposal.id,
+                    business_id=business.id,
+                    base_revision=proposal.base_revision,
+                    interview=proposal.interview,
+                )
+                break
         return ProviderAnalystContext(
             business_id=business.id,
             business_revision=business.revision,
             authoritative_draft=business.blueprint,
             message=messages[-1],
             conversation_history=messages,
+            pending_proposal=pending,
         )
 
     def prepare(
@@ -154,13 +177,20 @@ class ProviderAnalystService:
                 "\n".join(result.response.questions),
             )
         else:
-            proposal = self.modeling.propose(
-                business.id,
-                business.revision,
-                result.response.interview,
-                actor_id=conversation.owner_id,
-                trace_id=trace,
-            )
+            try:
+                proposal = self.modeling.propose(
+                    business.id,
+                    business.revision,
+                    result.response.interview,
+                    actor_id=conversation.owner_id,
+                    trace_id=trace,
+                )
+            except ModelingError as error:
+                if type(error) is not ModelingError or error.args != ("invalid_proposal",):
+                    raise
+                # Domain validation rejected this exact output before storing a
+                # Proposal. The passed provider receipt remains accurate and intact.
+                return self.fail(conversation, turn_id, turn.job, trace)
             questions, proposal_id, text = (), proposal.id, result.response.interview.statement
         now = datetime.now(UTC)
         completed = ProviderAnalystTurn.model_validate(
@@ -204,7 +234,7 @@ class ProviderAnalystService:
         turn_id: UUID,
         job: ProviderAnalystJob,
         trace: UUID,
-    ) -> StoredAnalystTurn:
+    ) -> ProviderAnalystTurn:
         job = ProviderAnalystJob.model_validate(job.model_dump())
         turn = self.repository.turn(conversation.id, turn_id)
         if not isinstance(turn, ProviderAnalystTurn) or turn.job != job:
