@@ -1,6 +1,21 @@
 # Project Status
 
-## Current record — 2026-10-13
+## Current record — 2026-10-14
+
+The Human-approved [local DSH deployment](tasks/S6-dsh-local-deployment-20261014.md)
+is loaded: the minimum API candidate based on `5afde05` and the single connection
+component passed live health/resource checks. The API explicitly selects DSH and
+temporary development access; Business generation remains closed. No migration,
+quota replenishment, real role grant or agent-triggered model request occurred.
+
+The authorized one-click connection window is 2026-10-14 09:07:49–10:07:49
+Asia/Shanghai, at most CNY 2.11. Platform allocatable balance is CNY 17.89; the old
+CNY 2.11 allocation remains retained. The window expires without automatic renewal.
+The Human must refresh the page and perform the one click. Authenticated browser
+acceptance and the real connection result remain pending; the in-app preview's
+certificate is untrusted and no warning was bypassed.
+
+## Previous candidate record — 2026-10-13
 
 The newest candidate is [DSH page connection](tasks/S6-dsh-page-connection-20261013.md).
 The real DSH/host transport is now explicitly selectable in the existing page backend;
