@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -45,6 +45,8 @@ class ProviderStage(StrEnum):
     VALIDATION_FAILED = "validation_failed"
     RECEIPT_COMMITTED = "receipt_committed"
     RECEIPT_WRITE_FAILED = "receipt_write_failed"
+    DSH_RECEIPT_RECEIVED = "dsh_receipt_received"
+    DSH_BOUNDARY_REJECTED = "dsh_boundary_rejected"
 
 
 class FailureClass(StrEnum):
@@ -60,6 +62,115 @@ class FailureClass(StrEnum):
     STORAGE_ERROR = "storage_error"
 
 
+# Local bridge vocabulary only. Never accept arbitrary upstream codes or exception text.
+_DSH_VALUES = {
+    "error_stage": frozenset(
+        {
+            "configuration",
+            "dispatch",
+            "authorization",
+            "credential",
+            "http",
+            "stream",
+            "content",
+            "usage",
+            "receipt",
+        }
+    ),
+    "error_code": frozenset(
+        {
+            "invalid_config",
+            "idempotency_conflict",
+            "duplicate_in_flight",
+            "state_changed",
+            "credential_missing",
+            "credential_invalid",
+            "cancelled",
+            "timeout",
+            "internal_error",
+            "auth_rejected",
+            "quota_exceeded",
+            "rate_limited",
+            "invalid_request",
+            "provider_server_error",
+            "incomplete_response",
+            "transport_error",
+            "invalid_content",
+            "usage_invalid",
+            "usage_unavailable",
+        }
+    ),
+    "transport_state": frozenset({"not_sent", "rejected", "complete", "unknown"}),
+    "content_state": frozenset({"not_checked", "probe_ok", "analyst_valid", "invalid"}),
+    "usage_state": frozenset({"reported", "unavailable", "invalid"}),
+    "finish_reason": frozenset({"stop", "tool_calls", "max_tokens", "cancelled", "error"}),
+    "cleanup_status": frozenset(
+        {
+            "not_started",
+            "natural_exit",
+            "terminated",
+            "signal_denied",
+            "cleanup_unproven",
+        }
+    ),
+}
+_DSH_BOUNDARY_CODES = frozenset(
+    {
+        "provider_configuration_invalid",
+        "provider_price_unavailable",
+        "provider_budget_insufficient",
+        "provider_invalid_key",
+        "provider_rejected",
+        "provider_timeout",
+        "provider_response_unproven",
+        "provider_response_too_large",
+        "provider_usage_unproven",
+        "provider_cancelled",
+        "provider_credential_unavailable",
+        "provider_duplicate_dispatch",
+        "provider_offline_credential_rejected",
+        "provider_offline_pin_invalid",
+        "provider_offline_cleanup_unproven",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DshReceiptDiagnostic:
+    """Finite receipt facts, not a retained provider receipt or a public result DTO."""
+
+    error_stage: str | None = None
+    error_code: str | None = None
+    error_http_status: int | None = None
+    transport_state: str | None = None
+    content_state: str | None = None
+    usage_state: str | None = None
+    finish_reason: str | None = None
+    dispatch_count: int | None = None
+    cleanup_status: str | None = None
+
+    def __post_init__(self) -> None:
+        for name, allowed in _DSH_VALUES.items():
+            value = getattr(self, name)
+            if value is not None and (type(value) is not str or value not in allowed):
+                raise ValueError("invalid_dsh_observation")
+        if self.error_http_status is not None and (
+            type(self.error_http_status) is not int or not 100 <= self.error_http_status <= 599
+        ):
+            raise ValueError("invalid_dsh_observation")
+        if self.dispatch_count is not None and (
+            type(self.dispatch_count) is not int or self.dispatch_count not in (0, 1)
+        ):
+            raise ValueError("invalid_dsh_observation")
+
+    def projection(self) -> dict[str, str | int]:
+        return {
+            "dsh_" + field.name: value
+            for field in fields(self)
+            if (value := getattr(self, field.name)) is not None
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderStageEvent:
     claim_id: UUID
@@ -69,6 +180,8 @@ class ProviderStageEvent:
     failure_class: FailureClass
     elapsed_ms: int
     http_status: int | None = None
+    dsh: DshReceiptDiagnostic | None = None
+    boundary_code: str | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -82,6 +195,12 @@ class ProviderStageEvent:
             or not 0 <= self.elapsed_ms <= MAX_ELAPSED_MS
             or self.http_status is not None
             and (type(self.http_status) is not int or not 100 <= self.http_status <= 599)
+            or self.dsh is not None
+            and type(self.dsh) is not DshReceiptDiagnostic
+            or self.boundary_code is not None
+            and (
+                type(self.boundary_code) is not str or self.boundary_code not in _DSH_BOUNDARY_CODES
+            )
         ):
             raise ValueError("invalid_provider_observation")
 
@@ -96,6 +215,10 @@ class ProviderStageEvent:
         }
         if self.http_status is not None:
             value["http_status"] = self.http_status
+        if self.dsh is not None:
+            value.update(self.dsh.projection())
+        if self.boundary_code is not None:
+            value["boundary_code"] = self.boundary_code
         return value
 
 
@@ -130,6 +253,9 @@ class ObservedCall:
         stage: ProviderStage,
         failure_class: FailureClass = FailureClass.NONE,
         http_status: int | None = None,
+        *,
+        dsh: DshReceiptDiagnostic | None = None,
+        boundary_code: str | None = None,
     ) -> None:
         if self._observer is None or self._ids is None:
             return
@@ -142,6 +268,8 @@ class ObservedCall:
                 failure_class,
                 int((time.monotonic() - self._started) * 1000),
                 http_status,
+                dsh,
+                boundary_code,
             )
             self._failure_seen |= failure_class is not FailureClass.NONE
             self._validated |= stage is ProviderStage.RESPONSE_VALIDATED
@@ -189,6 +317,58 @@ def observe_failure(
     call = _call.get()
     if call is not None:
         call.fail(stage, failure_class, http_status)
+
+
+def observe_dsh_receipt(receipt: object, cleanup: object) -> None:
+    """Opt-in projection; unknown fields/values are omitted, never stringified."""
+    call = _call.get()
+    if call is None or type(receipt) is not dict:
+        return
+    try:
+        error = receipt.get("error")
+        error = error if type(error) is dict else {}
+        raw = {
+            "error_stage": error.get("stage"),
+            "error_code": error.get("code"),
+            "transport_state": receipt.get("transport_state"),
+            "content_state": receipt.get("content_state"),
+            "usage_state": receipt.get("usage_state"),
+            "finish_reason": receipt.get("finish_reason"),
+            "cleanup_status": cleanup,
+        }
+        allowed = {
+            key: value if type(value) is str and value in _DSH_VALUES[key] else None
+            for key, value in raw.items()
+        }
+        status, count = error.get("http_status"), receipt.get("dispatch_count")
+        diagnostic = DshReceiptDiagnostic(
+            **allowed,
+            error_http_status=status if type(status) is int and 100 <= status <= 599 else None,
+            dispatch_count=count if type(count) is int and count in (0, 1) else None,
+        )
+        call.emit(ProviderStage.DSH_RECEIPT_RECEIVED, dsh=diagnostic)
+    except Exception:
+        pass
+
+
+def observe_dsh_boundary(code: object, cleanup: object) -> None:
+    call = _call.get()
+    if call is None:
+        return
+    try:
+        diagnostic = DshReceiptDiagnostic(
+            cleanup_status=cleanup
+            if type(cleanup) is str and cleanup in _DSH_VALUES["cleanup_status"]
+            else None
+        )
+        # A diagnostic supplements the original classified failure; it must not suppress it.
+        call.emit(
+            ProviderStage.DSH_BOUNDARY_REJECTED,
+            dsh=diagnostic,
+            boundary_code=code if type(code) is str and code in _DSH_BOUNDARY_CODES else None,
+        )
+    except Exception:
+        pass
 
 
 def exception_class(stage: ProviderStage, error: Exception) -> FailureClass:

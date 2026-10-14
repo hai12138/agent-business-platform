@@ -14,11 +14,17 @@ from uuid import uuid4
 
 import pytest
 from dsh_integration_support import CountingTransport, IntegrationCase
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 
+from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_execution import dsh_offline
-from agent_platform_api.provider_execution.observer import ProviderStage, ProviderStageEvent
+from agent_platform_api.provider_execution.observer import (
+    ObservedCall,
+    ProviderStage,
+    ProviderStageEvent,
+    observing,
+)
 
 
 class Process:
@@ -214,9 +220,11 @@ def test_cleanup_failure_cannot_return_a_terminal_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cleanup: str
 ) -> None:
     adapter, process, signals = _cleanup_exchange(monkeypatch, tmp_path, cleanup, "result")
-    with pytest.raises(
-        ProviderBoundaryError, match="^provider_offline_cleanup_unproven$"
-    ) as caught:
+    sink = Capture()
+    with (
+        pytest.raises(ProviderBoundaryError, match="^provider_offline_cleanup_unproven$") as caught,
+        observing(ObservedCall(sink, uuid4(), uuid4(), uuid4())),
+    ):
         adapter._exchange(
             {"execution_id": "00000000-0000-4000-8000-000000000002"},
             lambda: SecretStr("synthetic-cleanup-only"),
@@ -227,6 +235,13 @@ def test_cleanup_failure_cannot_return_a_terminal_result(
     assert adapter.sent == 1 and adapter.cleanup_status == cleanup
     assert signals == [(process.pid, signal.SIGKILL)]
     assert adapter.last_observation == {"dispatch_count": 1, "cleanup_status": cleanup}
+    assert len(sink.events) == 1 and sink.events[0].stage is ProviderStage.DSH_RECEIPT_RECEIVED
+    assert {
+        key: value for key, value in sink.events[0].projection().items() if key.startswith("dsh_")
+    } == {
+        "dsh_dispatch_count": 1,
+        "dsh_cleanup_status": cleanup,
+    }
 
 
 class ExchangeProcess(Process):
@@ -241,6 +256,151 @@ class Capture:
 
     def observe(self, event: ProviderStageEvent) -> None:
         self.events.append(event)
+
+
+@pytest.mark.parametrize("sink_fails", [False, True])
+def test_rejected_dsh_receipt_preserves_only_finite_diagnostics_before_boundary_mapping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sink_fails: bool
+) -> None:
+    adapter, _process, _signals = _cleanup_exchange(
+        monkeypatch, tmp_path, "cleanup_unproven", "result"
+    )
+    case, sink = IntegrationCase(), Capture()
+    accepted, _command, execution = case.accept_probe(CountingTransport(adapter))
+    execution._observer = sink
+    canary = "synthetic-private-response-key-context"
+    if sink_fails:
+
+        def fails(event: ProviderStageEvent) -> None:
+            sink.events.append(event)
+            raise RuntimeError(canary)
+
+        monkeypatch.setattr(sink, "observe", fails)
+
+    def exchange(
+        request: dict[str, JsonValue], *_args: object, **_kwargs: object
+    ) -> dict[str, JsonValue]:
+        adapter.sent += 1
+        adapter.cleanup_status = "natural_exit"
+        return {
+            "contract": request["contract"],
+            "execution_id": request["execution_id"],
+            "source_id": request["source_id"],
+            "purpose": request["purpose"],
+            "snapshot_hash": snapshot_hash(cast(dict[str, object], request["snapshot"])),
+            "evidence_kind": "synthetic_transport",
+            "dispatch_count": 1,
+            "transport_state": "complete",
+            "content_state": "invalid",
+            "usage_state": "reported",
+            "finish_reason": "stop",
+            "error": {"stage": "content", "code": "invalid_content", "message": canary},
+            "output": canary,
+            "extra": canary,
+        }
+
+    monkeypatch.setattr(adapter, "_exchange", exchange)
+    result = case.credentials.run_once(accepted.id, uuid4())
+    assert result.status == "unknown" and adapter.sent == 1
+    stages = [event.stage.value for event in sink.events]
+    assert stages == [
+        "dispatch_entered",
+        "dsh_receipt_received",
+        "dsh_boundary_rejected",
+        "dispatch_failed",
+        "receipt_committed",
+    ]
+    receipt = sink.events[1].projection()
+    assert {key: value for key, value in receipt.items() if key.startswith("dsh_")} == {
+        "dsh_error_stage": "content",
+        "dsh_error_code": "invalid_content",
+        "dsh_dispatch_count": 1,
+        "dsh_transport_state": "complete",
+        "dsh_content_state": "invalid",
+        "dsh_usage_state": "reported",
+        "dsh_finish_reason": "stop",
+        "dsh_cleanup_status": "natural_exit",
+    }
+    assert sink.events[2].projection()["boundary_code"] == "provider_response_unproven"
+    assert canary not in json.dumps([event.projection() for event in sink.events])
+    assert len(case.state.data["claims"]) == len(case.state.data["completions"]) == 1
+
+
+@pytest.mark.parametrize("sink_fails", [False, True])
+def test_valid_dsh_receipt_preserves_success_once_even_if_diagnostic_sink_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sink_fails: bool
+) -> None:
+    adapter, _process, _signals = _cleanup_exchange(
+        monkeypatch, tmp_path, "cleanup_unproven", "result"
+    )
+    case, sink, transport = IntegrationCase(), Capture(), CountingTransport(adapter)
+    accepted, command, execution = case.accept_probe(transport)
+    execution._observer = sink
+    output = "synthetic-private-success-content"
+    if sink_fails:
+
+        def fails(event: ProviderStageEvent) -> None:
+            sink.events.append(event)
+            raise RuntimeError(output)
+
+        monkeypatch.setattr(sink, "observe", fails)
+
+    def exchange(
+        request: dict[str, JsonValue], *_args: object, **_kwargs: object
+    ) -> dict[str, JsonValue]:
+        adapter.sent += 1
+        adapter.cleanup_status = "natural_exit"
+        return {
+            "contract": request["contract"],
+            "execution_id": request["execution_id"],
+            "source_id": request["source_id"],
+            "purpose": request["purpose"],
+            "snapshot_hash": snapshot_hash(cast(dict[str, object], request["snapshot"])),
+            "evidence_kind": "synthetic_transport",
+            "dispatch_count": 1,
+            "transport_state": "complete",
+            "content_state": "probe_ok",
+            "usage_state": "reported",
+            "finish_reason": "stop",
+            "error": None,
+            "output": output,
+            "output_hash": snapshot_hash({"output": output}),
+            "usage": {
+                "input_uncached_tokens": 4,
+                "cache_read_tokens": 0,
+                "output_tokens": 2,
+                "total_tokens": 6,
+            },
+        }
+
+    monkeypatch.setattr(adapter, "_exchange", exchange)
+    result = case.credentials.run_once(accepted.id, uuid4())
+    receipt = case.ledger.completion(accepted.id)
+    assert result.status == "passed" and result.attempt_count == 1
+    assert receipt is not None and receipt.status == "passed"
+    assert (receipt.input_tokens, receipt.output_tokens) == (4, 2)
+    assert transport.calls == adapter.sent == 1
+    assert [event.stage.value for event in sink.events] == [
+        "dispatch_entered",
+        "dsh_receipt_received",
+        "response_validated",
+        "receipt_committed",
+    ]
+    assert {
+        key: value for key, value in sink.events[1].projection().items() if key.startswith("dsh_")
+    } == {
+        "dsh_dispatch_count": 1,
+        "dsh_transport_state": "complete",
+        "dsh_content_state": "probe_ok",
+        "dsh_usage_state": "reported",
+        "dsh_finish_reason": "stop",
+        "dsh_cleanup_status": "natural_exit",
+    }
+    assert output not in json.dumps([event.projection() for event in sink.events])
+    assert case.credentials.accept_test(case.registry_id, command, case.actor, uuid4()) == result
+    assert case.credentials.run_once(accepted.id, uuid4()) == result
+    assert transport.calls == adapter.sent == len(case.state.data["claims"]) == 1
+    assert len(case.state.data["completions"]) == 1 and len(sink.events) == 4
 
 
 @pytest.mark.parametrize("cleanup", ["signal_denied", "cleanup_unproven"])
@@ -271,18 +431,26 @@ def test_timeout_cleanup_records_unknown_with_timeout_without_retry(
     assert signals == [(process.pid, signal.SIGKILL)]
     assert [event.stage for event in sink.events] == [
         ProviderStage.DISPATCH_ENTERED,
+        ProviderStage.DSH_BOUNDARY_REJECTED,
         ProviderStage.DISPATCH_FAILED,
         ProviderStage.RECEIPT_COMMITTED,
     ]
     assert all(
         set(event.projection())
         == {"claim_id", "admission_id", "trace_id", "stage", "failure_class", "elapsed_ms"}
-        for event in sink.events
+        for event in (sink.events[0], *sink.events[2:])
     )
+    assert sink.events[1].projection() == {
+        **sink.events[0].projection(),
+        "stage": "dsh_boundary_rejected",
+        "elapsed_ms": sink.events[1].elapsed_ms,
+        "dsh_cleanup_status": cleanup,
+        "boundary_code": "provider_timeout",
+    }
     assert case.credentials.accept_test(case.registry_id, command, case.actor, uuid4()) == result
     assert case.credentials.run_once(accepted.id, uuid4()) == result
     assert transport.calls == adapter.sent == len(case.state.data["claims"]) == 1
-    assert len(case.state.data["completions"]) == 1 and len(sink.events) == 3
+    assert len(case.state.data["completions"]) == 1 and len(sink.events) == 4
 
 
 def _cleanup_exchange(

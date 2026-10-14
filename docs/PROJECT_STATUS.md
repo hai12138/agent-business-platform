@@ -2,6 +2,19 @@
 
 ## Current record — 2026-10-14
 
+The Human reported silent manual status reads and explicitly authorized real-interface
+debugging. [Read feedback](tasks/S6-analyst-read-feedback-20261014.md) is committed at
+`4dd8cf9`: visible manual-read loading/acknowledgements and 600-second bounded
+observation for the maximum-reasoning profile pass isolated browser/offline checks.
+[Finite DSH diagnostics](tasks/S6-dsh-finite-diagnostics-20261014.md) preserves only
+closed private receipt classifications before broad error mapping. Both recent real
+calls are complete unknown; counts are 12 admissions/claims/completions, no unfinished
+claim and no Proposal. Historical exact causes are not recoverable from existing
+observations. Minimum combined local load is being prepared; no agent real call has
+occurred. The original 16:38:59 Asia/Shanghai activation cutoff remains unchanged.
+
+## Previous Analyst core local load — 2026-10-14
+
 The Human approved the exact 19-artifact Analyst core load and API restart, and future
 minimum local deployments/API restarts after validated product changes. At 15:39
 Asia/Shanghai [S6-ANALYST-CORE-LOAD-01](tasks/S6-analyst-core-local-load-20261014.md)

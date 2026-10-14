@@ -30,6 +30,7 @@ from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_http import ProviderUsageResult
 
 from .domain import ProviderAdmission, ProviderClaim
+from .observer import observe_dsh_boundary, observe_dsh_receipt
 
 _LIMIT = 524288
 _PROFILE = "(version 1)\n(allow default)\n(deny network*)\n"
@@ -116,6 +117,20 @@ class _DshExecutionTransport:
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
+        try:
+            return self._run_claim(claim, admission, context, resolve, cancelled)
+        except ProviderBoundaryError as error:
+            observe_dsh_boundary(error.code, self.cleanup_status)
+            raise
+
+    def _run_claim(
+        self,
+        claim: ProviderClaim,
+        admission: ProviderAdmission,
+        context: JsonValue,
+        resolve: Callable[[], SecretStr],
+        cancelled: Callable[[], bool],
+    ) -> ProviderUsageResult:
         entered = time.monotonic()
         self.last_observation = None
         self.cleanup_status = "not_started"
@@ -172,6 +187,7 @@ class _DshExecutionTransport:
         handler = self._http_handler(admission, resolve, cancelled, end)
         stream = self._stream_handler(admission, resolve, cancelled, end) if analyst_max else None
         receipt = self._exchange(request, resolve, cancelled, end, http=handler, stream=stream)
+        observe_dsh_receipt(receipt, self.cleanup_status)
         if time.monotonic() >= entered + config.timeout_seconds:
             raise ProviderBoundaryError("provider_timeout", outcome_unknown=True)
         self.last_observation = {
@@ -575,6 +591,8 @@ class _DshExecutionTransport:
                     "signal_denied",
                     "cleanup_unproven",
                 }:
+                    if self.last_observation is not None:
+                        observe_dsh_receipt(self.last_observation, self.cleanup_status)
                     # Cleanup still blocks every result; retain a proven timeout cause
                     # separately from the unproven process exit, without permitting retry.
                     raise ProviderBoundaryError(

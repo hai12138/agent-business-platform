@@ -29,11 +29,14 @@ from agent_platform_api.provider_execution import transport as transport_module
 from agent_platform_api.provider_execution.domain import CONNECTION_PROBE, ExecutionError
 from agent_platform_api.provider_execution.observer import (
     MAX_ELAPSED_MS,
+    DshReceiptDiagnostic,
     FailureClass,
     ObservedCall,
     ProviderStage,
     ProviderStageEvent,
     observe,
+    observe_dsh_boundary,
+    observe_dsh_receipt,
     observing,
 )
 from agent_platform_api.provider_execution.transport import AdmittedHTTPStransport
@@ -433,6 +436,93 @@ def test_event_is_immutable_and_projection_has_only_closed_fields() -> None:
         setattr(event, field, SECRET)
 
 
+@pytest.mark.parametrize("sink_fails", [False, True])
+def test_dsh_projection_filters_unknown_fields_nested_material_and_wrong_numeric_types(
+    sink_fails: bool,
+) -> None:
+    sink = Capture(fails=sink_fails)
+    with observing(ObservedCall(sink, UUID(int=71), UUID(int=72), UUID(int=73))):
+        observe_dsh_receipt(
+            {
+                "error": {
+                    "stage": "http",
+                    "code": "rate_limited",
+                    "http_status": 429,
+                    "message": SECRET,
+                    "stack": SECRET,
+                },
+                "dispatch_count": 1,
+                "transport_state": "rejected",
+                "content_state": "not_checked",
+                "usage_state": "unavailable",
+                "finish_reason": None,
+                "output": SECRET,
+                "usage": {"private": SECRET},
+                "context": SECRET,
+            },
+            "natural_exit",
+        )
+        observe_dsh_receipt(
+            {
+                "error": {"stage": SECRET, "code": SECRET, "http_status": True},
+                "dispatch_count": True,
+                "transport_state": SECRET,
+                "content_state": {SECRET: SECRET},
+                "usage_state": SECRET,
+                "finish_reason": SECRET,
+                "output": SECRET,
+            },
+            SECRET,
+        )
+        observe_dsh_boundary(SECRET, SECRET)
+    projected = [event.projection() for event in sink.events]
+    assert {key: value for key, value in projected[0].items() if key.startswith("dsh_")} == {
+        "dsh_error_stage": "http",
+        "dsh_error_code": "rate_limited",
+        "dsh_error_http_status": 429,
+        "dsh_dispatch_count": 1,
+        "dsh_transport_state": "rejected",
+        "dsh_content_state": "not_checked",
+        "dsh_usage_state": "unavailable",
+        "dsh_cleanup_status": "natural_exit",
+    }
+    assert all(not key.startswith("dsh_") for item in projected[1:] for key in item)
+    assert all("boundary_code" not in item for item in projected)
+    assert SECRET not in json.dumps(projected)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("error_code", SECRET),
+        ("error_stage", SECRET),
+        ("finish_reason", SECRET),
+        ("transport_state", SECRET),
+        ("content_state", SECRET),
+        ("usage_state", SECRET),
+        ("cleanup_status", SECRET),
+        ("dispatch_count", True),
+        ("dispatch_count", 2),
+        ("error_http_status", True),
+        ("error_http_status", 600),
+        ("error_http_status", 99),
+        ("output", SECRET),
+    ],
+)
+def test_dsh_diagnostic_cannot_be_constructed_with_sensitive_or_unbounded_values(
+    field: str, value: Any
+) -> None:
+    with pytest.raises((ValueError, TypeError)) as caught:
+        DshReceiptDiagnostic(**{field: value})
+    assert SECRET not in str(caught.value)
+
+
+@pytest.mark.parametrize("field,value", [("boundary_code", SECRET), ("dsh", {"output": SECRET})])
+def test_event_rejects_unvalidated_dsh_data(field: str, value: Any) -> None:
+    with pytest.raises(ValueError, match="^invalid_provider_observation$"):
+        ProviderStageEvent(**(event_values() | {field: value}))
+
+
 def test_default_noop_does_not_sample_clock_or_emit(monkeypatch: pytest.MonkeyPatch) -> None:
     def forbidden() -> float:
         pytest.fail("no-op must not sample the observer clock")
@@ -442,6 +532,8 @@ def test_default_noop_does_not_sample_clock_or_emit(monkeypatch: pytest.MonkeyPa
     with observing(call):
         observe(S.DISPATCH_ENTERED)
         observe(S.REQUEST_ENTERED)
+        observe_dsh_receipt({"error": {"code": "invalid_content"}}, "natural_exit")
+        observe_dsh_boundary("provider_response_unproven", "natural_exit")
 
 
 @pytest.mark.parametrize("bad_clock", [-1.0, float("nan"), float("inf"), MAX_ELAPSED_MS / 1000 + 1])
