@@ -315,6 +315,7 @@ class ProviderExecutionService:
         observation = ObservedCall(self._observer, claim.id, admission.id, trace)
         observation.emit(ProviderStage.DISPATCH_ENTERED)
         eligibility_rejected = False
+        callback_timed_out = False
 
         def current_workload() -> None:
             if eligibility is not None and not eligibility():
@@ -323,7 +324,7 @@ class ProviderExecutionService:
                 raise ExecutionError("provider_workload_unavailable")
 
         def resolve() -> SecretStr:
-            nonlocal eligibility_rejected
+            nonlocal eligibility_rejected, callback_timed_out
             try:
                 with self.repository.transaction():
                     self._current(admission, subject, trace, source, business_id)
@@ -337,6 +338,7 @@ class ProviderExecutionService:
                         connection_test=source == "connection_test",
                     )
             except Exception as error:
+                callback_timed_out |= isinstance(error, TimeoutError)
                 observation.fail(
                     ProviderStage.CREDENTIAL_RESOLUTION_FAILED,
                     exception_class(ProviderStage.CREDENTIAL_RESOLUTION_FAILED, error),
@@ -345,7 +347,7 @@ class ProviderExecutionService:
                 raise ProviderBoundaryError("provider_credential_unavailable") from None
 
         def cancelled() -> bool:
-            nonlocal eligibility_rejected
+            nonlocal eligibility_rejected, callback_timed_out
             # This transaction's successful authorization/workload read is the
             # dispatch eligibility check. Its exit and a later socket write are not
             # atomic: revocation after this check can race with an in-flight send.
@@ -357,6 +359,7 @@ class ProviderExecutionService:
                     current_workload()
                 return False
             except Exception as error:
+                callback_timed_out |= isinstance(error, TimeoutError)
                 observation.fail(
                     ProviderStage.CURRENT_STATE_FAILED,
                     exception_class(ProviderStage.CURRENT_STATE_FAILED, error),
@@ -428,7 +431,9 @@ class ProviderExecutionService:
                     "invalid_key"
                     if str(error) == "provider_invalid_key"
                     else "timeout"
-                    if isinstance(error, TimeoutError) or str(error) == "provider_timeout"
+                    if callback_timed_out
+                    or isinstance(error, TimeoutError)
+                    or str(error) == "provider_timeout"
                     else "provider_rejected"
                     if str(error) == "provider_rejected"
                     else "unknown"

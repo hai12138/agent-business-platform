@@ -151,7 +151,7 @@ def test_callback_fault_retains_first_private_cause_without_reinvocation(
     assert claim is not None and claim.source == "analyst_job"
     assert receipt is not None
     assert receipt.status == ("unknown" if phase == "current" else "blocked")
-    assert receipt.diagnostic_code == "unknown"
+    assert receipt.diagnostic_code == ("timeout" if fault == "deadline" else "unknown")
     assert (
         receipt.evidence_kind,
         receipt.cost_minor_units,

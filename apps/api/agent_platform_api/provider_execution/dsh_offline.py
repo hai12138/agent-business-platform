@@ -299,6 +299,7 @@ class _DshExecutionTransport:
         sends = 0
         credential_released = False
         terminal_received = False
+        timed_out = False
         child = None
         selector = selectors.DefaultSelector()
         try:
@@ -437,6 +438,7 @@ class _DshExecutionTransport:
                                 outcome_unknown=sends == 1 or credential_released,
                             )
         except ProviderBoundaryError as error:
+            timed_out = error.code == "provider_timeout"
             if credential_released and not error.outcome_unknown:
                 raise ProviderBoundaryError(error.code, outcome_unknown=True) from None
             raise
@@ -463,8 +465,11 @@ class _DshExecutionTransport:
                     if self.last_observation is not None:
                         self.last_observation["cleanup_status"] = self.cleanup_status
                 if self.cleanup_status in {"signal_denied", "cleanup_unproven"}:
+                    # Cleanup still blocks every result; retain a proven timeout cause
+                    # separately from the unproven process exit, without permitting retry.
                     raise ProviderBoundaryError(
-                        "provider_offline_cleanup_unproven", outcome_unknown=True
+                        "provider_timeout" if timed_out else "provider_offline_cleanup_unproven",
+                        outcome_unknown=True,
                     )
 
 

@@ -2,6 +2,19 @@
 
 ## Current record — 2026-10-14
 
+The [DSH stream terminal investigation](tasks/S6-dsh-stream-terminal-20261014.md)
+follows the Human's next explicit saved-Turn invocation. It received HTTP 200 after
+4.3 seconds, then a current-state TimeoutError near the unchanged 30-second total
+deadline; completion is unknown, with no Proposal. There are now eight retained
+claims/completions. Finite trace aggregation found 1,219 allowed audit entries and
+no permission rejection for that trace. Header success does not prove complete output.
+Offline work is reproducing unnecessary post-terminal EOF waiting, adjacent duplicate
+current-state checks and cleanup masking an established timeout. No real request,
+quota/window adjustment or old-receipt rewrite is part of this repair. Real core
+closure remains unpassed; do not request another blind paid attempt.
+
+## Previous composer repair — 2026-10-14
+
 The [Business composer and scope repair](tasks/S6-business-composer-scope-20261014.md)
 addresses an input incorrectly disabled during pending/unknown analysis and a new
 self-owned test Business rejected by the local single-Business activation. The new

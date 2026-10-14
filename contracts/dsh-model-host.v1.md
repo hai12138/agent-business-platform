@@ -50,6 +50,17 @@ error body. This proves HTTP refusal, not whether it was charged. A 429 cannot b
 guessed to mean account exhaustion rather than rate limiting. Redirects are rejected.
 One callback may send at most once; neither IPC failure nor unknown can requeue it.
 
+The host ends bounded SSE collection on the pinned parser's complete `[DONE]` data
+event rather than requiring HTTP EOF afterward. It keeps received bytes unchanged for
+DSH parsing; a marker does not prove finish reason, valid Analyst content or usage.
+Current state is checked at read-loop entry and after each read, including terminal
+or EOF reads; adjacent duplicate checks are merged without a timed authority cache.
+Dispatch and result-application checks and the original absolute deadline are retained.
+Finite private observations may distinguish first body bytes, a complete SSE terminal
+event and HTTP EOF, without retaining body data. Cleanup failure still rejects a
+result; when it coexists with an already established timeout, the timeout diagnosis
+is preserved and the outcome remains unknown. Historical receipts are not rewritten.
+
 Terminal stdout is flushed before child exit. Artifact hash and OS network denial are
 checked before importing DSH. Python checks all receipt associations and output hash,
 current state, usage equality, current price and admitted fee ceiling. Missing usage

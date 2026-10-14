@@ -20,7 +20,7 @@ import pytest
 from dsh_integration_support import FIXTURE_KEY, FIXTURE_TOKEN, CountingTransport, IntegrationCase
 from pydantic import JsonValue, SecretStr
 
-from agent_platform_api.analyst.domain import AnalystConfirmationRequest
+from agent_platform_api.analyst.domain import AnalystConfirmationRequest, AnalystError
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_execution import dsh_offline, dsh_transport
 from agent_platform_api.provider_execution.domain import ProviderAdmission, ProviderClaim
@@ -200,6 +200,10 @@ class SocketPlan:
     status: int = 200
     usage: bool = True
     timeout: bool = False
+    retain_http_tail: bool = False
+    tail_reads: int = 0
+    read_size: int = 65536
+    finish_reason: str = "stop"
     requests: int = 0
     connections: int = 0
     closed: int = 0
@@ -220,7 +224,7 @@ class SocketPlan:
                 **common,
                 "choices": [{"index": 0, "delta": {"content": self.text}, "finish_reason": None}],
             },
-            {**common, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+            {**common, "choices": [{"index": 0, "delta": {}, "finish_reason": self.finish_reason}]},
         ]
         if self.usage:
             chunks[-1]["usage"] = {
@@ -266,6 +270,10 @@ def host_factory(
             def read1(self, size: int) -> bytes:
                 if plan.timeout:
                     raise TimeoutError("synthetic socket timeout")
+                if not self.remaining and plan.retain_http_tail:
+                    plan.tail_reads += 1
+                    raise TimeoutError("synthetic retained HTTP tail")
+                size = min(size, plan.read_size)
                 value, self.remaining = self.remaining[:size], self.remaining[size:]
                 return value
 
@@ -337,6 +345,80 @@ def test_host_probe_runs_actual_dsh_ipc_https_once_and_keeps_key_in_host(
     assert transport.calls == transport.sent == plan.requests == len(case.state.data["claims"]) == 1
 
 
+@pytest.mark.parametrize("read_size,framing", [(65536, "lf"), (1, "lf"), (1, "crlf"), (1, "bom")])
+def test_host_complete_sse_does_not_wait_for_http_eof(
+    host_factory: HostFactory, monkeypatch: pytest.MonkeyPatch, read_size: int, framing: str
+) -> None:
+    case = IntegrationCase()
+    plan = SocketPlan("Synthetic complete stream", retain_http_tail=True, read_size=read_size)
+    body = plan.body()
+    if framing == "crlf":
+        body = body.replace(b"\n", b"\r\n")
+    elif framing == "bom":
+        body = b"\xef\xbb\xbf" + body
+    monkeypatch.setattr(plan, "body", lambda: body)
+    transport = host_factory(plan)
+    accepted, _, _ = case.accept_probe(case_transport(transport))
+    result = case.credentials.run_once(accepted.id, uuid4())
+    assert result.status == "passed", transport.diagnostic(plan)
+    receipt = case.ledger.completion(accepted.id)
+    assert receipt is not None and receipt.status == "passed"
+    assert (receipt.input_tokens, receipt.output_tokens) == (5, 2)
+    assert plan.tail_reads == 0 and plan.closed == 1 and plan.authorized
+    assert transport.calls == transport.sent == plan.requests == 1
+
+
+@pytest.mark.parametrize("failure", ["missing-usage", "length", "invalid-schema"])
+def test_host_done_still_requires_dsh_usage_finish_and_analyst_schema(
+    host_factory: HostFactory, failure: str
+) -> None:
+    case = IntegrationCase()
+    conversation, turn = case.start_turn()
+    original = case.modeling.get(conversation.business_id)
+    plan = SocketPlan(
+        "invalid json"
+        if failure == "invalid-schema"
+        else '{"kind":"questions","questions":["Q?"]}',
+        retain_http_tail=True,
+        usage=failure != "missing-usage",
+        finish_reason="length" if failure == "length" else "stop",
+    )
+    transport = host_factory(plan)
+    worker = case.analyst_worker(conversation, turn, case_transport(transport))
+    with pytest.raises(AnalystError, match="^analyst_generation_failed$"):
+        worker.run(conversation.id, turn.id)
+    assert case.modeling.get(conversation.business_id) == original
+    assert plan.tail_reads == 0 and plan.closed == 1 and plan.authorized
+    assert transport.calls == transport.sent == plan.requests == 1
+    observation = transport.last_observation
+    assert observation is not None
+    assert observation["transport_state"] == "complete"
+    assert (observation["content_state"], observation["usage_state"]) == {
+        "missing-usage": ("analyst_valid", "unavailable"),
+        "length": ("invalid", "reported"),
+        "invalid-schema": ("invalid", "reported"),
+    }[failure]
+
+
+@pytest.mark.parametrize("suffix", [b"", b"data: [DONE]\r\r", b"data: [DONE]\ndata:\n\n"])
+def test_host_eof_cannot_replace_dsh_terminal_event(
+    host_factory: HostFactory, monkeypatch: pytest.MonkeyPatch, suffix: bytes
+) -> None:
+    case = IntegrationCase()
+    plan = SocketPlan("Synthetic complete content without terminal event")
+    body = plan.body().removesuffix(b"data: [DONE]\n\n") + suffix
+    monkeypatch.setattr(plan, "body", lambda: body)
+    transport = host_factory(plan)
+    accepted, command, _ = case.accept_probe(case_transport(transport))
+    result = case.credentials.run_once(accepted.id, uuid4())
+    assert result.status == "unknown" and result.provider_completion_id is None
+    receipt = case.ledger.completion(accepted.id)
+    assert receipt is not None and receipt.status == "unknown" and receipt.output_hash is None
+    assert case.credentials.accept_test(case.registry_id, command, case.actor, uuid4()) == result
+    assert case.credentials.run_once(accepted.id, uuid4()) == result
+    assert plan.closed == 1 and transport.calls == transport.sent == plan.requests == 1
+
+
 @pytest.mark.parametrize("failure", ["401", "500", "429", "timeout", "missing-usage"])
 def test_host_failures_cannot_pass_or_resend(host_factory: HostFactory, failure: str) -> None:
     case = IntegrationCase()
@@ -374,8 +456,10 @@ def test_host_failures_cannot_pass_or_resend(host_factory: HostFactory, failure:
     assert transport.calls == transport.sent == plan.requests == len(case.state.data["claims"]) == 1
 
 
+@pytest.mark.parametrize("retain_http_tail", [False, True])
 def test_host_analyst_still_requires_schema_proposal_and_human_confirmation(
     host_factory: HostFactory,
+    retain_http_tail: bool,
 ) -> None:
     case = IntegrationCase()
     conversation, turn = case.start_turn()
@@ -396,7 +480,7 @@ def test_host_analyst_still_requires_schema_proposal_and_human_confirmation(
             ],
         },
     }
-    plan = SocketPlan(json.dumps(output))
+    plan = SocketPlan(json.dumps(output), retain_http_tail=retain_http_tail)
     transport = host_factory(plan)
     worker = case.analyst_worker(conversation, turn, case_transport(transport))
     try:
@@ -420,3 +504,4 @@ def test_host_analyst_still_requires_schema_proposal_and_human_confirmation(
     assert draft.revision == 2 and draft.blueprint.metadata.purpose == purpose
     assert plan.authorized and plan.closed == 1
     assert transport.calls == transport.sent == plan.requests == 1
+    assert plan.tail_reads == 0

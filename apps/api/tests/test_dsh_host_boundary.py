@@ -32,6 +32,10 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "cancel_tls": False,
         "cancel_key": False,
         "fail_read": False,
+        "retain_tail": False,
+        "read_sizes": [],
+        "current_calls": 0,
+        "stages": [],
     }
 
     class Response:
@@ -46,8 +50,16 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             state["events"].append("read")
             if state["fail_read"]:
                 raise TimeoutError
+            if not state["body"] and state["retain_tail"]:
+                raise TimeoutError("synthetic retained HTTP tail")
+            if state["read_sizes"]:
+                size = min(size, state["read_sizes"].pop(0))
             data: bytes = state["body"][:size]
             state["body"] = state["body"][size:]
+            if state.get("cancel_after_read"):
+                state["cancel"] = True
+            if state.get("after_read"):
+                state["after_read"]()
             return data
 
     class Connection:
@@ -83,6 +95,9 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(host, "resolve_destination", destination)
     monkeypatch.setattr(host, "PinnedHTTPSConnection", Connection)
+    monkeypatch.setattr(
+        host, "observe", lambda stage, **_kwargs: state["stages"].append(stage.value)
+    )
     state["admission"] = admission
     state["resolve"] = credential
     state["payload"] = {
@@ -103,24 +118,143 @@ def boundary(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def exchange(state: dict[str, Any]) -> Any:
+    def cancelled() -> bool:
+        state["current_calls"] += 1
+        return bool(state["cancel"])
+
     return host._https_exchange(
         state["admission"],
         state["payload"],
         state["resolve"],
-        lambda: bool(state["cancel"]),
+        cancelled,
         time.monotonic() + 3,
     )
 
 
 def test_tls_then_credential_then_one_send_and_raw_sse(boundary: dict[str, Any]) -> None:
     result = exchange(boundary)
-    assert boundary["events"] == ["dns", "tls", "key", "send", "read", "read", "close"]
+    assert boundary["events"] == ["dns", "tls", "key", "send", "read", "close"]
     assert result == {
         "status": 200,
         "content_type": "text/event-stream",
         "body_base64": base64.b64encode(b"data: [DONE]\n\n").decode(),
     }
     assert "fixture-host-only-canary" not in json.dumps(result)
+
+
+def test_complete_sse_does_not_wait_for_http_eof(boundary: dict[str, Any]) -> None:
+    body = b'data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+    boundary.update(body=body, retain_tail=True)
+    result = exchange(boundary)
+    assert base64.b64decode(result["body_base64"]) == body
+    assert boundary["events"].count("read") == boundary["events"].count("send") == 1
+    assert boundary["events"][-1] == "close"
+    assert boundary["stages"].count("response_body_started") == 1
+    assert boundary["stages"].count("sse_terminal_received") == 1
+    assert "response_eof_received" not in boundary["stages"]
+    assert boundary["current_calls"] == 6
+
+
+def test_body_current_check_is_once_at_entry_and_after_each_read(
+    boundary: dict[str, Any],
+) -> None:
+    boundary.update(body=b": keepalive\n\n: another\n\n", read_sizes=[13])
+    exchange(boundary)
+    # Four checks protect DNS/TLS/credential/send; body entry and all read results
+    # retain revocation checks without repeating the previous read's check.
+    assert boundary["current_calls"] == 8
+    assert boundary["events"].count("read") == 3
+    assert boundary["stages"].count("response_eof_received") == 1
+    assert "sse_terminal_received" not in boundary["stages"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"data:[DONE]\n\n",
+        b"data: [DONE]\r\n\r\n",
+        b"data:[DONE]\r\rx",
+        b"\xef\xbb\xbfdata:[DONE]\n\n",
+        b"\xc3\xaf\xc2\xbb\xc2\xbfdata:[DONE]\n\n",
+        b": comment\r\nevent: finish\r\nid: 1\r\ndata:[DONE]\r\n\r\n",
+        b"data: first\ndata: second\n\ndata:[DONE]\n\n",
+    ],
+)
+def test_terminal_framing_survives_every_byte_split(boundary: dict[str, Any], body: bytes) -> None:
+    for split in range(1, len(body)):
+        boundary.update(body=body, read_sizes=[split], retain_tail=True, events=[], stages=[])
+        result = exchange(boundary)
+        assert base64.b64decode(result["body_base64"]) == body
+        assert boundary["events"].count("send") == 1
+        assert boundary["events"].count("read") == 2
+        assert boundary["stages"].count("sse_terminal_received") == 1
+        assert "response_eof_received" not in boundary["stages"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'data: {"content":"[DONE]"}\n\n',
+        b": [DONE]\n\nevent: [DONE]\nid: [DONE]\nretry: [DONE]\n\n",
+        b"Data: [DONE]\n\n",
+        b"data:  [DONE]\n\n",
+        b"data:\t[DONE]\n\n",
+        b"data: [DONE]suffix\n\n",
+        b"data: [DONE]\ndata:\n\n",
+        b"data\ndata: [DONE]\n\n",
+        b"data: [DO\ndata: NE]\n\n",
+        b"data: [DONE]\n",
+        b"data: [DONE]\r\r",
+        b"data: [DONE]",
+        b"\xef\xbbdata: [DONE]\n\n",
+    ],
+)
+def test_false_or_incomplete_terminal_cannot_end_http_read(
+    boundary: dict[str, Any], body: bytes
+) -> None:
+    boundary.update(body=body, read_sizes=[1] * len(body), retain_tail=True)
+    with pytest.raises(ProviderBoundaryError, match="^provider_timeout$") as caught:
+        exchange(boundary)
+    assert caught.value.outcome_unknown
+    assert "sse_terminal_received" not in boundary["stages"]
+    assert "response_eof_received" not in boundary["stages"]
+    assert boundary["events"].count("send") == 1 and boundary["events"][-1] == "close"
+
+
+@pytest.mark.parametrize("body", [b"data: [DONE]\n\n", b""])
+def test_terminal_and_eof_still_require_post_read_authority(
+    boundary: dict[str, Any], body: bytes
+) -> None:
+    boundary.update(body=body, cancel_after_read=True)
+    with pytest.raises(ProviderBoundaryError, match="^provider_cancelled$") as caught:
+        exchange(boundary)
+    assert caught.value.outcome_unknown and boundary["events"].count("send") == 1
+    stage = "sse_terminal_received" if body else "response_eof_received"
+    assert boundary["stages"].count(stage) == 1 and boundary["events"][-1] == "close"
+
+
+def test_terminal_cannot_extend_absolute_deadline(
+    boundary: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [time.monotonic()]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    def expire() -> None:
+        now[0] += 4
+
+    boundary["after_read"] = expire
+    with pytest.raises(ProviderBoundaryError, match="^provider_timeout$") as caught:
+        exchange(boundary)
+    assert caught.value.outcome_unknown and boundary["events"].count("send") == 1
+    assert boundary["stages"].count("sse_terminal_received") == 1
+
+
+def test_done_in_oversized_response_does_not_bypass_wire_limit(boundary: dict[str, Any]) -> None:
+    boundary.update(body=b":" + b"x" * 262130 + b"\n\ndata: [DONE]\n\n")
+    with pytest.raises(ProviderBoundaryError, match="^provider_response_too_large$") as caught:
+        exchange(boundary)
+    assert caught.value.outcome_unknown and boundary["events"].count("send") == 1
+    assert "sse_terminal_received" not in boundary["stages"]
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 413, 429, 500, 503])

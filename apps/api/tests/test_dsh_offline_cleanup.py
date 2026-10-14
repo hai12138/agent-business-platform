@@ -10,12 +10,15 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from uuid import uuid4
 
 import pytest
+from dsh_integration_support import CountingTransport, IntegrationCase
 from pydantic import SecretStr
 
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_execution import dsh_offline
+from agent_platform_api.provider_execution.observer import ProviderStage, ProviderStageEvent
 
 
 class Process:
@@ -184,3 +187,149 @@ def test_lost_stdio_after_credential_is_unknown_even_without_dispatch_notice(
     assert caught.value.outcome_unknown is released
     assert adapter.sent == 0 and adapter.cleanup_status == "natural_exit"
     assert any(b'"type":"reply"' in item for item in writes) is released
+
+
+@pytest.mark.parametrize("cleanup", ["signal_denied", "cleanup_unproven"])
+@pytest.mark.parametrize("origin", ["deadline_before_send", "deadline_after_send", "refusal"])
+def test_cleanup_failure_preserves_timeout_and_still_blocks_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cleanup: str, origin: str
+) -> None:
+    adapter, process, signals = _cleanup_exchange(monkeypatch, tmp_path, cleanup, origin)
+    with pytest.raises(ProviderBoundaryError, match="^provider_timeout$") as caught:
+        adapter._exchange(
+            {"execution_id": "00000000-0000-4000-8000-000000000002"},
+            lambda: SecretStr("synthetic-cleanup-only"),
+            lambda: False,
+            10.0,
+        )
+    assert caught.value.outcome_unknown is True
+    assert adapter.cleanup_status == cleanup
+    assert adapter.sent == (0 if origin == "deadline_before_send" else 1)
+    assert signals == [(process.pid, signal.SIGKILL)]
+    assert adapter.last_observation is None
+
+
+@pytest.mark.parametrize("cleanup", ["signal_denied", "cleanup_unproven"])
+def test_cleanup_failure_cannot_return_a_terminal_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cleanup: str
+) -> None:
+    adapter, process, signals = _cleanup_exchange(monkeypatch, tmp_path, cleanup, "result")
+    with pytest.raises(
+        ProviderBoundaryError, match="^provider_offline_cleanup_unproven$"
+    ) as caught:
+        adapter._exchange(
+            {"execution_id": "00000000-0000-4000-8000-000000000002"},
+            lambda: SecretStr("synthetic-cleanup-only"),
+            lambda: False,
+            10.0,
+        )
+    assert caught.value.outcome_unknown is True
+    assert adapter.sent == 1 and adapter.cleanup_status == cleanup
+    assert signals == [(process.pid, signal.SIGKILL)]
+    assert adapter.last_observation == {"dispatch_count": 1, "cleanup_status": cleanup}
+
+
+class ExchangeProcess(Process):
+    def __init__(self) -> None:
+        super().__init__([None, None])
+        self.stdin, self.stdout = Pipe(100), Pipe(101)
+
+
+class Capture:
+    def __init__(self) -> None:
+        self.events: list[ProviderStageEvent] = []
+
+    def observe(self, event: ProviderStageEvent) -> None:
+        self.events.append(event)
+
+
+@pytest.mark.parametrize("cleanup", ["signal_denied", "cleanup_unproven"])
+def test_timeout_cleanup_records_unknown_with_timeout_without_retry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cleanup: str
+) -> None:
+    # Real credential authority and provider ledger service; only persistence and IPC are synthetic.
+    adapter, process, signals = _cleanup_exchange(
+        monkeypatch, tmp_path, cleanup, "deadline_after_send"
+    )
+    case, transport, sink = IntegrationCase(), CountingTransport(adapter), Capture()
+    accepted, command, execution = case.accept_probe(transport)
+    execution._observer = sink
+    result = case.credentials.run_once(accepted.id, uuid4())
+    assert result.status == "unknown" and result.attempt_count == 1
+    receipt = case.ledger.completion(accepted.id)
+    assert receipt is not None
+    assert receipt.status == "unknown" and receipt.diagnostic_code == "timeout"
+    assert (
+        receipt.cost_minor_units,
+        receipt.input_tokens,
+        receipt.output_tokens,
+        receipt.output_hash,
+        receipt.evidence_kind,
+    ) == (None, None, None, None, None)
+    assert transport.last_error == "provider_timeout"
+    assert adapter.cleanup_status == cleanup
+    assert signals == [(process.pid, signal.SIGKILL)]
+    assert [event.stage for event in sink.events] == [
+        ProviderStage.DISPATCH_ENTERED,
+        ProviderStage.DISPATCH_FAILED,
+        ProviderStage.RECEIPT_COMMITTED,
+    ]
+    assert all(
+        set(event.projection())
+        == {"claim_id", "admission_id", "trace_id", "stage", "failure_class", "elapsed_ms"}
+        for event in sink.events
+    )
+    assert case.credentials.accept_test(case.registry_id, command, case.actor, uuid4()) == result
+    assert case.credentials.run_once(accepted.id, uuid4()) == result
+    assert transport.calls == adapter.sent == len(case.state.data["claims"]) == 1
+    assert len(case.state.data["completions"]) == 1 and len(sink.events) == 3
+
+
+def _cleanup_exchange(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cleanup: str, origin: str
+) -> tuple[dsh_offline.DshOfflineExecutionTransport, ExchangeProcess, list[tuple[int, int]]]:
+    """Real exchange/cleanup control flow with synthetic time, pipes and signal refusal."""
+    (tmp_path / "deny-network.sb").write_text("(version 1)\n(allow default)\n(deny network*)\n")
+    bundle = tmp_path / "bundle.mjs"
+    bundle.write_bytes(b"synthetic bundle bytes; never executed")
+    pin = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    adapter = dsh_offline.DshOfflineExecutionTransport(
+        node=tmp_path / "node",
+        runner=tmp_path / "runner.mjs",
+        bundle=bundle,
+        bundle_sha256=pin,
+        python=tmp_path / "python",
+        index_root=tmp_path / "index",
+        fixture={},
+        allowed_credential="synthetic-cleanup-only",
+    )
+    child = ExchangeProcess()
+    signals: list[tuple[int, int]] = []
+    now = [9.0]
+    messages: list[dict[str, object]] = [{"type": "ready", "sandbox": True, "bundle_sha256": pin}]
+    if origin != "deadline_before_send":
+        messages.append({"type": "dispatch", "count": 1})
+    if origin == "refusal":
+        messages.append({"type": "refusal", "code": "timeout"})
+    if origin == "result":
+        messages.append({"type": "result", "receipt": {"dispatch_count": 1}})
+    chunks = iter([("\n".join(json.dumps(row) for row in messages) + "\n").encode()])
+
+    def read(_fd: int, _size: int) -> bytes:
+        if origin.startswith("deadline"):
+            now[0] = 1000.0
+        return next(chunks)
+
+    def kill(pid: int, sent_signal: int) -> None:
+        signals.append((pid, sent_signal))
+        if cleanup == "signal_denied":
+            raise PermissionError("synthetic OS rejection")
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: child)
+    monkeypatch.setattr(selectors, "DefaultSelector", FakeSelector)
+    monkeypatch.setattr(os, "set_blocking", lambda *_args: None)
+    monkeypatch.setattr(os, "read", read)
+    monkeypatch.setattr(os, "write", lambda _fd, value: len(value))
+    monkeypatch.setattr(os, "killpg", kill)
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    return adapter, child, signals

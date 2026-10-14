@@ -40,6 +40,61 @@ _WIRE_LIMIT = 262144
 _CALLBACK_SLOT = threading.BoundedSemaphore(1)
 
 
+class _SseTerminal:
+    """Recognize only a dispatched [DONE] event, never a successful model result.
+
+    Matches the pinned DSH TextDecoderStream/eventsource-parser 3.1.0 framing:
+    exact data value, one optional ASCII space, LF/CR/CRLF, and no EOF flush of
+    a pending line or trailing CR. The host's total wire limit bounds this state.
+    Original bytes still go to DSH for finish, usage and content validation.
+    """
+
+    def __init__(self) -> None:
+        self.line = bytearray()
+        self.pending_cr = False
+        self.first_line = True
+        self.data_lines = 0
+        self.data_is_done = False
+
+    def _line_ended(self) -> bool:
+        line = bytes(self.line)
+        self.line.clear()
+        if self.first_line:
+            self.first_line = False
+            # TextDecoder strips an initial UTF-8 BOM; the pinned SSE parser
+            # additionally strips its literal three-character BOM spelling.
+            line = line.removeprefix(b"\xef\xbb\xbf").removeprefix(b"\xc3\xaf\xc2\xbb\xc2\xbf")
+        if not line:
+            terminal = self.data_lines == 1 and self.data_is_done
+            self.data_lines = 0
+            self.data_is_done = False
+            return terminal
+        if line == b"data" or line.startswith(b"data:"):
+            value = line[5:]
+            if value.startswith(b" "):
+                value = value[1:]
+            self.data_lines += 1
+            self.data_is_done = self.data_lines == 1 and value == b"[DONE]"
+        return False
+
+    def feed(self, chunk: bytes) -> bool:
+        for byte in chunk:
+            if self.pending_cr:
+                self.pending_cr = False
+                if self._line_ended():
+                    return True
+                if byte == 10:
+                    continue
+            if byte == 13:
+                self.pending_cr = True
+            elif byte == 10:
+                if self._line_ended():
+                    return True
+            else:
+                self.line.append(byte)
+        return False
+
+
 def _bounded_callback[Value](operation: Callable[[], Value], end: float) -> Value:
     """One retained callback at most; expiry cannot produce a late network dispatch."""
     if time.monotonic() >= end or not _CALLBACK_SLOT.acquire(blocking=False):
@@ -279,13 +334,16 @@ def _https_exchange(
     except (ValueError, TypeError):
         raise ProviderBoundaryError("provider_configuration_invalid") from None
 
-    def current() -> None:
-        if cancelled():
-            raise ProviderBoundaryError("provider_cancelled")
+    def local_current() -> None:
         if options.price_valid_until <= datetime.now(UTC):
             raise ProviderBoundaryError("provider_price_unavailable")
         if time.monotonic() >= end:
             raise TimeoutError
+
+    def current() -> None:
+        if cancelled():
+            raise ProviderBoundaryError("provider_cancelled")
+        local_current()
 
     connection: PinnedHTTPSConnection | None = None
     attempted = False
@@ -342,17 +400,34 @@ def _https_exchange(
         ):
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
         parts = bytearray()
+        terminal = _SseTerminal()
+        current()
         while True:
-            current()
+            # The preceding read's current() already checked authority; only
+            # bounded in-memory framing has happened since it. Keep local
+            # expiry checks here, and check authority after every read below.
+            local_current()
             deadline.remaining()
             chunk = response.read1(min(65536, _WIRE_LIMIT + 1 - len(parts)))
+            done = False
+            if chunk:
+                if not parts:
+                    observe(ProviderStage.RESPONSE_BODY_STARTED)
+                parts.extend(chunk)
+                if len(parts) <= _WIRE_LIMIT:
+                    done = terminal.feed(chunk)
+                    if done:
+                        observe(ProviderStage.SSE_TERMINAL_RECEIVED)
+            else:
+                observe(ProviderStage.RESPONSE_EOF_RECEIVED)
+            # Observations above record received framing only. Even DONE/EOF
+            # cannot return bytes to DSH until current authority is checked.
             current()
             deadline.remaining()
-            if not chunk:
-                break
-            parts.extend(chunk)
             if len(parts) > _WIRE_LIMIT:
                 raise ProviderBoundaryError("provider_response_too_large", outcome_unknown=True)
+            if not chunk or done:
+                break
         return cast(
             JsonValue,
             {
