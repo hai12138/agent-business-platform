@@ -10,9 +10,17 @@ from sending; definite POST 403 recovery requires a fresh read plus explicit Hum
 continuation. The approved local scope covers the current Human's newly created test
 modeling Businesses within the unchanged cutoff/window, with owner, TEST model,
 current authority, exact egress, accounting and unknown protections retained. Existing
-selection and account grants are unchanged. Focused tests and independent review pass;
-clean candidate/browser validation and minimal local loading are in progress. No real
-provider request is part of this repair. Real Business closure remains unpassed.
+selection and account grants are unchanged. Code checkpoint `081fd8d`, independent
+review, clean-candidate 2,048 frontend / 282 backend / 448 DSH checks, 85 local guard/
+egress and 11 switch checks pass, as do TypeScript/build and isolated Chrome. At
+12:00:37 Asia/Shanghai the exact one API/five Web overlay and local guard were loaded;
+API restarted and Web process was retained. Health and served hashes pass. Read-only
+before/after facts match, including seven claims/completions and no new provider work;
+the new accepted Turn remains unstarted, old unknown remains unknown, and the original
+selection is unchanged. The new Business satisfies the read-only scope predicate.
+Approval still expires at 13:49:46; no quota/window, account or credential change
+occurred. Status is PASS_WITH_LIMITATIONS. Human page verification and real Business
+closure remain pending; authenticated UI was not automated and unknown was not retried.
 
 ## Previous terminal observation repair — 2026-10-14
 
