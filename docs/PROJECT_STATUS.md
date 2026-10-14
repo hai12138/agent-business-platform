@@ -8,12 +8,20 @@ component passed live health/resource checks. The API explicitly selects DSH and
 temporary development access; Business generation remains closed. No migration,
 quota replenishment, real role grant or agent-triggered model request occurred.
 
-The authorized one-click connection window is 2026-10-14 09:07:49–10:07:49
-Asia/Shanghai, at most CNY 2.11. Platform allocatable balance is CNY 17.89; the old
-CNY 2.11 allocation remains retained. The window expires without automatic renewal.
-The Human must refresh the page and perform the one click. Authenticated browser
-acceptance and the real connection result remain pending; the in-app preview's
-certificate is untrusted and no warning was bypassed.
+The Human's one real connection test completed at 2026-10-14 09:18:05 Asia/Shanghai.
+Read-only PostgreSQL reconciliation confirms `passed / real_provider`, one attempt,
+matching claim/completion/current-policy associations, eight input tokens and one
+output token. Platform accounting recorded one minor unit; this is not a supplier
+invoice. The one-click allowance is consumed. Do not repeat the connection test.
+
+Platform allocatable balance is now CNY 15.78 with two aggregate attempts remaining;
+both CNY 2.11 allocations remain reserved by the existing aggregate policy. Business
+generation remains explicitly closed (`allow_analyst=false`, no allowed Business).
+The page's generic "runtime configuration or quota" message does not mean quota was
+exhausted. Real connection is passed; Proposal/confirmation/Draft persistence and
+restart acceptance remain pending. The next bounded code task must separate reusable
+connection evidence from new Business-call approval without changing historical
+admissions, retrying unknowns or opening a paid window implicitly.
 
 ## Previous candidate record — 2026-10-13
 

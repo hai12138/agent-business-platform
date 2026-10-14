@@ -1,7 +1,7 @@
 # S6 DSH local deployment
 
-Status: PASS_WITH_LIMITATIONS for the bounded local deployment; real connection
-acceptance remains pending the Human's single page click.
+Status: PASS_WITH_LIMITATIONS for the bounded local deployment and one real connection.
+Business generation and durable Draft acceptance remain pending.
 Base/source checkpoint: `5afde05b0140301b0d037425df5b8a53e1880fd1`.
 Branch: `codex/deepseek-connection-20261012`. Sole coordinating writer: Codex.
 
@@ -104,7 +104,46 @@ without a model policy, DSH or development-access selection. It preserves all da
 historical allocations and completion evidence. No reset, clean, blanket staging or
 whole development-tree deployment is permitted.
 
+## Human test reconciliation
+
+The Human reported the page message "test passed; runtime configuration or quota
+not satisfied". Read-only PostgreSQL reconciliation at 2026-10-14 09:21:46
+Asia/Shanghai confirms that the current revision-10 test started at 09:18:00 and
+completed at 09:18:05 with `passed / real_provider`, one attempt, eight input tokens
+and one output token. Admission, test, claim and completion associations match;
+the admitted policy hash still matches the current policy. The persisted completion
+is passed with no diagnostic error and a platform charge of one minor unit.
+This is platform accounting evidence, not an exact supplier invoice.
+
+The parent budget now has two admissions, two claims and two completions. Aggregate
+allocation is 422 of 2,000 minor units, leaving 1,578 units and two of four attempts.
+The new connection allowance is consumed (one since its frozen baseline). No old
+unknown or successful allocation was released. This review sent no request, changed
+no runtime setting and did not restart or renew the window.
+
+Non-sensitive evidence is retained in the ignored deployment directory as
+`user-test-reconciliation.json`, SHA-256
+`4779f387dfae5e10d9d869f06d918dc161894b7008a17745652f75d1629cddd7`.
+The first read-only query used a nonexistent diagnostic column; the corrected query
+selects that finite field from completion payload as defined by the repository.
+Neither query reads a request body, output content or credential material.
+
+The current blocker is explicit Business closure: `allow_analyst=false` returns
+ineligible before capacity evaluation, and the scope's empty Business list independently
+keeps it closed. The frontend merges all passed-but-ineligible cases into the quoted
+generic message, so that message cannot establish insufficient funds or failed model
+connectivity. It needs a precise reason when the next bounded contract is implemented.
+
+Opening Business approval by merely changing a flag would also change the full policy
+hash compared by qualification; renewing it does not renew the old admission's expiry.
+The next minimum contract must preserve the verified connection fact separately from
+new Business-call authorization, enforce current model/revision/generation/price/egress/
+budget checks, and avoid rewriting the old admission or requiring an automatic repeat
+connection call. No such contract change or Business activation is included here.
+
 Development: complete for this candidate. Offline tests: passed. Local deployment:
-loaded and restarted. Real connection: pending/not passed. Customer delivery: not passed.
-Next ready: after final activation, the Human performs one connection test in the page;
-Codex reviews the resulting finite status and accounting before any further phase.
+loaded and restarted. Real connection: passed once. Real Business/Draft closure:
+not passed. Customer delivery: not passed.
+Next ready: the bounded offline qualification/Business-call contract correction, then
+separate single-Business paid authorization and Proposal → Human confirmation → Draft
+readback/restart acceptance. Do not repeat connection testing to work around qualification.
