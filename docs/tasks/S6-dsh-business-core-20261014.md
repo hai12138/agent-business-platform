@@ -1,6 +1,7 @@
 # S6 DSH connection evidence and Business core
 
-Status: in progress. Base: `e0cea4be3d16d6668fc379adf4738f0102cfe934`.
+Status: PASS_WITH_LIMITATIONS for implementation/offline validation/local load;
+real Business core acceptance is pending. Base: `e0cea4be3d16d6668fc379adf4738f0102cfe934`.
 Branch: `codex/deepseek-connection-20261012`. Coordinating writer: Codex.
 Cursor has no task. Parallel file ownership is assigned explicitly below.
 
@@ -130,3 +131,32 @@ unavailable without OS Computer Use permission. Manual use of the already logged
 Chrome needs no extension. Page/real-provider/Proposal/Draft/restart acceptance remains
 pending; no Human confirmation has been synthesized. Local deployment is not yet done
 at this checkpoint, and customer delivery is not passed.
+
+## Local load evidence — 2026-10-14 10:05 Asia/Shanghai
+
+Code checkpoint: `36cf20002cce0245e6aa814fdd0de1b167961bd6`, 16 explicitly staged
+files; all 97 protected paths remained unchanged. The clean candidate starts from the
+previous reviewed release (`469a34c` base with the `5afde05` runtime overlay), plus the
+two current API files, four Web sources and four validation files. W04 was excluded.
+The candidate itself passed 448 DSH/platform checks, 58 qualification/probe checks,
+85 frontend checks, TypeScript and Vite build. Vite retains its >500 kB chunk warning;
+no dependency was installed or upgraded.
+
+A non-listening preflight used the real database and confirmed revision 10's retained
+real-provider passed connection, current runtime eligibility true and no blocker.
+The subsequent exact local load and API restart passed API and Web-proxied health
+(200), anonymous credential-status rejection (401), raw-source hash and compiled-module
+checks for all four Web files. The existing Web process was retained. Ledger admission,
+allocation, claim and completion counts were unchanged; startup sent zero provider
+requests and started no probe thread. No migration, quota change or rollback occurred.
+The current finite private operator approval expires at 2026-10-14 13:49:46 Asia/Shanghai;
+it is not automatically renewed. Reuse the existing successful connection rather than
+spending another connection test.
+
+Release manifests, source/module hashes, startup/preflight and switch results remain
+in ignored owner-private acceptance evidence. Next ready: the Human uses the already
+logged-in ordinary Chrome to create the exact fictitious test Business and send its
+first description once. The concrete generated Proposal must then receive Human
+confirmation before applying its content. Draft refresh and post-confirmation restart
+readback are still unexecuted. Real Business generation and customer delivery are not
+passed; only the earlier real connection is passed.

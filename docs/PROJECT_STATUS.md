@@ -6,10 +6,15 @@ The approved [Business core continuation](tasks/S6-dsh-business-core-20261014.md
 separates retained connection proof from current Business-call approval. The Human
 waived aggregate consumption limits for this local fictitious-data test; the default
 policy stays enforced, and explicit meter-only retains per-call ceilings and accounting.
-Code, independent review, 448 existing DSH/platform checks, 58 qualification/probe
-checks and 85 frontend checks pass. Clean release build/load is pending. Existing
-services have not yet switched; no real model request occurred in this continuation.
-The local activation will select one new fictitious Business/Conversation and its exact
+Code checkpoint `36cf200`, independent review, 448 existing DSH/platform checks,
+58 qualification/probe checks and 85 frontend checks pass, including on the clean
+candidate. TypeScript and Vite build pass with the existing chunk-size warning.
+At 10:05 Asia/Shanghai the minimum API and four Web files were loaded; API restart,
+live health/resource checks and real-database non-sending qualification passed.
+The retained connection is real-provider passed; runtime eligibility is true, without
+a blocker. Provider ledger counts are unchanged and no real model request occurred
+in this continuation. Finite task validity ends at 13:49:46 and is not auto-renewed.
+The local activation selects one new fictitious Business/Conversation and its exact
 Public-data egress, preserving old quotas, records and the 31 W04 candidates.
 Proposal → Human confirmation → durable Draft → restart readback remains pending.
 
