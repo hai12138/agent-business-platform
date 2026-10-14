@@ -11,10 +11,17 @@ root cause. The candidate adds an owner-authorized, read-only receipt projection
 a 60-second bounded browser observation period, with explicit single reads afterward.
 Unknown remains unknown, blocks another send and never releases or retries accounting.
 Private finite diagnostic observations retain callback error classes without changing
-execution semantics. Scoped offline tests and isolated Chrome checks pass; candidate
-loading is pending. No new provider request, quota/window change or migration occurs.
-The next gate is exact local candidate validation/loading, preserving the existing
-approval expiry. Real Business Proposal/confirmation/Draft/restart closure is unpassed.
+execution semantics. Code checkpoint `ba9a2f6` passes clean-candidate 448 DSH/platform,
+305 backend and 155 frontend checks, TypeScript, build and isolated Chrome checks.
+At 11:34 Asia/Shanghai, exactly five API and six Web source overlays were locally
+loaded; API restarted and the Web process was retained. Health, served module hashes
+and non-sending qualification pass. Before/after read-only reconciliation matches all
+retained facts: seven claims/completions, two Business attempts, Draft revision 1 and
+zero Proposals/confirmations. No new provider request, quota/window change or migration
+occurred; 97 protected paths are unchanged. The existing approval expiry is preserved.
+Human verification of the authenticated page is pending; do not infer real Business
+success or recommend another blind retry. The next ready investigation is the finite
+cause of the retained unknown; Proposal/confirmation/Draft/restart closure is unpassed.
 
 ## Previous dialogue recovery — 2026-10-14
 

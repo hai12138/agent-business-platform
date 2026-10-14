@@ -1,6 +1,7 @@
 # S6 Business analysis terminal observation
 
-Status: in progress. Base `05eab99`; branch `codex/deepseek-connection-20261012`.
+Status: **PASS_WITH_LIMITATIONS**. Base `05eab99`; code checkpoint `ba9a2f6`;
+branch `codex/deepseek-connection-20261012`.
 Codex is the sole implementation/release owner; Cursor is inactive.
 
 ## Scope and evidence
@@ -64,3 +65,55 @@ previous read routes while closing new model dispatch. It does not reset any Tur
 receipt, Draft, quota or protected work. Stop after verified local loading and truthful
 display of this existing attempt; do not ask the Human for another blind paid retry.
 Real Proposal/confirmation/Draft/restart closure remains unpassed.
+
+## Reviewed result and local loading
+
+Only the 21 explicit code/test/contract/task/status paths in `05eab99..ba9a2f6` were
+committed. No W04 candidate was staged. Cross-review found an overly strict completed
+diagnostic decoder and cancelled/unknown wording overlap; both were repaired and their
+regressions passed before freezing the candidate. No unresolved contract conflict remains.
+
+The original hook red cases demonstrated 83 Turn reads in 60 seconds and no execution
+status query. The repaired hook stops on the retained terminal receipt, on read errors,
+or at the shared 60-second budget, with at most 12 rounds and 2/4/8-second backoff.
+Manual reads never restart that budget or invoke a model. Reload reads retained data;
+it is not evidence that an unknown provider request succeeded.
+
+| Validation | Evidence / outcome |
+| --- | --- |
+| New status boundary | 39 cases: real middleware/owner checks, exact associations, state/time/diagnostic and zero dispatch/writes |
+| Callback failure characterization | 24 cases: current-state/credential phases, six finite causes, sink success/failure; original execution outcomes retained |
+| Exact candidate DSH/platform | OS deny-network plus blocked database entry points: 448 passed, six existing Pydantic fixture warnings |
+| Exact candidate API | Eight focused status/discovery/preflight/qualification/credentials/observer/diagnostic files: 305 passed under OS deny-network |
+| Exact candidate frontend | Seven Analyst hook/HTTP/mock/preview/resume/review/UI files: 155 passed |
+| Static checks | Scoped Ruff, format, mypy, ESLint, TypeScript, diff check and baseline validator pass |
+| Build | Vite passed; existing large-chunk warning remains |
+| Isolated Chrome | Natural paragraphs, retained dialogue, visible 403/503, explicit synthetic Proposal confirmation, unknown spinner/query stop and manual GET-only pass; visual screenshot inspected |
+| Local switch safety | 11 synthetic failure/rollback cases; two bounded private sink tests pass |
+
+The release overlays only five API and six Web sources on the previously verified
+`c0782fd` dialogue release. Its ignored exact manifest includes every candidate byte,
+approved existing DSH artifact and helper hashes, unchanged scope/policy hashes and
+exact previous Web rollback bytes. No development-tree deployment, dependency install,
+migration, account change or quota/window renewal occurred.
+
+At 11:34:40 Asia/Shanghai the approved minimum local switch passed. API health and
+Web proxy health are 200; anonymous protected reads remain 401; raw/compiled Web
+resources match the reviewed sources. Web process was retained. Non-sending startup
+qualification confirms the existing real connection passed and the unchanged scoped
+approval expiry at 13:49:46. Startup dispatch count is zero.
+
+Read-only before/after comparison matches all retained facts, including two messages,
+two Business Turns, the latest unknown completion plus generating Turn, seven total
+admissions/claims/completions, Draft revision 1, zero Proposals and zero confirmations.
+Both the 31 W04 and 66 main protected paths are unchanged. Private evidence is retained
+under the ignored task directory; no credentials, request text or provider output are
+included in the repository or diagnostic sink.
+
+Development: complete for this repair. Automated tests: passed. Local deployment:
+loaded. Real Business chain: not passed. Customer delivery: not passed. The authenticated
+Human page was not controlled in this task; browser evidence is isolated synthetic UI.
+The historical unknown's exact cause is still unproven, and Darwin does not prove Linux
+ARM/AMD. Next ready: inspect finite first-cause evidence and reproduce the specific
+provider failure offline before deciding on any further Human request. Do not reset or
+retry this unknown Turn. This bounded task stops here.
