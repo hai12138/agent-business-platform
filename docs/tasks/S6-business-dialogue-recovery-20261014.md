@@ -1,6 +1,6 @@
 # S6 Business dialogue, recovery and truthful progress
 
-Status: in progress; candidate verification. Base: `65776e2`. Branch: `codex/deepseek-connection-20261012`.
+Status: **PASS_WITH_LIMITATIONS**. Base: `65776e2`. Branch: `codex/deepseek-connection-20261012`.
 Codex owns implementation and review; Cursor has no task.
 
 ## Approved scope / CR-S6-BUSINESS-DIALOGUE-001
@@ -113,3 +113,47 @@ no product assertion or backend acceptance requirement was removed.
 
 No true provider request, real Proposal confirmation or real Draft mutation was
 performed. Existing main 66 + W04 31 protected path hashes remain unchanged.
+
+## Exact candidate and local load — 2026-10-14 10:59 Asia/Shanghai
+
+Code checkpoint `c0782fdc298c56ad09ead7898915c52ed7b8273f` contains only the
+32 explicitly reviewed task paths. The 1,708-file candidate starts from the verified
+`36cf200` clean release and overlays seven API files, ten Web sources and twelve
+validation files. It excludes the 31 W04 candidates and contains no whole-tree copy.
+Candidate verification passes 448 existing DSH/platform checks under OS deny-network,
+181 scoped API/qualification/discovery/probe checks, 165 selected frontend checks,
+TypeScript and Vite build. The existing six synthetic Pydantic warnings and Vite
+chunk-size warning remain. Installed Chrome against the exact candidate again passes
+the isolated interaction checks; final screenshots were inspected. No dependencies
+were installed or upgraded; no Linux ARM/AMD claim is made.
+
+The non-listening real-database qualification confirms the retained real-provider
+passed connection and current runtime eligibility, without a blocker. Exact local
+loading then restarted only the approved API and retained the existing Web process.
+API and Web-proxied health return 200; unauthenticated credential status returns 401.
+All ten Web raw-source hashes and compiled modules, including CSS and the new resume
+component, verify. Existing policy/scope/artifact hashes and expiry are unchanged.
+No migration, quota change, startup model dispatch or rollback occurred.
+
+Post-load read-only reconciliation confirms the same active Conversation, one saved
+message, one accepted Turn with no execution kind/job/admission/claim/Proposal, and
+Draft revision 1. No Proposal or confirmation exists; no new provider rows were created.
+Ledger totals and all protected path hashes remain unchanged. Private evidence stores
+only the necessary finite IDs/status/counts/hashes, not credentials or raw message bodies.
+
+Rollback uses the reviewed helper to close Business execution through the prior
+launcher and independently restore exact prior Web files; the new resume component
+is removed only if it still has this task's hash. It never rewrites stored Drafts,
+messages, confirmations, credentials or accounting. Explicit source rollback should
+revert only this checkpoint's paths, never reset/clean or absorb protected changes.
+
+Next ready: the Human refreshes the logged-in page, returns to the original retained
+conversation and clicks **继续本轮分析** once. No re-entry of the description or new
+Business is needed. Current finite approval ends at **2026-10-14 13:49:46 Beijing**
+and is not renewed automatically. A generated Proposal still needs separate Human
+confirmation before application, followed by real Draft refresh/restart readback.
+
+Five states: development complete; scoped offline/synthetic UI checks passed;
+minimal local deployment complete; real Business core loop not executed/not passed;
+customer deliverability not passed. The earlier real connection pass remains valid
+evidence; synthetic Proposal confirmation is not real Business acceptance.

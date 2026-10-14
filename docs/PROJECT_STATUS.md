@@ -9,10 +9,15 @@ saved first Turn accepted without a job, admission, claim or Proposal; its ficti
 matches the approved scope, but an unnecessarily exact Business-name guard blocked work.
 The guard is corrected without changing the saved input, window, quota or existing ledger.
 Invocation preflight now returns finite rejection before 202; explicit continuation
-requires a fresh unstarted Turn and never runs on reopening or polling. Offline and
-synthetic browser results are recorded in the task. Minimal local candidate validation
-and loading are pending at this checkpoint; no agent-triggered model request occurred.
-Real Proposal, Human confirmation, durable Draft and restart readback remain pending.
+requires a fresh unstarted Turn and never runs on reopening or polling. Code checkpoint
+`c0782fd` passed clean-candidate 448 DSH, 181 API and 165 frontend checks, TypeScript,
+build and isolated Chrome interaction/visual checks. At 10:59 Asia/Shanghai its exact
+seven API and ten Web sources were locally loaded; the Web process was retained.
+Live health, served resource hashes and non-sending qualification pass. Read-only
+reconciliation still finds the same accepted Turn with no provider job or new ledger
+rows. No agent-triggered real request occurred. The Human may explicitly continue this
+saved turn within the unchanged approval expiry, 13:49:46. Real Proposal, Human
+confirmation, durable Draft and restart readback remain pending.
 
 ## Previous Business core load — 2026-10-14
 
