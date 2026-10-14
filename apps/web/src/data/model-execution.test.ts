@@ -55,3 +55,38 @@ it.each(['qualification revoked','foreign owner','completed turn','foreign conve
   await expect(client.invoke(selected,conversation,selectedTurn,()=>fault!=='session changed'||++checks===1)).rejects.toThrow();
   expect(request.mock.calls.every(c=>c.length<2)).toBe(true);
 });
+
+const blockerCases = [
+  ['not_tested', '尚未完成连接测试'],
+  ['connection_unverified', '当前连接尚未得到确认'],
+  ['credential_unavailable', '当前 API Key 不可用'],
+  ['business_disabled', '业务调用尚未开放'],
+  ['runtime_unconfigured', '运行配置尚未就绪'],
+  ['configuration_changed', '当前配置与连接测试证据不一致'],
+  ['permission_denied', '当前账号无权'],
+  ['egress_denied', '当前数据外发规则'],
+  ['budget_exhausted', '预算或次数已用尽'],
+] as const;
+it.each(blockerCases)('preserves passed proof and the exact runtime blocker %s without dispatch', async (runtime_blocker, message) => {
+  const value = {...qualified(), runtime_eligible: false, runtime_blocker};
+  const q = readModelQualification(value, row);
+  expect(q.test).toEqual(test);
+  expect(q.runtime_blocker).toBe(runtime_blocker);
+  expect(modelExecutionMessage(q)).toContain(message);
+  const request = vi.fn(async () => value);
+  await expect(new ConfiguredAnalystClient({request}).invoke(row, conversation, turn)).rejects.toThrow(message);
+  expect(request.mock.calls).toHaveLength(1);
+});
+it('accepts explicit eligible null and legacy absence without inventing a blocked reason', () => {
+  expect(readModelQualification({...qualified(), runtime_blocker: null}, row).runtime_eligible).toBe(true);
+  const legacy = readModelQualification({...qualified(), runtime_eligible: false}, row);
+  expect(legacy.test?.status).toBe('passed');
+  expect(modelExecutionMessage(legacy)).toBe('连接测试已通过；业务调用条件尚未就绪，请查看具体原因');
+  expect(modelExecutionMessage(legacy)).not.toMatch(/额度|重新测试/);
+});
+it.each([
+  [true, 'business_disabled'], [true, 'unknown'], [true, undefined],
+  [false, null], [false, 'unknown'], [false, undefined], [false, 0], [false, {}],
+])('rejects inconsistent runtime eligibility %s / blocker %s', (runtime_eligible, runtime_blocker) => {
+  expect(() => readModelQualification({...qualified(), runtime_eligible, runtime_blocker}, row)).toThrow();
+});

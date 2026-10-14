@@ -1,5 +1,15 @@
 # Architecture Baseline
 
+CR-S6-DSH-BUSINESS-CORE-001 separates retained connection proof from fresh Business
+admission. A changed/expired old approval window does not erase a proven connection
+for the same owner/model revision/credential generation. Current authority, model,
+credentials, tariff/destination and Business egress still gate every new call. Explicit
+private local TEST `analyst_budget_mode=meter_only` may waive the aggregate allowance
+for the approved core validation while retaining single-dispatch claims and metering;
+the default remains enforced. No migration or ledger history rewrite is required.
+Contract and exact task scope: `../tasks/S6-dsh-business-core-20261014.md` and
+`../../contracts/model-configuration.v2.md`.
+
 CR-S6-MODEL-REVEAL-001 permits only a separately enabled, owner-authorized response
 that reads the exact current encrypted model Key for display when its editor opens.
 Normal model and credential routes remain non-secret; no browser persistence, grant,

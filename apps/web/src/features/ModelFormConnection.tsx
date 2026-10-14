@@ -5,7 +5,7 @@ import {credentialError,ModelCredentialsClient,readConnectionTest,type Connectio
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {readProbeReadiness,readinessLabels,readinessMessages} from '../data/probe-readiness';
 import {platform} from '../data/service';
-import {readModelQualification} from '../data/model-execution';
+import {modelExecutionMessage,readModelQualification} from '../data/model-execution';
 import {Alert,Button} from '../ui/components';
 import {readProbeQuote,type ProbeQuote} from './ManualModelProbe';
 
@@ -47,7 +47,7 @@ function readPermissionError(failure:unknown){
 export function resetConnectionAttemptsForTests(){attempts.clear();}
 
 export function ModelFormConnection({row,generation,dirty,active=true,saving=false,onSaveForTest,onRevoked,onCredentialState}:Props){
-  const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[polling,setPolling]=useState(false),[attemptTick,setAttemptTick]=useState(0),[qualifiedTarget,setQualifiedTarget]=useState('');
+  const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[runtimeMessage,setRuntimeMessage]=useState(''),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[polling,setPolling]=useState(false),[attemptTick,setAttemptTick]=useState(0),[qualifiedTarget,setQualifiedTarget]=useState('');
   const mounted=useRef(true),lock=useRef(false),runRef=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),follow=useRef<string|undefined>(undefined);
   const target=row.id+':'+row.revision+':'+generation,targetRef=useRef(target);targetRef.current=target;
   const activeRef=useRef(active),dirtyRef=useRef(dirty);activeRef.current=active;dirtyRef.current=dirty;
@@ -71,7 +71,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
   async function refresh(run:number,testId?:string,poll=false,count=0){
     if(!current(run))return;
     const stamp=follow.current;
-    if(!poll){setEligible(false);setQuote(undefined);if(!attemptFor(row.id,row.revision,state?.generation)?.test)setResult(undefined);setDiagnostic('');setError('');}
+    if(!poll){setEligible(false);setRuntimeMessage('');setQuote(undefined);if(!attemptFor(row.id,row.revision,state?.generation)?.test)setResult(undefined);setDiagnostic('');setError('');}
     const qualification=readModelQualification(await platform.http.request(path+'/qualification'),row);
     if(!current(run)||follow.current!==stamp)return;
     const value=qualification.credential;
@@ -85,6 +85,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       if(owned?.phase==='result'&&owned.test?.id===test.id)settleAttempt(owned.scope,owned.idempotencyKey,{phase:'result',test});
       setResult(test);
       setEligible(qualification.runtime_eligible===true&&test.status==='passed'&&!!test.provider_completion_id);
+      setRuntimeMessage(qualification.runtime_blocker?'连接测试已通过；'+modelExecutionMessage(qualification):modelExecutionMessage(qualification));
       const code=qualification.diagnostic_code;
       setDiagnostic(code==='invalid_key'?'供应商拒绝了 API Key，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='provider_rejected'?'供应商拒绝了本次请求；请核对模型、账户状态和调用限制，不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
       if(unfinished(test)&&(owned?.phase!=='inflight'&&owned?.phase!=='unverified'&&owned?.phase!=='rejected')){setQuote(undefined);scheduleRead(run,test.id,count+1);return;}
@@ -107,7 +108,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
   useEffect(()=>{const listener=()=>setAttemptTick(value=>value+1);attemptListeners.add(listener);return()=>{attemptListeners.delete(listener);};},[]);
   useEffect(()=>{
     const run=++runRef.current;follow.current=undefined;stopPolling();setPolling(false);setBusy(false);setQualifiedTarget('');setState(undefined);setResult(undefined);setQuote(undefined);setError('');
-    if(!active||dirty){setEligible(false);setQuote(undefined);setResult(undefined);setDiagnostic('');return()=>{runRef.current++;follow.current=undefined;stopPolling();};}
+    if(!active||dirty){setEligible(false);setRuntimeMessage('');setQuote(undefined);setResult(undefined);setDiagnostic('');return()=>{runRef.current++;follow.current=undefined;stopPolling();};}
     void refresh(run).catch(failure=>{if(current(run))setError(readPermissionError(failure)??'无法读取当前凭据和测试状态，请重新打开配置。');});
     return()=>{runRef.current++;follow.current=undefined;stopPolling();};
   },[row.id,row.revision,generation,active,dirty]);
@@ -150,7 +151,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       catch{settleAttempt(record.scope,idempotencyKey,{phase:'unverified'});if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');}return;}
       settleAttempt(record.scope,idempotencyKey,{phase:'result',test:accepted});
       if(!current(run)||follow.current!==stamp)return;
-      follow.current=accepted.id;setResult(accepted);setEligible(false);setDiagnostic('');
+      follow.current=accepted.id;setResult(accepted);setEligible(false);setRuntimeMessage('');setDiagnostic('');
       if(unfinished(accepted))scheduleRead(run,accepted.id);
       else void refresh(run,accepted.id,true).catch(failure=>{if(current(run)&&follow.current===accepted.id)setError(readPermissionError(failure)??'测试已提交；读取结果暂不可用，重新打开配置只会读取状态。');});
     }catch(failure){
@@ -163,7 +164,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     const run=runRef.current;
     if(lock.current||!current(run)||!currentState?.generation||!revokeConfirm||saving)return;
     lock.current=true;setBusy(true);setError('');
-    try{await credentials.revoke(row,currentState,'Explicit credential removal',crypto.randomUUID());if(current(run)){runRef.current++;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setResult(undefined);setQuote(undefined);setState({...currentState,status:'revoked'});onCredentialState?.(false);setRevokeConfirm(false);setError('API Key 已撤销并删除存储材料。');await onRevoked?.();}}
+    try{await credentials.revoke(row,currentState,'Explicit credential removal',crypto.randomUUID());if(current(run)){runRef.current++;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setRuntimeMessage('');setResult(undefined);setQuote(undefined);setState({...currentState,status:'revoked'});onCredentialState?.(false);setRevokeConfirm(false);setError('API Key 已撤销并删除存储材料。');await onRevoked?.();}}
     catch(failure){if(current(run))setError(credentialError(failure).message);}
     finally{lock.current=false;if(mounted.current&&accessToken.snapshot()===generation)setBusy(false);}
   }
@@ -178,7 +179,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     <Button variant="secondary" disabled={busy||saving||row.disabled||heldOpen||(!dirty&&(waiting||!offerReady))} onClick={()=>void test()}>测试连接</Button>
     {dirty&&<p className="muted">当前输入尚未保存，旧测试结果不适用于本次输入。点击将先保存配置和 API Key；核对新版本的目标与费用后，再明确确认一次发送。</p>}
     {row.disabled&&<p className="muted">模型已停用，请先完成独立启用操作。</p>}
-    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):'测试通过；运行配置或调用额度尚未满足，当前不可调用。'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API Key。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
+    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):runtimeMessage||'连接测试已通过；业务调用条件尚未就绪，请查看具体原因'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API Key。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
     {!dirty&&polling&&<p className="muted">正在只读核对本次测试；不会重新发送模型请求。</p>}
     {!dirty&&currentState&&diagnostic&&<Alert tone="amber">{diagnostic}</Alert>}
     {heldOpen&&<Alert tone="amber">本次确认结果待核实。旧测试结果不能代替本次确认，不会自动重发，也不能再次发送。</Alert>}

@@ -17,6 +17,7 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.repository import PolicySnapshot
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.capability.egress import (
     AnalystEgressRequest,
@@ -88,14 +89,15 @@ class ProviderExecutionService:
             transport,
         )
 
-    def _current(
+    def _current_platform(
         self,
         admission: ProviderAdmission,
         subject: Subject,
         trace: UUID,
-        source: Literal["connection_test", "analyst_job"],
-        business: UUID | None,
-    ) -> tuple[tuple[UUID, int], ...]:
+        *,
+        connection_test: bool = False,
+    ) -> PolicySnapshot:
+        """Current common checks; a read-only candidate does not authorize dispatch."""
         if (
             admission.id not in self.admitted_ids
             or subject.kind is not SubjectKind.HUMAN
@@ -110,7 +112,7 @@ class ProviderExecutionService:
             admission.credential_generation,
             subject,
             trace,
-            connection_test=source == "connection_test",
+            connection_test=connection_test,
         )
         registry = self.metadata.get("registry", admission.registry_id)
         internal = (
@@ -187,6 +189,35 @@ class ProviderExecutionService:
                         or any(value is not None for value in limits.limits.model_dump().values())
                     ):
                         raise ExecutionError("provider_policy_unqualified")
+        return snapshot
+
+    def _business_preflight(
+        self, admission: ProviderAdmission, subject: Subject, trace: UUID
+    ) -> None:
+        self._current_platform(admission, subject, trace)
+        # This decision checks only platform Public egress. A concrete
+        # Business still needs its independent decide_analyst_egress below.
+        result = EgressService().decide_test(
+            TestEgressRequest(
+                destination_id=admission.configuration.evidence.destination.resource_id,
+                classifications=("Public",),
+            ),
+            self.egress.policies(),
+        )
+        if not result.allowed:
+            raise ExecutionError("provider_egress_denied")
+
+    def _current(
+        self,
+        admission: ProviderAdmission,
+        subject: Subject,
+        trace: UUID,
+        source: Literal["connection_test", "analyst_job"],
+        business: UUID | None,
+    ) -> tuple[tuple[UUID, int], ...]:
+        snapshot = self._current_platform(
+            admission, subject, trace, connection_test=source == "connection_test"
+        )
         if source == "analyst_job":
             if business is None or business != admission.business_id:
                 raise ExecutionError("provider_business_unapproved")

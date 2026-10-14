@@ -1,5 +1,10 @@
 # DSH model host v1 — explicit local candidate
 
+The later Human-approved CR-S6-DSH-BUSINESS-CORE-001 separately opens the bounded
+local core-loop continuation; it supersedes the closed-Business/window-only rollout
+restriction below for that task. See `model-configuration.v2.md` and its task record.
+The DSH transport, single-send/secret boundary and immutable accounting stay unchanged.
+
 Authority: Human request to finish the DSH-backed page connection path; bounded task
 `docs/tasks/S6-dsh-page-connection-20261013.md`. Activation and paid calls are separate.
 

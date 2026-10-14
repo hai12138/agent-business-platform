@@ -1,5 +1,14 @@
 # Product Baseline
 
+CR-S6-DSH-BUSINESS-CORE-001 (Human-approved 2026-10-14) separates immutable exact
+connection evidence from current Business-call permission. The local development
+core-loop task may explicitly meter Business usage without enforcing the earlier
+aggregate money/attempt allowance; default enforcement, per-call bounds, usage,
+ownership, egress and Human Proposal confirmation remain. See
+`../tasks/S6-dsh-business-core-20261014.md`. Existing historical facts/allocations
+are not rewritten. This exception includes the requested local validation/restart,
+not production or unrelated Business execution.
+
 The Human's 2026-10-13 temporary development exception defers Platform page/function
 RBAC allocation until the core platform works. Explicit local development composition
 may suspend those role/menu checks; strict production behavior remains the default.

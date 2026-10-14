@@ -2,6 +2,19 @@
 
 ## Current record — 2026-10-14
 
+The approved [Business core continuation](tasks/S6-dsh-business-core-20261014.md)
+separates retained connection proof from current Business-call approval. The Human
+waived aggregate consumption limits for this local fictitious-data test; the default
+policy stays enforced, and explicit meter-only retains per-call ceilings and accounting.
+Code, independent review, 448 existing DSH/platform checks, 58 qualification/probe
+checks and 85 frontend checks pass. Clean release build/load is pending. Existing
+services have not yet switched; no real model request occurred in this continuation.
+The local activation will select one new fictitious Business/Conversation and its exact
+Public-data egress, preserving old quotas, records and the 31 W04 candidates.
+Proposal → Human confirmation → durable Draft → restart readback remains pending.
+
+## Previous live record — 2026-10-14
+
 The Human-approved [local DSH deployment](tasks/S6-dsh-local-deployment-20261014.md)
 is loaded: the minimum API candidate based on `5afde05` and the single connection
 component passed live health/resource checks. The API explicitly selects DSH and

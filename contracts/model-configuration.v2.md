@@ -55,6 +55,43 @@ strict allow_analyst. The old probe-only reader rejects these extra fields. Expl
 trusted server composition selects ModelExecutionPolicyReader and ConfiguredModelRuntime;
 no browser setter, default runtime, credential discovery or startup migration exists.
 
+## Connection fact and current Business permission
+
+CR-S6-DSH-BUSINESS-CORE-001 is the Human-approved local continuation recorded in
+`docs/tasks/S6-dsh-business-core-20261014.md`. A latest exact owner/registry revision/
+generation passed test, matching immutable connection claim/admission/completion and
+the selected transport evidence kind, remains a connection fact after its old approval
+window expires or the Business approval policy changes. It does not itself grant a
+Business call. A latest unknown/blocked test does not fall back to an older pass.
+Synthetic proof cannot qualify a real-provider runtime.
+
+Qualification adds `runtime_blocker`: null iff eligible, otherwise `not_tested`,
+`connection_unverified`, `credential_unavailable`, `business_disabled`,
+`runtime_unconfigured`, `configuration_changed`, `permission_denied`, `egress_denied`
+or `budget_exhausted`. New servers always include it; new clients accept old responses
+without it but must not guess quota failure or require another connection test merely
+because a passed model has not received Business permission. Existing strict clients
+must be updated in the same bounded load as this additive field.
+
+Readiness performs current owner/use/model/credential/runtime/tariff and platform
+egress checks without sending, resolving a secret, or persisting a hypothetical
+admission. It is model-level readiness, not a grant to any specific Business. Each
+selected turn creates its own exact Business admission and rechecks owner, current
+propose authority, Business revision/context and Business egress. Public connection
+offer availability and historical probe expiry are not Business prerequisites.
+
+The private ModelExecutionPolicy adds `analyst_budget_mode=enforced|meter_only`,
+default enforced. Only the explicitly selected local TEST policy may use meter_only;
+it bypasses aggregate Business money/attempt capacity only. No public setter or
+automatic activation exists. Connection limits, bounded per-request output/deadline,
+usage/tariff integrity, durable at-most-one claims and unknown accounting remain.
+Per-call admission amounts represent the existing technical bound, not a fabricated
+aggregate quota. All historical reservations remain; no refund/reset/migration occurs.
+
+Proposal generation retains the existing Analyst contract. Only exact Human confirmation
+may apply its content to Draft; refresh/restart reads never dispatch or confirm a model
+result. Deployment, real-provider evidence and durable Draft acceptance are separate.
+
 0071 owns immutable configuration_binding and exact policy-source views. It carries
 the latest 0063 ledger guard forward, with exact credential and registered model/tariff
 validation, current policy/egress checks, durable reservation and completion semantics.

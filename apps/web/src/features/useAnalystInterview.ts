@@ -3,7 +3,7 @@ import { accessToken } from '../data/access';
 import type { AnalystConversation, AnalystMessage, AnalystProposal, AnalystResource, AnalystTurn } from '../data/analyst-contract';
 import { analystDraftDefinition, createAnalystWorkspace } from '../data/analyst-workspace';
 import type { BusinessReadiness } from '../data/business-workspace';
-import type { RecordModel } from '../data/contracts';
+import { DataError, HttpResponseError, type RecordModel } from '../data/contracts';
 import { platform } from '../data/service';
 import { navigate, useLocation } from '../ui/router';
 import { ConfiguredAnalystClient, modelExecutionMessage, type ModelQualification } from '../data/model-execution';
@@ -11,7 +11,25 @@ import type { MetadataRecord, ModelConfiguration } from '../data/model-governanc
 
 const analyst = createAnalystWorkspace(platform);
 const configured = new ConfiguredAnalystClient(platform.http);
-const failure = (reason: unknown) => reason instanceof Error ? reason.message : '分析请求失败，输入已保留';
+function httpFailure(reason: unknown): string | undefined {
+  if (reason instanceof HttpResponseError) {
+    if (reason.status === 401) return '当前会话已失效（401），请重新登录。';
+    if (reason.status === 403) return '当前账号无权执行此操作（403），请联系管理员核对权限。';
+    if (reason.status === 404) return '请求的模型或业务记录不存在（404），请重新读取当前状态。';
+    if (reason.status === 409) return '当前状态与请求冲突（409），请重新读取当前状态。';
+    if (reason.status === 429) return '当前请求受到调用限制（429），请核对调用条件。';
+    return '请求未完成（HTTP ' + reason.status + '），请读取当前状态并检查服务。';
+  }
+  if (reason instanceof DataError && reason.code === 'permission') return '当前账号无权执行此操作，请联系管理员核对权限。';
+}
+const failure = (reason: unknown) => httpFailure(reason) ?? (reason instanceof Error ? reason.message : '分析请求失败，输入已保留');
+function invocationFailure(reason: unknown): string {
+  const status = httpFailure(reason);
+  if (reason instanceof HttpResponseError && (reason.status >= 500 || reason.status === 408)) return '说明已保存，但尚未确认模型调用结果（HTTP ' + reason.status + '）。请读取分析状态；不会重复发送本轮调用。';
+  if (status) return '说明已保存；' + status + '不会自动重发本轮调用，请读取分析状态。';
+  if (reason instanceof DataError && ['conflict', 'validation', 'not_found'].includes(reason.code)) return '说明已保存；' + reason.message + '。不会自动重发本轮调用，请读取分析状态。';
+  return '说明已保存，但尚未确认模型调用结果。请读取分析状态或检查模型配置；不会重复发送本轮调用。';
+}
 
 /** HTTP only accepts Human input; delivery is independently owned by the selected repository. */
 export function useAnalystInterview() {
@@ -33,12 +51,12 @@ export function useAnalystInterview() {
   useEffect(()=>{
     if(!api)return;
     let active=true;setModels([]);setModelQualification(undefined);setModelError('');setModelLoading(true);
-    void configured.models().then(rows=>{if(active)setModels(rows);}).catch(()=>{if(active)setModelError('无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(active)setModelLoading(false);});
+    void configured.models().then(rows=>{if(active)setModels(rows);}).catch(reason=>{if(active)setModelError(httpFailure(reason)??'无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(active)setModelLoading(false);});
     return()=>{active=false;};
   },[api,generation]);
   useEffect(()=>{
     let active=true;setModelQualification(undefined);setModelError('');
-    if(api&&model){setModelLoading(true);void configured.qualification(model).then(q=>{if(active)setModelQualification(q);}).catch(()=>{if(active)setModelError('未取得此模型的当前调用状态，请重新选择或到模型配置中检查。');}).finally(()=>{if(active)setModelLoading(false);});}
+    if(api&&model){setModelLoading(true);void configured.qualification(model).then(q=>{if(active)setModelQualification(q);}).catch(reason=>{if(active)setModelError(httpFailure(reason)??'未取得此模型的当前调用状态，请重新选择或到模型配置中检查。');}).finally(()=>{if(active)setModelLoading(false);});}
     return()=>{active=false;};
   },[api,generation,model?.id,model?.revision]);
   const [conversation, setConversation] = useState<AnalystConversation>();
@@ -160,7 +178,7 @@ export function useAnalystInterview() {
       pendingInput.current = undefined;
       if(api&&model){
         try{await configured.invoke(model,retained,accepted,current);}
-        catch{if(current()){setDispatchIssue(true);setError('说明已保存，但尚未确认模型调用结果。请读取分析状态或检查模型配置；不会重复发送本轮调用。');}}
+        catch(reason){if(current()){setDispatchIssue(true);setError(invocationFailure(reason));}}
       }
       return true;
     } catch (reason) { if(current())setError(failure(reason)); return false; }

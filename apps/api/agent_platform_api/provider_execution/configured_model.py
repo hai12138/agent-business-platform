@@ -9,6 +9,7 @@ from pydantic import Field, field_validator
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
 from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_credentials.domain import (
@@ -28,7 +29,7 @@ from agent_platform_api.persistence.connection import (
 )
 
 from .configuration_binding import ConfigurationBindings
-from .domain import ProviderAdmission
+from .domain import CONNECTION_PROBE, ExecutionError, ProviderAdmission, ProviderCompletion
 from .manual_probe import ManualConnectionProbe
 from .probe_confirmation import (
     ConfirmConnectionProbe,
@@ -45,6 +46,8 @@ class ModelExecutionPolicy(ConnectionProbePolicy):
     registry_id: UUID
     execution_approval_reference: str = Field(min_length=1, max_length=500)
     allow_analyst: bool = Field(strict=True)
+    # Explicit local TEST policy only. Per-request ceilings and accounting remain.
+    analyst_budget_mode: Literal["enforced", "meter_only"] = "enforced"
 
     def supports(self, record: MetadataRecord) -> bool:
         return record.id == self.registry_id and super().supports(record)
@@ -57,12 +60,26 @@ class ModelExecutionPolicy(ConnectionProbePolicy):
         return value
 
 
+RuntimeBlocker = Literal[
+    "not_tested",
+    "connection_unverified",
+    "credential_unavailable",
+    "business_disabled",
+    "runtime_unconfigured",
+    "configuration_changed",
+    "permission_denied",
+    "egress_denied",
+    "budget_exhausted",
+]
+
+
 class ModelQualification(Definition):
     registry_id: UUID
     registry_revision: int
     credential: CredentialState
     test: ConnectionTest | None = None
     runtime_eligible: bool = False
+    runtime_blocker: RuntimeBlocker | None = "not_tested"
     evidence_kind: Literal["real_provider", "synthetic_transport"] | None = None
     diagnostic_code: Literal["invalid_key", "timeout", "provider_rejected", "unknown"] | None = None
 
@@ -111,16 +128,36 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         return credentials, execution
 
     def offer(self, registry: UUID, actor: Subject, trace: UUID) -> ConnectionProbeOffer:
+        return self._build_offer(registry, actor, trace, self.policy(), connection_test=True)
+
+    def _build_offer(
+        self,
+        registry: UUID,
+        actor: Subject,
+        trace: UUID,
+        policy: ConnectionProbePolicy | None,
+        *,
+        connection_test: bool,
+    ) -> ConnectionProbeOffer:
+        """Pure current quote construction; Business does not borrow probe permissions."""
         with self.credentials.repository.transaction():
             record, binding = self.credentials._current(registry)
             self.credentials._require(
-                actor, registry, binding.owner_id if binding else None, trace, operation="test"
+                actor,
+                registry,
+                binding.owner_id if binding else None,
+                trace,
+                operation="test" if connection_test else "use",
             )
-            policy = self.policy()
             if self.closed or not isinstance(policy, ModelExecutionPolicy) or binding is None:
                 raise CredentialError("connection_test_unconfigured")
             self.credentials.use_binding(
-                registry, record.revision, binding.generation, actor, trace, connection_test=True
+                registry,
+                record.revision,
+                binding.generation,
+                actor,
+                trace,
+                connection_test=connection_test,
             )
             identity = uuid5(
                 NAMESPACE_URL, f"model-binding:{registry}:{record.revision}:{binding.generation}"
@@ -149,8 +186,112 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 updated_at=now,
                 reason="Exact model execution binding",
             )
-            self._capacity(policy)
+            if connection_test or policy.analyst_budget_mode == "enforced":
+                self._capacity(policy)
             return make_offer(policy, record, binding, selected)
+
+    def _business_candidate(
+        self,
+        policy: ModelExecutionPolicy,
+        offer: ConnectionProbeOffer,
+        actor: Subject,
+        trace: UUID,
+    ) -> ProviderAdmission:
+        # Reuse the bounded quote-to-admission value builder, without confirm(), a
+        # ConnectionTest or any persistence. The new Business context is bound later.
+        command = ConfirmConnectionProbe(
+            expected_revision=offer.registry_revision,
+            credential_generation=offer.credential_generation,
+            idempotency_key=uuid4(),
+            confirmed=True,
+            offer_hash=snapshot_hash(offer.model_dump(mode="json")),
+        )
+        value = self._admission(
+            policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+        )
+        return ProviderAdmission.model_validate(
+            value.model_dump()
+            | {
+                "probe_policy_hash": None,
+                "probe_budget_parent_version": None,
+            }
+        )
+
+    def _connection_proven(
+        self,
+        test: ConnectionTest,
+        state: CredentialState,
+        actor: Subject,
+        completion: ProviderCompletion | None,
+    ) -> bool:
+        """Verify immutable associations, never reuse the old authority or expiry."""
+        if (
+            test.status != "passed"
+            or test.completed_at is None
+            or test.attempt_count != 1
+            or test.provider_completion_id != test.id
+            or test.code is not None
+            or test.evidence_kind != self.transport.evidence_kind
+            or (test.registry_id, test.registry_revision, test.credential_generation)
+            != (state.registry_id, state.registry_revision, state.generation)
+            or completion is None
+            or completion.claim_id != test.id
+            or completion.status != "passed"
+            or completion.diagnostic_code is not None
+            or completion.evidence_kind != test.evidence_kind
+            or completion.completed_at > test.completed_at
+        ):
+            return False
+        saved = self.credentials.repository.test(test.id)
+        admission = (
+            self.repository.admission(saved.provider_admission_id)
+            if saved and saved.provider_admission_id
+            else None
+        )
+        claim = self.repository.claim(test.id)
+        if saved is None or admission is None or claim is None:
+            return False
+        binding = saved.binding
+        return (
+            saved.result == test
+            and saved.owner_id == actor.id == state.owner_id
+            and binding.owner_id == actor.id == admission.owner_id == claim.owner_id
+            and (binding.registry_id, binding.registry_revision, binding.generation)
+            == (test.registry_id, test.registry_revision, test.credential_generation)
+            == (admission.registry_id, admission.registry_revision, admission.credential_generation)
+            and (binding.provider, binding.model_id, binding.endpoint)
+            == (admission.provider_name, admission.model_name, admission.configuration.endpoint)
+            and claim.id == claim.source_id == test.id
+            and claim.source == "connection_test"
+            and claim.business_id is None
+            and admission.business_id is None
+            and claim.admission_id == admission.id
+            and claim.context_hash == snapshot_hash(dict(CONNECTION_PROBE))
+            and claim.evidence_hash
+            == snapshot_hash(admission.configuration.evidence.model_dump(mode="json"))
+            and claim.reserved_minor_units == admission.configuration.max_cost_minor_units
+            and admission.created_at <= claim.created_at <= completion.completed_at
+        )
+
+    @staticmethod
+    def _runtime_blocker(error: Exception) -> RuntimeBlocker:
+        if isinstance(error, AccessDeniedError):
+            return "permission_denied"
+        if isinstance(error, CredentialError):
+            if error.code == "connection_test_capacity_exceeded":
+                return "budget_exhausted"
+            if error.code in ("credential_generation_conflict", "credential_revision_conflict"):
+                return "configuration_changed"
+            if error.code == "credential_denied":
+                return "permission_denied"
+            if error.code in ("credential_unavailable", "credential_not_found"):
+                return "credential_unavailable"
+        if isinstance(error, ExecutionError):
+            if str(error) == "provider_egress_denied":
+                return "egress_denied"
+            if str(error) == "provider_policy_unqualified":
+                return "configuration_changed"
+        return "runtime_unconfigured"
 
     def confirm(
         self, registry: UUID, command: ConfirmConnectionProbe, actor: Subject, trace: UUID
@@ -187,7 +328,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 registry_id=registry, registry_revision=state.registry_revision, credential=state
             )
             if state.generation is None:
-                return result
+                return result.model_copy(update={"runtime_blocker": "credential_unavailable"})
             with platform_connection(self.dsn) as connection:
                 row = connection.execute(
                     "SELECT id FROM platform_model_credentials.connection_test "
@@ -198,42 +339,46 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 ).fetchone()
             if row is None:
                 return result
-            test = self.credentials.get_test(registry, row[0], actor, trace)
+            # state() already checked current read/owner authority. The public test
+            # polling method additionally requires test_connection; Business proof
+            # readback must not borrow permission to submit a fresh connection test.
+            retained = self.credentials.repository.test(row[0])
+            if (
+                retained is None
+                or retained.owner_id != actor.id
+                or (
+                    retained.result.registry_id,
+                    retained.result.registry_revision,
+                    retained.result.credential_generation,
+                )
+                != (registry, state.registry_revision, state.generation)
+            ):
+                return result.model_copy(update={"runtime_blocker": "connection_unverified"})
+            test = retained.result
             result = result.model_copy(update={"test": test, "evidence_kind": test.evidence_kind})
             completion = self.repository.completion(test.id)
             if completion is not None:
                 result = result.model_copy(update={"diagnostic_code": completion.diagnostic_code})
-            if (
-                test.status != "passed"
-                or test.provider_completion_id is None
-                or state.status != "available"
-            ):
-                return result
-            saved = self.credentials.repository.test(test.id)
-            admission = (
-                self.repository.admission(saved.provider_admission_id)
-                if saved and saved.provider_admission_id
-                else None
-            )
+            if state.status != "available":
+                return result.model_copy(update={"runtime_blocker": "credential_unavailable"})
+            if not self._connection_proven(test, state, actor, completion):
+                return result.model_copy(update={"runtime_blocker": "connection_unverified"})
             policy = self.policy()
-            if (
-                admission is None
-                or not isinstance(policy, ModelExecutionPolicy)
-                or not policy.allow_analyst
-                or self.closed
-            ):
-                return result
-            # A changed operator approval/tariff/destination invalidates the old qualification too.
-            if admission.probe_policy_hash != snapshot_hash(policy.model_dump(mode="json")):
-                return result
-            _, execution = self._execution()
-            execution.admitted_ids = frozenset({admission.id})
+            if self.closed or not isinstance(policy, ModelExecutionPolicy):
+                return result.model_copy(update={"runtime_blocker": "runtime_unconfigured"})
+            if not policy.allow_analyst:
+                return result.model_copy(update={"runtime_blocker": "business_disabled"})
             try:
-                execution._current(admission, actor, trace, "connection_test", None)
-                self._capacity(policy)
-            except Exception:
-                return result
-            return result.model_copy(update={"runtime_eligible": True})
+                if not policy.supports(self.metadata.get("registry", registry)):
+                    return result.model_copy(update={"runtime_blocker": "configuration_changed"})
+                offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
+                candidate = self._business_candidate(policy, offer, actor, trace)
+                _, execution = self._execution()
+                execution.admitted_ids = frozenset({candidate.id})
+                execution._business_preflight(candidate, actor, trace)
+            except Exception as error:
+                return result.model_copy(update={"runtime_blocker": self._runtime_blocker(error)})
+            return result.model_copy(update={"runtime_eligible": True, "runtime_blocker": None})
 
     def run_analyst(
         self,
@@ -259,21 +404,11 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 if conversation.owner_id != actor.id:
                     raise CredentialError("credential_denied")
                 context = analyst.context(conversation, turn_id)
-                offer = self.offer(registry, actor, trace)
                 policy = self.policy()
                 if not isinstance(policy, ModelExecutionPolicy) or not policy.allow_analyst:
                     raise CredentialError("connection_test_unconfigured")
-                command = ConfirmConnectionProbe(
-                    expected_revision=offer.registry_revision,
-                    credential_generation=offer.credential_generation,
-                    idempotency_key=uuid4(),
-                    confirmed=True,
-                    offer_hash=snapshot_hash(offer.model_dump(mode="json")),
-                )
-                probe = self._admission(
-                    policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
-                )
-                values = probe.model_dump()
+                offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
+                values = self._business_candidate(policy, offer, actor, trace).model_dump()
                 values.update(
                     business_id=conversation.business_id,
                     business_revision=context.business_revision,

@@ -355,7 +355,7 @@ it.each(['passed','failed','unknown'] as const)('replaces the accepted receipt w
   expect(renderToStaticMarkup(render())).toContain('测试已受理');
   await vi.advanceTimersByTimeAsync(800);
   const html=renderToStaticMarkup(render());
-  expect(html).toContain(status==='passed'?'测试通过':status==='failed'?'测试失败':'结果未知；不会自动重试。');
+  expect(html).toContain(status==='passed'?'连接测试已通过；业务调用条件尚未就绪，请查看具体原因':status==='failed'?'测试失败':'结果未知；不会自动重试。');
   expect(html).not.toContain('测试已受理');
   expect(html).not.toContain('正在只读核对本次测试');
   expect(html).not.toContain(idempotencyKey(request));
@@ -511,5 +511,61 @@ it('stops forbidden polling without resending an accepted test',async()=>{
   expect(activate(node)).toBe('disabled');
   await vi.advanceTimersByTimeAsync(10000);expect(request.mock.calls).toHaveLength(reads);
   expect(posts(request)).toHaveLength(1);
+  cleanup();
+});
+
+it.each([
+  ['business_disabled', '业务调用尚未开放'],
+  ['runtime_unconfigured', '运行配置尚未就绪'],
+  ['configuration_changed', '当前配置与连接测试证据不一致'],
+  ['permission_denied', '当前账号无权'],
+  ['egress_denied', '当前数据外发规则'],
+  ['budget_exhausted', '预算或次数已用尽'],
+] as const)('shows passed connection independently from runtime blocker %s without sending', async (runtime_blocker, message) => {
+  const passed = connection(primary, newTestId, {status:'passed', code:null, evidence_kind:'real_provider', provider_completion_id:newTestId});
+  const request = route(path => path.endsWith('/qualification') ? {...qualification(primary, passed), runtime_blocker} : quote(primary));
+  const cleanup = mount(render()); await flush();
+  const html = renderToStaticMarkup(render());
+  expect(html).toContain('连接测试已通过');
+  expect(html).toContain(message);
+  expect(html).not.toContain('此配置可用于业务分析');
+  if (runtime_blocker !== 'budget_exhausted') expect(html).not.toContain('额度尚未满足');
+  expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+it('uses the unknown-reason fallback for a legacy passed but ineligible connection', async () => {
+  const passed = connection(primary, newTestId, {status:'passed', code:null, evidence_kind:'real_provider', provider_completion_id:newTestId});
+  const request = route(path => path.endsWith('/qualification') ? qualification(primary, passed) : quote(primary));
+  const cleanup = mount(render()); await flush();
+  const html = renderToStaticMarkup(render());
+  expect(html).toContain('连接测试已通过；业务调用条件尚未就绪，请查看具体原因');
+  expect(html).not.toContain('额度尚未满足');
+  expect(html).not.toContain('重新测试');
+  expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+it('fails closed when a server marks eligibility true with a non-null blocker', async () => {
+  const passed = connection(primary, newTestId, {status:'passed', code:null, evidence_kind:'real_provider', provider_completion_id:newTestId});
+  const request = route(() => ({...qualification(primary, passed), runtime_eligible:true, runtime_blocker:'business_disabled'}));
+  const cleanup = mount(render()); await flush();
+  const node = render();
+  expect(renderToStaticMarkup(node)).toContain('无法读取当前凭据和测试状态');
+  expect(renderToStaticMarkup(node)).not.toContain('测试通过');
+  expect(activate(node)).toBe('disabled');
+  expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+
+it.each([
+  ['real_provider', '测试通过，此配置可用于业务分析。'],
+  ['synthetic_transport', '模拟测试通过，此配置仅用于模拟业务验证。'],
+] as const)('preserves eligible %s evidence with the explicit null blocker', async (evidence_kind, message) => {
+  const passed = connection(primary, newTestId, {status:'passed', code:null, evidence_kind, provider_completion_id:newTestId});
+  const request = route(path => path.endsWith('/qualification') ? {...qualification(primary, passed), runtime_eligible:true, runtime_blocker:null} : quote(primary));
+  const cleanup = mount(render()); await flush();
+  const html = renderToStaticMarkup(render());
+  expect(html).toContain(message);
+  if (evidence_kind === 'synthetic_transport') expect(html).toContain('不证明供应商连通');
+  expect(posts(request)).toHaveLength(0);
   cleanup();
 });
