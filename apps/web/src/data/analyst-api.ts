@@ -131,6 +131,11 @@ export class AnalystHttpRepository implements AnalystRepository {
   const body=startRequest({...request,name:string(request.name).trim(),goal:string(request.goal).trim(),idempotency_key:string(request.idempotency_key).trim()}),result=conversation(await this.transport.request('/analyst-conversations','POST',body));
   if(JSON.stringify(result.request)!==JSON.stringify(body))return invalid();return result;
  }
+ async list(businessId:string):Promise<AnalystConversation[]>{
+  const scope=platformId(businessId),rows=array(await this.transport.request('/analyst-conversations?business_id='+encodeURIComponent(scope)),conversation,50);
+  if(rows.some((row,index)=>row.business_id!==scope||row.owner_id!==rows[0].owner_id||rows.findIndex(item=>item.id===row.id)!==index))return invalid();
+  return rows;
+ }
  async get(id:string):Promise<AnalystConversation>{const result=conversation(await this.transport.request(path(id)));if(result.id!==id)return invalid();return result;}
  async send(owner:AnalystConversation,request:AnalystMessageRequest):Promise<AnalystTurn>{
   const body=messageRequest({...request,text:string(request.text).trim(),idempotency_key:string(request.idempotency_key).trim()}),result=turn(await this.transport.request(path(owner.id)+'/messages','POST',body),owner);

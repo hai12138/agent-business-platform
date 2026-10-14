@@ -59,6 +59,25 @@ class AnalystApplication:
     def get(self, identifier: UUID) -> AnalystConversation:
         return self._perform(identifier, "read", lambda conversation, _trace: conversation)
 
+    def discover(self, business_id: UUID) -> tuple[AnalystConversation, ...]:
+        subject = self.modeling.access.current_subject()
+        if subject.kind is not SubjectKind.HUMAN:
+            raise AccessDeniedError(None)
+
+        def read_owned(_actor: UUID, _trace: UUID) -> tuple[AnalystConversation, ...]:
+            if self.modeling.service.get(business_id).owner_id != subject.id:
+                raise AccessDeniedError(None)
+            conversations = self.repository.for_business(business_id, subject.id)
+            if any(
+                item.business_id != business_id or item.owner_id != subject.id
+                for item in conversations
+            ):
+                raise AccessDeniedError(None)
+            return conversations
+
+        with self.repository.transaction():
+            return self.modeling.perform("read", business_id, read_owned)
+
     def send(self, identifier: UUID, request: AnalystMessageRequest) -> StoredAnalystTurn:
         return self._perform(
             identifier,

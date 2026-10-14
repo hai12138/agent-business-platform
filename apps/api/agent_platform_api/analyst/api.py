@@ -45,6 +45,18 @@ def start(body: AnalystStart, app: AnalystDependency) -> AnalystConversation:
     return app.start(body)
 
 
+@router.get("", response_model=tuple[AnalystConversation, ...])
+def discover(
+    request: Request, business_id: Annotated[UUID, Query()], app: AnalystDependency
+) -> tuple[AnalystConversation, ...]:
+    if (
+        list(request.query_params.keys()) != ["business_id"]
+        or len(request.query_params.getlist("business_id")) != 1
+    ):
+        raise HTTPException(422, "exactly one business_id is required")
+    return app.discover(business_id)
+
+
 @router.get("/{identifier}", response_model=AnalystConversation)
 def get(identifier: UUID, app: AnalystDependency) -> AnalystConversation:
     return app.get(identifier)

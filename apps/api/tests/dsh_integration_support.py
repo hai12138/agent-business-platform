@@ -277,6 +277,20 @@ class MemoryAnalystRepository:
     def get(self, identifier: UUID) -> AnalystConversation:
         return self.state.data["conversations"][identifier].model_copy(deep=True)
 
+    def for_business(self, business_id: UUID, owner_id: UUID) -> tuple[AnalystConversation, ...]:
+        return tuple(
+            row.model_copy(deep=True)
+            for row in sorted(
+                (
+                    item
+                    for item in self.state.data["conversations"].values()
+                    if item.business_id == business_id and item.owner_id == owner_id
+                ),
+                key=lambda item: (item.created_at, item.id),
+                reverse=True,
+            )[:50]
+        )
+
     def existing(self, owner_id: UUID, key: str) -> AnalystConversation | None:
         return next(
             (

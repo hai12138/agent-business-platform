@@ -92,6 +92,22 @@ Proposal generation retains the existing Analyst contract. Only exact Human conf
 may apply its content to Draft; refresh/restart reads never dispatch or confirm a model
 result. Deployment, real-provider evidence and durable Draft acceptance are separate.
 
+CR-S6-BUSINESS-DIALOGUE-001 makes invocation rejection synchronous before 202. A
+non-sending preflight checks the exact current Human, active Conversation, latest
+accepted Turn with no execution kind/job, current Business revision, qualification,
+policy and Business authority/egress. It resolves no credential and creates no provider
+admission, job, claim or dispatch. The worker repeats these checks after leaving the
+HTTP transaction. A failed preflight or worker-start failure releases the local slot
+and returns the existing finite 403/409/503 error; it does not claim generation started.
+
+An explicit Human continuation may invoke that same unstarted accepted Turn only
+after fresh GET readback; it does not create another message. Reopening, polling,
+network failures and qualification reads never invoke. Generating, failed, cancelled,
+completed, unknown or any Turn with execution ownership cannot be continued this way.
+A successful 202 locks the action until a current state read; 202 is not output.
+This is not replay recovery for an uncertain provider dispatch. Durable claim and
+execution-identity protections remain the final at-most-one boundary across processes.
+
 0071 owns immutable configuration_binding and exact policy-source views. It carries
 the latest 0063 ledger guard forward, with exact credential and registered model/tariff
 validation, current policy/egress checks, durable reservation and completion semantics.

@@ -1,0 +1,51 @@
+import {renderToStaticMarkup} from 'react-dom/server';
+import {beforeEach,expect,it,vi} from 'vitest';
+import {adaptBusiness} from '../data/business-api';
+import {BusinessInterview} from './BusinessWorkspace';
+const h=vi.hoisted(()=>({state:{} as Record<string,unknown>}));
+vi.mock('./useAnalystInterview',()=>({useAnalystInterview:()=>h.state}));
+vi.mock('../data/hooks',()=>({useBusinessRecords:()=>({rows:[],reload:()=>undefined}),useRecords:()=>({rows:[]})}));
+vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),BlueprintProjection:()=>null,ReadinessSummary:()=>null,useBusinessReadiness:()=>({})}));
+const id=(n:number)=>'a8900000-0000-4000-8000-'+String(n).padStart(12,'0');
+const blueprint={schema_version:'4',metadata:{name:'虚构业务',purpose:'自然对话'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};
+const draft=adaptBusiness({id:id(1),draft_id:id(2),owner_id:id(3),revision:1,blueprint,created_at:'2026-10-14T00:00:00Z',updated_at:'2026-10-14T00:00:00Z'});
+beforeEach(()=>{h.state={draft,messages:[],roles:[],models:[],modelId:'',api:false,busy:false,loading:false,sessionKey:'test',sendBlocked:false,waiting:false,rolesLoading:false,rolesError:'',conversation:{status:'active'},readiness:{facts:[]}};});
+it('does not insert a dead role action into an unconfirmed empty Draft conversation',()=>{
+ const html=renderToStaticMarkup(<BusinessInterview/>);
+ expect(html).not.toContain('指定已有角色');expect(html).toContain('业务流程需经提案确认后');expect(html).not.toContain('可使用 → 分隔');
+ expect(html).not.toContain('先查看并确认变更提案，再逐节点');
+});
+it.each([['accepted','说明已保存，等待开始分析。'],['generating','业务分析师正在分析…']])('presents truthful %s progress and prevents a second send', (status,message)=>{
+ Object.assign(h.state,{turn:{status},waiting:true,sendBlocked:true});
+ const html=renderToStaticMarkup(<BusinessInterview/>);
+ expect(html).toContain(message);expect(html).toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);
+ if(status==='accepted')expect(html).not.toContain('业务分析师正在分析');
+});
+it('renders retained speaker labels and natural paragraphs without inferring confirmation',()=>{
+ Object.assign(h.state,{turn:{status:'questions'},messages:[{id:id(5),role:'user',text:'第一段\n\n第二段'},{id:id(6),role:'assistant',text:'还有哪些例外？\n请补充说明。'}]});
+ const html=renderToStaticMarkup(<BusinessInterview/>);
+ expect(html).toContain('<strong>你</strong>');expect(html).toContain('第一段\n\n第二段');expect(html).toContain('还有哪些例外？\n请补充说明。');
+ expect(html).toContain('前面的对话继续分析');expect(html).not.toContain('变更已确认');
+});
+it('shows a read-only recovery action after polling fails',()=>{
+ Object.assign(h.state,{readIssue:true,error:'读取失败',sendBlocked:true});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('读取分析状态');expect(html).not.toContain('继续本轮分析');
+});
+
+function draftWithRoleNeed(){
+ const workflow={id:id(10),revision:1,bpmn_xml:'<definitions/>',nodes:[{id:id(11),name:'人工审核',kind:'human_task',role_requirement_id:id(12),capability_requirement_id:null,permission_policy:null,knowledge_needs:[],role_need:'审核员',capability_need:null}]};
+ const requirements=[{id:id(12),kind:'business_role',description:'审核员',source_node_id:id(11),origin:'business_interview',mandatory:true,confirmed:true}];
+ return adaptBusiness({id:id(1),draft_id:id(2),owner_id:id(3),revision:2,blueprint:{...blueprint,workflow,requirements},created_at:'2026-10-14T00:00:00Z',updated_at:'2026-10-14T00:00:00Z'});
+}
+it('offers role mapping only for an active conversation with an existing node and usable role',()=>{
+ Object.assign(h.state,{draft:draftWithRoleNeed(),roles:[{id:id(20),name:'审核员',usable:true,coverage:[]} ]});
+ expect(renderToStaticMarkup(<BusinessInterview/>)).toContain('指定已有角色');
+ h.state.conversation={status:'archived'};
+ const archived=renderToStaticMarkup(<BusinessInterview/>);
+ expect(archived).not.toContain('指定已有角色');expect(archived).not.toContain('确认角色映射');
+});
+it('explains missing usable roles without offering a dead mapping action',()=>{
+ Object.assign(h.state,{draft:draftWithRoleNeed(),roles:[]});
+ const html=renderToStaticMarkup(<BusinessInterview/>);
+ expect(html).not.toContain('指定已有角色');expect(html).toContain('当前没有可绑定的已有角色');
+});

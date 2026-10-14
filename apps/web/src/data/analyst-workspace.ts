@@ -17,6 +17,7 @@ export class AnalystWorkspaceService {
  constructor(readonly repository:AnalystRepository,private readonly accepted?:(conversation:AnalystConversation,turn:AnalystTurn)=>void){}
  start(request:AnalystStart){return this.repository.start(request);}
  get(id:string){return this.repository.get(id);}
+ list(businessId:string){return this.repository.list(businessId);}
  async send(conversation:AnalystConversation,businessRevision:number,text:string,idempotencyKey:string){
   const turn=await this.repository.send(conversation,{expected_conversation_revision:conversation.revision,expected_business_revision:businessRevision,idempotency_key:idempotencyKey,text});
   if(turn.status==='accepted')this.accepted?.(conversation,turn);return turn;

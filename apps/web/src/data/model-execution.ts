@@ -1,4 +1,5 @@
 import type { AnalystConversation, AnalystTurn } from './analyst-contract';
+import { decodeAnalystTurn } from './analyst-api';
 import { DataError } from './contracts';
 import { credentialTargetAllows, readConnectionTest, readCredentialState, type ConnectionTest, type CredentialState } from './model-credentials';
 import { ModelGovernanceClient, type MetadataRecord, type ModelConfiguration } from './model-governance';
@@ -62,6 +63,7 @@ export function modelExecutionMessage(q: ModelQualification): string {
 /** Human send selects one model and one accepted Turn. Reads/reload never dispatch. */
 export class ConfiguredAnalystClient {
   private attempted = new Set<string>();
+  private inFlight = new Set<string>();
   constructor(private transport: Transport) {}
   async models() {
     return (await new ModelGovernanceClient(this.transport).models()).filter(row => credentialTargetAllows(row, 'test') && row.configuration.type === 'Chat');
@@ -71,17 +73,37 @@ export class ConfiguredAnalystClient {
     return readModelQualification(await this.transport.request('/model-registry/' + row.id + '/connection-tests/qualification'), row);
   }
   async invoke(row: MetadataRecord<ModelConfiguration>, conversation: AnalystConversation, turn: AnalystTurn, current: () => boolean = () => true) {
+    const key = conversation.id + ':' + turn.id;
+    if (this.attempted.has(key) || this.inFlight.has(key)) throw new DataError('conflict', '本轮调用已经提交或结果未知，请读取已有结果，不会重复调用');
+    this.inFlight.add(key);
+    try { await this.dispatch(row,conversation,turn,current); }
+    finally { this.inFlight.delete(key); }
+  }
+  /** Explicit Human continuation only. A fresh unstarted turn is required; never called by polling. */
+  async continueAccepted(row: MetadataRecord<ModelConfiguration>, conversation: AnalystConversation, turn: AnalystTurn, current: () => boolean = () => true, onDispatch: () => void = () => undefined) {
+    const key = conversation.id + ':' + turn.id;
+    if (this.inFlight.has(key)) throw new DataError('conflict', '正在核对或提交本轮分析，请等待当前操作完成');
+    if (!current() || conversation.status !== 'active' || turn.conversation_id !== conversation.id) throw invalid();
+    this.inFlight.add(key);
+    try {
+      const fresh = decodeAnalystTurn(await this.transport.request('/analyst-conversations/'+conversation.id+'/turns/'+turn.id),conversation);
+      if (!current() || fresh.id !== turn.id || fresh.status !== 'accepted' || fresh.execution_kind !== undefined || fresh.job !== null) throw new DataError('conflict', '本轮状态已变化，请读取已有分析结果；不会重复调用');
+      // Only this deliberate, freshly verified action may re-admit an earlier unstarted attempt.
+      // The server rechecks the state under its dispatch lock and durable claim boundary.
+      await this.dispatch(row,conversation,fresh,current,onDispatch);
+    } finally { this.inFlight.delete(key); }
+  }
+  private async dispatch(row: MetadataRecord<ModelConfiguration>, conversation: AnalystConversation, turn: AnalystTurn, current: () => boolean, onDispatch: () => void = () => undefined) {
     if (!current() || conversation.status !== 'active' || turn.status !== 'accepted' || turn.execution_kind !== undefined
       || turn.conversation_id !== conversation.id || turn.owner_id !== conversation.owner_id || turn.business_id !== conversation.business_id) throw invalid();
     const key = conversation.id + ':' + turn.id;
-    if (this.attempted.has(key)) throw new DataError('conflict', '本轮调用已经提交或结果未知，请读取已有结果，不会重复调用');
     const q = await this.qualification(row);
     if (!current()) throw invalid();
     if (!q.runtime_eligible) throw new DataError('conflict', modelExecutionMessage(q));
     if(q.credential.owner_id!==conversation.owner_id)throw invalid();
-    // Set before POST and retain after every outcome. An unknown response is not no-effect evidence.
-    if (this.attempted.has(key)) throw new DataError('conflict', '本轮调用已经提交，请读取已有结果');
+    // Retain after every outcome. Reads and regular invoke cannot reset an uncertain attempt.
     this.attempted.add(key);
+    onDispatch();
     const value = await this.transport.request('/model-registry/' + row.id + '/connection-tests/invoke', 'POST', { conversation_id: conversation.id, turn_id: turn.id });
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new DataError('network', '调用结果未知，请读取已有分析状态；不会自动重试');
     const receipt = value as Record<string, unknown>;

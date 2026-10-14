@@ -10,12 +10,12 @@ const h = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0,
   effects: [] as (() => void | (() => void))[], cleanups: [] as (() => void)[],
   request: vi.fn(), get: vi.fn(),
-  analyst: {start:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
+  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), proposal:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
 }));
 vi.mock('react', async original => ({...await original<typeof import('react')>(),
   useState:(initial:unknown) => {const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},
   useRef:(initial:unknown) => {const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
-  useEffect:(effect:()=>void|(()=>void), deps:unknown[]) => {const i=h.cursor++;const prior=h.slots[i] as unknown[]|undefined;if(!prior||deps.some((value,index)=>!Object.is(value,prior[index]))){h.slots[i]=deps;h.effects.push(effect);}},
+  useEffect:(effect:()=>void|(()=>void), deps:unknown[]) => {const i=h.cursor++;const prior=h.slots[i] as unknown[]|undefined;if(!prior||deps.some((value,index)=>!Object.is(value,prior[index]))){h.slots[i]=deps;h.effects.push(()=>{h.cleanups[i]?.();const cleanup=effect();h.cleanups[i]=cleanup??(()=>undefined);});}},
   useSyncExternalStore:(_subscribe:unknown, snapshot:()=>number) => snapshot(),
 }));
 vi.mock('../data/service', () => ({platform:{http:{request:h.request},modeFor:()=> 'api',get:h.get}}));
@@ -36,14 +36,14 @@ beforeEach(()=>{
   vi.stubGlobal('window',{location:new URL('https://app.invalid/businesses/new?model='+row.id)});
   vi.spyOn(ConfiguredAnalystClient.prototype,'models').mockResolvedValue([row]);
   const conversation={id:id(++sequence),owner_id:id(90),business_id:id(21),status:'active',revision:1};
-  const turn={id:id(++sequence),conversation_id:conversation.id,owner_id:id(90),business_id:id(21),status:'accepted'};
+  const turn={id:id(++sequence),conversation_id:conversation.id,owner_id:id(90),business_id:id(21),status:'accepted',job:null};
   h.request.mockImplementation(async (_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:turn.id}:q);
-  h.analyst.start.mockResolvedValue(conversation);h.analyst.send.mockResolvedValue(turn);
+  h.analyst.start.mockResolvedValue(conversation);h.analyst.get.mockResolvedValue(conversation);h.analyst.send.mockResolvedValue(turn);
   h.analyst.messages.mockResolvedValue([]);h.analyst.turn.mockResolvedValue({...turn,status:'failed'});
   h.analyst.readiness.mockResolvedValue({facts:[]});h.analyst.resources.mockResolvedValue({candidates:[]});
   h.get.mockResolvedValue({id:id(21),module:'businesses',revision:1,name:'Synthetic business',fields:{},links:[]});
 });
-afterEach(()=>{for(const cleanup of h.cleanups)cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
+afterEach(()=>{for(const cleanup of h.cleanups)cleanup?.();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
 it.each([['models',401],['models',403],['qualification',401],['qualification',403],['invoke',401],['invoke',403]] as const)('preserves %s HTTP %s without raw error details or a retry',async(stage,status)=>{
   const error=new HttpResponseError(status,'permission','UNTRUSTED_RESPONSE_DETAIL');
   if(stage==='models')vi.mocked(ConfiguredAnalystClient.prototype.models).mockRejectedValue(error);
@@ -71,4 +71,122 @@ it.each(['network', 'HTTP 503'])('retains an uncertain %s invocation and only re
   await state.readAnalysis();
   expect(h.analyst.turn).toHaveBeenCalledOnce();expect(render().turn?.status).toBe('failed');
   expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+
+async function effects(){for(const effect of h.effects.splice(0))effect();await flush();}
+async function reopen(status='accepted'){
+  const conversation=await h.analyst.get(),turn=await h.analyst.send();
+  window.location.href='https://app.invalid/businesses/new?analyst='+conversation.id+'&model='+row.id;
+  h.analyst.messages.mockResolvedValue([{id:id(500),role:'user',turn_id:turn.id,text:'第一段\n\n第二段'}]);
+  h.analyst.turn.mockResolvedValue({...turn,status});
+  return mount();
+}
+it.each(['accepted','generating'])('restores %s without invoking and prevents a second concurrent message',async status=>{
+  const state=await reopen(status);
+  expect(state.turn?.status).toBe(status);expect(state.waiting).toBe(true);expect(state.sendBlocked).toBe(true);
+  expect(state.messages[0].text).toBe('第一段\n\n第二段');
+  const sends=h.analyst.send.mock.calls.length;
+  expect(await state.send('New','Must not send concurrently')).toBe(false);
+  expect(h.analyst.send.mock.calls).toHaveLength(sends);
+  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+  expect(state.canContinue).toBe(status==='accepted');
+});
+it('keeps normal 202 pending, disables a fresh continuation and never sends on polling',async()=>{
+  let state=await mount();await state.send('Synthetic','Natural description');state=render();
+  expect(state.turn?.status).toBe('accepted');expect(state.canContinue).toBe(false);
+  expect(state.sendBlocked).toBe(true);expect(await state.send('Synthetic','second')).toBe(false);
+  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it('recovers a polling network error with GET only and resumes generating reads',async()=>{
+  vi.useFakeTimers();await reopen('generating');await effects();
+  h.analyst.turn.mockRejectedValueOnce(new DataError('network','读取失败'));
+  await vi.advanceTimersByTimeAsync(300);let state=render();await effects();
+  expect(state.readIssue).toBe(true);expect(state.sendBlocked).toBe(true);expect(state.error).toBe('读取失败');
+  await state.readAnalysis();state=render();expect(state.readIssue).toBe(false);expect(state.turn?.status).toBe('generating');
+  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('shows questions then accepts a natural follow-up in the same retained conversation',async()=>{
+  let state=await reopen('questions');expect(state.sendBlocked).toBe(false);
+  const conversation=state.conversation;
+  expect(await state.send('Synthetic','我补充第二点，保留上一轮上下文。')).toBe(true);
+  state=render();expect(state.conversation?.id).toBe(conversation?.id);
+  expect(h.analyst.start).not.toHaveBeenCalled();
+  expect(h.analyst.send).toHaveBeenLastCalledWith(conversation,1,'我补充第二点，保留上一轮上下文。',expect.any(String));
+  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it('clears retained dialogue immediately on account change and rejects a late old read',async()=>{
+  let state=await reopen('questions');expect(state.messages).toHaveLength(1);
+  accessToken.clear();accessToken.accept('synthetic-next-owner',600);
+  h.analyst.get.mockRejectedValue(new HttpResponseError(403,'permission','UNTRUSTED'));
+  state=render();expect(state.messages).toHaveLength(0);expect(state.draft).toBeUndefined();await effects();state=render();await effects();
+  expect(state.messages).toHaveLength(0);expect(state.error).toContain('（403）');
+  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('ignores restore results from a route that is no longer current',async()=>{
+  const old=await h.analyst.get();let resolve!:(value:unknown)=>void;
+  h.analyst.get.mockReturnValue(new Promise(done=>{resolve=done;}));
+  window.location.href='https://app.invalid/businesses/new?analyst='+old.id;
+  render();void effects();await flush();
+  window.location.href='https://app.invalid/businesses';resolve(old);await flush();
+  expect(render().messages).toHaveLength(0);expect(render().conversation).toBeUndefined();
+  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+
+it('does not let a late send from route A release route B submission or report success',async()=>{
+ let state=await mount();let finishA!:()=>void,finishB!:()=>void;
+ const invoke=vi.spyOn(ConfiguredAnalystClient.prototype,'invoke');
+ invoke.mockImplementationOnce(()=>new Promise<void>(resolve=>{finishA=resolve;})).mockImplementationOnce(()=>new Promise<void>(resolve=>{finishB=resolve;}));
+ const a=state.send('Synthetic A','First description');await flush();render();await effects();
+ const bConversation={...(await h.analyst.get()),id:id(900)};
+ const bTurn={...(await h.analyst.send()),id:id(901),conversation_id:bConversation.id,status:'questions'};
+ h.analyst.get.mockResolvedValue(bConversation);h.analyst.messages.mockResolvedValue([{id:id(902),role:'user',turn_id:bTurn.id,text:'Second context'}]);h.analyst.turn.mockResolvedValue(bTurn);
+ h.analyst.send.mockResolvedValue({...bTurn,id:id(903),status:'accepted'});
+ window.location.href='https://app.invalid/businesses/new?analyst='+bConversation.id+'&model='+row.id;
+ render();await effects();render();await effects();state=render();
+ const b=state.send('Synthetic B','Keep B input');await flush();expect(render().busy).toBe(true);
+ finishA();expect(await a).toBe(false);expect(render().busy).toBe(true);
+ expect(await render().send('B','Do not overlap B')).toBe(false);expect(invoke).toHaveBeenCalledTimes(2);
+ finishB();expect(await b).toBe(true);expect(render().busy).toBe(false);
+});
+
+it('invalidates old qualification across A to B to A before any message or invocation POST',async()=>{
+ let state=await reopen('questions');const original=state.conversation!;
+ const qualification=await new ConfiguredAnalystClient({request:h.request}).qualification(row);
+ let finish!:()=>void;
+ vi.spyOn(ConfiguredAnalystClient.prototype,'qualification').mockImplementationOnce(()=>new Promise(resolve=>{finish=()=>resolve(qualification);}));
+ const sends=h.analyst.send.mock.calls.length;
+ const pending=state.send('Synthetic','This old operation must stop');await flush();
+ const other={...original,id:id(920)};
+ h.analyst.get.mockResolvedValue(other);
+ window.location.href='https://app.invalid/businesses/new?analyst='+other.id+'&model='+row.id;
+ render();await effects();render();await effects();
+ h.analyst.get.mockResolvedValue(original);
+ window.location.href='https://app.invalid/businesses/new?analyst='+original.id+'&model='+row.id;
+ render();await effects();state=render();await effects();
+ expect(state.conversation?.id).toBe(original.id);
+ finish();expect(await pending).toBe(false);
+ expect(h.analyst.send.mock.calls).toHaveLength(sends);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('keeps archived accepted history read-only without send, continuation, or role binding',async()=>{
+ const conversation={...(await h.analyst.get()),status:'archived'};
+ h.analyst.get.mockResolvedValue(conversation);
+ const state=await reopen('accepted');const sends=h.analyst.send.mock.calls.length;
+ expect(state.sendBlocked).toBe(true);expect(state.canContinue).toBe(false);
+ expect(await state.send('Archived','Do not send')).toBe(false);
+ await state.continueAnalysis();expect(await state.bindRole(id(930),id(931))).toBe(false);
+ expect(h.analyst.send.mock.calls).toHaveLength(sends);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('recovers a pre-dispatch continuation read failure but never unlocks an uncertain submitted POST',async()=>{
+ let state=await reopen('accepted');
+ const continuation=vi.spyOn(ConfiguredAnalystClient.prototype,'continueAccepted').mockRejectedValueOnce(new HttpResponseError(403,'permission','UNTRUSTED'));
+ await state.continueAnalysis();state=render();
+ expect(state.readIssue).toBe(true);expect(state.dispatchIssue).toBe(false);expect(state.error).toContain('（403）');expect(state.error).not.toContain('UNTRUSTED');
+ expect(state.canContinue).toBe(false);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+ await state.readAnalysis();state=render();expect(state.canContinue).toBe(true);
+ continuation.mockImplementationOnce(async(_row,_conversation,_turn,_current,onDispatch)=>{onDispatch?.();throw new DataError('network','Synthetic response loss');});
+ await state.continueAnalysis();state=render();expect(state.dispatchIssue).toBe(true);expect(state.canContinue).toBe(false);
+ await state.readAnalysis();state=render();expect(state.turn?.status).toBe('accepted');expect(state.dispatchIssue).toBe(true);expect(state.canContinue).toBe(false);
+ await state.continueAnalysis();expect(continuation).toHaveBeenCalledTimes(2);
 });

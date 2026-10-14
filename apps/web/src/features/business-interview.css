@@ -4,7 +4,7 @@
 .business-interview-page .formal-three .card-header p { font-size:11px; line-height:18px; }
 .business-interview-page .formal-chat { min-height:0; flex:1; gap:12px; }
 .business-interview-messages { min-height:0; flex:1; overflow:auto; display:flex; flex-direction:column; gap:10px; }
-.business-interview-page .formal-chat-bubble { font-size:12px; line-height:20px; padding:12px; }
+.business-interview-page .formal-chat-bubble { font-size:13px; line-height:22px; padding:14px; border-radius:10px; flex-shrink:0; }
 .business-interview-page .formal-chat .form-layout { flex-shrink:0; gap:8px; }
 .business-interview-page .formal-chat textarea { min-height:64px; }
 .business-interview-page .formal-three > .card:nth-child(2) > .spaced { margin-top:12px; }
@@ -33,3 +33,19 @@
 .business-interview-page > .card .alert { padding:10px; font-size:11px; line-height:18px; }
 .business-interview-page > .card .alert .button { float:right; min-height:30px; padding:4px 12px; font-size:11px; }
 @media(max-width:1050px){.business-interview-page .formal-three { grid-template-columns:1fr; }.business-interview-page .formal-three > .card { height:auto; min-height:420px; }.business-interview-messages { max-height:420px; }.business-interview-page .formal-overview { grid-template-columns:1fr; }}
+
+.business-analyst-panel .card-header h2 { font-size:18px; line-height:28px; }
+.business-interview-page .formal-chat-bubble strong { display:block; font-size:12px; line-height:20px; font-weight:500; margin-bottom:6px; }
+.business-interview-page .formal-chat-bubble.user strong { color:var(--blue); }
+.business-interview-page .formal-chat-bubble p { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+.business-interview-page .formal-chat-bubble .button { margin-top:8px; }
+.business-dialogue-form { display:flex; flex-direction:column; gap:8px; flex-shrink:0; margin-top:auto; }
+.business-dialogue-form .muted,.business-model-selection { font-size:11px; line-height:18px; }
+.business-model-selection summary { cursor:pointer; overflow-wrap:anywhere; }
+.business-model-selection[open] { max-height:170px; overflow:auto; }
+.business-model-selection .field { margin-top:8px; }
+.business-dialogue-composer { border:1px solid var(--line); border-radius:8px; padding:12px; }
+.business-interview-page .business-dialogue-composer textarea { border:0; padding:0; min-height:36px; height:44px; max-height:88px; resize:vertical; font-size:13px; line-height:22px; }
+.business-dialogue-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.business-dialogue-actions .button { color:var(--blue); padding:0 4px; min-height:24px; font-size:12px; line-height:20px; }
+.business-analysis-progress { display:flex; align-items:center; gap:8px; font-size:12px; line-height:20px; color:var(--muted); }

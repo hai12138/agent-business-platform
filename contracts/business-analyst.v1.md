@@ -41,6 +41,7 @@ extra actor/result/authority fields. Each operation applies its S2 grant, not me
 | Method and suffix | Purpose / request |
 | --- | --- |
 | POST root | name, goal, web/h5 channel, idempotency_key → retained Conversation |
+| GET root?business_id={id} | current Human's retained Conversations for this exact readable Business; newest first, at most 50 |
 | GET /{id} | current owner-visible Conversation |
 | POST /{id}/archive | expected_conversation_revision; retain history, deny further mutation |
 | POST /{id}/messages | text, both expected revisions, idempotency_key → accepted Turn |
@@ -61,6 +62,13 @@ Business Draft revision conflicts return 409; Analyst lifecycle/revision conflic
 with their bounded error code. Rejected or otherwise closed proposals cannot be confirmed.
 Missing configured services fail closed, not into a mock. UI/worker composition and whole-Epic browser/E2E evidence are
 recorded separately; the presence of these routes is not full S5 acceptance.
+
+CR-S6-BUSINESS-DIALOGUE-001 (Human-requested return-to-conversation repair) adds the
+scoped root GET above. `business_id` is required and UUID-validated; there is no all-owner
+or all-Business discovery. Current Business read authority and exact Human ownership
+apply before returning records. Ordering is created_at then id descending. This read
+does not start a Turn, change a Draft, resolve credentials or dispatch a model request.
+Missing services and authorization failures never fall back to preview data.
 
 ## Independent delivery
 

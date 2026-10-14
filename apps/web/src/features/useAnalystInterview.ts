@@ -36,17 +36,26 @@ export function useAnalystInterview() {
   const location = useLocation();
   const identifier = new URL(location, window.location.origin).searchParams.get('analyst');
   const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+  const routeKey=generation+':'+location;
+  const routeScope=useRef({key:routeKey,epoch:0});
+  if(routeScope.current.key!==routeKey)routeScope.current={key:routeKey,epoch:routeScope.current.epoch+1};
+  const routeEpoch=routeScope.current.epoch;
+  const retainedEpoch=useRef(routeEpoch);
+  const routeNeedsRestore=retainedEpoch.current!==routeEpoch;
   const api=platform.modeFor('businesses')==='api';
   const [models,setModels]=useState<MetadataRecord<ModelConfiguration>[]>([]);
   const [modelId,setModelId]=useState(()=>new URL(location,window.location.origin).searchParams.get('model')??'');
   const [modelQualification,setModelQualification]=useState<ModelQualification>();
   const [modelError,setModelError]=useState(''),[modelLoading,setModelLoading]=useState(api);
-  const [dispatchIssue,setDispatchIssue]=useState(false);
+  const [dispatchIssue,setDispatchIssue]=useState(false),[readIssue,setReadIssue]=useState(false),[invocationSent,setInvocationSent]=useState(false);
+  const [scopeGeneration,setScopeGeneration]=useState(generation),[readVersion,setReadVersion]=useState(0);
+  const queryModelId=new URL(location,window.location.origin).searchParams.get('model')??'';
+  useEffect(()=>{setModelId(queryModelId);},[identifier,queryModelId,generation]);
   const model=models.find(row=>row.id===modelId);
   const modelTarget=model?model.id+':'+model.revision:'';
   const modelRef=useRef(modelTarget);modelRef.current=modelTarget;
   const mounted=useRef(true);
-  const currentBusiness=(id:string|null)=>mounted.current&&accessToken.snapshot()===generation&&window.location.pathname==='/businesses/new'&&new URL(window.location.href).searchParams.get('analyst')===id;
+  const currentBusiness=(id:string|null,epoch=routeEpoch)=>routeScope.current.epoch===epoch&&mounted.current&&accessToken.snapshot()===generation&&window.location.pathname==='/businesses/new'&&new URL(window.location.href).searchParams.get('analyst')===id;
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
     if(!api)return;
@@ -65,6 +74,7 @@ export function useAnalystInterview() {
   const [turn, setTurn] = useState<AnalystTurn>();
   const [proposal, setProposal] = useState<AnalystProposal>();
   const [roles, setRoles] = useState<AnalystResource[]>([]);
+  const [rolesLoading,setRolesLoading]=useState(false),[rolesError,setRolesError]=useState('');
   const [readiness, setReadiness] = useState<BusinessReadiness>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,19 +82,22 @@ export function useAnalystInterview() {
   const startKey = useRef(crypto.randomUUID());
   const pendingInput = useRef<{ intent: string; key: string } | undefined>(undefined);
   const confirmation = useRef<{ intent: string; key: string } | undefined>(undefined);
-  const sendLock=useRef(false);
+  const sendLock=useRef(false),sendOperation=useRef<symbol|undefined>(undefined);
 
   useEffect(() => {
-    if (!conversation || conversation.id === identifier) return;
+    if (retainedEpoch.current===routeEpoch&&scopeGeneration===generation&&(!conversation||conversation.id===identifier)) return;
+    retainedEpoch.current=routeEpoch;
+    setScopeGeneration(generation);
     setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
-    setRoles([]);setReadiness(undefined);setError('');setDispatchIssue(false);setBusy(false);
+    setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setBusy(false);
     setLoading(!!identifier);pendingInput.current=undefined;confirmation.current=undefined;
-    sendLock.current=false;startKey.current=crypto.randomUUID();
-  }, [identifier, conversation?.id]);
+    sendLock.current=false;sendOperation.current=undefined;startKey.current=crypto.randomUUID();
+  }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
 
   useEffect(() => {
     let active = true;
-    if (identifier && conversation?.id !== identifier) {
+    if (identifier && (routeNeedsRestore||conversation?.id !== identifier||scopeGeneration!==generation||readVersion>0)) {
+      setLoading(true);setError('');
       void (async () => {
         try {
           const retained = await analyst.get(identifier);
@@ -93,65 +106,66 @@ export function useAnalystInterview() {
           ]);
           const input = history.slice().reverse().find(message => message.role === 'user');
           const last = input ? await analyst.turn(retained, input.turn_id) : undefined;
-          if (active) {
-            setConversation(retained); setDraft(business); setMessages(history); setTurn(last);
+          if (active&&currentBusiness(identifier)) {
+            setScopeGeneration(generation);setReadIssue(false);setConversation(retained); setDraft(business); setMessages(history); setTurn(last);
             setError('');
           }
-        } catch (reason) { if (active) setError(failure(reason)); }
-        finally { if (active) setLoading(false); }
+        } catch (reason) { if (active&&currentBusiness(identifier)){setReadIssue(true);setError(failure(reason));} }
+        finally { if (active&&currentBusiness(identifier)) setLoading(false); }
       })();
     }
     return () => { active = false; };
-  }, [identifier, conversation?.id]);
+  }, [identifier,generation,readVersion,routeEpoch]);
 
   useEffect(() => {
-    if (!conversation || !turn || dispatchIssue || !['accepted', 'generating'].includes(turn.status)) return;
+    if (scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||!['accepted', 'generating'].includes(turn.status)) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
       try {
         const current = await analyst.turn(conversation, turn.id);
         const history = await analyst.messages(conversation);
-        if (!active) return;
-        setTurn(current); setMessages(history);
+        if (!active||!currentBusiness(conversation.id)) return;
+        setReadIssue(false);setTurn(current); setMessages(history);
         if (current.status === 'accepted' || current.status === 'generating') timer = setTimeout(() => { void refresh(); }, 750);
-      } catch (reason) { if (active) setError(failure(reason)); }
+      } catch (reason) { if (active&&currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));} }
     };
     timer = setTimeout(() => { void refresh(); }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [conversation, turn?.id, turn?.status,dispatchIssue]);
+  }, [conversation, turn?.id, turn?.status,dispatchIssue,readIssue,generation,identifier]);
 
   useEffect(() => {
     let active = true;
-    if (conversation && turn?.proposal_id) {
+    if (scopeGeneration===generation&&conversation?.id===identifier&&conversation&&turn?.proposal_id) {
       void analyst.proposal(conversation, turn).then(value => {
-        if (active) setProposal(value);
-      }).catch(reason => { if (active) setError(failure(reason)); });
+        if (active&&currentBusiness(conversation.id)) setProposal(value);
+      }).catch(reason => { if (active&&currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));} });
     }
     return () => { active = false; };
-  }, [conversation, turn?.id, turn?.proposal_id]);
+  }, [conversation, turn?.id, turn?.proposal_id,generation,identifier,readVersion]);
 
   useEffect(() => {
     let active = true;
-    if (conversation && draft) {
-      setReadiness(undefined);
+    if (scopeGeneration===generation&&conversation?.id===identifier&&conversation&&draft) {
+      setReadiness(undefined);setRolesLoading(true);setRolesError('');
       void Promise.all([analyst.readiness(conversation), analyst.resources(conversation, 'business_role')]).then(([current, resources]) => {
-        if (!active) return;
+        if (!active||!currentBusiness(conversation.id)) return;
         const labels: Record<string, string> = { NeedsConfirmation: 'Needs Confirmation', MissingDependency: 'Missing Dependency', NotApplicable: 'Not Applicable' };
         const facts = current.facts.map(fact => ({ label: fact.key, state: labels[fact.state] ?? fact.state, detail: fact.detail }));
         setReadiness({ facts, confirmed: facts.filter(fact => ['Confirmed', 'Ready', 'Not Applicable'].includes(fact.state)).length, total: facts.length, design: current.design_ready, test: current.test_ready, production: current.production_ready });
         setRoles(resources.candidates);
-      }).catch(reason => { if (active) setError(failure(reason)); });
+      }).catch(reason => { if (active&&currentBusiness(conversation.id)){setRoles([]);setRolesError(failure(reason));} }).finally(()=>{if(active&&currentBusiness(conversation.id))setRolesLoading(false);});
     }
     return () => { active = false; };
-  }, [conversation, draft?.revision]);
+  }, [conversation,draft?.revision,generation,identifier,readVersion]);
 
   async function send(name: string, text: string) {
-    if (busy || sendLock.current || !text.trim()) return false;
-    sendLock.current=true;
+    if (conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
+    const operation=Symbol('analyst-send');sendOperation.current=operation;sendLock.current=true;
+    let recorded=false;
     setBusy(true); setError('');
-    let activeId=identifier;
-    const current=()=>currentBusiness(activeId)&&(!api||modelRef.current===modelTarget);
+    let activeId=identifier,activeEpoch=routeEpoch;
+    const current=()=>currentBusiness(activeId,activeEpoch)&&(!api||modelRef.current===modelTarget);
     try {
       if(api){
         if(!model)throw new Error('请先选择已经完成连接测试的业务分析模型。');
@@ -165,31 +179,54 @@ export function useAnalystInterview() {
       if(!current())return false;
       setConversation(retained); setDraft(business);
       if (!conversation) {
-        navigate('/businesses/new?analyst=' + encodeURIComponent(retained.id)+(api?'&model='+encodeURIComponent(modelId):''), true);
-        activeId=retained.id;
+        const target='/businesses/new?analyst='+encodeURIComponent(retained.id)+(api?'&model='+encodeURIComponent(modelId):'');
+        // This navigation belongs to this start operation; external navigation always advances the epoch.
+        activeEpoch=routeScope.current.epoch+1;
+        routeScope.current={key:generation+':'+target,epoch:activeEpoch};retainedEpoch.current=activeEpoch;
+        activeId=retained.id;navigate(target,true);
       }
       const intent = JSON.stringify([retained.id, retained.revision, business.revision, text]);
       if (pendingInput.current?.intent !== intent) pendingInput.current = { intent, key: crypto.randomUUID() };
       const accepted = await analyst.send(retained, business.revision, text, pendingInput.current.key);
       if(!current())return false;
+      recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);
       const history=await analyst.messages(retained);
       if(!current())return false;
-      setTurn(accepted); setProposal(undefined);setDispatchIssue(false);setMessages(history);
+      setMessages(history);
       pendingInput.current = undefined;
       if(api&&model){
-        try{await configured.invoke(model,retained,accepted,current);}
+        try{await configured.invoke(model,retained,accepted,current);if(current())setInvocationSent(true);}
         catch(reason){if(current()){setDispatchIssue(true);setError(invocationFailure(reason));}}
       }
-      return true;
-    } catch (reason) { if(current())setError(failure(reason)); return false; }
-    finally { sendLock.current=false;if(mounted.current)setBusy(false); }
+      return current();
+    } catch (reason) { if(current()){setError(failure(reason));if(recorded)setReadIssue(true);}return false; }
+    finally { if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(activeId,activeEpoch))setBusy(false);} }
   }
 
   async function readAnalysis(){
-    if(busy||!conversation||!turn)return;
+    if(busy)return;
+    if(!conversation||!turn){setReadVersion(value=>value+1);return;}
     setBusy(true);
-    try{const retained=await analyst.turn(conversation,turn.id);if(!currentBusiness(conversation.id))return;const history=await analyst.messages(conversation);if(!currentBusiness(conversation.id))return;setTurn(retained);setMessages(history);if(retained.status!=='accepted'){setDispatchIssue(false);setError('');}}
-    catch(reason){if(currentBusiness(conversation.id))setError(failure(reason));}finally{if(currentBusiness(conversation.id))setBusy(false);}
+    try{
+      const retained=await analyst.turn(conversation,turn.id);
+      if(!currentBusiness(conversation.id))return;
+      const history=await analyst.messages(conversation);
+      if(!currentBusiness(conversation.id))return;
+      setTurn(retained);setMessages(history);setReadIssue(false);setError('');
+      if(retained.status!=='accepted')setDispatchIssue(false);
+      if(retained.proposal_id){const next=await analyst.proposal(conversation,retained);if(currentBusiness(conversation.id))setProposal(next);}
+    }catch(reason){if(currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));}}
+    finally{if(currentBusiness(conversation.id))setBusy(false);}
+  }
+
+  async function continueAnalysis(){
+    if(busy||sendLock.current||!api||!model||!modelQualification?.runtime_eligible||!conversation||conversation.status!=='active'||turn?.status!=='accepted'||dispatchIssue||readIssue||invocationSent)return;
+    const operation=Symbol('analyst-continue');sendOperation.current=operation;sendLock.current=true;setBusy(true);setError('');
+    const current=()=>currentBusiness(conversation.id)&&modelRef.current===modelTarget;
+    let submitted=false;
+    try{await configured.continueAccepted(model,conversation,turn,current,()=>{submitted=true;});if(current()){setInvocationSent(true);setReadIssue(false);}}
+    catch(reason){if(current()){if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
+    finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id))setBusy(false);}}
   }
 
   async function decide(accept: boolean) {
@@ -219,12 +256,12 @@ export function useAnalystInterview() {
   }
 
   async function bindRole(nodeId: string, resourceId: string) {
-    if (busy || !conversation || !draft) return false;
+    if (busy || !conversation || conversation.status!=='active' || !draft) return false;
     setBusy(true); setError('');
     try {
       const need = analystDraftDefinition(draft).requirements.find(item => item.source_node_id === nodeId && item.kind === 'business_role');
       const resource = roles.find(item => item.id === resourceId);
-      if (!need || !resource) throw new Error('请重新读取当前节点的资源需求和角色候选');
+      if (!need || !resource?.usable || !analystDraftDefinition(draft).workflow?.nodes.some(node=>node.id===nodeId)) throw new Error('请重新读取当前节点的资源需求和角色候选');
       await analyst.bind(conversation, draft.revision, need.id, resource);
       if(!currentBusiness(conversation.id))return false;
       const saved=await platform.get('businesses', conversation.business_id);
@@ -235,6 +272,10 @@ export function useAnalystInterview() {
     finally { if(currentBusiness(conversation.id))setBusy(false); }
   }
 
-  return { analyst, conversation, draft, setDraft, messages, turn, proposal, roles, readiness, error, busy, loading, send, decide, bindRole,
-    api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readAnalysis };
+  const scoped=!routeNeedsRestore&&scopeGeneration===generation&&(!conversation||conversation.id===identifier);
+  const waiting=scoped&&!!turn&&['accepted','generating'].includes(turn.status);
+  const canContinue=scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
+  return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft,messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
+    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,readAnalysis,waiting,canContinue,continueAnalysis,rolesLoading,rolesError,
+    sendBlocked:conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
 }

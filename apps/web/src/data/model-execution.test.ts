@@ -90,3 +90,63 @@ it.each([
 ])('rejects inconsistent runtime eligibility %s / blocker %s', (runtime_eligible, runtime_blocker) => {
   expect(() => readModelQualification({...qualified(), runtime_eligible, runtime_blocker}, row)).toThrow();
 });
+
+const savedAccepted=()=>({...turn,request:{expected_conversation_revision:1,expected_business_revision:1,idempotency_key:'synthetic-input',text:'Fictitious description'},input_hash:'a'.repeat(64),message_id:id(31),revision:1,evidence_kind:'test_adapter',job:null,questions:[],proposal_id:null,result_hash:null,trace_id:id(91),created_at:stamp,updated_at:stamp});
+it('continues an explicitly selected unstarted turn only after a fresh exact read',async()=>{
+  const calls:string[]=[];
+  const request=vi.fn(async(path:string,method?:string)=>{calls.push(method??'GET');if(method==='POST')return {conversation_id:conversation.id,turn_id:turn.id};return path.startsWith('/analyst-conversations/')?savedAccepted():qualified();});
+  const client=new ConfiguredAnalystClient({request});
+  await client.invoke(row,conversation,turn);
+  await expect(client.invoke(row,conversation,turn)).rejects.toThrow('已经提交');
+  await client.continueAccepted(row,conversation,turn);
+  expect(request.mock.calls[2][0]).toBe('/analyst-conversations/'+conversation.id+'/turns/'+turn.id);
+  expect(calls).toEqual(['GET','POST','GET','GET','POST']);
+  await expect(client.invoke(row,conversation,turn)).rejects.toThrow('已经提交');
+});
+it.each(['generating','questions','proposal','failed','cancelled','unknown','owner','conversation','turn','job','provider'])('cannot continue fresh %s state',async fault=>{
+  const fresh:Record<string,unknown>=savedAccepted();
+  if(['generating','questions','proposal','failed','cancelled','unknown'].includes(fault))fresh.status=fault;
+  if(fault==='owner')fresh.owner_id=id(99);
+  if(fault==='conversation')fresh.conversation_id=id(98);
+  if(fault==='turn')fresh.id=id(97);
+  if(fault==='job')fresh.job={id:id(96)};
+  if(fault==='provider')fresh.execution_kind='provider_execution';
+  const request=vi.fn(async()=>fresh);
+  await expect(new ConfiguredAnalystClient({request}).continueAccepted(row,conversation,turn)).rejects.toThrow();
+  expect(request.mock.calls).toHaveLength(1);
+});
+it('locks an explicit continuation before its first await and ignores a navigation change',async()=>{
+  let release!:(value:unknown)=>void;
+  const request=vi.fn(()=>new Promise<unknown>(resolve=>{release=resolve;}));
+  const client=new ConfiguredAnalystClient({request});let current=true;
+  const first=client.continueAccepted(row,conversation,turn,()=>current);
+  await expect(client.continueAccepted(row,conversation,turn)).rejects.toThrow();
+  await expect(client.invoke(row,conversation,turn)).rejects.toThrow();
+  current=false;release(savedAccepted());await expect(first).rejects.toThrow();
+  expect(request.mock.calls).toHaveLength(1);
+});
+it('a failed fresh read never dispatches and response loss never triggers an automatic continuation',async()=>{
+  let phase='read-error';
+  const request=vi.fn(async(path:string,method?:string)=>{if(phase==='read-error')throw new Error('Synthetic read failure');if(method==='POST')throw new Error('Synthetic response loss');return path.startsWith('/analyst-conversations/')?savedAccepted():qualified();});
+  const client=new ConfiguredAnalystClient({request});
+  await expect(client.continueAccepted(row,conversation,turn)).rejects.toThrow();
+  expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+  phase='response-loss';await expect(client.continueAccepted(row,conversation,turn)).rejects.toThrow();
+  await client.qualification(row);
+  await expect(client.invoke(row,conversation,turn)).rejects.toThrow('已经提交');
+  expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it('marks dispatch only after read and qualification succeed, including a lost POST response',async()=>{
+  let phase='read';const marked=vi.fn();
+  const request=vi.fn(async(path:string,method?:string)=>{
+    if(phase==='read'||phase==='qualification'&&!path.startsWith('/analyst-conversations/'))throw new Error('Synthetic pre-dispatch read failure');
+    if(method==='POST'){expect(marked).toHaveBeenCalledTimes(1);throw new Error('Synthetic response loss');}
+    return path.startsWith('/analyst-conversations/')?savedAccepted():qualified();
+  });
+  const client=new ConfiguredAnalystClient({request});
+  await expect(client.continueAccepted(row,conversation,turn,()=>true,marked)).rejects.toThrow();
+  phase='qualification';await expect(client.continueAccepted(row,conversation,turn,()=>true,marked)).rejects.toThrow();
+  expect(marked).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+  phase='post';await expect(client.continueAccepted(row,conversation,turn,()=>true,marked)).rejects.toThrow();
+  expect(marked).toHaveBeenCalledTimes(1);expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});

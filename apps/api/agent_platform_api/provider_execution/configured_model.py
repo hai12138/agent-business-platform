@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import Field, field_validator
 
+from agent_platform_api.analyst.domain import AnalystError, AnalystTurn
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
 from agent_platform_api.authorization.domain import Subject
@@ -380,6 +381,62 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 return result.model_copy(update={"runtime_blocker": self._runtime_blocker(error)})
             return result.model_copy(update={"runtime_eligible": True, "runtime_blocker": None})
 
+    def _analyst_candidate(
+        self,
+        registry: UUID,
+        conversation_id: UUID,
+        turn_id: UUID,
+        actor: Subject,
+        trace: UUID,
+        analyst: ProviderAnalystService,
+    ) -> tuple[ModelExecutionPolicy, ProviderAdmission, ProviderExecutionService]:
+        """Check current authority/context and build values; never admit or resolve secrets."""
+        conversation = analyst.repository.get(conversation_id)
+        if conversation.owner_id != actor.id:
+            raise CredentialError("credential_denied")
+        turn = analyst.repository.turn(conversation_id, turn_id)
+        if not isinstance(turn, AnalystTurn) or turn.status != "accepted" or turn.job is not None:
+            raise AnalystError("analyst_turn_not_accepted")
+        if turn.owner_id != actor.id or turn.business_id != conversation.business_id:
+            raise CredentialError("credential_denied")
+        messages = analyst.repository.messages(conversation_id)
+        if not messages or messages[-1].id != turn.message_id:
+            raise AnalystError("analyst_turn_context_conflict")
+        context = analyst.context(conversation, turn_id)
+        qualified = self.qualification(registry, actor, trace)
+        if not qualified.runtime_eligible:
+            raise CredentialError("credential_unavailable")
+        policy = self.policy()
+        if not isinstance(policy, ModelExecutionPolicy) or not policy.allow_analyst:
+            raise CredentialError("connection_test_unconfigured")
+        offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
+        values = self._business_candidate(policy, offer, actor, trace).model_dump()
+        values.update(
+            business_id=conversation.business_id,
+            business_revision=context.business_revision,
+            approved_context_hash=snapshot_hash(context.model_dump(mode="json")),
+            probe_policy_hash=None,
+            probe_budget_parent_version=None,
+        )
+        admission = ProviderAdmission.model_validate(values)
+        _, execution = self._execution()
+        execution.admitted_ids = frozenset({admission.id})
+        execution._current(admission, actor, trace, "analyst_job", conversation.business_id)
+        return policy, admission, execution
+
+    def preflight_analyst(
+        self,
+        registry: UUID,
+        conversation_id: UUID,
+        turn_id: UUID,
+        actor: Subject,
+        trace: UUID,
+        analyst: ProviderAnalystService,
+    ) -> None:
+        """Synchronous rejection only; the caller retains slot ownership and dispatch choice."""
+        with self.credentials.repository.transaction():
+            self._analyst_candidate(registry, conversation_id, turn_id, actor, trace, analyst)
+
     def run_analyst(
         self,
         registry: UUID,
@@ -392,34 +449,14 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         slot_owned: bool = False,
     ) -> None:
         """Explicit selected new turn only. No automatic recovery of accepted/historical work."""
-        require_standalone_dispatch()
         if not slot_owned and not self.slot.acquire(blocking=False):
             raise CredentialError("connection_test_capacity_exceeded")
         try:
+            require_standalone_dispatch()
             with self.credentials.repository.transaction():
-                qualified = self.qualification(registry, actor, trace)
-                if not qualified.runtime_eligible:
-                    raise CredentialError("credential_unavailable")
-                conversation = analyst.repository.get(conversation_id)
-                if conversation.owner_id != actor.id:
-                    raise CredentialError("credential_denied")
-                context = analyst.context(conversation, turn_id)
-                policy = self.policy()
-                if not isinstance(policy, ModelExecutionPolicy) or not policy.allow_analyst:
-                    raise CredentialError("connection_test_unconfigured")
-                offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
-                values = self._business_candidate(policy, offer, actor, trace).model_dump()
-                values.update(
-                    business_id=conversation.business_id,
-                    business_revision=context.business_revision,
-                    approved_context_hash=snapshot_hash(context.model_dump(mode="json")),
-                    probe_policy_hash=None,
-                    probe_budget_parent_version=None,
+                policy, admission, execution = self._analyst_candidate(
+                    registry, conversation_id, turn_id, actor, trace, analyst
                 )
-                admission = ProviderAdmission.model_validate(values)
-                _, execution = self._execution()
-                execution.admitted_ids = frozenset({admission.id})
-                execution._current(admission, actor, trace, "analyst_job", conversation.business_id)
                 self.repository.admit(admission)
             approved_hash = snapshot_hash(policy.model_dump(mode="json"))
 

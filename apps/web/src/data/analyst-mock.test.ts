@@ -364,3 +364,14 @@ it('rejects even structurally valid Provider receipts restored through preview p
  await expect(reloaded.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'validation'});
  expect(await records.get('businesses',conversation.business_id)).toEqual(business);
 });
+
+it('discovers retained conversations only for the exact Business and preview owner without starting a new draft',async()=>{
+ const port=storage(),records=new MockRepository(port,[]),repository=new AnalystMockRepository(records,owner);
+ const first=await repository.start(start),other=await repository.start({...start,idempotency_key:'another-business'});
+ expect(await repository.list(first.business_id)).toEqual([first]);
+ const restored=new AnalystMockRepository(new MockRepository(port,[]),owner);
+ expect(await restored.list(other.business_id)).toEqual([other]);
+ const foreign=new AnalystMockRepository(records,'a5100000-0000-4000-8000-000000000031');
+ await expect(foreign.list(first.business_id)).rejects.toThrow();
+ expect(await records.list('businesses')).toHaveLength(2);
+});

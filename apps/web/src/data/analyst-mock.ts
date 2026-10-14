@@ -86,6 +86,11 @@ export class AnalystMockRepository implements AnalystRepository {
   }
   return structuredClone(conversation);
  }
+ async list(businessId:string):Promise<AnalystConversation[]>{
+  const scope=platformId(businessId);checkedDraft(await this.records.get('businesses',scope),this.owner);
+  return (await this.records.list('messages')).filter(row=>row.fields.analyst_kind==='conversation').map(row=>decodeAnalystConversation(payload(row,'conversation')))
+   .filter(row=>row.business_id===scope&&row.owner_id===this.owner).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id)).slice(0,50);
+ }
  async get(id:string):Promise<AnalystConversation>{return (await this.owned(id)).conversation;}
  async send(reference:AnalystConversation,request:AnalystMessageRequest):Promise<AnalystTurn>{
   const {row,conversation}=await this.current(reference,request.expected_conversation_revision);

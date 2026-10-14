@@ -2,6 +2,20 @@
 
 ## Current record — 2026-10-14
 
+The [Business dialogue recovery task](tasks/S6-business-dialogue-recovery-20261014.md)
+repairs natural conversation, truthful ongoing/error states, role-action eligibility and
+owner-scoped recovery from Business context. A read-only reconciliation found the Human's
+saved first Turn accepted without a job, admission, claim or Proposal; its fictitious goal
+matches the approved scope, but an unnecessarily exact Business-name guard blocked work.
+The guard is corrected without changing the saved input, window, quota or existing ledger.
+Invocation preflight now returns finite rejection before 202; explicit continuation
+requires a fresh unstarted Turn and never runs on reopening or polling. Offline and
+synthetic browser results are recorded in the task. Minimal local candidate validation
+and loading are pending at this checkpoint; no agent-triggered model request occurred.
+Real Proposal, Human confirmation, durable Draft and restart readback remain pending.
+
+## Previous Business core load — 2026-10-14
+
 The approved [Business core continuation](tasks/S6-dsh-business-core-20261014.md)
 separates retained connection proof from current Business-call approval. The Human
 waived aggregate consumption limits for this local fictitious-data test; the default

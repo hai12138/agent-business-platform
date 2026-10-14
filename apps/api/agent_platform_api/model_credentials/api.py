@@ -3,6 +3,7 @@
 import json
 import math
 from collections.abc import Callable, Coroutine
+from threading import Thread
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
@@ -13,12 +14,14 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from agent_platform_api.analyst.domain import AnalystError
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessConflictError, AccessDeniedError
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.business.errors import RevisionConflict
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_governance.domain import MetadataRecord
 from agent_platform_api.model_governance.service import ModelGovernanceService
@@ -26,6 +29,7 @@ from agent_platform_api.provider_execution.configured_model import (
     ConfiguredModelRuntime,
     ModelQualification,
 )
+from agent_platform_api.provider_execution.domain import ExecutionError
 from agent_platform_api.provider_execution.manual_probe import ManualConnectionProbe
 from agent_platform_api.provider_execution.probe_confirmation import (
     ConfirmConnectionProbe,
@@ -410,7 +414,6 @@ async def invoke_configured_model(
 ) -> dict[str, str]:
     """Select exactly one existing accepted turn; never discover or scan historical work."""
     from contextvars import Context
-    from threading import Thread
 
     from agent_platform_api.analyst.application import AnalystApplication
     from agent_platform_api.analyst.provider_service import ProviderAnalystService
@@ -420,33 +423,62 @@ async def invoke_configured_model(
     analyst = getattr(request.app.state, "analyst_application", None)
     if not isinstance(probe, ConfiguredModelRuntime) or not isinstance(analyst, AnalystApplication):
         raise CredentialError("connection_test_unconfigured")
-    qualified = await run_in_threadpool(probe.qualification, identity, actor, uuid4())
-    if not qualified.runtime_eligible:
-        raise CredentialError("credential_unavailable")
     # Current API read enforces conversation owner and Business authority before acceptance.
-    await run_in_threadpool(analyst.get_turn, command.conversation_id, command.turn_id)
+    try:
+        await run_in_threadpool(analyst.get_turn, command.conversation_id, command.turn_id)
+    except (AnalystError, RevisionConflict):
+        raise AccessConflictError() from None
     if not probe.slot.acquire(blocking=False):
         raise CredentialError("connection_test_capacity_exceeded")
-
-    def dispatch() -> None:
+    handed_off = False
+    try:
+        provider_analyst = ProviderAnalystService(analyst.service, probe.repository)
+        trace = uuid4()
         try:
-            probe.run_analyst(
+            await run_in_threadpool(
+                probe.preflight_analyst,
                 identity,
                 command.conversation_id,
                 command.turn_id,
                 actor,
-                uuid4(),
-                ProviderAnalystService(analyst.service, probe.repository),
-                slot_owned=True,
+                trace,
+                provider_analyst,
             )
-        except Exception:
-            # Existing turn/accounting receipts remain authoritative; never retry or log payloads.
-            pass
+        except (AnalystError, RevisionConflict):
+            raise AccessConflictError() from None
+        except ExecutionError as error:
+            if str(error) == "provider_egress_denied":
+                raise AccessDeniedError() from None
+            raise AccessConflictError() from None
 
-    probe.thread = Thread(
-        target=lambda: Context().run(dispatch), name="explicit-configured-model", daemon=True
-    )
-    probe.thread.start()
+        def dispatch() -> None:
+            try:
+                probe.run_analyst(
+                    identity,
+                    command.conversation_id,
+                    command.turn_id,
+                    actor,
+                    trace,
+                    provider_analyst,
+                    slot_owned=True,
+                )
+            except Exception:
+                # Retained turn/accounting facts remain authoritative; never retry or log payloads.
+                pass
+
+        previous_thread = probe.thread
+        probe.thread = Thread(
+            target=lambda: Context().run(dispatch), name="explicit-configured-model", daemon=True
+        )
+        try:
+            probe.thread.start()
+        except BaseException:
+            probe.thread = previous_thread
+            raise
+        handed_off = True
+    finally:
+        if not handed_off:
+            probe.slot.release()
     return {"conversation_id": str(command.conversation_id), "turn_id": str(command.turn_id)}
 
 

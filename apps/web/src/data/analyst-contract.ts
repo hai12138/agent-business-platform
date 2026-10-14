@@ -30,6 +30,7 @@ export type AnalystTurn=LegacyAnalystTurn|ProviderAnalystTurn;
 export interface AnalystRepository {
  start(request:AnalystStart):Promise<AnalystConversation>;
  get(id:string):Promise<AnalystConversation>;
+ list(businessId:string):Promise<AnalystConversation[]>;
  send(conversation:AnalystConversation,request:AnalystMessageRequest):Promise<AnalystTurn>;
  turn(conversation:AnalystConversation,turnId:string):Promise<AnalystTurn>;
  messages(conversation:AnalystConversation):Promise<AnalystMessage[]>;

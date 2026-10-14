@@ -257,3 +257,15 @@ it('reads a Provider interview proposal with its actual receipt and no implicit 
  expect(turn.status).toBe('proposal');expect(turn.proposal_id).toBe(proposalId);
  expect(turn.evidence_kind).toBe('synthetic_transport');
 });
+
+it('discovers only existing conversations scoped to one Business through GET',async()=>{
+ const requests:{path:string;method:string}[]=[];
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async(input,init)=>{requests.push({path:String(input),method:init?.method??'GET'});return Response.json([conversation]);}));
+ expect(await new AnalystWorkspaceService(repository).list(businessId)).toEqual([conversation]);
+ expect(requests).toEqual([{path:'/api/v1/analyst-conversations?business_id='+businessId,method:'GET'}]);
+});
+it.each(['foreign business','duplicate','mixed owners','too many'])('rejects invalid scoped discovery %s',async fault=>{
+ const rows=fault==='foreign business'?[{...conversation,business_id:traceId}]:fault==='duplicate'?[conversation,conversation]:fault==='mixed owners'?[conversation,{...conversation,id:turnId,owner_id:traceId}]:Array.from({length:51},()=>conversation);
+ const repository=new AnalystHttpRepository(new HttpRepository('/api',async()=>Response.json(rows)));
+ await expect(repository.list(businessId)).rejects.toMatchObject({code:'validation'});
+});
