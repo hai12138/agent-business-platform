@@ -1,4 +1,10 @@
-# Analyst core minimum local load plan — NOT EXECUTED
+# Analyst core minimum local load plan
+
+Execution update: the Human subsequently approved this exact plan. It was loaded and
+API restarted at 2026-10-14 15:39 Asia/Shanghai; see the
+[local load record](S6-analyst-core-local-load-20261014.md) for acceptance, explicit
+one-hour manual window and limitations. The text below retains the original review
+scope; its earlier offline-only status is historical, not the current deployment state.
 
 Scope: CR-S6-ANALYST-CORE-002. This plan is a reviewable future action, not deployment
 authority. Current task is offline only. Keep pinned DSH `ddefc45fbc7f8e46dd73185e68295696d1297887`.

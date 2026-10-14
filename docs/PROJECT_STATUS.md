@@ -2,6 +2,22 @@
 
 ## Current record — 2026-10-14
 
+The Human approved the exact 19-artifact Analyst core load and API restart, and future
+minimum local deployments/API restarts after validated product changes. At 15:39
+Asia/Shanghai [S6-ANALYST-CORE-LOAD-01](tasks/S6-analyst-core-local-load-20261014.md)
+completed **PASS_WITH_LIMITATIONS** at source `1a1ccc6`: API PID 99723, retained Web
+PID 23072. Changed artifacts, served modules and health pass; all 97 protected paths
+and finite Draft/turn/ledger state are unchanged. Ledger counts remain 10/10/10 and
+there is no unfinished claim. No agent-issued real request occurred. The explicitly
+approved manual window runs **2026-10-14 15:38:59–16:38:59 Asia/Shanghai** and does not
+auto-renew. Existing real connection evidence is passed; runtime eligibility is true
+with `business-analyst-max/1`, no Agent strategy or Analyst consumption quota. Real
+multi-turn/Proposal/confirmation/Draft/restart acceptance still awaits Human testing;
+customer delivery is not passed. See the local record for constructor-policy expiry
+and rollback limitations. Do not restart into an in-flight request.
+
+## Previous offline core record — 2026-10-14
+
 The Human approved [Analyst core offline closure](tasks/S6-analyst-core-offline-20261014.md)
 and CR-S6-ANALYST-CORE-002: published-Agent strategy/consumption limits do not restrict
 Business Analyst; it requests the selected model's highest supported reasoning. Codex

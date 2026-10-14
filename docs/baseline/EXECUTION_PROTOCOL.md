@@ -44,6 +44,18 @@ A Change Request includes:
 
 Approval is scoped to the described change. It does not authorize adjacent redesign.
 
+## Standing local deployment authorization — 2026-10-14
+
+The Human explicitly authorized Codex to perform the minimum local deployment and API
+restart after each authorized product-code change passes its relevant validation.
+Do not ask again for that same local operation. Prepare exact artifacts and rollback,
+check for in-flight work, preserve protected changes, and verify loaded hashes, health
+and retained data afterward. A documentation-only checkpoint does not require a restart.
+This does not authorize production publication, whole-tree loading, migrations,
+account/credential changes, automatic supplier requests or renewal of expired manual
+test windows. Report development, offline validation, local deployment, real-chain
+acceptance and customer delivery separately.
+
 ## Mandatory stop conditions
 
 Stop and report before implementation when:
