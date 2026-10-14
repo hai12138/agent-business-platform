@@ -1,5 +1,15 @@
 # Product Baseline
 
+CR-S6-COMPOSER-SCOPE-001 (Human continuation 2026-10-14) clarifies local fictitious
+Business core testing: within the same current Human/model and unchanged finite
+operator approval, newly created owned Conversations and Drafts are not restricted
+to a single Business ID or exact prompt. TEST is the governed modeling channel, not
+an invented Draft environment field. Existing owner/current-state/egress checks,
+explicit clicks, usage accounting and unknown/no-retry semantics remain. Unsent text
+may be edited independently of permission to submit. See the task record
+`../tasks/S6-business-composer-scope-20261014.md`; no other owner, old Business, PROD,
+customer data, permission grant or automatic approval renewal is authorized.
+
 CR-S6-DSH-BUSINESS-CORE-001 (Human-approved 2026-10-14) separates immutable exact
 connection evidence from current Business-call permission. The local development
 core-loop task may explicitly meter Business usage without enforcing the earlier

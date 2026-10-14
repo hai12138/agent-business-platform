@@ -25,9 +25,10 @@ export interface Repository {
 export class DataError extends Error {
   constructor(public readonly code: 'unsupported' | 'not_found' | 'conflict' | 'validation' | 'permission' | 'network', message: string) { super(message); this.name = 'DataError'; }
 }
-/** Status metadata only; never propagate raw server/engine response bodies into the UI. */
+/** Only bounded status/reason metadata; never propagate raw server/engine response bodies. */
+export type HttpReasonCode='analyst_scope_denied'|'access_denied';
 export class HttpResponseError extends DataError {
-  constructor(public readonly status:number,code:DataError['code'],message:string){super(code,message);this.name='HttpResponseError';}
+  constructor(public readonly status:number,code:DataError['code'],message:string,public readonly reasonCode?:HttpReasonCode){super(code,message);this.name='HttpResponseError';}
 }
 export interface PlatformUserDto { id: string; status: 'enabled' | 'disabled'; principal_kind: 'human'; created_at: string; updated_at: string }
 export interface ProviderDto { id: string; name: string; issuer: string; status: string; created_at: string; updated_at: string }

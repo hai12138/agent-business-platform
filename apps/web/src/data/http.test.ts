@@ -1,6 +1,8 @@
 import { expect,it,vi } from 'vitest';
 import { HttpRepository } from './http';
+import {HttpResponseError} from './contracts';
 import { MemoryAccessToken } from './access';
+function checkedFailure(error:unknown):asserts error is HttpResponseError {expect(error).toBeInstanceOf(HttpResponseError);if(!(error instanceof HttpResponseError))throw new Error('Expected HTTP refusal');}
 it('maps organization writes to only the exact S1 DTO fields',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(JSON.stringify({id:'uuid',name:'示例',status:'enabled'})));
   const http=new HttpRepository('/api',fetcher);
@@ -36,4 +38,26 @@ it.each(['replacement','same-session-policy-refresh'])('keeps HTTP 401 handling 
   resolve(new Response(null,{status:401}));
   await expect(pending).rejects.toMatchObject({status:401,code:'permission'});
   expect(token.read()).toBe(change==='replacement'?'new-synthetic':'');
+});
+it('retains only the finite scope-denial reason from an HTTP 403 response',async()=>{
+ const http=new HttpRepository('/api',async()=>Response.json({code:'analyst_scope_denied',detail:'UNTRUSTED_PRIVATE_DETAIL'},{status:403}));
+ await expect(http.request('/model-registry/synthetic/connection-tests/invoke','POST',{})).rejects.toMatchObject({status:403,reasonCode:'analyst_scope_denied',message:'服务请求失败（403）'});
+});
+it.each(['unknown code','malformed','oversized','wrong content type','not 403'])('does not propagate an unsafe denial reason: %s',async fault=>{
+ const payload=fault==='malformed'?'{not json':JSON.stringify({code:fault==='unknown code'?'PRIVATE_PROVIDER_REASON':'analyst_scope_denied',detail:'UNTRUSTED_PRIVATE_DETAIL'+(fault==='oversized'?'x'.repeat(1100):'')});
+ const http=new HttpRepository('/api',async()=>new Response(payload,{status:fault==='not 403'?503:403,headers:{'Content-Type':fault==='wrong content type'?'text/plain':'application/json'}}));
+ const error=await http.request('/synthetic').catch(reason=>reason);
+ checkedFailure(error);expect(error.reasonCode).toBeUndefined();expect(error.message).not.toContain('PRIVATE');expect(JSON.stringify(error)).not.toContain('PRIVATE');
+});
+it('retains the finite access-denied reason while dropping server detail',async()=>{
+ const http=new HttpRepository('/api',async()=>Response.json({code:'access_denied',detail:'UNTRUSTED'},{status:403}));
+ const error=await http.request('/synthetic').catch(reason=>reason);checkedFailure(error);expect(error.reasonCode).toBe('access_denied');expect(JSON.stringify(error)).not.toContain('UNTRUSTED');
+});
+it('does not wait indefinitely for a 403 response body',async()=>{
+ vi.useFakeTimers();let cancelled=false;
+ try{
+  const http=new HttpRepository('/api',async()=>new Response(new ReadableStream({cancel(){cancelled=true;}}),{status:403,headers:{'Content-Type':'application/json'}}));
+  const pending=http.request('/synthetic').catch(reason=>reason);await vi.advanceTimersByTimeAsync(201);
+  const error=await pending;checkedFailure(error);expect(error.status).toBe(403);expect(error.reasonCode).toBeUndefined();expect(cancelled).toBe(true);
+ }finally{vi.useRealTimers();}
 });

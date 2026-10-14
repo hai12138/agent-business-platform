@@ -99,6 +99,11 @@ The browser stops automatic polling on unknown/blocked/result_pending, read erro
 its finite observation deadline; only an explicit read may subsequently query again.
 An expired UI observation deadline means result unconfirmed, not model failure.
 
+Unsent composer text is local input, separate from submission eligibility. Pending,
+unknown or failed status reads must not prevent editing that text. Reads retain it;
+changing the account or Conversation clears it. This does not claim server persistence
+or unlock another send while the existing invocation remains pending or unknown.
+
 ## Independent delivery
 
 `AnalystGenerationWorker.run_once(limit)` discovers only committed accepted Turns with their

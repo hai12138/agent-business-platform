@@ -27,6 +27,15 @@ The separately enabled owner-only editor response is specified in `model-key-rev
   owner-authorized accepted Analyst turn. Returns those IDs (202) for existing turn
   readback. It rechecks exact qualification and Business authority/egress before work.
   202 is acceptance, not model output; no recovery scanner or automatic retry exists.
+  A synchronous invocation rejection may return HTTP 403 with the finite code
+  `analyst_scope_denied` when the current local modeling activation does not cover
+  the requested scope. It is distinct from `access_denied`; neither grants a retry.
+  The client may retain only these allowlisted error codes, never arbitrary error text.
+  Only a definite 403 from the invocation POST, followed by a fresh exact legacy
+  accepted Turn with no job, can expose an explicit continuation. Status reads never
+  invoke. Qualification-read errors must not be classified as invocation refusals;
+  their existing pre-dispatch read recovery remains separate. Lost responses, 5xx,
+  malformed receipts and provider generating/unknown states cannot use this branch.
 
 Form commands also accept a UUID idempotency_key. The browser generates one per explicit
 save and never retries automatically. Server-generated keys preserve compatibility for

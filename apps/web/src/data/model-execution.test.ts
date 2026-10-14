@@ -1,4 +1,5 @@
 import { expect,it,vi } from 'vitest';
+import {HttpResponseError} from './contracts';
 import { ConfiguredAnalystClient,modelExecutionMessage,readModelQualification } from './model-execution';
 import type { AnalystConversation,AnalystTurn } from './analyst-contract';
 import type { MetadataRecord,ModelConfiguration } from './model-governance';
@@ -149,4 +150,12 @@ it('marks dispatch only after read and qualification succeed, including a lost P
   expect(marked).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
   phase='post';await expect(client.continueAccepted(row,conversation,turn,()=>true,marked)).rejects.toThrow();
   expect(marked).toHaveBeenCalledTimes(1);expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it('marks regular invoke only at POST, never for a qualification 403, and keeps the attempt locked',async()=>{
+ let phase='qualification';const marked=vi.fn();
+ const request=vi.fn(async(_path:string,method?:string)=>{if(phase==='qualification'||method==='POST')throw new HttpResponseError(403,'permission','Denied');return qualified();});
+ const client=new ConfiguredAnalystClient({request});
+ await expect(client.invoke(row,conversation,turn,()=>true,marked)).rejects.toMatchObject({status:403});expect(marked).not.toHaveBeenCalled();
+ phase='post';await expect(client.invoke(row,conversation,turn,()=>true,marked)).rejects.toMatchObject({status:403});expect(marked).toHaveBeenCalledOnce();
+ await expect(client.invoke(row,conversation,turn,()=>true,marked)).rejects.toThrow('已经提交');expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
 });

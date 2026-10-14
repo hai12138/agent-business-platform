@@ -72,11 +72,11 @@ export class ConfiguredAnalystClient {
     if (!credentialTargetAllows(row, 'test')) throw invalid();
     return readModelQualification(await this.transport.request('/model-registry/' + row.id + '/connection-tests/qualification'), row);
   }
-  async invoke(row: MetadataRecord<ModelConfiguration>, conversation: AnalystConversation, turn: AnalystTurn, current: () => boolean = () => true) {
+  async invoke(row: MetadataRecord<ModelConfiguration>, conversation: AnalystConversation, turn: AnalystTurn, current: () => boolean = () => true, onDispatch: () => void = () => undefined) {
     const key = conversation.id + ':' + turn.id;
     if (this.attempted.has(key) || this.inFlight.has(key)) throw new DataError('conflict', '本轮调用已经提交或结果未知，请读取已有结果，不会重复调用');
     this.inFlight.add(key);
-    try { await this.dispatch(row,conversation,turn,current); }
+    try { await this.dispatch(row,conversation,turn,current,onDispatch); }
     finally { this.inFlight.delete(key); }
   }
   /** Explicit Human continuation only. A fresh unstarted turn is required; never called by polling. */

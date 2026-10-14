@@ -97,6 +97,22 @@ def test_business_egress_rejection_is_synchronous_and_releases_slot(
     assert runtime.case.state.data == before and runtime.wire.sent == 1
 
 
+def test_local_modeling_scope_rejection_is_distinct_and_never_dispatches(
+    runtime: MemoryRuntime, threads: type[DeferredThread], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation, turn = runtime.case.start_turn()
+    before = deepcopy(runtime.case.state.data)
+
+    def outside_scope(*_args: object) -> None:
+        raise CredentialError("analyst_scope_denied")
+
+    monkeypatch.setattr(runtime, "preflight_analyst", outside_scope)
+    response = invoke(runtime, conversation.id, turn.id)
+    assert response.status == 403 and response.body == {"code": "analyst_scope_denied"}
+    assert not runtime.slot.locked() and not threads.instances
+    assert runtime.case.state.data == before and runtime.wire.sent == 1
+
+
 def test_thread_start_failure_is_finite_and_releases_slot(
     runtime: MemoryRuntime, threads: type[DeferredThread]
 ) -> None:

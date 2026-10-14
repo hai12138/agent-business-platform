@@ -1,8 +1,24 @@
 import { BusinessModelingRepository } from './business-api';
 import { IntegrationRepository } from './integration-api';
-import { DataError, HttpResponseError, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
+import { DataError, HttpResponseError, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
 import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
+/** A refusal reason is optional evidence, not unbounded server text. */
+async function denialReason(response:Response):Promise<HttpReasonCode|undefined>{
+  if(response.status!==403||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
+  const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return undefined;
+  const reader=response.body.getReader();let timer:ReturnType<typeof setTimeout>|undefined;
+  const read=async():Promise<HttpReasonCode|undefined>=>{
+    try{let text='',bytes=0;const decoder=new TextDecoder('utf-8',{fatal:true});
+      for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>1024)return undefined;text+=decoder.decode(next.value,{stream:true});}
+      text+=decoder.decode();const value:unknown=JSON.parse(text);
+      if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'code'))return undefined;
+      const code=(value as Record<string,unknown>).code;return code==='analyst_scope_denied'||code==='access_denied'?code:undefined;
+    }catch{return undefined;}
+  };
+  try{return await Promise.race([read(),new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),200);})]);}
+  finally{if(timer)clearTimeout(timer);void reader.cancel().catch(()=>undefined);}
+}
 export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
@@ -15,7 +31,7 @@ export class HttpRepository implements Repository {
     const bearer=this.token.read();const generation=this.token.sessionSnapshot();
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
-    if (!response.ok) {if(response.status===401&&generation===this.token.sessionSnapshot())this.token.clear();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）');}
+    if (!response.ok) {if(response.status===401&&generation===this.token.sessionSnapshot())this.token.clear();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',await denialReason(response));}
     return response.status === 204 ? undefined : responseType === 'blob' ? response.blob() : response.json();
   }
   async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}

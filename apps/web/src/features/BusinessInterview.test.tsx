@@ -9,16 +9,16 @@ vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),Blu
 const id=(n:number)=>'a8900000-0000-4000-8000-'+String(n).padStart(12,'0');
 const blueprint={schema_version:'4',metadata:{name:'虚构业务',purpose:'自然对话'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};
 const draft=adaptBusiness({id:id(1),draft_id:id(2),owner_id:id(3),revision:1,blueprint,created_at:'2026-10-14T00:00:00Z',updated_at:'2026-10-14T00:00:00Z'});
-beforeEach(()=>{h.state={draft,messages:[],roles:[],models:[],modelId:'',api:false,busy:false,loading:false,sessionKey:'test',sendBlocked:false,waiting:false,rolesLoading:false,rolesError:'',conversation:{status:'active'},readiness:{facts:[]}};});
+beforeEach(()=>{h.state={draft,messages:[],roles:[],models:[],modelId:'',api:false,busy:false,loading:false,sessionKey:'test',sendBlocked:false,inputBlocked:false,waiting:false,rolesLoading:false,rolesError:'',conversation:{status:'active'},readiness:{facts:[]}};});
 it('does not insert a dead role action into an unconfirmed empty Draft conversation',()=>{
  const html=renderToStaticMarkup(<BusinessInterview/>);
  expect(html).not.toContain('指定已有角色');expect(html).toContain('业务流程需经提案确认后');expect(html).not.toContain('可使用 → 分隔');
  expect(html).not.toContain('先查看并确认变更提案，再逐节点');
 });
-it.each([['accepted','说明已保存，等待开始分析。'],['generating','业务分析师正在分析…']])('presents truthful %s progress and prevents a second send', (status,message)=>{
+it.each([['accepted','说明已保存，等待开始分析。'],['generating','业务分析师正在分析…']])('presents truthful %s progress with editable composition and prevents a second send', (status,message)=>{
  Object.assign(h.state,{turn:{status},waiting:true,sendBlocked:true});
  const html=renderToStaticMarkup(<BusinessInterview/>);
- expect(html).toContain(message);expect(html).toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);
+ expect(html).toContain(message);expect(html).not.toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);
  if(status==='accepted')expect(html).not.toContain('业务分析师正在分析');
 });
 it('renders retained speaker labels and natural paragraphs without inferring confirmation',()=>{
@@ -64,4 +64,11 @@ it('does not keep a generating spinner while execution status reads are unavaila
 it('gives an unknown execution receipt priority over a retained cancelled turn',()=>{
  Object.assign(h.state,{turn:{status:'cancelled'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'unknown'}});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('本次调用结果未知');expect(html).toContain('读取分析状态');expect(html).not.toContain('本轮分析已取消');expect(html).not.toContain('class="spinner"');
+});
+it('allows composing unsent text during an unknown turn while submission remains disabled',()=>{
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,inputBlocked:false,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:null}});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).not.toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);expect(html).toContain('可先整理补充说明');
+});
+it('keeps an archived conversation composer disabled independently of submission',()=>{
+ Object.assign(h.state,{conversation:{status:'archived'},sendBlocked:true,inputBlocked:true});const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toMatch(/<textarea[^>]*disabled/);expect(html).not.toContain('可先整理补充说明');
 });

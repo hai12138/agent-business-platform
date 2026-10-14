@@ -14,7 +14,11 @@ const configured = new ConfiguredAnalystClient(platform.http);
 function httpFailure(reason: unknown): string | undefined {
   if (reason instanceof HttpResponseError) {
     if (reason.status === 401) return '当前会话已失效（401），请重新登录。';
-    if (reason.status === 403) return '当前账号无权执行此操作（403），请联系管理员核对权限。';
+    if (reason.status === 403) {
+      if(reason.reasonCode==='analyst_scope_denied')return '本次请求不在已开放的测试范围内（403），请核对当前业务和测试范围。';
+      if(reason.reasonCode==='access_denied')return '当前账号无权执行此操作（403），请联系管理员核对权限。';
+      return '当前请求被拒绝（403），请核对访问与调用条件。';
+    }
     if (reason.status === 404) return '请求的模型或业务记录不存在（404），请重新读取当前状态。';
     if (reason.status === 409) return '当前状态暂未就绪或已经变化（409），请重新读取当前状态。';
     if (reason.status === 429) return '当前请求受到调用限制（429），请核对调用条件。';
@@ -25,6 +29,7 @@ function httpFailure(reason: unknown): string | undefined {
 const pendingTurn=(turn:AnalystTurn)=>turn.status==='accepted'||turn.status==='generating';
 const stopsPolling=(value:AnalystExecutionStatus|undefined)=>!!value&&['unknown','blocked','result_pending'].includes(value.execution_state);
 const observationWindowMs=60000;
+const explicitInvokeRefusal=(submitted:boolean,reason:unknown)=>submitted&&reason instanceof HttpResponseError&&reason.status===403;
 const failure = (reason: unknown) => httpFailure(reason) ?? (reason instanceof Error ? reason.message : '分析请求失败，输入已保留');
 function invocationFailure(reason: unknown): string {
   const status = httpFailure(reason);
@@ -51,6 +56,7 @@ export function useAnalystInterview() {
   const [modelQualification,setModelQualification]=useState<ModelQualification>();
   const [modelError,setModelError]=useState(''),[modelLoading,setModelLoading]=useState(api);
   const [dispatchIssue,setDispatchIssue]=useState(false),[readIssue,setReadIssue]=useState(false),[invocationSent,setInvocationSent]=useState(false);
+  const [notDispatched,setNotDispatched]=useState(false);
   const [executionStatus,setExecutionStatus]=useState<AnalystExecutionStatus>();
   const [pollingPaused,setPollingPaused]=useState(false);
   const observation=useRef<{key:string;deadline:number;reads:number;paused:boolean}|undefined>(undefined);
@@ -95,7 +101,7 @@ export function useAnalystInterview() {
     retainedEpoch.current=routeEpoch;
     setScopeGeneration(generation);
     setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
-    setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;setBusy(false);
+    setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;setBusy(false);
     setLoading(!!identifier);pendingInput.current=undefined;confirmation.current=undefined;
     sendLock.current=false;sendOperation.current=undefined;startKey.current=crypto.randomUUID();
   }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
@@ -158,7 +164,7 @@ export function useAnalystInterview() {
     };
     timer=setTimeout(()=>{void refresh();},budget.reads?Math.min(2000*2**Math.min(budget.reads-1,2),8000):250);
     return()=>{active=false;if(timer)clearTimeout(timer);clearTimeout(deadlineTimer);};
-  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,pollingPaused,loading,generation,identifier,routeEpoch]);
+  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,invocationSent,pollingPaused,loading,generation,identifier,routeEpoch]);
 
   useEffect(() => {
     let active = true;
@@ -215,14 +221,15 @@ export function useAnalystInterview() {
       if (pendingInput.current?.intent !== intent) pendingInput.current = { intent, key: crypto.randomUUID() };
       const accepted = await analyst.send(retained, business.revision, text, pendingInput.current.key);
       if(!current())return false;
-      recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;
+      recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;
       const history=await analyst.messages(retained);
       if(!current())return false;
       setMessages(history);
       pendingInput.current = undefined;
       if(api&&model){
-        try{await configured.invoke(model,retained,accepted,current);if(current())setInvocationSent(true);}
-        catch(reason){if(current()){setDispatchIssue(true);setError(invocationFailure(reason));}}
+        let submitted=false;
+        try{await configured.invoke(model,retained,accepted,current,()=>{submitted=true;});if(current())setInvocationSent(true);}
+        catch(reason){if(current()){setNotDispatched(explicitInvokeRefusal(submitted,reason));if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
       }
       return current();
     } catch (reason) { if(current()){setError(failure(reason));if(recorded)setReadIssue(true);}return false; }
@@ -242,7 +249,8 @@ export function useAnalystInterview() {
       if(!currentBusiness(conversation.id))return;
       setTurn(retained);setExecutionStatus(evidence);setMessages(history);setReadIssue(false);setError('');
       if(!pendingTurn(retained)&&!stopsPolling(evidence))setPollingPaused(false);
-      if(retained.status!=='accepted')setDispatchIssue(false);
+      if(notDispatched&&retained.status==='accepted'&&retained.execution_kind===undefined&&retained.job===null){setDispatchIssue(false);setNotDispatched(false);setInvocationSent(false);}
+      else if(retained.status!=='accepted')setDispatchIssue(false);
       if(retained.proposal_id){const next=await analyst.proposal(conversation,retained);if(currentBusiness(conversation.id))setProposal(next);}
     }catch(reason){if(currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));}}
     finally{if(currentBusiness(conversation.id))setBusy(false);}
@@ -250,11 +258,11 @@ export function useAnalystInterview() {
 
   async function continueAnalysis(){
     if(busy||sendLock.current||!api||!model||!modelQualification?.runtime_eligible||!conversation||conversation.status!=='active'||turn?.status!=='accepted'||dispatchIssue||readIssue||invocationSent)return;
-    const operation=Symbol('analyst-continue');sendOperation.current=operation;sendLock.current=true;setBusy(true);setError('');
+    const operation=Symbol('analyst-continue');sendOperation.current=operation;sendLock.current=true;setNotDispatched(false);setBusy(true);setError('');
     const current=()=>currentBusiness(conversation.id)&&modelRef.current===modelTarget;
     let submitted=false;
-    try{await configured.continueAccepted(model,conversation,turn,current,()=>{submitted=true;});if(current()){setInvocationSent(true);setReadIssue(false);}}
-    catch(reason){if(current()){if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
+    try{await configured.continueAccepted(model,conversation,turn,current,()=>{submitted=true;});if(current()){setInvocationSent(true);setReadIssue(false);observation.current=undefined;setPollingPaused(false);}}
+    catch(reason){if(current()){setNotDispatched(explicitInvokeRefusal(submitted,reason));if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
     finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id))setBusy(false);}}
   }
 
@@ -306,5 +314,6 @@ export function useAnalystInterview() {
   const canContinue=scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
   return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft,messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
     sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,readAnalysis,waiting,canContinue,continueAnalysis,rolesLoading,rolesError,
+    inputBlocked:conversation?.status==='archived'||busy||loading||!scoped||!!identifier&&!conversation,
     sendBlocked:stopsPolling(executionStatus)||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
 }

@@ -22,7 +22,7 @@ platform.overrides.businesses='api';
 const records=new MockRepository(window.sessionStorage,[]);
 let releaseGeneration:(()=>void)|undefined;
 let answer:'questions'|'proposal'='questions';
-const fixture={providerOutcome:null as null|'unknown',hold:true,release:(next:'questions'|'proposal'='questions')=>{answer=next;releaseGeneration?.();releaseGeneration=undefined;},readError:0,discoveryError:0,openResume:()=>{if(fixture.conversation)navigate('/businesses/'+fixture.conversation.business_id);},calls:[] as {path:string;method:string}[],invokes:0,confirms:0,messages:0,ready:true,loss:false,rejectInvoke:false,invalidResourceId:false,holdQualification:false,qualificationWaits:0,releaseQualification:undefined as (()=>void)|undefined,holdInvoke:false,invokeWaits:0,releaseInvoke:undefined as (()=>void)|undefined,conversation:JSON.parse(window.sessionStorage.getItem('s6-dialogue-conversation')??'null') as AnalystConversation|undefined,readBusiness:()=>business(),readReadiness:()=>repository.readiness(fixture.conversation!)};
+const fixture={providerOutcome:null as null|'unknown',hold:true,release:(next:'questions'|'proposal'='questions')=>{answer=next;releaseGeneration?.();releaseGeneration=undefined;},readError:0,discoveryError:0,openResume:()=>{if(fixture.conversation)navigate('/businesses/'+fixture.conversation.business_id);},calls:[] as {path:string;method:string}[],invokes:0,confirms:0,messages:0,ready:true,scopeDenied:false,loss:false,rejectInvoke:false,invalidResourceId:false,holdQualification:false,qualificationWaits:0,releaseQualification:undefined as (()=>void)|undefined,holdInvoke:false,invokeWaits:0,releaseInvoke:undefined as (()=>void)|undefined,conversation:JSON.parse(window.sessionStorage.getItem('s6-dialogue-conversation')??'null') as AnalystConversation|undefined,readBusiness:()=>business(),readReadiness:()=>repository.readiness(fixture.conversation!)};
 const repository=new AnalystMockRepository(records,owner,{generate:async job=>{
   if(fixture.hold)await new Promise<void>(resolve=>{releaseGeneration=resolve;});
   if(answer==='questions')return {kind:'questions',questions:['请补充需要登记、复核和归档的步骤。\n\n这些步骤中有哪些例外情况？']};
@@ -61,6 +61,7 @@ window.fetch=async(input,init)=>{
     }
     if(path.endsWith('/connection-tests/invoke')){
       fixture.invokes++;if(!fixture.conversation||body.conversation_id!==fixture.conversation.id)throw new Error('wrong fixture source');
+      if(fixture.scopeDenied)return Response.json({code:'analyst_scope_denied'},{status:403});
       if(fixture.rejectInvoke)return Response.json({code:'synthetic_service_unavailable'},{status:503});
       void repository.runPending(fixture.conversation,body.turn_id).catch(()=>undefined);
       if(fixture.holdInvoke){fixture.invokeWaits++;await new Promise<void>(resolve=>{fixture.releaseInvoke=()=>{fixture.releaseInvoke=undefined;resolve();};});}

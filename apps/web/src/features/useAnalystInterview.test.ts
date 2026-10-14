@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {accessToken} from '../data/access';
 import {DataError, HttpResponseError} from '../data/contracts';
+import {HttpRepository} from '../data/http';
 import {ConfiguredAnalystClient} from '../data/model-execution';
 import type {MetadataRecord, ModelConfiguration} from '../data/model-governance';
 import {initialModelConfiguration} from './model-provider-presets';
@@ -258,4 +259,54 @@ it('discards a late execution-status projection after the account and route have
  release({conversation_id:legacy.conversation_id,turn_id:legacy.id,turn_revision:2,execution_state:'unknown',diagnostic_code:'timeout',completed_at:stamp});await flush();const state=render();
  expect(state.executionStatus).toBeUndefined();expect(state.turn).toBeUndefined();expect(state.messages).toHaveLength(0);expect(state.pollingPaused).toBe(false);
  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('requires a fresh unstarted read after an explicit invoke 403 before offering manual continuation',async()=>{
+ h.request.mockImplementation(async(_path:string,method?:string)=>{if(method==='POST')throw new HttpResponseError(403,'permission','UNTRUSTED');return q;});
+ let state=await mount();expect(await state.send('Synthetic','First description')).toBe(true);state=render();expect(state.dispatchIssue).toBe(true);
+ const accepted=await h.analyst.send();h.analyst.turn.mockResolvedValue(accepted);
+ await state.readAnalysis();state=render();expect(state.dispatchIssue).toBe(false);expect(state.canContinue).toBe(true);expect(state.sendBlocked).toBe(true);expect(state.inputBlocked).toBe(false);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it('starts one bounded observation window only after an explicit continued invocation is accepted',async()=>{
+ vi.useFakeTimers();const accepted=await h.analyst.send();let deny=true;
+ const fresh={...accepted,request:{expected_conversation_revision:1,expected_business_revision:1,idempotency_key:'synthetic-input',text:'Fictitious description'},input_hash:'a'.repeat(64),message_id:id(951),revision:1,evidence_kind:'test_adapter',questions:[],proposal_id:null,result_hash:null,trace_id:id(952),created_at:stamp,updated_at:stamp};
+ h.request.mockImplementation(async(path:string,method?:string)=>{if(method==='POST'){if(deny)throw new HttpResponseError(403,'permission','Denied');return {conversation_id:accepted.conversation_id,turn_id:accepted.id};}return path.startsWith('/analyst-conversations/')?fresh:q;});
+ let state=await mount();await state.send('Synthetic','Description');state=render();await effects();
+ h.analyst.turn.mockResolvedValue(accepted);await state.readAnalysis();state=render();await effects();
+ expect(state.pollingPaused).toBe(true);expect(state.canContinue).toBe(true);const before=h.analyst.turn.mock.calls.length;
+ await vi.advanceTimersByTimeAsync(61000);expect(h.analyst.turn.mock.calls).toHaveLength(before);
+ deny=false;await state.continueAnalysis();state=render();await effects();expect(state.pollingPaused).toBe(false);expect(state.canContinue).toBe(false);
+ h.analyst.turn.mockResolvedValue({...accepted,status:'generating'});await vi.advanceTimersByTimeAsync(300);state=render();await effects();expect(state.turn?.status).toBe('generating');expect(h.analyst.turn.mock.calls.length).toBeGreaterThan(before);
+ await vi.advanceTimersByTimeAsync(61000);state=render();await effects();expect(state.pollingPaused).toBe(true);const after=h.analyst.turn.mock.calls.length;
+ await vi.advanceTimersByTimeAsync(61000);expect(h.analyst.turn.mock.calls).toHaveLength(after);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(2);
+});
+it('observes an explicit continuation from an already active restored observation window',async()=>{
+ vi.useFakeTimers();let state=await reopen('accepted');await effects();expect(state.pollingPaused).toBe(false);
+ const accepted=await h.analyst.send();const fresh={...accepted,request:{expected_conversation_revision:1,expected_business_revision:1,idempotency_key:'synthetic-input',text:'Fictitious description'},input_hash:'a'.repeat(64),message_id:id(953),revision:1,evidence_kind:'test_adapter',questions:[],proposal_id:null,result_hash:null,trace_id:id(954),created_at:stamp,updated_at:stamp};
+ h.request.mockImplementation(async(path:string,method?:string)=>method==='POST'?{conversation_id:accepted.conversation_id,turn_id:accepted.id}:path.startsWith('/analyst-conversations/')?fresh:q);
+ const before=h.analyst.turn.mock.calls.length;await state.continueAnalysis();render();await effects();
+ h.analyst.turn.mockResolvedValue({...accepted,status:'generating'});await vi.advanceTimersByTimeAsync(300);state=render();await effects();expect(state.turn?.status).toBe('generating');expect(h.analyst.turn.mock.calls.length).toBeGreaterThan(before);
+ await vi.advanceTimersByTimeAsync(61000);state=render();await effects();expect(state.pollingPaused).toBe(true);const after=h.analyst.turn.mock.calls.length;
+ await vi.advanceTimersByTimeAsync(61000);expect(h.analyst.turn.mock.calls).toHaveLength(after);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it.each([['analyst_scope_denied','测试范围'],['access_denied','当前账号无权'],['unexpected_reason','当前请求被拒绝']] as const)('displays finite %s from the actual HTTP decoder without reflecting details',async(code,message)=>{
+ const http=new HttpRepository('/api',async()=>Response.json({code,detail:'UNTRUSTED_PRIVATE_DETAIL'},{status:403}));
+ h.request.mockImplementation(async(path:string,method?:string)=>method==='POST'?http.request(path,method):q);
+ let state=await mount();await state.send('Synthetic','Description');state=render();expect(state.error).toContain(message);expect(state.error).toContain('（403）');expect(state.error).not.toContain('UNTRUSTED');
+ if(code!=='access_denied')expect(state.error).not.toContain('当前账号无权');
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it.each(['network',408,409,422,503] as const)('never treats %s as a recoverable explicit invoke refusal',async fault=>{
+ h.request.mockImplementation(async(_path:string,method?:string)=>{if(method==='POST')throw fault==='network'?new DataError('network','Synthetic response loss'):new HttpResponseError(fault,'validation','UNTRUSTED');return q;});
+ let state=await mount();await state.send('Synthetic','Description');state=render();const accepted=await h.analyst.send();h.analyst.turn.mockResolvedValue(accepted);
+ await state.readAnalysis();state=render();expect(state.dispatchIssue).toBe(true);expect(state.canContinue).toBe(false);expect(state.inputBlocked).toBe(false);await state.continueAnalysis();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+});
+it('does not classify a qualification GET 403 as an invoke POST refusal',async()=>{
+ let state=await mount(),reads=0;h.request.mockImplementation(async(_path:string,method?:string)=>{if(method==='POST')throw new Error('Must not POST');if(++reads===2)throw new HttpResponseError(403,'permission','GET denial');return q;});
+ await state.send('Synthetic','Description');state=render();expect(state.readIssue).toBe(true);expect(state.dispatchIssue).toBe(false);expect(state.error).toContain('尚未开始本轮调用');expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('keeps a 403-refused invocation locked if the fresh read has already started generation',async()=>{
+ h.request.mockImplementation(async(_path:string,method?:string)=>{if(method==='POST')throw new HttpResponseError(403,'permission','Denied');return q;});
+ let state=await mount();await state.send('Synthetic','Description');state=render();const accepted=await h.analyst.send();h.analyst.turn.mockResolvedValue({...accepted,status:'generating',job:{id:id(950)}});
+ await state.readAnalysis();state=render();expect(state.sendBlocked).toBe(true);expect(state.canContinue).toBe(false);expect(state.inputBlocked).toBe(false);await state.continueAnalysis();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
 });

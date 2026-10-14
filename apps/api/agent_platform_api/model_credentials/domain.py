@@ -21,6 +21,7 @@ class CredentialError(Exception):
 
     def __init__(self, code: str) -> None:
         allowed = {
+            "analyst_scope_denied",
             "credential_denied",
             "credential_test_only",
             "credential_unavailable",

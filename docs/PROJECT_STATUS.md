@@ -2,6 +2,20 @@
 
 ## Current record — 2026-10-14
 
+The [Business composer and scope repair](tasks/S6-business-composer-scope-20261014.md)
+addresses an input incorrectly disabled during pending/unknown analysis and a new
+self-owned test Business rejected by the local single-Business activation. The new
+Business has one saved accepted Turn and no job/admission/claim. Editing is separated
+from sending; definite POST 403 recovery requires a fresh read plus explicit Human
+continuation. The approved local scope covers the current Human's newly created test
+modeling Businesses within the unchanged cutoff/window, with owner, TEST model,
+current authority, exact egress, accounting and unknown protections retained. Existing
+selection and account grants are unchanged. Focused tests and independent review pass;
+clean candidate/browser validation and minimal local loading are in progress. No real
+provider request is part of this repair. Real Business closure remains unpassed.
+
+## Previous terminal observation repair — 2026-10-14
+
 The [Business terminal observation repair](tasks/S6-business-analysis-status-20261014.md)
 addresses the Human's endless analysis spinner and GET loop. Finite read-only
 reconciliation found two independent provider attempts: one blocked, one unknown;
