@@ -10,8 +10,14 @@ observation for the maximum-reasoning profile pass isolated browser/offline chec
 closed private receipt classifications before broad error mapping. Both recent real
 calls are complete unknown; counts are 12 admissions/claims/completions, no unfinished
 claim and no Proposal. Historical exact causes are not recoverable from existing
-observations. Minimum combined local load is being prepared; no agent real call has
-occurred. The original 16:38:59 Asia/Shanghai activation cutoff remains unchanged.
+observations. At 16:34:02 the exact two Web/two API combined load completed; API PID
+8795, retained Web PID 23072. Resources, health, anonymous authentication boundary,
+all 97 protected paths and finite before/after state pass. Authenticated Chrome
+manual reads now visibly acknowledge each read while preserving unknown and blocking
+replay; database reconciliation is unchanged. Native Chrome access works without the
+unavailable extension. No agent real call has occurred. The original 16:38:59 cutoff
+remains unchanged; a separate new debugging-window decision is pending because the
+remaining time cannot cover the 600-second reasoning deadline. Do not auto-renew.
 
 ## Previous Analyst core local load — 2026-10-14
 

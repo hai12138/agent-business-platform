@@ -64,7 +64,9 @@ another change. Permission to debug is not evidence of a successful core workflo
 
 ## Status
 
-Implementation and offline checks: **PASS_WITH_LIMITATIONS**, pending release review.
-Deployment: pending. Real core acceptance and
+Implementation, offline checks and minimum local deployment: **PASS_WITH_LIMITATIONS**.
+API sources `39836ab` were loaded at 16:34:02 with the Web feedback repair; new API
+PID 8795, no model request, migration, quota/window or retained-state change.
+See [the page/load evidence](S6-analyst-read-feedback-20261014.md). Real core acceptance and
 customer delivery: not passed. This diagnostic change does not itself repair or prove
 Proposal → explicit confirmation → persisted Draft → restart readback.

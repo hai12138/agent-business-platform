@@ -65,8 +65,9 @@ formal existing controls and distinct loading/error/pending/terminal states.
 
 ## Result
 
-Implementation and offline verification are **PASS_WITH_LIMITATIONS**; deployment
-is pending. Twelve new regressions failed before the repair and pass afterward.
+Implementation and offline verification are **PASS_WITH_LIMITATIONS**. The combined
+minimum local deployment completed at 16:34 Asia/Shanghai as recorded below. Twelve
+new regressions failed before the repair and pass afterward.
 The focused six-file suite passes 246 cases, including hook/UI recovery, Proposal,
 resume and contract decoding. ESLint for the four changed source/test files,
 TypeScript and Vite build pass; the pre-existing large-chunk warning remains.
@@ -85,3 +86,32 @@ different route's read. Current maximum-profile qualification selects 600 second
 80 reads with at most ten-second polling intervals; ordinary profiles retain 60
 seconds / 12 reads. The initial qualification race cannot silently select the short
 budget. This does not change provider deadlines or claim that unknown is resolved.
+
+## Local load and authenticated page check
+
+At 16:34:02 Asia/Shanghai, Web checkpoint `4dd8cf9` and the two API diagnostics
+sources from `39836ab` were loaded together. API PID changed from 99723 to 8795;
+Web PID 23072 was retained. Exactly two Web and two API sources changed over the
+accepted release. Health, anonymous 401 boundary, eight served-module hashes and
+all 97 protected paths passed. No rollback was used. Activation bytes and expiry,
+quotas and all finite database hashes/counts were unchanged.
+
+Two pre-switch checks failed safely before any service/file replacement: isolated
+Python lacked the private controller import path; after that was corrected, the
+new API candidate lacked the existing operator start record. The latter was verified
+for action/project/expiry and copied byte-for-byte into the new private candidate.
+Independent no-listener preflight then passed before the successful switch. No
+permission gate was disabled and no original candidate/helper was modified.
+
+The Human's Chrome native accessibility and screenshot access became available;
+the unavailable Chrome extension was not needed. On the authenticated actual page,
+two manual reads visibly showed “第 1 次读取” then “第 2 次读取” with the same truthful
+unknown outcome. The send button stayed disabled; historical records were retained.
+Read-only database reconciliation after both clicks remained 12/12/12, no unfinished
+claim, four Drafts, seven Turns and zero Proposals/confirmations, with identical hashes.
+
+No new real model call was issued. At completion, the remaining original activation
+window could not cover the full 600-second maximum-reasoning deadline. A separate
+60-minute/one-new-call debugging-window decision was requested; it is not granted by
+this record and must not be opened without the Human's answer. Real core closure and
+customer delivery remain unpassed.
