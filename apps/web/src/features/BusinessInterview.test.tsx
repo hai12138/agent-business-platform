@@ -57,6 +57,14 @@ it('labels a UI observation deadline as unconfirmed rather than model failure',(
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,pollingPaused:true});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('结果待核实');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('本次分析未完成');expect(html).not.toContain('class="spinner"');
 });
+it('shows a dedicated manual read spinner while retaining the paused turn without a sending spinner',()=>{
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,pollingPaused:true,busy:true,reading:true});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('正在读取分析状态');expect(html).toContain('class="spinner"');expect(html).not.toContain('业务分析师正在分析');expect(html).not.toContain('正在保存你的说明');
+});
+it.each([[1,'本轮仍在处理中，尚未取得最终结果。'],[2,'本次调用结果未知，不会自动重试。'],[3,'读取未完成：请求未完成（HTTP 503），请读取当前状态并检查服务。']])('visibly acknowledges manual read %s with the actual result', (sequence,message)=>{
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,pollingPaused:true,readFeedback:{sequence,message}});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('第 '+sequence+' 次读取');expect(html).toContain(message);expect(html).toContain('role="status"');
+});
 it('does not keep a generating spinner while execution status reads are unavailable',()=>{
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,readIssue:true,error:'请求未完成（HTTP 503）'});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('HTTP 503');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('class="spinner"');

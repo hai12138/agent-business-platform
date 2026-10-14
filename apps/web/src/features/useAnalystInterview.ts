@@ -30,7 +30,19 @@ const pendingTurn=(turn:AnalystTurn)=>turn.status==='accepted'||turn.status==='g
 const stopsPolling=(value:AnalystExecutionStatus|undefined)=>!!value&&['unknown','blocked','result_pending'].includes(value.execution_state);
 // Cancelling the Turn ends the dialogue lifecycle, never the retained provider receipt.
 const unresolvedTurn=(turn:AnalystTurn|undefined,value:AnalystExecutionStatus|undefined)=>turn?.status!=='cancelled'&&stopsPolling(value);
-const observationWindowMs=60000;
+function readResult(turn:AnalystTurn,evidence:AnalystExecutionStatus|undefined,proposal:AnalystProposal|undefined){
+  if(evidence?.execution_state==='unknown')return '本次调用结果未知，不会自动重试。';
+  if(evidence?.execution_state==='blocked')return '本次调用未完成，不会自动重试。';
+  if(evidence?.execution_state==='result_pending')return '调用回执已取得，但业务结果仍待核实。';
+  if(turn.status==='accepted')return '说明已保存，等待开始分析。';
+  if(turn.status==='generating')return '本轮仍在处理中，尚未取得最终结果。';
+  if(turn.status==='questions')return '已取得分析问题，请继续补充说明。';
+  if(turn.status==='cancelled')return '本轮已结束，输入和历史已保留。';
+  if(turn.status==='failed')return '本次分析未完成，输入和历史已保留；不会自动重试。';
+  if(proposal?.status==='confirmed')return '提案已确认，已读到保存后的草稿。';
+  if(proposal?.status==='rejected')return '提案已拒绝，可以继续补充说明。';
+  return '已取得业务变更提案，等待你查看并确认。';
+}
 const explicitInvokeRefusal=(submitted:boolean,reason:unknown)=>submitted&&reason instanceof HttpResponseError&&reason.status===403;
 function requireMatchingDraft(conversation:AnalystConversation,turn:AnalystTurn,business:RecordModel,proposal:AnalystProposal|undefined){
   if(business.id!==conversation.business_id||business.module!=='businesses'||proposal&&(proposal.business_id!==conversation.business_id||proposal.id!==turn.proposal_id))throw new DataError('conflict','提案和草稿身份不一致，请重新读取。');
@@ -67,7 +79,10 @@ export function useAnalystInterview() {
   const [releasedHistoricalTurn,setReleasedHistoricalTurn]=useState<{id:string;revision:number}>();
   const [executionStatus,setExecutionStatus]=useState<AnalystExecutionStatus>();
   const [pollingPaused,setPollingPaused]=useState(false);
-  const observation=useRef<{key:string;deadline:number;reads:number;paused:boolean}|undefined>(undefined);
+  const [reading,setReading]=useState(false);
+  const [readFeedback,setReadFeedback]=useState<{turnId:string;sequence:number;message:string}>();
+  const readSequence=useRef(0);
+  const observation=useRef<{key:string;deadline:number;reads:number;maxReads:number;maxDelayMs:number;paused:boolean}|undefined>(undefined);
   const [scopeGeneration,setScopeGeneration]=useState(generation),[readVersion,setReadVersion]=useState(0);
   const queryModelId=new URL(location,window.location.origin).searchParams.get('model')??'';
   useEffect(()=>{setModelId(queryModelId);},[identifier,queryModelId,generation]);
@@ -110,7 +125,7 @@ export function useAnalystInterview() {
     setScopeGeneration(generation);
     setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
     setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;setBusy(false);
-    setLoading(!!identifier);setEndRequested(false);setReleasedHistoricalTurn(undefined);pendingInput.current=undefined;confirmation.current=undefined;
+    setLoading(!!identifier);setEndRequested(false);setReleasedHistoricalTurn(undefined);setReading(false);setReadFeedback(undefined);readSequence.current=0;pendingInput.current=undefined;confirmation.current=undefined;
     sendLock.current=false;sendOperation.current=undefined;startKey.current=crypto.randomUUID();
   }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
 
@@ -142,10 +157,17 @@ export function useAnalystInterview() {
   }, [identifier,generation,readVersion,routeEpoch]);
 
   useEffect(() => {
-    if (loading||scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||pollingPaused||!pendingTurn(turn)) return;
+    if (loading||api&&modelLoading||scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||pollingPaused||!pendingTurn(turn)) return;
+    // Qualification starts in another effect; its loading state may not have rendered yet.
+    const qualificationCurrent=modelQualification?.registry_id===model?.id&&modelQualification?.registry_revision===model?.revision;
+    if(api&&model&&!qualificationCurrent&&!modelError)return;
     const key=generation+':'+routeEpoch+':'+conversation.id+':'+turn.id;
-    if(observation.current?.key!==key)observation.current={key,deadline:performance.now()+observationWindowMs,reads:0,paused:false};
+    if(observation.current?.key!==key){
+      const maximum=qualificationCurrent&&modelQualification?.analyst_execution_profile==='business-analyst-max/1';
+      observation.current={key,deadline:performance.now()+(maximum?600000:60000),reads:0,maxReads:maximum?80:12,maxDelayMs:maximum?10000:8000,paused:false};
+    }
     const budget=observation.current;
+    const nextDelay=()=>Math.min(2000*2**Math.min(budget.reads-1,3),budget.maxDelayMs);
     let active=true;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const current=()=>active&&currentBusiness(conversation.id)&&observation.current===budget;
@@ -155,7 +177,7 @@ export function useAnalystInterview() {
     const valid=()=>{if(!current()||budget.paused)return false;if(performance.now()>=budget.deadline){pause();return false;}return true;};
     const refresh=async()=>{
       if(!valid())return;
-      if(budget.reads>=12){pause();return;}
+      if(budget.reads>=budget.maxReads){pause();return;}
       budget.reads++;
       try{
         const retained=await analyst.turn(conversation,turn.id);
@@ -166,13 +188,13 @@ export function useAnalystInterview() {
         const history=!pendingTurn(retained)?await analyst.messages(conversation):undefined;
         if(!valid())return;
         setReadIssue(false);setTurn(retained);setExecutionStatus(evidence);if(history)setMessages(history);
-        if(pendingTurn(retained))timer=setTimeout(()=>{void refresh();},Math.min(2000*2**Math.min(budget.reads-1,2),8000));
+        if(pendingTurn(retained))timer=setTimeout(()=>{void refresh();},nextDelay());
         else {clearTimeout(deadlineTimer);setPollingPaused(false);}
       }catch(reason){if(current()){pause();setReadIssue(true);setError(failure(reason));}}
     };
-    timer=setTimeout(()=>{void refresh();},budget.reads?Math.min(2000*2**Math.min(budget.reads-1,2),8000):250);
+    timer=setTimeout(()=>{void refresh();},budget.reads?nextDelay():250);
     return()=>{active=false;if(timer)clearTimeout(timer);clearTimeout(deadlineTimer);};
-  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,invocationSent,pollingPaused,loading,generation,identifier,routeEpoch]);
+  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,invocationSent,pollingPaused,loading,api,model?.id,model?.revision,modelLoading,modelError,modelQualification,generation,identifier,routeEpoch]);
 
   useEffect(() => {
     let active = true;
@@ -245,9 +267,11 @@ export function useAnalystInterview() {
   }
 
   async function readAnalysis(){
-    if(busy)return;
+    if(busy||sendLock.current)return;
     if(!conversation||!turn){setReadVersion(value=>value+1);return;}
-    setBusy(true);setPollingPaused(true);if(observation.current)observation.current.paused=true;
+    const operation=Symbol('analyst-read');sendOperation.current=operation;sendLock.current=true;
+    const sequence=++readSequence.current;
+    setBusy(true);setReading(true);setReadFeedback(undefined);setPollingPaused(true);if(observation.current)observation.current.paused=true;
     try{
       const retained=await analyst.turn(conversation,turn.id);
       if(!currentBusiness(conversation.id))return;
@@ -260,13 +284,14 @@ export function useAnalystInterview() {
       if(!currentBusiness(conversation.id))return;
       requireMatchingDraft(conversation,retained,business,nextProposal);
       setTurn(retained);setExecutionStatus(evidence);setMessages(history);setDraft(business);setProposal(nextProposal);setReadIssue(false);setError('');
+      setReadFeedback({turnId:retained.id,sequence,message:readResult(retained,evidence,nextProposal)});
       if(retained.status==='cancelled')setEndRequested(false);
       if(nextProposal?.status==='confirmed')confirmation.current=undefined;
       if(!pendingTurn(retained)&&!stopsPolling(evidence))setPollingPaused(false);
       if(notDispatched&&retained.status==='accepted'&&retained.execution_kind===undefined&&retained.job===null){setDispatchIssue(false);setNotDispatched(false);setInvocationSent(false);}
       else if(retained.status!=='accepted')setDispatchIssue(false);
-    }catch(reason){if(currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));}}
-    finally{if(currentBusiness(conversation.id))setBusy(false);}
+    }catch(reason){if(currentBusiness(conversation.id)){const message=failure(reason);setReadIssue(true);setError(message);setReadFeedback({turnId:turn.id,sequence,message:'读取未完成：'+message});}}
+    finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id)){setBusy(false);setReading(false);}}}
   }
 
   async function endCurrentTurn(){
@@ -365,7 +390,7 @@ export function useAnalystInterview() {
   const canStartNewRound=scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
   const canContinue=scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
   return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft,messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
-    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,readAnalysis,waiting,canContinue,continueAnalysis,canEndTurn,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
+    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,reading:scoped&&reading,readFeedback:scoped&&readFeedback?.turnId===turn?.id?readFeedback:undefined,readAnalysis,waiting,canContinue,continueAnalysis,canEndTurn,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
     inputBlocked:conversation?.status==='archived'||busy||loading||!scoped||!!identifier&&!conversation,
     sendBlocked:unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
 }
