@@ -1,6 +1,7 @@
 # S6 DSH stream terminal and timeout investigation
 
-Status: in progress. Base `a0486f3`; branch `codex/deepseek-connection-20261012`.
+Status: PASS_WITH_LIMITATIONS. Base `a0486f3`; branch `codex/deepseek-connection-20261012`.
+Implementation checkpoint: `376d57e3a59e906cc8a254647ceeaa280f9202c8`.
 Codex owns all implementation, contracts, review and the exact local release.
 
 ## Evidence and scope
@@ -17,8 +18,8 @@ Source-of-Truth: AGENTS, canonical README, CONTEXT, current status and composer/
 terminal-observation records; Product/Architecture/Execution/DoD baselines and existing
 DSH host, offline integration, model configuration and Analyst contracts. The pinned
 DSH parser ends at a complete SSE DONE event; the current host waits for HTTP EOF.
-Cleanup can also replace the original finite execution cause. Neither is yet asserted
-as the historical cause: first reproduce each with synthetic evidence.
+Cleanup can also replace the original finite execution cause. Both mechanisms were
+reproduced below; neither is asserted as the complete historical cause.
 
 Further read-only trace aggregation found 1,219 allow audit rows during the attempt:
 244 Business propose, 244 credential read, 244 credential use and 487 registry read.
@@ -56,3 +57,81 @@ reviewed candidate. Rollback selects the previous API artifact and retains Web a
 data; no old unknown is retried or reclassified. Stop after the evidenced bounded fix;
 real Business success, Proposal confirmation and Draft/restart closure stay unpassed.
 Do not request another blind paid attempt merely because offline tests pass.
+
+## Implementation and independent review
+
+The four production files are `provider_execution/dsh_transport.py`, `dsh_offline.py`,
+`observer.py` and `service.py` under `apps/api/agent_platform_api/`. The four test files
+are `test_dsh_host_boundary.py`, `test_dsh_host_integration.py`,
+`test_dsh_offline_cleanup.py` and `test_analyst_terminal_observation.py` under
+`apps/api/tests/`. The other three checkpoint files are this record, PROJECT_STATUS
+and `contracts/dsh-model-host.v1.md`. No frontend or frozen W04 file was changed.
+
+The host recognizes only a complete dispatched SSE `[DONE]` event, with the pinned
+parser's LF/CR/CRLF, BOM and multiline-data rules. Original received bytes still go
+to DSH. DONE does not prove a valid finish, reported usage or Analyst content. Body
+entry and each read result retain current-state checks; only the adjacent duplicate
+is removed. Three finite stages distinguish body start, terminal framing and EOF,
+without content, URLs or credentials. Proven callback/child timeouts retain the
+existing timeout diagnostic; cleanup failure still blocks a result and unknown is
+never made retryable. Independent read-only review of the exact frozen production,
+test and contract diffs found no P1/P2 blocker.
+
+## Validation and limits
+
+- Red host tests: three failures, including actual pinned DSH receiving a complete
+  synthetic SSE response while the HTTP tail remains open. The old host timed out.
+  A separate red check measured ten current checks where eight are required.
+- Red cleanup tests: eight failures / nine passes before the repair; green seventeen
+  passes. Successful terminal data remains rejected when cleanup cannot be proved.
+- Red callback tests: four failures / twenty passes; green twenty-four passes. Only
+  an actually caught TimeoutError projects timeout; permission/storage faults keep
+  their existing classifications and no second invocation occurs.
+- Exact candidate DSH/platform suite: **495 passed**, six existing synthetic fixture
+  serialization warnings, exit 0. OS network denial was verified and database entry
+  points blocked. This uses the actual pinned DSH bundle plus synthetic HTTP/SSE.
+- Exact candidate API/status/qualification/Analyst suite: **306 passed**, exit 0,
+  under OS network denial. Switch/rollback failure tests: **11 passed**.
+- Eight changed Python files: Ruff check, format check and strict mypy passed.
+  Baseline validation and diff whitespace checks passed. An initial candidate-format
+  command used the wrong relative directory and exited 2 without checking code;
+  corrected command and subsequent strict mypy both exited 0.
+- Negative cases retain revocation after DONE/EOF, absolute deadline, wire size,
+  missing usage, truncated finish, invalid schema, false/incomplete terminal markers,
+  unknown idempotency and one send. A synthetic valid Analyst response still requires
+  a Proposal and Human confirmation before Draft changes.
+
+No frontend/browser or Linux ARM/AMD suite was rerun for this backend-only change.
+Darwin offline success does not establish those platforms or real provider/business
+success. No secrets or raw request/response bodies were inspected.
+
+## Exact local load and handoff
+
+Loaded at **2026-10-14 12:59:48 Beijing**, using the verified previous release plus
+four production overlays and four test overlays. All 1,711 candidate file hashes were
+verified. API PID changed from 85202 to **88437**; Web PID **23072** and all five served
+modules were retained and verified, with zero Web writes. API and Web-proxied health
+returned 200; an unauthenticated protected route returned 401. Preflight retained the
+passed real connection qualification and existing runtime eligibility, without a
+provider call or worker start. The existing window still expires at **13:49:46 Beijing**
+on October 14; there was no renewal, quota/policy change, migration or account grant.
+
+Before/after finite reconciliation is identical apart from observation time: eight
+admissions, eight claims and eight completions; three business attempts, no Proposals
+or confirmations, both retained Drafts at revision 1. The old unknown/generating state
+is preserved. Main repository 66 protected paths and isolated W04 31 protected paths
+remain unchanged; all W04 paths remain unstaged. Actual requests by this task: **0**.
+Ignored local evidence retains the release manifest, negative/positive test reports,
+preflight/startup, switch result and before/after finite verification.
+
+Rollback selects the verified previous `081fd8d` API artifact through the prepared
+rollback launcher, with new dispatch closed, and retains Web and all data. No database,
+quota or historical receipt rollback is needed. Automatic rollback was not used.
+
+Five states: **development complete; offline tests passed; locally deployed;
+real business chain not passed; customer delivery not passed**. The exact historical
+reason for the full deadline consumption remains unproven; HTTP 200 and the 1,219
+allow records cannot establish full content arrival or time spent in the database.
+The next genuine business result must be supported by finite new stage evidence and
+valid DSH/ledger output. No automatic retry or blind paid retest is part of this task.
+Stop after this handoff.

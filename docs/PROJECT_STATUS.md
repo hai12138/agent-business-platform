@@ -8,10 +8,16 @@ follows the Human's next explicit saved-Turn invocation. It received HTTP 200 af
 deadline; completion is unknown, with no Proposal. There are now eight retained
 claims/completions. Finite trace aggregation found 1,219 allowed audit entries and
 no permission rejection for that trace. Header success does not prove complete output.
-Offline work is reproducing unnecessary post-terminal EOF waiting, adjacent duplicate
-current-state checks and cleanup masking an established timeout. No real request,
-quota/window adjustment or old-receipt rewrite is part of this repair. Real core
-closure remains unpassed; do not request another blind paid attempt.
+Checkpoint `376d57e` repairs reproduced post-terminal EOF waiting, adjacent duplicate
+current-state checks and masked timeout diagnosis. Independent review found no P1/P2;
+the exact candidate passed 495 DSH/platform and 306 API tests under OS network denial,
+plus static checks and 11 switch/rollback tests. It was locally loaded at 12:59:48
+Beijing with only four production API overlays, retaining Web. API PID is 88437;
+health and finite before/after state checks passed. All 97 protected paths are intact.
+No real request, quota/window adjustment or old-receipt rewrite occurred; the existing
+window still expires at 13:49:46 Beijing. Status is **PASS_WITH_LIMITATIONS** for this
+repair; historical complete root cause and real core closure remain unpassed. Do not
+request another blind paid attempt or turn old unknown into a successful result.
 
 ## Previous composer repair — 2026-10-14
 
