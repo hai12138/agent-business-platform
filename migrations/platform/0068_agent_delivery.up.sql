@@ -66,7 +66,8 @@ BEGIN
         SELECT conversation_id,owner_id,execution_id,trace_id,integrity_hash,created_at,delivery_created_xid
         INTO source FROM platform_agent.invocations WHERE id=NEW.invocation_id;
     ELSE
-        SELECT conversation_id,owner_id,execution_id,trace_id,integrity_hash,created_at,delivery_created_xid
+        SELECT conversation_id,owner_id,execution_id,(payload->>'trace_id')::uuid AS trace_id,
+            integrity_hash,(payload->>'created_at')::timestamptz AS created_at,delivery_created_xid
         INTO source FROM platform_agent.action_confirmations WHERE id=NEW.invocation_id;
     END IF;
     IF (source.delivery_created_xid=pg_current_xact_id()
