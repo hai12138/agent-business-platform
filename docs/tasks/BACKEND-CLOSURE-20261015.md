@@ -97,6 +97,19 @@ calls, the target database, running services and other task ports remain exclude
   libpq/key-log settings fail before any process. The isolated child reads only the local
   platform DSN and sets `PLATFORM_EVENT_DELIVERY=enabled`. Subscription setup and dead
   recovery stay the existing Service operations.
+- B01 (prepared, not started): `local-acceptance-workflow` plans by default without Docker.
+  `--action up` needs a `start_local_workflow_engine` record for the owner project, an
+  ARM Mac and a new `--engine-file` outside the repository in a 0700 owner directory. It
+  creates a separate compose project `<project>_workflow` from
+  `infra/local-acceptance/workflow-compose.yaml`: locked ARM PostgreSQL and Flowable REST
+  8.0.0 images (the same qualification-only lock already used by the local services),
+  `--pull never`, database without a host port, REST only on `127.0.0.1:19446`, a new
+  named volume, generated database/admin passwords in a 0600 `workflow.env` under owned
+  state. Fresh labels/names/port are required, the effective config is validated, then the
+  `local-workflow-engine/1` file is written and re-read before `up`. The existing services,
+  profile and running environment are untouched. The real `docker compose config` output
+  for this file was rendered with synthetic values and accepted by the validator. The
+  locked image is present locally; port 19446 was free. The Human must approve the start.
 - Test hardening: launcher child tests now record calls before checking, because the
   entries redact exceptions and an assertion inside a double would look like a guard
   rejection. Mutation checks (credential refusal, duplicate subscription, closed child

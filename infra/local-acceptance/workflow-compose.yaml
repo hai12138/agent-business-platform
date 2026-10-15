@@ -1,0 +1,38 @@
+services:
+  flowable-db:
+    image: ${LOCAL_POSTGRES_IMAGE:?locked image required}
+    platform: linux/arm64
+    environment:
+      POSTGRES_DB: local_workflow_engine
+      POSTGRES_USER: local_workflow
+      POSTGRES_PASSWORD: ${LOCAL_WORKFLOW_DB_PASSWORD:?}
+    volumes:
+      - engine-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U local_workflow -d local_workflow_engine"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  flowable:
+    image: ${LOCAL_FLOWABLE_IMAGE:?locked image required}
+    platform: linux/arm64
+    depends_on:
+      flowable-db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+      SPRING_DATASOURCE_URL: jdbc:postgresql://flowable-db:5432/local_workflow_engine
+      SPRING_DATASOURCE_USERNAME: local_workflow
+      SPRING_DATASOURCE_PASSWORD: ${LOCAL_WORKFLOW_DB_PASSWORD:?}
+      FLOWABLE_DATABASE_SCHEMA_UPDATE: "true"
+      FLOWABLE_ASYNC_EXECUTOR_ACTIVATE: "true"
+      FLOWABLE_REST_APP_CREATE_DEMO_DEFINITIONS: "false"
+      FLOWABLE_REST_APP_ADMIN_USER_ID: local-workflow-admin
+      FLOWABLE_REST_APP_ADMIN_PASSWORD: ${LOCAL_WORKFLOW_ADMIN_PASSWORD:?}
+      FLOWABLE_REST_APP_ADMIN_FIRST_NAME: Local
+      FLOWABLE_REST_APP_ADMIN_LAST_NAME: Administrator
+    ports:
+      - "127.0.0.1:19446:8080"
+volumes:
+  engine-data:
+    name: ${LOCAL_WORKFLOW_VOLUME:?}
