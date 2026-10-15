@@ -58,6 +58,30 @@ it('prepares only the explicitly selected Query and correlates its retained rece
   ]);
 });
 
+it('re-reads only the retained Query receipt while it is pending and never re-submits the Query', async () => {
+  const calls: string[] = [];
+  let pending = 2;
+  const client = new ConversationRuntimeClient(new HttpRepository('/api', async (input, init) => {
+    calls.push((init?.method ?? 'GET') + ' ' + String(input));
+    if (pending-- > 0) return Response.json({ code: 'invocation_receipt_unavailable' }, { status: 409 });
+    return Response.json({ contract: 'platform-agent-invocation/1', invocation_ref: other, execution_id: id,
+      trace_id: id, mode: 'query', result_ref: id, result: { kind: 'query', data: { items: [], next_cursor: null } } });
+  }));
+  const waits: number[] = [];
+  const wait = async (ms: number) => { waits.push(ms); };
+  expect(await client.awaitQueryReceipt({ id: other, executionId: id }, () => true, wait)).toEqual({ kind: 'instances', value: { items: [], next_cursor: null } });
+  expect(waits).toEqual([1000, 1000]);
+  expect(calls).toEqual(Array(3).fill('GET /api/v1/agent-invocations/' + other + '/receipt'));
+  pending = 100; calls.length = 0;
+  await expect(client.awaitQueryReceipt({ id: other, executionId: id }, () => true, wait)).rejects.toThrow(/不会重新提交/);
+  expect(calls).toHaveLength(30);
+  pending = 100; calls.length = 0;
+  await expect(client.awaitQueryReceipt({ id: other, executionId: id }, () => false, wait)).rejects.toThrow(/已取消/);
+  expect(calls).toHaveLength(1);
+  const denied = new ConversationRuntimeClient(new HttpRepository('/api', async () => new Response(null, { status: 403 })));
+  await expect(denied.awaitQueryReceipt({ id: other, executionId: id }, () => true, wait)).rejects.toMatchObject({ code: 'permission' });
+});
+
 it('discovers ordinary channel entries without requiring a manually supplied configuration ID', async () => {
   const urls: string[] = [];
   const client = new ConversationRuntimeClient(new HttpRepository('/api', async input => {

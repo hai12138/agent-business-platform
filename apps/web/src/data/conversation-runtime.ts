@@ -142,6 +142,18 @@ export class ConversationRuntimeClient {
     if (projection.kind === 'start') throw new DataError('validation', 'Query 不接受 Start 投影');
     return projection;
   }
+  /** Query execution is asynchronous (Outbox, Gateway, callback); only the receipt read repeats, never the Query. */
+  async awaitQueryReceipt(invocation: PreparedQueryInvocation, current: () => boolean = () => true, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await this.queryReceipt(invocation); }
+      catch (reason) {
+        if (!(reason instanceof DataError && reason.code === 'conflict')) throw reason;
+        if (attempt >= 30) throw new DataError('conflict', 'Query 结果仍待核实，请重新选择以读取同一回执；不会重新提交 Query');
+      }
+      await wait(1000);
+      if (!current()) throw new DataError('conflict', 'Query 结果读取已取消');
+    }
+  }
   async send(conversationId: string, request: { expectedRevision: number; idempotencyKey: string; text: string }): Promise<RuntimeTurn> {
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/messages', 'POST', { expected_conversation_revision: request.expectedRevision, idempotency_key: request.idempotencyKey, text: request.text }));
     const revision = row.conversation_revision;

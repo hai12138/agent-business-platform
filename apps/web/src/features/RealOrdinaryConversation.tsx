@@ -242,7 +242,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
     try {
       const invocation = await runtime.prepareQuery(conversation.id, turn.id, choice, index, key);
       if (!active.current) return;
-      const result = await runtime.queryReceipt(invocation);
+      const result = await runtime.awaitQueryReceipt(invocation, () => active.current);
       if (active.current) { setQueryResult(result); setInteraction(undefined); }
     } catch (reason) { if (active.current) setError(messageOf(reason)); }
     finally { if (active.current) setBusy(false); }
