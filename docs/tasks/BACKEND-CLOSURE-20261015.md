@@ -1,0 +1,68 @@
+# Backend closure audit and bounded repairs — 2026-10-15
+
+Status: PASS_WITH_LIMITATIONS. Branch `codex/backend-closure-20261015`, created from
+`3add19e528ae2b67459988b12071e4657ad0c091` without changing the working tree.
+Report and matrix: `docs/reviews/backend-closure-3add19e-20261015/`.
+
+## Authority and scope
+
+The Human asked for a re-check of product requirements against backend end-to-end
+capability, a written issue list, and repair implementation. This record limits repair
+to ordinary implementation that needs no new product decision, contract, schema,
+permission, dependency promotion or real operation, and touches no protected path.
+Apply AGENTS and P0 > P1 > P2 > code > fixtures > assumptions. Sources: baseline README,
+Product/Domain/Architecture/V1 DoD/Execution baselines, CONTEXT, protected PROJECT_STATUS,
+the 2026-10-03 core-principles review, S6 delivery/runtime/model task records and the
+conversation, conversation-action and business-analyst contracts.
+
+All 66 pre-existing modified/untracked paths (`git status -uall`) are protected and
+fingerprinted under ignored `.local/backend-closure-20261015/`. They include `main.py`,
+the paused Key-reveal slice, the 0060/0068 drafts, plugin runtime drafts and
+PROJECT_STATUS. No reset, clean, stash, push, PR, grant, database, service or
+Provider operation is performed.
+
+## Repairs
+
+1. Fresh local installation manifest (B14). The fixed plan stopped at 0065 while the
+   approved target later received 0069, 0070, 0071 and 0072 through separate approved
+   steps. The manifest now pins those four committed up-migrations by checksum, and
+   `source_commit` names `3add19e`. Unapproved 0060/0068 drafts and reserved 0066/0067
+   stay excluded; a test rejects a 0068 substitution. Installation still needs its
+   explicit operator record and refuses any existing platform schema.
+2. Explicit Workflow engine configuration for the manual launcher (B01, partial). This
+   is the remaining item recorded in `S6-workflow-live-lifecycle-20261010.md`.
+   `--workflow-engine-file` requires `--local-state`. The parent forwards only the path.
+   The isolated child validates an owner-private `local-workflow-engine/1` file outside
+   the repository before reading service state. The file must be 0600 in a 0700 owner
+   directory, single-link, size-bounded and closed-schema, with a 127.0.0.1 URL and
+   explicit port. One `WorkflowEngineAdapter` serves all five engine ports. The existing
+   `WorkflowRuntime` keeps TEST, store and engine-version admission. With the flag
+   omitted, the launcher constructs no runtime. No environment variable, contract,
+   permission or `main.py` change is made.
+
+## Validation
+
+- Local acceptance tools, `test_local_credential_server.py`, `test_workflow_lifecycle.py`
+  and `test_workflow_adapter.py`: 321 passed plus 43 subtests, with no skips
+  (`PYTHONPATH=apps/api/tests:services/workflow-adapter`). Baseline validator passes.
+  The 26 new launcher/file tests include path, permission, link, schema and URL faults.
+  A manual mutation check confirmed the URL guard is what rejects those faults.
+- Scoped Ruff and format checks, plus strict mypy on the new module, pass.
+- Not run: fresh PostgreSQL installation of all 68 migrations, because no local PostgreSQL
+  is available and the sandbox denies Docker. Real Flowable launch and browser checks were
+  also not run. Per-step target deployment records for 0069–0072 are indirect evidence only.
+
+## Decisions required before further repair
+
+See report section 5. Summary:
+
+- B01: admit Flowable into the local acceptance topology.
+- B02: real routing model, spend and egress; DSH Gateway topology; ownership of the 0068 drafts.
+- B03: the user enters the Key under the approved CNY 20 bound.
+- B04/B05/B06: catalog semantics, v5 plugin execution and knowledge engine CRs or gates,
+  plus `main.py` access.
+- B07/B08: launcher switches for capability runtime and event delivery.
+- B13: worker fairness contract CR.
+- B15/B16: protected work ownership.
+
+This task stops after the scoped checkpoint and handoff.

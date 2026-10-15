@@ -1,0 +1,137 @@
+# 产品要求与后端链路贯通审核 — 3add19e
+
+- TASK：核对产品定义/要求与后端逻辑贯通能力，输出问题清单，并在授权范围内修复。
+- STATUS：PASS_WITH_LIMITATIONS（审核交付 + 两项有限修复）；V1 整体仍未完成。
+- 审核日期：2026-10-15。起始分支 `codex/s6-c5-runtime-20261008`，HEAD `3add19e528ae2b67459988b12071e4657ad0c091`。
+- 任务分支：`codex/backend-closure-20261015`。执行记录：[BACKEND-CLOSURE-20261015](../../tasks/BACKEND-CLOSURE-20261015.md)。
+- 对照矩阵：[MATRIX.csv](MATRIX.csv)。上一轮审核：[core-principles-22d3aec-20261003](../core-principles-22d3aec-20261003/REPORT.md)。
+- 方法：基线/契约/任务记录阅读 + 后端组装与调用链静态追踪 + 关键结论回源码抽查。未连接目标数据库或正在运行的服务。
+
+## 1. 结论
+
+后端领域代码的覆盖面已经很广，安全/不可变/授权边界扎实。但按当前**实际启动配置**，产品主链路——
+“描述业务 → AI 生成 → 确认 → 冻结 → TEST → 发布 → Agent → 对话 → 执行 → My Work”——
+没有一段能默认跑通。主要问题位于**组装与启动层**以及若干**尚未准入的依赖/门禁**，而不是领域逻辑。
+
+10-03 审核的 F01–F04 已修复；C01 复核后判定为设计闭合，仅缺 PostgreSQL 时序回归证据。
+
+## 2. 问题清单
+
+### P0 — 阻断主链路
+
+**B01 实际启动不运行 Workflow 派发 Worker。**
+`tools/local_acceptance/api.py` 调用 `configured_server` 从未传入 `workflow_runtime`；
+`main.py:467` 仅在显式注入时安装派发循环。业务实例启动/人工任务命令只入库不派发。
+另外 `infra/local-acceptance/compose.yaml` 不含 Flowable，而 ARM Flowable 制品仍为 qualification-only。
+独立 `services/workflow-adapter/worker.py` 无 S5 派发准入端口，遇到发布/对话动作命令按设计拒绝
+（`runtime/admission.py:24`），不能替代进程内 `WorkflowRuntime`。
+**本轮：** 启动器新增显式 `--workflow-engine-file`（默认关闭）。剩余：环境内 Flowable 准入与实际启动。
+
+**B02 普通 Agent 对话无法路由。**
+启动器打开 Agent 管理但使用空模型策略 `AgentTestModelPolicies(())`（`main.py:428–436`）；
+`agent/model_policy.py:22`、`agent/runtime_composition.py:118` 只有 `test_adapter`，无生产 `IntentProvider`；
+启动器不拉起 DSH Gateway；普通 Query/Action 持久投递只有未提交且无人引用的
+`migrations/platform/0068_agent_delivery.*` 与 `agent/delivery_domain.py`（受保护路径，ACTIVE 任务所有）。
+
+**B03 Analyst 生成默认不运行。**
+默认组装无 Analyst Worker（`analyst/worker.py` 仅测试使用）。真实路径只在
+`--model-execution-policy` 启动时打开（`local_credential_server.py:117–145`）。10-12 激活记录显示当前进程
+未带该参数、Key 未录入、从未发出真实模型请求。模型生成质量无证据。
+
+**B04 资源目录缺口导致无法 Test Ready。**
+`persistence/business_resources.py:11–16` 只解析 Role/Service；Channel/Plugin 由包装目录提供；
+Capability 需 `PLATFORM_CAPABILITY_RUNTIME=enabled`，而启动器环境白名单（`api.py:23–38`）无法设置。
+Knowledge/Model/Data Source/Credential/Business Permission Policy/Data Egress Policy 永远 `MissingDependency`。
+
+**B05 v5 插件业务全链路被堵。**
+生产 `ModelingService` 未注入 `plugin_qualification`（`main.py:275–278,356–359`），v5 无法 Design Ready；
+`WorkflowRuntime` 只派发 schema 1–4（`runtime/local_runtime.py:183–191`）；
+`plugin_runtime/qualification.py:47–68` 只放行 `task.completed` 通知；SLA/Calendar/事件/定时触发均拒绝。
+相关 0060/`plugin_runtime/domain.py` 草稿未提交、未组装。
+
+### P1 — 对照 V1 DoD 的主要能力缺口
+
+**B06 知识中心只到治理层。** 上传仅 `text/plain`/`text/markdown`（`content/domain.py:53`）；
+无 PDF/DOCX 解析；RAGFlow 仅编解码（`knowledge_engine/ragflow.py:1–4`），引擎未准入；
+无检索路由；Agent 拒绝知识引用（`agent/model_policy.py:67–71`）；发布字段为 `Literal[False]`。
+
+**B07 外部能力集成默认关闭。** REST/PG 适配、unknown/对账/回调去重代码存在，但受 B04 同一开关限制，
+无真实外部系统 E2E。
+
+**B08 Outbox 投递无常驻消费者。** `events/worker.py` 为独立 CLI，需 `PLATFORM_EVENT_DELIVERY=enabled`；
+应用和启动器均不启动。
+
+**B09 企业微信/飞书零代码。** DoD 要求至少一个真实 E2E；通知通道 `external_delivery_enabled: Literal[False]`。
+
+**B10 S7 发布/PROD 未实现。** `S7-release-channel-design-20261010.md` 为 PROPOSED；0066/0067 预留未创建；
+TEST→PROD 同一不可变版本与回滚路由无法演示。
+
+**B11 无整套交付编排（Gate B）。** `infra/compose.yaml` 仅三库 + Keycloak + Flowable，无 API/Worker/Gateway；
+单客户部署、备份恢复、升级回滚无证据。
+
+### P2 — 正确性与健壮性
+
+**B12 C01 复核（降级 LOW）。** `agent/action_confirmations.py:121–130` 先查已有确认；已执行确认走
+`authorize_retained`（`action_execution.py:53–63`）。未执行确认重试时重新校验原 offer（`:185–187`），
+这是代码明示设计，符合 `contracts/conversation-action.v1.md` “重试先复核当前权限、失败即关闭”。
+剩余仅为 F1c 所列 PG 时序回归（预留后/完成后/撤权/改 hash-key）。
+
+**B13 Worker 首错停批。** `agent/runtime_worker.py:66`、`analyst/worker.py:81`。行为在
+`contracts/conversation.v1.md:148–149`、`contracts/business-analyst.v1.md:72–73` 明载；修改需契约 CR。
+
+**B14 全新安装迁移清单不可复现。** `tools/local_acceptance/migrate.py` 固定 64 个文件止于 0065；
+目标库另经单独审批应用 0069/0070/0071/0072。**本轮已修复**（见第 4 节）。
+
+### P3 — 工作区与文档
+
+**B15 Key 明文查看工作暂停未验证。** `S6-model-key-explicit-reveal-20261012.md` 为 PAUSED_UNVALIDATED；
+其改动涉及 `main.py`、`model_credentials/*`、三份契约、四份基线，均未提交，而 `docs/baseline/README.md`
+工作区版本已声明例外。受保护路径，本轮未触碰。
+
+**B16 状态文档漂移。** `docs/PROJECT_STATUS.md`（受保护）仍写“开发未开始”；多份任务记录同时 ACTIVE；
+66 个受保护工作区路径、多个 worktree。
+
+**B17 验收证据全为合成。** 真实采购/工单/独立第三业务、真实模型、真实渠道、人工视觉均为
+Real Integration Pending 或 Human Visual Approval Pending。
+
+## 3. 上一轮发现的当前状态
+
+| ID | 状态 | 证据 |
+| --- | --- | --- |
+| F01 H5 My Work | 已修复 | `/my-work?channel=h5`，`App.tsx` 移动组合 |
+| F02 Agent My Work | 已修复 | `runtime_administration_api.py:43–52`、`my_work.py:55–110` |
+| F03 会话刷新恢复 | 已修复 | `RealOrdinaryConversation.tsx:127–171` |
+| F04 Builder 测试入口 | 已修复 | `App.tsx:72` → `RealAgentRuntimeTest` |
+| C01 确认重试 | 设计闭合，缺 PG 回归 | 见 B12 |
+| R01 Worker 饥饿 | 仍存在，契约明载 | 见 B13 |
+| F05 / Gate B | 仍存在 | 见 B01、B02、B11 |
+
+## 4. 本轮修复
+
+1. **B14：** `infra/local-acceptance/migrations.json` 增加 0069–0072（校验和与已部署字节一致，
+   0072 与激活记录 `85ad1fc0…` 相同）；`source_commit` 更新为 `3add19e`；`migrate.py` 固定列表改为
+   68 项。0060/0068 草稿仍被排除，并新增 0068 注入拒绝用例。0069–0072 仅引用既有 schema。
+2. **B01（启动器部分）：** 新增 `tools/local_acceptance/workflow_engine.py`，读取仓库外、0700 目录下
+   0600 的 `local-workflow-engine/1` 文件；地址仅允许 `127.0.0.1` 显式端口，拒绝 userinfo/query/`..`。
+   `api.py` 新增 `--workflow-engine-file`，仅限 `--local-state`；父进程只转发路径；子进程先验证再读取服务
+   状态；一个 `WorkflowEngineAdapter` 供五个引擎端口。默认启动不构造运行时。未改 `main.py`、契约、迁移或权限。
+
+## 5. 需要决策或审批的事项
+
+- **B01 剩余：** 本地验收环境加入 Flowable（ARM 制品 qualification-only，需依赖/拓扑决定）并实际启动。
+- **B02：** 真实模型路由的模型/费用/出域准入，DSH Gateway 拓扑，以及接管 0068 受保护草稿。
+- **B03：** 用户本人录入 Key，按已批准 CNY 20 边界以 `--model-execution-policy` 启动。
+- **B04/B05/B06：** 资源目录语义、v5 插件执行、知识引擎准入均需 CR 或依赖门禁；且需授权修改受保护的 `main.py`。
+- **B07/B08：** 能力运行时与事件投递在启动器中的显式开关，可按 B01 同模式实现，需确认投递目标范围。
+- **B13：** Worker 公平性契约 CR。
+- **B15/B16：** 受保护工作的所有权决定（验证接管或保持暂停）与状态文档更新授权。
+- **B09–B11：** S7/渠道/交付编排为独立阶段。
+
+## 6. 验证与限制
+
+- 受影响测试：本地验收工具全部、`test_local_credential_server.py`、`test_workflow_lifecycle.py`、
+  `test_workflow_adapter.py` 通过，无跳过；新增 26 项启动器/文件读取测试；URL 守卫做了变异检查。
+- Ruff、格式检查、新模块 mypy strict 通过。
+- 未运行：PostgreSQL 全新库安装 68 个迁移（本机无 PG，沙箱无 Docker 权限）；真实 Flowable 启动；
+  浏览器；真实模型/SSO/渠道。目标库 0069–0072 的逐项部署记录是间接证据，不替代全新安装验证。
+- 子代理静态结论已对关键项回源码抽查；未做全量逐行安全审核。
