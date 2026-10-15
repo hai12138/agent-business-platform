@@ -1,6 +1,7 @@
 # CR-S6-AGENT-INTENT-REAL-001 — real model Agent intent classification (TEST)
 
-Status: PROPOSED — awaiting explicit Human decision. Nothing below is implemented.
+Status: APPROVED by the Human 2026-10-15 — A1+A2+A3+A4. Cost decision: no CNY ceiling;
+accounting is meter-only, each call still has attempt limit 1 and no automatic retry.
 Requested 2026-10-15 during `LOCAL-CORE-CHAIN-RUN-20261015`: replace the empty Agent
 intent binding with a real DeepSeek-backed provider so the local TEST chain can run
 Agent conversation → Query/Action → Flowable → My Work.
@@ -78,7 +79,8 @@ A1/A2 without A3 cannot make a call.
   router re-validates.
 - UI: no new page; the Agent TEST and Conversation views show the evidence kind label.
 - API/contracts: additive evidence discrimination; existing DTOs remain valid.
-- Data: two additive migrations; no rewrite of old migrations, payloads or hashes.
+- Data: additive migration(s) (implemented as one, 0073); no rewrite of old migrations,
+  payloads or hashes.
 - Dependencies: none new (built-in HTTP, existing pinned Gateway install).
 - Security/egress: fictional TEST data to DeepSeek; minimised prompt; no reasoning text,
   provider body or secret persisted or logged.
@@ -104,3 +106,42 @@ otherwise they stay and history is retained. Ledger rows and evidence are never 
 Update `docs/baseline/ARCHITECTURE_BASELINE.md` (models section), the two Agent contracts,
 the two model contracts, this record and `LOCAL-CORE-CHAIN-RUN-20261015.md`; run
 `python tools/validate_baseline.py`.
+
+## Implementation (2026-10-15)
+
+Branch `codex/agent-intent-real-provider-20261015` from `247a50f`, separate worktree; the
+31 protected dirty files of the DeepSeek worktree are untouched.
+
+- `86dbf50` — A1+A2 in one additive migration `0073_agent_intent_real_provider`
+  (CHECKs on routing claims, assistant responses and runtime-test claims admit
+  `real_provider`; claim source `agent_intent`; `source_guard` regenerated from 0072 so
+  the encrypted-credential clauses stay). Down refuses while `real_provider` or
+  `agent_intent` rows exist. Profile `agent-intent-classification/1`, exact Agent policy
+  plus its parent (unenforceable limits deny), `RealAgentIntentProvider`, private 0600
+  operator file reader, `agent-runtime-test.v2` supplement, notes in the Conversation,
+  Analyst and model-configuration contracts, the Architecture models paragraph, Web
+  evidence labels.
+- `1720029` — Web: the Conversation Query receipt is re-read (1 s, at most 30 reads) while
+  the API answers `invocation_receipt_unavailable`; the Query is never re-submitted.
+- Decisions taken within the approval: the provider claim `context_hash` is the hash of
+  the minimised prompt, the routing `LayeredContext` hash is checked in Python before
+  egress, and the DB guard binds the routing claim by ID, status, evidence and exact
+  policy. The ledger owner is the operator credential owner (the signed-in Human); the
+  routing claim owner stays the Conversation/TEST owner.
+- Validation: API unit and PostgreSQL regressions 395 passed; model configuration,
+  encrypted credential and manual probe PostgreSQL suites passed; 0073 up/down/up snapshot
+  equality on a disposable database; Web typecheck, lint and 2115/2115 tests;
+  `validate_baseline` PASS. Pre-existing test lint/mypy findings are unchanged.
+
+## Local evidence (2026-10-15, fictional TEST data)
+
+0073 applied to the local TEST database 09:29:57Z. API candidate from `86dbf50` restarted
+with the real binding, workers and the forwarding Gateway (see
+`LOCAL-CORE-CHAIN-RUN-20261015.md`). Three real calls, each one attempt and receipt
+committed (≈1.8 s); the ledger moved from 20 to 23 admission/claim/completion with no
+unfinished claims. Agent TEST Query passed with evidence 真实模型单次意图分类;
+TEST was enabled; the Portal Query and Start Action both classified `single_match`
+(`real_provider`), and the confirmed Start created a Flowable instance and a My Work task.
+
+Status: IMPLEMENTED for local TEST. Merging this line with `codex/backend-closure-20261015`
+is still a separate task.

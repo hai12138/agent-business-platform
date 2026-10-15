@@ -155,7 +155,43 @@ The Key did not need to be re-entered.
   `3af4cbf6-5e2c-4306-a254-f0263985b3e4` r1 (signed-in Human, web/h5).
 - Boundary: the operated API composes Agent runtime with `AgentTestModelPolicies(())`; no
   product `IntentProvider` exists (only the repository e2e marker `test_adapter`), and action
-  delivery needs a separately configured forwarding Gateway. Agent TEST cannot pass as-is.
+  delivery needs a separately configured forwarding Gateway. Agent TEST cannot pass as-is
+  (resolved by CR-S6-AGENT-INTENT-REAL-001, next section).
+
+### Agent intent with a real model (CR-S6-AGENT-INTENT-REAL-001)
+
+- Code: `86dbf50` and `1720029` on `codex/agent-intent-real-provider-20261015` (see the CR).
+  0073 applied to the local TEST database at 09:29:57Z.
+- Operation: the old API (candidate `39836ab`) stopped with no claim in flight; a private
+  launcher started the `86dbf50` candidate with an env-only launch, the real
+  `agent-intent-classification/1` binding for Agent policy `cfe59a44…/1`, the Agent
+  runtime-test, Query, Action and Turn workers (sequential, 1 s, items pending at startup
+  ignored), a loopback-only callback listener and the pinned forwarding Gateway bundle on
+  the official Node v24.13.0 darwin-arm64 runtime (SHASUMS256 verified; profile digest
+  matches `PLATFORM_FORWARDING`). Preflight assembled everything with zero calls.
+- Browser run (signed-in Human, fictional data):
+  1. Agent TEST Query 「请帮我查询一下设备借用申请现在的状态」 passed — claim `9dcc683e…`,
+     result `84bc3eba…`, evidence 真实模型单次意图分类（TEST）.
+  2. TEST enabled — availability revision 1 referencing that result.
+  3. Portal conversation `7cb86281…`: the Query message classified `single_match`; the
+     selected Query ran through Gateway and returned the existing instance `9f60326f…`.
+  4. The Start message classified `single_match` to 发起设备借用申请; the Human filled
+     投影仪 / 3 days / a fictional purpose, generated the confirmation and confirmed; the
+     receipt shows 当前回执已成功.
+  5. Platform instance `3d589ff5-5455-4045-9d77-aea2af1e418e` (start command succeeded,
+     integration succeeded) ↔ Flowable process instance `d2e61565…` (business key equals
+     the platform instance, definition `platform_1ad07fb1…` v1).
+  6. My Work shows task `26fbd377…` `submit_application`, 已分配, with the conversation
+     values; Flowable holds the matching task `d2e6638b…` (engine assignee empty, the
+     assignment is a platform fact).
+- Real calls: 3 (TEST, Portal Query, Portal Start), each one attempt, ≈1.8 s, HTTP 200,
+  receipt committed. Ledger 20 → 23 admission/claim/completion, no unfinished claim.
+- Defect found and fixed: the Conversation read the Query receipt once right after
+  preparing it; with asynchronous Gateway delivery the API answers 409
+  `invocation_receipt_unavailable` and the UI showed 服务请求失败（409）. Fixed in `1720029`
+  (bounded re-read of the same receipt) and mirrored into `tmp/web-release-1b16110`.
+- Diagnostics (structure only, private, uncommitted): `.local/agent-intent-20261015/`
+  `worker-events.jsonl`, startup records, and `.local/core-chain-20261015/provider-stages.jsonl`.
 
 ## Findings (not fixed in this run)
 
@@ -189,9 +225,16 @@ The Key did not need to be re-entered.
 - Structure-only diagnostics: `.local/core-chain-20261015/analyst-diagnostics.jsonl` and
   `provider-stages.jsonl`. Private helpers stay mode 0600 and uncommitted.
 
+- The operated API has no product composition for the Agent workers or the Gateway; this
+  run used a private launcher. A product launcher/worker process is still missing.
+- The pinned Gateway has win32 and linux bundles only; on macOS the win32 bundle ran on the
+  pinned Node version. The Web toolchain used the local Node v24.21.
+
 ## Next ready
 
-- Optional: Agent assembly against the two TEST publications.
-- Optional: finish or leave the Action-test instance `9f60326f-…`.
+- Agent conversation chain complete for local TEST; optional: submit task `26fbd377…` or
+  leave it, and finish or leave the Action-test instance `9f60326f-…`.
+- Merge `codex/agent-intent-real-provider-20261015` and `codex/deepseek-connection-20261012`
+  with this line as a separately authorized task.
 - Merge the two code lines (duplicate Key-reveal contract) as a later authorized task.
 - Do not treat this TEST run as Production Ready.
