@@ -94,6 +94,16 @@ TEST→PROD 同一不可变版本与回滚路由无法演示。
 **B17 验收证据全为合成。** 真实采购/工单/独立第三业务、真实模型、真实渠道、人工视觉均为
 Real Integration Pending 或 Human Visual Approval Pending。
 
+**B18 前端 4 项既有测试失败（起始 HEAD 即失败）。**
+`ManualModelProbe.test.tsx` 期望 `supportsManualProbe` 拒绝非审核型号 ID，而 `b45bc00` 已改为只做语法预检，
+精确型号由服务端审核（`contracts/model-configuration.v2.md:62–63`）。改测试会削弱断言，在前端写死型号违反
+“产品逻辑不进前端”，需决定。`RealModelCredentials.test.ts` 3 项在 node 环境渲染 `RegistrySession`，
+`RealModelRegistry.tsx:36` 直接读 `window`（`740e5d0`/`6aef663`），属测试环境或守卫缺口。
+
+**B19 固定 TEST 管理员授权计划与权限目录不一致（起始 HEAD 即失败）。**
+`test_local_test_admin_grant_plan.py:136`：目录新增 `model_registry/enable`、`menu_models/access`、
+`installation_admin/access`（`a5c5cd1`），固定计划未覆盖也未声明排除。是否授予属权限决策，未修改。
+
 ## 3. 上一轮发现的当前状态
 
 | ID | 状态 | 证据 |
@@ -115,6 +125,10 @@ Real Integration Pending 或 Human Visual Approval Pending。
    0600 的 `local-workflow-engine/1` 文件；地址仅允许 `127.0.0.1` 显式端口，拒绝 userinfo/query/`..`。
    `api.py` 新增 `--workflow-engine-file`，仅限 `--local-state`；父进程只转发路径；子进程先验证再读取服务
    状态；一个 `WorkflowEngineAdapter` 供五个引擎端口。默认启动不构造运行时。未改 `main.py`、契约、迁移或权限。
+3. **B12：** 一次性 PostgreSQL 16.15（tmpfs、仅本机端口）全新安装 68 个迁移成功；C01 F1c 时序矩阵 12 项通过。
+4. **B15：** 经授权接管 CR-S6-MODEL-REVEAL-001，补齐契约要求的 `nosniff` 响应头与 OpenAPI 路由清单断言，
+   合成验证后提交 `cc3a854`；默认仍关闭，未实际启用。
+5. **B16：** `docs/PROJECT_STATUS.md` 按当前代码与本报告重写。
 
 ## 5. 需要决策或审批的事项
 
@@ -132,6 +146,8 @@ Real Integration Pending 或 Human Visual Approval Pending。
 - 受影响测试：本地验收工具全部、`test_local_credential_server.py`、`test_workflow_lifecycle.py`、
   `test_workflow_adapter.py` 通过，无跳过；新增 26 项启动器/文件读取测试；URL 守卫做了变异检查。
 - Ruff、格式检查、新模块 mypy strict 通过。
-- 未运行：PostgreSQL 全新库安装 68 个迁移（本机无 PG，沙箱无 Docker 权限）；真实 Flowable 启动；
-  浏览器；真实模型/SSO/渠道。目标库 0069–0072 的逐项部署记录是间接证据，不替代全新安装验证。
+- 后续经授权使用一次性 PostgreSQL 16.15（锁定 digest、tmpfs、仅 127.0.0.1）：68 个迁移全新安装成功；
+  API 全量 3022 通过、33 跳过、1 失败（B19，起始 HEAD 相同）。全新库 177 张表与目标记录“174 + 1”的差异
+  需读取目标元数据才能核对，未获授权，未核对。
+- 未运行：真实 Flowable 启动；浏览器；真实模型/SSO/渠道。
 - 子代理静态结论已对关键项回源码抽查；未做全量逐行安全审核。

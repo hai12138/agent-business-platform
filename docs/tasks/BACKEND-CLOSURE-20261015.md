@@ -65,4 +65,22 @@ See report section 5. Summary:
 - B13: worker fairness contract CR.
 - B15/B16: protected work ownership.
 
+## Continuation — authorized takeover
+
+After the first handoff the Human authorized: taking over all protected work (validate and
+commit the Key-reveal slice first, then the 0068/0060 drafts); explicit default-off launcher
+switches for capability runtime and event delivery; preparing, not starting, Flowable in the
+local acceptance topology; real Agent routing code that stops before any real call; CR
+drafts for B04/B05/B13; a disposable PostgreSQL check; and the PROJECT_STATUS update.
+The protected list is re-fingerprinted after every takeover commit. Real Keys, Provider
+calls, the target database, running services and other task ports remain excluded.
+
+- Disposable PostgreSQL 16.15 (pinned digest, `--pull never`, tmpfs, loopback port, owned
+  label): all 68 fresh migrations apply; the C01 F1c timing matrix passes (12). Full API
+  suite: 3022 passed, 33 skipped, 1 failed (B19, identical at the start HEAD). The
+  subprocess restart tests need `apps/api` on `PYTHONPATH` in addition to pytest's own path.
+- B15: Key reveal committed as `cc3a854` (see its task record).
+- B16: PROJECT_STATUS rewritten from current code and this report.
+- Recorded without change: B18 (four web tests failing at the start HEAD) and B19.
+
 This task stops after the scoped checkpoint and handoff.
