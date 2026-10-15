@@ -26,11 +26,11 @@ def migration_plan(
     rows = raw["migrations"]
     names = [row["path"] for row in rows]
     if (
-        len(rows) != 64
+        len(rows) != 68
         or len(set(names)) != len(rows)
         or names != sorted(names)
         or [int(Path(name).name.split("_")[0]) for name in names]
-        != [*range(1, 60), 61, 62, 63, 64, 65]
+        != [*range(1, 60), 61, 62, 63, 64, 65, 69, 70, 71, 72]
     ):
         raise ValueError("fixed_migration_manifest_required")
     result = []

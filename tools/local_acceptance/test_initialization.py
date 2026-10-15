@@ -117,7 +117,7 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 64
+    assert len(plan) == 68
     assert [int(Path(name).name[:4]) for name, _ in plan] == [
         *range(1, 60),
         61,
@@ -125,10 +125,14 @@ def test_manifest_names_and_bytes_are_all_verified() -> None:
         63,
         64,
         65,
+        69,
+        70,
+        71,
+        72,
     ]
 
 
-@pytest.mark.parametrize("fault", ["missing", "extra", "0060", "hash"])
+@pytest.mark.parametrize("fault", ["missing", "extra", "0060", "0068", "hash"])
 def test_invalid_migration_snapshot_fails_before_connect(
     fault: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -139,6 +143,8 @@ def test_invalid_migration_snapshot_fails_before_connect(
         value["migrations"].append(value["migrations"][-1])
     elif fault == "0060":
         value["migrations"][-2]["path"] = "migrations/platform/0060_unqualified.up.sql"
+    elif fault == "0068":
+        value["migrations"][-4]["path"] = "migrations/platform/0068_agent_delivery.up.sql"
     else:
         value["migrations"][0]["sha256"] = "0" * 64
     path = tmp_path / "manifest.json"

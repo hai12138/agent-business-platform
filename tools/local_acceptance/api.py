@@ -106,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument("--model-execution-policy", type=Path)
         parser.add_argument("--credential-master-key-file", type=Path)
+        parser.add_argument("--workflow-engine-file", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
@@ -123,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         provider_path: Path | None = args.provider_snapshot
         if args.credential_master_key_file is not None and not args.local_state:
             raise ValueError("persistent_credentials_require_local_state")
+        if args.workflow_engine_file is not None and not args.local_state:
+            raise ValueError("workflow_runtime_requires_local_state")
         if (
             args.model_execution_policy is not None
             and args.connection_probe_policy is not None
@@ -193,6 +196,11 @@ def main(argv: list[str] | None = None) -> int:
                         str(args.credential_master_key_file.absolute()),
                     ]
                     if args.credential_master_key_file is not None
+                    else []
+                )
+                + (
+                    ["--workflow-engine-file", str(args.workflow_engine_file.absolute())]
+                    if args.workflow_engine_file is not None
                     else []
                 )
                 + (
@@ -275,10 +283,25 @@ def main(argv: list[str] | None = None) -> int:
             )
             if reader.read() is None:
                 raise ValueError("provider_real_snapshot_required")
+        engine_settings = None
+        if args.workflow_engine_file is not None:
+            from .workflow_engine import read_workflow_engine_file
+
+            engine_settings = read_workflow_engine_file(args.workflow_engine_file.absolute())
         if args.local_state:
             # Only the isolated child reads private state. No secret in child argv/initial env.
             os.environ.update(local_state_environment(profile, environment))
         from agent_platform_api.local_credential_server import configured_server
+
+        workflow: dict[str, Any] = {}
+        if engine_settings is not None:
+            from .workflow_engine import workflow_runtime
+
+            workflow = {
+                "workflow_runtime": workflow_runtime(
+                    os.environ["PLATFORM_DATABASE_URL"], engine_settings
+                )
+            }
 
         # Same shared memory store, no reload, proxy trust, migration or automatic grant.
         if reader is None:
@@ -302,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.connection_probe_policy is not None
                     else {}
                 ),
+                **workflow,
             )
         else:
             from agent_platform_api.provider_execution.runtime import (
@@ -326,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.credential_master_key_file is not None
                     else {}
                 ),
+                **workflow,
             )
         server.run()
         return 0 if server.started else 2
