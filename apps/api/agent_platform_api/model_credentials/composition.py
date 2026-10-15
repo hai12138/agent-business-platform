@@ -15,6 +15,7 @@ def build_model_credentials(
     *,
     worker_processes: int,
     reload_enabled: bool,
+    reveal_enabled: bool = False,
 ) -> ModelCredentialService:
     """Construct only after the operator selects a single-process HTTPS TEST profile.
 
@@ -29,4 +30,5 @@ def build_model_credentials(
         PostgresCredentialRepository(dsn),
         PlatformCredentialAuthority(access),
         MemoryCredentialStore(),
+        reveal_enabled=reveal_enabled,
     )

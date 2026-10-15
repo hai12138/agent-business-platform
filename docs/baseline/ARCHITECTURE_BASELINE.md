@@ -201,3 +201,11 @@ metadata with current read/disable checks. Explicit local Outbox delivery record
 observations only; there is no sender, destination, secret or automatic subscription.
 Calendar qualification and notification Runtime/occurrence/intent admission remain
 separate. No engine-private tables or existing snapshots/migrations are rewritten.
+
+
+CR-S6-MODEL-REVEAL-001 approves a default-off, explicit owner-only TEST Key response
+from the current model editor, under current management/read/use authority and the
+existing security latch. It is not a provider-adapter export or automatic metadata
+response. Generic serialization excludes the secret, transient client display clears
+on context/close changes, and real activation remains separate. Exact contract:
+`contracts/model-key-reveal.v1.md`. No runtime, persistence schema or network gate change.

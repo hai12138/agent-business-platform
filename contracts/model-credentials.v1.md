@@ -96,7 +96,8 @@ IDs and idempotency keys are UUIDs. `expected_revision` is a strict integer >= 1
 `reason` is 1–2000 characters, validated in memory and discarded: only fixed server
 operation descriptions enter metadata/audit/receipts. The UI must tell users not to
 enter keys there. Secret bytes, suffixes, hints and secret-derived hashes never appear
-in responses or persistence. In-memory idempotency fingerprints are not persisted.
+in ordinary responses or metadata persistence. `model-key-reveal.v1.md` defines the
+separately enabled explicit owner-only plaintext response exception. In-memory idempotency fingerprints are not persisted.
 
 HTTP errors: 400 HTTPS required; 401 authentication; 403 current authority/owner denied;
 404 absent resource/test; 409 revision, generation, idempotency, availability or commit

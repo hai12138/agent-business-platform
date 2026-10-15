@@ -105,3 +105,14 @@ contracts.
 
 F9 anti-drift tests and the detailed board map remain supporting evidence. P0 consolidates their
 rules; it does not change frontend behavior or Figma.
+
+
+## Approved explicit model Key display — CR-S6-MODEL-REVEAL-001
+
+The Human approved a bounded code/synthetic exception for an explicitly requested
+owner-only current TEST Key display in the existing model editor. Trusted composition
+defaults off; actual activation remains separately gated. Current immutable Human owner,
+model read/update, credential read/use, scope and DENY intersect on every request.
+No grants, default secret response, browser persistence, Provider/network activation or
+new page is implied. Exact boundary: `contracts/model-key-reveal.v1.md` and
+`docs/tasks/S6-model-key-explicit-reveal-20261012.md`.

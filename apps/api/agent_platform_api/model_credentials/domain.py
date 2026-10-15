@@ -38,6 +38,7 @@ class CredentialError(Exception):
             "connection_test_conflict",
             "connection_test_capacity_exceeded",
             "model_configuration_unconfigured",
+            "credential_reveal_unconfigured",
         }
         self.code = code if code in allowed else "credential_unavailable"
         super().__init__(self.code)
@@ -57,6 +58,38 @@ class CredentialState(Definition):
     expires_at: datetime | None
     storage: Literal["process_memory", "encrypted_postgres"] = "process_memory"
     test_admission: Admission = "unconfigured"
+
+
+class CredentialRevealStatus(Definition):
+    registry_id: UUID
+    registry_revision: int
+    generation: UUID | None
+    status: Literal["missing", "stored", "revoked", "expired", "unavailable"]
+    feature_enabled: bool
+    reveal_allowed: bool
+
+
+class RevealCredential(Definition):
+    model_config = ConfigDict(hide_input_in_errors=True)
+    expected_revision: int = Field(ge=1, strict=True)
+    generation: UUID
+    confirmed: Literal[True]
+
+    @field_validator("confirmed", mode="before")
+    @classmethod
+    def explicit_request(cls, value: object) -> bool:
+        if value is not True:
+            raise ValueError("explicit_reveal_required")
+        return True
+
+
+class RevealedCredential(Definition):
+    """Never serialize plaintext through generic domain dumps or repr."""
+
+    registry_id: UUID
+    registry_revision: int
+    generation: UUID
+    secret: SecretStr = Field(repr=False, exclude=True)
 
 
 class ConnectionTest(Definition):

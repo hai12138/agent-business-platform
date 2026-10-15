@@ -635,6 +635,8 @@ def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
         "/v1/model-registry/{identity}/connection-tests/invoke": {"post"},
         "/v1/model-registry/{identity}/credential": {"get", "post"},
         "/v1/model-registry/{identity}/credential/revoke": {"post"},
+        "/v1/model-registry/{identity}/credential/reveal-status": {"get"},
+        "/v1/model-registry/{identity}/credential/reveal": {"post"},
         "/v1/model-registry/{identity}/connection-tests": {"post"},
         "/v1/model-registry/{identity}/connection-tests/offer": {"get"},
         "/v1/model-registry/{identity}/connection-tests/confirm": {"post"},
@@ -654,8 +656,13 @@ def test_openapi_exposes_exact_credential_and_confirmation_operations() -> None:
     secret = body_schema["properties"]["secret"]
     assert secret["writeOnly"] is True and secret["format"] == "password"
     assert "example" not in secret and "default" not in secret
+    reveal = paths["/v1/model-registry/{identity}/credential/reveal"]["post"]
+    reveal_schema = reveal["requestBody"]["content"]["application/json"]["schema"]
+    assert reveal_schema["additionalProperties"] is False
+    assert set(reveal_schema["properties"]) == {"expected_revision", "generation", "confirmed"}
+    assert reveal_schema["properties"]["confirmed"]["const"] is True
     models = schema["components"]["schemas"]
-    for model in ("CredentialState", "ConnectionTest"):
+    for model in ("CredentialState", "ConnectionTest", "CredentialRevealStatus"):
         assert models[model]["additionalProperties"] is False
         assert "secret" not in models[model]["properties"]
     assert "HTTPValidationError" not in models

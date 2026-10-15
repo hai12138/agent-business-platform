@@ -517,12 +517,15 @@ def create_production_app(
     *, knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials_enabled: bool = False,
+    model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """There is no configuration option to disable the production authorization boundary."""
     access = build_access_application_from_environment()
+    if model_credential_reveal_enabled and not model_credentials_enabled:
+        raise ValueError("explicit credential service required for reveal")
     credentials = None
     if model_credentials_enabled:
         if access is None or access.environment != "TEST":
@@ -530,6 +533,7 @@ def create_production_app(
         credentials = build_model_credentials(
             os.environ["PLATFORM_DATABASE_URL"], access,
             worker_processes=1, reload_enabled=False,
+            reveal_enabled=model_credential_reveal_enabled,
         )
     application = create_app(
         access_application=access, knowledge_configurations=knowledge_configurations,

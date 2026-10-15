@@ -21,10 +21,11 @@ no-store/error redaction and at-most-once execution boundaries remain mandatory.
   transaction failure preserves the previous state. Current test qualification is invalidated.
 - Explicit owner-authorized revoke retains audit/binding history and removes ciphertext.
   Historical database backups can retain ciphertext. Revocation does not revoke the original
-  supplier account Key. There is no list/export/plaintext-read endpoint or browser persistence.
+  supplier account Key. There is no list/export/plaintext-read endpoint or browser persistence outside the
+  explicitly enabled owner-only exception in `model-key-reveal.v1.md`.
 - Independent committed-binding verification precedes use. State/readiness may internally
-  authenticate/decrypt material to report availability, but never returns plaintext or
-  dispatches work. Missing/wrong master, altered material or another owner fails closed.
+  authenticate/decrypt material to report availability without returning plaintext or
+  dispatching work; only the separately enabled explicit reveal route may return plaintext. Missing/wrong master, altered material or another owner fails closed.
 
 ## Configuration, migration and recovery
 

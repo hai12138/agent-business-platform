@@ -128,3 +128,14 @@ CR-S6-MODEL-ENABLE-001 option A was explicitly approved: independent Human Platf
 Outbox transition. No implicit reactivation via edit or credential save. Actual database
 migration, account grants, old-record enable and supplier calls are excluded from this
 code/disposable-test approval. See the [approved CR](../tasks/CR-S6-MODEL-ENABLE-001.md).
+
+
+## Approved explicit model Key display — CR-S6-MODEL-REVEAL-001
+
+The Human approved a bounded code/synthetic exception for an explicitly requested
+owner-only current TEST Key display in the existing model editor. Trusted composition
+defaults off; actual activation remains separately gated. Current immutable Human owner,
+model read/update, credential read/use, scope and DENY intersect on every request.
+No grants, default secret response, browser persistence, Provider/network activation or
+new page is implied. Exact boundary: `contracts/model-key-reveal.v1.md` and
+`docs/tasks/S6-model-key-explicit-reveal-20261012.md`.

@@ -9,6 +9,7 @@ import {Link,navigate,useLocation} from '../ui/router';
 import {ModelRegistryView} from './ModelRegistryView';
 import {ModelEnableAction} from './ModelEnableAction';
 import {ModelFormConnection} from './ModelFormConnection';
+import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
 import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
@@ -78,6 +79,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         <p className="muted model-config-intro">保存配置后可在此测试；API Key 可稍后补充。</p>
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
         <Field label="协议" hint="仅此适配器已实现；供应商型号还须与批准的服务器配置精确匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
+        {editing&&credentialTargetAllows(editing,'read')&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API Key（可选）" hint="编辑时留空保留已有 Key；输入不会回显。保存后显示服务端实际存储方式。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" maxLength={4096} disabled={!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API Key。</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} saving={busy} onSaveForTest={()=>save(true)} onRevoked={async()=>{const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API Key 已撤销并删除存储材料；可在当前表单输入新的 Key。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
