@@ -135,9 +135,14 @@ Real Integration Pending 或 Human Visual Approval Pending。
 - **B01 剩余：** 本地验收环境加入 Flowable（ARM 制品 qualification-only，需依赖/拓扑决定）并实际启动。
 - **B02：** 真实模型路由的模型/费用/出域准入，DSH Gateway 拓扑，以及接管 0068 受保护草稿。
 - **B03：** 用户本人录入 Key，按已批准 CNY 20 边界以 `--model-execution-policy` 启动。
-- **B04/B05/B06：** 资源目录语义、v5 插件执行、知识引擎准入均需 CR 或依赖门禁；且需授权修改受保护的 `main.py`。
+- **B04：** 提案 [CR-BC-B04](../../tasks/CR-BC-B04-modeling-resource-catalog-20261015.md)（PROPOSED）；
+  Business Permission Policy 的资源模型须先决定。
+- **B05：** 无需新 CR。v5 插件执行已由 [CR-S6-C5-001](../../tasks/CR-S6-C5-001-generic-runtime-closure.md)
+  A1+A2+A3 批准，实施未完成；完整工作日历受 CR-S6-C5-002 资格阻塞，非日历子集可按既有批准实施。
+- **B06：** 知识引擎准入（GATE-DEP-01）。
 - **B07/B08：** 能力运行时与事件投递在启动器中的显式开关，可按 B01 同模式实现，需确认投递目标范围。
-- **B13：** Worker 公平性契约 CR。
+- **B13：** 提案 [CR-BC-B13](../../tasks/CR-BC-B13-worker-fairness-20261015.md)（PROPOSED）。实际风险是
+  占用前被拒绝的 Turn 停在队首，使后续请求被永久阻塞。
 - **B15/B16：** 受保护工作的所有权决定（验证接管或保持暂停）与状态文档更新授权。
 - **B09–B11：** S7/渠道/交付编排为独立阶段。
 
