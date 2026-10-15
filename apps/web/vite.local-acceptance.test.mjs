@@ -11,7 +11,7 @@ vi.mock("node:crypto", () => ({ X509Certificate: class {
   validTo = "Jan 1 2100 GMT";
 } }));
 
-const { localConfig, localOrigins, localAsset, localAssetNames, checkedTLSPaths } = await import("./vite.local-acceptance.config.mjs");
+const { localConfig, localOrigins, localAsset, localAssetNames, checkedTLSPaths, bpmnFontDirectory } = await import("./vite.local-acceptance.config.mjs");
 const folders = [];
 beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => {}); });
 afterEach(() => { for (const path of folders.splice(0)) rmSync(path, { recursive: true }); vi.restoreAllMocks(); });
@@ -149,6 +149,10 @@ describe("closed local Vite profile", () => {
     expect(config.envDir).toBe(false);
     expect(config.server).toMatchObject({ host: "127.0.0.1", port: 19443, strictPort: true, cors: false,
       https: { minVersion: "TLSv1.2" }, allowedHosts: ["localhost"] });
+    expect(config.server.fs.strict).toBe(true);
+    expect(config.server.fs.allow).toHaveLength(2);
+    expect(config.server.fs.allow[1]).toBe(bpmnFontDirectory);
+    expect(bpmnFontDirectory).toMatch(/[/\\]bpmn-js@18\.28\.0[/\\]node_modules[/\\]bpmn-js[/\\]dist[/\\]assets[/\\]bpmn-font[/\\]font$/);
     const proxy = config.server.proxy["^/api(?:/|$)"];
     expect(proxy).toMatchObject({ target: localOrigins.api, secure: true, followRedirects: false });
     expect(proxy.agent.options).toMatchObject({ rejectUnauthorized: true, servername: "localhost" });

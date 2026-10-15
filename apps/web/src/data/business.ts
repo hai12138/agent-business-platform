@@ -2,6 +2,7 @@ import type { RecordModel } from './contracts';
 import { DataError } from './contracts';
 import { platform } from './service';
 import type {Blueprint,BlueprintGraph} from './business-workspace';
+import {withBpmnDiagram} from './bpmn-layout';
 export const readinessStates=['Confirmed','Needs Confirmation','Missing Dependency','Conflict','Not Applicable','Ready'] as const;
 export async function interviewDraft(name:string,description:string) {
   if(!name.trim()||!description.trim())throw new DataError('validation','请填写业务名称和业务描述');
@@ -43,7 +44,8 @@ export function workflowXml(steps:string[],taskIds?:string[]) {
 }
 
 /** Non-interrupting reminder in the same saved graph; existing branches are retained verbatim. */
-export function appendReminderXml(xml:string,nodeId:string,id:string,name:string,hours:number){
+export function appendReminderXml(source:string,nodeId:string,id:string,name:string,hours:number){
+  const xml=withBpmnDiagram(source);
   if(!xml.includes('</bpmn:process>')||!xml.includes('</bpmndi:BPMNPlane>'))throw new DataError('validation','当前 BPMN 图格式无法安全追加提醒，请在流程编辑器确认');
   const shape=[...xml.matchAll(/<bpmndi:BPMNShape\b[^>]*>[\s\S]*?<\/bpmndi:BPMNShape>/g)].find(match=>match[0].includes('bpmnElement="'+escapeXml(nodeId)+'"'))?.[0]??'';
   const bound=shape.match(/<dc:Bounds\b[^>]*>/)?.[0]??'',number=(key:string,fallback:number)=>Number(bound.match(new RegExp(key+'="([0-9.]+)"'))?.[1]??fallback);
@@ -54,7 +56,8 @@ export function appendReminderXml(xml:string,nodeId:string,id:string,name:string
 }
 
 /** Read the saved diagram geometry and sequence-flow edges, never infer Business conditions. */
-export function projectBpmnXml(xml:string,blueprint:Blueprint):BlueprintGraph{
+export function projectBpmnXml(source:string,blueprint:Blueprint):BlueprintGraph{
+  const xml=withBpmnDiagram(source);
   const decode=(value:string)=>value.replaceAll('&quot;','"').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
   const attributes=(value:string)=>Object.fromEntries([...value.matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/g)].map(match=>[match[1],decode(match[3])]));
   const elements=new Map<string,Record<string,string>>([...xml.matchAll(/<(?:[\w.-]+:)?(startEvent|endEvent|boundaryEvent|exclusiveGateway|parallelGateway|userTask|serviceTask|task|sendTask|receiveTask|manualTask|businessRuleTask|scriptTask)\b([^>]*)>/g)].map(match=>{const attrs=attributes(match[2]);return [attrs.id,{...attrs,element:match[1]}];}));
