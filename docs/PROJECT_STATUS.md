@@ -35,8 +35,11 @@ the default launch configuration the main product chain does not run end to end:
 - Workflow dispatch requires an explicit engine file and an admitted local Flowable.
 - Ordinary Agent routing, Analyst generation, capability runtime and event delivery are not
   composed by default.
-- The resource catalog cannot satisfy every Test Ready dependency, and v5 plugin execution is
-  blocked pending Change Requests.
+- The resource catalog cannot satisfy every Test Ready dependency (CR proposed). v5 plugin
+  execution is approved but not implemented beyond its migration; Calendar remains blocked.
+- Migrations 0060 (local notification journal) and 0068 (Agent delivery) are committed and
+  tested on a disposable database but are not part of the fresh-install manifest yet. Agent
+  delivery has a default-off Query registration hook; no delivery worker or Gateway runs.
 - The knowledge engine, WeCom/Feishu channels, S7 release/PROD and full delivery orchestration
   are not implemented or not admitted.
 

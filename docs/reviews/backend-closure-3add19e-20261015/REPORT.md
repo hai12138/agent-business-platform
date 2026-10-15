@@ -129,21 +129,37 @@ Real Integration Pending 或 Human Visual Approval Pending。
 4. **B15：** 经授权接管 CR-S6-MODEL-REVEAL-001，补齐契约要求的 `nosniff` 响应头与 OpenAPI 路由清单断言，
    合成验证后提交 `cc3a854`；默认仍关闭，未实际启用。
 5. **B16：** `docs/PROJECT_STATUS.md` 按当前代码与本报告重写。
+6. **B07/B08（启动器部分，`87bbb9c`）：** `--capability-runtime-file` 与 `local-acceptance-event-worker`，
+   均默认关闭、需显式操作记录，环境继承值一律拒绝。
+7. **B01（准备未启动，`8048755`）：** `local-acceptance-workflow` 生成独立锁定 Flowable 项目，仅
+   `127.0.0.1:19446`；`--action up` 需用户操作记录。
+8. **B02（接管 0068）：** 在一次性库中隔离每个守卫子句后发现草稿的两处真实缺陷并修复：
+   `atomic_guard` 在 intents/attempts 上读取不存在的 `NEW.status`，使所有登记在提交时失败（`fdaeec6`）；
+   Action 分支读取 `action_confirmations` 不存在的 `trace_id`/`created_at` 列（改为完整性哈希覆盖的
+   payload，`8245064`）。新增默认关闭、仅 runtime 会话、与来源同事务的 Query 登记钩子（`7686832`）。
+   共 25 项新测试；9 个迁移变异与 4 个钩子变异均被检出。0068 仍不进入本地验收清单。
+9. **B05（接管 0060，`c261920`）：** 守卫列解析、目标/全新两种顺序、空库往返均通过；down 原先仅靠
+   RESTRICT（不阻止有数据时删除），改为拒绝已有历史。9 项新测试，3 个变异均被检出。
 
 ## 5. 需要决策或审批的事项
 
-- **B01 剩余：** 本地验收环境加入 Flowable（ARM 制品 qualification-only，需依赖/拓扑决定）并实际启动。
-- **B02：** 真实模型路由的模型/费用/出域准入，DSH Gateway 拓扑，以及接管 0068 受保护草稿。
+- **B01 剩余：** 用户提供 `start_local_workflow_engine` 操作记录后执行 `local-acceptance-workflow --action up`。
+- **B02 剩余：** 真实路由模型/费用/出域准入（已批准的 CNY 20 只覆盖 Analyst/连接测试）；S6 任务卡要求的
+  Linux 同网络命名空间 Gateway 拓扑（本机 ARM Mac 无法满足）；Action 登记（缺 runtime 模式确认夹具）、
+  attempt/observation Worker、重启未知处理、`AgentRuntimeConfiguration` 生产组合。
+- **B05 剩余：** 激活服务、`task.completed` 消费、occurrence/通知意图写入、当前授权投影、HTTP/契约，
+  以及真实 Flowable 双配置验收；日历/SLA 仍受 CR-S6-C5-002 阻塞。
 - **B03：** 用户本人录入 Key，按已批准 CNY 20 边界以 `--model-execution-policy` 启动。
 - **B04：** 提案 [CR-BC-B04](../../tasks/CR-BC-B04-modeling-resource-catalog-20261015.md)（PROPOSED）；
   Business Permission Policy 的资源模型须先决定。
 - **B05：** 无需新 CR。v5 插件执行已由 [CR-S6-C5-001](../../tasks/CR-S6-C5-001-generic-runtime-closure.md)
   A1+A2+A3 批准，实施未完成；完整工作日历受 CR-S6-C5-002 资格阻塞，非日历子集可按既有批准实施。
 - **B06：** 知识引擎准入（GATE-DEP-01）。
-- **B07/B08：** 能力运行时与事件投递在启动器中的显式开关，可按 B01 同模式实现，需确认投递目标范围。
+- **B07/B08 剩余：** 带凭据外部源的密钥传递设计；事件投递订阅范围由操作者确认后启动。
 - **B13：** 提案 [CR-BC-B13](../../tasks/CR-BC-B13-worker-fairness-20261015.md)（PROPOSED）。实际风险是
   占用前被拒绝的 Turn 停在队首，使后续请求被永久阻塞。
-- **B15/B16：** 受保护工作的所有权决定（验证接管或保持暂停）与状态文档更新授权。
+- **B15/B16：** 已经授权接管完成；Key 明文查看实际启用另需决定。
+- **B18/B19：** 型号预检语义与 node 测试环境；固定 TEST 管理员计划是否授予 3 个新增动作。
 - **B09–B11：** S7/渠道/交付编排为独立阶段。
 
 ## 6. 验证与限制

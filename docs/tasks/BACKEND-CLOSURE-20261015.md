@@ -115,4 +115,27 @@ calls, the target database, running services and other task ports remain exclude
   rejection. Mutation checks (credential refusal, duplicate subscription, closed child
   environment, unvalidated capability file, workflow file mode) are each caught.
 
+- B02 (0068 takeover). The draft's guards were isolated one clause at a time on the
+  disposable database: a disposable superuser marks the fixture head `runtime` and births a
+  copy of a retained source in the registering transaction, so each test fails only on its
+  own clause. Two real draft defects were found and fixed. `atomic_guard` read `NEW.status`
+  on intents/attempts, so every registration failed at commit (`fdaeec6`). The Action branch
+  read `trace_id`/`created_at` columns that `action_confirmations` does not have; it now
+  reads them from the integrity-hashed payload (`8245064`). A default-off Query registration
+  hook on `PostgresAgentInvocationRepository` registers only runtime Conversations, inside the
+  source transaction, so a guard rejection rolls the source back (`7686832`). Tests: 25 new,
+  with 9 migration and 4 hook mutations each caught. 0068 stays out of the local acceptance
+  manifest. Remaining: Action registration (needs a runtime-mode confirmation fixture),
+  attempt/observation worker, restart unknown handling, production composition, a real
+  routing model and the Linux same-namespace Gateway topology required by the S6 record.
+  No real call was made; Agent routing is outside the approved CNY 20 bound.
+- B05 (0060 takeover, `c261920`). Every guard resolves its columns (unknown-source probes
+  reach their own message), both migration orders apply and empty down/up round-trips. Down
+  relied on RESTRICT only, which drops populated tables; it now locks and refuses retained
+  history, like 0068. Tests: 9 new, 3 mutations caught. Remaining under the approved
+  CR-S6-C5-001: activation, `task.completed` consumer, occurrence/intent writes, projections,
+  HTTP/contracts and the real Flowable pair; Calendar stays blocked by CR-S6-C5-002.
+- The disposable database's 1 GiB tmpfs filled during mutation runs and the container exited.
+  It was recreated with the same image digest, label and loopback port and a 3 GiB tmpfs.
+
 This task stops after the scoped checkpoint and handoff.
