@@ -170,23 +170,25 @@ def test_child_validates_before_service_state_and_forwards_runtime(
         path.chmod(0o644)
     calls: list[object] = []
 
+    # Record before checking: the launcher redacts exceptions, so a failing assertion inside a
+    # double would be indistinguishable from the guard rejecting the request.
     def state(*_args: object) -> dict[str, str]:
-        assert fault is None, "invalid engine configuration read service secrets"
         calls.append("state")
         return {"PLATFORM_DATABASE_URL": "synthetic-dsn"}
 
     def server(*_args: object, **kwargs: Any) -> Any:
-        assert fault is None and set(kwargs) == {"workflow_runtime"}
+        calls.append("server")
+        assert set(kwargs) == {"workflow_runtime"}
         config = kwargs["workflow_runtime"]
         assert isinstance(config, WorkflowRuntimeConfiguration)
         assert config.dsn == "synthetic-dsn"
-        calls.append("server")
+        calls.append("server-checked")
         return SimpleNamespace(started=True, run=lambda: None)
 
     monkeypatch.setattr(api, "local_state_environment", state)
     monkeypatch.setattr(local_credential_server, "configured_server", server)
     assert api.main(args) == (0 if fault is None else 2)
-    assert calls == (["state", "server"] if fault is None else [])
+    assert calls == (["state", "server", "server-checked"] if fault is None else [])
 
 
 def test_default_launch_never_constructs_workflow_runtime(

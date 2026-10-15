@@ -28,6 +28,9 @@ def main() -> int:
     if sys.argv[1:2] == ["local-acceptance-api"]:
         from local_acceptance.api import main as api_main
         return api_main(sys.argv[2:])
+    if sys.argv[1:2] == ["local-acceptance-event-worker"]:
+        from local_acceptance.event_worker import main as event_worker_main
+        return event_worker_main(sys.argv[2:])
     if sys.argv[1:2] == ["local-acceptance-web"]:
         from local_acceptance.web import main as web_main
         return web_main(sys.argv[2:])

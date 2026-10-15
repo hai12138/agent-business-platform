@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--model-execution-policy", type=Path)
         parser.add_argument("--credential-master-key-file", type=Path)
         parser.add_argument("--workflow-engine-file", type=Path)
+        parser.add_argument("--capability-runtime-file", type=Path)
         parser.add_argument(
             "--serve", action="store_true", help="internal closed-process entry"
         )
@@ -126,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("persistent_credentials_require_local_state")
         if args.workflow_engine_file is not None and not args.local_state:
             raise ValueError("workflow_runtime_requires_local_state")
+        if args.capability_runtime_file is not None and not args.local_state:
+            raise ValueError("capability_runtime_requires_local_state")
         if (
             args.model_execution_policy is not None
             and args.connection_probe_policy is not None
@@ -201,6 +204,14 @@ def main(argv: list[str] | None = None) -> int:
                 + (
                     ["--workflow-engine-file", str(args.workflow_engine_file.absolute())]
                     if args.workflow_engine_file is not None
+                    else []
+                )
+                + (
+                    [
+                        "--capability-runtime-file",
+                        str(args.capability_runtime_file.absolute()),
+                    ]
+                    if args.capability_runtime_file is not None
                     else []
                 )
                 + (
@@ -288,9 +299,20 @@ def main(argv: list[str] | None = None) -> int:
             from .workflow_engine import read_workflow_engine_file
 
             engine_settings = read_workflow_engine_file(args.workflow_engine_file.absolute())
+        capability_settings = None
+        if args.capability_runtime_file is not None:
+            from .capability_runtime import read_capability_runtime_file
+
+            capability_settings = read_capability_runtime_file(
+                args.capability_runtime_file.absolute()
+            )
         if args.local_state:
             # Only the isolated child reads private state. No secret in child argv/initial env.
             os.environ.update(local_state_environment(profile, environment))
+        if capability_settings is not None:
+            from .capability_runtime import capability_runtime_environment
+
+            os.environ.update(capability_runtime_environment(capability_settings))
         from agent_platform_api.local_credential_server import configured_server
 
         workflow: dict[str, Any] = {}

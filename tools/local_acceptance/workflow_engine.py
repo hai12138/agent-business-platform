@@ -66,7 +66,8 @@ def _loopback_url(value: object) -> str:
     return text.rstrip("/")
 
 
-def _read_private(path: Path) -> bytes:
+def read_owner_private(path: Path, max_bytes: int = _MAX_BYTES) -> bytes:
+    """Read one stable 0400/0600 single-link file in a 0700 owner directory outside ROOT."""
     if not path.is_absolute() or ".." in path.parts or path.is_relative_to(ROOT.resolve()):
         raise ValueError()
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
@@ -88,12 +89,12 @@ def _read_private(path: Path) -> bytes:
             or before.st_uid != os.getuid()
             or stat.S_IMODE(before.st_mode) not in (0o400, 0o600)
             or before.st_nlink != 1
-            or not 1 <= before.st_size <= _MAX_BYTES
+            or not 1 <= before.st_size <= max_bytes
         ):
             raise ValueError()
-        data = os.read(descriptor, _MAX_BYTES + 1)
+        data = os.read(descriptor, max_bytes + 1)
         after = os.fstat(descriptor)
-        if len(data) > _MAX_BYTES or any(getattr(before, f) != getattr(after, f) for f in _STABLE):
+        if len(data) > max_bytes or any(getattr(before, f) != getattr(after, f) for f in _STABLE):
             raise ValueError()
         return data
     finally:
@@ -105,7 +106,7 @@ def _read_private(path: Path) -> bytes:
 def read_workflow_engine_file(path: Path) -> WorkflowEngineSettings:
     """Validate every byte before any engine, database or network access."""
     try:
-        value = json.loads(_read_private(path), object_pairs_hook=_unique_object)
+        value = json.loads(read_owner_private(path), object_pairs_hook=_unique_object)
         if not isinstance(value, dict) or set(value) != {
             "schema_version",
             "base_url",

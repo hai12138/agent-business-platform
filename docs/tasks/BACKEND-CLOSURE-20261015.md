@@ -82,5 +82,24 @@ calls, the target database, running services and other task ports remain exclude
 - B15: Key reveal committed as `cc3a854` (see its task record).
 - B16: PROJECT_STATUS rewritten from current code and this report.
 - Recorded without change: B18 (four web tests failing at the start HEAD) and B19.
+- B07 (launcher part): `local-acceptance-api --capability-runtime-file <file>` requires
+  `--local-state`; the parent forwards only the path. The isolated child validates an
+  owner-private `local-capability-runtime/1` file (same reader as the workflow engine file,
+  64 KiB bound) before service state, then sets `PLATFORM_CAPABILITY_RUNTIME=enabled` and the
+  canonical `PLATFORM_INTEGRATION_SETTINGS` for composition. Ambient values are still
+  stripped. Credential references are refused because the closed environment carries no
+  credential values; authenticated external sources need a separate secret-passing design.
+  Empty settings compose the runtime with every external destination denied. The separate
+  capability test/operation/discovery worker CLIs are not launched.
+- B08 (launcher part): new `local-acceptance-event-worker` entry runs the contract worker
+  (`agent_platform_api.events.worker`) for 1–32 distinct named subscriptions and limit
+  1–100, under a `start_local_event_delivery` operator record. Inherited database/enable/
+  libpq/key-log settings fail before any process. The isolated child reads only the local
+  platform DSN and sets `PLATFORM_EVENT_DELIVERY=enabled`. Subscription setup and dead
+  recovery stay the existing Service operations.
+- Test hardening: launcher child tests now record calls before checking, because the
+  entries redact exceptions and an assertion inside a double would look like a guard
+  rejection. Mutation checks (credential refusal, duplicate subscription, closed child
+  environment, unvalidated capability file, workflow file mode) are each caught.
 
 This task stops after the scoped checkpoint and handoff.
