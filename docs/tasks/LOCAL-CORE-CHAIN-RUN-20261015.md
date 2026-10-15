@@ -184,6 +184,10 @@ The Key did not need to be re-entered.
   6. My Work shows task `26fbd377…` `submit_application`, 已分配, with the conversation
      values; Flowable holds the matching task `d2e6638b…` (engine assignee empty, the
      assignment is a platform fact).
+  7. Continued in My Work by the same Human: submitted `26fbd377…` (submitted), claimed and
+     approved pool task `d88ee11f…` 主管审批 (approved), claimed and completed pool task
+     `7872ce0f…` 管理员登记发放 (issued). Timeline ends with 流程已完成; Flowable history
+     shows the process ended at `end_issued`, all three tasks ended, no running execution.
 - Real calls: 3 (TEST, Portal Query, Portal Start), each one attempt, ≈1.8 s, HTTP 200,
   receipt committed. Ledger 20 → 23 admission/claim/completion, no unfinished claim.
 - Defect found and fixed: the Conversation read the Query receipt once right after
@@ -232,8 +236,8 @@ The Key did not need to be re-entered.
 
 ## Next ready
 
-- Agent conversation chain complete for local TEST; optional: submit task `26fbd377…` or
-  leave it, and finish or leave the Action-test instance `9f60326f-…`.
+- Agent conversation chain complete for local TEST through process end (`3d589ff5…`);
+  optional: finish or leave the Action-test instance `9f60326f-…`.
 - Merge `codex/agent-intent-real-provider-20261015` and `codex/deepseek-connection-20261012`
   with this line as a separately authorized task.
 - Merge the two code lines (duplicate Key-reveal contract) as a later authorized task.
