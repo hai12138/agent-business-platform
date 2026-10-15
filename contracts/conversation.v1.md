@@ -117,7 +117,8 @@ History reads conservatively revalidate every original presented capability, inc
 ones potentially echoed in model text; revocation denies return but does not rewrite history.
 Provider faults mark the attempt failed without storing raw diagnostics. Routing/failed attempts
 are not silently redispatched: a retained claim may represent an already billed provider request.
-The current evidence kind is explicitly test_adapter, not real-model quality evidence.
+The evidence kind is explicitly test_adapter or, under CR-S6-AGENT-INTENT-REAL-001, real_provider
+for one ledger-backed call per routing claim (`agent-runtime-test.v2.md`); neither is quality evidence.
 
 Migration 0033_conversation owns platform_conversation heads, immutable revisions and atomic Outbox.
 Restrictive Human/Agent/version/entry-history references and source guards protect exact associations;

@@ -16,9 +16,10 @@ export interface AgentTestAvailability {
   configurationRevision: number; configurationDigest: string; claimId: string; claimHash: string;
   resultId: string; resultHash: string; modelHash: string; hash: string;
 }
+export type AgentModelEvidence = 'test_adapter' | 'real_provider';
 export interface AgentTestClaim {
   id: string; hash: string; configurationId: string; configurationRevision: number; configurationDigest: string;
-  versionId: string; actorId: string; traceId: string; modelHash: string; modelEvidence: 'test_adapter';
+  versionId: string; actorId: string; traceId: string; modelHash: string; modelEvidence: AgentModelEvidence;
   channel: 'web' | 'h5'; input: string; key: string; capabilities: AssembledCapability[];
 }
 export type AgentTestState = 'requested' | 'accepted' | 'routing' | 'failed' | 'cancelled' | 'routing_completed' | 'outcome_unproven' | 'passed';
@@ -78,13 +79,13 @@ function decodeAvailability(value: unknown, configuration: AgentTestConfiguratio
 function decodeClaim(value: unknown, configuration: AgentTestConfiguration, ownerId: string): AgentTestClaim {
   const row = object(value), model = object(row.model_evidence), policy = object(model.policy), version = configuration.version;
   if (row.configuration_id !== configuration.id || row.agent_id !== version.agent_id || row.agent_version_id !== version.id || row.agent_hash !== version.integrity_hash || row.actor_id !== ownerId || row.environment !== 'TEST' || !['web', 'h5'].includes(String(row.channel))) throw invalid();
-  if (model.evidence_kind !== 'test_adapter' || model.pool !== 'agent_runtime' || model.task !== 'intent_classification' || model.environment !== 'TEST' || !version.configuration.model_policy || policy.resource_id !== version.configuration.model_policy.resource_id || policy.version !== version.configuration.model_policy.version) throw invalid();
+  if (!['test_adapter', 'real_provider'].includes(String(model.evidence_kind)) || model.pool !== 'agent_runtime' || model.task !== 'intent_classification' || model.environment !== 'TEST' || !version.configuration.model_policy || policy.resource_id !== version.configuration.model_policy.resource_id || policy.version !== version.configuration.model_policy.version) throw invalid();
   if (!Array.isArray(row.capabilities) || row.capabilities.length !== version.capabilities.length || row.capabilities.some((cap, index) => !sameCapability(object(cap), version.capabilities[index]))) throw invalid();
   const key = text(row.idempotency_key, 160);
   if (!/^[A-Za-z0-9.:-]+$/.test(key)) throw invalid();
   return { id: platformId(row.id), hash: hash(row.integrity_hash), configurationId: configuration.id,
     configurationRevision: revision(row.configuration_revision), configurationDigest: hash(row.configuration_digest), versionId: version.id,
-    actorId: ownerId, traceId: platformId(row.trace_id), modelHash: hash(row.model_evidence_hash), modelEvidence: 'test_adapter',
+    actorId: ownerId, traceId: platformId(row.trace_id), modelHash: hash(row.model_evidence_hash), modelEvidence: model.evidence_kind as AgentModelEvidence,
     channel: row.channel as 'web' | 'h5', input: text(row.user_input, 16000), key, capabilities: version.capabilities };
 }
 

@@ -10,6 +10,7 @@ prove model quality or replace the exact immutable Agent Version and its entry c
 TEST intent-classification adapter. Missing, wildcard, duplicate or wrong-scope bindings fail
 closed. Context must contain the same policy; unresolved knowledge cannot be smuggled through
 the model binding. Adapter metadata is retained as `test_adapter`, not real-model quality proof.
+CR-S6-AGENT-INTENT-REAL-001 adds `real_provider` evidence: see `agent-runtime-test.v2.md`.
 No new S6 model registry, provider credential endpoint or arbitrary HTTP model output is added.
 
 ## Request, delivery and result

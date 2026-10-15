@@ -75,7 +75,7 @@ class AgentRuntimeTestWorker:
                 model,
                 actions=base.router.actions,
             ),
-            model_evidence="test_adapter",
+            model_evidence=model.evidence.evidence_kind,
         )
         response = routing.run(attempt.turn_id)
         if (

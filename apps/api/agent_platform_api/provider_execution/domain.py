@@ -5,7 +5,10 @@ from uuid import UUID
 from pydantic import AwareDatetime, Field, model_validator
 
 from agent_platform_api.business.domain import Definition
-from agent_platform_api.provider_boundary import ProviderOperatorConfiguration
+from agent_platform_api.provider_boundary import (
+    AGENT_INTENT_EXECUTION_PROFILE,
+    ProviderOperatorConfiguration,
+)
 
 CONNECTION_PROBE = {"probe": "model-connection/1", "question": "Synthetic connection check"}
 
@@ -66,9 +69,20 @@ class ProviderAdmission(Definition):
             raise ValueError("provider_business_scope_mismatch")
         if (self.business_id is None) != (self.approved_context_hash is None):
             raise ValueError("provider_context_scope_mismatch")
+        agent_intent = self.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
+        if agent_intent and (
+            self.business_id is not None
+            or self.probe_policy_hash is not None
+            or self.attempt_limit != 1
+        ):
+            raise ValueError("provider_admission_scope_mismatch")
         if (
-            evidence.pool != "platform_ai"
-            or evidence.task != "business_modeling"
+            (evidence.pool, evidence.task)
+            != (
+                ("agent_runtime", "intent_classification")
+                if agent_intent
+                else ("platform_ai", "business_modeling")
+            )
             or evidence.model.resource_id != self.registry_id
             or evidence.model.version != str(self.registry_revision)
             or evidence.policy.resource_id != self.policy_id
@@ -95,7 +109,7 @@ class ProviderClaim(Definition):
     id: UUID  # Stable workload id: no new claim for a retry/admission replacement.
     admission_id: UUID
     owner_id: UUID
-    source: Literal["connection_test", "analyst_job"]
+    source: Literal["connection_test", "analyst_job", "agent_intent"]
     source_id: UUID
     business_id: UUID | None = None
     context_hash: Digest

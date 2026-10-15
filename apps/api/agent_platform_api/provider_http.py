@@ -42,7 +42,7 @@ class ProviderUsageResult:
     output_tokens: int
     # A connection probe is plain completed text, not an Analyst business response.
     # Existing transports keep their original typed Analyst result by default.
-    content_kind: Literal["analyst", "connection_probe"] = "analyst"
+    content_kind: Literal["analyst", "connection_probe", "agent_intent"] = "analyst"
 
 
 class _ProviderResponse(Definition):
@@ -310,7 +310,13 @@ class ProviderHttpClient:
             else:
                 TypeAdapter(AnalystResponse).validate_python(output)
             observe(ProviderStage.RESPONSE_VALIDATED)
-            return ProviderUsageResult(output, cost, input_tokens, output_tokens)
+            return ProviderUsageResult(
+                output,
+                cost,
+                input_tokens,
+                output_tokens,
+                "agent_intent" if evidence.task == "intent_classification" else "analyst",
+            )
         except ProviderBoundaryError as error:
             observe_failure(failure_stage, exception_class(failure_stage, error))
             raise

@@ -220,6 +220,21 @@ class ProviderExecutionRepository:
                         admission.credential_generation,
                     ),
                 ).fetchone()
+            elif claim.source == "agent_intent":
+                row = connection.execute(
+                    "SELECT 1 FROM platform_conversation.routing_claims r "
+                    "JOIN platform_conversation.turns t ON t.id=r.turn_id "
+                    "JOIN platform_agent.versions v ON v.id=r.agent_version_id "
+                    "WHERE r.id=%s AND t.status='routing' AND t.revision=r.turn_revision "
+                    "AND r.payload->>'evidence_kind'='real_provider' "
+                    "AND v.payload->'configuration'->'model_policy'="
+                    "jsonb_build_object('resource_id',%s::text,'version',%s::text)",
+                    (
+                        claim.source_id,
+                        str(admission.policy_id),
+                        str(admission.policy_revision),
+                    ),
+                ).fetchone()
             else:
                 row = connection.execute(
                     "SELECT 1 FROM platform_business.analyst_turns t "

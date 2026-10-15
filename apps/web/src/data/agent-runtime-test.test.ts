@@ -38,6 +38,13 @@ it.each(['agent', 'version', 'owner', 'revision', 'digest', 'input', 'key', 'cap
   await expect(client.request(configuration, id, 'h5', claim.user_input, claim.idempotency_key)).rejects.toMatchObject({ code: 'validation' });
 });
 
+it('keeps real provider evidence distinct and rejects unknown evidence kinds', async () => {
+  const real = structuredClone(claim); real.model_evidence.evidence_kind = 'real_provider';
+  expect((await new AgentRuntimeTestClient({ request: async () => real }).request(configuration, id, 'h5', claim.user_input, claim.idempotency_key)).modelEvidence).toBe('real_provider');
+  const unknown = structuredClone(claim); unknown.model_evidence.evidence_kind = 'provider_quality';
+  await expect(new AgentRuntimeTestClient({ request: async () => unknown }).request(configuration, id, 'h5', claim.user_input, claim.idempotency_key)).rejects.toMatchObject({ code: 'validation' });
+});
+
 it('keeps requested, unproven and stale-configuration results distinct from current passing evidence', async () => {
   for (const state of ['requested', 'outcome_unproven', 'passed']) {
     const client = new AgentRuntimeTestClient({ request: async () => ({ claim, attempt: state === 'requested' ? null : attempt, dispatch: state === 'requested' ? null : dispatch, result: state === 'passed' ? result : null, state, source_matches_current_configuration: false }) });

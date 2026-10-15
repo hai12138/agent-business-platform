@@ -44,7 +44,7 @@ def _runtime_routing(
         repository,
         turns,
         AgentRouter(turns.conversations, queries, model, actions=actions),
-        model_evidence="test_adapter",
+        model_evidence=model.evidence.evidence_kind,
     )
 
 

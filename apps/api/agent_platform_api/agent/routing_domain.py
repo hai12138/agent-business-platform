@@ -23,7 +23,7 @@ class RoutingClaim(Definition):
     input_hash: str = Field(pattern="^[a-f0-9]{64}$")
     context_hash: str = Field(pattern="^[a-f0-9]{64}$")
     allowed: tuple[AssembledCapability, ...]
-    evidence_kind: Literal["test_adapter"]
+    evidence_kind: Literal["test_adapter", "real_provider"]
     trace_id: UUID
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
@@ -40,7 +40,7 @@ class AssistantResponse(Definition):
     decision: RoutingDecision
     text: str = Field(min_length=1, max_length=16000)
     text_trust: Literal["untrusted"] = "untrusted"
-    evidence_kind: Literal["test_adapter"]
+    evidence_kind: Literal["test_adapter", "real_provider"]
     business_effect: Literal["none"] = "none"
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")

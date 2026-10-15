@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
+from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import (
@@ -34,7 +35,11 @@ from agent_platform_api.persistence.egress_repository import PostgresEgressRepos
 from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
-from agent_platform_api.provider_boundary import ANALYST_EXECUTION_PROFILE, ProviderBoundaryError
+from agent_platform_api.provider_boundary import (
+    AGENT_INTENT_EXECUTION_PROFILE,
+    ANALYST_EXECUTION_PROFILE,
+    ProviderBoundaryError,
+)
 
 from .configuration_binding import ConfigurationBindings
 from .domain import (
@@ -99,7 +104,8 @@ class ProviderExecutionService:
     ) -> PolicySnapshot:
         """Current common checks; a read-only candidate does not authorize dispatch."""
         analyst_profile = admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE
-        if analyst_profile and connection_test:
+        agent_profile = admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
+        if (analyst_profile or agent_profile) and connection_test:
             raise ExecutionError("provider_workload_mismatch")
         if (
             admission.id not in self.admitted_ids
@@ -120,7 +126,7 @@ class ProviderExecutionService:
         registry = self.metadata.get("registry", admission.registry_id)
         internal = (
             self.configuration_bindings.read(admission.policy_id)
-            if self.configuration_bindings
+            if self.configuration_bindings and not agent_profile
             else None
         )
         policy = internal or self.metadata.get("policy", admission.policy_id)
@@ -133,14 +139,19 @@ class ProviderExecutionService:
             or config.environment != "TEST"
             or policy.revision != admission.policy_revision
             or selected.environment != "TEST"
-            or selected.pool != "platform_ai"
-            or selected.scope != "platform"
-            or selected.bindings.get("business_modeling") != admission.configuration.evidence.model
             or config.endpoint != admission.configuration.endpoint
             or config.provider != admission.provider_name
             or config.model_id != admission.model_name
             or config.type != "Chat"
             or selected.data_location != config.location
+        ):
+            raise ExecutionError("provider_policy_unqualified")
+        if agent_profile:
+            self._agent_policy(admission, selected)
+        elif (
+            selected.pool != "platform_ai"
+            or selected.scope != "platform"
+            or selected.bindings.get("business_modeling") != admission.configuration.evidence.model
             or not analyst_profile
             and any(value is not None for value in selected.limits.model_dump().values())
         ):
@@ -200,6 +211,43 @@ class ProviderExecutionService:
                         raise ExecutionError("provider_policy_unqualified")
         return snapshot
 
+    def _agent_policy(self, admission: ProviderAdmission, selected: PolicyConfiguration) -> None:
+        """Exact Agent policy and platform parent; limits this path cannot enforce deny."""
+        parent_reference = selected.parent_policy
+        if (
+            selected.scope != "agent"
+            or selected.pool != "agent_runtime"
+            or selected.bindings.get("fast") != admission.configuration.evidence.model
+            or parent_reference is None
+        ):
+            raise ExecutionError("provider_policy_unqualified")
+        parent = self.metadata.get("policy", parent_reference.resource_id)
+        inherited = parent.configuration
+        if (
+            parent.disabled
+            or str(parent.revision) != parent_reference.version
+            or not isinstance(inherited, PolicyConfiguration)
+            or inherited.scope != "platform"
+            or inherited.pool != "agent_runtime"
+            or inherited.environment != "TEST"
+            or inherited.data_location != selected.data_location
+        ):
+            raise ExecutionError("provider_policy_unqualified")
+        options = admission.configuration.deepseek
+        for limits in (selected.limits, inherited.limits):
+            # Single attempt, no retry: any retry ceiling is already satisfied.
+            unenforced = limits.model_dump(
+                exclude={"retry_limit", "timeout_seconds", "max_output_tokens"}
+            )
+            if (
+                any(value is not None for value in unenforced.values())
+                or limits.timeout_seconds is not None
+                and admission.configuration.timeout_seconds > limits.timeout_seconds
+                or limits.max_output_tokens is not None
+                and (options is None or options.max_tokens > limits.max_output_tokens)
+            ):
+                raise ExecutionError("provider_policy_unqualified")
+
     def _business_preflight(
         self, admission: ProviderAdmission, subject: Subject, trace: UUID
     ) -> None:
@@ -221,9 +269,13 @@ class ProviderExecutionService:
         admission: ProviderAdmission,
         subject: Subject,
         trace: UUID,
-        source: Literal["connection_test", "analyst_job"],
+        source: Literal["connection_test", "analyst_job", "agent_intent"],
         business: UUID | None,
     ) -> tuple[tuple[UUID, int], ...]:
+        if (source == "agent_intent") != (
+            admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
+        ):
+            raise ExecutionError("provider_workload_mismatch")
         snapshot = self._current_platform(
             admission, subject, trace, connection_test=source == "connection_test"
         )
@@ -244,7 +296,8 @@ class ProviderExecutionService:
                 raise AccessDeniedError(decision)
         policies = self.egress.policies()
         destination = admission.configuration.evidence.destination.resource_id
-        if source == "connection_test":
+        if source in ("connection_test", "agent_intent"):
+            # Agent intent content is limited to platform-scope Public TEST egress.
             if business is not None:
                 raise ExecutionError("provider_workload_mismatch")
             result = EgressService().decide_test(
@@ -266,7 +319,7 @@ class ProviderExecutionService:
     def execute(
         self,
         admission_id: UUID,
-        source: Literal["connection_test", "analyst_job"],
+        source: Literal["connection_test", "analyst_job", "agent_intent"],
         source_id: UUID,
         context: JsonValue,
         *,
@@ -391,11 +444,13 @@ class ProviderExecutionService:
                 ):
                     raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
                 output: JsonValue = result.output
-            elif result.content_kind == "analyst":
+            elif result.content_kind == "analyst" and source != "agent_intent":
                 validated: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(
                     result.output
                 )
                 output = validated.model_dump(mode="json")
+            elif result.content_kind == "agent_intent" and source == "agent_intent":
+                output = IntentClassification.model_validate(result.output).model_dump(mode="json")
             else:
                 raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
             observation.emit(ProviderStage.RESPONSE_VALIDATED)

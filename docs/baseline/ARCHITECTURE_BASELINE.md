@@ -198,6 +198,13 @@ Platform AI/modeling and Agent Runtime use separately governed model pools. Clou
 default. Local models enter only after independent compatibility, capacity, security, observability
 and operations validation.
 
+CR-S6-AGENT-INTENT-REAL-001 A1+A2 (approved 2026-10-15) makes TEST Agent intent classification
+a second, separately profiled Provider ledger consumer (`agent-intent-classification/1`). An
+operator binds one exact Agent policy; one committed `real_provider` routing claim admits at most
+one direct-HTTPS call with a minimised prompt, closed JSON subset result and no automatic retry.
+The DSH model host stays Analyst-only. Additive migration 0073; contract
+`../../contracts/agent-runtime-test.v2.md`.
+
 Data Egress Policy combines platform, Business/Agent and deployment constraints. Lower scopes may
 tighten but cannot loosen mandatory classification, locality, provider or destination restrictions.
 

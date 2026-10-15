@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { access, accessToken } from '../data/access';
 import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { AgentRuntimeTestClient, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { AgentRuntimeTestClient, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentModelEvidence, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test-pending';
 import { platform } from '../data/service';
 import { Alert, Button, Card, Checkbox, Empty, Field, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
@@ -11,6 +11,7 @@ import './resources.css';
 import './agent-test-lifecycle.css';
 
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : '测试请求未完成';
+const modelEvidenceLabels: Record<AgentModelEvidence, string> = { test_adapter: '测试适配器；不代表真实模型质量。', real_provider: '真实模型单次意图分类（TEST）；不代表模型质量评估。' };
 const labels = { requested: '测试已受理，等待 Worker', accepted: '消息已受理', routing: '正在生成回复', failed: '本轮回复失败', cancelled: '本轮回复已取消', routing_completed: '回复已生成，尚无执行通过证据', outcome_unproven: '执行结果待核实', passed: '所选 Query 测试通过' };
 
 export function RealAgentRuntimeTest({ agentId }: { agentId: string }) {
@@ -166,7 +167,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     {claimId && <><Button variant="secondary" busy={busy} onClick={() => void refresh()}>读取测试证据</Button><Button variant="secondary" disabled={busy || !result} onClick={beginNewTest}>开始新测试</Button></>}
     {error && <Alert tone="red">{error}</Alert>}
   </Card></div><div className="stack agent-test-column"><Card title="执行链路 · Execution Trace">
-    {result ? <><Alert tone={result.state === 'passed' && result.matches ? 'green' : 'amber'} title={labels[result.state]}>{result.matches ? '证据与当前配置一致' : '配置已变化，原证据不能证明当前配置通过'}</Alert><p>Claim {result.claim.id}</p><p>固定版本 {result.claim.versionId}</p>{result.resultId && <><p>Result {result.resultId}</p><p>证据 Hash {result.resultHash}</p><p>覆盖：selected_query；仅本次所选 Query，不代表全部 Action。</p></>}<p>模型证据：{result.claim.modelEvidence}；不代表真实模型质量。</p></> : <Empty title={claimId ? '等待读取保留证据' : '等待测试申请'} description="受理、回复、执行结果与可用状态分别核验。" />}
+    {result ? <><Alert tone={result.state === 'passed' && result.matches ? 'green' : 'amber'} title={labels[result.state]}>{result.matches ? '证据与当前配置一致' : '配置已变化，原证据不能证明当前配置通过'}</Alert><p>Claim {result.claim.id}</p><p>固定版本 {result.claim.versionId}</p>{result.resultId && <><p>Result {result.resultId}</p><p>证据 Hash {result.resultHash}</p><p>覆盖：selected_query；仅本次所选 Query，不代表全部 Action。</p></>}<p>模型证据：{modelEvidenceLabels[result.claim.modelEvidence]}</p></> : <Empty title={claimId ? '等待读取保留证据' : '等待测试申请'} description="受理、回复、执行结果与可用状态分别核验。" />}
     <Alert tone="amber">当前 TEST 仅覆盖所选 Query；纯 Action 装配尚无该类通过证据。缺少 Worker 或模型绑定时保持未就绪，合成测试不代表真实模型或外部集成通过。</Alert>
   </Card><AvailabilityPanel configuration={configuration} result={result} client={client} /></div></>;
 }

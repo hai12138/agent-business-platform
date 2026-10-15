@@ -1,4 +1,4 @@
-"""Explicit TEST adapter composition; not an S6 registry, grant or model-quality claim."""
+"""Explicit TEST model composition; not an S6 registry, grant or model-quality claim."""
 
 from dataclasses import dataclass, field
 from typing import Literal
@@ -11,6 +11,8 @@ from .context import LayeredContext
 from .errors import AgentError
 from .router import IntentClassification, IntentProvider
 
+type AgentModelEvidenceKind = Literal["test_adapter", "real_provider"]
+
 
 class AgentTestModelEvidence(Definition):
     """Resolved binding metadata, not evidence of Gateway delivery or successful execution."""
@@ -19,24 +21,32 @@ class AgentTestModelEvidence(Definition):
     pool: Literal["agent_runtime"] = "agent_runtime"
     task: Literal["intent_classification"] = "intent_classification"
     environment: Literal["TEST"] = "TEST"
-    evidence_kind: Literal["test_adapter"] = "test_adapter"
+    evidence_kind: AgentModelEvidenceKind = "test_adapter"
     adapter_id: str = Field(min_length=1, max_length=200)
     adapter_version: str = Field(min_length=1, max_length=200)
 
 
 @dataclass(frozen=True, slots=True)
 class AgentTestModelBinding:
-    """Trusted application configuration only; never deserialize this from an HTTP request."""
+    """Trusted application configuration only; never deserialize this from an HTTP request.
+
+    `real_provider` is only for an operator-composed provider that executes through the
+    provider ledger; a fake or marker adapter must keep the `test_adapter` label.
+    """
 
     policy: ResourceReference
     adapter_id: str
     adapter_version: str
     provider: IntentProvider = field(repr=False, compare=False)
+    evidence_kind: AgentModelEvidenceKind = "test_adapter"
 
     def __post_init__(self) -> None:
         policy = ResourceReference.model_validate(self.policy.model_dump(mode="json"))
         metadata = AgentTestModelEvidence(
-            policy=policy, adapter_id=self.adapter_id, adapter_version=self.adapter_version
+            policy=policy,
+            adapter_id=self.adapter_id,
+            adapter_version=self.adapter_version,
+            evidence_kind=self.evidence_kind,
         )
         if any(
             value.lower() in ("latest", "current") or "*" in value or "?" in value
@@ -58,6 +68,7 @@ class _ResolvedAgentTestModel:
             policy=self._binding.policy,
             adapter_id=self._binding.adapter_id,
             adapter_version=self._binding.adapter_version,
+            evidence_kind=self._binding.evidence_kind,
         )
 
     def classify(self, context: LayeredContext) -> IntentClassification:

@@ -8,6 +8,12 @@ from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, model_va
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 ANALYST_EXECUTION_PROFILE = "business-analyst-max/1"
+# CR-S6-AGENT-INTENT-REAL-001: bounded TEST intent classification, never Business modeling.
+AGENT_INTENT_EXECUTION_PROFILE = "agent-intent-classification/1"
+AGENT_INTENT_TIMEOUT_SECONDS = 60
+AGENT_INTENT_MAX_INPUT_BYTES = 131072
+AGENT_INTENT_MAX_OUTPUT_BYTES = 65536
+AGENT_INTENT_MAX_TOKENS = 1024
 
 
 class ProviderBoundaryError(Exception):
@@ -83,8 +89,8 @@ class ProviderOperatorConfiguration(Definition):
     evidence: RealProviderEvidence
     protocol: Literal["s5-structured-json/1", "deepseek-chat/1"]
     deepseek: DeepSeekChatOptions | None = None
-    execution_profile: Literal["business-analyst-max/1"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
+    execution_profile: Literal["business-analyst-max/1", "agent-intent-classification/1"] | None = (
+        Field(default=None, exclude_if=lambda value: value is None)
     )
     endpoint: str = Field(min_length=1, max_length=2048, repr=False)
     budget_reference: ResourceReference
@@ -100,6 +106,19 @@ class ProviderOperatorConfiguration(Definition):
         if self.execution_profile is None:
             if self.timeout_seconds > 120:
                 raise ValueError("provider_timeout_limit_invalid")
+        elif self.execution_profile == AGENT_INTENT_EXECUTION_PROFILE:
+            if (
+                self.protocol != "deepseek-chat/1"
+                or self.evidence.pool != "agent_runtime"
+                or self.evidence.task != "intent_classification"
+                or self.allowed_context != "agent-context/1"
+                or self.timeout_seconds > AGENT_INTENT_TIMEOUT_SECONDS
+                or self.max_input_bytes != AGENT_INTENT_MAX_INPUT_BYTES
+                or self.max_output_bytes != AGENT_INTENT_MAX_OUTPUT_BYTES
+                or self.deepseek is None
+                or self.deepseek.max_tokens > AGENT_INTENT_MAX_TOKENS
+            ):
+                raise ValueError("agent_intent_execution_profile_invalid")
         elif (
             self.protocol != "deepseek-chat/1"
             or self.evidence.pool != "platform_ai"

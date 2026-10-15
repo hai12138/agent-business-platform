@@ -8,7 +8,9 @@ Conversation/Proposal/confirmation/Draft boundaries. This is not live activation
 Model strategy/consumption limits govern published Agent applications. Trusted
 Analyst admission uses optional `configuration.execution_profile=business-analyst-max/1`;
 None is excluded from historical/default dumps. Only Analyst/platform-modeling may
-use it. Probe/Agent behavior and old claims remain compatible. Keep exact selected
+use it. CR-S6-AGENT-INTENT-REAL-001 adds a second, separately profiled consumer,
+`agent-intent-classification/1` (agent_runtime/intent_classification only; see
+`agent-runtime-test.v2.md`); neither profile may admit the other's pool or task. Probe/Agent behavior and old claims remain compatible. Keep exact selected
 model and persistent credential; no implicit supplier/model swap or reasoning downgrade.
 
 Pinned DSH supports thinking enabled/reasoning max. Profile requests and host checks

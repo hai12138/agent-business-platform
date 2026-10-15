@@ -1,5 +1,17 @@
 # Platform identity migration
 
+## 0073 Agent intent real provider
+
+CR-S6-AGENT-INTENT-REAL-001 widens the routing claim, assistant response and Agent TEST
+claim evidence to `test_adapter` or `real_provider`, and adds the `agent_intent` provider
+claim source. The 0072 source guard is preserved; the Agent profile
+`agent-intent-classification/1` additionally requires the exact Agent policy and its
+`fast` binding, platform-only egress, one attempt and one committed `real_provider`
+routing claim in `routing` state per provider claim. Existing rows and hashes are
+unchanged. No grant, price, egress rule or admission is created. Only 0073 is applied
+explicitly. Down refuses retained Agent intent claims, admissions or `real_provider`
+evidence.
+
 ## 0071 unified model configuration
 
 CR-S6-MODEL-FORM-002 and its bounded local deployment continuation authorize immutable

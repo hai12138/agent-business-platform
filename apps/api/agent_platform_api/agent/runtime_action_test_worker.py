@@ -62,7 +62,7 @@ class AgentRuntimeActionTestWorker:
                 model,
                 actions=self.actions.confirmations.projections,
             ),
-            model_evidence="test_adapter",
+            model_evidence=model.evidence.evidence_kind,
         )
         response = routing.run(attempt.turn_id)
         with self.repository.transaction():

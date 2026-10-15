@@ -11,6 +11,7 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 from .errors import AgentError
+from .intent_workload import routing_workload
 from .router import AgentRouter
 from .routing_domain import AssistantResponse, RoutingClaim, RoutingRepository
 from .turn import ConversationTurns
@@ -30,7 +31,7 @@ class ConversationRouting:
         turns: ConversationTurns,
         router: AgentRouter,
         *,
-        model_evidence: Literal["test_adapter"],
+        model_evidence: Literal["test_adapter", "real_provider"],
     ) -> None:
         self.repository, self.turns, self.router = repository, turns, router
         self.model_evidence = model_evidence
@@ -85,7 +86,8 @@ class ConversationRouting:
         # No platform transaction/security latch spans model latency. A prior durable claim
         # prevents a second worker silently repeating a potentially billed request.
         try:
-            classification = self.router.classify(context)
+            with routing_workload(claim):
+                classification = self.router.classify(context)
             with (
                 event_context(actor_id=subject.id, actor_kind="human", trace_id=claim.trace_id),
                 self.repository.transaction(),
