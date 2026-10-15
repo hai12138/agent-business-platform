@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.agent.delivery_domain import DeliveryRegistration
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.invocation_domain import (
     AgentInvocation,
@@ -18,8 +19,9 @@ from .connection import platform_connection
 
 
 class PostgresAgentInvocationRepository:
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, delivery: DeliveryRegistration | None = None) -> None:
         self._dsn = dsn
+        self._delivery = delivery
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -125,6 +127,8 @@ class PostgresAgentInvocationRepository:
                 ),
             )
             self._event(invocation, "agent_invocation.prepared")
+            if self._delivery is not None:
+                self._delivery.register(invocation)
 
     @staticmethod
     def _correlate(receipt: AgentInvocationReceipt, invocation: AgentInvocation) -> None:
