@@ -3,6 +3,10 @@
 Status: **ACTIVE 2026-10-16. 评估与计划文档，不授权任何实现。** 每张任务卡只在 Human owner 明确说
 "执行卡 Tx.y" 后才可开始；需要 CR 的卡，CR 批准前只能写 CR，不能改代码。
 
+**唯一发布线：`release/v1`**，worktree 位于 `.local/worktrees/release-v1`，规则见
+[`RELEASE-V1-BRANCH`](RELEASE-V1-BRANCH.md)。本文以 `release/v1` 上的版本为准；
+`codex/backend-closure-20261015` 上的旧副本不再更新。
+
 本文写给两类读者：Human owner（决定顺序、批准 CR、提供真实凭据/系统）和执行模型（按卡逐张执行）。
 执行模型必须先读 `AGENTS.md`、本文第 4 节，再读所领任务卡。
 
@@ -13,7 +17,7 @@ Status: **ACTIVE 2026-10-16. 评估与计划文档，不授权任何实现。** 
   - 冻结、编译到 Flowable、部署 TEST、发起实例、处理人工任务。
   - 陌生 Business 自主成功率：Wave-1 为 4/5，样本只有 5 个。
 - 离 `docs/baseline/V1_DOD.md` 的差距集中在 6 类：
-  1. 代码分散在多条分支，没有一条可发布主线；
+  1. 代码线：两条主线已于 2026-10-16 收拢为 `release/v1`，8 个旁支待盘点；
   2. 产品默认组合（worker、Gateway、Outbox 等）仍靠私有 launcher 开关；
   3. 真实外部系统、企业微信/飞书、知识引擎三项真实集成为零；
   4. S7 发布/PROD/回滚未实现；
@@ -26,31 +30,33 @@ Status: **ACTIVE 2026-10-16. 评估与计划文档，不授权任何实现。** 
 
 ## 2. 当前事实（2026-10-16）
 
-### 2.1 代码线（必须先收拢）
+### 2.1 代码线（已收拢到 `release/v1`）
 
-| 分支 | HEAD | 内容 |
-| --- | --- | --- |
-| `main` | `7f53e45` | 2026-09-20，落后很多，不要直接在上面开发 |
-| `codex/s6-c5-runtime-20261008` | `3add19e` | 两条主线的共同基点 |
-| `codex/analyst-autonomy-20261016` | `2121fe3` | **当前运行代码的来源**：DeepSeek/DSH 线 `247a50f` → 真实意图 `1720029`（0073）→ Analyst 自主 A1–A4b（0074）。相对基点 56 个提交 |
-| `codex/backend-closure-20261015` | `b5384f0` | 后端收口记录、launcher 开关、0060/0068 接管、Key reveal `cc3a854`（默认关闭）、BPMN 布局修复 `b7bddfd`。相对基点 21 个提交 |
+| 分支 | 作用 |
+| --- | --- |
+| **`release/v1`** | **唯一发布线**：`codex/analyst-autonomy-20261016`（当前运行代码）`--no-ff` 合入 `codex/backend-closure-20261015`，合并提交 `bcdd68e`。所有新工作从这里开分支 |
+| `main` | 2026-09-20 的旧线，不要在上面开发。只有 Human 做发布决定时才移动 |
+| `codex/analyst-autonomy-20261016`、`codex/backend-closure-20261015` 等旧分支 | 只读历史，不再提交，不删除 |
 
-- 两线同时修改了 21 个文件。主要是两套各自实现的"已保存 Key 显示"（`contracts/model-key-reveal.v1.md`、
-  `model_credentials/*`、`SavedModelKey.tsx` 等），另有 `main.py`、`tools/local_acceptance/api.py`、
-  `docs/PROJECT_STATUS.md` 和 3 份 baseline 文档。
-- 另有旁支未被两线包含：
+- **两套 Key reveal 的处理（D1 已按建议执行）**：保留当前运行的实现，未采用 `cc3a854`。
+- **旁支仍未并入**：
   - `security-live`（2 个未应用提交）；
   - `business-agent-test-ui`（5 个）；
   - `real-dashboard`（2 个）；
   - `branded-login-theme`、`model-form-usability`、`real-model-form`、`real-requirements`、
     `reveal-ingress-runtime`（各 1 个）。
 
-  需要逐个判断是被替代、需要并入还是放弃（决定 D2）。
+  需要逐个判断是被替代、需要并入还是放弃（D2，卡 T0.1）。
+- **合并后的验证结果**见 `RELEASE-V1-BRANCH.md`：
+  - Web 2123/2123 通过；
+  - Python 单元测试的失败集合与运行线完全相同；
+  - ruff 的 9 条和 mypy 的 53 条都是合并前就有的。
 
 ### 2.2 受保护的工作（任何卡都不得修改、暂存、提交或清理）
 
 - `.local/deepseek-test-activation-20261012/source` 中 31 个未提交的 W04 文件。
-- `tmp/web-release-1b16110` 与 `/private/tmp/abp-web-release-1b16110` 两个 Web 镜像中已有的改动。
+- `tmp/web-release-1b16110` 与系统临时目录下的 `abp-web-release-1b16110` worktree（见 `git worktree list`）
+  两个 Web 镜像中已有的改动。
 - 主仓库 checkout 中已有的未跟踪文件：
   - `apps/web/tsconfig.tsbuildinfo`
   - `docs/reviews/S5-AUDIT-82bdece*`
@@ -74,12 +80,13 @@ Status: **ACTIVE 2026-10-16. 评估与计划文档，不授权任何实现。** 
 - **禁止触碰 `55433`**（`armdev-20261008-s1-platform-db-1`）。
 - CI 的 `infra/compose.s1-test.yaml` 也使用 `55432`。本机跑这套测试前必须先确认端口；
   冲突就停，不要停掉现有容器。
-- **真实模型准入窗口于 2026-10-16 21:33（北京时间）= 13:33 UTC 到期。** 到期后：
-  - 真实 Analyst / Agent 意图调用会被拒绝；
-  - 重新准备与重启 API 属于 C 类操作，需要 Human 批准，最好由更强模型或 Human 操作；
-  - 执行模型发现到期就停止并报告。
-- 服务证书是 2026-10-16 用原 CA 重签的 7 天证书，约 2026-10-23 到期，CA 到 2026-11-08 到期。
-  续签属于 C 类。
+- **真实模型准入已于 2026-10-16 按 Human 要求取消时间限制**：本地 TEST 的到期时间设为 2099-12-31。
+  - 费用上限和单次尝试上限仍然有效；
+  - 机制、回退方法见第 8.1 节；
+  - 执行模型仍不得自动重试真实调用，也不得修改这些文件。
+- **服务证书约 2026-10-23 11:10（北京时间）到期，CA 于 2026-11-08 到期。**
+  - 续签步骤见第 8.2 节；
+  - 续签和重启服务属于 C 类操作，需要 Human 批准。
 
 ## 3. DoD 差距总表
 
@@ -135,12 +142,29 @@ Real Integration Pending / Blocked。
    - 先看 `git diff --cached --name-only` 和完整 `git diff --cached`，再提交；
    - 不提交 `.local/` 和受保护路径。
 7. **验证**（按卡要求运行，结果如实写入交接）：
-   - Python：
-     - `uv run --project apps/api ruff check apps/api tests tools`
-     - `uv run --project apps/api mypy apps/api/agent_platform_api apps/api/tests`
-     - `uv run --project apps/api pytest <指定测试>`
-   - Web：`pnpm lint && pnpm typecheck && pnpm test && pnpm build`
-   - 文档、baseline、契约变更：`python tools/validate_baseline.py`（本机没有 `python` 时用 `python3`）
+
+   本机没有 `uv`、`pnpm` 和 `python`，用下面的等价命令，在任务 worktree 根目录执行。
+   必须设置 `PYTHONPATH`：该 venv 默认导入另一个 worktree 的代码。
+
+   ```bash
+   ROOT="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
+   V="$ROOT/.local/model-persistent-key-20261011/venv/bin"
+   export PYTHONPATH=apps/api:apps/api/tests:services/workflow-adapter:.
+   "$V/ruff" check apps/api tests tools
+   "$V/mypy" apps/api/agent_platform_api apps/api/tests
+   env -u S1_TEST_DATABASE_URL "$V/python" -m pytest -q --tb=line -rfE -p no:cacheprovider -m "not integration" apps/api/tests tests tools
+   cd apps/web && ./node_modules/.bin/eslint . --max-warnings 0 && ./node_modules/.bin/tsc --noEmit \
+     && ./node_modules/.bin/vitest run && ./node_modules/.bin/vite build
+   python3 tools/validate_baseline.py
+   ```
+
+   - **新 worktree 没有 `node_modules`**：`pnpm-lock.yaml` 未改时，按 P0"任务分支通用步骤"建立
+     `apps/web/node_modules` 符号链接；绝不暂存这个链接。lock 改了就停止，属于依赖变更。
+   - **对照基线**（`release/v1` @ `bcdd68e`）：
+     - ruff 9 条、mypy 53 条为已知存量；
+     - pytest 无数据库时 87 errors / 5 failed 为已知存量；
+     - 判断标准是"没有新增失败"，新增任何一条都要报告。
+   - **需要数据库的集成测试**：执行模型不读取 DSN 文件，标为"未运行"并说明原因。
 8. **交接格式**（EXECUTION_PROTOCOL 规定）：TASK / STATUS（只能是 `PASS`、`PASS_WITH_LIMITATIONS`、
    `FAIL`）/ BRANCH / COMMITS / 读过的来源 / 改动文件 / 验证命令与结果 / 冲突 / 限制 / NEXT READY。
 
@@ -150,9 +174,9 @@ Real Integration Pending / Blocked。
 
 | ID | 决定 | 建议 |
 | --- | --- | --- |
-| D1 | 两套 Key reveal 实现保留哪套 | 保留 autonomy 线（`a8971ba`/`1b16110`/`c4106df`，即当前运行的版本）。closure 线 `cc3a854` 不再并入；如其有额外安全断言（如 nosniff、OpenAPI 断言），作为测试补到保留版本 |
+| D1 | 两套 Key reveal 实现保留哪套 | **已执行（2026-10-16，`bcdd68e`）**：保留当前运行的版本，未采用 `cc3a854` |
 | D2 | 旁支逐个处理 | 由卡 T0.1 出清单后决定 |
-| D3 | 整合分支名与基点 | 以 `codex/analyst-autonomy-20261016` 为基，新建 `codex/integration-20261017`，`--no-ff` 合入 closure 线 |
+| D3 | 发布线 | **已执行**：`release/v1` |
 | D4 | CR-S6-ANALYST-AUTONOMY-002（F9/F10/F11） | 批准 F9-A、F10-A、F11-A；另起 F10-B |
 | D5 | CR-BC-B04 catalog | 读 CR 后决定 |
 | D6 | CR-BC-B13 worker 公平性 | 读 CR 后决定 |
@@ -167,48 +191,49 @@ Real Integration Pending / Blocked。
 
 卡片顺序就是建议的执行顺序。标签 A/B/C 见第 1 节。
 
-### P0 收拢到一条可发布主线（最先做；不做的话，后面每张卡都在错误的分支上）
+### P0 收拢到一条可发布主线
 
-**T0.1 代码线盘点（A，只读 + 写一份文档）**
-- 必读：本文 2.1；`git worktree list`。
-- 分支：在主仓库当前分支 `codex/backend-closure-20261015` 上只新增文档。
-- 允许修改：新建 `docs/tasks/CODE-LINE-CONSOLIDATION-PLAN-20261017.md`。
-- 步骤：
-  1. 对 2.1 列出的每个旁支，执行 `git cherry codex/analyst-autonomy-20261016 <branch>` 和
-     `git log --oneline codex/analyst-autonomy-20261016..<branch>`。逐提交列出改了哪些文件，
-     以及 autonomy 线上是否已有同名文件的较新实现（`git log -1 codex/analyst-autonomy-20261016 -- <file>`）。
-  2. 列出 `git diff --name-only 3add19e codex/backend-closure-20261015` 与 autonomy 线的交集
-     （应为 21 个文件），每个文件写清两边各自改了什么（`git log --oneline 3add19e..<line> -- <file>`）。
-  3. 每个文件、每个旁支给出建议：保留 autonomy / 保留 closure / 两边合并 / 需 Human 决定。
-     Key reveal 一律标"按 D1"。
-  4. 只写文档，运行 `python tools/validate_baseline.py`，提交该文档。
-- 停止条件：完成文档即停。不得创建分支、合并或 cherry-pick。
+两条主线已合并为 `release/v1`（原 T0.2 已完成，见 `RELEASE-V1-BRANCH.md`）。剩下的是旁支和存量失败。
 
-**T0.2 创建整合分支并合并（B，D1–D3 批准后）**
-- 允许修改：T0.1 文档中批准的冲突文件；整合记录 `docs/tasks/INTEGRATION-20261017.md`。
+**任务分支通用步骤（之后每张改代码的卡都按此开分支）**
+```bash
+git worktree add .local/worktrees/<task>-<date> -b codex/<task>-<date> release/v1
+cd .local/worktrees/<task>-<date>
+ln -s ../../../release-v1/apps/web/node_modules apps/web/node_modules
+```
+- 合回 `release/v1` 只在 Human 说"合入"后进行：到 `.local/worktrees/release-v1`，执行
+  `git merge --no-ff codex/<task>-<date>`，然后重跑第 4 节第 7 条。有冲突就 `git merge --abort` 并停止。
+
+**T0.1 旁支盘点（A，只读 + 写一份文档）**
+- 必读：本文 2.1、`RELEASE-V1-BRANCH.md`。
+- 分支：按通用步骤开 `codex/side-branch-inventory-<date>`。
+- 允许修改：新建 `docs/tasks/SIDE-BRANCH-INVENTORY-<date>.md`。
 - 步骤：
-  1. `git worktree add .local/worktrees/integration-20261017 -b codex/integration-20261017 codex/analyst-autonomy-20261016`
-  2. 在该 worktree：`git merge --no-ff codex/backend-closure-20261015`。
-  3. 冲突文件严格按 T0.1 批准结果处理。遇到计划未覆盖的冲突，执行 `git merge --abort` 并停止报告。
-  4. 迁移文件按编号核对 `migrations/` 是否重复编号、是否同号不同内容。有就停止。
-  5. 跑全套验证：第 4 节第 7 条全部，加 `python tools/validate_baseline.py`。
-     数据库测试需要一次性 PG，端口冲突就停。
-  6. 提交合并；在整合记录里写清每个冲突的处理与测试结果。
-- 停止条件：合并提交完成且验证结果已记录。不得把整合分支合入 `main`。
+  1. 对 2.1 列出的每个旁支，执行 `git cherry release/v1 <branch>` 和
+     `git log --oneline release/v1..<branch>`。
+  2. 对每个未应用提交（`+` 开头），用 `git show --stat <commit>` 列出改动文件。
+     再用 `git log -1 --format='%h %cs %s' release/v1 -- <file>` 查看发布线上同一文件的最新提交。
+  3. 每个提交给出建议：已被替代（写出替代它的提交）/ 需要并入 / 需 Human 决定。
+     只写有证据的结论，没有证据就写"需 Human 决定"。
+  4. 运行 `python3 tools/validate_baseline.py`，提交该文档。
+- 停止条件：文档提交即停。不得 cherry-pick 或合并。
 
 **T0.3 旁支并入（B，按 D2 逐个）**
-- 每个旁支一张子卡：`git cherry-pick -x <commit>` 到整合分支，跑相关测试，单独提交。
-  冲突即 `git cherry-pick --abort` 并停止。
+- 每个"需要并入"的提交一张子卡：
+  - 在任务分支上 `git cherry-pick -x <commit>`；
+  - 跑第 4 节第 7 条，单独提交；
+  - 冲突即 `git cherry-pick --abort` 并停止。
 
-**T0.4 既有失败复核（A）**
-- 在整合分支跑全量 Web 和 Python 测试，对照 B18/B19 原始描述
-  （`docs/reviews/backend-closure-3add19e-20261015/REPORT.md`）。
-- 只记录现状；修复需另开卡并说明根因。
+**T0.4 存量失败复核（A）**
+- 在任务分支上运行第 4 节第 7 条，把 ruff 9 条、mypy 53 条、pytest 5 个 failed 逐条列出可能原因。
+  对照 B18/B19（`docs/reviews/backend-closure-3add19e-20261015/REPORT.md`；B18 的 Web 失败在
+  `release/v1` 上已不再出现）。
+- 只写记录文档，不修复；每个修复另开一张卡并写明根因。
 
 ### P1 Analyst 自主闭环（目标：陌生 Business 至少 90%）
 
 **T1.1 实现 CR-002 的 F9-A + F10-A（A，D4 批准后）**
-- 分支：整合分支（P0 未完成时，用 `codex/analyst-autonomy-20261016` 的 worktree，并在交接里注明）。
+- 分支：按 P0 通用步骤从 `release/v1` 开 `codex/analyst-guidance-v2-<date>`。
 - 允许修改：
   - `apps/api/agent_platform_api/analyst/guidance.py`
   - `apps/api/tests/test_analyst_autonomy.py`
@@ -304,20 +329,30 @@ Real Integration Pending / Blocked。
 ## 7. 给 Human 的使用方法
 
 1. **顺序**：
-   1. 先做决定 D1–D4；
-   2. 依次执行卡 T0.1 → T0.2 → T0.3 → T0.4 → T1.1 → T1.4a…e；
+   1. 做决定 D2、D4（D1、D3 已完成）；
+   2. 依次执行卡 T0.1 → T0.3 → T0.4 → T1.1 → T1.4a…e；每张卡做完、你检查通过后，再发"合入"提示词；
    3. T1.2 / T1.5 / P2 设计等 C 类，等有更强模型额度或 Human 在场时做；
    4. B 类卡等对应设计/CR 批准后再交给执行模型。
-2. **每次只给一张卡**，用下面的启动提示词（把 `<卡号>` 换掉）：
+2. **每次只给一张卡**，用下面的启动提示词（把 `<仓库根目录>`、`<卡号>` 换掉）：
 
 ```text
-你在仓库 /Users/dongzhihai/project/agent-business-platform 工作。
-1. 先完整阅读 AGENTS.md，然后阅读 docs/tasks/V1-REMAINING-WORK-HANDOFF-20261016.md 的第 2、4 节和任务卡 <卡号>，再读该卡"必读"列出的文件。
-2. 只执行任务卡 <卡号>。不要开始其他卡，不要扩大范围。
+你在仓库 <仓库根目录> 工作。发布线是 release/v1，它的 worktree 在 .local/worktrees/release-v1。
+1. 先完整阅读 AGENTS.md，然后阅读 .local/worktrees/release-v1/docs/tasks/V1-REMAINING-WORK-HANDOFF-20261016.md 的第 2、4 节、第 6 节 P0 的"任务分支通用步骤"和任务卡 <卡号>，再读该卡"必读"列出的文件。
+2. 只执行任务卡 <卡号>。按"任务分支通用步骤"从 release/v1 开自己的任务分支和 worktree，不要直接在 release/v1 上提交。不要开始其他卡，不要扩大范围。
 3. 动手前先回复：你理解的目标、将修改的文件清单、将运行的验证命令、停止条件。等我回复"继续"后再改文件。
 4. 任何不在卡里的改动、文档与代码冲突、测试失败原因不明、需要密钥/真实系统/重启服务时，立即停止并给出 STOP REPORT 或 CONFLICT REPORT，不要自己选方案。
-5. 禁止 push / rebase / reset / clean / force / amend / 删除测试或放宽断言 / 读取或打印密钥。
+5. 禁止 push / rebase / reset / clean / force / amend / 删除测试或放宽断言 / 读取或打印密钥 / 修改 .local 下的准入与证书文件。
 6. 结束时按第 4 节第 8 条格式交接，STATUS 只能是 PASS、PASS_WITH_LIMITATIONS 或 FAIL。
+```
+
+   **合入提示词**（你检查通过后单独发）：
+
+```text
+把任务分支 codex/<task>-<date> 合入 release/v1：
+1. cd 到 .local/worktrees/release-v1，确认 git status --short 只有 apps/web/node_modules 这一个未跟踪链接。
+2. 执行 git merge --no-ff codex/<task>-<date>。有冲突就 git merge --abort 并停止报告，不要自己解决。
+3. 按交接文档第 4 节第 7 条重跑全部验证，与基线对照，报告有没有新增失败。
+4. 不要 push，不要动 main，不要删除任务分支。按第 4 节第 8 条格式交接。
 ```
 
 3. **每张卡完成后自己检查 4 件事**（1–2 分钟）：
@@ -330,3 +365,73 @@ Real Integration Pending / Blocked。
 4. **执行模型说"顺便修了别的"时**：要求它列出那部分改动，并拆成单独提交等待你决定。不要直接接受。
 5. **出现 CONFLICT/STOP REPORT 时**：这是正常结果，不是失败。你做决定后，在下一次会话里把决定原文贴给它，
    并说明"批准范围仅限于此"。
+
+## 8. 本地 TEST 运维手册（C 类：只有 Human 或在 Human 批准下操作）
+
+### 8.1 真实模型准入（2026-10-16 已取消时间限制）
+
+产品代码要求每个准入记录都带 `expires_at`，并在每次调用时检查"未过期"。这是契约，代码里没有
+"不过期"选项。因此"取消时间限制"的做法是把本地 TEST 的到期时间设为 `2099-12-31T23:59:59+00:00`，
+不改代码。若要从代码层去掉到期字段，需要单独的安全/契约 CR。
+
+| 文件（均为 0600、目录 0700，否则产品读取器拒绝） | 字段 | 何时读取 |
+| --- | --- | --- |
+| `.local/core-chain-20261015/policy.json`（模型执行策略） | `expires_at`、`deepseek.price_valid_until` | 每次调用 |
+| `.local/agent-intent-20261015/operator/agent-intent.json`（Agent 意图操作记录） | `expires_at` | 每次调用 |
+| `.local/agent-intent-20261015/start-api.json`（API 启动批准） | `expires_at` | API 启动时 |
+| `.local/agent-intent-20261015/prepared.json` | 上述文件的 sha256 | launcher 启动时校验；文件一改，必须同步更新哈希 |
+
+- **生效**：前两个文件每次调用都会重读，修改后无需重启 API 即生效。
+- **仍然有效的限制**：
+  - 单次与总费用上限（`max_cost_minor_units`、`total_minor_units`）；
+  - 尝试次数上限（`attempt_limit`）；
+  - 不自动重试。
+- **价格有效期**：`price_valid_until` 同时是 DeepSeek 计价的有效期。DeepSeek 调价时，要更新
+  `deepseek.*_minor_units_per_million`。
+- **回退**：
+  1. 把同目录下的 `*.before-no-expiry-20261016` 复制回原文件名（保持 0600、单链接）；
+  2. 重新计算 `prepared.json` 中的哈希（对 `hashes` 中每个相对路径做 sha256）。
+
+### 8.2 服务证书续签
+
+- **位置**：`.local/local-acceptance-tls/local_acceptance_manual/`
+  - `ca.pem` / `ca-key.pem`：本地 TEST CA，**2026-11-08 到期**；
+  - `server-key.pem`、`server.csr`：固定不变；
+  - `server.pem`：当前证书，**2026-10-23 03:10 UTC 到期**；
+  - `openssl.cnf`：`server_ext`，含 SAN；
+  - `python-ca-bundle.pem`。
+- **使用方**（三者都要重启才会加载新证书）：
+  - API `19444`：launch spec 的 `--certificate`；
+  - Web `19443`：`tmp/web-release-1b16110/apps/web/vite.local-acceptance.config.mjs` 的 vite 进程；
+  - Keycloak `19445`：容器 `local_acceptance_manual-keycloak-1` bind-mount 该 `server.pem`。
+- **续签**：用同一 CA、同一私钥、原 CSR 签发，不改系统或钥匙串信任。
+  `-days` 不得超过 CA 剩余有效期。
+
+```bash
+cd .local/local-acceptance-tls/local_acceptance_manual
+D=$(date +%Y%m%d)
+a=$(openssl req -in server.csr -noout -pubkey | shasum -a 256); b=$(openssl pkey -in server-key.pem -pubout | shasum -a 256)
+[ "$a" = "$b" ] && echo csr_matches_key            # 不匹配就停止
+cp -p server.pem "server.pem.before-$D"
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAserial ca-generated.srl \
+  -days 7 -sha256 -extfile openssl.cnf -extensions server_ext -out "server.pem.renewed-$D"
+chmod 600 "server.pem.renewed-$D"
+openssl verify -CAfile ca.pem "server.pem.renewed-$D"
+cat "server.pem.renewed-$D" > server.pem             # 原地写入：保持 inode，Keycloak 的 bind mount 才能看到
+openssl x509 -in server.pem -noout -enddate
+openssl verify -CAfile python-ca-bundle.pem server.pem
+```
+
+- **续签后重启**（每一步都需 Human 批准，之后 Human 重新登录）：
+  1. Keycloak：`docker restart local_acceptance_manual-keycloak-1`；
+  2. API：停止当前 `serve_agent.py candidate` 进程。在 `.local/agent-intent-20261015/api-release-<commit>/candidate`
+     目录，用 `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin SSL_CERT_FILE=<仓库根目录>/.local/deepseek-test-activation-20261012/runtime/api-trust.pem`
+     和 `.local/model-persistent-key-20261011/venv/bin/python -I -B <仓库根目录>/.local/agent-intent-20261015/serve_agent.py`：
+     - 先运行 `preflight`，退出码 0 才继续；
+     - 再以 `candidate` 后台启动；
+     - 检查 `https://localhost:19444/health` 返回 200；
+  3. Web：重启 `tmp/web-release-1b16110/apps/web` 的 vite（`--config vite.local-acceptance.config.mjs`）。
+- **CA 轮换**（2026-11-08 前必须完成）：
+  - 需要生成新 CA，并更新 `python-ca-bundle.pem` 与 `api-trust.pem` 等信任文件；
+  - 浏览器会重新出现证书提示；
+  - 属于更大的 C 类操作，先写计划再批准，执行模型不得自行操作。
