@@ -8,7 +8,7 @@ import { analystPreviewGenerator } from './analyst-preview';
 
 function previewTurn(value:unknown,owner:AnalystConversation):LegacyAnalystTurn {
  const result=decodeAnalystTurn(value,owner);
- if(result.execution_kind!==undefined)throw new DataError('validation','分析预览不能读取 Provider 执行证据');
+ if(result.execution_kind!==undefined)throw new DataError('validation','分析预览不能读取提供方执行证据');
  return result;
 }
 
@@ -134,7 +134,7 @@ export class AnalystMockRepository implements AnalystRepository {
     const failureRow=await this.records.get('messages',turnId),retained=previewTurn(payload(failureRow,'turn'),conversation);
     if(retained.status==='generating'&&retained.job?.id===job.id){const failed:AnalystTurn={...retained,status:'failed',revision:retained.revision+1,trace_id:crypto.randomUUID(),updated_at:new Date().toISOString()};await this.records.update({...failureRow,...input('turn',failed)});}
    }catch{/* A failed failure-write retains the original claim; neither diagnostic is public. */}
-   throw new DataError('network','analyst_generation_failed');
+   throw new DataError('network','业务分析生成失败（错误码：analyst_generation_failed）');
   }
   const latest=await this.current(reference,reference.revision),latestTurnRow=await this.records.get('messages',turnId),latestTurn=previewTurn(payload(latestTurnRow,'turn'),latest.conversation),latestBusiness=await this.records.get('businesses',business.id);
   if(latestTurn.status!=='generating'||latestTurn.job?.id!==job.id||latestBusiness.revision!==business.revision)conflict();checkedDraft(latestBusiness,this.owner);
@@ -209,9 +209,9 @@ export class AnalystMockRepository implements AnalystRepository {
  async readiness(reference:AnalystConversation):Promise<Readiness>{
   const {conversation}=await this.current(reference),business=await this.records.get('businesses',conversation.business_id),blueprint=checkedDraft(business,this.owner),facts:Readiness['facts']=[];
   const fact=(key:string,ready:boolean,detail:string)=>facts.push({key,state:ready?'Confirmed':'NeedsConfirmation',detail,mandatory:true,requirement_state:null});
-  fact('workflow',connected(blueprint.workflow),'Connected, typed BPMN definition');fact('data_schema',blueprint.fields.length>0,'Stable dynamic fields');fact('status_model',blueprint.statuses.length>0,'Independent Business Status');
-  for(const node of blueprint.workflow?.nodes??[]){const needs=blueprint.requirements.filter(need=>need.source_node_id===node.id);if(node.kind==='human_task')fact('node/'+node.id+'/role',needs.some(need=>need.kind==='business_role'&&need.confirmed),'Existing Business Role requirement');if(node.kind==='capability'||node.execution_mode==='external'||node.execution_mode==='hybrid')fact('node/'+node.id+'/capability',needs.some(need=>need.kind==='enterprise_capability'&&need.confirmed),'Confirmed Enterprise Capability requirement');for(const description of node.knowledge_needs)fact('node/'+node.id+'/knowledge/'+description,needs.some(need=>need.kind==='knowledge_asset'&&need.description===description&&need.confirmed),'Confirmed knowledge requirement');}
-  for(const field of blueprint.fields)if(['Sensitive','Restricted'].includes(field.classification))fact('field/'+field.id+'/egress',field.egress_policy!==null,'Explicit egress reference');
+  fact('workflow',connected(blueprint.workflow),'已连通且类型明确的 BPMN 定义');fact('data_schema',blueprint.fields.length>0,'稳定的动态字段');fact('status_model',blueprint.statuses.length>0,'独立业务状态');
+  for(const node of blueprint.workflow?.nodes??[]){const needs=blueprint.requirements.filter(need=>need.source_node_id===node.id);if(node.kind==='human_task')fact('node/'+node.id+'/role',needs.some(need=>need.kind==='business_role'&&need.confirmed),'已有业务角色需求');if(node.kind==='capability'||node.execution_mode==='external'||node.execution_mode==='hybrid')fact('node/'+node.id+'/capability',needs.some(need=>need.kind==='enterprise_capability'&&need.confirmed),'已确认的企业能力需求');for(const description of node.knowledge_needs)fact('node/'+node.id+'/knowledge/'+description,needs.some(need=>need.kind==='knowledge_asset'&&need.description===description&&need.confirmed),'已确认的知识需求');}
+  for(const field of blueprint.fields)if(['Sensitive','Restricted'].includes(field.classification))fact('field/'+field.id+'/egress',field.egress_policy!==null,'明确的数据出站策略引用');
   for(const need of blueprint.requirements)if(!need.confirmed)facts.push({key:'requirement/'+need.id,state:'NeedsConfirmation',detail:need.description,mandatory:need.mandatory,requirement_state:'needs_confirmation'});
   const design=facts.filter(fact=>fact.mandatory).every(fact=>fact.state==='Confirmed');
   for(const need of blueprint.requirements.filter(need=>need.confirmed)){
@@ -219,16 +219,16 @@ export class AnalystMockRepository implements AnalystRepository {
    const verified=resolved&&(!['knowledge_asset','enterprise_capability'].includes(need.kind)||resolved.published&&resolved.validity_verified&&resolved.access_verified)&&(need.kind!=='knowledge_asset'||resolved.coverage.includes(need.description));
    facts.push({key:'requirement/'+need.id,state:verified?'Ready':existing&&existing.version!==binding?.reference.version?'Conflict':!resolved?'MissingDependency':'NeedsConfirmation',detail:need.description,mandatory:need.mandatory,requirement_state:verified?'validated':!resolved?'missing_dependency':'bound'});
   }
-  if(!blueprint.requirements.length)facts.push({key:'requirements',state:'NotApplicable',detail:'No modeled resource requirement',mandatory:false,requirement_state:null});
+  if(!blueprint.requirements.length)facts.push({key:'requirements',state:'NotApplicable',detail:'尚无已建模资源需求',mandatory:false,requirement_state:null});
   // These references require current exact resources, never a permission inferred from visibility.
-  for(const ref of dependencies(blueprint).filter(ref=>ref.kind!=='workflow'&&!ref.path.startsWith('requirements/'))){const resource=(await this.catalog(resourceKind(ref.kind))).find(item=>item.resource.id===ref.resource_id&&item.resource.version===ref.version&&item.resource.usable);facts.push({key:ref.path,state:resource?'Ready':'MissingDependency',detail:'Exact resource reference',mandatory:true,requirement_state:null});}
-  if(blueprint.schema_version!=='1'&&(blueprint.runtime_definition.capability_nodes??[]).length)facts.push({key:'runtime_capability_evidence',state:'MissingDependency',detail:'A synthetic preview does not establish current real Service Identity evidence',mandatory:true,requirement_state:null});
-  facts.push({key:'production_evidence',state:'NeedsConfirmation',detail:'Synthetic preview is not production approval',mandatory:false,requirement_state:null});
+  for(const ref of dependencies(blueprint).filter(ref=>ref.kind!=='workflow'&&!ref.path.startsWith('requirements/'))){const resource=(await this.catalog(resourceKind(ref.kind))).find(item=>item.resource.id===ref.resource_id&&item.resource.version===ref.version&&item.resource.usable);facts.push({key:ref.path,state:resource?'Ready':'MissingDependency',detail:'精确资源引用',mandatory:true,requirement_state:null});}
+  if(blueprint.schema_version!=='1'&&(blueprint.runtime_definition.capability_nodes??[]).length)facts.push({key:'runtime_capability_evidence',state:'MissingDependency',detail:'合成预览不能提供当前真实服务身份的证据',mandatory:true,requirement_state:null});
+  facts.push({key:'production_evidence',state:'NeedsConfirmation',detail:'合成预览不代表生产批准',mandatory:false,requirement_state:null});
   return {facts,design_ready:design,test_ready:design&&facts.filter(fact=>fact.mandatory).every(fact=>['Confirmed','Ready','NotApplicable'].includes(fact.state)),production_ready:false,evidence_origin:'synthetic'};
  }
  async bind(reference:AnalystConversation,request:AnalystBindingRequest):Promise<BusinessDto>{
   const {row,conversation}=await this.current(reference,request.expected_conversation_revision),business=await this.records.get('businesses',conversation.business_id),blueprint=checkedDraft(business,this.owner),need=blueprint.requirements.find(need=>need.id===request.requirement_id);
-  if(business.revision!==request.expected_business_revision)conflict();if(!need?.confirmed)throw new DataError('validation','需求尚未由 Human 确认');
+  if(business.revision!==request.expected_business_revision)conflict();if(!need?.confirmed)throw new DataError('validation','需求尚未由人员确认');
   const selected=(await this.catalog(need.kind)).find(item=>item.resource.id===request.resource_id&&item.resource.version===request.resource_version&&item.resource.usable);if(!selected)throw new DataError('conflict','资源版本不存在或已不可用');
   const now=new Date().toISOString();blueprint.bindings=[...blueprint.bindings.filter(binding=>binding.requirement_id!==need.id),{requirement_id:need.id,reference:{resource_id:selected.resource.id,version:selected.resource.version},confirmed_by:this.owner,confirmed_at:now}];
   const dto:BusinessDto={id:business.id,draft_id:String(business.fields.draft_id),owner_id:this.owner,revision:business.revision+1,blueprint,created_at:String(business.fields.analyst_created_at),updated_at:now},projected=adaptBusiness(dto);

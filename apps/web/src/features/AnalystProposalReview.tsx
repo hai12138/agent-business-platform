@@ -34,10 +34,10 @@ function reviewDialog({draft,proposal,open,busy,error,onClose,onDecide,onRevise,
   async function decide(accept: boolean) { if (await onDecide(accept)) onClose(); }
   return <Modal open={open} title="业务变更提案" width={780} onClose={onClose} dismissible={!busy&&!editing}
     footer={<>{readRequired&&onRead&&<Button variant="secondary" busy={busy} onClick={()=>void onRead()}>读取提案和草稿</Button>}<Button variant="secondary" disabled={!pending||editing||readRequired} busy={busy} onClick={() => void decide(false)}>拒绝</Button><Button variant="secondary" disabled={busy||editing} onClick={onClose}>继续修改</Button><ProposalAcceptButton reviewable={review.reviewable} disabled={!pending||editing||readRequired} busy={busy} onAccept={() => void decide(true)}>接受变更</ProposalAcceptButton></>}>
-    <p className="muted">{draft.name} / 草稿 · 来自业务分析师的修改建议</p>
+    <p className="muted">{draft.name} / 草稿 · 来自业务分析助手的修改建议</p>
     {pending ? <><StructuredReviewDiff review={review} statement={proposal.interview.statement} customer={!!onRevise}/>{review.reviewable&&onRevise&&<AnalystProposalRevision key={proposal.id} proposal={proposal} busy={busy||readRequired} onRevise={onRevise} onClose={onClose} onEditingChange={onEditingChange}/>}</>
       : <Alert tone={proposal.status === 'confirmed' ? 'green' : 'amber'}>{proposal.status === 'confirmed' ? '该提案已确认；当前草稿与历史均已保留。' : '该提案已拒绝；可继续描述修改要求，草稿保持不变。'}</Alert>}
-    <p className="muted spaced">接受后形成新的 Draft Revision。资源绑定、冻结、测试与发布仍是独立步骤。</p>
+    <p className="muted spaced">接受后形成新的草稿修订。资源绑定、冻结、测试与发布仍是独立步骤。</p>
     {error && <Alert tone="red">{error}</Alert>}
   </Modal>;
 }

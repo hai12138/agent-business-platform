@@ -23,7 +23,7 @@ it('discovers one exact Business and exposes the retained conversation link with
 it.each([401,403])('keeps discovery HTTP %s explicit',async status=>{
  vi.spyOn(AnalystWorkspaceService.prototype,'list').mockRejectedValue(new HttpResponseError(status,'permission','RAW_PRIVATE_DETAIL'));
  render();h.effects.forEach(effect=>effect());await flush();const html=renderToStaticMarkup(render());
- expect(html).toContain('HTTP '+status);expect(html).not.toContain('RAW_PRIVATE_DETAIL');expect(html).not.toContain('继续业务分析');
+ expect(html).toContain('状态码：'+status);expect(html).not.toContain('RAW_PRIVATE_DETAIL');expect(html).not.toContain('继续业务分析');
 });
 it('does not expose an old session discovery result after the account changes',async()=>{
  let resolve!:(rows:AnalystConversation[])=>void;vi.spyOn(AnalystWorkspaceService.prototype,'list').mockReturnValue(new Promise(done=>{resolve=done;}));

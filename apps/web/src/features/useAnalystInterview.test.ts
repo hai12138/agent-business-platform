@@ -67,7 +67,7 @@ it.each([['models',401],['models',403],['qualification',401],['qualification',40
 it.each(['network', 'HTTP 503'])('retains an uncertain %s invocation and only reads recovery without resending the accepted turn',async fault=>{
   h.request.mockImplementation(async (_path:string,method?:string)=>{if(method==='POST')throw fault==='network'?new DataError('network','Synthetic response loss'):new HttpResponseError(503,'network','UNTRUSTED_RESPONSE_DETAIL');return q;});
   let state=await mount();expect(await state.send('Synthetic business','Synthetic requirement')).toBe(true);state=render();
-  expect(state.error).toContain('尚未确认模型调用结果');expect(state.error).not.toContain('UNTRUSTED_RESPONSE_DETAIL');if(fault==='HTTP 503')expect(state.error).toContain('HTTP 503');expect(state.dispatchIssue).toBe(true);
+  expect(state.error).toContain('尚未确认模型调用结果');expect(state.error).not.toContain('UNTRUSTED_RESPONSE_DETAIL');if(fault==='HTTP 503')expect(state.error).toContain('状态码：503');expect(state.dispatchIssue).toBe(true);
   await state.send('Synthetic business','Synthetic requirement');state=render();
   expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
   await state.readAnalysis();
@@ -227,7 +227,7 @@ it('reports manual terminal and finite error feedback without retaining a previo
  let state=await reopen('generating');const turn=state.turn;h.analyst.turn.mockResolvedValue({...turn,status:'questions'});
  await state.readAnalysis();state=render();expect(state.readFeedback).toMatchObject({sequence:1,message:expect.stringContaining('已取得分析问题')});
  h.analyst.turn.mockRejectedValueOnce(new HttpResponseError(503,'network','UNTRUSTED'));
- await state.readAnalysis();state=render();expect(state.reading).toBe(false);expect(state.readFeedback?.sequence).toBe(2);expect(state.readFeedback?.message).toContain('HTTP 503');expect(state.readFeedback?.message).not.toContain('UNTRUSTED');expect(state.readFeedback?.message).not.toContain('已取得分析问题');expect(state.readIssue).toBe(true);
+ await state.readAnalysis();state=render();expect(state.reading).toBe(false);expect(state.readFeedback?.sequence).toBe(2);expect(state.readFeedback?.message).toContain('状态码：503');expect(state.readFeedback?.message).not.toContain('UNTRUSTED');expect(state.readFeedback?.message).not.toContain('已取得分析问题');expect(state.readIssue).toBe(true);
  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });
 it('discards late manual feedback and does not release the next route read lock',async()=>{

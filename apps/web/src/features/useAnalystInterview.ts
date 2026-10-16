@@ -22,7 +22,7 @@ function httpFailure(reason: unknown): string | undefined {
     if (reason.status === 404) return '请求的模型或业务记录不存在（404），请重新读取当前状态。';
     if (reason.status === 409) return '当前状态暂未就绪或已经变化（409），请重新读取当前状态。';
     if (reason.status === 429) return '当前请求受到调用限制（429），请核对调用条件。';
-    return '请求未完成（HTTP ' + reason.status + '），请读取当前状态并检查服务。';
+    return '请求未完成（状态码：' + reason.status + '），请读取当前状态并检查服务。';
   }
   if (reason instanceof DataError && reason.code === 'permission') return '当前账号无权执行此操作，请联系管理员核对权限。';
 }
@@ -51,7 +51,7 @@ function requireMatchingDraft(conversation:AnalystConversation,turn:AnalystTurn,
 const failure = (reason: unknown) => httpFailure(reason) ?? (reason instanceof Error ? reason.message : '分析请求失败，输入已保留');
 function invocationFailure(reason: unknown): string {
   const status = httpFailure(reason);
-  if (reason instanceof HttpResponseError && (reason.status >= 500 || reason.status === 408)) return '说明已保存，但尚未确认模型调用结果（HTTP ' + reason.status + '）。请读取分析状态；不会重复发送本轮调用。';
+  if (reason instanceof HttpResponseError && (reason.status >= 500 || reason.status === 408)) return '说明已保存，但尚未确认模型调用结果（状态码：' + reason.status + '）。请读取分析状态；不会重复发送本轮调用。';
   if (status) return '说明已保存；' + status + '不会自动重发本轮调用，请读取分析状态。';
   if (reason instanceof DataError && ['conflict', 'validation', 'not_found'].includes(reason.code)) return '说明已保存；' + reason.message + '。不会自动重发本轮调用，请读取分析状态。';
   return '说明已保存，但尚未确认模型调用结果。请读取分析状态或检查模型配置；不会重复发送本轮调用。';

@@ -18,7 +18,7 @@ async function main(){
   const start=async()=>{await page.getByRole('textbox',{name:/业务名称/}).fill('虚构状态读取验证');await page.getByRole('textbox',{name:'补充说明',exact:true}).fill('仅使用隔离合成数据，验证读取反馈，不调用供应商。');await button('发送 ↗').click();};
   const posts=()=>page.evaluate(()=>window.s6DialogueFixture.calls.filter(call=>call.method==='POST').length);
   const snapshot=name=>page.screenshot({path:path.join(evidence,name+'.png'),fullPage:true});
-  await open();await start();await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();
+  await open();await start();await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();
   await page.clock.fastForward(65000);assert.equal(await page.getByText(/已暂停页面自动查询/).count(),0);
   await page.clock.fastForward(540000);await page.getByText(/已暂停页面自动查询/).waitFor();
   const before=await posts();
@@ -31,7 +31,7 @@ async function main(){
   await snapshot('02-read-pending-again');
   const reads=await page.evaluate(()=>window.s6DialogueFixture.calls.length);await page.clock.fastForward(60000);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.length),reads);
   result.checks.push('max reasoning observes beyond 60 seconds, stops at 600 seconds; manual same-state reads have loading and distinct sequence; duplicate blocked; no POST or resumed polling');
-  await page.evaluate(()=>window.s6DialogueFixture.readError=503);await button('读取分析状态').click();await page.getByText(/第 3 次读取：读取未完成：/).waitFor();await page.getByText(/HTTP 503/).first().waitFor();assert.equal(await posts(),before);await snapshot('03-read-error');
+  await page.evaluate(()=>window.s6DialogueFixture.readError=503);await button('读取分析状态').click();await page.getByText(/第 3 次读取：读取未完成：/).waitFor();await page.getByText(/状态码：503/).first().waitFor();assert.equal(await posts(),before);await snapshot('03-read-error');
   await button('读取分析状态').click();await page.getByText('第 4 次读取：本轮仍在处理中，尚未取得最终结果。',{exact:true}).waitFor();assert.equal(await posts(),before);
   result.checks.push('HTTP 503 is visibly a read failure; a later manual GET recovers without another invocation');
   await open();await page.evaluate(()=>window.s6DialogueFixture.providerOutcome='unknown');await start();await page.getByText(/本次调用结果未知，已停止自动查询/).waitFor();

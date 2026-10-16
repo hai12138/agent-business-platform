@@ -20,7 +20,7 @@ async function main(){
   await page.getByRole('textbox',{name:/业务名称/}).fill('虚构资料登记');
   const initial='我们想管理虚构资料的登记和复核。\n\n请先帮我明确步骤和例外情况。';
   await page.getByRole('textbox',{name:'补充说明',exact:true}).fill(initial);await button('发送 ↗').click();
-  await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();const retained=page.url();
+  await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();const retained=page.url();
   assert(await button('发送 ↗').isDisabled());assert.equal(await button('指定已有角色').count(),0);assert.equal(await button('继续本轮分析').count(),0);
   await page.getByRole('textbox',{name:'补充说明',exact:true}).fill('等待时先整理尚未发送的补充说明。');assert(await button('发送 ↗').isDisabled());
   await screenshot('01-generating');result.checks.push('natural paragraphs / ongoing status / no premature role or duplicate send');
@@ -31,8 +31,8 @@ async function main(){
   await page.reload();await page.getByText(initial,{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),0);await screenshot('02-restored');result.checks.push('Business context resumes same retained conversation / refresh reads only');
   await page.getByLabel('业务分析模型',{exact:true}).selectOption({index:1});
   await page.getByRole('textbox',{name:'补充说明',exact:true}).fill('由资料员登记，复核员检查完整性。通过后归档，缺资料时退回补充。');await button('发送 ↗').click();
-  await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.readError=503);
-  await page.getByText(/HTTP 503/).first().waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
+  await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.readError=503);
+  await page.getByText(/状态码：503/).first().waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
   await button('读取分析状态').click();await page.getByText(/已暂停自动查询/).waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
   await page.evaluate(()=>window.s6DialogueFixture.release('proposal'));await button('读取分析状态').click();await button('查看变更提案').waitFor();
   const before=await page.evaluate(()=>window.s6DialogueFixture.readBusiness());assert.equal((before.blueprint.workflow?.nodes??[]).length,0);
@@ -43,14 +43,14 @@ async function main(){
   await page.getByText(/当前没有可绑定的已有角色/).waitFor();assert.equal(await button('指定已有角色').count(),0);
   await page.reload();await page.getByText(/当前没有可绑定的已有角色/).waitFor();assert.equal(((await page.evaluate(()=>window.s6DialogueFixture.readBusiness())).blueprint.workflow?.nodes??[]).length,5);await screenshot('04-confirmed-draft');
   result.checks.push('503 visible / status read never invokes / pending proposal immutable across reload / explicit synthetic confirmation persists Draft / missing role explained');
-  await page.evaluate(()=>{window.s6DialogueFixture.discoveryError=403;window.s6DialogueFixture.openResume();});await page.getByText(/HTTP 403/).waitFor();assert.equal(await page.getByRole('link',{name:'继续业务分析',exact:true}).count(),0);result.checks.push('scoped discovery 403 stays explicit');
+  await page.evaluate(()=>{window.s6DialogueFixture.discoveryError=403;window.s6DialogueFixture.openResume();});await page.getByText(/状态码：403/).waitFor();assert.equal(await page.getByRole('link',{name:'继续业务分析',exact:true}).count(),0);result.checks.push('scoped discovery 403 stays explicit');
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
   await page.goto(origin+'/businesses/new');await page.evaluate(()=>window.s6DialogueFixture.providerOutcome='unknown');
   await page.getByLabel('业务分析模型',{exact:true}).selectOption({index:1});await page.getByRole('textbox',{name:/业务名称/}).fill('虚构未知结果观察');
   await page.getByRole('textbox',{name:'补充说明',exact:true}).fill('仅用于离线观察回执，不调用真实模型。');await button('发送 ↗').click();
   await page.getByText(/本次调用结果未知，已停止自动查询/).waitFor();
-  assert.equal(await page.getByText('业务分析师正在分析…',{exact:true}).count(),0);assert(await button('发送 ↗').isDisabled());
+  assert.equal(await page.getByText('业务分析助手正在分析…',{exact:true}).count(),0);assert(await button('发送 ↗').isDisabled());
   const unsent='这段说明尚未发送；读取状态后仍应保留。';await page.getByRole('textbox',{name:'补充说明',exact:true}).fill(unsent);
   const callsBefore=await page.evaluate(()=>window.s6DialogueFixture.calls.length);await page.waitForTimeout(3200);
   assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.length),callsBefore);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
@@ -72,7 +72,7 @@ async function main(){
   await page.evaluate(()=>window.s6DialogueFixture.scopeDenied=false);await button('读取分析状态').click();await button('继续本轮分析').waitFor();
   assert.equal(await page.getByRole('textbox',{name:'补充说明',exact:true}).inputValue(),'暂存的下一条补充说明');
   assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);await screenshot('06-explicit-continuation');
-  await button('继续本轮分析').click();await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();
+  await button('继续本轮分析').click();await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),2);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.messages),1);
   result.checks.push('scope 403 is distinct / read retains unsent text / fresh unstarted Turn resumes only on explicit click');
   assert.deepEqual(errors,[]);

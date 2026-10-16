@@ -15,11 +15,11 @@ it('does not insert a dead role action into an unconfirmed empty Draft conversat
  expect(html).not.toContain('指定已有角色');expect(html).toContain('业务流程需经提案确认后');expect(html).not.toContain('可使用 → 分隔');
  expect(html).not.toContain('先查看并确认变更提案，再逐节点');
 });
-it.each([['accepted','说明已保存，等待开始分析。'],['generating','业务分析师正在分析…']])('presents truthful %s progress with editable composition and prevents a second send', (status,message)=>{
+it.each([['accepted','说明已保存，等待开始分析。'],['generating','业务分析助手正在分析…']])('presents truthful %s progress with editable composition and prevents a second send', (status,message)=>{
  Object.assign(h.state,{turn:{status},waiting:true,sendBlocked:true});
  const html=renderToStaticMarkup(<BusinessInterview/>);
  expect(html).toContain(message);expect(html).not.toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);
- if(status==='accepted')expect(html).not.toContain('业务分析师正在分析');
+ if(status==='accepted')expect(html).not.toContain('业务分析助手正在分析');
 });
 it('renders retained speaker labels and natural paragraphs without inferring confirmation',()=>{
  Object.assign(h.state,{turn:{status:'questions'},messages:[{id:id(5),role:'user',text:'第一段\n\n第二段'},{id:id(6),role:'assistant',text:'还有哪些例外？\n请补充说明。'}]});
@@ -59,15 +59,15 @@ it('labels a UI observation deadline as unconfirmed rather than model failure',(
 });
 it('shows a dedicated manual read spinner while retaining the paused turn without a sending spinner',()=>{
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,pollingPaused:true,busy:true,reading:true});
- const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('正在读取分析状态');expect(html).toContain('class="spinner"');expect(html).not.toContain('业务分析师正在分析');expect(html).not.toContain('正在保存你的说明');
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('正在读取分析状态');expect(html).toContain('class="spinner"');expect(html).not.toContain('业务分析助手正在分析');expect(html).not.toContain('正在保存你的说明');
 });
-it.each([[1,'本轮仍在处理中，尚未取得最终结果。'],[2,'本次调用结果未知，不会自动重试。'],[3,'读取未完成：请求未完成（HTTP 503），请读取当前状态并检查服务。']])('visibly acknowledges manual read %s with the actual result', (sequence,message)=>{
+it.each([[1,'本轮仍在处理中，尚未取得最终结果。'],[2,'本次调用结果未知，不会自动重试。'],[3,'读取未完成：请求未完成（状态码：503），请读取当前状态并检查服务。']])('visibly acknowledges manual read %s with the actual result', (sequence,message)=>{
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,pollingPaused:true,readFeedback:{sequence,message}});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('第 '+sequence+' 次读取');expect(html).toContain(message);expect(html).toContain('role="status"');
 });
 it('does not keep a generating spinner while execution status reads are unavailable',()=>{
- Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,readIssue:true,error:'请求未完成（HTTP 503）'});
- const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('HTTP 503');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('class="spinner"');
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,readIssue:true,error:'请求未完成（状态码：503）'});
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('状态码：503');expect(html).toContain('读取分析状态');expect(html).not.toContain('正在分析');expect(html).not.toContain('class="spinner"');
 });
 it('preserves the unknown receipt while explaining the explicitly ended lifecycle',()=>{
  Object.assign(h.state,{turn:{status:'cancelled'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'unknown'}});
@@ -88,7 +88,7 @@ it('offers explicit end only when the hook has verified a cancellable unknown re
 });
 it('advertises highest reasoning only with the server profile and retains synthetic qualification',()=>{
  h.state.modelQualification={analyst_execution_profile:'business-analyst-max/1'};
- expect(renderToStaticMarkup(<BusinessInterview/>)).toContain('最高推理配置，不受 Agent 调用额度策略限制');
+ expect(renderToStaticMarkup(<BusinessInterview/>)).toContain('最高推理配置，不受智能体调用额度策略限制');
  h.state.modelQualification={};expect(renderToStaticMarkup(<BusinessInterview/>)).not.toContain('最高推理配置');
 });
 it('distinguishes explicit historical unknown acknowledgement from cancelling a pending Turn',()=>{

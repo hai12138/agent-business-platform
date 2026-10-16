@@ -18,7 +18,7 @@ export function BusinessAnalystResume({businessId}:{businessId:string}){
     let active=true;
     setResult(undefined);
     void analyst.list(businessId).then(rows=>{if(active&&accessToken.snapshot()===generation)setResult({scope,rows,error:''});})
-      .catch(reason=>{if(active&&accessToken.snapshot()===generation)setResult({scope,rows:[],error:reason instanceof HttpResponseError?'无法读取业务分析会话（HTTP '+reason.status+'）'+(reason.status===401?'，请重新登录。':reason.status===403?'，请联系管理员核对权限。':'，请稍后重新读取。'):'无法读取业务分析会话，请重新读取；不会发起模型调用。'});});
+      .catch(reason=>{if(active&&accessToken.snapshot()===generation)setResult({scope,rows:[],error:reason instanceof HttpResponseError?'无法读取业务分析会话（状态码：'+reason.status+'）'+(reason.status===401?'，请重新登录。':reason.status===403?'，请联系管理员核对权限。':'，请稍后重新读取。'):'无法读取业务分析会话，请重新读取；不会发起模型调用。'});});
     return()=>{active=false;};
   },[businessId,generation,scope,version]);
   if(!result||result.scope!==scope)return <p className="muted" role="status">正在读取业务分析会话…</p>;
