@@ -61,8 +61,8 @@ message. This does not relabel database, authority, revision or unknown failures
 Provider context /1 gains two optional, None-excluded fields that participate in the
 canonical hash: `role_catalog` (≤100 `{resource_id,version,name}` Business Roles the
 same search already exposes; sorted by id; no members, policies or grants) and
-`modeling_guidance:{version:"analyst-modeling-guidance/1",rules}` (platform rule text
-describing the compile-time BPMN/runtime constraints). Neither field is authority: the
+`modeling_guidance:{version:"analyst-modeling-guidance/1"|"analyst-modeling-guidance/2",rules}` (platform rule text
+describing the compile-time BPMN/runtime constraints); new Turns record /2 (CR-S6-ANALYST-AUTONOMY-002); /1 remains valid for existing Turns. Neither field is authority: the
 model still proposes, Python/domain validation still decides, and Roles absent from the
 catalog must become questions rather than invented IDs.
 

@@ -4,7 +4,9 @@ Mirrors `business.executable` and the Blueprint validators; it carries no Busine
 fact, Role, user or prompt-only product logic. Change the version with any rule.
 """
 
-ANALYST_GUIDANCE_VERSION = "analyst-modeling-guidance/1"
+from typing import Final
+
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/2"
 
 ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Operations replace whole sections. When the workflow or its handling changes, send both "
@@ -44,8 +46,11 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Human confirms and binds the Role after the proposal.",
     "forbid_self_approval is true only when the Human asks that applicants cannot approve "
     "their own request.",
-    "Fields use stable UUIDs; ui_fields reference existing field ids. If statuses exist, "
-    "exactly one is initial.",
+    "Fields use stable UUIDs; ui_fields reference existing field ids.",
+    "Define the Business statuses: at least one, exactly one initial. "
+    "TEST readiness requires a status model.",
+    "required: true means the person starting the Business must supply the field at start. "
+    "A field first filled by a later task stays required: false.",
     "A prior assistant message may report platform problems with paths. Fix exactly those "
     "problems in the next proposal and keep everything else unchanged.",
 )

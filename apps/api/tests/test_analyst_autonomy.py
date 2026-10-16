@@ -6,17 +6,20 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from dsh_integration_support import MemoryBusinessRepository, MemoryState
+from dsh_integration_support import IntegrationCase, MemoryBusinessRepository, MemoryState
+from pydantic import ValidationError
 
 from agent_platform_api.analyst.domain import (
     AnalystContentRejection,
     AnalystMessage,
+    ModelingGuidance,
     ProviderAnalystContext,
     StructuredInterview,
     parse_analyst_output,
 )
-from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES
+from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES, ANALYST_GUIDANCE_VERSION
 from agent_platform_api.analyst.normalization import normalize_response_payload
+from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.authorization import http
 from agent_platform_api.authorization.application import Operation
 from agent_platform_api.business.domain import Blueprint, Metadata, ResourceKind, RuntimeDefinition
@@ -347,3 +350,56 @@ def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent(
     assert restored == with_catalog and restored.role_catalog is not None
     assert restored.modeling_guidance is not None
     assert restored.modeling_guidance.version == "analyst-modeling-guidance/1"
+
+
+def test_current_modeling_guidance_version_is_v2() -> None:
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/2"
+
+
+def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
+    assert (
+        "Define the Business statuses: at least one, exactly one initial. "
+        "TEST readiness requires a status model."
+    ) in ANALYST_GUIDANCE_RULES
+    assert (
+        "required: true means the person starting the Business must supply the field at start. "
+        "A field first filled by a later task stays required: false."
+    ) in ANALYST_GUIDANCE_RULES
+    assert all("If statuses exist" not in rule for rule in ANALYST_GUIDANCE_RULES)
+    assert len(ANALYST_GUIDANCE_RULES) == 17
+
+
+def test_current_modeling_guidance_round_trips() -> None:
+    guidance = ModelingGuidance(
+        version=ANALYST_GUIDANCE_VERSION, rules=ANALYST_GUIDANCE_RULES
+    )
+    assert ModelingGuidance.model_validate(guidance.model_dump(mode="json")) == guidance
+
+
+def test_existing_v1_modeling_guidance_remains_readable() -> None:
+    saved = {
+        "version": "analyst-modeling-guidance/1",
+        "rules": [
+            "Fields use stable UUIDs; ui_fields reference existing field ids. "
+            "If statuses exist, exactly one is initial."
+        ],
+    }
+    restored = ModelingGuidance.model_validate(saved)
+    assert restored.model_dump(mode="json") == saved
+
+
+def test_unknown_modeling_guidance_version_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="version"):
+        ModelingGuidance.model_validate(
+            {"version": "analyst-modeling-guidance/3", "rules": list(ANALYST_GUIDANCE_RULES)}
+        )
+
+
+def test_provider_context_records_current_modeling_guidance_version() -> None:
+    case = IntegrationCase()
+    conversation, turn = case.start_turn()
+    provider = ProviderAnalystService(case.analyst.service, case.ledger)
+    context = provider.context(conversation, turn.id)
+    assert context.modeling_guidance is not None
+    assert context.modeling_guidance.version == "analyst-modeling-guidance/2"
+    assert context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES

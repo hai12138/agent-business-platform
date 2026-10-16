@@ -27,7 +27,7 @@ from .domain import (
     ProviderAnalystTurn,
     Questions,
 )
-from .guidance import ANALYST_GUIDANCE_RULES
+from .guidance import ANALYST_GUIDANCE_RULES, ANALYST_GUIDANCE_VERSION
 from .service import AnalystService
 
 
@@ -81,7 +81,9 @@ class ProviderAnalystService:
                 CatalogRole(resource_id=role.id, version=role.version, name=role.name[:200])
                 for role in sorted(roles, key=lambda role: str(role.id))[:100]
             ),
-            modeling_guidance=ModelingGuidance(rules=ANALYST_GUIDANCE_RULES),
+            modeling_guidance=ModelingGuidance(
+                version=ANALYST_GUIDANCE_VERSION, rules=ANALYST_GUIDANCE_RULES
+            ),
         )
 
     def prepare(
