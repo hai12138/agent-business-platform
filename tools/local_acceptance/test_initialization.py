@@ -117,7 +117,7 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 68
+    assert len(plan) == 70
     assert [int(Path(name).name[:4]) for name, _ in plan] == [
         *range(1, 60),
         61,
@@ -129,7 +129,26 @@ def test_manifest_names_and_bytes_are_all_verified() -> None:
         70,
         71,
         72,
+        73,
+        74,
     ]
+
+
+@pytest.mark.parametrize("omitted", [("0073",), ("0074",), ("0073", "0074")])
+def test_approved_followup_migrations_cannot_be_omitted(
+    omitted: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    value = json.loads(migrate.MANIFEST.read_text())
+    value["migrations"] = [
+        row for row in value["migrations"] if Path(row["path"]).name[:4] not in omitted
+    ]
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(value))
+    monkeypatch.setattr(
+        psycopg, "connect", lambda *args: pytest.fail("unverified connection")
+    )
+    with pytest.raises(ValueError, match="fixed_migration_manifest_required"):
+        migrate.migration_plan(manifest=path)
 
 
 @pytest.mark.parametrize("fault", ["missing", "extra", "0060", "0068", "hash"])
