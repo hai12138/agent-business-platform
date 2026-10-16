@@ -19,6 +19,20 @@ uncoached Wave-1 rerun on `d96c4e7` scored 4/5 `PASS` and 1 `PASS_DRAFT` (baseli
 open findings: status model required by readiness but absent from the guidance,
 start-time validation of task-only required fields, and long TEST timers.
 
+T1.1 implements approved CR-002 F9-A and F10-A on
+`codex/analyst-guidance-v2-20261016` from `eeab664`, in the single commit containing this
+paragraph (`feat(analyst): modeling guidance v2 with required status model and start-only required fields`;
+generated hash in the local T1.1 handoff). The Analyst guidance, domain and provider service now
+record `analyst-modeling-guidance/2` with 17 rules for new Turns; the version field still accepts
+`/1` and defaults to it because old saved Turn contexts are revalidated on read.
+`test_analyst_autonomy.py` adds six tests, including a real service context constructed entirely
+in memory; all 20 cases pass and existing assertions remain unchanged. The core contract changes
+only the version values, with no field-structure change. The
+[CR-002 implementation record](tasks/CR-S6-ANALYST-AUTONOMY-002.md#implementation-t11) lists
+all changed files and validation: unchanged ruff 9, mypy 53/17 files, baseline PASS.
+Full pytest remains for reviewer validation. No rebuild, restart or real call occurred; those
+belong to T1.2.
+
 ## Current record — 2026-10-14
 
 The Human reported silent manual status reads and explicitly authorized real-interface

@@ -98,3 +98,37 @@ U5 PASS_DRAFT).
 
 Approve or reject each of F9-A, F10-A and F11-A. Say whether F10-B and F11-B should be
 drafted as their own CRs.
+
+## Implementation (T1.1)
+
+- Branch: `codex/analyst-guidance-v2-20261016`, based on `release/v1 @ eeab664`.
+- Commit: the single commit containing this record, titled
+  `feat(analyst): modeling guidance v2 with required status model and start-only required fields`.
+  Its generated commit hash is recorded in the local T1.1 handoff after commit creation.
+- Changed files:
+  - `apps/api/agent_platform_api/analyst/guidance.py`: version `/2`, 17 rules; split
+    the field/status rule and add the approved status and start-only required-field guidance.
+    Every other rule retains its exact text and order. `Final` preserves the version constant's
+    literal type for mypy.
+  - `apps/api/agent_platform_api/analyst/domain.py`: `ModelingGuidance.version` accepts
+    both `/1` and `/2`, while its default remains `/1`. Persisted old Turn contexts are
+    revalidated when read, so `/1` must remain valid without rewriting their content or hashes.
+  - `apps/api/agent_platform_api/analyst/provider_service.py`: new contexts explicitly use
+    `ANALYST_GUIDANCE_VERSION` and therefore record `/2`.
+  - `apps/api/tests/test_analyst_autonomy.py`: six added tests cover the version, exact
+    new rules and count, `/2` serialization round-trip, historical `/1` dictionaries,
+    rejection of `/3`, and the actual ProviderAnalystService context through the existing
+    in-memory IntegrationCase. Existing test bodies and the default-`/1` assertion are unchanged.
+  - `contracts/business-analyst-core.v2.md`: only the modeling-guidance sentence is updated;
+    accepted version values become `/1` or `/2`, with new/old Turn behavior stated explicitly.
+    The field structure is unchanged.
+  - `docs/tasks/CR-S6-ANALYST-AUTONOMY-002.md`: this implementation record.
+  - `docs/PROJECT_STATUS.md`: one implementation-summary paragraph.
+- Validation: confirmed imports resolve inside this task worktree with the required
+  `PYTHONPATH`. Full ruff remains the same 9 diagnostics; full mypy remains the same
+  53 diagnostics in 17 files (738 source files checked), compared with a pre-edit run
+  at `eeab664`. The specified autonomy test file passes all 20 cases, including the
+  six new tests and the existing default-`/1` assertion. `validate_baseline.py`: PASS.
+- No full pytest run in the restricted execution sandbox; the reviewer owns that run.
+  No rebuild, API restart or real model invocation occurred; those operations belong to T1.2.
+  F10-B runtime semantics, migrations, permissions, dependencies and UI are unchanged.
