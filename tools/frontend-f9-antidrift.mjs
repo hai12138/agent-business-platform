@@ -255,7 +255,7 @@ async function productChecks(page) {
     const control = before.controls.find(item => item.name === '创建业务');
     assert(control, 'Formal Business create action is missing.');
     await page.click(control.name, control.role);
-    const after = await until(async () => { const view = await page.observe(); return view.path === '/businesses/new' && view.heading === '创建业务' && view.text.includes('业务分析师') && view.text.includes('业务蓝图预览') && view; }, 'Business modeling flow');
+    const after = await until(async () => { const view = await page.observe(); return view.path === '/businesses/new' && view.heading === '创建业务' && view.text.includes('业务分析助手') && view.text.includes('业务蓝图预览') && view; }, 'Business modeling flow');
     verify(after);
     await page.snapshot('business-create-modeling');
   }, page);

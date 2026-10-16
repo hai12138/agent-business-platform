@@ -21,10 +21,10 @@ async function main(){
   const waitReadable=()=>page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='读取分析状态'&&!b.disabled));
 
   await open();await start('仅用合成数据验证自然多轮、提案及确认后的草稿读取。');
-  await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.release('questions'));
+  await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.release('questions'));
   await page.getByText(/这些步骤中有哪些例外情况/).waitFor();
   await input().fill('请建立登记、复核、归档三个节点，并形成待确认提案。');await button('发送 ↗').click();
-  await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.release('proposal'));
+  await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();await page.evaluate(()=>window.s6DialogueFixture.release('proposal'));
   await button('查看变更提案').waitFor();await button('查看变更提案').click();const dialog=page.getByRole('dialog',{name:'业务变更提案',exact:true});
   const before=await page.evaluate(()=>window.s6DialogueFixture.readBusiness());assert.equal(before.revision,1);assert.equal(before.blueprint.workflow,null);
   await page.evaluate(()=>{window.s6DialogueFixture.confirmReadError=503;window.s6DialogueFixture.confirmStaleRead=true;});await dialog.getByRole('button',{name:'接受变更',exact:true}).click();
@@ -50,7 +50,7 @@ async function main(){
   const postEnd=await page.evaluate(()=>window.s6DialogueFixture.calls.filter(c=>c.method==='POST').length);await button('读取分析状态').click();await waitReadable();
   assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.filter(c=>c.method==='POST').length),postEnd);
   await snapshot('02-ended-unknown');await page.evaluate(()=>window.s6DialogueFixture.providerOutcome=null);await button('发送 ↗').click();
-  await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),2);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.messages),2);
+  await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),2);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.messages),2);
   assert.deepEqual(await page.evaluate(()=>({business:window.s6DialogueFixture.conversation.business_id,conversation:window.s6DialogueFixture.conversation.id})),retained);
   const invocations=await page.evaluate(()=>window.s6DialogueFixture.calls.filter(c=>c.path.endsWith('/invoke')));assert.equal(invocations.length,2);
   await page.evaluate(()=>window.s6DialogueFixture.release('questions'));await page.getByText(/这些步骤中有哪些例外情况/).waitFor();
@@ -71,7 +71,7 @@ async function main(){
   await page.getByText(/旧轮记录和未知回执已保留/).waitFor();assert(!(await button('发送 ↗').isDisabled()));
   assert.equal(await page.evaluate(()=>window.s6DialogueFixture.calls.filter(c=>c.method==='POST').length),historicalPosts);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.cancels),0);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),1);
   assert.equal(await input().inputValue(),'下一轮的新说明，须由我再点击发送。');await snapshot('04-historical-unknown-read-acknowledgement');
-  await page.evaluate(()=>window.s6DialogueFixture.providerOutcome=null);await button('发送 ↗').click();await page.getByText('业务分析师正在分析…',{exact:true}).waitFor();
+  await page.evaluate(()=>window.s6DialogueFixture.providerOutcome=null);await button('发送 ↗').click();await page.getByText('业务分析助手正在分析…',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.s6DialogueFixture.invokes),2);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.messages),2);assert.equal(await page.evaluate(()=>window.s6DialogueFixture.cancels),0);
   result.checks.push('historical failed+unknown -> explicit acknowledgement + fresh GET only / terminal and ledger retained / no cancel or invoke until new Human send');
   assert.deepEqual(errors,[]);assert.equal(result.externalRequests,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

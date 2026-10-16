@@ -147,7 +147,7 @@ it('keeps proposal confirmation atomic when preview storage rejects the write an
 
 it('keeps provider and failure-storage diagnostics out of the public preview worker error while retaining the original claim',async()=>{
  let unavailable=false;const backing=storage(),port:StoragePort={getItem:backing.getItem,setItem:(key,value)=>{if(unavailable)throw new Error('private storage diagnostic');backing.setItem(key,value);}},records=new MockRepository(port,[]),repository=new AnalystMockRepository(records,owner,{generate:async()=>{unavailable=true;throw new Error('private provider diagnostic');}}),service=new AnalystWorkspaceService(repository),conversation=await service.start(start),accepted=await service.send(conversation,1,'Retain my input','double-fault');
- await expect(repository.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'network',message:'analyst_generation_failed'});unavailable=false;
+ await expect(repository.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'network',message:'业务分析生成失败（错误码：analyst_generation_failed）'});unavailable=false;
  expect(await service.turn(conversation,accepted.id)).toMatchObject({status:'generating',revision:2,proposal_id:null});
  expect((await service.messages(conversation)).map(message=>message.text)).toEqual(['Retain my input']);
  expect(await records.get('businesses',conversation.business_id)).toMatchObject({revision:1});
@@ -239,7 +239,7 @@ it('rejects a pending preview proposal without editing the Draft and retains it 
 it.each(['model timeout secret','provider credential secret'])('retains a terminal preview failure without exposing %s or automatically retrying',async diagnostic=>{
  const records=new MockRepository(undefined,[]),repository=new AnalystMockRepository(records,owner,{generate:async()=>{throw new Error(diagnostic);}}),service=new AnalystWorkspaceService(repository),conversation=await service.start(start);
  const before=await records.get('businesses',conversation.business_id),accepted=await service.send(conversation,1,'Generate safely','failure-input');
- await expect(repository.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'network',message:'analyst_generation_failed'});
+ await expect(repository.runPending(conversation,accepted.id)).rejects.toMatchObject({code:'network',message:'业务分析生成失败（错误码：analyst_generation_failed）'});
  const failed=await service.turn(conversation,accepted.id);
  expect(failed).toMatchObject({status:'failed',revision:3,proposal_id:null,result_hash:null});
  expect(failed.job?.context.message.text).toBe('Generate safely');
