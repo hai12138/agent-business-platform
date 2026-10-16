@@ -40,9 +40,20 @@ export function Disclosure({ title, children }: { title: string; children: React
   return <details className="disclosure"><summary>{title}<span aria-hidden="true">⌄</span></summary><div className="disclosure-content">{children}</div></details>;
 }
 export function Badge({ children, tone = 'blue' }: { children: ReactNode; tone?: Tone }) { return <span className={`badge tone-${tone}`}>{children}</span>; }
+const statusLabels: ReadonlyMap<string, string> = new Map([
+  ['Draft', '草稿'], ['Frozen', '已冻结'], ['Published', '已发布'],
+  ['Ready', '就绪'], ['Confirmed', '已确认'], ['Conflict', '冲突'],
+  ['Needs Confirmation', '待确认'], ['NeedsConfirmation', '待确认'],
+  ['Missing Dependency', '缺少依赖'], ['MissingDependency', '缺少依赖'],
+  ['Not Applicable', '不适用'], ['NotApplicable', '不适用'],
+  ['Design Ready', '设计就绪'], ['Test Ready', '测试就绪'], ['Production Ready', '生产就绪'],
+  ['enabled', '启用'], ['disabled', '停用'], ['archived', '已归档'],
+  ['active', '有效'], ['inactive', '无效'], ['unbound', '已解绑'],
+  ['success', '成功'], ['failed', '失败'], ['Error', '错误'], ['Pending', '待处理'],
+]);
 export function Status({ value }: { value: string }) {
   const tone: Tone = /^(Ready|Confirmed|Published|enabled|active|success|通过|已发布|运行中|已完成|启用)$/.test(value) ? 'green' : /Conflict|Error|failed|失败|异常/.test(value) ? 'red' : /Missing|Needs|Draft|Pending|待|草稿/.test(value) ? 'amber' : /disabled|archived|inactive|停用/.test(value) ? 'muted' : 'blue';
-  return <Badge tone={tone}>{value}</Badge>;
+  return <Badge tone={tone}>{statusLabels.get(value) ?? value}</Badge>;
 }
 export function Avatar({ name }: { name: string }) { return <span className="avatar" aria-label={name}>{name.slice(0, 1)}</span>; }
 export function Card({ title, description, actions, children, className = '' }: { title?: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) { return <section className={`card ${className}`}>{(title || actions) && <header className="card-header"><div>{title && <h2>{title}</h2>}{description && <p className="muted">{description}</p>}</div>{actions && <div className="actions card-actions">{actions}</div>}</header>}{children}</section>; }

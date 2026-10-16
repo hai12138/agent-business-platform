@@ -19,7 +19,7 @@ export const productRoutePatterns = [
 ] as const;
 export const productPrimaryNavigation = [
   { name: '工作台', path: '/dashboard' }, { name: '业务中心', path: '/businesses' },
-  { name: 'Agent中心', path: '/agents' }, { name: '资源中心', path: '/resources/knowledge' },
+  { name: '智能体中心', path: '/agents' }, { name: '资源中心', path: '/resources/knowledge' },
   { name: '测试评估', path: '/testing' }, { name: '发布与运行', path: '/releases' },
   { name: '组织与安全', path: '/security/users' }, { name: '系统设置', path: '/settings/models' },
 ] as const;

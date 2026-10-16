@@ -65,10 +65,10 @@ async function main() {
       await roles.getByRole('button', { name: '确认角色映射', exact: true }).click();
       await roles.waitFor({ state: 'hidden' });
     }
-    await blueprint.getByText('Test Ready', { exact: true }).waitFor();
-    assert.equal(await blueprint.getByText('Production Ready', { exact: true }).count(), 0);
+    await blueprint.getByText('测试就绪', { exact: true }).waitFor();
+    assert.equal(await blueprint.getByText('生产就绪', { exact: true }).count(), 0);
     await page.reload();
-    await blueprint.getByText('Test Ready', { exact: true }).waitFor();
+    await blueprint.getByText('测试就绪', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(folder, 'B02-bound-readiness.png') });
     assert.deepEqual(errors, []);
     console.log('PASS: explicit role references persist and readiness refreshes; no inferred Production availability');
@@ -85,7 +85,7 @@ async function main() {
     await field.waitFor({ state: 'hidden' });
     await page.getByRole('textbox', { name: '样品说明', exact: false }).waitFor();
     await page.goto(retained);
-    await blueprint.getByText('Test Ready', { exact: true }).waitFor();
+    await blueprint.getByText('测试就绪', { exact: true }).waitFor();
     assert.equal(await page.getByText('请先处理已有未同步的设计器改动', { exact: false }).count(), 0);
     assert.deepEqual(errors, []);
     console.log('PASS: formal Designer edits preserve the shared Analyst Draft and typed field contract');

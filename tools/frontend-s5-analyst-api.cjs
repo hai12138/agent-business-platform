@@ -104,14 +104,14 @@ async function main() {
     await waitEnabled(page, '冻结用于测试');
     await freeze.click();
     await page.getByRole('link', { name: '版本', exact: true }).click();
-    await page.getByText('Frozen', { exact: true }).waitFor();
+    await page.getByText('已冻结', { exact: true }).waitFor();
     await page.getByRole('button', { name: '查看固定快照', exact: true }).waitFor();
     await page.screenshot({ path: path.join(evidence, 'frozen.png') });
     const versionsPath = new URL(page.url()).pathname;
 
     await page.reload();
     await login(page, origin, versionsPath);
-    await page.getByText('Frozen', { exact: true }).waitFor();
+    await page.getByText('已冻结', { exact: true }).waitFor();
     assert.equal(new URL(page.url()).pathname, versionsPath);
 
     await page.goto(analystUrl);

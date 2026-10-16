@@ -72,7 +72,7 @@ async function main(){
  pass('Real PostgreSQL snapshot contains the selected role, exact dependency version and integrity hash');
  await frozen.getByRole('button',{name:'关闭',exact:true}).last().click();
  await page.getByRole('link',{name:'版本',exact:true}).click();
- await page.getByRole('cell',{name:'Frozen',exact:true}).waitFor();
+ await page.getByRole('cell',{name:'已冻结',exact:true}).waitFor();
  pass('Frozen version is available in the existing version history without changing the Active Draft lifecycle');
  await page.getByRole('link',{name:'Designer',exact:true}).click();
  await page.getByRole('tab',{name:'流程图',exact:true}).click();
