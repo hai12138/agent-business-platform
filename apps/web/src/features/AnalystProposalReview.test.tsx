@@ -27,8 +27,8 @@ function acceptButton(element:ReactElement<{footer:ReactElement<{children:ReactN
 }
 
 it('renders the actual Analyst review with exact v4/v5 identities, versions and typed parameters before accepting',async()=>{
- const input=props(),view=AnalystProposalReview(input),html=renderToStaticMarkup(view);
- for(const text of ['v4','v5',id,manifest.resource_id,service.resource_id,'service-r4',calendar.resource_id,'calendar-r3',channel.resource_id,'channel-r8','notification','enabled / boolean = true','delay / number = 60','destination / channel','exact message','\\n🙂','参数','原流程节点','review-task'])expect(html).toContain(text);
+ const input=props(),original=JSON.stringify(input.proposal),view=AnalystProposalReview(input),html=renderToStaticMarkup(view);
+ for(const text of ['v4','v5',id,manifest.resource_id,service.resource_id,'service-r4',calendar.resource_id,'calendar-r3',channel.resource_id,'channel-r8','机制：通知','enabled / 布尔值 = true','delay / 数字 = 60','destination / 渠道','exact message','\\n🙂','参数','原流程节点','review-task'])expect(html).toContain(text);
  expect(html).not.toContain('请核实结构化定义');
  expect(html).toContain('&quot;  exact message\\n🙂  &quot;');
  const button=acceptButton(view);
@@ -37,6 +37,7 @@ it('renders the actual Analyst review with exact v4/v5 identities, versions and 
  await Promise.resolve();
  expect(input.onDecide).toHaveBeenCalledExactlyOnceWith(true);
  expect(input.onClose).toHaveBeenCalledOnce();
+ expect(JSON.stringify(input.proposal)).toBe(original);
 });
 
 it.each(['unknown section','hidden changed field','malformed mechanism','malformed stored draft','empty diff'])('prevents actual Analyst confirmation for %s even if its handler is invoked',name=>{

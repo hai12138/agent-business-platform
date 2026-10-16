@@ -39,11 +39,11 @@ function capabilityDeclarations(value:unknown,version:unknown):void{
 }
 function runtimeDeclaration(row:Record<string,unknown>):void{
  if(row.schema_version==='1'){
-  if(Object.hasOwn(row,'runtime_definition'))throw new DataError('validation','v1 不接受未声明的 Runtime 扩展');
+  if(Object.hasOwn(row,'runtime_definition'))throw new DataError('validation','v1 不接受未声明的运行时扩展');
   return;
  }
  const runtime=object(row.runtime_definition);
- if(!Array.isArray(runtime.human_tasks)||!Array.isArray(runtime.status_mappings))throw new DataError('validation','Runtime 定义无效');
+ if(!Array.isArray(runtime.human_tasks)||!Array.isArray(runtime.status_mappings))throw new DataError('validation','运行时定义无效');
  if(row.schema_version==='2'){
   if(Object.hasOwn(runtime,'capability_nodes'))throw new DataError('validation','v2 不接受能力运行节点扩展');
   return;
@@ -94,7 +94,7 @@ export function proposalDefinition(record:RecordModel):Proposal{
  adaptProposal(value,String(record.fields.target));return value as Proposal;
 }
 export function realBlueprint(record:RecordModel):BusinessBlueprint{
- if(record.source!=='api'||record.module!=='businesses')throw new DataError('validation','需要真实 Business');
+ if(record.source!=='api'||record.module!=='businesses')throw new DataError('validation','需要真实业务');
  try{return decodeBlueprint(JSON.parse(String(record.fields.s2_blueprint)));}catch{throw new DataError('validation','真实业务蓝图无效，请重新读取');}
 }
 function project(blueprint:BusinessBlueprint):Blueprint{
@@ -130,12 +130,12 @@ export class BusinessModelingRepository {
  async get(id:string){return adaptBusiness(await this.transport.request('/businesses/'+platformId(id)));}
  async list(){const rows=await this.transport.request('/businesses');if(!Array.isArray(rows))throw new DataError('validation','业务目录响应无效');return rows.map(adaptBusiness);}
  async save(record:RecordModel,blueprint:BusinessBlueprint){
-  if(record.source!=='api'||record.status!=='Draft')throw new DataError('validation','只允许修改真实 Active Draft');
+  if(record.source!=='api'||record.status!=='Draft')throw new DataError('validation','只允许修改真实当前草稿');
   return adaptBusiness(await this.transport.request('/businesses/'+platformId(record.id)+'/draft','PUT',{expected_revision:record.revision,blueprint}));
  }
  async update(record:RecordModel){
   const blueprint=realBlueprint(record);
-  if(JSON.stringify(project(blueprint))!==record.fields.blueprint)throw new DataError('validation','请使用类型化 Blueprint 编辑命令');
+  if(JSON.stringify(project(blueprint))!==record.fields.blueprint)throw new DataError('validation','请使用类型化业务蓝图编辑命令');
   return this.save(record,{...blueprint,metadata:{name:record.name,purpose:record.description}});
  }
  async propose(record:RecordModel,interview:Interview){
@@ -197,7 +197,7 @@ export class BusinessModelingRepository {
   return rows.map(value=>{
    const row=object(value),blueprint=decodeBlueprint(row.blueprint);
    if(row.business_id!==id||!Number.isInteger(row.number)||typeof row.created_at!=='string')throw new DataError('validation','修订历史引用无效');
-   return {id:id+':'+row.number,module:'revisions',source:'api',name:'Revision '+row.number,description:blueprint.metadata.purpose,status:'Confirmed',revision:Number(row.number),updatedAt:row.created_at,fields:{target:id,revision:Number(row.number),s2_blueprint:JSON.stringify(blueprint)},links:[id]};
+   return {id:id+':'+row.number,module:'revisions',source:'api',name:'修订 '+row.number,description:blueprint.metadata.purpose,status:'Confirmed',revision:Number(row.number),updatedAt:row.created_at,fields:{target:id,revision:Number(row.number),s2_blueprint:JSON.stringify(blueprint)},links:[id]};
   });
  }
  async versions(id:string):Promise<BusinessVersion[]>{

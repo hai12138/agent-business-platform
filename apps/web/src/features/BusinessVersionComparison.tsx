@@ -4,7 +4,7 @@ import {configurationDiff} from '../data/business-configuration-view';
 import type { RecordModel } from '../data/contracts';
 import { businessWorkspace } from '../data/business-workspace';
 import { Alert, Table } from '../ui/components';
-import {displayBusinessFieldType,displayBusinessResourceKind,displayBusinessSection} from './business-display';
+import {displayBusinessVersion,displayBusinessFieldType,displayBusinessResourceKind,displayBusinessSection} from './business-display';
 
 export function BusinessVersionComparison({record,source,dependencies,sourceDependencies}:{record:RecordModel;source?:RecordModel;dependencies?:Dependency[];sourceDependencies?:Dependency[]}) {
   const current=businessWorkspace.blueprint(record),before=source?businessWorkspace.blueprint(source):undefined;
@@ -30,5 +30,5 @@ export function BusinessVersionComparison({record,source,dependencies,sourceDepe
     }
     return row[side];
   };
-  return <><p className="muted">{source?source.name+' / '+String(source.fields.version)+' / 修订 '+source.revision:'初始草稿，无已关联基础版本'} → {String(record.fields.version)} / 修订 {record.revision}</p><Table rows={comparison} rowKey={row=>row.section} columns={[{key:'section',title:'比较范围',render:row=>displayBusinessSection(row.section)},{key:'before',title:'基础快照',render:row=><span className="formal-code">{displayValue(row,'before')}</span>},{key:'after',title:'当前草稿',render:row=><span className="formal-code">{displayValue(row,'after')}</span>},{key:'change',title:'变化',render:row=>row.changed===null?'待核实':row.changed?'已变化':'未变化'}]}/><Alert title="既有实例保留创建时版本">回滚定义不会撤销历史外部动作；安全权限撤销仍实时生效。发布当前草稿不自动迁移智能体引用。</Alert></>;
+  return <><p className="muted">{source?source.name+' / '+displayBusinessVersion(source)+' / 修订 '+source.revision:'初始草稿，无已关联基础版本'} → {displayBusinessVersion(record)} / 修订 {record.revision}</p><Table rows={comparison} rowKey={row=>row.section} columns={[{key:'section',title:'比较范围',render:row=>displayBusinessSection(row.section)},{key:'before',title:'基础快照',render:row=><span className="formal-code">{displayValue(row,'before')}</span>},{key:'after',title:'当前草稿',render:row=><span className="formal-code">{displayValue(row,'after')}</span>},{key:'change',title:'变化',render:row=>row.changed===null?'待核实':row.changed?'已变化':'未变化'}]}/><Alert title="既有实例保留创建时版本">回滚定义不会撤销历史外部动作；安全权限撤销仍实时生效。发布当前草稿不自动迁移智能体引用。</Alert></>;
 }

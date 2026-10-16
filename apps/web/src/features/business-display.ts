@@ -1,3 +1,5 @@
+import type { RecordModel } from '../data/contracts';
+
 /** Display labels only. Never use them as stored values, comparison keys or command inputs. */
 function label(labels:Readonly<Record<string,string>>,value:string):string {
  return Object.prototype.hasOwnProperty.call(labels,value)?labels[value]:value;
@@ -19,6 +21,13 @@ export const displayBusinessTestState=(value:string)=>label(testStates,value);
 export const displayBusinessCommandState=(value:string)=>label(commandStates,value);
 export const displayBusinessSection=(value:string)=>label(sections,value);
 export const displayBusinessEvidence=(value:string)=>label(evidence,value);
+
+/** Only the generated structured-business revision caption is a label, not a version identity. */
+export function displayBusinessVersion(record:RecordModel):string {
+ const value=String(record.fields.version);
+ if(record.module==='businesses'&&typeof record.fields.s2_blueprint==='string'&&(record.status==='Draft'||record.status==='Frozen')&&value===record.status+' · r'+record.revision)return displayBusinessState(record.status)+' · r'+record.revision;
+ return value;
+}
 
 /** Translate only known fact-key shapes; preserve all embedded IDs and unknown keys. */
 export function displayBusinessFact(value:string):string {

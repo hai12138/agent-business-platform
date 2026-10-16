@@ -52,14 +52,14 @@ export class BusinessWorkspaceService {
   private async editable(record: RecordModel) {
     const current = await this.data.get('businesses', record.id);
     if (current.revision !== record.revision) throw new DataError('conflict', '草稿基础修订已变化，请保留输入并重新确认');
-    if (current.status === 'Published') throw new DataError('conflict', '已发布 Business Version 只读，请创建修订草稿');
+    if (current.status === 'Published') throw new DataError('conflict', '已发布业务版本只读，请创建修订草稿');
     return current;
   }
   async declareCapability(record:RecordModel,declaration:BusinessCapabilityDeclaration,existing?:RecordModel) {
-    if(this.data.modeFor('businesses')==='api'||this.data.modeFor('capabilities')==='api')throw new DataError('unsupported','业务能力声明尚无 API Contract');
+    if(this.data.modeFor('businesses')==='api'||this.data.modeFor('capabilities')==='api')throw new DataError('unsupported','业务能力声明尚无 API 契约');
     await this.editable(record);
     const {enterprise,provider}=await this.validateDeclaration(declaration);
-    if(existing&&(existing.status!=='Draft'||existing.fields.scope!=='business'||existing.fields.business!==record.id))throw new DataError('conflict','只能修改当前Business的Capability Draft');
+    if(existing&&(existing.status!=='Draft'||existing.fields.scope!=='business'||existing.fields.business!==record.id))throw new DataError('conflict','只能修改当前业务的能力草稿');
     if(existing&&existing.fields.code!==declaration.code)throw new DataError('validation','能力编码固定；编辑契约不能改变能力身份');
     const capabilities=await this.data.list('capabilities');
     if(capabilities.some(cap=>cap.id!==existing?.id&&cap.fields.business===record.id&&cap.fields.code===declaration.code&&cap.fields.version===declaration.version))throw new DataError('conflict','该业务已有相同能力编码与版本');
@@ -67,27 +67,27 @@ export class BusinessWorkspaceService {
     const links=[record.id,enterprise.id];
     const changedBusiness={...record,fields:{...record.fields,tests_passed:false,production_approved:false,readiness:'Needs Confirmation'}};
     if(existing)return (await this.data.mock.commit({updates:[{...existing,name:declaration.name,fields:{...existing.fields,...fields},links},changedBusiness],creates:[]})).updated[0];
-    return (await this.data.mock.commit({updates:[changedBusiness],creates:[{module:'capabilities',id:crypto.randomUUID(),input:{name:declaration.name,description:'由 Business 明确声明的对外契约',status:'Draft',fields,links}}]})).created[0];
+    return (await this.data.mock.commit({updates:[changedBusiness],creates:[{module:'capabilities',id:crypto.randomUUID(),input:{name:declaration.name,description:'由业务明确声明的对外契约',status:'Draft',fields,links}}]})).created[0];
   }
   private async validateDeclaration(declaration:BusinessCapabilityDeclaration) {
     if(Object.values(declaration).some(value=>!value.trim())||!/^[A-Za-z][A-Za-z0-9_.-]*$/.test(declaration.code)||!/^\d+\.\d+\.\d+(?:-draft)?$/.test(declaration.version))throw new DataError('validation','请填写完整且有效的能力名称、编码、版本与契约');
     const enterprise=await this.data.get('capabilities',declaration.executionBinding);
-    if(enterprise.status!=='Published'||enterprise.fields.scope!=='enterprise'||enterprise.fields.kind!==declaration.kind)throw new DataError('validation','请选择用途一致的 Published Enterprise Capability');
+    if(enterprise.status!=='Published'||enterprise.fields.scope!=='enterprise'||enterprise.fields.kind!==declaration.kind)throw new DataError('validation','请选择用途一致的已发布企业能力');
     const provider=await this.data.get('data-sources',String(enterprise.fields.provider));
     if(provider.status!=='enabled')throw new DataError('validation','执行绑定的数据源不可用于新增引用');
     return {enterprise,provider};
   }
   async reviseCapability(source:RecordModel,declaration:BusinessCapabilityDeclaration) {
-    if(this.data.modeFor('businesses')==='api'||this.data.modeFor('capabilities')==='api')throw new DataError('unsupported','业务能力声明尚无 API Contract');
+    if(this.data.modeFor('businesses')==='api'||this.data.modeFor('capabilities')==='api')throw new DataError('unsupported','业务能力声明尚无 API 契约');
     const latest=await this.data.get('businesses',source.id);
-    if(latest.status!=='Published'||latest.revision!==source.revision)throw new DataError('conflict','请从固定的已发布 Business Version 创建修订');
+    if(latest.status!=='Published'||latest.revision!==source.revision)throw new DataError('conflict','请从固定的已发布业务版本创建修订');
     const {enterprise,provider}=await this.validateDeclaration(declaration);
     const ownerId=crypto.randomUUID(),capabilityId=crypto.randomUUID(),parts=/^(\d+)\.(\d+)\.(\d+)/.exec(String(source.fields.version));
-    if(!parts)throw new DataError('validation','来源 Business Version 无效');
+    if(!parts)throw new DataError('validation','来源业务版本无效');
     const version=parts[1]+'.'+parts[2]+'.'+String(Number(parts[3])+1)+'-draft';
     const result=await this.data.mock.commit({updates:[],creates:[
       {module:'businesses',id:ownerId,input:{name:source.name,description:source.description,status:'Draft',fields:{...source.fields,derived_from:source.id,source_revision:source.revision,version,tests_passed:false,production_approved:false,readiness:'Needs Confirmation'},links:source.links}},
-      {module:'capabilities',id:capabilityId,input:{name:declaration.name,description:'由已发布 Business 显式修订的对外契约',status:'Draft',fields:{scope:'business',business:ownerId,code:declaration.code,version:declaration.version,kind:declaration.kind,input:declaration.input,output:declaration.output,permission:declaration.permission,precondition:declaration.precondition,execution_binding:enterprise.id,provider:provider.id,contract_confirmed:true,source_revision:1},links:[ownerId,enterprise.id]}}
+      {module:'capabilities',id:capabilityId,input:{name:declaration.name,description:'由已发布业务显式修订的对外契约',status:'Draft',fields:{scope:'business',business:ownerId,code:declaration.code,version:declaration.version,kind:declaration.kind,input:declaration.input,output:declaration.output,permission:declaration.permission,precondition:declaration.precondition,execution_binding:enterprise.id,provider:provider.id,contract_confirmed:true,source_revision:1},links:[ownerId,enterprise.id]}}
     ]});
     return result.created[1];
   }
@@ -109,12 +109,12 @@ export class BusinessWorkspaceService {
     if(record.source==='api')return new RealBusinessWorkspace(this.data.http.businesses).bindNode(record,nodeId,capabilityId,'enterprise_capability');
     await this.editable(record);
     const capability = await this.data.get('capabilities', capabilityId);
-    if (capability.status !== 'Published' || capability.fields.scope !== 'enterprise') throw new DataError('validation', '只能绑定 Published Enterprise Capability');
+    if (capability.status !== 'Published' || capability.fields.scope !== 'enterprise') throw new DataError('validation', '只能绑定已发布企业能力');
     const blueprint = this.blueprint(record), node = blueprint.nodes.find(item => item.id === nodeId);
     if (!node) throw new DataError('not_found', '业务节点不存在');
     if ((node.kind === 'action' && capability.fields.kind !== 'Action') || (node.kind === 'query' && capability.fields.kind !== 'Query')) throw new DataError('validation', '能力用途与节点契约不兼容');
     const provider = await this.data.get('data-sources', String(capability.fields.provider));
-    if (provider.status !== 'enabled' || !capability.fields.input || !capability.fields.output) throw new DataError('validation', 'Provider 与输入输出契约尚未验证');
+    if (provider.status !== 'enabled' || !capability.fields.input || !capability.fields.output) throw new DataError('validation', '提供方与输入输出契约尚未验证');
     node.capabilityRef = capability.id;
     return this.data.save({ ...record, links: [...new Set([...record.links, capability.id])], fields: { ...record.fields, blueprint: JSON.stringify(blueprint), readiness: 'Needs Confirmation', tests_passed: false } });
   }
@@ -139,9 +139,9 @@ export class BusinessWorkspaceService {
     const facts: ReadinessFact[] = [
       {label:'流程与业务边界',state:blueprint.nodes.length ? 'Confirmed' : 'Needs Confirmation',detail:blueprint.nodes.length + ' 个流程节点'},
       {label:'全局角色引用',state:roleReady ? 'Confirmed' : 'Needs Confirmation',detail:'逐节点人工确认，不授予用户角色'},
-      {label:'Enterprise Capability',state:capabilityReady ? 'Confirmed' : 'Missing Dependency',detail:blueprint.extraDependencies.join('、') || '绑定版本、用途与 Provider 状态'},
+      {label:'Enterprise Capability',state:capabilityReady ? 'Confirmed' : 'Missing Dependency',detail:blueprint.extraDependencies.map(dependency=>dependency==='notification'?'通知':dependency).join('、') || '绑定版本、用途与提供方状态'},
       {label:'Business Required Knowledge',state:knowledgeReady ? (needs.length || blueprint.requiredKnowledge.length ? 'Confirmed' : 'Not Applicable') : 'Missing Dependency',detail:needs.length + ' 项已检测知识需求'},
-      {label:'业务规则与权限条件',state:blueprint.rules && blueprint.permission ? 'Confirmed' : 'Needs Confirmation',detail:'规则与授权范围属于本 Business'},
+      {label:'业务规则与权限条件',state:blueprint.rules && blueprint.permission ? 'Confirmed' : 'Needs Confirmation',detail:'规则与授权范围属于本业务'},
       {label:'回归验证',state:record.fields.tests_passed === true ? 'Confirmed' : 'Needs Confirmation',detail:record.fields.synthetic?'合成预览验证：'+String(record.fields.validation_record_id??'fixture')+'；不代表本轮真实执行':'测试事实来自对应版本的验证记录'},
       {label:'生产发布审核',state:record.fields.production_approved === true ? 'Confirmed' : 'Needs Confirmation',detail:record.fields.synthetic?'合成预览审核：'+String(record.fields.publication_review_id??'fixture')+'；不是本轮生产审核':'测试通过不自动获得生产就绪状态'},
     ];
@@ -225,7 +225,7 @@ export class BusinessWorkspaceService {
     if(graph&&anchor){const x=Math.min(anchor.x+anchor.w+4,75),y=Math.max(anchor.y-12,1);graph.nodes.push({id:reminderId,nodeId:reminderId,label:pending.description,kind:'task',tone:'amber',x,y,w:23,h:9});graph.edges.push({id:reminderId+'-edge',points:[[anchor.x+anchor.w,anchor.y+anchor.h/2],[x+11.5,anchor.y+anchor.h/2],[x+11.5,y+9]],tone:'amber',dashed:true});}
     blueprint.extraDependencies = [...new Set([...blueprint.extraDependencies, 'notification'])];
     const saved = await this.data.save({ ...record, fields: { ...record.fields, bpmn_xml:xml,blueprint: JSON.stringify(blueprint), readiness: 'Missing Dependency', last_change: pending.description, tests_passed: false,production_approved:false } });
-    await this.data.create('revisions', { name: 'Revision ' + saved.revision, description: proposal.description, status: 'Confirmed', fields: { target: record.id, revision: saved.revision, snapshot: JSON.stringify(saved) }, links: [] });
+    await this.data.create('revisions', { name: '修订 ' + saved.revision, description: proposal.description, status: 'Confirmed', fields: { target: record.id, revision: saved.revision, snapshot: JSON.stringify(saved) }, links: [] });
     await this.data.save({ ...pending, status: 'Confirmed' });
     return saved;
   }

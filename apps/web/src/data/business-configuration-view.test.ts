@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {configurationDiff,describeConfiguration} from './business-configuration-view';
+import {configurationDiff,configurationLabels,describeConfiguration} from './business-configuration-view';
 import type {Configuration} from './business-modeling-contract';
 import {BusinessModelingRepository,adaptBusiness} from './business-api';
 
@@ -19,6 +19,24 @@ it('shows exact references, false/zero values, additions/removals and ignores ob
  expect(configurationDiff(config,reordered).every(row=>!row.changed)).toBe(true);
  const removed={...config,plugins:[]};expect(configurationDiff(config,removed)[0]).toMatchObject({after:'无',changed:true});
  expect(configurationDiff(undefined,config)[0]).toMatchObject({before:'无基础配置',changed:true});
+});
+
+it('localizes trigger and aggregate display while comparing original configuration and retaining section keys',()=>{
+ const before=structuredClone(config),after=structuredClone(config);before.triggers[0].name=after.triggers[0].name='计划（虚构）';before.metrics[0].name=after.metrics[0].name='指标（虚构）';
+ after.triggers[0].kind='event';after.metrics[0].aggregate='sum';
+ const original=structuredClone({before,after}),shown=describeConfiguration(before),diff=configurationDiff(before,after);
+ expect(shown.triggers).toBe('计划（虚构）；类型 定时；事件 未设置；计划 0 9 * * *；时区 UTC');
+ expect(shown.metrics).toBe('指标（虚构） ['+id+']；聚合 计数；字段 未设置');
+ expect(diff.filter(row=>row.changed).map(row=>row.section)).toEqual(['触发配置','指标定义']);
+ expect(diff.find(row=>row.section==='触发配置')?.after).toContain('类型 事件');expect(diff.find(row=>row.section==='指标定义')?.after).toContain('聚合 求和');
+ expect(configurationLabels.sla).toBe('SLA / 日历');expect(diff.find(row=>row.section==='SLA / 日历')?.changed).toBe(false);
+ expect(shown.plugins).toContain('active = false');expect(shown.plugins).toContain('limit = 0');expect({before,after}).toEqual(original);
+});
+
+it.each(['toString','__proto__','constructor','future_kind'])('preserves unknown configuration values %s without mutating them',unknown=>{
+ const value=structuredClone(config);Object.assign(value.triggers[0],{kind:unknown});Object.assign(value.metrics[0],{aggregate:unknown});
+ const original=structuredClone(value),shown=describeConfiguration(value);
+ expect(shown.triggers).toContain('类型 '+unknown+'；');expect(shown.metrics).toContain('聚合 '+unknown+'；');expect(value).toEqual(original);
 });
 
 const blueprint={schema_version:'1',metadata:{name:'Read evidence',purpose:'Bounded configuration'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:config,capabilities:[],permission_policies:[]};

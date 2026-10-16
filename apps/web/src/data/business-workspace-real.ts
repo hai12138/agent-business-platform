@@ -17,7 +17,7 @@ export function workflowDefinition(xml:string,previous:Workflow|null):Workflow{
   const attrs=Object.fromEntries([...match[2].matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/g)].map(item=>[item[1],decode(item[3])]));
   if(!attrs.id)throw new DataError('validation','流程节点缺少稳定 ID');
   const prior=previous?.nodes.find(n=>n.id===attrs.id),name=attrs.name??prior?.name??(kinds[match[1]]==='start'?'开始':kinds[match[1]]==='end'?'完成':attrs.id);
-  if(kinds[match[1]]==='timer'&&(!prior||prior.kind!=='timer'||!prior.timer_duration_seconds))throw new DataError('unsupported','新增 Timer 需要显式的结构化时长配置；当前编辑仅保留已有配置');
+  if(kinds[match[1]]==='timer'&&(!prior||prior.kind!=='timer'||!prior.timer_duration_seconds))throw new DataError('unsupported','新增定时器需要显式的结构化时长配置；当前编辑仅保留已有配置');
   return {...(prior??semanticNode(attrs.id,name,kinds[match[1]])),name,kind:kinds[match[1]]};
  });
  return {id:previous?.id??crypto.randomUUID(),revision:(previous?.revision??0)+1,bpmn_xml:xml,nodes};
@@ -83,7 +83,7 @@ export class RealBusinessWorkspace {
   const role=reference('business_role'),capability=reference('enterprise_capability'),kind=current.kind==='human_task'?'human':'action';
   if(kind!==node.kind||(role?.reference.resource_id??'')!==node.roleRef||!!role!==!!node.roleConfirmed||(capability?.reference.resource_id??'')!==node.capabilityRef)throw new DataError('unsupported','当前节点编辑不能改写角色、能力或节点种类');
   const rule=node.precondition.trim()||null;
-  if(rule&&!blueprint.rules.some(r=>r.id===rule))throw new DataError('validation','前置条件必须引用当前 Blueprint 中已定义的 Business Rule ID');
+  if(rule&&!blueprint.rules.some(r=>r.id===rule))throw new DataError('validation','前置条件必须引用当前业务蓝图中已定义的业务规则 ID');
   const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const xml=workflow.bpmn_xml.replace(/<(?:[\w.-]+:)?(?:userTask|manualTask|serviceTask|sendTask|receiveTask)\b[^>]*>/g,tag=>{
    if(tag.match(/\bid\s*=\s*["']([^"']+)["']/)?.[1]!==node.id)return tag;

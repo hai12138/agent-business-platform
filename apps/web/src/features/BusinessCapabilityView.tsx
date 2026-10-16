@@ -3,7 +3,7 @@ import type { RecordModel } from '../data/contracts';
 import { businessReadModel,type BusinessCapabilityDetail } from '../data/business-read-model';
 import { Badge,Button,Card,ErrorState,Select,Skeleton,Table } from '../ui/components';
 import { navigate } from '../ui/router';
-import {displayBusinessCapabilityKind,displayBusinessFieldType,displayBusinessState} from './business-display';
+import {displayBusinessVersion,displayBusinessCapabilityKind,displayBusinessFieldType,displayBusinessState} from './business-display';
 import './business-capability.css';
 
 /** Read-only contract and provenance; no permission decision or inferred execution facts. */
@@ -14,7 +14,7 @@ export function BusinessCapabilityView({business,capability,capabilities,onSelec
  if(!detail)return <Skeleton/>;
  const current=detail.capability;
  return <div className="business-capability-detail"><div className="stack">
-  <Card><div className="business-contract-heading"><Select className="business-contract-selector" aria-label="当前业务能力" value={current.id} onChange={event=>onSelect(event.target.value)}>{capabilities.map(row=><option value={row.id} key={row.id}>{row.name}</option>)}</Select><Badge>{String(current.fields.code??'未声明编码')}</Badge><Badge tone="amber">{displayBusinessCapabilityKind(String(current.fields.kind??'待声明用途'))}</Badge></div><p className="muted spaced">{current.description}</p><dl className="business-contract-facts"><div><dt>业务归属</dt><dd>{business.name} v{String(current.fields.business_version??business.fields.version)}</dd></div><div><dt>实现方式</dt><dd>业务能力契约 → 企业能力</dd></div></dl></Card>
+  <Card><div className="business-contract-heading"><Select className="business-contract-selector" aria-label="当前业务能力" value={current.id} onChange={event=>onSelect(event.target.value)}>{capabilities.map(row=><option value={row.id} key={row.id}>{row.name}</option>)}</Select><Badge>{String(current.fields.code??'未声明编码')}</Badge><Badge tone="amber">{displayBusinessCapabilityKind(String(current.fields.kind??'待声明用途'))}</Badge></div><p className="muted spaced">{current.description}</p><dl className="business-contract-facts"><div><dt>业务归属</dt><dd>{business.name} v{String(current.fields.business_version??displayBusinessVersion(business))}</dd></div><div><dt>实现方式</dt><dd>业务能力契约 → 企业能力</dd></div></dl></Card>
   <Card title="输入与输出"><Table caption="业务能力输入契约" rows={detail.inputs} rowKey={row=>row.code} columns={[{key:'code',title:'输入字段',render:row=>row.code},{key:'type',title:'类型 / 必填',render:row=>displayBusinessFieldType(row.type)+' / '+(row.required===null?'必填性待声明':row.required?'必填':'选填')},{key:'meaning',title:'业务含义',render:row=>row.meaning}]}/><p className="spaced business-contract-output">输出：{String(current.fields.output??'待声明')}</p><p className="muted">校验：{String(current.fields.precondition??'待声明业务前置条件')}</p></Card>
   <Card title="执行与异常"><p className="business-contract-output">权限校验 → 输入校验 → {detail.bindings.map(row=>row.name).join(' / ')||'执行绑定待声明'} → 保存执行结果</p><dl className="business-contract-facts"><div><dt>运行入口</dt><dd>{detail.runtimeEntry||'待声明运行入口'}</dd></div><div><dt>成功条件</dt><dd>{detail.successCondition||'待声明成功条件'}</dd></div><div><dt>异常处理</dt><dd>{detail.exceptionPolicy||'待声明异常处理契约'}</dd></div><div><dt>事件</dt><dd>{detail.events.join(' / ')||'尚未声明事件契约'}</dd></div></dl><Button variant="secondary" onClick={()=>navigate('/businesses/'+business.id+'/designer')}>打开业务设计器</Button></Card>
  </div><Card className="business-contract-context" title="权限与资源引用">
