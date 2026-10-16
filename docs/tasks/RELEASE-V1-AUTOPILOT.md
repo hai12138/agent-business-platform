@@ -111,6 +111,7 @@
 | T0.5 | S0 守卫只匹配独立的 `ACT_` | 自动 | `BASELINE-FAILURES-20261016` §8。会改 `tools/validate_s0.py`，闸门会给 `NEEDS_DECISION`；该改动已获批，可直接 `--confirm` 合入 |
 | T0.6 | 离线包迁移清单测试的固定值（期望 64，实际 68） | 自动 | 同上 §3。先确认 68 与 `migrations/platform` 实际文件一致，再改期望；不得删除断言 |
 | T0.7 | `tools/test_arm64_dev_config.py` 在 worktree 中缺 `.local` 目录 | 自动 | 同上 §3。先弄清测试为何要求目录位于仓库内；语义不清就停止 |
+| T0.8 | 核查并处理迁移清单缺少的 0060、0068、0073、0074 登记 | 自动 | Human 2026-10-16 已授权；依据 T0.6 的 `tests/test_offline_bundle_check.py`。先逐项查清 `infra/local-acceptance/migrations.json` 的未登记是有意排除还是遗漏；遗漏就补登记并同步测试期望，四项均登记后断言没有未登记项；属于有意排除的保留精确差集并写明依据。补登记会改 `infra/`，闸门给出 `NEEDS_DECISION`，按第 4 节审查 |
 | CERT | 服务证书续签（到期 2026-10-23 03:10 UTC） | 需你本人，**紧急**，可并行 | 交接文档 §8.2。GPT 只能读 runbook、给出步骤，不能执行 |
 | T1.4a | Designer 显示"尚无已发布业务能力"（实际已有） | 自动 | `LOCAL-CORE-CHAIN-RUN-20261015.md`；先写失败测试 |
 | T1.4b | 角色选择器显示时间戳而非角色名 | 自动 | 同上 |
