@@ -53,7 +53,7 @@ it('reads v2 runtime declarations without reinterpreting v1 or discarding timer 
  expect(()=>decodeBlueprint({...v2,schema_version:'5'})).toThrow();
  expect(()=>decodeBlueprint({...v2,schema_version:2})).toThrow();
  expect(()=>decodeBlueprint({...v2,runtime_definition:null})).toThrow();
- expect(()=>decodeBlueprint({...blueprint,runtime_definition:{human_tasks:[],status_mappings:[]}})).toThrow();
+ expect(()=>decodeBlueprint({...blueprint,runtime_definition:{human_tasks:[],status_mappings:[]}})).toThrow('v1 不接受未声明的运行时扩展');
  const http=new HttpRepository('/api',async()=>Response.json({...receipt,blueprint:v2}));
  expect(realBlueprint(await http.get('businesses',id))).toEqual(v2);
 });
@@ -68,6 +68,8 @@ it('creates and retrieves a real Business without writing the preview repository
   const before=await service.mock.list('businesses');
   const created=await service.create('businesses',{name:'Independent business',description:'A user description',fields:{}});
   expect(created).toMatchObject({id,source:'api',revision:1,status:'Draft',name:'Independent business'});
+  expect(created.fields.version).toBe('Draft · r1');
+  expect(realBlueprint(created)).toEqual(blueprint);
   expect(calls[0]).toEqual({url:'/api/v1/businesses',method:'POST',body:{blueprint:{metadata:blueprint.metadata}}});
   expect((await service.get('businesses',id)).id).toBe(id);
   expect((await service.list('businesses')).map(row=>row.id)).toEqual([id]);
@@ -131,6 +133,7 @@ it('uses server readiness and scoped resource candidates instead of preview appr
   const readiness=await workspace.readiness(draft);
   expect(readiness).toMatchObject({design:true,test:false,production:false});
   expect(readiness.facts[0].state).toBe('Conflict');
+  expect(readiness.facts[0]).toEqual({label:'dependency',state:'Conflict',detail:'Version changed'});
   expect(await http.businesses.resources(id,'business_role')).toEqual([]);
   expect(paths).toContain('/api/v1/businesses/'+id+'/resources/business_role?query=');
 });
@@ -234,7 +237,10 @@ it('reads server revisions and immutable versions in their owning Business conte
     if(url.endsWith('/versions'))return Response.json([{id:versionId,business_id:id,revision:1,blueprint,dependencies:[],readiness:{facts:[],design_ready:true,test_ready:true,production_ready:false,evidence_origin:'authoritative'},actor_id:receipt.owner_id,trace_id:receipt.id,frozen_at:receipt.created_at,integrity_hash:'a'.repeat(64),status:'Frozen'}]);
     return Response.json(receipt);
   });
-  expect((await http.businesses.history(id))[0].fields.target).toBe(id);
+  const history=(await http.businesses.history(id))[0];
+  expect(history.fields.target).toBe(id);
+  expect(history).toMatchObject({id:id+':1',name:'修订 1',status:'Confirmed',revision:1,fields:{target:id,revision:1}});
+  expect(JSON.parse(String(history.fields.s2_blueprint))).toEqual(blueprint);
   const versions=await http.businesses.versions(id);
   expect(versions[0]).toMatchObject({id:versionId,business_id:id,status:'Frozen'});
   expect(versions[0].blueprint.metadata.name).toBe('Independent business');
@@ -264,6 +270,9 @@ it('stores a node execution intent as typed definition without attempting an ext
   const http=new HttpRepository('/api',async(input,init)=>{paths.push(String(input));return Response.json(init?.body?{...source,revision:2,blueprint:JSON.parse(String(init.body)).blueprint}:source);});
   const workspace=new BusinessWorkspaceService(new PlatformService(new MockRepository(),http,'mock',{businesses:'api'})),draft=await http.get('businesses',id);
   const node=workspace.blueprint(draft).nodes[0];
+  const invalidRule=workspace.saveNode(draft,{...node,precondition:'missing-rule'});
+  await expect(invalidRule).rejects.toMatchObject({code:'validation',message:'前置条件必须引用当前业务蓝图中已定义的业务规则 ID'});
+  expect(paths).toEqual(['/api/v1/businesses/'+id]);
   const saved=await workspace.saveNode(draft,{...node,mode:'external'});
   expect(workspace.blueprint(saved).nodes[0].mode).toBe('external');
   expect(realBlueprint(saved).workflow?.revision).toBe(2);

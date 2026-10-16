@@ -10,6 +10,7 @@ import { BlueprintProjection, ReadinessPanel } from './BusinessAgentShared';
 import { BusinessDependencyEvidence } from './BusinessDependencyEvidence';
 import { BusinessDetail } from './BusinessDetailWorkspace';
 import { BusinessVersionComparison } from './BusinessVersionComparison';
+import { Businesses } from './BusinessWorkspace';
 import {displayBusinessEvidence,displayBusinessFact,displayBusinessFieldType,displayBusinessResourceKind,displayBusinessSection,displayBusinessState} from './business-display';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],record:undefined as RecordModel|undefined}));
@@ -102,4 +103,27 @@ it('compares original kind and field type values even when their displayed trans
  expect(field.changed).toBe(true);expect(snapshot.changed).toBe(true);
  expect(field.before).toContain('text');expect(field.after).toContain('string');expect(snapshot.before).toContain('plugin');
  const html=renderToStaticMarkup(tree);expect(html.match(/description \/ 文本/g)).toHaveLength(2);expect(html.match(new RegExp('插件 '+id+' @ r2','g'))).toHaveLength(2);
+});
+
+it('renders generated revision labels in Chinese across business list, overview and comparison without changing stored versions',()=>{
+ const draft=record(),frozen={...record(),status:'Frozen',fields:{...record().fields,version:'Frozen · r1'}};
+ const original=structuredClone([draft,frozen]);h.record=draft;
+ expect(renderToStaticMarkup(<Businesses/>)).toContain('<td>草稿 · r1</td>');
+ h.record={...draft,source:'mock'};
+ expect(renderToStaticMarkup(<Businesses/>)).toContain('<td>草稿 · r1</td>');h.record=draft;
+ expect(renderToStaticMarkup(<BusinessDetail id={id} view="overview"/>)).toContain('草稿 · r1');
+ const html=renderToStaticMarkup(<BusinessVersionComparison record={draft} source={frozen}/>);
+ expect(html).toContain('已冻结 · r1');expect(html).toContain('草稿 · r1');
+ expect([draft,frozen]).toEqual(original);expect(draft.fields.version).toBe('Draft · r1');expect(frozen.fields.version).toBe('Frozen · r1');
+});
+
+it('preserves explicit version identities and leaves unmatched or unstructured revision strings unchanged',()=>{
+ const current=record();
+ for(const version of ['1.2.3','Draft · r99','Frozen · r1','future-version','constructor']){
+  const row={...current,fields:{...current.fields,version}},original=structuredClone(row);
+  expect(renderToStaticMarkup(<BusinessVersionComparison record={row}/>)).toContain(version);
+  expect(row).toEqual(original);
+ }
+ const legacy={...current,source:'mock' as const,fields:{...current.fields}};delete legacy.fields.s2_blueprint;
+ expect(renderToStaticMarkup(<BusinessVersionComparison record={legacy}/>)).toContain('Draft · r1');
 });

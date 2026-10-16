@@ -21,6 +21,14 @@ it('rejects changing an existing role reference through the bounded Designer nod
  expect(await records.get('businesses',setup.draft.id)).toEqual(setup.draft);
 });
 
+it('rejects an unknown rule with localized guidance while retaining both structured Draft representations',async()=>{
+ const records=new MockRepository(undefined,[]),setup=await nodeSetup(records),before=structuredClone(setup.draft);
+ await expect(setup.designer.saveNode(setup.draft,{...setup.node,precondition:'missing-rule'})).rejects.toMatchObject({code:'validation',message:'前置条件必须引用当前业务蓝图中已定义的业务规则 ID'});
+ expect(await records.get('businesses',setup.draft.id)).toEqual(before);
+ expect(setup.draft).toEqual(before);
+ expect(analystDraftDefinition(await records.get('businesses',setup.draft.id))).toEqual(analystDraftDefinition(before));
+});
+
 it('preserves an explicit Designer node edit, existing bindings and UI references through the next Analyst confirmation',async()=>{
  const records=new MockRepository(undefined,[]);await records.create('business-roles',{name:'Reviewer',description:'Synthetic role',status:'enabled',fields:{version:'1'}});
  const repository=new AnalystMockRepository(records,owner),analyst=new AnalystWorkspaceService(repository),designer=new BusinessWorkspaceService(new PlatformService(records,new HttpRepository('/api'),'mock'));

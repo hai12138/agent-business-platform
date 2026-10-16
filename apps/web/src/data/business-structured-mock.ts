@@ -33,11 +33,11 @@ export class StructuredMockBusinessWorkspace {
   if(current.name!==existingProjection.name||current.description!==existingProjection.description||current.fields.bpmn_xml!==existingProjection.fields.bpmn_xml||JSON.stringify(canonical(JSON.parse(String(current.fields.blueprint))))!==JSON.stringify(canonical(JSON.parse(String(existingProjection.fields.blueprint)))))throw new DataError('conflict','请先处理已有未同步的设计器改动，节点保存不能覆盖其他手工修改');
   const previous=workflow?.nodes.find(item=>item.id===node.id),name=node.name.trim(),rule=node.precondition.trim()||null;
   if(!workflow||!previous||!name||name.length>160||!['internal','external','hybrid'].includes(node.mode))return invalid('节点配置不符合现有结构化契约');
-  if(previous.kind!=='human_task'&&previous.kind!=='capability')throw new DataError('unsupported','当前节点编辑只支持已有 Human Task 或 Capability 节点');
+  if(previous.kind!=='human_task'&&previous.kind!=='capability')throw new DataError('unsupported','当前节点编辑只支持已有人员任务或能力节点');
   const displayed=JSON.parse(String(current.fields.blueprint)) as {nodes?:BusinessNode[]};
   const shown=displayed.nodes?.find(item=>item.id===node.id);
   if(!shown||shown.roleRef!==node.roleRef||shown.capabilityRef!==node.capabilityRef||shown.kind!==node.kind||!!shown.roleConfirmed!==!!node.roleConfirmed)throw new DataError('unsupported','当前节点编辑不能改写角色、能力或节点种类');
-  if(rule&&!blueprint.rules.some(item=>item.id===rule))return invalid('前置条件必须引用当前 Blueprint 中已定义的 Business Rule ID');
+  if(rule&&!blueprint.rules.some(item=>item.id===rule))return invalid('前置条件必须引用当前业务蓝图中已定义的业务规则 ID');
   const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');let matches=0;
   const xml=workflow.bpmn_xml.replace(/<(?:[\w.-]+:)?(?:userTask|manualTask|serviceTask|sendTask|receiveTask)\b[^>]*>/g,tag=>{
    if(tag.match(/\bid\s*=\s*["']([^"']+)["']/)?.[1]!==node.id)return tag;matches++;

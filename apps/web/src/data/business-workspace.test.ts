@@ -81,6 +81,7 @@ describe('Business workspace public commands', () => {
     const before=await platform.list('capabilities');
     const declared=await business.declareCapability(draft,{name:'创建订单',code:'purchase.create-order',version:'1.1.0-draft',kind:'Action',input:'requestId, amount',output:'orderId, status',permission:'Resource=Order; Action=Create; Scope=current; Condition=approved',precondition:'申请已审批且金额匹配',executionBinding:'cap3'});
     expect(declared.status).toBe('Draft');
+    expect(declared.description).toBe('由业务明确声明的对外契约');
     expect(declared.fields).toMatchObject({scope:'business',business:draft.id,contract_confirmed:true,code:'purchase.create-order',execution_binding:'cap3',input:'requestId, amount',output:'orderId, status'});
     expect(declared.links).toEqual([draft.id,'cap3']);
     expect((await platform.list('capabilities')).length-before.length).toBe(1);
@@ -161,6 +162,10 @@ describe('Business workspace public commands', () => {
     expect(saved.revision).toBeGreaterThan(source.revision);
     expect(business.blueprint(saved).nodes.some(item => item.kind === 'reminder' && item.hours === 24)).toBe(true);
     expect(business.blueprint(saved).extraDependencies).toContain('notification');
+    const before=structuredClone(saved),readiness=await business.readiness(saved);
+    expect(readiness.facts.find(fact=>fact.label==='Enterprise Capability')).toEqual({label:'Enterprise Capability',state:'Missing Dependency',detail:'repair-provider、通知'});
+    expect(saved).toEqual(before);
+    expect((await platform.list('revisions')).find(row=>row.fields.target===source.id&&row.fields.revision===saved.revision)?.name).toBe('修订 '+saved.revision);
     expect(saved.fields.readiness).toBe('Missing Dependency');
     await expect(business.accept(source, proposal)).rejects.toThrow('修订');
   });
@@ -168,7 +173,9 @@ describe('Business workspace public commands', () => {
     const { platform, business } = setup();
     const source = await platform.get('businesses', 'biz2');
     const node = business.blueprint(source).nodes[0];
-    await expect(business.bindCapability(source, node.id, 'cap2')).rejects.toThrow('Published');
+    const rejected=business.bindCapability(source,node.id,'cap2');
+    await expect(rejected).rejects.toThrow('只能绑定已发布企业能力');
+    await expect(rejected).rejects.toMatchObject({code:'validation'});
     expect(await platform.get('businesses', source.id)).toEqual(source);
   });
   it('saves structured field configuration only on the draft and rejects duplicate field codes', async () => {

@@ -3,6 +3,7 @@ import type { RecordModel } from './contracts';
 import type { BusinessBlueprint,BusinessVersion } from './business-modeling-contract';
 import { adaptBusiness,decodeBlueprint,proposalDefinition,realBlueprint } from './business-api';
 import type { PluginRuntimeConfiguration } from './plugin-runtime-contract';
+import {displayDefinitionCapabilityKind,displayDefinitionClassification,displayDefinitionMechanism,displayDefinitionParameterType,displayDefinitionResourceKind,displayDefinitionSection,displayDefinitionType} from './business-definition-display';
 
 export const definitionLabels:Record<string,string>={schema_version:'定义版本',plugin_runtime:'插件运行声明',runtime_definition:'任务运行定义',metadata:'业务目标',workflow:'流程定义',fields:'数据字段',ui_fields:'表单表现',rules:'业务规则',statuses:'业务状态',transitions:'状态映射',requirements:'资源需求',bindings:'已确认引用',configuration:'运行配置定义',capabilities:'对外能力声明',permission_policies:'权限策略引用'};
 
@@ -10,13 +11,13 @@ function describePlugins(configuration:PluginRuntimeConfiguration):string {
  const reference=(value:{resource_id:string;version:string}|null|undefined)=>value?value.resource_id+' @ '+JSON.stringify(value.version):'未声明';
  return configuration.bindings.map(binding=>[
   '绑定 ID：'+binding.id,
-  '机制：'+binding.mechanism,
-  'Manifest：'+reference(binding.manifest),
-  'Service Identity：'+reference(binding.service_identity),
+  '机制：'+displayDefinitionMechanism(binding.mechanism),
+  '清单：'+reference(binding.manifest),
+  '服务身份：'+reference(binding.service_identity),
   '原流程节点：'+JSON.stringify(binding.node_id??null),
-  'Calendar：'+reference(binding.calendar),
+  '日历：'+reference(binding.calendar),
   '渠道：'+reference(binding.channel),
-  '参数：'+(binding.parameters.map(parameter=>parameter.name+' / '+(parameter.resource_kind??typeof parameter.value)+' = '+JSON.stringify(parameter.value)).join('\n')||'无参数'),
+  '参数：'+(binding.parameters.map(parameter=>parameter.name+' / '+displayDefinitionParameterType(parameter.resource_kind??typeof parameter.value)+' = '+JSON.stringify(parameter.value)).join('\n')||'无参数'),
  ].join('\n')).join('\n\n')||'无插件绑定';
 }
 
@@ -28,15 +29,15 @@ export function describeDefinition(blueprint:BusinessBlueprint):Record<string,st
   runtime_definition:blueprint.schema_version==='1'?'未声明（v1）':JSON.stringify(blueprint.runtime_definition,null,2),
   metadata:blueprint.metadata.name+' · '+blueprint.metadata.purpose,
   workflow:blueprint.workflow?.nodes.map(n=>n.name).join(' → ')||'无流程定义',
-  fields:blueprint.fields.map(f=>f.name+' / '+f.field_type+' / '+f.classification).join('；')||'无字段',
+  fields:blueprint.fields.map(f=>f.name+' / '+displayDefinitionType(f.field_type)+' / '+displayDefinitionClassification(f.classification)).join('；')||'无字段',
   ui_fields:blueprint.ui_fields.map(f=>f.label+' / '+(f.editable?'可编辑':'只读')).join('；')||'无表单定义',
   rules:blueprint.rules.map(r=>r.name+' → '+r.decision).join('；')||'无规则',
   statuses:blueprint.statuses.map(s=>s.label+(s.initial?'（初始）':'')+(s.terminal?'（终态）':'')).join(' → ')||'无业务状态',
   transitions:blueprint.transitions.map(t=>(blueprint.statuses.find(s=>s.id===t.from_id)?.label??t.from_id)+' → '+(blueprint.statuses.find(s=>s.id===t.to_id)?.label??t.to_id)).join('；')||'无状态映射',
-  requirements:blueprint.requirements.map(r=>r.description+' / '+r.kind).join('；')||'无资源需求',
+  requirements:blueprint.requirements.map(r=>r.description+' / '+displayDefinitionResourceKind(r.kind)).join('；')||'无资源需求',
   bindings:blueprint.bindings.map(b=>b.reference.resource_id+' @ '+b.reference.version).join('；')||'无已确认绑定',
-  configuration:Object.entries(describeConfiguration(blueprint.configuration)).map(([key,value])=>configurationLabels[key as keyof typeof configurationLabels]+'：'+value).join('\n'),
-  capabilities:blueprint.capabilities.map(c=>c.name+' / '+c.kind+' / '+c.version).join('；')||'无能力声明',
+  configuration:Object.entries(describeConfiguration(blueprint.configuration)).map(([key,value])=>displayDefinitionSection(configurationLabels[key as keyof typeof configurationLabels])+'：'+value).join('\n'),
+  capabilities:blueprint.capabilities.map(c=>c.name+' / '+displayDefinitionCapabilityKind(c.kind)+' / '+c.version).join('；')||'无能力声明',
   permission_policies:blueprint.permission_policies.map(p=>p.resource_id+' @ '+p.version).join('；')||'无权限引用',
  };
 }

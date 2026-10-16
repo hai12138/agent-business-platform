@@ -10,20 +10,20 @@ export async function interviewDraft(name:string,description:string) {
 }
 export async function saveBusiness(record:RecordModel,changes:string) {
   const saved=await platform.save(record);
-  await platform.create('revisions',{name:'Revision '+saved.revision,description:changes,status:'Confirmed',fields:{target:record.id,revision:saved.revision,version:String(record.fields.version??''),snapshot:JSON.stringify(saved)},links:[]});
+  await platform.create('revisions',{name:'修订 '+saved.revision,description:changes,status:'Confirmed',fields:{target:record.id,revision:saved.revision,version:String(record.fields.version??''),snapshot:JSON.stringify(saved)},links:[]});
   return saved;
 }
 export async function confirmDependencies(record:RecordModel,roleId:string,capId:string,knowledgeId:string) {
   const roles=await platform.list('business-roles');const caps=await platform.list('capabilities');const knowledge=await platform.list('knowledge');
-  if(!roles.some(row=>row.id===roleId&&row.status==='enabled'))throw new DataError('validation','请选择启用的 Business Role');
-  if(!caps.some(row=>row.id===capId&&row.status==='Published'&&row.fields.scope==='enterprise'))throw new DataError('validation','请选择已发布 Enterprise Capability');
+  if(!roles.some(row=>row.id===roleId&&row.status==='enabled'))throw new DataError('validation','请选择启用的业务角色');
+  if(!caps.some(row=>row.id===capId&&row.status==='Published'&&row.fields.scope==='enterprise'))throw new DataError('validation','请选择已发布企业能力');
   if(!String(record.fields.workflow??'').trim())throw new DataError('validation','请先定义业务流程');
   if(knowledgeId&&!knowledge.some(row=>row.id===knowledgeId&&row.status==='Published'))throw new DataError('validation','知识依赖必须绑定已发布版本');
   return saveBusiness({...record,fields:{...record.fields,role_ref:roleId,role_state:'Confirmed',capability_state:'Confirmed',knowledge_state:knowledgeId?'Needs Confirmation':'Not Applicable',readiness:'Needs Confirmation',tests_passed:false,production_approved:false},links:[capId,...(knowledgeId?[knowledgeId]:[])]},'人工确认资源引用；知识覆盖、验证与发布审核仍须独立确认');
 }
 export async function proposeChange(record:RecordModel,description:string) {
   if(!description.trim())throw new DataError('validation','请填写变更说明');
-  return platform.create('proposals',{name:'Change Proposal',description,status:'Needs Confirmation',fields:{target:record.id,base_revision:record.revision},links:[]});
+  return platform.create('proposals',{name:'业务变更提案',description,status:'Needs Confirmation',fields:{target:record.id,base_revision:record.revision},links:[]});
 }
 export async function acceptProposal(record:RecordModel,proposal:RecordModel) {
   if(proposal.fields.base_revision!==record.revision)throw new DataError('conflict','提案基础修订已变化，请重新生成并确认');
