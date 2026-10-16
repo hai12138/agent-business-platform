@@ -77,7 +77,8 @@ async function main() {
     await page.getByRole('button', { name: '编辑字段与预览表单', exact: true }).click();
     const field = page.getByRole('dialog', { name: '编辑业务字段', exact: true });
     await field.waitFor();
-    assert.deepEqual(await field.getByLabel('类型', { exact: false }).locator('option').allTextContents(), ['string', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'choice', 'file']);
+    assert.deepEqual(await field.getByLabel('类型', { exact: false }).locator('option').allTextContents(), ['文本', '整数', '小数', '布尔值', '日期', '日期时间', '选项', '文件']);
+    assert.deepEqual(await field.getByLabel('类型', { exact: false }).locator('option').evaluateAll(options => options.map(option => option.value)), ['string', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'choice', 'file']);
     await field.getByRole('textbox', { name: '字段名称', exact: false }).fill('样品说明');
     await field.getByRole('textbox', { name: '格式与错误提示', exact: true }).fill('{"max_length":200}');
     await page.screenshot({ path: path.join(folder, 'B11-typed-field.png') });
