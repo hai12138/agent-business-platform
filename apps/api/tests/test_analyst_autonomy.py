@@ -228,7 +228,7 @@ def test_propose_normalizes_compile_only_shapes_and_derives_role_need() -> None:
     business = draft(modeling)
     payload = pool_interview(claim=False, condition=True)
     proposal = modeling.propose(
-        business, 1, interview_of(payload), actor_id=uuid4(), trace_id=uuid4()
+        business, 1, interview_of(payload), actor_id=uuid4(), trace_id=uuid4(), normalize=True
     )
     candidate = proposal.proposed
     assert (
@@ -249,7 +249,9 @@ def test_propose_rejects_draft_that_cannot_compile_with_problem_detail() -> None
         {"action": "complete", "actor": "applicant", "outcome": "done"},
     ]
     with pytest.raises(ModelingError, match="^proposal_not_executable$") as rejected:
-        modeling.propose(business, 1, interview_of(payload), actor_id=uuid4(), trace_id=uuid4())
+        modeling.propose(
+            business, 1, interview_of(payload), actor_id=uuid4(), trace_id=uuid4(), normalize=True
+        )
     assert [(p.path, p.message) for p in rejected.value.problems] == [
         ("workflow", "explicit handling completion required")
     ]
@@ -259,7 +261,12 @@ def test_readiness_test_ready_implies_shared_compile_rules() -> None:
     modeling = service()
     business = draft(modeling)
     proposal = modeling.propose(
-        business, 1, interview_of(pool_interview()), actor_id=uuid4(), trace_id=uuid4()
+        business,
+        1,
+        interview_of(pool_interview()),
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        normalize=True,
     )
     blueprint = proposal.proposed
     resolver = ResourceResolver(StaticResourceCatalog(()))
@@ -282,7 +289,12 @@ def test_reused_workflow_revision_is_bumped_not_rejected() -> None:
     modeling = service()
     business = draft(modeling)
     first = modeling.propose(
-        business, 1, interview_of(pool_interview()), actor_id=uuid4(), trace_id=uuid4()
+        business,
+        1,
+        interview_of(pool_interview()),
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        normalize=True,
     ).proposed
     changed = first.model_dump(mode="json")
     changed["runtime_definition"]["human_tasks"][0]["forbid_self_approval"] = True

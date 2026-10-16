@@ -89,6 +89,11 @@ message containing only the code and problems plus an instruction to reply, so t
 explicit Human message carries it in `conversation_history`. There is still exactly one
 provider call per Human message and no automatic retry.
 
+Persistence requires additive migration `0074` (amendment A4-M): the database admits
+exactly one object-valued `failure` on a provider Turn's single `generating` -> `failed`
+transition, with every other field unchanged, and one assistant message on such a Turn.
+Failed Turns without `failure` still refuse assistant messages.
+
 ## Explicit uncertain-turn closure and read recovery
 
 Reuse owner/revision-checked turn cancel for accepted/generating Turns. A known unknown

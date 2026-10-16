@@ -220,6 +220,7 @@ class AnalystService:
                 result.response.interview,
                 actor_id=conversation.owner_id,
                 trace_id=trace,
+                normalize=True,
             )
             questions = ()
             proposal_id = proposal.id

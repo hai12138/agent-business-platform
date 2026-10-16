@@ -150,22 +150,26 @@ class ModelingService:
         *,
         actor_id: UUID,
         trace_id: UUID,
+        normalize: bool = False,
     ) -> Proposal:
+        """`normalize` is the Analyst-only A3 rewrite; direct proposals keep strict revisions."""
         with self.repository.transaction():
             current = self.get(business_id)
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
             try:
-                interview = normalize_interview(interview, current.blueprint, self._role_name)
+                if normalize:
+                    interview = normalize_interview(interview, current.blueprint, self._role_name)
                 candidate = self.provider.propose(current.blueprint, interview)
                 candidate = Blueprint.model_validate(candidate.model_dump())
             except ValidationError as error:
                 raise ModelingError(
                     "invalid_proposal", problems=validation_problems(error)
                 ) from error
-            candidate = next_artifact_revision(
-                candidate, tuple(r.blueprint for r in self.history(business_id))
-            )
+            if normalize:
+                candidate = next_artifact_revision(
+                    candidate, tuple(r.blueprint for r in self.history(business_id))
+                )
             self._validate_artifact_revision(business_id, candidate)
             if any(binding not in current.blueprint.bindings for binding in candidate.bindings):
                 raise ModelingError("proposal_cannot_confirm_binding")

@@ -210,6 +210,7 @@ class ProviderAnalystService:
                     result.response.interview,
                     actor_id=conversation.owner_id,
                     trace_id=trace,
+                    normalize=True,
                 )
             except RevisionConflict:
                 raise

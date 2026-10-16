@@ -30,13 +30,25 @@ rerun pending.**
   before typed validation) and `business/normalization.py` (owned BPMN subset, flow
   conditions stripped, timer literal pinned, `role_need` derived from referenced Roles,
   workflow revision bumped when reused with different content). Every rewrite is
-  idempotent and never adds a Role, user, field or action.
+  idempotent and never adds a Role, user, field or action. Only Analyst proposals
+  (`propose(..., normalize=True)`) are normalized; direct proposals keep the S2 rule
+  that a reused workflow revision is refused.
 - **A4 / A4b closed-loop failure.** The DSH validator returns completed-but-invalid text as
   structural `content_rejected`; the receipt stays `passed`. Content rejection and every
   non-revision propose `ModelingError` end the Turn `failed` with `failure:{code,problems}`
   and one assistant feedback message, which the next Human Turn carries in
   `conversation_history`. Messages never echo model values or union tags. No automatic
   retry; one provider call per Human message.
+- **A4-M persistence (amendment, approved 2026-10-16).** The first real-model rerun stranded
+  a U2 Turn in `generating` / `result_pending`: the failed-Turn transaction was refused by
+  the database. A disposable-PG test showed two guards in order — `0041`
+  `analyst_failure_guard` (failed payload must equal the generating payload, so `failure`
+  is refused) and `0035` `analyst_message_guard` (assistant messages only for `questions` /
+  `proposal`). Additive migration `0074` widens both to exactly one object-valued
+  `failure` on the provider Turn's single `generating` -> `failed` transition plus one
+  assistant feedback message; down refuses retained failures. Runner
+  `persistence/analyst_feedback_migrations.py`; tests in
+  `tests/test_analyst_provider_postgres.py`.
 
 Contracts: `contracts/business-analyst-core.v2.md`, `contracts/business-modeling.v2.md`,
 `contracts/dsh-model-host.v1.md`; baseline: `docs/baseline/ARCHITECTURE_BASELINE.md`.
@@ -64,6 +76,15 @@ rendered as an ordinary assistant message.
   `test_host_completed_invalid_content_fails_turn_with_structure_only_feedback` therefore
   did not run locally.
 - New `tests/test_analyst_autonomy.py` (12 test functions) and the updated continuation tests pass.
+- A4-M round, full API suite against the disposable PostgreSQL: 3 failures, none from this
+  CR. `test_local_test_admin_grant_plan` fails identically at `1720029`;
+  `test_local_acceptance_postgres` needs a private evidence file absent from the worktree.
+  The third, `test_workflow_revision_cannot_be_reused_for_different_artifact`, was a
+  regression from the A3 revision bump and is fixed by the Analyst-only `normalize` flag.
+  The three DSH integration files error without the OS isolation driver. Afterwards the
+  business, Analyst and runtime-modeling suites pass in full. The provider-Analyst PG
+  fixture admission now allows 16384 input bytes (was the shared ledger's 4096; the A2
+  context is about 4.5 KB); no assertion changed.
 
 ## Limitations
 

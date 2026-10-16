@@ -1,5 +1,18 @@
 # Platform identity migration
 
+## 0074 Analyst failed-Turn feedback
+
+CR-S6-ANALYST-AUTONOMY-001 amendment A4-M widens two guards and nothing else.
+`analyst_failure_guard` (0041) lets the one `generating` -> `failed` transition of a
+provider Turn add a single object-valued `failure`; a Turn that already has one, a
+non-object value or any other changed field is still refused. `analyst_message_guard`
+(0035) lets such a failed Turn receive one assistant message (the structure-only feedback
+the Human and the next Turn read; `UNIQUE (turn_id, role)` still bounds it). User
+messages and `questions` / `proposal` assistant messages keep the 0035 rule. Existing rows,
+payloads and hashes are unchanged. No grant, price, egress rule or admission is created.
+Only 0074 is applied explicitly. Down refuses a retained Turn failure or failed-Turn
+feedback and otherwise restores both 0035/0041 functions.
+
 ## 0073 Agent intent real provider
 
 CR-S6-AGENT-INTENT-REAL-001 widens the routing claim, assistant response and Agent TEST

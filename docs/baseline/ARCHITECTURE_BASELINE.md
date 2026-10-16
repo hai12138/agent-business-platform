@@ -7,7 +7,8 @@ checks. The Analyst context carries a non-authoritative Role catalog and version
 guidance; deterministic normalization fixes compile-only shapes without inventing Roles,
 users or actions. Completed invalid model text and rejected proposals end the Turn
 `failed` with structure-only problems fed back through conversation history; one provider
-call per Human message, no automatic retry. See `../../contracts/business-analyst-core.v2.md`
+call per Human message, no automatic retry. Additive migration 0074 (amendment A4-M) admits
+only that failure object and one feedback message. See `../../contracts/business-analyst-core.v2.md`
 and `../../contracts/business-modeling.v2.md`.
 
 CR-S6-ANALYST-CORE-002 separates Analyst capacity/maximum reasoning from published-Agent

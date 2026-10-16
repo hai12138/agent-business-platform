@@ -36,6 +36,9 @@ from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.capability.egress import EgressPolicy
+from agent_platform_api.persistence.analyst_feedback_migrations import (
+    AnalystFeedbackMigrationRunner,
+)
 from agent_platform_api.persistence.analyst_provider_migrations import (
     AnalystProviderMigrationRunner,
 )
@@ -118,6 +121,7 @@ def provider_case(analyst_lifecycle_database: str, ledger: Ledger) -> Iterator[C
             update={
                 "evidence": evidence,
                 "budget_reference": ResourceReference(resource_id=uuid4(), version="1"),
+                "max_input_bytes": 16384,
             }
         )
         admission = ProviderAdmission.model_validate(
@@ -847,3 +851,170 @@ def test_http_read_current_loss_is_not_model_failure(
     assert len(v.service.repository.messages(v.conversation)) == 1
     assert v.worker.run_once() == ()
     assert len(wire.requests) == 1
+
+
+def reject_content(v: Case, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_platform_api.analyst.domain import AnalystContentRejection
+    from agent_platform_api.business.problems import ModelingProblem
+    from agent_platform_api.provider_http import ProviderUsageResult
+
+    rejection = AnalystContentRejection(
+        code="schema",
+        problems=(
+            ModelingProblem(
+                path="interview.operations[0].assignment",
+                type="value_error",
+                message="Synthetic platform rule",
+            ),
+        ),
+    )
+    original = v.transport.run
+
+    def run(*args: object, **kwargs: object) -> ProviderUsageResult:
+        original(*args, **kwargs)
+        return ProviderUsageResult(rejection.model_dump(mode="json"), 1, 2, 3)
+
+    monkeypatch.setattr(v.transport, "run", run)
+
+
+def test_without_0074_failure_feedback_cannot_persist_and_turn_stays_generating(
+    provider_case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = provider_case
+    reject_content(v, monkeypatch)
+    with pytest.raises(psycopg.errors.CheckViolation, match="invalid Analyst failure transition"):
+        v.worker.run(v.conversation, v.turn)
+    retained = v.service.repository.turn(v.conversation, v.turn)
+    assert isinstance(retained, ProviderAnalystTurn) and retained.status == "generating"
+    receipt = v.ledger.repository.completion(retained.job.id)
+    assert receipt is not None and receipt.status == "passed"
+    assert len(v.service.repository.messages(v.conversation)) == 1
+
+
+def test_rejected_content_fails_turn_with_feedback_the_next_turn_reads(
+    provider_case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = provider_case
+    feedback = AnalystFeedbackMigrationRunner(v.ledger.source.source.dsn)
+    feedback.up()
+    reject_content(v, monkeypatch)
+    failed = v.worker.run(v.conversation, v.turn)
+    assert isinstance(failed, ProviderAnalystTurn) and failed.status == "failed"
+    assert failed.failure is not None and failed.failure.code == "analyst_output_schema"
+    assert failed.provider_result is None and failed.proposal_id is None
+    receipt = v.ledger.repository.completion(failed.job.id)
+    assert receipt is not None and receipt.status == "passed"
+    messages = v.service.repository.messages(v.conversation)
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert messages[-1].turn_id == v.turn
+    assert "interview.operations[0].assignment" in messages[-1].text
+    assert v.transport.sent == 1 and v.worker.run_once() == ()
+    secured = v.ledger.source.source.secured
+    with secured.access.authenticated("reader-token"):
+        next_turn = v.app.send(
+            v.conversation,
+            AnalystMessageRequest(
+                expected_conversation_revision=1,
+                expected_business_revision=1,
+                idempotency_key="after-feedback",
+                text="Please correct the listed problems and regenerate",
+            ),
+        )
+    assert next_turn.status == "accepted"
+    history = v.service.context(v.service.repository.get(v.conversation), next_turn.id)
+    assert messages[-1] in history.conversation_history
+    with pytest.raises(psycopg.errors.CheckViolation, match="retained Analyst failure feedback"):
+        feedback.down()
+
+
+def test_0074_still_refuses_assistant_text_on_a_failed_turn_without_failure(
+    provider_case: Case,
+) -> None:
+    from psycopg.types.json import Jsonb
+
+    from agent_platform_api.analyst.domain import AnalystMessage
+    from agent_platform_api.events.context import event_context
+
+    v = provider_case
+    feedback = AnalystFeedbackMigrationRunner(v.ledger.source.source.dsn)
+    feedback.up()
+    conversation = v.service.repository.get(v.conversation)
+    trace = uuid4()
+    with (
+        v.worker.access_repository.transaction(),
+        event_context(actor_id=conversation.owner_id, actor_kind="human", trace_id=trace),
+    ):
+        job = v.service.prepare(conversation, v.turn, v.admission.id, trace)
+        failed = v.service.fail(conversation, v.turn, job, trace)
+    assert failed.status == "failed" and failed.failure is None
+    forged = AnalystMessage(
+        id=uuid4(),
+        conversation_id=v.conversation,
+        turn_id=v.turn,
+        owner_id=conversation.owner_id,
+        role="assistant",
+        text="Forged feedback",
+        created_at=failed.updated_at,
+    )
+    with (
+        pytest.raises(psycopg.errors.CheckViolation, match="Analyst message source mismatch"),
+        psycopg.connect(v.ledger.source.source.dsn) as connection,
+    ):
+        connection.execute(
+            "INSERT INTO platform_business.analyst_messages "
+            "(id,conversation_id,turn_id,owner_id,role,payload) VALUES (%s,%s,%s,%s,%s,%s)",
+            (
+                forged.id,
+                forged.conversation_id,
+                forged.turn_id,
+                forged.owner_id,
+                forged.role,
+                Jsonb(forged.model_dump(mode="json")),
+            ),
+        )
+    assert len(v.service.repository.messages(v.conversation)) == 1
+    feedback.down()
+
+
+@pytest.mark.parametrize("forgery", ["text_failure", "changed_field", "after_failure"])
+def test_0074_failure_object_is_the_only_new_field_on_one_failure_transition(
+    provider_case: Case, forgery: str
+) -> None:
+    from psycopg.types.json import Jsonb
+
+    from agent_platform_api.analyst.domain import AnalystTurnFailure
+    from agent_platform_api.events.context import event_context
+
+    v = provider_case
+    feedback = AnalystFeedbackMigrationRunner(v.ledger.source.source.dsn)
+    feedback.up()
+    conversation = v.service.repository.get(v.conversation)
+    trace = uuid4()
+    with (
+        v.worker.access_repository.transaction(),
+        event_context(actor_id=conversation.owner_id, actor_kind="human", trace_id=trace),
+    ):
+        job = v.service.prepare(conversation, v.turn, v.admission.id, trace)
+        if forgery == "after_failure":
+            v.service.fail(conversation, v.turn, job, trace)
+    current = v.service.repository.turn(v.conversation, v.turn)
+    assert isinstance(current, ProviderAnalystTurn)
+    failure = AnalystTurnFailure(code="analyst_output_schema", problems=()).model_dump(mode="json")
+    payload = current.model_dump(mode="json") | {
+        "status": "failed",
+        "revision": current.revision + 1,
+        "failure": "Synthetic text" if forgery == "text_failure" else failure,
+    }
+    if forgery == "changed_field":
+        payload["proposal_id"] = str(uuid4())
+    with (
+        pytest.raises(psycopg.errors.CheckViolation, match="invalid Analyst failure transition"),
+        psycopg.connect(v.ledger.source.source.dsn) as connection,
+    ):
+        connection.execute(
+            "UPDATE platform_business.analyst_turns SET revision=%s,status='failed',payload=%s "
+            "WHERE id=%s",
+            (current.revision + 1, Jsonb(payload), current.id),
+        )
+    assert v.service.repository.turn(v.conversation, v.turn) == current
+    feedback.down()

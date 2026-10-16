@@ -5,7 +5,8 @@
 [CR-S6-ANALYST-AUTONOMY-001](tasks/S6-analyst-autonomy-implementation-20261016.md) A1–A4b
 are implemented on `codex/analyst-autonomy-20261016`: shared executable rules for propose,
 readiness and TEST compile, Role catalog and rule guidance in the Analyst context,
-deterministic normalization, and structured failed Turns with feedback. A5 (Designer deploy
+deterministic normalization, and structured failed Turns with feedback (persisted by
+additive migration 0074, amendment A4-M). A5 (Designer deploy
 and Business Role policy editor) is stopped pending a Frozen UI Rules extension. Known gap:
 the uncoached Wave-1 rerun decides whether the autonomy target is met.
 

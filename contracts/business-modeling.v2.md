@@ -74,10 +74,11 @@ process-key and engine-only checks stay at deployment. Read-only
 `GET /v1/businesses/{id}/executable-check` (modeling `read`) reports
 `{business_id,revision,executable,problem}` for the current Draft and creates no
 deployment or version. Modeling 422 bodies may add bounded `problems:[{path,type,message}]`.
-Proposal normalization keeps only platform-owned BPMN attributes/children, strips
+Analyst proposal normalization keeps only platform-owned BPMN attributes/children, strips
 sequence-flow conditions (routes are compiled from runtime targets), pins timers to the
 runtime literal, derives empty `role_need` from referenced Roles, and bumps a reused
-workflow revision whose content changed. Direct `save` still rejects reused revisions.
+workflow revision whose content changed. Direct `save` and direct `POST .../proposals`
+are not normalized and still reject reused revisions with `workflow_revision_reused`.
 
 No external engine/private types, SQL, credentials, scripts, new package or middleware appear
 in this contract. Retain old definitions and evidence on rollback; a v1-only reader must reject
