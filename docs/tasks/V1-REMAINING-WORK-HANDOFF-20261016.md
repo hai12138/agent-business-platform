@@ -165,6 +165,12 @@ Real Integration Pending / Blocked。
      - pytest 无数据库时 87 errors / 5 failed 为已知存量；
      - 判断标准是"没有新增失败"，新增任何一条都要报告。
    - **需要数据库的集成测试**：执行模型不读取 DSN 文件，标为"未运行"并说明原因。
+   - **执行模型的沙箱限制（2026-10-16 实测）**：执行模型的沙箱禁止监听本地端口和访问 Docker。
+     全量 pytest 在沙箱里会出现大量 `PermissionError` 和 `owned_fixture_docker_operation_failed`，
+     这些不是产品问题。因此：
+     - 执行模型只运行 ruff、mypy、卡内指定的单个测试文件和 Vitest；
+     - 全量 pytest 由评审者在核验时运行；
+     - 指定测试文件也出现上述沙箱错误时，标为"沙箱无法运行"，不要停止，交给评审者复跑。
 8. **交接格式**（EXECUTION_PROTOCOL 规定）：TASK / STATUS（只能是 `PASS`、`PASS_WITH_LIMITATIONS`、
    `FAIL`）/ BRANCH / COMMITS / 读过的来源 / 改动文件 / 验证命令与结果 / 冲突 / 限制 / NEXT READY。
 
