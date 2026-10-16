@@ -119,6 +119,7 @@ Real Integration Pending / Blocked。
 1. **一次会话只做一张卡。** 完成或停止后输出交接，不自动开始下一张。
 2. **开始前**：
    - 读 `AGENTS.md`、`docs/baseline/EXECUTION_PROTOCOL.md`、本卡"必读"列出的文件；
+   - 读 [`DEV-PITFALLS-AND-SOLUTIONS-20261016`](DEV-PITFALLS-AND-SOLUTIONS-20261016.md)，其中是已知问题与解决办法；
    - 运行 `git status --short`、`git branch --show-current`、`git log --oneline -5`；
    - 把已有改动记为受保护。
 3. **只改本卡"允许修改"列出的路径。** 需要改别的文件就停止，写 `STOP REPORT`：
