@@ -335,6 +335,9 @@ ln -s ../../../release-v1/apps/web/node_modules apps/web/node_modules
 
 ## 7. 执行方式：评审者出指令，Human 转交，执行模型执行
 
+> 2026-10-16 起由 [`RELEASE-V1-AUTOPILOT`](RELEASE-V1-AUTOPILOT.md) 取代：GPT 自行选卡、写卡，
+> 由闸门脚本代替评审者重跑检查。本节保留，作为历史做法与审查标准的参考。
+
 角色：
 - **评审者**（Cursor 中的较强模型）：写每一条指令；检查执行结果；决定是否合入 `release/v1` 并亲自合入；写下一条指令。
 - **Human**：把指令原样贴给执行模型；执行结束后告诉评审者"卡 <卡号> 执行完了"，并贴上执行模型的最后回复；

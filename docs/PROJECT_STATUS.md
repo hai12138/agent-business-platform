@@ -3,6 +3,8 @@
 Release line: `release/v1` (created 2026-10-16) is the single line for the final release. It
 is `codex/analyst-autonomy-20261016` merged with `codex/backend-closure-20261015`; see
 [`RELEASE-V1-BRANCH`](tasks/RELEASE-V1-BRANCH.md). It does not yet meet the release conditions.
+Work proceeds per [`RELEASE-V1-AUTOPILOT`](tasks/RELEASE-V1-AUTOPILOT.md): an ordered card queue,
+executor self-planning and an objective merge gate.
 
 Last reconciled: 2026-10-15 (backend closure review); dated records below are newer. V1 is in development and is not
 complete. Release scope and acceptance remain governed by `docs/baseline/V1_DOD.md`.
