@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXACT_SEMVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
 PYTHON_PIN = re.compile(r"^[A-Za-z0-9_.-]+(?:\[[^]]+\])?==[0-9][0-9A-Za-z.+-]*$")
 DIGEST_REFERENCE = re.compile(r"^[^\s]+:[^\s]+@sha256:[0-9a-f]{64}$")
+FLOWABLE_TABLE_REFERENCE = re.compile(r"(?<![A-Za-z0-9_])ACT_")
 
 
 class Report:
@@ -159,7 +160,10 @@ def validate() -> int:
         and not {".venv", "node_modules", "dist"}.intersection(path.parts)
     ]
     report.check(
-        all("ACT_" not in path.read_text(encoding="utf-8") for path in code_files),
+        all(
+            FLOWABLE_TABLE_REFERENCE.search(path.read_text(encoding="utf-8")) is None
+            for path in code_files
+        ),
         "production code has no Flowable ACT_* table references",
     )
 
