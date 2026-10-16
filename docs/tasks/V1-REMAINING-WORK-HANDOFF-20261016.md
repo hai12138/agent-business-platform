@@ -175,9 +175,9 @@ Real Integration Pending / Blocked。
 | ID | 决定 | 建议 |
 | --- | --- | --- |
 | D1 | 两套 Key reveal 实现保留哪套 | **已执行（2026-10-16，`bcdd68e`）**：保留当前运行的版本，未采用 `cc3a854` |
-| D2 | 旁支逐个处理 | 由卡 T0.1 出清单后决定 |
+| D2 | 旁支逐个处理 | **已决定**：7 个已被替代；其余 7 个（S7、安全元数据）暂不并入，保留旁支作参考 |
 | D3 | 发布线 | **已执行**：`release/v1` |
-| D4 | CR-S6-ANALYST-AUTONOMY-002（F9/F10/F11） | 批准 F9-A、F10-A、F11-A；另起 F10-B |
+| D4 | CR-S6-ANALYST-AUTONOMY-002（F9/F10/F11） | **已批准**：F9-A、F10-A、F11-A；F10-B 另起 CR 草稿 |
 | D5 | CR-BC-B04 catalog | 读 CR 后决定 |
 | D6 | CR-BC-B13 worker 公平性 | 读 CR 后决定 |
 | D7 | 知识引擎准入（GATE-DEP-01） | 需要 Human 选定制品与来源，执行模型不得编造版本或哈希 |

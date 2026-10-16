@@ -39,6 +39,15 @@ Side branches with commits not in `release/v1`:
 
 They may be superseded. Each needs a recorded keep/drop decision before any cherry-pick.
 
+**Decision D2 (2026-10-16, Human owner)** after
+[`SIDE-BRANCH-INVENTORY-20261016`](SIDE-BRANCH-INVENTORY-20261016.md):
+- the 7 superseded commits need no action;
+- the 7 open commits are **not merged** (S7 release governance `ec3ff0f`, `f5f21cd`,
+  `675d9cb`, `6865317`, `045eb37`; security metadata `7ee15ef`, `6b27386`).
+
+Their branches stay as reference only. S7 is designed and approved afresh in work package P4,
+and the release line's `S7-release-channel-design-20261010.md` stays `PROPOSED` until then.
+
 ## Validation at `bcdd68e`
 
 - **Web:** `eslint . --max-warnings 0`, `tsc --noEmit`, `vite build` pass; Vitest 136 files /

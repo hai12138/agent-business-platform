@@ -68,6 +68,15 @@ For each case:
 | `FAIL_COACH` | Progress only after forbidden coaching (record what was coached) |
 | `SKIP` | Blocked by unrelated platform gap (catalog B04, missing Key, etc.) |
 
+**Timer rule (CR-S6-ANALYST-AUTONOMY-002 F11-A, approved 2026-10-16).** A case whose brief
+requires a wait longer than 10 minutes scores `PASS (timer pending)` when all of these hold:
+- the frozen version compiles;
+- deployment and start succeed;
+- the instance reaches the timer wait with the duration the brief asked for.
+
+`PASS (timer pending)` counts as `PASS` for the primary metric. No engine timer may be
+manipulated.
+
 Primary metric for the 90% claim: share of Wave-1 cases with `PASS` under
 `role_ids_coached=false`. Secondary: rounds to first confirmable interview; rounds
 to `test_ready`; real call count; compile error codes seen.

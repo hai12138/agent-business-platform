@@ -1,7 +1,10 @@
 # CR-S6-ANALYST-AUTONOMY-002 — Wave-1 rerun findings 9–11
 
-Status: **PROPOSED 2026-10-16. Not approved.** No code, guidance, contract or protocol change
-is authorized until the Human owner approves named options below. Follows
+Status: **APPROVED 2026-10-16 by the Human owner: F9-A, F10-A, F11-A.** The Human also asked
+for F10-B to be drafted as its own CR; that is a draft only, with no runtime change approved.
+F11-B is not requested. Approval is limited to the options named here.
+- F11-A is applied to the Wave-1 scoring rules in `ANALYST-AUTONOMY-BASELINE-20261015.md`.
+- F9-A and F10-A are implemented by card T1.1 on a task branch from `release/v1`. Follows
 [`CR-S6-ANALYST-AUTONOMY-001`](CR-S6-ANALYST-AUTONOMY-001.md) and the Wave-1 rerun recorded in
 [`ANALYST-AUTONOMY-BASELINE-20261015`](ANALYST-AUTONOMY-BASELINE-20261015.md) (4/5 PASS,
 U5 PASS_DRAFT).
