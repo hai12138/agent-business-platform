@@ -780,7 +780,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if path == "/v1/businesses" and method in ("GET", "POST"):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/businesses/[^/]+(?:/(?:draft|revisions|readiness|dependencies|versions|proposals)"
+        r"/v1/businesses/[^/]+(?:/(?:draft|revisions|readiness|dependencies|executable-check"
+        r"|versions|proposals)"
         r"|/versions/[^/]+|/proposals/[^/]+|/resources/[^/]+)?",
         path,
     ):

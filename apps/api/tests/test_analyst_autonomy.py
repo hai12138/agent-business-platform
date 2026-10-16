@@ -17,6 +17,8 @@ from agent_platform_api.analyst.domain import (
 )
 from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES
 from agent_platform_api.analyst.normalization import normalize_response_payload
+from agent_platform_api.authorization import http
+from agent_platform_api.authorization.application import Operation
 from agent_platform_api.business.domain import Blueprint, Metadata, ResourceKind, RuntimeDefinition
 from agent_platform_api.business.errors import ModelingError
 from agent_platform_api.business.executable import draft_problem
@@ -295,6 +297,12 @@ def test_executable_check_reports_deploy_rules_for_current_draft() -> None:
     business = draft(modeling)
     check = modeling.executable_check(business)
     assert not check.executable and check.problem == "explicit runtime definition required"
+
+
+def test_executable_check_is_an_authorized_business_read_route() -> None:
+    path = f"/v1/businesses/{uuid4()}/executable-check"
+    assert http._route("GET", path, b"").operation is None
+    assert http._route("POST", path, b"").operation == Operation("unknown", "unknown")
 
 
 def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent() -> None:
