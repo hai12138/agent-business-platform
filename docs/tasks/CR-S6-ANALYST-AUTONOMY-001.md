@@ -1,6 +1,8 @@
 # CR-S6-ANALYST-AUTONOMY-001 — Analyst autonomy for unfamiliar Businesses (TEST)
 
-Status: **PROPOSED; not approved; not implemented.** Requested 2026-10-15 after
+Status: **APPROVED 2026-10-16 by the Human owner: A1, A2, A3, A4, A4b, A5.** Implementation
+on task branch `codex/analyst-autonomy-20261016` (from `codex/agent-intent-real-provider-20261015`
+@ `1720029`); approval is limited to the changes described below. Requested 2026-10-15 after
 [`LOCAL-CORE-CHAIN-RUN-20261015`](LOCAL-CORE-CHAIN-RUN-20261015.md) and the
 [`ANALYST-AUTONOMY-BASELINE-20261015`](ANALYST-AUTONOMY-BASELINE-20261015.md) audit:
 the local TEST chain can complete when a Human coaches Role IDs and compile rules, but
