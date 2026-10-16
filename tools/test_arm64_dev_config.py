@@ -19,6 +19,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(scope="module", autouse=True)
+def local_fixture_directory() -> None:
+    """The launcher accepts fixture files only beneath this worktree's .local."""
+    (ROOT / ".local").mkdir(mode=0o700, exist_ok=True)
+
+
 def fixture_environment(path: Path) -> dict[str, str]:
     values = {
         f"{prefix}_DB_{field}": "synthetic-test-only"
