@@ -7,7 +7,7 @@ A1, A2, A3, A4, A4b and A5. The CR and the Wave-1 baseline are recorded on
 `codex/analyst-autonomy-20261016` from `codex/agent-intent-real-provider-20261015` @ `1720029`.
 
 Status: **A1–A4b IMPLEMENTED; A5 STOPPED (needs a Frozen UI Rules extension); Wave-1
-rerun pending.**
+rerun on `d96c4e7`: 4/5 `PASS`, 1 `PASS_DRAFT` (was 0/5).**
 
 ## Implemented
 
@@ -90,4 +90,8 @@ rendered as an ordinary assistant message.
 
 - Guidance text is maintained next to the shared checker, not generated from it.
 - Historical Drafts are not rewritten; normalization applies to new proposals only.
-- The real-model Wave-1 rerun result is recorded in the baseline task document.
+- The real-model Wave-1 rerun result is recorded in the baseline task document. Open
+  findings there, not addressed here: readiness requires a status model that the
+  guidance does not mention (3/5 cases needed one extra generic round); runtime start
+  requires every required field, including fields only a later task edits (U5); a
+  7-day TEST timer cannot complete in-session.

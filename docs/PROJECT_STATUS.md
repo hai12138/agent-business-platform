@@ -7,8 +7,10 @@ are implemented on `codex/analyst-autonomy-20261016`: shared executable rules fo
 readiness and TEST compile, Role catalog and rule guidance in the Analyst context,
 deterministic normalization, and structured failed Turns with feedback (persisted by
 additive migration 0074, amendment A4-M). A5 (Designer deploy
-and Business Role policy editor) is stopped pending a Frozen UI Rules extension. Known gap:
-the uncoached Wave-1 rerun decides whether the autonomy target is met.
+and Business Role policy editor) is stopped pending a Frozen UI Rules extension. The
+uncoached Wave-1 rerun on `d96c4e7` scored 4/5 `PASS` and 1 `PASS_DRAFT` (baseline 0/5);
+open findings: status model required by readiness but absent from the guidance,
+start-time validation of task-only required fields, and long TEST timers.
 
 ## Current record — 2026-10-14
 
