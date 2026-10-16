@@ -46,6 +46,29 @@ any code, contract, migration or prompt change until Human approval of named opt
   (B20); no Business Role `business_capability` policy editor; model-policy binding is
   manual IDs.
 
+## Wave-1 evidence (2026-10-16)
+
+Uncoached real DeepSeek runs, 5 unfamiliar Businesses, 6 calls: **0/5 PASS**. Every
+round returned a complete, schema-shaped `interview` whose only defects were in
+`runtime_definition.human_tasks` (details in the baseline record):
+
+- 5/5: the first non-applicant task's `assignment` is invalid. The model has no user
+  or Role IDs, so no valid `designated` / `pool` / `rule_based` assignment exists for
+  it. A naive re-ask reproduced the same error (deterministic, not sampling noise).
+- 1/5: completion actions without `outcome` (validator-only rule).
+- 5/5: DSH content rejection (`invalid_content` → `provider_response_unproven`) left
+  the Turn `generating` + `unknown`, with no reason visible to the Human; each case
+  needed a manual cancel.
+
+Consequences for the options below: A2 (Role catalog + rule guidance) and/or A3
+(assignment derivation from Roles) is the first-order fix; A1 matters only after
+Drafts become schema-valid. A4 as written does not cover this case, because the
+rejection happens at the DSH content boundary before `propose`. **A4b (new, needs
+decision):** classify "transport complete, finish `stop`, content schema-invalid" as
+a failed Turn carrying structure-only validation paths (no body), instead of
+`unknown`. This touches the `business-analyst-core` unknown-outcome rule and needs
+explicit approval.
+
 ## Options
 
 **A1 — Align Draft gates with TEST compile (recommended).** Extract the executable
