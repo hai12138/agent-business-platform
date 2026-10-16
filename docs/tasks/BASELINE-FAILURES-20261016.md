@@ -170,3 +170,11 @@ ruff、mypy、Vitest 复用上次任务生成且本次确认可读的临时输�
 | B19 固定 TEST 管理员权限计划评审与集成复验 | `apps/api/tests/test_local_test_admin_grant_plan.py` | 本次未执行；权限计划选择交由独立评审，不从当前排除结果推断修复方案 |
 
 本卡只记录证据与分类，未修复代码、测试、配置或上述问题。
+
+## 8. 评审补充：S0 守卫失败的根因
+
+评审者按 `tools/validate_s0.py` 的扫描范围复现检查，在 `release/v1 @ fc80205` 只有一个命中：
+`apps/api/tests/test_dsh_composition.py:197` 的环境变量名 `DSH_ARTIFACT_MANIFEST`。
+`ARTIFACT_` 含子串 `ACT_`，守卫用的是子串匹配。没有任何文件引用 Flowable 的 `ACT_*` 表，
+因此这不是架构违规，而是守卫误报。修复方向是收紧匹配（只匹配独立出现的 Flowable 表名前缀），
+并为误报与真实命中各补一个测试；不得改名产品环境变量，也不得删除或放宽该检查。
