@@ -249,10 +249,8 @@ def test_repository_inspection_is_static_and_retains_qualification_and_x64_gaps(
     assert report["migrations"]["not_registered"] == [
         "migrations/platform/0060_local_notification_runtime.up.sql",
         "migrations/platform/0068_agent_delivery.up.sql",
-        "migrations/platform/0073_agent_intent_real_provider.up.sql",
-        "migrations/platform/0074_analyst_failed_turn_feedback.up.sql",
     ]
-    assert report["migrations"]["manifest_count"] == 68
+    assert report["migrations"]["manifest_count"] == 70
     assert report["migrations"]["latest_present"] == 74
     assert not report["migrations"]["manifest_mismatches"]
     assert set(report["source_projection_not_effective_compose"]["arm64_dev_core"]) == {

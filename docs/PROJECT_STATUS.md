@@ -258,8 +258,9 @@ The earlier real-test window is not automatically renewed.
 ## In development
 
 - Stages S1 to S5 and the S6 reuse-first V1 work are implemented in `apps/api`, `apps/web`,
-  `services/workflow-adapter` and `migrations/platform` (68 approved platform migrations for a
-  fresh install). Per-slice status lives in `docs/tasks/`.
+  `services/workflow-adapter` and `migrations/platform`. The fresh-install manifest registers
+  70 migrations after [T0.8](tasks/MIGRATION-MANIFEST-AUDIT-20261016.md); database validation of
+  that combined sequence remains pending. Per-slice status lives in `docs/tasks/`.
 - Domain, authorization, immutability and audit boundaries are broad and test-covered. Evidence
   is synthetic: real model, real channel, real external business systems and human visual
   approval remain pending.
