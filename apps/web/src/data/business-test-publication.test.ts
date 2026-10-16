@@ -47,7 +47,7 @@ it('never upgrades legacy authorization or unsupported field mappings', () => {
 });
 it('rejects undeclared task/action mappings and mismatched query/action kind', () => {
   const f = fixture('Action', 'approve');
-  expect(() => publicationMapping(f.version, id(4), 'task_action', 'unmodeled')).toThrow('Human Task');
+  expect(() => publicationMapping(f.version, id(4), 'task_action', 'unmodeled')).toThrow('人员任务');
   expect(() => publicationMapping(f.version, id(4), 'instances')).toThrow();
   expect(() => publicationMapping(f.version, id(4), 'start')).toThrow();
 });

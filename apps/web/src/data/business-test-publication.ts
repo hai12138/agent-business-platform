@@ -37,7 +37,7 @@ export interface BusinessActionReceipt {
 }
 export interface BusinessPublicationItem { publication: BusinessTestPublication; candidate: BusinessTestCandidate; selectable: boolean }
 const base = '/business-capability-publications';
-const invalid = () => new DataError('validation', '业务 TEST 回执来源、版本或证据关联无效；未确认成功。');
+const invalid = () => new DataError('validation', '业务测试环境回执来源、版本或证据关联无效；未确认成功。');
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   return value as Record<string, unknown>;
@@ -62,9 +62,9 @@ export function publicationMapping(version: BusinessVersion, capabilityId: strin
   const action = declaration.authorization_requirement.workflow_operation;
   if (!query && (operation === 'start' ? action !== 'start' : !action || action === 'start')) throw invalid();
   const task = operation === 'task' || operation === 'task_action';
-  if (task && !version.blueprint.runtime_definition?.human_tasks.some(node => node.node_id === nodeId && (operation !== 'task_action' || node.actions.some(item => item.action === action)))) throw new DataError('validation', '请选择冻结版本中声明了该动作的 Human Task 节点。');
+  if (task && !version.blueprint.runtime_definition?.human_tasks.some(node => node.node_id === nodeId && (operation !== 'task_action' || node.actions.some(item => item.action === action)))) throw new DataError('validation', '请选择冻结版本中声明了该动作的人员任务节点。');
   if (query && (declaration.input_fields.length || operation === 'instances' && declaration.output_fields.length)) throw new DataError('conflict', '当前查询映射不支持该声明的字段；请通过业务修订确认兼容契约。');
-  if (!query && declaration.output_fields.length) throw new DataError('conflict', '当前 Action 映射不支持业务输出字段；请通过业务修订确认兼容契约。');
+  if (!query && declaration.output_fields.length) throw new DataError('conflict', '当前操作映射不支持业务输出字段；请通过业务修订确认兼容契约。');
   return { business_id: platformId(version.business_id), business_version_id: platformId(version.id), capability_id: platformId(capabilityId), operation, node_id: task ? nodeId : null, task_action: operation === 'task_action' ? action as RuntimeActionName : null };
 }
 function decodeCandidate(value: unknown, version: BusinessVersion, mapping?: PublicationMapping): BusinessTestCandidate {
@@ -86,7 +86,7 @@ export function businessActionRecoveryFields(version: BusinessVersion, candidate
   const fields: RuntimeField[] = [];
   for (const id of candidate.declaration.input_fields) {
     const definitions = blueprint.fields.filter(field => field.id === id), definitionsUi = blueprint.ui_fields.filter(ui => ui.field_id === id);
-    if (definitions.length !== 1 || definitionsUi.length !== 1) throw new DataError('conflict', '冻结版本缺少唯一字段定义，无法安全恢复原 Action 输入。');
+    if (definitions.length !== 1 || definitionsUi.length !== 1) throw new DataError('conflict', '冻结版本缺少唯一字段定义，无法安全恢复原操作输入。');
     const field = definitions[0], ui = definitionsUi[0];
     if (!ui.visible || !ui.editable || field.source.kind !== 'PlatformOwned'
       || task && (!task.editable_field_ids.includes(id) || !!ui.node_ids?.length && !ui.node_ids.includes(task.node_id))) continue;
@@ -163,7 +163,7 @@ export class BusinessTestPublicationClient {
     return decodeTest(await this.transport.request(base + '/action-tests/' + platformId(intent.id) + '/evidence', 'POST', {}), candidate, intent.actor_id);
   }
   async publish(candidate: BusinessTestCandidate, confirmed: boolean) {
-    if (!confirmed) throw new DataError('validation', '请明确确认发布到 TEST。');
+    if (!confirmed) throw new DataError('validation', '请明确确认发布到测试环境。');
     return decodePublication(await this.transport.request(base + '/candidates/' + candidate.id + '/publish', 'POST', { confirmed: true }), candidate);
   }
   async read(publication: BusinessTestPublication, candidate: BusinessTestCandidate) {
@@ -172,7 +172,7 @@ export class BusinessTestPublicationClient {
     return result;
   }
   async disable(publication: BusinessTestPublication, candidate: BusinessTestCandidate, confirmed: boolean) {
-    if (!confirmed) throw new DataError('validation', '请明确确认停用此 TEST 发布。');
+    if (!confirmed) throw new DataError('validation', '请明确确认停用此测试环境发布。');
     const result = decodePublication(await this.transport.request(base + '/' + platformId(publication.id) + '/disable', 'POST', { confirmed: true }), candidate);
     if (result.id !== publication.id || result.test_id !== publication.test_id || result.enabled || result.revision < publication.revision) throw invalid();
     return result;
@@ -194,13 +194,13 @@ export class BusinessActionSubmission {
 }
 export function businessPublicationError(reason: unknown): string {
   if (reason instanceof HttpResponseError) {
-    if (reason.status === 401 || reason.status === 403) return '当前身份未获此项独立 TEST 权限或业务执行权限；未确认任何成功状态。';
+    if (reason.status === 401 || reason.status === 403) return '当前身份未获此项独立测试环境权限或业务执行权限；未确认任何成功状态。';
     if (reason.status === 409) return '前置条件不满足或修订已变化。请核对精确版本、目标修订、当前依赖和保留证据；输入已保留。';
-    if (reason.status === 503) return 'TEST 服务尚未装配，当前无法执行；请等待隔离运行环境就绪。';
+    if (reason.status === 503) return '测试环境服务尚未装配，当前无法执行；请等待隔离运行环境就绪。';
     if (reason.status === 404) return '目标记录不存在或已不可读取，请核对所属业务与版本。';
     if (reason.status === 422) return '提交字段不符合既有契约；请核对输入，未确认成功。';
   }
-  return reason instanceof DataError && reason.code !== 'network' ? reason.message : '未取得可信回执，结果待核实。Action 必须使用同一请求标识恢复，不得重新发起未知写入。';
+  return reason instanceof DataError && reason.code !== 'network' ? reason.message : '未取得可信回执，结果待核实。操作必须使用同一请求标识恢复，不得重新发起未知写入。';
 }
 
 /** Recovery contains opaque IDs and a one-way request fingerprint, never business fields/comments. */
@@ -226,7 +226,7 @@ export class BusinessActionRecoveryStore {
         result.intent = { id: platformId(intent.id), candidate_id: candidateId, digest: hash(intent.digest), actor_id: ownerId, command_id: platformId(intent.command_id), mode: 'candidate_test', request_hash: hash(intent.request_hash), trace_id: platformId(intent.trace_id), created_at: text(intent.created_at), input: { kind: input.kind, idempotency_key: result.key, ...(input.kind === 'task_action' ? { task_id: platformId(input.task_id) } : {}) } };
       }
       return result;
-    } catch { throw new DataError('conflict', '存在无法读取的 Action 恢复记录，请先核对服务端命令，禁止重新发起。'); }
+    } catch { throw new DataError('conflict', '存在无法读取的操作恢复记录，请先核对服务端命令，禁止重新发起。'); }
   }
   async retain(candidateId: string, ownerId: string, input: BusinessActionInput): Promise<BusinessActionRecovery> {
     const bytes = new TextEncoder().encode(canonical(normalizeInput(input)));
@@ -234,7 +234,7 @@ export class BusinessActionRecoveryStore {
     const fingerprint = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
     const key = normalizeInput(input).idempotency_key;
     const previous = this.read(candidateId, ownerId);
-    if (previous && (previous.key !== key || previous.fingerprint !== fingerprint)) throw new DataError('conflict', '恢复输入与原 Action 不一致；保留原请求标识，不发送新动作。请重新输入原目标、字段、修订和处理意见。');
+    if (previous && (previous.key !== key || previous.fingerprint !== fingerprint)) throw new DataError('conflict', '恢复输入与原操作不一致；保留原请求标识，不发送新动作。请重新输入原目标、字段、修订和处理意见。');
     const { fields: _fields, ...metadata } = normalizeInput(input);
     const { comment: _comment, ...safeMetadata } = metadata as typeof metadata & { comment?: string };
     void _fields; void _comment;

@@ -5,11 +5,11 @@ import type { BusinessVersion } from '../data/business-modeling-contract';
 import type { RuntimeField, TaskInteraction } from '../data/workflow-runtime-contract';
 import { RuntimeFields } from './RuntimeInteraction';
 import { BusinessActionTest, CandidateTest } from './RealBusinessPublication';
-import { BusinessActionRecoveryStore, BusinessTestPublicationClient, type BusinessActionInput, type BusinessTestCandidate } from '../data/business-test-publication';
+import { BusinessActionRecoveryStore, BusinessTestPublicationClient, type BusinessActionInput, type BusinessActionReceipt, type BusinessTestCandidate } from '../data/business-test-publication';
 import { accessToken } from '../data/access';
 import { HttpResponseError } from '../data/contracts';
 import { runtimeClient } from '../data/runtime-client';
-import { Button, Checkbox, Input, Select, Textarea } from '../ui/components';
+import { Alert, Button, Checkbox, Input, Select, Textarea } from '../ui/components';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => (() => void))[] }));
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useState: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = typeof initial === 'function' ? initial() : initial; return [h.slots[i], (value: unknown) => { h.slots[i] = value; }]; }, useRef: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = { current: initial }; return h.slots[i]; }, useEffect: (effect: () => () => void) => { h.effects.push(effect); }, useCallback: (callback: unknown) => callback }));
@@ -48,7 +48,7 @@ it('requires current target projection and explicit confirmation before an Actio
   const f = actionFixture(), initial = f.view(); mount();
   expect(button(initial, '读取目标与前置条件').props.disabled).toBe(true); expect(f.submit).not.toHaveBeenCalled();
   choose(initial, id(30)); click(f.view(), '读取目标与前置条件'); await flush();
-  expect(button(f.view(), '确认提交 Action 测试').props.disabled).toBe(true); expect(f.submit).not.toHaveBeenCalled();
+  expect(button(f.view(), '确认提交操作测试').props.disabled).toBe(true); expect(f.submit).not.toHaveBeenCalled();
 });
 it('blocks target from another Business Version without rendering executable inputs', async () => {
   const f = actionFixture(); f.read.mockResolvedValueOnce({ ...f.interaction, deployment: { ...f.interaction.deployment, version_id: id(99) } });
@@ -59,7 +59,7 @@ it('does not send an Action if the identity changes while fingerprint persistenc
   const f = actionFixture(); await ready(f);
   let resolve!: (value: ArrayBuffer) => void;
   vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(() => new Promise<ArrayBuffer>(done => { resolve = done; }));
-  click(f.view(), '确认提交 Action 测试'); await flush();
+  click(f.view(), '确认提交操作测试'); await flush();
   accessToken.accept('different-human', 600); resolve(new Uint8Array(32).buffer); await flush();
   expect(f.submit).not.toHaveBeenCalled();
 });
@@ -67,39 +67,39 @@ it('does not send an Action if its page unmounts during fingerprint persistence'
   const f = actionFixture(); await ready(f);
   let resolve!: (value: ArrayBuffer) => void;
   vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(() => new Promise<ArrayBuffer>(done => { resolve = done; }));
-  click(f.view(), '确认提交 Action 测试'); await flush(); cleanups.forEach(fn => fn()); resolve(new Uint8Array(32).buffer); await flush();
+  click(f.view(), '确认提交操作测试'); await flush(); cleanups.forEach(fn => fn()); resolve(new Uint8Array(32).buffer); await flush();
   expect(f.submit).not.toHaveBeenCalled();
 });
 it('makes accepted Action distinct from succeeded receipt and independent evidence', async () => {
-  const f = actionFixture(); await ready(f); click(f.view(), '确认提交 Action 测试');
+  const f = actionFixture(); await ready(f); click(f.view(), '确认提交操作测试');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
-  let markup = renderToStaticMarkup(f.view()); expect(markup).toContain('已受理不代表执行通过'); expect(markup).not.toContain('记录匹配 Action 测试证据');
+  let markup = renderToStaticMarkup(f.view()); expect(markup).toContain('已受理不代表执行通过'); expect(markup).not.toContain('记录匹配操作测试证据');
   const receipt = vi.spyOn(f.client, 'receipt').mockResolvedValue({ id: id(32), state: 'succeeded', revision: 2, target_id: id(33), error_code: null });
-  click(f.view(), '读取 Action 命令回执'); await flush();
-  markup = renderToStaticMarkup(f.view()); expect(markup).toContain('记录匹配 Action 测试证据'); expect(f.evidence).not.toHaveBeenCalled(); expect(receipt).toHaveBeenCalledOnce();
+  click(f.view(), '读取操作命令回执'); await flush();
+  markup = renderToStaticMarkup(f.view()); expect(markup).toContain('记录匹配操作测试证据'); expect(f.evidence).not.toHaveBeenCalled(); expect(receipt).toHaveBeenCalledOnce();
 });
 it('allows correcting a first definitive rejection without retaining a poisoned idempotency record', async () => {
   const f = actionFixture(); f.submit.mockRejectedValueOnce(new HttpResponseError(422, 'validation', 'invalid'));
-  await ready(f); click(f.view(), '确认提交 Action 测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  await ready(f); click(f.view(), '确认提交操作测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
   const view = f.view(); expect(elements(view).find(e => e.type === Select)?.props.disabled).toBe(false);
-  expect(button(view, '确认提交 Action 测试').props.disabled).toBe(true);
+  expect(button(view, '确认提交操作测试').props.disabled).toBe(true);
   expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)).toBeUndefined();
-  click(view, '重新核对当前目标'); await flush(); confirm(f.view()); click(f.view(), '确认提交 Action 测试');
+  click(view, '重新核对当前目标'); await flush(); confirm(f.view()); click(f.view(), '确认提交操作测试');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
   expect(f.submit.mock.calls[0][2].idempotency_key).not.toBe(f.submit.mock.calls[1][2].idempotency_key);
 });
 it('keeps an unknown request marker and replays the identical key after reload', async () => {
   const f = actionFixture(); f.submit.mockRejectedValueOnce(new Error('response lost'));
-  await ready(f); click(f.view(), '确认提交 Action 测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  await ready(f); click(f.view(), '确认提交操作测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
   const original = f.submit.mock.calls[0][2]; resetHooks(); const reloaded = f.view(); mount();
-  expect(renderToStaticMarkup(reloaded)).toContain('存在待核实的 Action 请求');
-  click(f.view(), '读取目标与前置条件'); await flush(); confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
+  expect(renderToStaticMarkup(reloaded)).toContain('存在待核实的操作请求');
+  click(f.view(), '读取目标与前置条件'); await flush(); confirm(f.view()); click(f.view(), '使用同一请求标识恢复操作');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); expect(f.submit.mock.calls[1][2]).toEqual(original);
 });
 it('recovers the accepted intent for read/evidence after refresh without a second Action POST', async () => {
-  const f = actionFixture(); await ready(f); click(f.view(), '确认提交 Action 测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
-  resetHooks(); const recovered = f.view(); mount(); expect(renderToStaticMarkup(recovered)).toContain('Action Intent');
-  expect(elements(recovered).some(e => e.type === Button && e.props.children === '确认提交 Action 测试')).toBe(false);
+  const f = actionFixture(); await ready(f); click(f.view(), '确认提交操作测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  resetHooks(); const recovered = f.view(); mount(); expect(renderToStaticMarkup(recovered)).toContain('操作意图');
+  expect(elements(recovered).some(e => e.type === Button && e.props.children === '确认提交操作测试')).toBe(false);
   expect(f.submit).toHaveBeenCalledOnce();
 });
 it('retains original task revision and confirmation metadata, never persisted business text', async () => {
@@ -113,18 +113,18 @@ it('retains original task revision and confirmation metadata, never persisted bu
 it('does not automatically repeat unknown Query; permits only explicit server-evidence publication', async () => {
   const current = candidate('Query'), client = new BusinessTestPublicationClient({ request: vi.fn() }), query = vi.spyOn(client, 'query').mockRejectedValue(new Error('lost')), publish = vi.spyOn(client, 'publish');
   const view = () => { h.cursor = 0; h.effects = []; return CandidateTest({ candidate: current, ownerId: owner, client, onChanged: vi.fn() }); };
-  const initial = view(); mount(); click(initial, '执行 Query 测试'); await flush();
-  const unknown = view(); expect(button(unknown, '执行 Query 测试').props.disabled).toBe(true); expect(query).toHaveBeenCalledOnce();
+  const initial = view(); mount(); click(initial, '执行查询测试'); await flush();
+  const unknown = view(); expect(button(unknown, '执行查询测试').props.disabled).toBe(true); expect(query).toHaveBeenCalledOnce();
   expect(renderToStaticMarkup(unknown)).toContain('当前合同没有测试证据读取接口');
-  expect(button(unknown, '确认 TEST 发布').props.disabled).toBe(true); confirm(unknown); expect(button(view(), '确认 TEST 发布').props.disabled).toBe(false); expect(publish).not.toHaveBeenCalled();
+  expect(button(unknown, '确认测试环境发布').props.disabled).toBe(true); confirm(unknown); expect(button(view(), '确认测试环境发布').props.disabled).toBe(false); expect(publish).not.toHaveBeenCalled();
 });
 it('never renders success after a rejected or malformed publication response', async () => {
   const current = candidate('Query'), client = new BusinessTestPublicationClient({ request: vi.fn() });
   vi.spyOn(client, 'query').mockResolvedValue({ id: id(8), candidate_id: current.id, digest: current.digest, state: 'passed', execution_ref: id(9), actor_id: owner, trace_id: id(6), created_at: now });
   vi.spyOn(client, 'publish').mockRejectedValue(new HttpResponseError(403, 'permission', 'denied'));
   const view = () => { h.cursor = 0; h.effects = []; return CandidateTest({ candidate: current, ownerId: owner, client, onChanged: vi.fn() }); };
-  const initial = view(); mount(); click(initial, '执行 Query 测试'); await flush(); confirm(view()); click(view(), '确认 TEST 发布'); await flush();
-  const html = renderToStaticMarkup(view()); expect(html).not.toContain('TEST 发布已读取确认'); expect(html).toContain('未获此项独立 TEST 权限');
+  const initial = view(); mount(); click(initial, '执行查询测试'); await flush(); confirm(view()); click(view(), '确认测试环境发布'); await flush();
+  const html = renderToStaticMarkup(view()); expect(html).not.toContain('测试环境发布已读取确认'); expect(html).toContain('未获此项独立测试环境权限');
 });
 
 it.each(['getItem', 'removeItem'] as const)('contains recovery storage %s failure after a rejected Action and preserves its original key', async method => {
@@ -135,15 +135,15 @@ it.each(['getItem', 'removeItem'] as const)('contains recovery storage %s failur
     restoreStorage = () => fault.mockRestore();
     throw new HttpResponseError(422, 'validation', 'invalid');
   });
-  await ready(f); click(f.view(), '确认提交 Action 测试');
+  await ready(f); click(f.view(), '确认提交操作测试');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
   const retained = f.view(), html = renderToStaticMarkup(retained);
-  expect(html).toContain('无法核对或清除 Action 恢复记录');
+  expect(html).toContain('无法核对或清除操作恢复记录');
   expect(html).not.toContain('private storage failure');
-  expect(html).not.toContain('Action Intent');
-  expect(html).not.toContain('命令状态：succeeded');
+  expect(html).not.toContain('操作意图');
+  expect(html).not.toContain('命令状态：已成功');
   expect(elements(retained).find(e => e.type === Select)?.props.disabled).toBe(true);
-  expect(button(retained, '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  expect(button(retained, '使用同一请求标识恢复操作').props.disabled).toBe(true);
   restoreStorage?.();
   const stored = new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner);
   expect(stored?.key).toBe(f.submit.mock.calls[0][2].idempotency_key);
@@ -175,7 +175,7 @@ async function lostTask(withField = true) {
   (elements(initial).find(element => element.type === Input)!.props.onChange as (event: unknown) => void)({ target: { value: id(30) } });
   click(f.view(), '读取目标与前置条件'); await flush();
   enterFields(f.view(), withField ? { [field.id]: 'original synthetic value' } : {}, 'original synthetic comment');
-  confirm(f.view()); click(f.view(), '确认提交 Action 测试');
+  confirm(f.view()); click(f.view(), '确认提交操作测试');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
   const original = structuredClone(f.submit.mock.calls[0][2]);
   resetHooks(); readTask.mockRejectedValue(new HttpResponseError(403, 'permission', 'current self task no longer readable'));
@@ -185,25 +185,25 @@ async function lostTask(withField = true) {
 it.each([true, false])('recovers original task request after current interaction 403 with fields=%s, preserving key/revision/comment', async withField => {
   const f = await lostTask(withField);
   const recovery = f.view(), markup = renderToStaticMarkup(recovery);
-  expect(markup).toContain('当前目标读取未通过'); expect(markup).toContain('原任务修订 4'); expect(markup).toContain('恢复原 Action 请求');
+  expect(markup).toContain('当前目标读取未通过'); expect(markup).toContain('原任务修订 4'); expect(markup).toContain('恢复原操作请求');
   expect(markup).not.toContain('runtime value never prefilled');
-  expect(button(recovery, '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  expect(button(recovery, '使用同一请求标识恢复操作').props.disabled).toBe(true);
   const projection = elements(recovery).find(element => element.type === RuntimeFields)!;
   expect(projection.props.values).toEqual({});
   expect((projection.props.fields as RuntimeField[]).map(field => field.value)).toEqual(withField ? [null] : []);
   enterFields(recovery, withField ? { [f.field.id]: 'original synthetic value' } : {}, 'original synthetic comment'); confirm(f.view());
-  click(f.view(), '使用同一请求标识恢复 Action');
+  click(f.view(), '使用同一请求标识恢复操作');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush();
   expect(f.submit.mock.calls[1][2]).toEqual(f.original);
-  expect(renderToStaticMarkup(f.view())).toContain('Action Intent');
+  expect(renderToStaticMarkup(f.view())).toContain('操作意图');
   expect(renderToStaticMarkup(f.view())).toContain('当前目标读取未通过');
   expect(f.evidence).not.toHaveBeenCalled();
 });
 it.each(['field', 'comment'] as const)('sends zero recovery POSTs for a changed original %s after current task 403', async change => {
   const f = await lostTask();
   enterFields(f.view(), { [f.field.id]: change === 'field' ? 'changed value' : 'original synthetic value' }, change === 'comment' ? 'changed comment' : 'original synthetic comment');
-  confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
-  await vi.waitFor(() => expect(renderToStaticMarkup(f.view())).toContain('恢复输入与原 Action 不一致'));
+  confirm(f.view()); click(f.view(), '使用同一请求标识恢复操作');
+  await vi.waitFor(() => expect(renderToStaticMarkup(f.view())).toContain('恢复输入与原操作不一致'));
   expect(f.submit).toHaveBeenCalledOnce();
   expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)?.key).toBe(f.original.idempotency_key);
 });
@@ -213,38 +213,38 @@ it.each(['missing', 'wrong_hash', 'missing_field'] as const)('keeps recovery clo
   else if (reason === 'wrong_hash') f.source.version!.integrity_hash = 'f'.repeat(64);
   else f.source.version!.blueprint.fields = [];
   const view = f.view(), markup = renderToStaticMarkup(view);
-  expect(markup).toContain('不能恢复 Action');
-  expect(elements(view).some(element => element.type === Button && element.props.children === '使用同一请求标识恢复 Action')).toBe(false);
+  expect(markup).toContain('不能恢复操作');
+  expect(elements(view).some(element => element.type === Button && element.props.children === '使用同一请求标识恢复操作')).toBe(false);
   expect(f.submit).toHaveBeenCalledOnce();
 });
 it.each([403, 409])('keeps recovery POST %s unknown and explicitly rechecks its original marker without current task access', async status => {
   const f = await lostTask();
   f.submit.mockRejectedValueOnce(new HttpResponseError(status, status === 403 ? 'permission' : 'conflict', 'revoked'));
-  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
+  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view()); click(f.view(), '使用同一请求标识恢复操作');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush();
   expect(f.submit.mock.calls[1][2]).toEqual(f.original);
-  const markup = renderToStaticMarkup(f.view()); expect(markup).toContain('未获此项独立 TEST 权限'); expect(markup).not.toContain('Action Intent'); expect(markup).not.toContain('命令状态：succeeded');
+  const markup = renderToStaticMarkup(f.view()); expect(markup).toContain('未获此项独立测试环境权限'); expect(markup).not.toContain('操作意图'); expect(markup).not.toContain('命令状态：已成功');
   expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)?.key).toBe(f.original.idempotency_key);
   expect(f.evidence).not.toHaveBeenCalled();
-  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  expect(button(f.view(), '使用同一请求标识恢复操作').props.disabled).toBe(true);
   click(f.view(), '重新核对当前目标'); await flush();
-  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  expect(button(f.view(), '使用同一请求标识恢复操作').props.disabled).toBe(true);
   const reads = f.readTask.mock.calls.length;
   click(f.view(), '重新核对原请求标识'); await flush();
   expect(f.readTask).toHaveBeenCalledTimes(reads); expect(f.submit).toHaveBeenCalledTimes(2);
-  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(false);
+  expect(button(f.view(), '使用同一请求标识恢复操作').props.disabled).toBe(false);
   expect(renderToStaticMarkup(f.view())).toContain('当前目标读取未通过');
-  click(f.view(), '使用同一请求标识恢复 Action'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(3)); await flush();
-  expect(f.submit.mock.calls[2][2]).toEqual(f.original); expect(renderToStaticMarkup(f.view())).toContain('Action Intent');
+  click(f.view(), '使用同一请求标识恢复操作'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(3)); await flush();
+  expect(f.submit.mock.calls[2][2]).toEqual(f.original); expect(renderToStaticMarkup(f.view())).toContain('操作意图');
   expect(f.evidence).not.toHaveBeenCalled();
 });
 it('keeps the rejected original request locked if its recovery marker cannot be reread', async () => {
   const f = await lostTask(); f.submit.mockRejectedValueOnce(new HttpResponseError(403, 'permission', 'revoked'));
-  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view()); click(f.view(), '使用同一请求标识恢复 Action');
+  enterFields(f.view(), { [f.field.id]: 'original synthetic value' }, 'original synthetic comment'); confirm(f.view()); click(f.view(), '使用同一请求标识恢复操作');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush();
   vi.spyOn(window.sessionStorage, 'getItem').mockImplementationOnce(() => { throw new Error('storage private detail'); });
   click(f.view(), '重新核对原请求标识'); await flush();
-  expect(button(f.view(), '使用同一请求标识恢复 Action').props.disabled).toBe(true);
+  expect(button(f.view(), '使用同一请求标识恢复操作').props.disabled).toBe(true);
   expect(renderToStaticMarkup(f.view())).not.toContain('storage private detail');
   expect(f.submit).toHaveBeenCalledTimes(2); expect(f.evidence).not.toHaveBeenCalled();
   expect(new BusinessActionRecoveryStore(window.sessionStorage).read(f.current.id, owner)?.key).toBe(f.original.idempotency_key);
@@ -256,7 +256,7 @@ it('does not POST a rebuilt recovery request after the Human changes during fing
   let resume!: () => void;
   const pause = new Promise<void>(resolve => { resume = resolve; });
   vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (algorithm, bytes) => { await pause; return realDigest(algorithm, bytes); });
-  click(f.view(), '使用同一请求标识恢复 Action'); await flush(); accessToken.accept('different-human', 600); resume();
+  click(f.view(), '使用同一请求标识恢复操作'); await flush(); accessToken.accept('different-human', 600); resume();
   await vi.waitFor(() => expect(crypto.subtle.digest).toHaveBeenCalledOnce()); await new Promise(resolve => setTimeout(resolve, 10));
   expect(f.submit).toHaveBeenCalledOnce();
 });
@@ -267,12 +267,47 @@ it('preserves the original confirmation after storage failure and same-page targ
     const fault = vi.spyOn(window.sessionStorage, 'removeItem').mockImplementation(() => { throw new Error('storage unavailable'); });
     restore = () => fault.mockRestore(); throw new HttpResponseError(422, 'validation', 'rejected');
   });
-  await ready(f); click(f.view(), '确认提交 Action 测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  await ready(f); click(f.view(), '确认提交操作测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
   const original = structuredClone(f.submit.mock.calls[0][2]); restore();
   click(f.view(), '重新核对当前目标'); await flush();
   const rechecked = f.view(), confirmation = elements(rechecked).find(element => element.type === Checkbox)!;
   expect(confirmation.props.checked).toBe(true); expect(confirmation.props.disabled).toBe(true);
-  expect(button(rechecked, '使用同一请求标识恢复 Action').props.disabled).toBe(false);
-  click(rechecked, '使用同一请求标识恢复 Action'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
+  expect(button(rechecked, '使用同一请求标识恢复操作').props.disabled).toBe(false);
+  click(rechecked, '使用同一请求标识恢复操作'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
   expect(f.submit.mock.calls[1][2]).toEqual(original);
+});
+
+it.each([
+  ['pending', '待处理', 'amber'],
+  ['dispatching', '派发中', 'amber'],
+  ['succeeded', '已成功', 'green'],
+  ['failed', '已失败', 'red'],
+  ['outcome_unknown', '结果未知', 'amber'],
+] as const)('localizes command state %s while preserving raw receipt, color and evidence admission', async (state, label, tone) => {
+  const f = actionFixture();
+  const receipt: BusinessActionReceipt = { id: id(32), state, revision: 2, target_id: id(30), error_code: state === 'failed' || state === 'outcome_unknown' ? 'synthetic_execution_unverified' : null };
+  const original = structuredClone(receipt), readReceipt = vi.spyOn(f.client, 'receipt').mockResolvedValue(receipt);
+  await ready(f); click(f.view(), '确认提交操作测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  click(f.view(), '读取操作命令回执'); await flush();
+  const tree = f.view(), alert = elements(tree).find(element => element.type === Alert && element.props.title === '命令状态：' + label);
+  expect(alert?.props.tone).toBe(tone);
+  expect(elements(tree).some(element => element.type === Button && element.props.children === '记录匹配操作测试证据')).toBe(state === 'succeeded');
+  expect(readReceipt).toHaveBeenCalledOnce(); expect(f.evidence).not.toHaveBeenCalled(); expect(f.submit).toHaveBeenCalledOnce();
+  const html = renderToStaticMarkup(tree); expect(html).toContain(id(32)); expect(html).toContain('修订 2'); expect(html).toContain(id(30));
+  if (receipt.error_code) expect(html).toContain('命令执行异常（错误码：synthetic_execution_unverified）');
+  if (state === 'outcome_unknown') expect(html).toContain('外部结果未知；必须先通过运行时核对，不可重新执行。');
+  expect(receipt).toEqual(original);
+});
+
+it.each([['passed', '已通过', 'green'], ['failed', '未通过', 'red']] as const)('localizes test evidence %s without changing explicit publication requirements', async (state, label, tone) => {
+  const current = candidate('Query'), client = new BusinessTestPublicationClient({ request: vi.fn() });
+  const evidence = { id: id(8), candidate_id: current.id, digest: current.digest, state, execution_ref: id(9), actor_id: owner, trace_id: id(6), created_at: now }, original = structuredClone(evidence);
+  const query = vi.spyOn(client, 'query').mockResolvedValue(evidence), publish = vi.spyOn(client, 'publish');
+  const view = () => { h.cursor = 0; return CandidateTest({ candidate: current, ownerId: owner, client, onChanged: vi.fn() }); };
+  const initial = view(); mount(); click(initial, '执行查询测试'); await flush();
+  const tree = view(), alert = elements(tree).find(element => element.type === Alert && element.props.title === (state === 'passed' ? '匹配执行证据已记录' : '测试未通过'));
+  expect(alert?.props.tone).toBe(tone); expect(renderToStaticMarkup(tree)).toContain(' · ' + label + '。测试不自动发布。');
+  expect(button(tree, '确认测试环境发布').props.disabled).toBe(true);
+  confirm(tree); expect(button(view(), '确认测试环境发布').props.disabled).toBe(state !== 'passed');
+  expect(publish).not.toHaveBeenCalled(); expect(query).toHaveBeenCalledOnce(); expect(evidence).toEqual(original);
 });
