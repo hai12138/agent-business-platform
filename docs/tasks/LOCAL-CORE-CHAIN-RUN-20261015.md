@@ -238,6 +238,10 @@ The Key did not need to be re-entered.
 
 - Agent conversation chain complete for local TEST through process end (`3d589ff5…`);
   optional: finish or leave the Action-test instance `9f60326f-…`.
+- Analyst autonomy: suite + PROPOSED CR in
+  [`ANALYST-AUTONOMY-BASELINE-20261015`](ANALYST-AUTONOMY-BASELINE-20261015.md) and
+  [`CR-S6-ANALYST-AUTONOMY-001`](CR-S6-ANALYST-AUTONOMY-001.md); Wave-1 real-model
+  baseline awaits Human re-login after the 2026-10-16 admission renewal/API restart.
 - Merge `codex/agent-intent-real-provider-20261015` and `codex/deepseek-connection-20261012`
   with this line as a separately authorized task.
 - Merge the two code lines (duplicate Key-reveal contract) as a later authorized task.
