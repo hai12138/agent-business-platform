@@ -10,6 +10,26 @@ the product goal is that ~90% of **unfamiliar** Businesses succeed through Analy
 dialogue with the admitted DSH stack without that coaching. This CR does not authorize
 any code, contract, migration or prompt change until Human approval of named options.
 
+**Amendment A4-M (APPROVED 2026-10-16 by the Human owner).** The Wave-1 rerun showed that
+the A4/A4b feedback message cannot be persisted: migration `0035`
+`analyst_message_guard` admits assistant messages only for `questions` / `proposal`
+Turns, so the failed-Turn transaction rolls back and the Turn stays `generating` /
+`result_pending`. Approved: one additive migration `0074` that also admits an assistant
+message for a provider Turn whose status is `failed` and whose payload carries a
+`failure`; a disposable-PG integration test; candidate rebuild, API restart and a full
+Wave-1 rerun from U1. The "no migration" statement under Impact is superseded only for
+this guard. Also approved for the rerun: pre-create 财务（虚构） for U2 (the brief
+names it; the Wave-1 setup table omitted it).
+
+**Amendment A4-M scope extension (APPROVED 2026-10-16 by the Human owner).** The
+disposable-PG test showed that the first rejection comes earlier: migration `0041`
+`analyst_failure_guard` requires a failed Turn payload to equal the generating payload
+except `status` / `revision` / `trace_id` / `updated_at`, so the A4 `failure` field is
+refused before the message guard runs. Approved: `0074` also widens
+`analyst_failure_guard` to admit exactly one object-valued `failure` on the single
+`generating` -> `failed` transition of a provider Turn that has none; every other field
+stays fixed. Down refuses a retained `failure` or failed-Turn feedback.
+
 ## Current sources
 
 - Analyst host system message and schema attachment:

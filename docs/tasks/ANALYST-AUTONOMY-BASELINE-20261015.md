@@ -6,7 +6,9 @@ error pastes. Target product claim (owner): ~90% of unfamiliar Businesses succee
 Analyst dialogue with the admitted DSH Agent engineering stack.
 
 Status: **WAVE 1 COMPLETE — autonomy 0/5** (2026-10-16). Every case stopped at the
-first Analyst round on Blueprint schema validation; see Results. Branch for records:
+first Analyst round on Blueprint schema validation; see Results. **Wave-1 rerun after
+CR-S6-ANALYST-AUTONOMY-001 A1–A4b: 4/5 `PASS`, 1 `PASS_DRAFT`** (2026-10-16); see
+Wave-1 rerun Results. Branch for records:
 `codex/backend-closure-20261015`.
 Operated runtime: local API candidate at `86dbf50` (Analyst profile
 `business-analyst-max/1` + Agent intent), Web on `tmp/web-release-1b16110`,
@@ -154,10 +156,60 @@ Wave-1 evidence (2026-10-16) confirms findings 1, 2 and 4 as the first blockers:
 
 See [`CR-S6-ANALYST-AUTONOMY-001`](CR-S6-ANALYST-AUTONOMY-001.md).
 
+## Wave-1 rerun Results (after CR-S6-ANALYST-AUTONOMY-001 A1–A4b)
+
+Same briefs, same protocol, `role_ids_coached=false`. Roles pre-created in the UI
+(U2 also needs 财务（虚构）, which the brief names but the suite table omitted; it was
+created and assigned before attempt 2). Roles bound only through the UI picker;
+freeze only through the Designer; TEST deploy, instance start and Human tasks through
+the signed-in page session (Web has no deploy button — B20).
+
+Attempt 1 ran on implementation `83d853e`: U1 `PASS` in 1 round; U2 stopped on a
+platform defect. The A4 failure transaction was rolled back by migration 0041
+`analyst_failure_guard` (rejects `payload.failure` on `generating → failed`) and
+0035 `analyst_message_guard` (rejects an assistant message on a failed Turn), so the
+Turn was stranded and cancelled by Human decision. Migration 0074 (Amendment A4-M
+and its approved scope extension) fixed both guards; the run was restarted from U1.
+
+Attempt 2 (scored) ran on implementation `d96c4e7` with 0074 applied to the local
+TEST platform DB:
+
+| ID | Score | Rounds | Real calls | Notes |
+| --- | --- | --- | --- | --- |
+| U1 | `PASS` | 2 | 2 | Round 1 Draft executable but no status model, so not `test_ready`. Round 2 generic Human message (freeze button disabled, check what is missing); Analyst found the empty status model itself. Instance reached terminal status. |
+| U2 | `PASS` | 2 | 2 | Round 1 failed visibly with persisted feedback (`invalid_proposal`, duplicate UI field). Round 2 was the UI-suggested reply verbatim; repaired. Approve path: manager pool approve → finance pool payment → completed. |
+| U3 | `PASS` | 2 | 2 | Same status-model gap and same generic round 2 as U1. Pool claim + approve → completed. |
+| U4 | `PASS` | 1 | 1 | Return/supplement path exercised: submit → claim + return → supplement → claim + approve → completed. |
+| U5 | `PASS_DRAFT` | 2 | 2 | Same status-model gap and round 2 as U1. Deploy succeeded, but start without fields was rejected `required_business_field`: the runtime requires every required field at start, including fields only the later task edits. An unscored operator start with fictional placeholders reached the 7-day timer (`running`, no open task); completion cannot be observed in-session and no engine timer manipulation was done. |
+
+Autonomy rate (Wave 1 `PASS` / attempted, uncoached): **4/5 (80%)**, up from 0/5.
+No case needed forbidden coaching, Role IDs or error pastes. Three cases needed one
+generic Human message with no rules, codes or IDs. Real calls: 9 in attempt 2, 3 in
+attempt 1. After the run: unfinished provider claims 0; the only `generating` Turns
+are the 4 historical 2026-10-14 Turns with unknown receipts (untouched).
+
+What the CR fixed, as observed: non-applicant assignment (A2 catalog + A3 derivation)
+no longer fails in any case; invalid content now fails the Turn with Human-visible,
+model-readable feedback, and the next round repairs it (A4/A4b + 0074); every
+frozen Draft compiled and deployed on first attempt (A1).
+
+Remaining findings (not fixed in this task):
+
+9. **Readiness needs a status model, but nothing tells the Analyst.** `test_ready`
+   requires non-empty `statuses`; the guidance only says "if statuses exist, exactly
+   one is initial", and propose/executable-check accept a Draft without statuses.
+   3/5 cases needed an extra round for this alone.
+10. **Start-time required fields.** Runtime start validates every `required` field,
+    so a required field that only a later task edits makes the Business unstartable
+    without placeholder data. Neither guidance, readiness nor executable-check
+    reports it.
+11. **Long timers are unobservable in TEST.** A `PT604800S` wait cannot complete
+    within a session; the protocol has no TEST timer-shortening rule.
+
 ## Next ready
 
-- Human approval or revision of CR-S6-ANALYST-AUTONOMY-001 (now with Wave-1
-  evidence: assignment expressibility first) before any code change.
-- After an approved fix, rerun Wave 1 unchanged (same briefs, uncoached), then
-  Wave 2 (gateway conditions, Capability nodes) — no prompt tuning per case.
+- Human decision on findings 9–11 (guidance rule and/or readiness alignment for the
+  status model; start-time vs task-time required fields; TEST timer policy) as a
+  separate Change Request; then rerun Wave 1 unchanged before Wave 2.
+- Human approval of `CR-S6-ANALYST-AUTONOMY-A5-UI` for the A5 Web items.
 - Do not treat Wave-1 as Production Ready evidence.
