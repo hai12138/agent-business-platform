@@ -89,12 +89,12 @@ export class PlatformService {
       const provider=await this.get('data-sources',String(record.fields.provider));
       if(provider.status!=='enabled'||!record.fields.input||!record.fields.output)throw new DataError('conflict','能力契约与 Provider Binding 尚未验证');
     }
-    if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个 Published Business Capability'); if (selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='business')) throw new DataError('conflict', '只能装配 Published Business Capability'); }
+    if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个已发布业务能力'); if (selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='business')) throw new DataError('conflict', '只能装配已发布业务能力'); }
     if(record.module==='agents'){
       const model=await this.get('models',String(record.fields.model));
-      if(model.status!=='enabled'||model.fields.type!=='Chat')throw new DataError('conflict','请绑定启用的 Chat 模型');
+      if(model.status!=='enabled'||model.fields.type!=='Chat')throw new DataError('conflict','请绑定启用的对话模型');
       const resources=[...await this.list('capabilities'),...await this.list('knowledge')];
-      if(record.links.some(id=>!resources.some(resource=>resource.id===id&&resource.status==='Published')))throw new DataError('conflict','Agent 存在缺失或未发布的依赖');
+      if(record.links.some(id=>!resources.some(resource=>resource.id===id&&resource.status==='Published')))throw new DataError('conflict','智能体存在缺失或未发布的依赖');
     }
     return this.repository(record.module).update({ ...record, status: 'Published', fields: { ...record.fields, version: String(record.fields.version ?? '1.0.0').replace('-draft',''), published_at: new Date().toISOString() } });
   }

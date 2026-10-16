@@ -262,11 +262,11 @@ async function productChecks(page) {
   await check('Agent capability provenance opens readonly contract', async () => {
     await page.goto('/agents/agent1/builder');
     const view = await page.observe();
-    assert(view.text.includes('Published Business Capability') && view.text.includes('Business'), 'Capability provenance must be visible.');
+    assert(view.text.includes('已发布业务能力') && view.text.includes('业务'), 'Capability provenance must be visible.');
     const label = view.controls.find(control => control.role === 'button' && control.name === '提交采购申请')?.name;
     assert(label, 'Readonly Capability contract action is missing.');
     await page.click(label);
-    await until(async () => (await page.observe()).text.includes('Published Business Capability（只读）'), 'readonly Capability dialog');
+    await until(async () => (await page.observe()).text.includes('已发布业务能力（只读）'), 'readonly Capability dialog');
     verify(await page.observe());
     await page.snapshot('agent-readonly-contract');
   }, page);

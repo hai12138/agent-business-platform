@@ -18,7 +18,7 @@ export class AgentWorkspaceService {
   }
   policyErrors(policy:AgentModelPolicy,platformPolicy?:RecordModel):Record<string,string> {
     const errors:Record<string,string>={};
-    for(const [key,label] of [['concurrency','并发'],['rpm','RPM'],['tpm','TPM'],['output','最大输出Token'],['context','最大上下文'],['dailyTokens','每日Token']] as const)if(!Number.isInteger(policy[key])||policy[key]<1)errors[key]=label+'必须为正整数';
+    for(const [key,label] of [['concurrency','并发'],['rpm','每分钟请求数'],['tpm','每分钟词元数'],['output','最大输出词元数'],['context','最大上下文'],['dailyTokens','每日词元数']] as const)if(!Number.isInteger(policy[key])||policy[key]<1)errors[key]=label+'必须为正整数';
     const ceiling=Number(platformPolicy?.fields.max_timeout);
     if(!Number.isFinite(ceiling)||ceiling<1)errors.platform='平台有效超时边界尚未确认';
     if(!Number.isInteger(policy.timeout)||policy.timeout<1||(Number.isFinite(ceiling)&&policy.timeout>ceiling))errors.timeout='请求超时必须为1–'+String(ceiling)+'秒';
@@ -33,7 +33,7 @@ export class AgentWorkspaceService {
   effectiveModelPolicy(record:RecordModel,platformPolicy?:RecordModel,deployment?:RecordModel):{base:AgentModelPolicy;override:Partial<AgentModelPolicy>;effective?:AgentModelPolicy;errors:Record<string,string>;source:'agent-policy'|'deployment-snapshot';sourceSummary:string} {
     let base=this.modelPolicy(record);const errors:Record<string,string>={};let override:Partial<AgentModelPolicy>={};
     if(deployment){
-      if(deployment.fields.agent!==record.id||deployment.fields.version!==record.fields.version)errors.deployment='部署必须引用当前固定 Agent Version';
+      if(deployment.fields.agent!==record.id||deployment.fields.version!==record.fields.version)errors.deployment='部署必须引用当前固定智能体版本';
       try {
         const snapshot:unknown=JSON.parse(String(deployment.fields.model_policy_snapshot??'null')),candidate:unknown=JSON.parse(String(deployment.fields.model_policy_override??'{}'));
         if(!snapshot||typeof snapshot!=='object'||Array.isArray(snapshot))throw new Error('missing snapshot');
@@ -45,11 +45,11 @@ export class AgentWorkspaceService {
       }catch{errors.snapshot='部署策略快照或覆盖来源不可验证';}
     }
     const effective={...base,...override};
-    for(const key of ['concurrency','rpm','tpm','timeout','output','context','retries','dailyTokens','monthlyBudget'] as const)if(override[key]!==undefined&&effective[key]>base[key])errors[key]='部署覆盖只能收紧 Agent 约束';
-    if(base.dataLocation==='local'&&effective.dataLocation!=='local'||!base.cloudFallback&&effective.cloudFallback)errors.dataLocation='部署覆盖不能放宽 Agent 数据出口边界';
+    for(const key of ['concurrency','rpm','tpm','timeout','output','context','retries','dailyTokens','monthlyBudget'] as const)if(override[key]!==undefined&&effective[key]>base[key])errors[key]='部署覆盖只能收紧智能体约束';
+    if(base.dataLocation==='local'&&effective.dataLocation!=='local'||!base.cloudFallback&&effective.cloudFallback)errors.dataLocation='部署覆盖不能放宽智能体数据出口边界';
     Object.assign(errors,this.policyErrors(effective,platformPolicy));
     const fixed=deployment?readReleaseSnapshot(deployment)?.agent:{id:record.id,version:String(record.fields.version??''),revision:record.revision};
-    const sourceSummary=fixed?'Agent '+fixed.id+' / v'+fixed.version+' / Revision '+fixed.revision:'部署来源快照待验证';
+    const sourceSummary=fixed?'智能体 '+fixed.id+' / v'+fixed.version+' / 修订 '+fixed.revision:'部署来源快照待验证';
     return {base,override,effective:Object.keys(errors).length?undefined:effective,errors,source:deployment?'deployment-snapshot':'agent-policy',sourceSummary};
   }
   async saveModelPolicy(record:RecordModel,policy:AgentModelPolicy) {
@@ -62,16 +62,16 @@ export class AgentWorkspaceService {
   }
   private async editable(record:RecordModel) {
     const current=await this.data.get('agents',record.id);
-    if(current.revision!==record.revision)throw new DataError('conflict','Agent基础修订已变化，请保留输入并重新确认');
-    if(current.status==='Published')throw new DataError('conflict','Agent Version已发布且不可修改，请创建新修订');
+    if(current.revision!==record.revision)throw new DataError('conflict','智能体基础修订已变化，请保留输入并重新确认');
+    if(current.status==='Published')throw new DataError('conflict','智能体版本已发布且不可修改，请创建新修订');
   }
   async selectBusinesses(record:RecordModel,businessIds:string[]) {
     await this.editable(record);
     const [businesses,caps,knowledge]=await Promise.all([this.data.list('businesses'),this.data.list('capabilities'),this.data.list('knowledge')]);
     const selected=businesses.filter(row=>businessIds.includes(row.id));
-    if(selected.length!==new Set(businessIds).size||selected.some(row=>row.status!=='Published'))throw new DataError('validation','只能选择已发布 Business 与明确版本');
+    if(selected.length!==new Set(businessIds).size||selected.some(row=>row.status!=='Published'))throw new DataError('validation','只能选择已发布业务与明确版本');
     const selectedCaps=caps.filter(cap=>selected.some(business=>cap.fields.business===business.id&&cap.fields.business_version===business.fields.version&&cap.fields.source_revision===business.revision)&&cap.status==='Published'&&cap.fields.scope==='business');
-    if(selected.some(business=>!selectedCaps.some(cap=>cap.fields.business===business.id)))throw new DataError('validation','业务尚无具备发布来源的 Published Business Capability');
+    if(selected.some(business=>!selectedCaps.some(cap=>cap.fields.business===business.id)))throw new DataError('validation','业务尚无具备发布来源的已发布业务能力');
     const required=[...new Set(selected.flatMap(business=>business.links.filter(id=>knowledge.some(item=>item.id===id&&item.status==='Published'))))];
     const oldRequired=stringList(record.fields.required_knowledge),extra=record.links.filter(id=>!oldRequired.includes(id)&&knowledge.some(item=>item.id===id));
     return this.data.save({...record,links:[...selectedCaps.map(cap=>cap.id),...new Set([...required,...extra])],fields:{...record.fields,business_ids:JSON.stringify([...new Set(businessIds)]),required_knowledge:JSON.stringify(required),router_confirmed:false,tests_passed:false}});
