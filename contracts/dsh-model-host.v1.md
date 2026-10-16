@@ -26,6 +26,10 @@ The claim supplies identity and purpose. Probe input is a short fixed text reque
 Analyst input includes the existing AnalystResponse JSON schema and is validated by
 that same Python type before Proposal generation. Draft changes still require the
 original Human confirmation and revision checks. No tools, retries or model fallback.
+Under CR-S6-ANALYST-AUTONOMY-001 the host-side validator also returns completed text
+that fails that type as the structural `content_rejected` outcome defined in
+`business-analyst-core.v2.md`; the platform fails the Turn instead of leaving an
+unknown result. The host bundle, IPC, secret boundary and accounting are unchanged.
 
 The frozen DSH public prepared.stream API constructs the request and consumes the
 response. Its internal wire is necessarily stream:true with include_usage:true;

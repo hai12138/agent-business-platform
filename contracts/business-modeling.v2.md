@@ -64,6 +64,21 @@ definition is not automatically executable because S2 modeling readiness passes.
 must independently validate executable semantics and authorization; no deployment endpoint is
 introduced in this checkpoint. Public lifecycle commands and live actor facts remain S3 work.
 
+CR-S6-ANALYST-AUTONOMY-001 narrows that gap without moving authority. One platform rule
+set (`business.executable`) now backs propose, readiness and TEST compile: graph/BPMN
+subset, capability-node bindings and Human Task actions/assignment. A proposal whose
+candidate Draft has a workflow and runtime definition violating it fails with
+`proposal_not_executable` and `problems`. Readiness adds fact `workflow/executable`
+(Confirmed or Conflict), so `test_ready` implies these rules. Plugin qualification,
+process-key and engine-only checks stay at deployment. Read-only
+`GET /v1/businesses/{id}/executable-check` (modeling `read`) reports
+`{business_id,revision,executable,problem}` for the current Draft and creates no
+deployment or version. Modeling 422 bodies may add bounded `problems:[{path,type,message}]`.
+Proposal normalization keeps only platform-owned BPMN attributes/children, strips
+sequence-flow conditions (routes are compiled from runtime targets), pins timers to the
+runtime literal, derives empty `role_need` from referenced Roles, and bumps a reused
+workflow revision whose content changed. Direct `save` still rejects reused revisions.
+
 No external engine/private types, SQL, credentials, scripts, new package or middleware appear
 in this contract. Retain old definitions and evidence on rollback; a v1-only reader must reject
 v2 instead of coercing it to v1. Runtime shutdown/rollback must never erase completed facts.

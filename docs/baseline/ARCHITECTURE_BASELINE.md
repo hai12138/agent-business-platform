@@ -1,5 +1,15 @@
 # Architecture Baseline
 
+CR-S6-ANALYST-AUTONOMY-001 (approved 2026-10-16) makes one platform executable rule set
+(`business.executable`) the shared gate for Analyst propose, readiness `test_ready` and
+TEST compile; deploy-time compile remains the authority and adds only plugin/process/engine
+checks. The Analyst context carries a non-authoritative Role catalog and versioned rule
+guidance; deterministic normalization fixes compile-only shapes without inventing Roles,
+users or actions. Completed invalid model text and rejected proposals end the Turn
+`failed` with structure-only problems fed back through conversation history; one provider
+call per Human message, no automatic retry. See `../../contracts/business-analyst-core.v2.md`
+and `../../contracts/business-modeling.v2.md`.
+
 CR-S6-ANALYST-CORE-002 separates Analyst capacity/maximum reasoning from published-Agent
 model policy limits. Pinned DSH receives bounded stream progress without synchronous
 full database checks per network chunk. Pre-dispatch/application authority, serialized

@@ -56,6 +56,39 @@ end that Turn as failed before persisting any Proposal. Retain the passed transp
 receipt and its metering, leave Draft unchanged, and permit a later explicit Human
 message. This does not relabel database, authority, revision or unknown failures.
 
+## Modeling assistance and structured Turn failure (CR-S6-ANALYST-AUTONOMY-001)
+
+Provider context /1 gains two optional, None-excluded fields that participate in the
+canonical hash: `role_catalog` (≤100 `{resource_id,version,name}` Business Roles the
+same search already exposes; sorted by id; no members, policies or grants) and
+`modeling_guidance:{version:"analyst-modeling-guidance/1",rules}` (platform rule text
+describing the compile-time BPMN/runtime constraints). Neither field is authority: the
+model still proposes, Python/domain validation still decides, and Roles absent from the
+catalog must become questions rather than invented IDs.
+
+Before typed validation the platform applies only deterministic, idempotent shape
+normalization to `set_runtime_definition.human_tasks` (null user list, redundant
+applicant flag, Role-scoped designation without users → `pool`, missing default
+completion, `confirmation`, outcome = action name, actor/assignment agreement, pool
+`claim`). It never adds a Role, user, field or action that the output did not reference.
+
+Completed model text that is not JSON or fails `AnalystResponse` becomes the validator
+outcome `{kind:"content_rejected",code:"invalid_json"|"schema",problems}`. Problems are
+≤20 `{path,type,message}`: sanitized structural path, Pydantic error type and platform
+template text; input values, union tags and unparsed values are never echoed. The DSH
+content state remains `analyst_valid` and the receipt `passed`, so the metered call is
+not reclassified as unknown. The Turn ends `failed` with
+`failure:{code:"analyst_output_invalid_json"|"analyst_output_schema",problems}`.
+
+Every non-revision `ModelingError` raised by propose (including `invalid_proposal`,
+`proposal_not_executable`, `proposal_has_no_changes`, `proposal_cannot_confirm_binding`)
+likewise ends the Turn `failed` with `failure:{code,problems}`, no Proposal and an
+unchanged Draft. `RevisionConflict`, authority, database and unknown completions keep
+their existing behavior. A failed Turn with `failure` also appends one assistant
+message containing only the code and problems plus an instruction to reply, so the next
+explicit Human message carries it in `conversation_history`. There is still exactly one
+provider call per Human message and no automatic retry.
+
 ## Explicit uncertain-turn closure and read recovery
 
 Reuse owner/revision-checked turn cancel for accepted/generating Turns. A known unknown
