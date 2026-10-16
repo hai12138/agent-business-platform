@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { relative, isAbsolute } from "node:path";
+import { dirname, join, relative, isAbsolute } from "node:path";
+import { createRequire } from "node:module";
 import { Agent } from "node:https";
 import { X509Certificate } from "node:crypto";
 import { URL, fileURLToPath } from "node:url";
@@ -7,6 +8,10 @@ import process from "node:process";
 import console from "node:console";
 import { createLogger, defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+
+// The pnpm store sits outside the app root; only the editor icon font is served from it.
+export const bpmnFontDirectory = join(dirname(realpathSync(createRequire(import.meta.url).resolve("bpmn-js/package.json"))),
+  "dist", "assets", "bpmn-font", "font");
 
 export const localOrigins = {
   web: "https://localhost:19443",
@@ -161,7 +166,7 @@ export function localConfig(cert, key) {
       host: "127.0.0.1", port: 19443, strictPort: true,
       allowedHosts: ["localhost"], cors: false,
       https: { cert, key, minVersion: "TLSv1.2" },
-      fs: { strict: true, allow: [fileURLToPath(new URL(".", import.meta.url))],
+      fs: { strict: true, allow: [fileURLToPath(new URL(".", import.meta.url)), bpmnFontDirectory],
         deny: ["**/.env*", "**/.local/**", "**/*.pem", "**/*.key", "**/.git/**"] },
       proxy: {
         "^/api(?:/|$)": {

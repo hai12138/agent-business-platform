@@ -1,5 +1,5 @@
 {
-  "source_commit": "903cf01d0e6fe1c9ac6b2566968771387c53e179",
+  "source_commit": "3add19e528ae2b67459988b12071e4657ad0c091",
   "text_encoding": "utf-8-lf",
   "migrations": [
     {
@@ -257,6 +257,22 @@
     {
       "path": "migrations/platform/0065_human_profile_metadata_revision.up.sql",
       "sha256": "605457a5e42b6e29afcfbda1d012467339fe9872ca811f540515b0d767dfa4c9"
+    },
+    {
+      "path": "migrations/platform/0069_model_registry_enable.up.sql",
+      "sha256": "bcfbff4561510c70d4b0cb3ac660ded40570615685b095dc6da193e56afe076d"
+    },
+    {
+      "path": "migrations/platform/0070_installation_admin.up.sql",
+      "sha256": "584e5380cdadc615b40b65cdaffaf1b02f45e9726ac09384c313786eedc2f515"
+    },
+    {
+      "path": "migrations/platform/0071_model_configuration_binding.up.sql",
+      "sha256": "71f9b4fd14b9d7f0a17c503dd0b01fc6920014ceb3fc3c3179dbdbcf302f0483"
+    },
+    {
+      "path": "migrations/platform/0072_encrypted_model_credentials.up.sql",
+      "sha256": "85ad1fc045b9c9cc0f2161770a1383c3e2f14d78c2b74ffedb1ff9110678f0d0"
     }
   ]
 }

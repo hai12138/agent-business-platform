@@ -1,5 +1,12 @@
 # Project Status
 
+Release line: `release/v1` (created 2026-10-16) is the single line for the final release. It
+is `codex/analyst-autonomy-20261016` merged with `codex/backend-closure-20261015`; see
+[`RELEASE-V1-BRANCH`](tasks/RELEASE-V1-BRANCH.md). It does not yet meet the release conditions.
+
+Last reconciled: 2026-10-15 (backend closure review); dated records below are newer. V1 is in development and is not
+complete. Release scope and acceptance remain governed by `docs/baseline/V1_DOD.md`.
+
 ## Analyst autonomy — 2026-10-16
 
 [CR-S6-ANALYST-AUTONOMY-001](tasks/S6-analyst-autonomy-implementation-20261016.md) A1–A4b
@@ -220,24 +227,50 @@ isolated PostgreSQL persistence remains a separate acceptance gap. Deployment an
 paid testing still require their bounded loading/window approval.
 The earlier real-test window is not automatically renewed.
 
-## Historical S0-00B2 snapshot (superseded as current status)
-
-### Completed foundations
+## Completed foundations
 
 - The Windows host and development tools have completed a read-only preflight.
 - The empty public GitHub repository was created manually and rechecked before local initialization.
 - The local repository has been initialized on `main` for the S0-00B2 baseline.
+- Phase 3 Technical Spike 2, Business Capability to DSH Runtime Adapter, completed on its isolated spike branch with verdict `PASS_WITH_LIMITATIONS`.
+- The Spike used a fresh repository-local checkout of official DSH `dsh-v0.1.6-alpha.2` at commit `ddefc45fbc7f8e46dd73185e68295696d1297887`; DSH Core remained unchanged.
+- The result validates an out-of-process, platform-owned adapter boundary only. It is not formal product implementation.
+- Phase 3 Technical Spike 3, Keycloak + Platform User + Casbin, completed in an independent experiment directory with verdict `PASS_WITH_LIMITATIONS`.
+- Keycloak `26.7.4` is pinned by immutable image digest; PyCasbin `1.43.0` is pinned by package hash and upstream commit. All 15 automated tests passed.
+- The result freezes the V1 authentication/identity/authorization responsibility boundary only. It is not formal product implementation.
 
-### Verification record at that time
+## In development
 
-- The first commit and push are verified during S0-00B2; the definitive result and commit SHA belong in the conversation report rather than this commit.
-- Browser automation still has a separate startup/ACL issue that has not been diagnosed in this task.
+- Stages S1 to S5 and the S6 reuse-first V1 work are implemented in `apps/api`, `apps/web`,
+  `services/workflow-adapter` and `migrations/platform` (68 approved platform migrations for a
+  fresh install). Per-slice status lives in `docs/tasks/`.
+- Domain, authorization, immutability and audit boundaries are broad and test-covered. Evidence
+  is synthetic: real model, real channel, real external business systems and human visual
+  approval remain pending.
+- The model configuration, encrypted TEST credential and default-off owner-only Key reveal
+  paths are implemented. Real Provider execution remains gated by its separate admission.
+
+## Known gaps
+
+The current end-to-end gap list is
+`docs/reviews/backend-closure-3add19e-20261015/REPORT.md` (items B01 to B19). In summary, with
+the default launch configuration the main product chain does not run end to end:
+
+- Workflow dispatch requires an explicit engine file and an admitted local Flowable.
+- Ordinary Agent routing, Analyst generation, capability runtime and event delivery are not
+  composed by default.
+- The resource catalog cannot satisfy every Test Ready dependency (CR proposed). v5 plugin
+  execution is approved but not implemented beyond its migration; Calendar remains blocked.
+- Migrations 0060 (local notification journal) and 0068 (Agent delivery) are committed and
+  tested on a disposable database but are not part of the fresh-install manifest yet. Agent
+  delivery has a default-off Query registration hook; no delivery worker or Gateway runs.
+- The knowledge engine, WeCom/Feishu channels, S7 release/PROD and full delivery orchestration
+  are not implemented or not admitted.
 
 ### Not started at that time
 
-- Detailed implementation planning
-- Dependency installation
-- Build and test setup
-- Frontend, backend, agent, or engine-integration development
+- S7 release channel and PROD promotion implementation
+- Real enterprise channel integration
+- Single-customer delivery orchestration, backup/restore and upgrade/rollback evidence
 
 This status file intentionally excludes computer names, personal filesystem paths, private email addresses, internal network details, credentials, and internal design material.
