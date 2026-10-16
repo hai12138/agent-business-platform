@@ -62,7 +62,7 @@ async function main(){
  await page.screenshot({path:path.join(folder,'B03-real-designer.png')});
  await page.getByRole('button',{name:'冻结用于测试',exact:true}).click();
  const frozen=page.getByRole('dialog',{name:'已冻结用于测试'});await frozen.waitFor();
- assert.match(await frozen.innerText(),/Frozen/);assert.match(await frozen.innerText(),/不是发布|不代表发布|未发布/);
+ assert.match(await frozen.innerText(),/已冻结 · 修订/);assert.match(await frozen.innerText(),/不是发布|不代表发布|未发布/);
  await page.screenshot({path:path.join(folder,'Frozen-result.png')});
  pass('Visible create -> proposal -> Human confirmation -> existing role -> schema -> immutable Frozen candidate');
  const businessId=new URL(page.url()).pathname.split('/')[2];
@@ -74,7 +74,7 @@ async function main(){
  await page.getByRole('link',{name:'版本',exact:true}).click();
  await page.getByRole('cell',{name:'已冻结',exact:true}).waitFor();
  pass('Frozen version is available in the existing version history without changing the Active Draft lifecycle');
- await page.getByRole('link',{name:'Designer',exact:true}).click();
+ await page.getByRole('link',{name:'业务设计器',exact:true}).click();
  await page.getByRole('tab',{name:'流程图',exact:true}).click();
  await page.locator('.bjs-powered-by').waitFor({state:'visible'});
  await page.getByRole('button',{name:'适应画布',exact:true}).click();

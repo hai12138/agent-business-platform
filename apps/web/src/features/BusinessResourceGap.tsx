@@ -11,7 +11,7 @@ export function BusinessResourceGap({record,open,onClose}:{record:RecordModel|un
   const sourceNode=String(record?.fields.gap_node??node?.id??'');
   const parameters=new URLSearchParams({business:record?.id??'',node:sourceNode,gap});
   return <Modal open={open} title={(record?.name??'业务')+'缺口补充'} onClose={onClose} footer={<><Button onClick={()=>navigate('/resources/capabilities?'+parameters.toString())}>查看已有候选能力</Button><Button variant="secondary" onClick={()=>navigate('/resources/capabilities?import=api&'+parameters.toString())}>导入补充API文档</Button></>}>
-    <Alert tone="amber" title={'来源：'+(record?.name??'当前业务')+' / '+String(record?.fields.gap_node_name??node?.name??'待确认节点')+' · Missing Dependency'}>此入口携带 Business 的明确缺口；独立数据接入入口不会自行推断业务需求。</Alert>
+    <Alert tone="amber" title={'来源：'+(record?.name??'当前业务')+' / '+String(record?.fields.gap_node_name??node?.name??'待确认节点')+' · 缺少依赖'}>此入口携带业务的明确缺口；独立数据接入入口不会自行推断业务需求。</Alert>
     <p className="spaced">所需输入：{String(record?.fields.gap_input??'需由业务负责人确认输入契约')}</p>
     <p className="spaced">标准输出：{String(record?.fields.gap_output??'需由业务负责人确认输出契约')}</p>
     <p className="spaced">{gap} · 候选接口验证前不满足生产要求。</p>

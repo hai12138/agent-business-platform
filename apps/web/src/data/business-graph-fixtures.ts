@@ -10,7 +10,7 @@ export const procurementGraphs:Record<'roles'|'capability'|'data',BlueprintGraph
     {id:'manager',nodeId:'manager',label:'总经理审批',kind:'task',tone:'blue',x:33,y:50,w:23,h:8},
     {id:'create-order',nodeId:'create-order',label:'创建采购订单',kind:'task',tone:'blue',x:55,y:65,w:24,h:8},
     {id:'exception',nodeId:'exception',label:'异常人工处理',kind:'task',tone:'red',x:78,y:44,w:21,h:8},
-    {id:'result',nodeId:'result',label:'记录 ERP 结果',kind:'task',tone:'purple',x:55,y:86,w:24,h:8},
+    {id:'result',nodeId:'result',label:'记录企业资源计划系统结果',kind:'task',tone:'purple',x:55,y:86,w:24,h:8},
     {id:'end',label:'完成',kind:'terminal',tone:'green',x:86,y:86,w:11,h:8}
   ],edges:[
     {id:'start-request',points:[[27,9],[33,9]]},
@@ -30,7 +30,7 @@ export const procurementGraphs:Record<'roles'|'capability'|'data',BlueprintGraph
     {id:'approval',nodeId:'department',label:'审批能力',kind:'group',tone:'purple',x:34,y:32,w:32,h:15},
     {id:'order',nodeId:'create-order',label:'创建订单能力',kind:'group',tone:'green',x:64,y:32,w:31,h:15},
     {id:'authorization',label:'全局角色与业务授权',kind:'resource',tone:'purple',x:6,y:65,w:31,h:15},
-    {id:'dependencies',label:'Enterprise Capability 与 Knowledge Version',kind:'resource',tone:'green',x:62,y:65,w:32,h:15}
+    {id:'dependencies',label:'企业能力与知识版本',kind:'resource',tone:'green',x:62,y:65,w:32,h:15}
   ],edges:[
     {id:'business-request',points:[[50,21],[50,26],[20.5,26],[20.5,32]]},
     {id:'business-approval',points:[[50,21],[50,32]]},
@@ -43,7 +43,7 @@ export const procurementGraphs:Record<'roles'|'capability'|'data',BlueprintGraph
     {id:'form',nodeId:'request',label:'业务资料表单',kind:'group',tone:'blue',x:5,y:6,w:32,h:15},
     {id:'approved',nodeId:'department',label:'已审批申请快照',kind:'group',tone:'purple',x:62,y:6,w:32,h:15},
     {id:'contract',nodeId:'create-order',label:'标准请求契约',kind:'group',tone:'blue',x:5,y:37,w:32,h:15},
-    {id:'mapping',nodeId:'create-order',label:'ERP API映射',kind:'group',tone:'green',x:62,y:37,w:32,h:15},
+    {id:'mapping',nodeId:'create-order',label:'企业资源计划系统 API 映射',kind:'group',tone:'green',x:62,y:37,w:32,h:15},
     {id:'event',nodeId:'result',label:'事件验签与去重',kind:'group',tone:'amber',x:5,y:68,w:32,h:15},
     {id:'result',nodeId:'result',label:'业务记录与结果',kind:'group',tone:'green',x:62,y:68,w:32,h:15}
   ],edges:[

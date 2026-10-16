@@ -64,7 +64,7 @@ async function main() {
     await openFreshProposal(page, '请给出提案');
     await page.getByRole('heading', { name: '当前定义' }).waitFor();
     await page.getByRole('heading', { name: '变更后' }).waitFor();
-    await page.getByText('仅更新当前 Active Draft', { exact: false }).waitFor();
+    await page.getByText('仅更新当前草稿', { exact: false }).waitFor();
     await page.screenshot({ path: path.join(evidence, 'diff.png') });
     await page.getByRole('button', { name: '拒绝', exact: true }).click();
     await page.getByRole('dialog', { name: '业务变更提案' }).waitFor({ state: 'hidden' });
@@ -82,7 +82,7 @@ async function main() {
     assert.equal(await freeze.isDisabled(), true);
     await page.getByRole('button', { name: 'Review', exact: true }).click();
     const shownRole = page.locator('h3', { hasText: '引用角色' }).locator('xpath=following-sibling::p[1]');
-    await shownRole.getByText('Needs Confirmation', { exact: true }).waitFor();
+    await shownRole.getByText('待确认', { exact: true }).waitFor();
     await page.getByRole('button', { name: '指定其他已有角色', exact: true }).click();
     const roleDialog = page.getByRole('dialog', { name: '指定已有业务角色' });
     const roleChoice = roleDialog.getByRole('radio', { name: /Existing reviewer/ });

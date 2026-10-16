@@ -5,6 +5,7 @@ import 'bpmn-js/dist/assets/diagram-js.css';
 import 'bpmn-js/dist/assets/bpmn-font/css/bpmn.css';
 import { Alert, Button } from '../ui/components';
 import { withBpmnDiagram } from '../data/bpmn-layout';
+import { translateBpmn } from './bpmn-translate';
 type Box = { x: number; y: number; width: number; height: number };
 type CanvasViewport = { zoom: (value?: string | number, center?: boolean) => number; resized: () => void; viewbox: (box?: Box) => Box & { inner: Box; outer: { width: number; height: number } } };
 type LabelBounds = Box;
@@ -36,7 +37,7 @@ export default function BpmnEditor({xml,readonly=false,onSave,onSelect}:{xml:str
   const selectRef=useRef(onSelect);selectRef.current=onSelect;
   useEffect(() => {
     if (!container.current) return;
-    const config = { container: container.current, additionalModules: [{ __init__: ['labelBoundsPadding'], labelBoundsPadding: ['type', LabelBoundsPadding] }], textRenderer: { defaultStyle: { fontFamily: getComputedStyle(container.current).fontFamily, fontSize: 12 }, externalStyle: { fontSize: 12 } } };
+    const config = { container: container.current, additionalModules: [{ __init__: ['labelBoundsPadding'], labelBoundsPadding: ['type', LabelBoundsPadding] }, { translate: ['value', translateBpmn] }], textRenderer: { defaultStyle: { fontFamily: getComputedStyle(container.current).fontFamily, fontSize: 12 }, externalStyle: { fontSize: 12 } } };
     const model = readonly ? new NavigatedViewer(config) : new Modeler(config);
     model.get<{on:(event:string,callback:(event:{element?:{id?:string}})=>void)=>void}>('eventBus').on('element.click',event=>{if(event.element?.id)selectRef.current?.(event.element.id);});
     instance.current = model; let active = true; let resize: ResizeObserver | undefined;
