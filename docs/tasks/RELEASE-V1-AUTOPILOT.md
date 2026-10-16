@@ -116,7 +116,7 @@
 
 | 卡号 | 内容 | 类型 | 依据与说明 |
 | --- | --- | --- | --- |
-| DEMO-0 | 中文术语表 | 需你批准 | DEMO-PREP §2。批准后写入 `docs/frontend/ZH-CN-GLOSSARY.md`，走闸门 |
+| DEMO-0 | 中文术语表 | 自动（已批准） | Human 2026-10-16 已批准“按推荐”，依据 DEMO-PREP §2；正式表见 [ZH-CN-GLOSSARY](../frontend/ZH-CN-GLOSSARY.md)，走闸门，完成仍按合并标记判定 |
 | DEMO-1 | 中文化：共享框架 | 自动 | DEMO-PREP §3 |
 | DEMO-2 | 中文化：业务 | 自动 | 同上 |
 | DEMO-3 | 中文化：智能体 | 自动 | 同上 |
