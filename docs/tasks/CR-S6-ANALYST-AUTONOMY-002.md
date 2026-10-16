@@ -132,3 +132,8 @@ drafted as their own CRs.
 - No full pytest run in the restricted execution sandbox; the reviewer owns that run.
   No rebuild, API restart or real model invocation occurred; those operations belong to T1.2.
   F10-B runtime semantics, migrations, permissions, dependencies and UI are unchanged.
+- Reviewer validation: commit `824bbe9`, merged to `release/v1` as `5c3bfb5`. Full pytest
+  outside the sandbox (`-m "not integration"`, no test database): 2674 passed, 26 skipped,
+  87 E, 5 F. The 68 unique failing IDs equal the `a635d4c` baseline in
+  [`BASELINE-FAILURES-20261016`](BASELINE-FAILURES-20261016.md); +6 passes are the new tests.
+- Not yet effective in the running API: needs T1.2 (candidate rebuild, restart, Wave-1 rerun).
