@@ -15,7 +15,7 @@ from agent_platform_api.provider_execution.service import ProviderExecutionServi
 
 from .domain import (
     AnalystError,
-    AnalystResponse,
+    AnalystOutcome,
     ProviderAnalystReceipt,
     ProviderAnalystResult,
     ProviderAnalystTurn,
@@ -88,7 +88,7 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                     business_id=turn.business_id,
                     eligibility=eligible,
                 )
-                response: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(
+                response: AnalystOutcome = TypeAdapter(AnalystOutcome).validate_python(
                     outcome.output
                 )
                 if outcome.receipt.evidence_kind is None:

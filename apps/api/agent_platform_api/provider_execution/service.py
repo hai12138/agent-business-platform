@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
 from agent_platform_api.agent.router import IntentClassification
-from agent_platform_api.analyst.domain import AnalystResponse
+from agent_platform_api.analyst.domain import AnalystOutcome
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import (
     AuthorizationContext,
@@ -445,7 +445,7 @@ class ProviderExecutionService:
                     raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
                 output: JsonValue = result.output
             elif result.content_kind == "analyst" and source != "agent_intent":
-                validated: AnalystResponse = TypeAdapter(AnalystResponse).validate_python(
+                validated: AnalystOutcome = TypeAdapter(AnalystOutcome).validate_python(
                     result.output
                 )
                 output = validated.model_dump(mode="json")

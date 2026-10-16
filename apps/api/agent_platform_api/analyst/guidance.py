@@ -1,0 +1,51 @@
+"""Versioned, Business-independent restatement of the platform TEST execution rules.
+
+Mirrors `business.executable` and the Blueprint validators; it carries no Business
+fact, Role, user or prompt-only product logic. Change the version with any rule.
+"""
+
+ANALYST_GUIDANCE_VERSION = "analyst-modeling-guidance/1"
+
+ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
+    "Operations replace whole sections. When the workflow or its handling changes, send both "
+    "set_workflow and set_runtime_definition with every node and every human task, and "
+    "increase workflow.revision.",
+    "BPMN: one bpmn:definitions root (xmlns:bpmn=http://www.omg.org/spec/BPMN/20100524/MODEL) "
+    "with exactly one bpmn:process containing only startEvent (exactly one), endEvent (one or "
+    "more), userTask, exclusiveGateway, intermediateCatchEvent (timer) and sequenceFlow. "
+    "Elements carry only id and name (flows also sourceRef and targetRef); sequenceFlow has "
+    "no children, never a conditionExpression.",
+    "workflow.nodes lists every BPMN node id once with its kind: startEvent=start, "
+    "endEvent=end, userTask=human_task, exclusiveGateway=gateway, "
+    "intermediateCatchEvent=timer. A timer node sets timer_duration_seconds and its BPMN "
+    "element holds one timerEventDefinition/timeDuration of exactly PT<seconds>S.",
+    "Every node except an end has an outgoing flow; start and timer nodes have exactly one; "
+    "the start has no incoming flow. "
+    "Every node is reachable from the start and reaches an end.",
+    "runtime_definition.human_tasks has exactly one entry per human_task node (node_id).",
+    "Assignment of work done by members of a Business Role: "
+    '{"mode":"pool","user_ids":[],"scope":{"role_ids":["<role_catalog resource_id>"]}}, '
+    'its actions begin with {"action":"claim","actor":"candidate"} and its completion '
+    'actions use actor "assignee". Never put Role IDs in user_ids and never invent user IDs.',
+    "A task handled by the person who started the Business (submit, supplement, withdraw): "
+    '{"mode":"designated","user_ids":[],"applicant":true} with completion actor "applicant".',
+    "Use only role_catalog entries for role_ids. If a needed Role is missing or ambiguous, "
+    "ask the Human (kind questions) to create or choose it instead of guessing.",
+    "Each human task needs at least one completion action (complete, submit, approve, reject "
+    "or return) and every completion action has a non-empty outcome.",
+    "Routing is decided by completion actions, never by BPMN expressions. A task with more "
+    "than one possible next node, directly or through the one exclusiveGateway that follows "
+    "it, sets target_node_id on every completion action, and together they cover every "
+    "outgoing target. An exclusiveGateway has exactly one incoming flow, from a human task "
+    "whose only outgoing flow leads to that gateway.",
+    "A return action sets target_node_id to a human_task (the supplement task) reachable as "
+    "a next node of the returning task, and that supplement task flows back for review.",
+    "Set role_need on every human_task node with a short description of who handles it; the "
+    "Human confirms and binds the Role after the proposal.",
+    "forbid_self_approval is true only when the Human asks that applicants cannot approve "
+    "their own request.",
+    "Fields use stable UUIDs; ui_fields reference existing field ids. If statuses exist, "
+    "exactly one is initial.",
+    "A prior assistant message may report platform problems with paths. Fix exactly those "
+    "problems in the next proposal and keep everything else unchanged.",
+)

@@ -31,6 +31,7 @@ from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import PolicySnapshot
 from agent_platform_api.business.errors import ModelingError, RevisionConflict
+from agent_platform_api.business.problems import ModelingProblem
 from agent_platform_api.business.proposals import Interview, SetMetadata
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.provider_boundary import ProviderBoundaryError
@@ -123,7 +124,37 @@ def test_invalid_blueprint_ends_failed_retains_passed_ledger_and_allows_new_turn
     assert case.modeling.get(conversation.business_id) == before
 
 
-@pytest.mark.parametrize("fault", ["storage", "authority", "revision", "other_domain", "unknown"])
+def test_every_domain_rejection_is_a_definite_failed_result_with_feedback(
+    runtime: MemoryRuntime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = runtime.case
+    conversation, turn = case.start_turn()
+    before = case.modeling.get(conversation.business_id)
+    missing_runtime_transport(runtime, monkeypatch)
+    problem = ModelingProblem(path="workflow", type="not_executable", message="pool requires claim")
+
+    def reject(*_args: object, **_kwargs: object) -> None:
+        raise ModelingError("proposal_not_executable", problems=(problem,))
+
+    monkeypatch.setattr(case.modeling, "propose", reject)
+    analyst = ProviderAnalystService(case.analyst.service, case.ledger)
+    runtime.run_analyst(case.registry_id, conversation.id, turn.id, case.actor, uuid4(), analyst)
+    retained = analyst.repository.turn(conversation.id, turn.id)
+    assert isinstance(retained, ProviderAnalystTurn) and retained.status == "failed"
+    assert retained.failure is not None and retained.failure.code == "proposal_not_executable"
+    assert retained.failure.problems == (problem,)
+    assert retained.proposal_id is None and retained.provider_result is None
+    receipt = case.ledger.completion(retained.job.id)
+    assert receipt is not None and receipt.status == "passed"
+    assert execution_status(retained, case.ledger).execution_state == "completed"
+    feedback = analyst.repository.messages(conversation.id)[-1]
+    assert feedback.role == "assistant" and feedback.turn_id == turn.id
+    assert "proposal_not_executable" in feedback.text and "pool requires claim" in feedback.text
+    assert case.modeling.get(conversation.business_id) == before
+    assert not case.state.data["proposals"] and runtime.wire.sent == 2
+
+
+@pytest.mark.parametrize("fault", ["storage", "authority", "revision", "unknown"])
 def test_only_exact_invalid_blueprint_is_a_definite_failed_result(
     runtime: MemoryRuntime, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -135,7 +166,6 @@ def test_only_exact_invalid_blueprint_is_a_definite_failed_result(
         "storage": DatabaseError("synthetic storage failure"),
         "authority": AccessDeniedError(),
         "revision": RevisionConflict(1, 2),
-        "other_domain": ModelingError("proposal_cannot_confirm_binding"),
         "unknown": RuntimeError("synthetic unclassified failure"),
     }[fault]
 

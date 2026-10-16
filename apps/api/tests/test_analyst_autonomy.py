@@ -1,0 +1,329 @@
+"""CR-S6-ANALYST-AUTONOMY-001: shared executable rules, normalization and failure feedback."""
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from dsh_integration_support import MemoryBusinessRepository, MemoryState
+
+from agent_platform_api.analyst.domain import (
+    AnalystContentRejection,
+    AnalystMessage,
+    ProviderAnalystContext,
+    StructuredInterview,
+    parse_analyst_output,
+)
+from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES
+from agent_platform_api.analyst.normalization import normalize_response_payload
+from agent_platform_api.business.domain import Blueprint, Metadata, ResourceKind, RuntimeDefinition
+from agent_platform_api.business.errors import ModelingError
+from agent_platform_api.business.executable import draft_problem
+from agent_platform_api.business.normalization import next_artifact_revision, owned_bpmn
+from agent_platform_api.business.proposals import Interview, SetRuntimeDefinition
+from agent_platform_api.business.readiness import evaluate
+from agent_platform_api.business.resources import (
+    RegistryResource,
+    ResourceResolver,
+    StaticResourceCatalog,
+)
+from agent_platform_api.business.service import ModelingService
+from agent_platform_api.runtime.compiler import compile_workflow
+
+BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL"
+ROLE = UUID("9c8cc796-e8ed-489a-ae70-b03aa2f759b5")
+
+
+def pool_interview(*, claim: bool = True, condition: bool = False) -> dict[str, Any]:
+    field = str(uuid4())
+    flow = (
+        '<sequenceFlow id="f2" sourceRef="review" targetRef="end">'
+        '<conditionExpression xsi:type="tFormalExpression" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${ok}</conditionExpression>'
+        "</sequenceFlow>"
+        if condition
+        else '<sequenceFlow id="f2" sourceRef="review" targetRef="end"/>'
+    )
+    actions = [{"action": "complete", "actor": "assignee", "outcome": "done"}]
+    if claim:
+        actions.insert(0, {"action": "claim", "actor": "candidate"})
+    return {
+        "kind": "interview",
+        "interview": {
+            "statement": "Synthetic pool review",
+            "operations": [
+                {
+                    "kind": "set_data_schema",
+                    "fields": [
+                        {
+                            "id": field,
+                            "name": "Reason",
+                            "field_type": "text",
+                            "source": {"kind": "PlatformOwned"},
+                        }
+                    ],
+                    "ui_fields": [{"field_id": field, "label": "Reason"}],
+                },
+                {
+                    "kind": "set_workflow",
+                    "value": {
+                        "id": str(uuid4()),
+                        "revision": 1,
+                        "bpmn_xml": f'<definitions xmlns="{BPMN}"><process id="p">'
+                        '<startEvent id="start"/><userTask id="review" name="Review"/>'
+                        '<endEvent id="end"/>'
+                        '<sequenceFlow id="f1" sourceRef="start" targetRef="review"/>'
+                        f"{flow}</process></definitions>",
+                        "nodes": [
+                            {"id": "start", "name": "Start", "kind": "start"},
+                            {"id": "review", "name": "Review", "kind": "human_task"},
+                            {"id": "end", "name": "End", "kind": "end"},
+                        ],
+                    },
+                },
+                {
+                    "kind": "set_runtime_definition",
+                    "value": {
+                        "human_tasks": [
+                            {
+                                "node_id": "review",
+                                "assignment": {
+                                    "mode": "pool",
+                                    "user_ids": [],
+                                    "scope": {"role_ids": [str(ROLE)]},
+                                },
+                                "actions": actions,
+                                "forbid_self_approval": False,
+                            }
+                        ],
+                        "status_mappings": [],
+                    },
+                },
+            ],
+        },
+    }
+
+
+def service() -> ModelingService:
+    catalog = StaticResourceCatalog(
+        (RegistryResource(id=ROLE, kind=ResourceKind.ROLE, name="值班审批人", version="1"),)
+    )
+    return ModelingService(MemoryBusinessRepository(MemoryState()), catalog=catalog)
+
+
+def draft(modeling: ModelingService) -> UUID:
+    return modeling.create(
+        Blueprint(
+            schema_version="4",
+            metadata=Metadata(name="Synthetic", purpose="Autonomy"),
+            runtime_definition=RuntimeDefinition(),
+        ),
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+    ).id
+
+
+def interview_of(payload: dict[str, Any]) -> Interview:
+    response = parse_analyst_output(json.dumps(payload))
+    assert isinstance(response, StructuredInterview)
+    return response.interview
+
+
+def test_role_designation_without_user_becomes_claimable_pool_with_named_outcomes() -> None:
+    payload = pool_interview(claim=False)
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["assignment"] = {"mode": "designated", "scope": {"role_ids": [str(ROLE)]}}
+    task["actions"] = [{"action": "approve", "actor": "candidate"}]
+    normalized = normalize_response_payload(payload)
+    assert normalized != payload and task["assignment"]["mode"] == "designated"
+    result = normalized["interview"]["operations"][2]["value"]["human_tasks"][0]
+    assert result["assignment"] == {
+        "mode": "pool",
+        "user_ids": [],
+        "scope": {"role_ids": [str(ROLE)]},
+    }
+    assert result["actions"] == [
+        {"action": "claim", "actor": "candidate"},
+        {"action": "approve", "actor": "assignee", "outcome": "approve"},
+    ]
+    assert normalize_response_payload(normalized) == normalized
+    assert str(ROLE) in json.dumps(normalized) and 'user_ids": ["' not in json.dumps(normalized)
+
+
+def test_unresolvable_assignment_is_never_invented() -> None:
+    payload = pool_interview()
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["assignment"] = {"mode": "designated", "user_ids": []}
+    rejected = parse_analyst_output(json.dumps(payload))
+    assert isinstance(rejected, AnalystContentRejection) and rejected.code == "schema"
+    assert [p.path for p in rejected.problems] == [
+        "interview.interview.operations[2].set_runtime_definition.value.human_tasks[0].assignment"
+    ]
+    assert "exactly one Human" in rejected.problems[0].message
+
+
+def test_applicant_task_keeps_applicant_actor_and_gets_default_completion() -> None:
+    payload = pool_interview()
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["assignment"] = {"mode": "designated", "user_ids": [], "applicant": True}
+    task["actions"] = []
+    interview = interview_of(payload)
+    operation = interview.operations[2]
+    assert isinstance(operation, SetRuntimeDefinition)
+    runtime = operation.value
+    assert runtime.human_tasks[0].actions[0].model_dump(exclude_none=True) == {
+        "action": "submit",
+        "actor": "applicant",
+        "outcome": "submit",
+        "confirmation": True,
+    }
+
+
+@pytest.mark.parametrize("text", ["not json", '{"kind":"questions","questions":[]}'])
+def test_rejection_carries_structure_only(text: str) -> None:
+    rejected = parse_analyst_output(text)
+    assert isinstance(rejected, AnalystContentRejection)
+    dumped = json.dumps(rejected.model_dump(mode="json"))
+    assert "not json" not in dumped
+    assert rejected.code == ("invalid_json" if text == "not json" else "schema")
+
+
+def test_rejection_messages_never_echo_model_tags_or_unparsed_values() -> None:
+    marker = "zz_model_marker_7f3"
+    payload = pool_interview()
+    payload["interview"]["operations"][0]["kind"] = marker
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["assignment"]["scope"]["role_ids"] = [marker]
+    rejected = parse_analyst_output(json.dumps(payload))
+    assert isinstance(rejected, AnalystContentRejection)
+    assert {problem.type for problem in rejected.problems} >= {"union_tag_invalid", "uuid_parsing"}
+    assert marker not in json.dumps(rejected.model_dump(mode="json"))
+
+
+def test_owned_bpmn_strips_flow_conditions_and_pins_timer_literal() -> None:
+    xml = (
+        f'<definitions xmlns="{BPMN}" xmlns:x="urn:x"><process id="p">'
+        '<startEvent id="s" x:form="a"/><intermediateCatchEvent id="t">'
+        "<timerEventDefinition><timeDuration>P7D</timeDuration></timerEventDefinition>"
+        '</intermediateCatchEvent><endEvent id="e"><documentation>d</documentation></endEvent>'
+        '<sequenceFlow id="f1" sourceRef="s" targetRef="t"><conditionExpression>${a}'
+        '</conditionExpression></sequenceFlow><sequenceFlow id="f2" sourceRef="t" targetRef="e"/>'
+        "</process></definitions>"
+    )
+    owned = owned_bpmn(xml, {"t": 604800})
+    assert "conditionExpression" not in owned and "documentation" not in owned
+    assert "urn:x" not in owned.split("<", 2)[2] and "PT604800S" in owned
+    assert owned_bpmn(owned, {"t": 604800}) == owned
+    clean = (
+        f'<definitions xmlns="{BPMN}"><process id="p"><startEvent id="s"/></process></definitions>'
+    )
+    assert owned_bpmn(clean) == clean
+
+
+def test_propose_normalizes_compile_only_shapes_and_derives_role_need() -> None:
+    modeling = service()
+    business = draft(modeling)
+    payload = pool_interview(claim=False, condition=True)
+    proposal = modeling.propose(
+        business, 1, interview_of(payload), actor_id=uuid4(), trace_id=uuid4()
+    )
+    candidate = proposal.proposed
+    assert (
+        candidate.workflow is not None and "conditionExpression" not in candidate.workflow.bpmn_xml
+    )
+    review = next(n for n in candidate.workflow.nodes if n.id == "review")
+    assert review.role_need == "由业务角色「值班审批人」处理"
+    assert [r.kind for r in candidate.requirements] == [ResourceKind.ROLE]
+    assert draft_problem(candidate) is None
+
+
+def test_propose_rejects_draft_that_cannot_compile_with_problem_detail() -> None:
+    modeling = service()
+    business = draft(modeling)
+    payload = pool_interview()
+    payload["interview"]["operations"][2]["value"]["human_tasks"][0]["actions"] = [
+        {"action": "claim", "actor": "candidate"},
+        {"action": "complete", "actor": "applicant", "outcome": "done"},
+    ]
+    with pytest.raises(ModelingError, match="^proposal_not_executable$") as rejected:
+        modeling.propose(business, 1, interview_of(payload), actor_id=uuid4(), trace_id=uuid4())
+    assert [(p.path, p.message) for p in rejected.value.problems] == [
+        ("workflow", "explicit handling completion required")
+    ]
+
+
+def test_readiness_test_ready_implies_shared_compile_rules() -> None:
+    modeling = service()
+    business = draft(modeling)
+    proposal = modeling.propose(
+        business, 1, interview_of(pool_interview()), actor_id=uuid4(), trace_id=uuid4()
+    )
+    blueprint = proposal.proposed
+    resolver = ResourceResolver(StaticResourceCatalog(()))
+    facts = {f.key: f for f in evaluate(blueprint, resolver).facts}
+    assert facts["workflow/executable"].state == "Confirmed"
+    data = blueprint.model_dump(mode="json")
+    data["runtime_definition"]["human_tasks"][0]["actions"] = [
+        {"action": "complete", "actor": "assignee", "outcome": "done"}
+    ]
+    broken = Blueprint.model_validate(data)
+    readiness = evaluate(broken, resolver)
+    executable = next(f for f in readiness.facts if f.key == "workflow/executable")
+    assert executable.state == "Conflict" and executable.detail == "pool requires explicit claim"
+    assert not readiness.test_ready and not readiness.design_ready
+    with pytest.raises(ValueError, match="pool requires explicit claim"):
+        compile_workflow(broken, "parity")
+
+
+def test_reused_workflow_revision_is_bumped_not_rejected() -> None:
+    modeling = service()
+    business = draft(modeling)
+    first = modeling.propose(
+        business, 1, interview_of(pool_interview()), actor_id=uuid4(), trace_id=uuid4()
+    ).proposed
+    changed = first.model_dump(mode="json")
+    changed["runtime_definition"]["human_tasks"][0]["forbid_self_approval"] = True
+    candidate = Blueprint.model_validate(changed)
+    bumped = next_artifact_revision(candidate, (first,))
+    assert bumped.workflow is not None and bumped.workflow.revision == 2
+    assert next_artifact_revision(first, (first,)) == first
+
+
+def test_executable_check_reports_deploy_rules_for_current_draft() -> None:
+    modeling = service()
+    business = draft(modeling)
+    check = modeling.executable_check(business)
+    assert not check.executable and check.problem == "explicit runtime definition required"
+
+
+def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent() -> None:
+    blueprint = Blueprint(metadata=Metadata(name="Synthetic", purpose="Hash"))
+    message = AnalystMessage(
+        id=uuid4(),
+        conversation_id=uuid4(),
+        turn_id=uuid4(),
+        owner_id=uuid4(),
+        role="user",
+        text="Synthetic",
+        created_at=datetime.now(UTC),
+    )
+    base = ProviderAnalystContext(
+        business_id=uuid4(),
+        business_revision=1,
+        authoritative_draft=blueprint,
+        message=message,
+        conversation_history=(message,),
+    )
+    assert {"role_catalog", "modeling_guidance"}.isdisjoint(base.model_dump(mode="json"))
+    with_catalog = ProviderAnalystContext.model_validate(
+        {
+            **base.model_dump(mode="json"),
+            "role_catalog": [{"resource_id": str(ROLE), "version": "1", "name": "值班审批人"}],
+            "modeling_guidance": {"rules": list(ANALYST_GUIDANCE_RULES)},
+        }
+    )
+    restored = ProviderAnalystContext.model_validate(with_catalog.model_dump(mode="json"))
+    assert restored == with_catalog and restored.role_catalog is not None
+    assert restored.modeling_guidance is not None
+    assert restored.modeling_guidance.version == "analyst-modeling-guidance/1"

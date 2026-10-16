@@ -1,19 +1,25 @@
 """Provider evidence joins the existing owner-bound Analyst lifecycle, never Business facts."""
 
 import json
+import re
 from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID, uuid4
 
+from agent_platform_api.business.domain import ResourceKind
 from agent_platform_api.business.errors import ModelingError, RevisionConflict
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
 
 from .domain import (
+    AnalystContentRejection,
     AnalystConversation,
     AnalystError,
     AnalystMessage,
     AnalystTurn,
+    AnalystTurnFailure,
+    CatalogRole,
+    ModelingGuidance,
     PendingAnalystProposal,
     ProviderAnalystContext,
     ProviderAnalystJob,
@@ -21,6 +27,7 @@ from .domain import (
     ProviderAnalystTurn,
     Questions,
 )
+from .guidance import ANALYST_GUIDANCE_RULES
 from .service import AnalystService
 
 
@@ -62,6 +69,7 @@ class ProviderAnalystService:
                     interview=proposal.interview,
                 )
                 break
+        roles = self.modeling.resolver.search(ResourceKind.ROLE, "").candidates
         return ProviderAnalystContext(
             business_id=business.id,
             business_revision=business.revision,
@@ -69,6 +77,11 @@ class ProviderAnalystService:
             message=messages[-1],
             conversation_history=messages,
             pending_proposal=pending,
+            role_catalog=tuple(
+                CatalogRole(resource_id=role.id, version=role.version, name=role.name[:200])
+                for role in sorted(roles, key=lambda role: str(role.id))[:100]
+            ),
+            modeling_guidance=ModelingGuidance(rules=ANALYST_GUIDANCE_RULES),
         )
 
     def prepare(
@@ -170,6 +183,19 @@ class ProviderAnalystService:
         business = self.modeling.get(conversation.business_id)
         if business.revision != turn.request.expected_business_revision:
             raise RevisionConflict(turn.request.expected_business_revision, business.revision)
+        if isinstance(result.response, AnalystContentRejection):
+            # The completed, metered output failed the platform validator; only its
+            # structural problems are retained for the Human and the next Turn.
+            return self.fail(
+                conversation,
+                turn_id,
+                turn.job,
+                trace,
+                AnalystTurnFailure(
+                    code="analyst_output_" + result.response.code,
+                    problems=result.response.problems,
+                ),
+            )
         if isinstance(result.response, Questions):
             questions, proposal_id, text = (
                 result.response.questions,
@@ -185,12 +211,19 @@ class ProviderAnalystService:
                     actor_id=conversation.owner_id,
                     trace_id=trace,
                 )
+            except RevisionConflict:
+                raise
             except ModelingError as error:
-                if type(error) is not ModelingError or error.args != ("invalid_proposal",):
-                    raise
-                # Domain validation rejected this exact output before storing a
-                # Proposal. The passed provider receipt remains accurate and intact.
-                return self.fail(conversation, turn_id, turn.job, trace)
+                # Domain rules rejected this exact output before storing a Proposal.
+                # The passed provider receipt remains accurate and intact.
+                code = str(error) if _CODE.fullmatch(str(error)) else "invalid_proposal"
+                return self.fail(
+                    conversation,
+                    turn_id,
+                    turn.job,
+                    trace,
+                    AnalystTurnFailure(code=code, problems=error.problems[:20]),
+                )
             questions, proposal_id, text = (), proposal.id, result.response.interview.statement
         now = datetime.now(UTC)
         completed = ProviderAnalystTurn.model_validate(
@@ -234,6 +267,7 @@ class ProviderAnalystService:
         turn_id: UUID,
         job: ProviderAnalystJob,
         trace: UUID,
+        failure: AnalystTurnFailure | None = None,
     ) -> ProviderAnalystTurn:
         job = ProviderAnalystJob.model_validate(job.model_dump())
         turn = self.repository.turn(conversation.id, turn_id)
@@ -241,13 +275,45 @@ class ProviderAnalystService:
             raise AnalystError("analyst_generation_correlation_conflict")
         if turn.status != "generating":
             return turn
-        failed = turn.model_copy(
-            update={
+        now = datetime.now(UTC)
+        failed = ProviderAnalystTurn.model_validate(
+            turn.model_dump()
+            | {
                 "status": "failed",
                 "revision": turn.revision + 1,
                 "trace_id": trace,
-                "updated_at": datetime.now(UTC),
+                "updated_at": now,
+                "failure": failure,
             }
         )
-        self.repository.save_turn(failed, turn.revision)
+        message = (
+            None
+            if failure is None
+            else AnalystMessage(
+                id=uuid4(),
+                conversation_id=conversation.id,
+                turn_id=turn.id,
+                owner_id=turn.owner_id,
+                role="assistant",
+                text=failure_text(failure),
+                created_at=now,
+            )
+        )
+        self.repository.save_turn(failed, turn.revision, message)
         return failed
+
+
+_CODE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
+
+
+def failure_text(failure: AnalystTurnFailure) -> str:
+    """Human-visible and next-Turn feedback; platform paths and rule text only."""
+    lines = [f"本轮生成未通过平台校验（{failure.code}），未产生提案。需要修正的问题："]
+    lines += [
+        f"- {problem.path or '(root)'}: {problem.message} [{problem.type}]"
+        for problem in failure.problems
+    ]
+    if not failure.problems:
+        lines.append("- (no structural detail)")
+    lines.append("请回复「按以上问题修正后重新生成」或补充说明，以开始新一轮。")
+    return "\n".join(lines)[:16000]

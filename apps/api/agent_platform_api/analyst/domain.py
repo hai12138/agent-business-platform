@@ -1,13 +1,17 @@
+import json
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Annotated, Literal, Protocol, Self
 from uuid import UUID
 
-from pydantic import Field, TypeAdapter, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from agent_platform_api.business.domain import Blueprint, Definition
 from agent_platform_api.business.errors import ModelingError
+from agent_platform_api.business.problems import ModelingProblem, validation_problems
 from agent_platform_api.business.proposals import Interview
+
+from .normalization import normalize_response_payload
 
 
 class AnalystError(ModelingError):
@@ -65,6 +69,47 @@ class StructuredInterview(Definition):
 
 
 AnalystResponse = Annotated[Questions | StructuredInterview, Field(discriminator="kind")]
+
+
+class AnalystContentRejection(Definition):
+    """Platform validator verdict on completed model text; carries no model content."""
+
+    kind: Literal["content_rejected"] = "content_rejected"
+    code: Literal["invalid_json", "schema"]
+    problems: tuple[ModelingProblem, ...] = Field(default=(), max_length=20)
+
+
+AnalystOutcome = Annotated[
+    Questions | StructuredInterview | AnalystContentRejection, Field(discriminator="kind")
+]
+
+
+def parse_analyst_output(text: str) -> Questions | StructuredInterview | AnalystContentRejection:
+    """Normalize and validate completed model text into a response or a structural rejection."""
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, RecursionError):
+        return AnalystContentRejection(code="invalid_json")
+    try:
+        return TypeAdapter(AnalystResponse).validate_python(normalize_response_payload(payload))
+    except ValidationError as error:
+        return AnalystContentRejection(code="schema", problems=validation_problems(error))
+
+
+class AnalystTurnFailure(Definition):
+    code: str = Field(min_length=1, max_length=80, pattern=r"^[a-z][a-z0-9_]*$")
+    problems: tuple[ModelingProblem, ...] = Field(default=(), max_length=20)
+
+
+class CatalogRole(Definition):
+    resource_id: UUID
+    version: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ModelingGuidance(Definition):
+    version: Literal["analyst-modeling-guidance/1"] = "analyst-modeling-guidance/1"
+    rules: tuple[str, ...] = Field(min_length=1, max_length=40)
 
 
 class AnalystConfirmationRequest(Definition):
@@ -208,6 +253,13 @@ class ProviderAnalystContext(Definition):
     pending_proposal: PendingAnalystProposal | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # Non-authoritative reference data: binding and confirmation remain Human actions.
+    role_catalog: tuple[CatalogRole, ...] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    modeling_guidance: ModelingGuidance | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def proposal_is_current_advice(self) -> Self:
@@ -256,7 +308,7 @@ class ProviderAnalystResult(Definition):
     job_id: UUID
     turn_id: UUID
     context_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    response: AnalystResponse
+    response: AnalystOutcome
     receipt: ProviderAnalystReceipt
     output_canonical: str = Field(min_length=1, max_length=327680)
 
@@ -299,17 +351,19 @@ class ProviderAnalystTurn(Definition):
     execution_kind: Literal["provider_execution"] = "provider_execution"
     provider_result: ProviderAnalystResult | None = None
     provider_result_canonical: str | None = Field(default=None, max_length=2097152)
+    failure: AnalystTurnFailure | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_evidence(self) -> Self:
-        import json
-
         from agent_platform_api.business.version import snapshot_hash
 
         result = self.provider_result
+        if self.failure is not None and self.status != "failed":
+            raise ValueError("analyst_provider_evidence_conflict")
         if self.status in ("questions", "proposal"):
             if (
                 result is None
+                or isinstance(result.response, AnalystContentRejection)
                 or result.job_id != self.job.id
                 or result.turn_id != self.id
                 or result.context_hash != self.job.context_hash

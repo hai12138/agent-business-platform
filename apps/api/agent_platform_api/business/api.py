@@ -13,7 +13,7 @@ from .errors import BusinessNotFound, ModelingError, RevisionConflict
 from .proposals import Interview, Proposal
 from .readiness import Dependency, Readiness, references
 from .resources import Resolution
-from .service import ModelingService
+from .service import ExecutableCheck, ModelingService
 from .version import BusinessVersion
 
 router = APIRouter(prefix="/v1/businesses", tags=["business-modeling"])
@@ -201,6 +201,13 @@ def readiness(business_id: UUID, app: ModelingDependency) -> Readiness:
     )
 
 
+@router.get("/{business_id}/executable-check", response_model=ExecutableCheck)
+def executable_check(business_id: UUID, app: ModelingDependency) -> ExecutableCheck:
+    return app.perform(
+        "read", business_id, lambda _actor, _trace: app.service.executable_check(business_id)
+    )
+
+
 @router.get("/{business_id}/dependencies", response_model=tuple[Dependency, ...])
 def dependencies(business_id: UUID, app: ModelingDependency) -> tuple[Dependency, ...]:
     return app.perform(
@@ -251,5 +258,8 @@ async def modeling_error(_request: Request, error: Exception) -> JSONResponse:
     if isinstance(error, BusinessNotFound):
         return JSONResponse(status_code=404, content={"code": "business_resource_not_found"})
     if isinstance(error, ModelingError):
-        return JSONResponse(status_code=422, content={"code": str(error)})
+        content: dict[str, object] = {"code": str(error)}
+        if error.problems:
+            content["problems"] = [problem.model_dump(mode="json") for problem in error.problems]
+        return JSONResponse(status_code=422, content=content)
     return JSONResponse(status_code=503, content={"code": "modeling_unavailable"})

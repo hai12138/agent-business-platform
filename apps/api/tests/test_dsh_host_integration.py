@@ -20,7 +20,11 @@ import pytest
 from dsh_integration_support import FIXTURE_KEY, FIXTURE_TOKEN, CountingTransport, IntegrationCase
 from pydantic import JsonValue, SecretStr
 
-from agent_platform_api.analyst.domain import AnalystConfirmationRequest, ProviderAnalystContext
+from agent_platform_api.analyst.domain import (
+    AnalystConfirmationRequest,
+    ProviderAnalystContext,
+    ProviderAnalystTurn,
+)
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
 from agent_platform_api.business.version import snapshot_hash
@@ -403,7 +407,7 @@ def test_host_complete_sse_does_not_wait_for_http_eof(
     assert transport.calls == transport.sent == plan.requests == 1
 
 
-@pytest.mark.parametrize("failure", ["missing-usage", "length", "invalid-schema"])
+@pytest.mark.parametrize("failure", ["missing-usage", "length"])
 def test_host_done_still_requires_dsh_usage_finish_and_analyst_schema(
     host_factory: HostFactory, failure: str
 ) -> None:
@@ -411,9 +415,7 @@ def test_host_done_still_requires_dsh_usage_finish_and_analyst_schema(
     conversation, turn = case.start_turn()
     original = case.modeling.get(conversation.business_id)
     plan = SocketPlan(
-        "invalid json"
-        if failure == "invalid-schema"
-        else '{"kind":"questions","questions":["Q?"]}',
+        '{"kind":"questions","questions":["Q?"]}',
         retain_http_tail=True,
         usage=failure != "missing-usage",
         finish_reason="length" if failure == "length" else "stop",
@@ -434,8 +436,38 @@ def test_host_done_still_requires_dsh_usage_finish_and_analyst_schema(
     assert (observation["content_state"], observation["usage_state"]) == {
         "missing-usage": ("analyst_valid", "unavailable"),
         "length": ("invalid", "reported"),
-        "invalid-schema": ("invalid", "reported"),
     }[failure]
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        ("invalid json", "analyst_output_invalid_json"),
+        ('{"kind":"questions","questions":[]}', "analyst_output_schema"),
+    ],
+)
+def test_host_completed_invalid_content_fails_turn_with_structure_only_feedback(
+    host_factory: HostFactory, content: str, code: str
+) -> None:
+    case = IntegrationCase()
+    conversation, turn = case.start_turn()
+    original = case.modeling.get(conversation.business_id)
+    plan = SocketPlan(content, retain_http_tail=True, usage=True, finish_reason="stop")
+    transport = host_factory(plan)
+    worker = case.analyst_worker(conversation, turn, case_transport(transport))
+    failed = worker.run(conversation.id, turn.id)
+    assert isinstance(failed, ProviderAnalystTurn)
+    assert failed.status == "failed" and failed.proposal_id is None
+    assert failed.failure is not None and failed.failure.code == code
+    assert case.modeling.get(conversation.business_id) == original
+    assert not case.state.data["proposals"]
+    assert failed.job is not None
+    receipt = case.ledger.completion(failed.job.id)
+    assert receipt is not None and receipt.status == "passed"
+    assistant = case.analyst.service.repository.messages(conversation.id)[-1]
+    assert assistant.role == "assistant" and assistant.turn_id == turn.id
+    assert content not in assistant.text
+    assert transport.calls == transport.sent == plan.requests == 1
 
 
 @pytest.mark.parametrize("suffix", [b"", b"data: [DONE]\r\r", b"data: [DONE]\ndata:\n\n"])

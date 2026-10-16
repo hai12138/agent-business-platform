@@ -11,6 +11,7 @@ from .domain import (
     ResourceReference,
     Workflow,
 )
+from .executable import draft_problem
 from .plugin_qualification import PluginQualificationPort
 from .resources import ResourceResolver
 
@@ -202,6 +203,15 @@ def evaluate(
         )
 
     fact("workflow", _connected_workflow(blueprint.workflow), "Connected, typed BPMN definition")
+    if blueprint.workflow is not None and blueprint.runtime_definition is not None:
+        problem = draft_problem(blueprint)
+        facts.append(
+            ReadinessFact(
+                key="workflow/executable",
+                state="Confirmed" if problem is None else "Conflict",
+                detail=problem or "TEST execution rules satisfied",
+            )
+        )
     fact("data_schema", bool(blueprint.fields), "Stable dynamic fields")
     fact("status_model", bool(blueprint.statuses), "Independent Business Status")
     if blueprint.workflow:

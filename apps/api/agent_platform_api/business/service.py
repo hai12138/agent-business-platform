@@ -1,12 +1,13 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from .domain import (
     Blueprint,
     Business,
     CapabilityDeclarationV4,
+    Definition,
     ModelingEvent,
     ResourceBinding,
     ResourceKind,
@@ -14,12 +15,22 @@ from .domain import (
     Revision,
 )
 from .errors import ModelingError, RevisionConflict
+from .executable import DeploymentNotReady, draft_problem, require_executable
+from .normalization import next_artifact_revision, normalize_interview
 from .plugin_qualification import PluginQualificationPort
+from .problems import ModelingProblem, validation_problems
 from .proposals import DeterministicProposalProvider, Interview, Proposal, ProposalProvider, diff
 from .readiness import DependencyImpact, Readiness, evaluate, references
 from .repository import BusinessRepository
 from .resources import ResourceCatalog, ResourceResolver, UnavailableResourceCatalog
 from .version import BusinessVersion, snapshot_hash
+
+
+class ExecutableCheck(Definition):
+    business_id: UUID
+    revision: int = Field(ge=1)
+    executable: bool = False
+    problem: str | None = None
 
 
 class ModelingService:
@@ -68,6 +79,20 @@ class ModelingService:
         with self.repository.transaction():
             return evaluate(
                 self.get(business_id).blueprint, self.resolver, self.plugin_qualification
+            )
+
+    def executable_check(self, business_id: UUID) -> "ExecutableCheck":
+        """Deploy-time TEST rules on the current Draft; no deployment or version row."""
+        with self.repository.transaction():
+            business = self.get(business_id)
+            try:
+                require_executable(business.blueprint, self.plugin_qualification)
+            except DeploymentNotReady as error:
+                return ExecutableCheck(
+                    business_id=business_id, revision=business.revision, problem=str(error)
+                )
+            return ExecutableCheck(
+                business_id=business_id, revision=business.revision, executable=True
             )
 
     def freeze(
@@ -131,13 +156,27 @@ class ModelingService:
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
             try:
+                interview = normalize_interview(interview, current.blueprint, self._role_name)
                 candidate = self.provider.propose(current.blueprint, interview)
                 candidate = Blueprint.model_validate(candidate.model_dump())
             except ValidationError as error:
-                raise ModelingError("invalid_proposal") from error
+                raise ModelingError(
+                    "invalid_proposal", problems=validation_problems(error)
+                ) from error
+            candidate = next_artifact_revision(
+                candidate, tuple(r.blueprint for r in self.history(business_id))
+            )
             self._validate_artifact_revision(business_id, candidate)
             if any(binding not in current.blueprint.bindings for binding in candidate.bindings):
                 raise ModelingError("proposal_cannot_confirm_binding")
+            problem = draft_problem(candidate)
+            if problem is not None:
+                raise ModelingError(
+                    "proposal_not_executable",
+                    problems=(
+                        ModelingProblem(path="workflow", type="not_executable", message=problem),
+                    ),
+                )
             proposal = Proposal(
                 id=uuid4(),
                 business_id=business_id,
@@ -247,6 +286,10 @@ class ModelingService:
                 return current
             self._validate_artifact_revision(business_id, blueprint)
             return self.repository.save(business_id, expected, blueprint, actor_id, trace_id)
+
+    def _role_name(self, role_id: UUID) -> str | None:
+        resource = self.resolver.existing(ResourceKind.ROLE, role_id).resource
+        return resource.name if resource is not None else None
 
     def _validate_artifact_revision(self, business_id: UUID, blueprint: Blueprint) -> None:
         workflow = blueprint.workflow
