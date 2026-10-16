@@ -282,8 +282,8 @@ async function productChecks(page) {
     await page.click(workspace.name);
     const view = await page.observe();
     assert(!view.controls.some(control => /设计系统|交互预览场景|模板市场/.test(control.name)));
-    assert(view.controls.some(control => control.name === 'Agent Portal'));
-    assert(view.controls.some(control => control.name === '全局 My Work'));
+    assert(view.controls.some(control => control.name === '智能体门户'));
+    assert(view.controls.some(control => control.name === '全局我的工作'));
     verify(view);
   }, page);
   await check('eight primary menus navigate through visible links', async () => {

@@ -38,7 +38,7 @@ describe('frozen product observation contract', () => {
   });
   it('keeps exactly the eight formal primary navigation destinations and rejects invented sections', () => {
     const expected = [
-      ['工作台', '/dashboard'], ['业务中心', '/businesses'], ['Agent中心', '/agents'], ['资源中心', '/resources/knowledge'],
+      ['工作台', '/dashboard'], ['业务中心', '/businesses'], ['智能体中心', '/agents'], ['资源中心', '/resources/knowledge'],
       ['测试评估', '/testing'], ['发布与运行', '/releases'], ['组织与安全', '/security/users'], ['系统设置', '/settings/models'],
     ];
     expect(navigation.map(item => [item.label, item.path])).toEqual(expected);

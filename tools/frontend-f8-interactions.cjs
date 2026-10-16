@@ -21,7 +21,7 @@ async function main() {
     const menuTrigger = page.getByRole('button', { name: '工作空间' });
     await menuTrigger.focus();
     await page.keyboard.press('ArrowDown');
-    const firstItem = page.getByRole('menuitem', { name: 'Agent Portal', exact: true });
+    const firstItem = page.getByRole('menuitem', { name: '智能体门户', exact: true });
     assert.equal(await firstItem.count(), 1, 'ArrowDown opens the menu');
     assert.equal(await firstItem.evaluate(el => el === document.activeElement), true, 'First menu item receives focus');
     await page.keyboard.press('End');

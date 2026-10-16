@@ -36,7 +36,7 @@ it.each([{loading:true},{loading:false,error:'服务请求失败（403）'},{loa
 });
 it('shows authorized provider fields without inventing user or binding counts',()=>{
  h.read={loading:false,data:{items:[{id,name:'Synthetic source',issuer:'https://source.invalid',status:'disabled',created_at:time,updated_at:time}],next_offset:null}};
- const html=renderToStaticMarkup(<ProviderDirectory/>);expect(html).toContain('Synthetic source');expect(html).toContain('https://source.invalid');expect(html).toContain('disabled');expect(html).not.toMatch(/已绑定.*人|注册成功/);
+ const html=renderToStaticMarkup(<ProviderDirectory/>);expect(html).toContain('Synthetic source');expect(html).toContain('https://source.invalid');expect(html).toContain('停用');expect(html).not.toMatch(/已绑定.*人|注册成功/);
 });
 it('starts Human mapping with an explicit readable-user selection and resets the child identity on replacement',()=>{
  h.read={loading:false,data:[{id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time},{id:other,status:'disabled',principal_kind:'human',created_at:time,updated_at:time}]};

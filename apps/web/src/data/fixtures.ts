@@ -21,7 +21,7 @@ export function initialRecords(): RecordModel[] {
     record('units','unit4','财务部','enabled','财务管理',{organization_id:'org1',parent_id:'unit1',code:'FINANCE',sort_order:3}),
     record('memberships','member1','张三 · 产品部','active','主归属',{platform_user_id:'u1',organization_unit_id:'unit2',membership_type:'employee',is_primary:true}),
     record('memberships','member2','李四 · 采购部','active','组织归属',{platform_user_id:'u2',organization_unit_id:'unit3',membership_type:'employee',is_primary:true}),
-    record('providers','provider1','企业 OIDC','enabled','身份联邦输入',{issuer:'https://identity.example.test/realms/demo'}),
+    record('providers','provider1','企业统一身份服务','enabled','身份联邦输入',{issuer:'https://identity.example.test/realms/demo'}),
     record('bindings','binding1','张三 · 企业 OIDC','active','外部身份绑定',{platform_user_id:'u1',identity_provider_id:'provider1',issuer:'https://identity.example.test/realms/demo',subject:'demo-zhangsan'}),
     record('platform-roles','pr1','业务设计人员','enabled','业务建模、规则与流程编排',{scope:'control-plane',members:'张三'}),
     record('platform-roles','pr2','Agent 管理员','enabled','Agent 装配、测试与版本管理',{scope:'control-plane',members:'张三'}),
