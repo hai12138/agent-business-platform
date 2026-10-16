@@ -48,42 +48,42 @@ async function business(page, ids) {
   if (!backend) {
     await fault(page, '/business-capability-publications/candidates', 'POST', 'denied');
     await button(page, '准备测试候选').click();
-    await page.getByText(/当前身份未获此项独立 TEST 权限/).waitFor();
+    await page.getByText(/当前身份未获此项独立测试环境权限/).waitFor();
     assert.equal(await page.getByRole('combobox', { name: '冻结的业务能力', exact: true }).inputValue(), ids.capability);
     assert.equal((await state(page)).evidence, null);
     result.checks.push('Business missing selection blocks; current-authority rejection preserves selected capability without test evidence');
   }
   await button(page, '准备测试候选').click();
-  await button(page, '执行 Query 测试').waitFor();
+  await button(page, '执行查询测试').waitFor();
   ids.candidate = new URL(page.url()).searchParams.get('candidate');
-  assert.equal(await button(page, '确认 TEST 发布').isDisabled(), true);
+  assert.equal(await button(page, '确认测试环境发布').isDisabled(), true);
   if (!backend) {
     await fault(page, '/business-capability-publications/candidates/' + ids.candidate + '/tests', 'POST', 'denied');
-    await button(page, '执行 Query 测试').click();
-    await page.getByText(/当前身份未获此项独立 TEST 权限/).waitFor();
+    await button(page, '执行查询测试').click();
+    await page.getByText(/当前身份未获此项独立测试环境权限/).waitFor();
     assert.equal(await page.getByText('匹配执行证据已记录', { exact: true }).count(), 0);
-    assert.equal(await button(page, '确认 TEST 发布').isDisabled(), true);
+    assert.equal(await button(page, '确认测试环境发布').isDisabled(), true);
   }
-  await button(page, '执行 Query 测试').click();
+  await button(page, '执行查询测试').click();
   await page.getByText('匹配执行证据已记录', { exact: true }).waitFor();
   if (!backend) assert.equal((await state(page)).publication, null);
   await screenshot(page, 'business-query-evidence-before-publication');
-  await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到 TEST', exact: true }).check();
+  await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到测试环境', exact: true }).check();
   if (!backend) {
     await fault(page, '/business-capability-publications/candidates/' + ids.candidate + '/publish', 'POST', 'conflict');
-    await button(page, '确认 TEST 发布').click();
+    await button(page, '确认测试环境发布').click();
     await page.getByText(/前置条件不满足或修订已变化/).waitFor();
     assert.equal((await state(page)).publication, null);
-    assert.equal(await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到 TEST', exact: true }).isChecked(), true);
+    assert.equal(await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到测试环境', exact: true }).isChecked(), true);
     await fault(page, '/business-capability-publications/candidates/' + ids.candidate + '/publish', 'POST', 'lost');
   }
-  await button(page, '确认 TEST 发布').click();
+  await button(page, '确认测试环境发布').click();
   if (!backend) {
     await page.getByText(/发布或停用响应尚未核实/).waitFor();
     await button(page, '重新读取发布').click();
     await button(page, '读取发布状态').click();
   }
-  await page.getByText('TEST 发布已读取确认', { exact: true }).waitFor();
+  await page.getByText('测试环境发布已读取确认', { exact: true }).waitFor();
   if (backend) ids.publication = result.apiResponses.filter(row => row.path.endsWith('/publish') && row.status < 300).at(-1)?.body.id;
   if (!backend) {
     const calls = (await state(page)).calls;
@@ -273,16 +273,16 @@ async function agentLifecycle(page, ids) {
 }
 async function disableBusiness(page, ids) {
   await navigate(page, '/businesses/' + ids.business + '/capabilities?version=' + ids.businessVersion + '&candidate=' + ids.candidate);
-  await button(page, '停用 TEST 发布').waitFor();
-  assert.equal(await button(page, '停用 TEST 发布').isDisabled(), true);
-  await page.getByRole('checkbox', { name: '确认停用此 TEST 发布，保留历史事实', exact: true }).check();
+  await button(page, '停用测试环境发布').waitFor();
+  assert.equal(await button(page, '停用测试环境发布').isDisabled(), true);
+  await page.getByRole('checkbox', { name: '确认停用此测试环境发布，保留历史事实', exact: true }).check();
   if (!backend) await fault(page, '/business-capability-publications/' + ids.publication + '/disable', 'POST', 'lost');
-  await button(page, '停用 TEST 发布').click();
+  await button(page, '停用测试环境发布').click();
   if (!backend) {
     await page.getByText(/发布或停用响应尚未核实/).waitFor();
     await button(page, '读取发布状态').click();
   }
-  await page.getByText('TEST 发布已停用', { exact: true }).waitFor();
+  await page.getByText('测试环境发布已停用', { exact: true }).waitFor();
   result.checks.push(backend ? 'Actual Business page explicitly disables TEST publication while retaining publication and evidence' : 'Explicit Business TEST disable retains publication/evidence; lost disable result needs readback and cannot remain a green enabled state');
   await screenshot(page, 'business-disabled');
 }
@@ -292,26 +292,26 @@ async function businessAction(page, ids) {
   if (await button(page, '选择其他能力').count()) await button(page, '选择其他能力').click();
   await page.getByRole('combobox', { name: '冻结的业务能力', exact: true }).selectOption(info.action_capability_id);
   await button(page, '准备测试候选').click();
-  await page.getByRole('combobox', { name: '同版本 TEST 工作流部署', exact: true }).selectOption(info.deployment_id);
+  await page.getByRole('combobox', { name: '同版本测试环境工作流部署', exact: true }).selectOption(info.deployment_id);
   await button(page, '读取目标与前置条件').click();
-  await page.getByRole('checkbox', { name: '我确认执行此 TEST Action，可能产生隔离环境的业务事实', exact: true }).waitFor();
-  assert.equal(await button(page, '确认提交 Action 测试').isDisabled(), true);
-  const card = page.getByRole('heading', { name: '执行 Action 测试', exact: true }).locator('xpath=ancestor::section[contains(@class,"card")][1]');
+  await page.getByRole('checkbox', { name: '我确认执行此测试环境操作，可能产生隔离环境的业务事实', exact: true }).waitFor();
+  assert.equal(await button(page, '确认提交操作测试').isDisabled(), true);
+  const card = page.getByRole('heading', { name: '执行操作测试', exact: true }).locator('xpath=ancestor::section[contains(@class,"card")][1]');
   for (const input of await card.locator('input:not([type=checkbox]):not([readonly]), textarea:not([readonly])').all()) await input.fill('隔离 Action 页面验收');
-  await page.getByRole('checkbox', { name: '我确认执行此 TEST Action，可能产生隔离环境的业务事实', exact: true }).check();
-  await button(page, '确认提交 Action 测试').click();
-  await button(page, '读取 Action 命令回执').waitFor();
+  await page.getByRole('checkbox', { name: '我确认执行此测试环境操作，可能产生隔离环境的业务事实', exact: true }).check();
+  await button(page, '确认提交操作测试').click();
+  await button(page, '读取操作命令回执').waitFor();
   assert.equal(await page.getByText('匹配执行证据已记录', { exact: true }).count(), 0);
   for (let attempt = 0; attempt < 60; attempt++) {
-    await button(page, '读取 Action 命令回执').click();
-    if (await button(page, '记录匹配 Action 测试证据').count()) break;
+    await button(page, '读取操作命令回执').click();
+    if (await button(page, '记录匹配操作测试证据').count()) break;
     await page.waitForTimeout(500);
   }
-  await button(page, '记录匹配 Action 测试证据').click();
+  await button(page, '记录匹配操作测试证据').click();
   await page.getByText('匹配执行证据已记录', { exact: true }).waitFor();
-  await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到 TEST', exact: true }).check();
-  await button(page, '确认 TEST 发布').click();
-  await page.getByText('TEST 发布已读取确认', { exact: true }).waitFor();
+  await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到测试环境', exact: true }).check();
+  await button(page, '确认测试环境发布').click();
+  await page.getByText('测试环境发布已读取确认', { exact: true }).waitFor();
   await screenshot(page, 'business-action-execution-evidence-published');
   const writes = result.apiResponses.filter(row => row.path.endsWith('/action-tests') && row.method === 'POST');
   assert.equal(writes.length, 1, 'one UI confirmation creates one Action intent');
@@ -327,7 +327,7 @@ async function deniedIdentity(browser, ids) {
   await page.getByText('服务请求失败（403）', { exact: true }).waitFor();
   assert(calls.some(row => row.status === 403));
   assert.equal(calls.filter(row => row.method !== 'GET').length, 0);
-  assert.equal(await button(page, '确认 TEST 发布').count(), 0);
+  assert.equal(await button(page, '确认测试环境发布').count(), 0);
   await screenshot(page, 'business-ungranted-identity-denied');
   result.checks.push('Separate synthetic ungranted Human is denied on the actual Business page; no mutation or implicit administrator authority');
   result.deniedIdentityCalls = calls;
@@ -356,17 +356,17 @@ async function actionStorageCase(browser, method, recoveryPath) {
     await navigate(page, '/businesses/' + ids.business + '/capabilities?version=' + ids.businessVersion);
     await page.getByRole('combobox', { name: '冻结的业务能力', exact: true }).selectOption(ids.actionCapability);
     await button(page, '准备测试候选').click();
-    const target = page.getByRole('combobox', { name: '同版本 TEST 工作流部署', exact: true });
+    const target = page.getByRole('combobox', { name: '同版本测试环境工作流部署', exact: true });
     await target.selectOption(ids.deployment);
     await button(page, '读取目标与前置条件').click();
     const input = page.getByRole('textbox', { name: '合成 Action 输入', exact: true });
     const value = '隔离存储故障原输入 ' + method + ' ' + recoveryPath;
     await input.fill(value);
-    const confirmation = page.getByRole('checkbox', { name: '我确认执行此 TEST Action，可能产生隔离环境的业务事实', exact: true });
+    const confirmation = page.getByRole('checkbox', { name: '我确认执行此测试环境操作，可能产生隔离环境的业务事实', exact: true });
     await confirmation.check();
     await page.evaluate(method => window.testLifecycleFixture.rejectActionWithStorageFault(method), method);
-    await button(page, '确认提交 Action 测试').click();
-    await page.getByText(/无法核对或清除 Action 恢复记录/).waitFor();
+    await button(page, '确认提交操作测试').click();
+    await page.getByText(/无法核对或清除操作恢复记录/).waitFor();
     await page.getByText('提交字段不符合既有契约；请核对输入，未确认成功。', { exact: true }).waitFor();
     const actionCalls = async () => (await state(page)).calls.filter(row => row.path.endsWith('/action-tests') && row.method === 'POST');
     const calls = await actionCalls(); assert.equal(calls.length, 1);
@@ -381,17 +381,17 @@ async function actionStorageCase(browser, method, recoveryPath) {
     assert.equal(faultState.marker.includes(value), false, 'recovery marker must not persist business input plaintext');
     assert.equal(await input.inputValue(), value);
     assert.equal(await input.isDisabled(), true); assert.equal(await target.isDisabled(), true);
-    assert.equal(await button(page, '使用同一请求标识恢复 Action').isDisabled(), true);
-    assert.equal(await button(page, '确认提交 Action 测试').count(), 0);
-    await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到 TEST', exact: true }).check();
-    assert.equal(await button(page, '确认 TEST 发布').isDisabled(), true);
+    assert.equal(await button(page, '使用同一请求标识恢复操作').isDisabled(), true);
+    assert.equal(await button(page, '确认提交操作测试').count(), 0);
+    await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到测试环境', exact: true }).check();
+    assert.equal(await button(page, '确认测试环境发布').isDisabled(), true);
     const assertNoSuccess = async () => {
-      for (const text of ['匹配执行证据已记录', 'TEST 发布已读取确认', '命令状态：succeeded']) assert.equal(await page.getByText(text, { exact: true }).count(), 0);
+      for (const text of ['匹配执行证据已记录', '测试环境发布已读取确认', '命令状态：已成功']) assert.equal(await page.getByText(text, { exact: true }).count(), 0);
       assert.equal((await state(page)).evidence, null); assert.equal((await state(page)).publication, null);
       assert.equal((await page.locator('body').innerText()).includes('synthetic private storage failure'), false);
     };
     await assertNoSuccess();
-    assert.equal(await button(page, '读取 Action 命令回执').count(), 0);
+    assert.equal(await button(page, '读取操作命令回执').count(), 0);
     record.rejected = { request: original, storage: faultState, input: await input.inputValue(), targetDisabled: true, inputDisabled: true, recoveryDisabled: true };
     await page.evaluate(() => window.scrollTo(0, 0)); await screenshot(page, label + '-rejected');
     await page.evaluate(() => window.testLifecycleFixture.restoreStorage());
@@ -402,7 +402,7 @@ async function actionStorageCase(browser, method, recoveryPath) {
       await button(page, recoveryPath === 'marker' ? '重新核对原请求标识' : '重新核对当前目标').click();
       await page.getByText(/当前授权、修订或前置条件拒绝了请求/).waitFor({ state: 'hidden' });
       if (recoveryPath === 'marker') assert.equal((await state(page)).calls.length, beforeCheck, 'checking the original marker must not request current target or POST');
-      record.rechecked = { confirmed: await confirmation.isChecked(), confirmationDisabled: await confirmation.isDisabled(), recoveryDisabled: await button(page, '使用同一请求标识恢复 Action').isDisabled(), input: await input.inputValue() };
+      record.rechecked = { confirmed: await confirmation.isChecked(), confirmationDisabled: await confirmation.isDisabled(), recoveryDisabled: await button(page, '使用同一请求标识恢复操作').isDisabled(), input: await input.inputValue() };
       assert.equal(record.rechecked.input, value); assert.equal(await target.isDisabled(), true); assert.equal(await input.isDisabled(), true);
       if (record.rechecked.recoveryDisabled && record.rechecked.confirmationDisabled && !record.rechecked.confirmed) {
         record.status = 'BLOCKED_PRODUCT_DEADLOCK';
@@ -415,23 +415,23 @@ async function actionStorageCase(browser, method, recoveryPath) {
     } else {
       await captureRejections();
       await page.reload();
-      await page.getByText(/存在待核实的 Action 请求/).waitFor();
+      await page.getByText(/存在待核实的操作请求/).waitFor();
       await button(page, '读取目标与前置条件').click();
       await input.waitFor(); assert.equal(await input.inputValue(), '', 'reload recovery must not hydrate plaintext from storage');
       await input.fill('不同输入不能创建动作'); await confirmation.check();
-      await button(page, '使用同一请求标识恢复 Action').click();
-      await page.getByText(/恢复输入与原 Action 不一致/).waitFor();
+      await button(page, '使用同一请求标识恢复操作').click();
+      await page.getByText(/恢复输入与原操作不一致/).waitFor();
       assert.equal((await actionCalls()).length, 1, 'mismatched recovered input must not reach transport');
       await input.fill(value);
     }
-    await button(page, '使用同一请求标识恢复 Action').click();
-    await button(page, '读取 Action 命令回执').waitFor();
+    await button(page, '使用同一请求标识恢复操作').click();
+    await button(page, '读取操作命令回执').waitFor();
     const recoveredCalls = await actionCalls();
     assert.equal(recoveredCalls.length, 2); assert.deepEqual(recoveredCalls[1].body, original, 'recovery must preserve the complete original request and key');
     await page.getByText('已受理不代表执行通过；成功命令仍需独立记录测试证据。', { exact: true }).waitFor();
     await assertNoSuccess();
-    await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到 TEST', exact: true }).check();
-    assert.equal(await button(page, '确认 TEST 发布').isDisabled(), true);
+    await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到测试环境', exact: true }).check();
+    assert.equal(await button(page, '确认测试环境发布').isDisabled(), true);
     record.recovered = { request: recoveredCalls[1].body, storage: await page.evaluate(() => window.testLifecycleFixture.storageSnapshot()), acceptedOnly: true };
     const recoveredMarker = JSON.parse(record.recovered.storage.marker), originalMarker = JSON.parse(faultState.marker);
     for (const key of ['key', 'fingerprint', 'request']) assert.deepEqual(recoveredMarker[key], originalMarker[key], 'accepted recovery must preserve original ' + key);
@@ -471,24 +471,24 @@ async function taskActionRecoveryCase(browser, mode) {
     const readMarker = async () => page.evaluate(key => sessionStorage.getItem(key), markerKey);
     const calls = async () => (await state(page)).calls.filter(row => row.path === actionPath && row.method === 'POST');
     const assertUnproven = async () => {
-      for (const text of ['匹配执行证据已记录', 'TEST 发布已读取确认', '命令状态：succeeded']) assert.equal(await page.getByText(text, { exact: true }).count(), 0);
+      for (const text of ['匹配执行证据已记录', '测试环境发布已读取确认', '命令状态：已成功']) assert.equal(await page.getByText(text, { exact: true }).count(), 0);
       assert.equal((await state(page)).evidence, null); assert.equal((await state(page)).publication, null);
-      await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到 TEST', exact: true }).check();
-      assert.equal(await button(page, '确认 TEST 发布').isDisabled(), true);
+      await page.getByRole('checkbox', { name: '我已核对精确候选与执行证据，确认发布到测试环境', exact: true }).check();
+      assert.equal(await button(page, '确认测试环境发布').isDisabled(), true);
     };
     if (mode === 'new-entry-denied') await page.evaluate(() => window.testLifecycleFixture.taskAccess({ denyInteraction: true }));
     await navigate(page, '/businesses/' + ids.business + '/capabilities?version=' + ids.businessVersion);
     await page.getByRole('combobox', { name: '冻结的业务能力', exact: true }).selectOption(ids.taskCapability);
-    await page.getByRole('combobox', { name: '已声明的 Human Task 节点', exact: true }).selectOption(ids.taskNode);
+    await page.getByRole('combobox', { name: '已声明的人员任务节点', exact: true }).selectOption(ids.taskNode);
     await button(page, '准备测试候选').click();
-    await page.getByRole('textbox', { name: '平台 Human Task ID', exact: true }).fill(ids.task);
+    await page.getByRole('textbox', { name: '平台人员任务 ID', exact: true }).fill(ids.task);
     await button(page, '读取目标与前置条件').click();
     if (mode === 'new-entry-denied') {
-      await page.getByText(/当前身份未获此项独立 TEST 权限/).first().waitFor();
+      await page.getByText(/当前身份未获此项独立测试环境权限/).first().waitFor();
       await page.getByText('当前目标读取未通过', { exact: true }).waitFor();
       await page.getByText('当前目标读取未通过', { exact: true }).waitFor();
       assert.equal(await readMarker(), null); assert.equal((await calls()).length, 0); assert.equal((await state(page)).taskEffectCount ?? 0, 0);
-      assert.equal(await button(page, '确认提交 Action 测试').count(), 0); assert.equal(await button(page, '使用同一请求标识恢复 Action').count(), 0);
+      assert.equal(await button(page, '确认提交操作测试').count(), 0); assert.equal(await button(page, '使用同一请求标识恢复操作').count(), 0);
       await assertUnproven();
       record.status = 'PASS'; record.effectCount = 0;
       await screenshot(page, label);
@@ -499,10 +499,10 @@ async function taskActionRecoveryCase(browser, mode) {
     const comment = page.getByRole('textbox', { name: '处理意见', exact: true });
     const value = '原任务合成字段 ' + mode, opinion = '原审批意见 ' + mode;
     await input.fill(value); await comment.fill(opinion);
-    const confirmation = page.getByRole('checkbox', { name: '我确认执行此 TEST Action，可能产生隔离环境的业务事实', exact: true });
+    const confirmation = page.getByRole('checkbox', { name: '我确认执行此测试环境操作，可能产生隔离环境的业务事实', exact: true });
     await confirmation.check();
     await fault(page, actionPath, 'POST', 'lost');
-    await button(page, '确认提交 Action 测试').click();
+    await button(page, '确认提交操作测试').click();
     await page.getByText(/未取得可信回执，结果待核实/).waitFor();
     const originalCalls = await calls(); assert.equal(originalCalls.length, 1);
     const original = originalCalls[0].body;
@@ -511,32 +511,32 @@ async function taskActionRecoveryCase(browser, mode) {
     const marker = await readMarker(); assert(marker); assert.equal(JSON.parse(marker).key, original.idempotency_key);
     assert.equal(marker.includes(value), false); assert.equal(marker.includes(opinion), false);
     assert.equal((await state(page)).taskEffectCount, 1); await assertUnproven();
-    assert.equal(await button(page, '读取 Action 命令回执').count(), 0);
+    assert.equal(await button(page, '读取操作命令回执').count(), 0);
     record.original = { request: original, marker, effectCount: 1 };
     await captureRejections(); await page.reload();
-    await page.getByText(/存在待核实的 Action 请求/).waitFor();
+    await page.getByText(/存在待核实的操作请求/).waitFor();
     await button(page, '读取目标与前置条件').click();
-    await page.getByText(/当前身份未获此项独立 TEST 权限/).first().waitFor();
+    await page.getByText(/当前身份未获此项独立测试环境权限/).first().waitFor();
       await page.getByText('当前目标读取未通过', { exact: true }).waitFor();
     await page.getByText('当前目标读取未通过', { exact: true }).waitFor();
     await input.waitFor(); await comment.waitFor();
     assert.equal(await input.inputValue(), ''); assert.equal(await comment.inputValue(), '');
-    assert.equal(await page.getByRole('textbox', { name: '平台 Human Task ID', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('textbox', { name: '平台人员任务 ID', exact: true }).isDisabled(), true);
     await input.fill('不同字段应阻断'); await comment.fill(opinion); await confirmation.check();
-    await button(page, '使用同一请求标识恢复 Action').click();
-    await page.getByText(/恢复输入与原 Action 不一致/).waitFor(); assert.equal((await calls()).length, 1); assert.equal(await readMarker(), marker);
+    await button(page, '使用同一请求标识恢复操作').click();
+    await page.getByText(/恢复输入与原操作不一致/).waitFor(); assert.equal((await calls()).length, 1); assert.equal(await readMarker(), marker);
     await input.fill(value); await comment.fill('不同意见应阻断');
-    await button(page, '使用同一请求标识恢复 Action').click();
-    await page.getByText(/恢复输入与原 Action 不一致/).waitFor(); assert.equal((await calls()).length, 1); assert.equal(await readMarker(), marker);
+    await button(page, '使用同一请求标识恢复操作').click();
+    await page.getByText(/恢复输入与原操作不一致/).waitFor(); assert.equal((await calls()).length, 1); assert.equal(await readMarker(), marker);
     await comment.fill(opinion);
     await screenshot(page, label + '-interaction-403-recovery-form');
     if (mode === 'replay-denied') await page.evaluate(() => window.testLifecycleFixture.taskAccess({ denyReplay: true }));
-    await button(page, '使用同一请求标识恢复 Action').click();
+    await button(page, '使用同一请求标识恢复操作').click();
     if (mode === 'replay-denied') {
       await page.getByText(/当前授权、修订或前置条件拒绝了请求/).waitFor();
-      assert.equal(await button(page, '读取 Action 命令回执').count(), 0); assert.equal(await readMarker(), marker);
+      assert.equal(await button(page, '读取操作命令回执').count(), 0); assert.equal(await readMarker(), marker);
       assert.equal(await input.inputValue(), value); assert.equal(await comment.inputValue(), opinion);
-      assert.equal(await button(page, '确认提交 Action 测试').count(), 0); assert.equal(await button(page, '使用同一请求标识恢复 Action').isDisabled(), true);
+      assert.equal(await button(page, '确认提交操作测试').count(), 0); assert.equal(await button(page, '使用同一请求标识恢复操作').isDisabled(), true);
       const deniedCalls = await calls(); assert.equal(deniedCalls.length, 2); assert.deepEqual(deniedCalls[1].body, original);
       record.denied = { request: deniedCalls[1].body, marker: await readMarker(), effectCount: (await state(page)).taskEffectCount, transportReply: (await state(page)).taskResponses.filter(row => row.path === actionPath).at(-1) };
       assert.equal(record.denied.effectCount, 1); assert.equal(record.denied.transportReply.status, 403); assert.equal(record.denied.transportReply.delivered, true);
@@ -548,9 +548,9 @@ async function taskActionRecoveryCase(browser, mode) {
       assert.equal((await state(page)).calls.length, beforeCheck, 'marker recheck after restored admission must perform no HTTP request');
       assert.equal(await readMarker(), marker); assert.equal((await state(page)).taskEffectCount, 1);
       await page.getByText('当前目标读取未通过', { exact: true }).waitFor();
-      await button(page, '使用同一请求标识恢复 Action').click();
+      await button(page, '使用同一请求标识恢复操作').click();
     }
-    await button(page, '读取 Action 命令回执').waitFor();
+    await button(page, '读取操作命令回执').waitFor();
     await page.getByText('已受理不代表执行通过；成功命令仍需独立记录测试证据。', { exact: true }).waitFor();
     const acceptedMarker = await readMarker();
     assert.equal(acceptedMarker.includes(value), false); assert.equal(acceptedMarker.includes(opinion), false);

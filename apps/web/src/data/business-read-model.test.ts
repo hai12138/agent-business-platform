@@ -21,7 +21,7 @@ it('reads the selected immutable Business Capability contract, typed inputs, exe
   {code:'amount',type:'number',required:true,meaning:'采购总金额，不能由模型任意改写'},
  ]);
  expect(detail.bindings.map(row=>row.id)).toEqual(['cap3']);expect(detail.roles.map(row=>row.name)).toEqual(['采购专员']);
- expect(detail.runtimeEntry).toBe('采购审批完成后的创建订单节点');expect(detail.successCondition).toBe('ERP 确认创建且返回可追踪订单编号');
+ expect(detail.runtimeEntry).toBe('采购审批完成后的创建订单节点');expect(detail.successCondition).toBe('企业资源计划系统确认创建且返回可追踪订单编号');
  expect(detail.events).toEqual(['PurchaseOrderCreated','CreateFailed']);expect(detail.agentCount).toBeGreaterThan(0);
  expect(detail.evidenceSource).toBe('formal-f9-c01-synthetic-contract');
  await expect(read.capability('biz2','cap-purchase-order')).rejects.toThrow('所属业务');
