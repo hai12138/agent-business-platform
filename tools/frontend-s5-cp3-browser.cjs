@@ -115,7 +115,7 @@ async function main() {
     result.checks.push('current access error removes data / identity generation remount / global My Work unchanged');
 
     await page.goto(origin + '/portal');
-    await page.getByRole('link', { name: '本 Agent · My Work', exact: true }).click();
+    await page.getByRole('link', { name: '本智能体 · 我的工作', exact: true }).click();
     assert(new URL(page.url()).searchParams.get('configuration_id') === id(2));
     await page.getByRole('button', { name: /版本 A 复核/ }).waitFor();
     await page.reload(); await page.getByRole('button', { name: /版本 A 复核/ }).waitFor();

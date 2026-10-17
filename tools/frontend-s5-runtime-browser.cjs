@@ -113,7 +113,7 @@ async function main() {
     const starterReceipts = starterCalls.filter(item => item.path.includes('/receipt') && item.body?.result?.state).map(item => item.body.result.state);
     assert.ok(starterReceipts.includes('succeeded'));
     assert.equal(starterLabels.includes('当前回执已成功') || starterLive.includes('当前回执已成功'), true, JSON.stringify({ starterLabels, starterLive, starterReceipts }));
-    if (starterReceipts.includes('pending')) assert.ok(starterLabels.indexOf('当前回执尚未成功：pending') >= 0);
+    if (starterReceipts.includes('pending')) assert.ok(starterLabels.indexOf('当前回执尚未成功：等待处理') >= 0);
     assert.equal(starterLabels.includes('当前回执已成功') && starterReceipts.every(state => state === 'pending'), false);
     await starterPage.screenshot({ path: path.join(evidenceDir, 'desktop-start-succeeded.png') });
     result.desktop.start = { conversation: starterPage.url(), receipts: starterReceipts, labels: starterLabels };
@@ -130,9 +130,9 @@ async function main() {
     await reviewerPage.getByRole('textbox', { name: '消息', exact: true }).fill('complete-review');
     await reviewerPage.getByRole('button', { name: '发送', exact: true }).click();
     const taskCard = await fillOffer(reviewerPage, '任务前核对');
-    const taskText = await taskCard.getByText(/Human Task /).textContent();
+    const taskText = await taskCard.getByText(/人工任务 /).textContent();
     const taskId = taskText.match(/[0-9a-f-]{36}/i)[0];
-    await reviewerPage.getByRole('link', { name: '打开 My Work', exact: true }).click();
+    await reviewerPage.getByRole('link', { name: '打开我的工作', exact: true }).click();
     await reviewerPage.getByRole('button', { name: new RegExp(taskId.slice(0, 8)) }).waitFor();
     await reviewerPage.screenshot({ path: path.join(evidenceDir, 'desktop-my-work.png') });
     await reviewerPage.getByRole('link', { name: 'Agent 首页' }).click();
@@ -140,9 +140,9 @@ async function main() {
     await reviewerPage.getByRole('textbox', { name: '消息', exact: true }).fill('complete-review');
     await reviewerPage.getByRole('button', { name: '发送', exact: true }).click();
     const again = await fillOffer(reviewerPage, '任务前核对');
-    assert.match(await again.getByText(/Human Task /).textContent(), new RegExp(taskId));
+    assert.match(await again.getByText(/人工任务 /).textContent(), new RegExp(taskId));
     await confirmOnce(reviewerPage, reviewerCalls);
-    await reviewerPage.getByRole('button', { name: '查看 Timeline', exact: true }).click();
+    await reviewerPage.getByRole('button', { name: '查看时间线', exact: true }).click();
     await reviewerPage.getByText(/[1-9]\d* 条事件/).waitFor();
     await reviewerPage.screenshot({ path: path.join(evidenceDir, 'desktop-task-timeline.png') });
     const taskReceipts = reviewerCalls.filter(item => item.path.includes('/receipt') && item.body?.result?.state).map(item => item.body.result.state);

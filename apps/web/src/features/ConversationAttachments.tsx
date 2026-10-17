@@ -3,6 +3,7 @@ import {AttachmentClient,type Attachment} from '../data/attachments';
 import {ContentClient,type ContentCapabilities,type ContentFile} from '../data/content';
 import {accessToken} from '../data/access';
 import {platform} from '../data/service';
+import {userError} from '../data/user-display';
 import {Alert,Button,Field,Input,Modal,Table} from '../ui/components';
 
 export function ConversationAttachments({conversation,actor,kind='conversation'}:{conversation:string;actor:string;kind?:'conversation'|'instance'}){
@@ -28,16 +29,16 @@ function AttachmentDialog({conversation,actor,kind,close}:{conversation:string;a
   const pending=client?.pending(),contextLabel=kind==='instance'?'实例':'会话';
   return <Modal open title={contextLabel+'附件'} onClose={close} dismissible={!busy} footer={<Button variant="secondary" disabled={busy} onClick={close}>关闭</Button>}>
     <p>附件仅关联当前{contextLabel}。上传后需要单独确认关联；不会自动加入知识库或发送给模型。</p>
-    {error&&<Alert tone="red">{error}</Alert>}{notice&&<Alert tone="green">{notice}</Alert>}
+    {error&&<Alert tone="red">{userError(error)}</Alert>}{notice&&<Alert tone="green">{notice}</Alert>}
     {pending&&pending!=='ready'&&<Alert tone="amber" title="附件结果待核实">已保留原{contextLabel}的回执标识，关闭或切换页面不会重发。<Button disabled={busy} onClick={()=>void run(()=>client!.recover(),'回执查询完成，请核对当前附件状态')}>核实附件回执</Button></Alert>}
-    {pending==='ready'&&<Alert title="文件已保存，尚未关联">{ready?<><p>{ready.name} · {ready.byte_length} bytes</p><Field label="附件用途"><Input aria-label="附件用途" value={purpose} maxLength={500} disabled={busy} onChange={event=>setPurpose(event.target.value)}/></Field><Button disabled={busy||!purpose.trim()||contextRevision===null} onClick={()=>void run(()=>client!.attach(purpose),'附件已关联当前'+contextLabel)}>确认关联当前{contextLabel}</Button></>:<p>正在重新核验已保存文件与当前{contextLabel}权限。</p>}<Button variant="secondary" disabled={busy} onClick={()=>void run(async()=>client!.cancel(),'已取消关联；已保存 File 保留')}>取消关联</Button></Alert>}
+    {pending==='ready'&&<Alert title="文件已保存，尚未关联">{ready?<><p>{ready.name} · {ready.byte_length} 字节</p><Field label="附件用途"><Input aria-label="附件用途" value={purpose} maxLength={500} disabled={busy} onChange={event=>setPurpose(event.target.value)}/></Field><Button disabled={busy||!purpose.trim()||contextRevision===null} onClick={()=>void run(()=>client!.attach(purpose),'附件已关联当前'+contextLabel)}>确认关联当前{contextLabel}</Button></>:<p>正在重新核验已保存文件与当前{contextLabel}权限。</p>}<Button variant="secondary" disabled={busy} onClick={()=>void run(async()=>client!.cancel(),'已取消关联；已保存文件保留')}>取消关联</Button></Alert>}
     {!pending&&<><Field label="选择文件"><Input aria-label={'选择'+contextLabel+'附件'} type="file" accept=".txt,.md" disabled={busy||!caps||!client||contextRevision===null} onChange={event=>setFile(event.target.files?.[0]??null)}/></Field><p className="muted">当前支持 TXT / Markdown，最多 {caps?Math.floor(caps.file_max_bytes/1024):'—'} KiB。</p><Button disabled={busy||!caps||!file||!client||contextRevision===null} onClick={()=>void run(()=>client!.upload(file!,caps!,contextRevision!),'文件已保存，请填写用途并确认关联')}>上传文件</Button></>}
     <Table rows={rows} rowKey={row=>row.id} columns={[
       {key:'purpose',title:'用途',render:row=>row.purpose},
-      {key:'file',title:'File',render:row=>row.file_id},
+      {key:'file',title:'文件',render:row=>row.file_id},
       {key:'state',title:'状态',render:row=>row.state==='attached'?'已关联':'已撤销'},
       {key:'remove',title:'操作',render:row=>row.state==='attached'?<><Button variant="ghost" disabled={busy} onClick={()=>void run(async()=>{const blob=await client!.download(row);if(!active.current)return;const url=URL.createObjectURL(blob);try{const link=document.createElement('a');link.href=url;link.download=row.file_id+'.txt';link.click();}finally{URL.revokeObjectURL(url);}},'原文件已下载')}>下载原文件</Button><Button variant="ghost" disabled={busy||!!pending||contextRevision===null||!client?.canRemove(row)} onClick={()=>setRemove(row)}>撤销关联</Button></>:null},
     ]}/>
-    {remove&&<Alert tone="amber" title="确认撤销这条附件关联"><p>{remove.purpose}</p><p>原 File 保留，当前关联不能恢复。</p><Button disabled={busy} onClick={()=>void run(()=>client!.remove(remove,contextRevision!),'附件关联已撤销')}>确认撤销关联</Button><Button variant="secondary" disabled={busy} onClick={()=>setRemove(null)}>取消</Button></Alert>}
+    {remove&&<Alert tone="amber" title="确认撤销这条附件关联"><p>{remove.purpose}</p><p>原文件保留，当前关联不能恢复。</p><Button disabled={busy} onClick={()=>void run(()=>client!.remove(remove,contextRevision!),'附件关联已撤销')}>确认撤销关联</Button><Button variant="secondary" disabled={busy} onClick={()=>setRemove(null)}>取消</Button></Alert>}
   </Modal>;
 }

@@ -2,7 +2,13 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {expect,it} from 'vitest';
 import {Status} from '../ui/components';
-import {userAuditEventDisplay,userDisplay,userError,userStepDisplay,userTone,userVerificationDisplay} from './user-display';
+import {userAuditEventDisplay,userCommandDisplay,userDisplay,userError,userStepDisplay,userTone,userVerificationDisplay} from './user-display';
+
+it('separates command receipts from workflow completion and preserves unknown receipt labels',()=>{
+ expect(['pending','dispatching','succeeded','failed','outcome_unknown'].map(userCommandDisplay)).toEqual(['等待处理','正在核实','已确认','失败','结果待核实']);
+ for(const raw of ['constructor','__proto__','new_state','Business finished（虚构）'])expect(userCommandDisplay(raw)).toBe(raw);
+ expect(userStepDisplay('pending')).toBe('等待办理');expect(userDisplay('pending')).toBe('待处理');
+});
 
 it('translates finite user facts while preserving unknown values and prototype names',()=>{
  for(const [raw,label] of [['WAITING_HUMAN','等待人员办理'],['WAITING_EXTERNAL','等待外部结果'],['WAITING_SUPPLEMENT','等待补录'],['REJECTED','已驳回'],['COMPLETED','已完成'],['WAITING_RECONCILIATION','待核实'],['NOT_STARTED','未开始'],['SUCCEEDED','已成功'],['FAILED','已失败'],['pending','待处理'],['complete','已完成'],['streaming','生成中'],['attached','已附加'],['Draft','草稿'],['Published','已发布']] as const)expect(userDisplay(raw)).toBe(label);

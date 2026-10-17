@@ -1,6 +1,8 @@
-import { createElement } from 'react';
+import { Children,createElement,isValidElement,type ChangeEvent,type ReactElement,type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect,it,vi } from 'vitest';
+import {Button,Select,Textarea} from '../ui/components';
+import {RuntimeFields} from './RuntimeInteraction';
 import type { OrdinaryInteraction, PreparedActionOffer } from '../data/conversation-runtime';
 import { ConversationActionPanel } from './ConversationActionPanel';
 
@@ -20,4 +22,23 @@ it('renders the prepared server A snapshot readonly rather than the changed B ed
   expect(html).not.toContain('改变的B');
   expect(html).toContain('readOnly');
   expect(html).toContain('修改申请信息');
+});
+
+
+function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
+function find<T>(node:ReactNode,type:unknown){const found=elements(node).find(element=>element.type===type);if(!found)throw new Error('Expected component missing');return found as ReactElement<T>;}
+const task:OrdinaryInteraction={kind:'task',publicationId:id,taskId:id,expectedTaskRevision:4,fields:[{...view.fields[0],label:'Original Field（虚构）',value:'Original value（虚构）'}],action:{action:'transfer',enabled:true,confirmation:true,requires_reason:true,requires_input:false,eligible_target_ids:[id],failure:null}};
+it('localizes task and person labels while preserving raw targets, custom field values and callbacks',()=>{
+ const before=structuredClone(task),onTarget=vi.fn(),onComment=vi.fn(),onPrepare=vi.fn();const tree=ConversationActionPanel({view:task,values:{[id]:'Original value（虚构）'},comment:'',target:'',busy:false,confirmationStarted:false,onChange:noop,onComment,onTarget,onPrepare,onEdit:noop});const html=renderToStaticMarkup(tree);
+ expect(html).toContain('人工任务 '+id+' · 修订 4');expect(html).toContain('请选择当前允许的人员');expect(html).toContain('Original Field（虚构）');expect(html).toContain('Original value（虚构）');
+ const select=find<Parameters<typeof Select>[0]>(tree,Select),options=Children.toArray(select.props.children).filter(isValidElement<{value?:string;children:ReactNode}>).map(option=>[option.props.value??option.props.children,option.props.children]);expect(options).toEqual([['','请选择当前允许的人员'],[id,id]]);select.props.onChange?.({target:{value:id}} as ChangeEvent<HTMLSelectElement>);expect(onTarget).toHaveBeenCalledExactlyOnceWith(id);
+ find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.onChange?.({target:{value:'Original reason（虚构）'}} as ChangeEvent<HTMLTextAreaElement>);expect(onComment).toHaveBeenCalledExactlyOnceWith('Original reason（虚构）');expect(onPrepare).not.toHaveBeenCalled();expect(task).toEqual(before);
+});
+it('keeps prepared task inputs immutable and editing locked after confirmation or while busy',()=>{
+ const prepared:PreparedActionOffer={...offer,taskId:id,request:{...offer.request,target:{kind:'task_action',task_id:id},expected_task_revision:4,target_user_id:id,comment:'Original reason（虚构）'}};const before=structuredClone(prepared);
+ for(const state of [{busy:false,confirmationStarted:true},{busy:true,confirmationStarted:false}]){
+  const tree=ConversationActionPanel({view:task,values:{[id]:'changed'},comment:'changed',target:'changed',offer:prepared,...state,onChange:noop,onComment:noop,onTarget:noop,onPrepare:noop,onEdit:noop});
+  expect(find<Parameters<typeof Button>[0]>(tree,Button).props.disabled).toBe(true);expect(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props.onChange).toBeUndefined();expect(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props.values).toEqual(prepared.request.fields);const html=renderToStaticMarkup(tree);expect(html).toContain('处理人：'+id);expect(html).toContain('Original reason（虚构）');expect(html).not.toContain('changed');
+ }
+ const disabled={...task,action:{...task.action!,enabled:false}},tree=ConversationActionPanel({view:disabled,values:{},comment:'',target:'',busy:false,confirmationStarted:false,onChange:noop,onComment:noop,onTarget:noop,onPrepare:noop,onEdit:noop});expect(find<Parameters<typeof Button>[0]>(tree,Button).props.disabled).toBe(true);expect(prepared).toEqual(before);
 });

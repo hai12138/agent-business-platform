@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { HttpRepository } from './http';
 import { completedActionReceipt, ConversationRuntimeClient, ConversationActionSubmission, type ActionPreparation, type OrdinaryInteraction } from './conversation-runtime';
 import type { RuntimeField } from './workflow-runtime-contract';
+import { DataError } from './contracts';
+import type { ConversationInteractionChoice } from './conversation-interaction';
 
 const id = 'a1100000-0000-4000-8000-000000000001';
 const conversation = { id, owner_id: id, agent_id: id, mode: 'runtime', channel: 'web', title: '采购', revision: 1 };
@@ -73,7 +75,7 @@ it('keeps confirmation separate and does not treat a pending receipt as success'
   await client.confirm(id, { offerHash: 'a'.repeat(64), expectedConversationRevision: 2, idempotencyKey: 'confirm-1' });
   const receipt = await client.receipt(id);
   expect(receipt.state).toBe('pending');
-  expect(() => completedActionReceipt(receipt)).toThrow(/尚未成功/);
+  expect(() => completedActionReceipt(receipt)).toThrow('当前回执尚未成功：等待处理');
   expect(bodies[0]).toMatchObject({ confirmed: true, expected_conversation_revision: 2 });
 });
 
@@ -500,4 +502,48 @@ it('recovers the maximum Unicode message unchanged and still rejects an overlong
   await expect(client.messages(id, id)).rejects.toMatchObject({ code: 'validation' });
   message.text = text; message.owner_id = 'a1100000-0000-4000-8000-000000000099';
   await expect(client.messages(id, id)).rejects.toMatchObject({ code: 'validation' });
+});
+
+it.each([
+  ['pending', '等待处理'], ['dispatching', '正在核实'], ['failed', '失败'], ['outcome_unknown', '结果待核实'],
+] as const)('localizes %s receipt rejection without changing the original state', (state, label) => {
+  const receipt = { invocationId: id, state };
+  expect(() => completedActionReceipt(receipt)).toThrow('当前回执尚未成功：' + label);
+  expect(receipt).toEqual({ invocationId: id, state });
+  const succeeded = { invocationId: id, state: 'succeeded' as const };
+  expect(completedActionReceipt(succeeded)).toBe(succeeded);
+});
+it('keeps subject and candidate entry barriers with Chinese explanations', async () => {
+  const reads: string[] = [];
+  const client = new ConversationRuntimeClient({ request: async path => {
+    reads.push(path); return path === '/access/session' ? { subject_type: 'service' } : { ...conversation, mode: 'candidate_test' };
+  } });
+  await expect(client.subject()).rejects.toMatchObject({ code: 'permission', message: '普通入口仅接受当前已认证人员' });
+  await expect(client.get(id)).rejects.toMatchObject({ code: 'permission', message: '候选测试环境会话不能作为普通入口' });
+  expect(reads).toEqual(['/access/session', '/conversations/' + id]);
+});
+it('keeps invalid turn sources and absent action/query targets rejected before any writes', async () => {
+  const reads: string[] = [];
+  const client = new ConversationRuntimeClient({ request: async path => { reads.push(path); return {}; } });
+  const choice: ConversationInteractionChoice = { publicationId: id, name: 'Original capability（虚构）', description: '', kind: 'Query', projections: [] };
+  await expect(client.turnStatus(id, id)).rejects.toMatchObject({ code: 'validation', message: '当前会话轮次状态来源无效' });
+  expect(() => client.actionSelection(choice, 0)).toThrow('请选择当前操作与明确目标');
+  await expect(client.prepareQuery(id, id, choice, 0, 'original-key')).rejects.toThrow('请选择当前查询与明确目标');
+  expect(reads).toEqual(['/conversations/' + id + '/turns/' + id]);
+  expect(choice.kind).toBe('Query');
+});
+it('retains only receipt GETs through query exhaustion and cancellation with Chinese guidance', async () => {
+  const calls: [string, string | undefined][] = [];
+  const client = new ConversationRuntimeClient({ request: async (path, method) => { calls.push([path, method]); throw new DataError('conflict', 'pending'); } });
+  await expect(client.awaitQueryReceipt({ id, executionId: id }, () => true, async () => {})).rejects.toMatchObject({ code: 'conflict', message: '查询结果仍待核实，请重新选择以读取同一回执；不会重新提交查询' });
+  expect(calls).toHaveLength(30);
+  expect(calls.every(([path, method]) => path === '/agent-invocations/' + id + '/receipt' && method === undefined)).toBe(true);
+  await expect(client.awaitQueryReceipt({ id, executionId: id }, () => false, async () => {})).rejects.toThrow('查询结果读取已取消');
+  expect(calls).toHaveLength(31);
+});
+it('rejects mismatched query receipt sources with Chinese diagnostics', async () => {
+  const reads: string[] = [];
+  const client = new ConversationRuntimeClient({ request: async path => { reads.push(path); return { result: {} }; } });
+  await expect(client.queryReceipt({ id, executionId: id })).rejects.toMatchObject({ code: 'validation', message: '查询结果来源不匹配' });
+  expect(reads).toEqual(['/agent-invocations/' + id + '/receipt']);
 });

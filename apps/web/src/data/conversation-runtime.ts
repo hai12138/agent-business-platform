@@ -1,4 +1,5 @@
 import { DataError } from './contracts';
+import { userCommandDisplay } from './user-display';
 import { platformId } from './access';
 import { decodeRuntimeField, decodeRuntimeProjection } from './workflow-runtime';
 import type { RuntimeAction, RuntimeField, RuntimeValue } from './workflow-runtime-contract';
@@ -65,7 +66,7 @@ export class ConversationRuntimeClient {
   operations(conversationId: string, turnId: string, ownerId: string) { return readRetainedOperations(this.transport, conversationId, turnId, ownerId); }
   async subject(): Promise<string> {
     const row = object(await this.transport.request('/access/session'));
-    if (row.subject_type !== 'human') throw new DataError('permission', '普通入口仅接受当前已认证 Human User');
+    if (row.subject_type !== 'human') throw new DataError('permission', '普通入口仅接受当前已认证人员');
     if (!Number.isSafeInteger(row.policy_version) || Number(row.policy_version) < 0) throw new DataError('validation', '当前主体事实无效');
     return platformId(row.subject_id);
   }
@@ -96,7 +97,7 @@ export class ConversationRuntimeClient {
       title: request.title.trim(),
       idempotency_key: request.idempotencyKey.trim(),
     }));
-    if (created.mode !== 'runtime') throw new DataError('validation', '普通入口只打开 runtime 会话');
+    if (created.mode !== 'runtime') throw new DataError('validation', '普通入口只打开运行会话');
     return created;
   }
   async get(conversationId: string) {
@@ -109,12 +110,12 @@ export class ConversationRuntimeClient {
   }
   async turnStatus(conversationId: string, turnId: string): Promise<RuntimeTurnStatus> {
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId)));
-    if (row.id !== turnId || row.conversation_id !== conversationId || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1 || !Number.isSafeInteger(row.conversation_revision) || Number(row.conversation_revision) < 1 || !['accepted', 'routing', 'completed', 'failed', 'cancelled'].includes(String(row.status))) throw new DataError('validation', '当前 Turn 状态来源无效');
+    if (row.id !== turnId || row.conversation_id !== conversationId || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1 || !Number.isSafeInteger(row.conversation_revision) || Number(row.conversation_revision) < 1 || !['accepted', 'routing', 'completed', 'failed', 'cancelled'].includes(String(row.status))) throw new DataError('validation', '当前会话轮次状态来源无效');
     return { id: turnId, conversationId, revision: Number(row.conversation_revision), turnRevision: Number(row.revision), status: row.status as RuntimeTurnStatus['status'] };
   }
   actionSelection(choice: ConversationInteractionChoice, projectionIndex: number): OrdinaryInteraction {
     const projection = choice.projections[projectionIndex];
-    if (choice.kind !== 'Action' || !Number.isSafeInteger(projectionIndex) || !projection) throw new DataError('validation', '请选择当前 Action 与明确目标');
+    if (choice.kind !== 'Action' || !Number.isSafeInteger(projectionIndex) || !projection) throw new DataError('validation', '请选择当前操作与明确目标');
     const publicationId = platformId(choice.publicationId);
     if (projection.kind === 'start' && projection.value.deployment.ready) return {
       kind: 'start', publicationId, deploymentId: projection.value.deployment.id, fields: structuredClone(projection.value.fields),
@@ -127,19 +128,19 @@ export class ConversationRuntimeClient {
   }
   async prepareQuery(conversationId: string, turnId: string, choice: ConversationInteractionChoice, projectionIndex: number, key: string): Promise<PreparedQueryInvocation> {
     const projection = choice.projections[projectionIndex];
-    if (choice.kind !== 'Query' || !Number.isSafeInteger(projectionIndex) || !projection || projection.kind === 'start' || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw new DataError('validation', '请选择当前 Query 与明确目标');
+    if (choice.kind !== 'Query' || !Number.isSafeInteger(projectionIndex) || !projection || projection.kind === 'start' || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw new DataError('validation', '请选择当前查询与明确目标');
     const body = { publication_id: platformId(choice.publicationId), idempotency_key: key,
       ...(projection.kind === 'instance' ? { target_id: projection.value.summary.id } : projection.kind === 'task' ? { target_id: projection.value.task.id } : {}) };
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/query-invocations', 'POST', body));
-    if (row.conversation_id !== conversationId || row.turn_id !== turnId || row.mode !== 'query' || canonical(row.request) !== canonical(body)) throw new DataError('validation', 'Query 回执来源不匹配');
+    if (row.conversation_id !== conversationId || row.turn_id !== turnId || row.mode !== 'query' || canonical(row.request) !== canonical(body)) throw new DataError('validation', '查询回执来源不匹配');
     return { id: platformId(row.id), executionId: platformId(row.execution_id) };
   }
   async queryReceipt(invocation: PreparedQueryInvocation) {
     const row = object(await this.transport.request('/agent-invocations/' + platformId(invocation.id) + '/receipt'));
     const result = object(row.result);
-    if (row.contract !== 'platform-agent-invocation/1' || row.invocation_ref !== invocation.id || row.execution_id !== invocation.executionId || row.mode !== 'query' || result.kind !== 'query') throw new DataError('validation', 'Query 结果来源不匹配');
+    if (row.contract !== 'platform-agent-invocation/1' || row.invocation_ref !== invocation.id || row.execution_id !== invocation.executionId || row.mode !== 'query' || result.kind !== 'query') throw new DataError('validation', '查询结果来源不匹配');
     const projection = decodeRuntimeProjection(result.data);
-    if (projection.kind === 'start') throw new DataError('validation', 'Query 不接受 Start 投影');
+    if (projection.kind === 'start') throw new DataError('validation', '查询不接受启动投影');
     return projection;
   }
   /** Query execution is asynchronous (Outbox, Gateway, callback); only the receipt read repeats, never the Query. */
@@ -148,10 +149,10 @@ export class ConversationRuntimeClient {
       try { return await this.queryReceipt(invocation); }
       catch (reason) {
         if (!(reason instanceof DataError && reason.code === 'conflict')) throw reason;
-        if (attempt >= 30) throw new DataError('conflict', 'Query 结果仍待核实，请重新选择以读取同一回执；不会重新提交 Query');
+        if (attempt >= 30) throw new DataError('conflict', '查询结果仍待核实，请重新选择以读取同一回执；不会重新提交查询');
       }
       await wait(1000);
-      if (!current()) throw new DataError('conflict', 'Query 结果读取已取消');
+      if (!current()) throw new DataError('conflict', '查询结果读取已取消');
     }
   }
   async send(conversationId: string, request: { expectedRevision: number; idempotencyKey: string; text: string }): Promise<RuntimeTurn> {
@@ -234,7 +235,7 @@ export class ConversationRuntimeClient {
 }
 
 export function completedActionReceipt(receipt: RuntimeActionReceipt) {
-  if (receipt.state !== 'succeeded') throw new DataError('conflict', '当前回执尚未成功：' + receipt.state);
+  if (receipt.state !== 'succeeded') throw new DataError('conflict', '当前回执尚未成功：' + userCommandDisplay(receipt.state));
   return receipt;
 }
 
@@ -322,6 +323,6 @@ function decodeConversation(value: unknown): RuntimeConversation {
   const mode = row.mode;
   const channel = row.channel;
   if ((mode !== 'runtime' && mode !== 'candidate_test') || (channel !== 'web' && channel !== 'h5') || !Number.isInteger(row.revision)) throw new DataError('validation', '会话回执无效');
-  if (mode !== 'runtime') throw new DataError('permission', '候选 TEST 会话不能作为普通入口');
+  if (mode !== 'runtime') throw new DataError('permission', '候选测试环境会话不能作为普通入口');
   return { id: platformId(String(row.id)), ownerId: platformId(String(row.owner_id)), agentId: platformId(String(row.agent_id)), mode, channel, title: String(row.title), revision: Number(row.revision) };
 }
