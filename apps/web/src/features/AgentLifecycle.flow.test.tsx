@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { accessToken } from '../data/access';
@@ -5,7 +6,7 @@ import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '.
 import { AgentRuntimeTestClient, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import { DataError, HttpResponseError } from '../data/contracts';
-import { Button, Field } from '../ui/components';
+import { Button, Checkbox, Field } from '../ui/components';
 import { AvailabilityPanel, EntryEditor, TestForm } from './RealAgentRuntimeTest';
 import { AgentConfigurationEditor } from './AgentConfigurationEditor';
 
@@ -120,7 +121,7 @@ const editor = () => render(AgentConfigurationEditor, { initial: draft, client: 
 
 it('Instructions edit preserves Business-owned references and needs an explicit save after cancellation', async () => {
   const save = vi.spyOn(assembly, 'save').mockResolvedValue({ ...draft, revision: 3 });
-  const node = editor(); strictEffects(); value(node, '交互 Instructions').props.onChange({ target: { value: 'Only clarify ambiguous intent' } });
+  const node = editor(); strictEffects(); value(node, '交互指令').props.onChange({ target: { value: 'Only clarify ambiguous intent' } });
   click(editor(), '取消'); expect(save).not.toHaveBeenCalled(); expect(close).toHaveBeenCalledOnce();
   click(editor(), '保存交互与引用'); await flush(); expect(save).toHaveBeenCalledExactlyOnceWith(id, 2, { ...draft.configuration, instruction: 'Only clarify ambiguous intent' });
 });
@@ -130,8 +131,8 @@ it('conflicting Instructions edits remain local until latest revision is explici
   const latest = { ...draft, revision: 3, configuration: { ...draft.configuration, publication_ids: [changedPublication], instruction: 'remote' } };
   const save = vi.spyOn(assembly, 'save').mockRejectedValueOnce(new HttpResponseError(409, 'conflict', 'conflict')).mockResolvedValueOnce({ ...latest, revision: 4 });
   vi.spyOn(assembly, 'get').mockResolvedValue(latest);
-  const node = editor(); strictEffects(); value(node, '交互 Instructions').props.onChange({ target: { value: 'local preserved' } }); click(editor(), '保存交互与引用'); await flush();
-  expect(value(editor(), '交互 Instructions').props.value).toBe('local preserved'); expect(saved).not.toHaveBeenCalled();
+  const node = editor(); strictEffects(); value(node, '交互指令').props.onChange({ target: { value: 'local preserved' } }); click(editor(), '保存交互与引用'); await flush();
+  expect(value(editor(), '交互指令').props.value).toBe('local preserved'); expect(saved).not.toHaveBeenCalled();
   click(editor(), '读取最新草稿并保留输入'); await flush(); expect(save).toHaveBeenCalledOnce(); click(editor(), '以最新草稿修订重新确认'); click(editor(), '保存交互与引用'); await flush();
   expect(save).toHaveBeenLastCalledWith(id, 3, { ...latest.configuration, instruction: 'local preserved' });
 });
@@ -139,6 +140,35 @@ it('conflicting Instructions edits remain local until latest revision is explici
 it('wildcard model references fail before saving and keep the typed input', async () => {
   const save = vi.spyOn(assembly, 'save'); const node = editor(); strictEffects(); value(node, '模型策略版本').props.onChange({ target: { value: 'latest' } }); click(editor(), '保存交互与引用'); await flush();
   expect(save).not.toHaveBeenCalled(); expect(value(editor(), '模型策略版本').props.value).toBe('latest');
+});
+
+it('translated channel controls preserve web/h5, exact references and local input across explicit revision adoption', async () => {
+  const local={...draft,configuration:{...draft.configuration,instruction:'Agent / Business 指令（虚构）'}};
+  const latest={...draft,revision:3,configuration:{...draft.configuration,instruction:'remote instruction（虚构）',channel_intent:['h5'] as ('web'|'h5')[]}};
+  const latestBefore=structuredClone(latest),get=vi.spyOn(assembly,'get').mockResolvedValue(latest),save=vi.spyOn(assembly,'save').mockResolvedValue({...local,revision:4});
+  const display=()=>render(AgentConfigurationEditor,{initial:local,client:assembly,onSaved:saved,onClose:close});
+  const node=display();strictEffects();
+  const choices=elements(node).filter(element=>element.type===Checkbox);
+  expect(choices.map(choice=>[choice.key,choice.props.label,choice.props.checked])).toEqual([['.9:$web','渠道意图 网页端',true],['.9:$h5','渠道意图 移动网页端',false]]);
+  (choices[1].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:true}});
+  click(display(),'读取最新草稿并保留输入');await flush();expect(get).toHaveBeenCalledExactlyOnceWith(id);expect(save).not.toHaveBeenCalled();
+  const html=renderToStaticMarkup(display());
+  for(const text of ['交互指令','补充知识精确引用','最新交互指令：remote instruction（虚构）','渠道：移动网页端','动态版本或通配引用 latest/current/*'])expect(html).toContain(text);
+  expect(value(display(),'交互指令').props.value).toBe('Agent / Business 指令（虚构）');
+  click(display(),'以最新草稿修订重新确认');expect(save).not.toHaveBeenCalled();click(display(),'保存交互与引用');await flush();
+  expect(save).toHaveBeenCalledExactlyOnceWith(id,3,{...latest.configuration,instruction:'Agent / Business 指令（虚构）',channel_intent:['web','h5']});
+  expect(latest).toEqual(latestBefore);
+});
+
+it('unknown interaction save remains locked until readback and explicit adoption while keeping local input', async () => {
+  const save=vi.spyOn(assembly,'save').mockRejectedValueOnce(new DataError('network','unknown（虚构）')).mockResolvedValueOnce({...draft,revision:4});
+  const get=vi.spyOn(assembly,'get').mockResolvedValue({...draft,revision:3});const node=editor();strictEffects();
+  value(node,'交互指令').props.onChange({target:{value:'retained Agent input（虚构）'}});click(editor(),'保存交互与引用');await flush();
+  expect(button(editor(),'保存交互与引用').props.disabled).toBe(true);expect(value(editor(),'交互指令').props.value).toBe('retained Agent input（虚构）');expect(save).toHaveBeenCalledOnce();
+  expect(renderToStaticMarkup(editor())).toContain('保存结果待核查；不能重复提交');
+  click(editor(),'读取最新草稿并保留输入');await flush();expect(get).toHaveBeenCalledExactlyOnceWith(id);expect(save).toHaveBeenCalledOnce();expect(button(editor(),'保存交互与引用').props.disabled).toBe(true);
+  click(editor(),'以最新草稿修订重新确认');expect(button(editor(),'保存交互与引用').props.disabled).toBe(false);click(editor(),'保存交互与引用');await flush();
+  expect(save).toHaveBeenCalledTimes(2);expect(save).toHaveBeenLastCalledWith(id,3,{...draft.configuration,instruction:'retained Agent input（虚构）'});
 });
 
 it('storage getter refusal stays visible and prevents TEST writes without crashing the page', async () => {

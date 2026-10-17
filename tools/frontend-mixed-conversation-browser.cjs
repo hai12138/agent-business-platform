@@ -21,11 +21,11 @@ module.exports = async function runMixed({ browser, page, ids, result, origin, b
   assert.deepEqual([...saved.configuration.publication_ids].sort(), [ids.publication, ids.actionPublication].sort());
   await button(page, '交互与固定引用').click();
   const editor = page.getByRole('dialog', { name: '交互与固定引用', exact: true });
-  await editor.getByRole('textbox', { name: '交互 Instructions', exact: true }).fill('通过独立 Human 确认执行 TEST Action。');
+  await editor.getByRole('textbox', { name: '交互指令', exact: true }).fill('通过独立 Human 确认执行 TEST Action。');
   await editor.getByRole('textbox', { name: '模型策略 ID', exact: true }).fill(ids.policy);
   await editor.getByRole('textbox', { name: '模型策略版本', exact: true }).fill(ids.policyVersion);
   await button(editor, '保存交互与引用').click(); await editor.waitFor({ state: 'hidden' });
-  await button(page, '冻结用于 TEST').click(); await button(page, '配置 TEST 入口').waitFor();
+  await button(page, '冻结用于测试环境').click(); await button(page, '配置 TEST 入口').waitFor();
   ids.version = new URL(page.url()).searchParams.get('version');
   await button(page, '配置 TEST 入口').click();
   const config = page.getByRole('dialog', { name: '配置 TEST 入口', exact: true });

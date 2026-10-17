@@ -35,7 +35,7 @@ export interface AgentBusinessGroup {
   name: string; purpose: string; selectable: boolean; capabilities: AgentBusinessCapability[];
 }
 interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
-const invalid = () => new DataError('validation', 'Agent 契约响应无效');
+const invalid = () => new DataError('validation', '智能体契约响应无效');
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   return value as Record<string, unknown>;
@@ -162,7 +162,7 @@ export class AgentAssemblyClient {
       const exact = await this.businessPage(path, 100);
       if (exact.count === 100) {
         const next = await this.businessPage(path.replace('offset=0', 'offset=100'), 100);
-        if (next.count) throw new DataError('validation', '该业务超出 Agent 可装配的 100 个发布项上限，不能部分装配');
+        if (next.count) throw new DataError('validation', '该业务超出智能体可装配的 100 个发布项上限，不能部分装配');
       }
       const complete = exact.groups[0];
       if (exact.groups.length !== 1 || !complete || complete.key !== observed.key || complete.hash !== observed.hash || complete.revision !== observed.revision) throw new DataError('conflict', '业务目录已变化，请重新读取后选择');
@@ -205,8 +205,8 @@ export class AgentAssemblyClient {
 /** Local prerequisites are guidance; the authoritative freeze re-resolves every dependency. */
 export function agentFreezePrerequisites(configuration: AgentConfiguration): string[] {
   const issues: string[] = [];
-  if (!configuration.publication_ids.length) issues.push('请选择至少一个已发布 Business Capability');
+  if (!configuration.publication_ids.length) issues.push('请选择至少一个已发布业务能力');
   if (!configuration.model_policy) issues.push('请保存精确模型策略引用');
-  if (!configuration.channel_intent.length) issues.push('请选择至少一个 Web / H5 渠道意图');
+  if (!configuration.channel_intent.length) issues.push('请选择至少一个网页或移动网页渠道意图');
   return issues;
 }

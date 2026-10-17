@@ -92,10 +92,10 @@ it('rejects another Agent returned by a get, save, freeze or version-history req
     if (String(input).endsWith('/versions')) return Response.json(init?.method === 'POST' ? { ...frozen, agent_id: foreignId } : [{ ...frozen, agent_id: foreignId }]);
     return Response.json({ ...agent, id: foreignId, revision: 2 });
   }));
-  await expect(client.get(id)).rejects.toMatchObject({ code: 'validation' });
-  await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code: 'validation' });
-  await expect(client.freeze(id, 2)).rejects.toMatchObject({ code: 'validation' });
-  await expect(client.versions(id)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.get(id)).rejects.toMatchObject({ code: 'validation', message: '智能体契约响应无效' });
+  await expect(client.save(id, 1, configuration)).rejects.toMatchObject({ code: 'validation', message: '智能体契约响应无效' });
+  await expect(client.freeze(id, 2)).rejects.toMatchObject({ code: 'validation', message: '智能体契约响应无效' });
+  await expect(client.versions(id)).rejects.toMatchObject({ code: 'validation', message: '智能体契约响应无效' });
 });
 
 it('recovers a lost save response by reading the exact committed revision without repeating the write', async () => {
@@ -142,7 +142,10 @@ it.each([
 });
 
 it('reports missing freeze prerequisites without claiming dependency or runtime readiness', () => {
-  expect(agentFreezePrerequisites({ ...configuration, publication_ids: [], channel_intent: [] })).toHaveLength(3);
+  const incomplete={ ...configuration, publication_ids: [], channel_intent: [] },before=structuredClone(incomplete);
+  expect(agentFreezePrerequisites(incomplete)).toHaveLength(3);
+  expect(agentFreezePrerequisites(incomplete)).toEqual(['请选择至少一个已发布业务能力','请保存精确模型策略引用','请选择至少一个网页或移动网页渠道意图']);
+  expect(incomplete).toEqual(before);
   expect(agentFreezePrerequisites({ ...configuration, model_policy: { resource_id: id, version: '1' } })).toEqual([]);
 });
 
@@ -152,4 +155,37 @@ it('recovers a lost freeze response only by reading the exact retained revision'
   expect(await client.freeze(id, 2)).toEqual(frozen);
   expect(calls).toEqual(['POST', undefined]);
   await expect(client.freeze(id, 3)).rejects.toMatchObject({ code: 'conflict' });
+});
+
+it.each(['latest','CURRENT','*'])('keeps the prohibited exact-reference alias %s rejected before any write',async version=>{
+  const calls:unknown[]=[];
+  const client=new AgentAssemblyClient({request:async(...args)=>{calls.push(args);return agent;}});
+  const input={...configuration,model_policy:{resource_id:id,version}},before=structuredClone(input);
+  await expect(client.create(input)).rejects.toMatchObject({code:'validation',message:'智能体契约响应无效'});
+  expect(calls).toEqual([]);
+  expect(input).toEqual(before);
+});
+
+it('rejects a Business above 100 publications without returning or writing a partial assembly',async()=>{
+  const entries=Array.from({length:101},(_,index)=>{
+    const publicationId='b1100000-0000-4000-8000-'+String(index+1).padStart(12,'0');
+    const candidateId='c1100000-0000-4000-8000-'+String(index+1).padStart(12,'0');
+    return {publication:{id:publicationId,candidate_id:candidateId,enabled:true,revision:1},
+      candidate:{id:candidateId,mapping:{business_id:id,business_version_id:versionId,capability_id:actor,operation:'instances'},
+        declaration:{id:actor,name:'读取记录（虚构）',version:'1',kind:'Query',input_fields:[],output_fields:[],semantics:'Read facts',side_effects:'None'},digest:'b'.repeat(64),business_hash:'c'.repeat(64)},
+      business_name:'装配上限示例（虚构）',business_purpose:'验证不能部分装配',business_revision:4,selectable:true};
+  });
+  const calls:{path:string;method:string|undefined}[]=[];
+  const client=new AgentAssemblyClient({request:async(path,method)=>{
+    calls.push({path,method});
+    return path.includes('offset=100')?entries.slice(100):path.includes('business_id=')?entries.slice(0,100):entries.slice(0,1);
+  }});
+  const before=structuredClone(configuration);
+  await expect(client.businesses(1)).rejects.toMatchObject({code:'validation',message:'该业务超出智能体可装配的 100 个发布项上限，不能部分装配'});
+  expect(calls).toEqual([
+    {path:'/business-capability-publications?limit=1&offset=0',method:undefined},
+    {path:'/business-capability-publications?limit=100&offset=0&business_id='+id+'&business_version_id='+versionId,method:undefined},
+    {path:'/business-capability-publications?limit=100&offset=100&business_id='+id+'&business_version_id='+versionId,method:undefined},
+  ]);
+  expect(configuration).toEqual(before);
 });
