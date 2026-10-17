@@ -6,14 +6,15 @@ import { listPreviewCredentialReferences,selectPreviewCredentialReference } from
 import { createPreviewCredential,previewModelConnection,saveModelDraft,testModelConnection } from './system-admin';
 it('selects only an available source-qualified credential reference for the enabled human and rechecks revocation',async()=>{
  const service=new PlatformService(new MockRepository(),new HttpRepository());const scope={provider:'OpenAI-compatible',environment:'TEST',actorId:'u1'};
- const candidates=await listPreviewCredentialReferences(scope,service);const available=candidates.find(row=>row.name==='model-local-test-key')!;
- expect(available.available).toBe(true);expect(candidates.find(row=>row.name==='model-retired-key')?.available).toBe(false);
+ const candidates=await listPreviewCredentialReferences(scope,service);const available=candidates.find(row=>row.name==='本地测试模型凭据')!;
+ expect(available.available).toBe(true);expect(candidates.find(row=>row.name==='已撤销模型凭据')?.available).toBe(false);
+ expect(candidates.find(row=>row.name==='本地生产模型凭据')).toMatchObject({reference:'credential://demo/model-local-prod-key',environment:'PROD',status:'available',available:false,reason:'环境不匹配'});
  const before=await service.list('models');expect(await selectPreviewCredentialReference(available.id,scope,service)).toBe('credential://demo/model-local-test-key');expect(await service.list('models')).toEqual(before);
  await expect(selectPreviewCredentialReference(available.id,{...scope,actorId:'u2'},service)).rejects.toThrow('访问');
  await expect(selectPreviewCredentialReference(available.id,{...scope,environment:'PROD'},service)).rejects.toThrow('环境');
  const record=await service.get('revisions',available.id);await service.save({...record,status:'revoked'});
  await expect(selectPreviewCredentialReference(available.id,scope,service)).rejects.toThrow('撤销');
- const actor=await service.get('users','u1');await service.save({...actor,status:'disabled'});await expect(listPreviewCredentialReferences(scope,service)).rejects.toThrow('启用');
+ const actor=await service.get('users','u1');await service.save({...actor,status:'disabled'});await expect(listPreviewCredentialReferences(scope,service)).rejects.toThrow('需要启用的人员');
 });
 it('new synthetic references are independently eligible and model commands recheck revoked references',async()=>{
  const service=new PlatformService(new MockRepository(),new HttpRepository()),scope={provider:'OpenAI-compatible',environment:'TEST',actorId:'u1'};
