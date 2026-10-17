@@ -29,7 +29,9 @@ describe('public Plugin Manifest reads',()=>{
   if(kind==='missing')f.session.mockRejectedValue(new DataError('permission','private'));
   if(kind==='invalid subject')f.session.mockResolvedValue({...human,subject_id:'preview'});
   if(kind==='replaced')f.session.mockImplementation(async()=>{f.generation.value++;return human;});
-  await expect(f.client.get(id)).rejects.toBeInstanceOf(DataError);expect(f.request).not.toHaveBeenCalled();
+  const result=f.client.get(id);await expect(result).rejects.toBeInstanceOf(DataError);
+  if(kind==='service')await expect(result).rejects.toMatchObject({code:'permission',message:'插件管理需要已验证的人员会话。'});
+  expect(f.request).not.toHaveBeenCalled();
  });
  it('discards a late response after a policy or identity generation change',async()=>{
   const f=fixture(),pending=deferred<PluginManifest>();f.request.mockReturnValue(pending.promise);const result=f.client.get(id);await Promise.resolve();
@@ -74,4 +76,9 @@ describe('public Plugin Manifest reads',()=>{
   await expect(fixture({...published(),...change}).client.version(id,3)).rejects.toMatchObject({code:'validation'});
  });
  it.each([new HttpResponseError(403,'permission','private'),new HttpResponseError(404,'not_found','private'),new Error('private'),new DataError('network','private')])('does not reflect raw server details %s',error=>{expect(pluginReadMessage(error)).not.toContain('private');});
+ it('localizes denied scope while retaining the exact permission identifier and masking arbitrary error content',()=>{
+  expect(pluginReadMessage(new HttpResponseError(403,'permission','private credentials'))).toBe('读取被拒绝（403）：需要当前测试环境范围的 plugin_manifest/read 权限。目录与精确资源分别授权。');
+  expect(pluginReadMessage(new DataError('permission','private credentials'))).toBe('身份或权限已变化，请重新验证会话后读取。');
+  expect(pluginReadMessage(new Error('private credentials'))).toBe('插件读取未完成或响应无效，请重试；未将失败结果计为零。');
+ });
 });

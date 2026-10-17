@@ -43,7 +43,7 @@ export function initialRecords(): RecordModel[] {
     record('capabilities','cap2','查询设备状态','Draft','企业能力 · 查询',{scope:'enterprise',kind:'Query',version:'0.1.0',business:'biz2',provider:'ds2',input:'asset_id',output:'status, location',idempotency:'not applicable'}),
     record('capabilities','cap3','企业申请接口','Published','企业能力 · 操作',{scope:'enterprise',kind:'Action',version:'1.0.0',provider:'ds1',input:'subject, amount',output:'external_reference',idempotency:'required'}),
     record('events','event1','企业系统结果回调','enabled','按事件契约关联业务实例',{source:'ds1',event_type:'business.completed',correlation:'instance_id',signature_ref:'credential://demo/events'}),
-    record('plugins','plugin1','企业能力适配器','enabled','Generic Plugin · 公共契约适配',{version:'1.0.0',type:'Capability Provider',contract:'platform.capability.v1',credential_ref:'credential://demo/adapter'}),
+    record('plugins','plugin1','企业能力适配器','enabled','通用插件 · 公共契约适配',{version:'1.0.0',type:'Capability Provider',contract:'platform.capability.v1',credential_ref:'credential://demo/adapter'}),
     record('assets','asset1','企业服务资产集合','Published','业务、知识与能力的版本谱系',{version:'1.0.0',owner:'张三',lineage:'Business Version → Capability Version → Agent Version'},['biz1','cap1','agent1']),
     record('tests','test1','正常办理路径','通过','验证正常输入和业务确认流程',{agent:'agent1',input:'查询申请办理进度',expected:'返回结构化业务状态',actual:'返回结构化业务状态',suite:'regression'}),
     record('tests','test2','缺失必填信息','待运行','缺失字段应请求补充，不能执行 Action',{agent:'agent1',input:'提交申请',expected:'请求补充必填字段',actual:'',suite:'regression'}),

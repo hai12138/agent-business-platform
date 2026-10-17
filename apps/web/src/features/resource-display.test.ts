@@ -3,7 +3,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {expect,it} from 'vitest';
 import {Badge,Status} from '../ui/components';
 import {catalogFor} from './catalog-config';
-import {resourceDisplay,resourceError,resourceTone} from './resource-display';
+import {initialRecords} from '../data/fixtures';
+import {pluginDisplay,resourceDisplay,resourceError,resourceTone} from './resource-display';
 
 it('maps resource labels while retaining unknown identifiers, names and schema tokens',()=>{
  const values=['Query','Action','Event','TEST','PROD','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock'];
@@ -11,6 +12,21 @@ it('maps resource labels while retaining unknown identifiers, names and schema t
  for(const value of ['Custom Business（虚构）','PostgreSQL','REST API','string','$.fields.name','constructor','__proto__','future_state'])expect(resourceDisplay(value)).toBe(value);
  expect(resourceDisplay(null)).toBe('—');expect(resourceDisplay(0)).toBe('0');
  expect(values).toEqual(['Query','Action','Event','TEST','PROD','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock']);
+});
+it('localizes plugin metadata only at display boundaries without broadening general schema mapping',()=>{
+ const values=['sla','calendar','trigger','notification','boolean','integer','text','resource_reference','plugin','service_identity','channel','data_egress_policy','Capability Provider','Service','Built-in','compatible','Approved','TEST','Installed'];
+ const before=[...values];
+ expect(values.map(pluginDisplay)).toEqual(['服务时限','日历','触发器','通知','布尔值','整数','文本','资源引用','插件','服务身份','渠道','数据外发策略','企业能力提供方','服务','内置','兼容','已批准','测试环境','已安装']);
+ for(const value of ['constructor','__proto__','Future plugin（虚构）','string','platform.capability.v1','config-demo-v1','credential://demo/adapter'])expect(pluginDisplay(value)).toBe(value);
+ for(const value of ['boolean','integer','text','notification'])expect(resourceDisplay(value)).toBe(value);
+ expect(values).toEqual(before);
+});
+it('localizes the plugin catalog and fixed fixture description while retaining stored facts',()=>{
+ const config=catalogFor('plugins'),plugin=initialRecords().find(row=>row.id==='plugin1')!;
+ expect(config.title).toBe('通用插件注册表');expect(config.path).toBe('/resources/plugins');expect(config.initialStatus).toBe('enabled');
+ expect(config.fields.map(field=>[field.key,field.label])).toEqual([['version','版本'],['type','插件类型'],['contract','契约'],['credential_ref','凭据引用']]);
+ expect(plugin.description).toBe('通用插件 · 公共契约适配');expect(plugin.name).toBe('企业能力适配器');expect(plugin.status).toBe('enabled');
+ expect(plugin.fields).toEqual({version:'1.0.0',type:'Capability Provider',contract:'platform.capability.v1',credential_ref:'credential://demo/adapter',lifecycle:'Enabled',origin:'Built-in',manifest:'configuration_schema / accepted_events / emitted_events / credential_refs / network_policy / compatibility',network_policy:'仅已批准目标',compatibility:'compatible',security_review:'Approved',configuration_snapshot:'config-demo-v1',owner:'平台团队'});
 });
 it('preserves the shared status tone for every resource lifecycle and receipt state',()=>{
  for(const value of ['Detected','Candidate','Review','Test','Published','Disabled','Deprecated','Draft','Frozen','Archived','Enabled','Installed','Security Review','enabled','disabled','archived','active','inactive','success','failed','queued','dispatching','passed','result_unknown','rejected','running','completed','unknown','Needs Confirmation','Missing Dependency','Conflict','待核对','custom']){
