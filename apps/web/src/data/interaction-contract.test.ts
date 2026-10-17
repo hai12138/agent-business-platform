@@ -26,3 +26,10 @@ it('an atomic command rejects stale context before creating any records',async()
   await expect(repository.commit({updates:[user],creates:[{module:'agents',id:'new-agent',input:{name:'不应留下',description:'',fields:{}}}]})).rejects.toThrow('修订');
   expect((await repository.list('agents')).some(row=>row.id==='new-agent')).toBe(false);
 });
+it('keeps version mismatch rejection and original facts while localizing the diagnostic',async()=>{
+ const service=setup();await sendUserMessage('agent1','采购申请（虚构）','',service,'u1');const draft=(await service.list('interactions')).at(-1)!;
+ const agent=await service.get('agents','agent1');await service.mock.update({...agent,fields:{...agent.fields,version:'original-other-version'}});
+ const before=await Promise.all([service.list('instances'),service.list('work'),service.get('interactions',draft.id)]);
+ await expect(submitInteraction(draft,interactionValues(draft),service,'u1')).rejects.toMatchObject({code:'conflict',message:'固定业务或智能体版本已不可执行，请重新确认'});
+ expect(await Promise.all([service.list('instances'),service.list('work'),service.get('interactions',draft.id)])).toEqual(before);
+});
