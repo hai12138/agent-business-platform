@@ -52,7 +52,7 @@ export class ContentClient {
     else if(result.operation==='knowledge_asset.update'&&result.resource_id===saved.asset_id&&result.idempotency_key===saved.association_key)this.rememberUpload(null);
   }
   private clear(){this.pendingWrite=null;if(this.storage?.removeItem)this.storage.removeItem(KEY);else this.storage?.setItem(KEY,'');}
-  private async actor(){const session=object(await this.read('/access/session'));if(session.subject_type!=='human')throw new DataError('permission','内容操作需要当前 Human');return platformId(session.subject_id);}
+  private async actor(){const session=object(await this.read('/access/session'));if(session.subject_type!=='human')throw new DataError('permission','内容操作需要当前人员');return platformId(session.subject_id);}
   async command(operation:ContentOperation,id:string|null,body:object,key:string=crypto.randomUUID()):Promise<ContentReceipt>{
     if(this.pendingWrite)throw new DataError('conflict','先核实上一条未知写入，不能直接重试');
     const saved=this.sourceUpload;

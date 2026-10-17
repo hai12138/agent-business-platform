@@ -79,7 +79,7 @@ export class ContentProcessingClient {
   }
   private async actor(){
     const row=object(await this.request('/access/session'));
-    if(row.subject_type!=='human')throw new DataError('permission','处理操作需要当前 Human');
+    if(row.subject_type!=='human')throw new DataError('permission','处理操作需要当前人员');
     return platformId(row.subject_id);
   }
   async read(target:ProcessingTarget){return processingView(await this.request(base(target)),target);}
@@ -112,7 +112,7 @@ export class ContentProcessingClient {
     this.changing=true;
     try{
       const actor=await this.actor();if(session!==this.token.snapshot()||this.pendingWrite!==p)throw changed();
-      if(actor!==p.actor){this.remember(null);throw new DataError('permission','当前 Human 不是该命令的发起者');}
+      if(actor!==p.actor){this.remember(null);throw new DataError('permission','当前人员不是该命令的发起者');}
       const value=p.action==='register'?await this.read(target):receipt(await this.request(base(target)+'/command-receipts/'+p.key),target,p.key).current;
       if(session!==this.token.snapshot()||this.pendingWrite!==p)throw changed();
       this.remember(null);return value;

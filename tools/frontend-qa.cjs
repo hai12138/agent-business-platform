@@ -89,12 +89,12 @@ async function main(){
     await page.getByRole('dialog').waitFor({state:'hidden'});
     checks.push('test pass/fail/retry and TEST-to-PROD promotion');
     await goto('/resources/knowledge/knowledge2');
-    await page.getByRole('button',{name:'网页 / FAQ 来源'}).click();
-    await page.getByLabel('问题',{exact:false}).fill('如何提交协作事项？');
+    await page.getByRole('button',{name:'网页 / 常见问题来源'}).click();
+    await page.getByRole('textbox',{name:'常见问题',exact:true}).fill('如何提交协作事项？');
     await page.getByLabel('答案',{exact:false}).fill('协作事项需要核对申请日期。');
     await page.getByRole('button',{name:'添加来源',exact:true}).click();
     await page.getByRole('row').filter({hasText:'如何提交协作事项？'}).getByRole('button').click();
-    await page.getByRole('button',{name:'网页 / FAQ 来源'}).click();
+    await page.getByRole('button',{name:'网页 / 常见问题来源'}).click();
     await page.getByLabel('来源类型').selectOption('web');
     await page.getByLabel('网页标题').fill('协作资料');
     await page.getByLabel('网页 URL').fill('https://preview.example.test/help');

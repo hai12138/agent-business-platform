@@ -5,6 +5,14 @@ import { HttpRepository } from './http';
 import { retrieve, confirmKnowledgeVerification, bindKnowledgeRequirement, saveKnowledgeSettings, processDocument } from './resources';
 
 const setup = () => new PlatformService(new MockRepository(undefined, []), new HttpRepository('/api'));
+it('localizes FAQ citation location without changing raw sources, content or retrieval facts',async()=>{
+ const service=setup(),content='FAQ question\nOriginal answer';
+ const library=await service.create('knowledge',{name:'FAQ library',description:'',fields:{version:'0.1.0-draft',index_id:'raw-index'}});
+ const doc=await service.create('documents',{name:'FAQ source',description:'',status:'待检索验证',fields:{knowledge:library.id,source_type:'faq',content,index_id:'raw-index'}});
+ expect(await retrieve('FAQ',library.id,service)).toEqual([{id:doc.id,title:'FAQ source',excerpt:content,source:library.id,score:1,version:'0.1.0-draft',index:'raw-index',location:'常见问题正文'}]);
+ expect(await service.get('documents',doc.id)).toEqual(doc);
+ expect(await service.get('knowledge',library.id)).toEqual(library);
+});
 it('exposes parsing and indexing as draft processing before retrieval can verify the new index',async()=>{
  const service=setup();
  const library=await service.create('knowledge',{name:'解析草稿',description:'',fields:{version:'0.1.0-draft',index_id:'old-index',verification_confirmed:true,verification_index:'old-index'}});

@@ -19,6 +19,14 @@ const pluginLabels:Readonly<Record<string,string>>={
 export function pluginDisplay(value:unknown):string{
  const key=String(value??'—');return Object.prototype.hasOwnProperty.call(pluginLabels,key)?pluginLabels[key]:resourceDisplay(value);
 }
+const contentOperations:Readonly<Record<string,string>>={
+ 'file.create':'上传文件','file.disable':'停用文件','knowledge_asset.create':'创建知识草稿',
+ 'knowledge_asset.update':'更新知识草稿','knowledge_asset.ingest':'记录处理请求','knowledge_asset.disable':'停用知识库',
+};
+/** Receipt labels only; the original operation continues to identify commands and recovery. */
+export function contentOperationDisplay(value:string):string{
+ return Object.prototype.hasOwnProperty.call(contentOperations,value)?contentOperations[value]:value;
+}
 /** Match Status using the original value so localization cannot change a badge's meaning. */
 export function resourceTone(value:string){
  return /^(Ready|Confirmed|Published|enabled|active|success|通过|已发布|运行中|已完成|启用)$/.test(value)?'green':/Conflict|Error|failed|失败|异常/.test(value)?'red':/Missing|Needs|Draft|Pending|待|草稿/.test(value)?'amber':/disabled|archived|inactive|停用/.test(value)?'muted':'blue';

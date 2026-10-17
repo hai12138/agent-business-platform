@@ -4,7 +4,7 @@ import {expect,it} from 'vitest';
 import {Badge,Status} from '../ui/components';
 import {catalogFor} from './catalog-config';
 import {initialRecords} from '../data/fixtures';
-import {pluginDisplay,resourceDisplay,resourceError,resourceTone} from './resource-display';
+import {contentOperationDisplay,pluginDisplay,resourceDisplay,resourceError,resourceTone} from './resource-display';
 
 it('maps resource labels while retaining unknown identifiers, names and schema tokens',()=>{
  const values=['Query','Action','Event','TEST','PROD','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock'];
@@ -12,6 +12,18 @@ it('maps resource labels while retaining unknown identifiers, names and schema t
  for(const value of ['Custom Business（虚构）','PostgreSQL','REST API','string','$.fields.name','constructor','__proto__','future_state'])expect(resourceDisplay(value)).toBe(value);
  expect(resourceDisplay(null)).toBe('—');expect(resourceDisplay(0)).toBe('0');
  expect(values).toEqual(['Query','Action','Event','TEST','PROD','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock']);
+});
+it('localizes all six content receipt operations without modifying their wire values',()=>{
+ const receipts=['file.create','file.disable','knowledge_asset.create','knowledge_asset.update','knowledge_asset.ingest','knowledge_asset.disable'].map(operation=>({operation,key:'receipt-key（虚构）'})),before=structuredClone(receipts);
+ expect(receipts.map(receipt=>contentOperationDisplay(receipt.operation))).toEqual(['上传文件','停用文件','创建知识草稿','更新知识草稿','记录处理请求','停用知识库']);
+ for(const value of ['future.operation','constructor','__proto__'])expect(contentOperationDisplay(value)).toBe(value);
+ expect(receipts).toEqual(before);expect(resourceDisplay('file.create')).toBe('file.create');
+});
+it('localizes knowledge references without changing generated-only catalog structure or original values',()=>{
+ const requirement=catalogFor('requirements'),knowledge=catalogFor('knowledge');
+ expect(requirement.fields.map(field=>[field.key,field.label])).toEqual([['business','业务引用'],['knowledge','知识引用'],['version','知识版本']]);
+ expect(requirement.readonly).toBe(true);expect(requirement.initialStatus).toBe('Missing Dependency');expect(requirement.path).toBe('/resources/requirements');
+ expect(knowledge.initialStatus).toBe('Draft');expect(knowledge.path).toBe('/resources/knowledge');expect(knowledge.fields.map(field=>field.key)).toEqual(['version','access','model','documents']);
 });
 it('localizes plugin metadata only at display boundaries without broadening general schema mapping',()=>{
  const values=['sla','calendar','trigger','notification','boolean','integer','text','resource_reference','plugin','service_identity','channel','data_egress_policy','Capability Provider','Service','Built-in','compatible','Approved','TEST','Installed'];

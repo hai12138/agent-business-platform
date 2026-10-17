@@ -6,6 +6,7 @@ import {HttpResponseError} from '../data/contracts';
 import {platform} from '../data/service';
 import {Alert,Button,Modal} from '../ui/components';
 import {Link} from '../ui/router';
+import {resourceError} from './resource-display';
 
 function recoveryStorage(){try{return typeof window==='undefined'?undefined:window.sessionStorage;}catch{return undefined;}}
 const client=new ContentProcessingClient(platform.http,accessToken,recoveryStorage());
@@ -17,7 +18,7 @@ export function ContentProcessingStatus({intent,disabled,onDenied,service=client
   const active=(ticket:number,session:ReturnType<typeof accessToken.snapshot>)=>alive.current&&ticket===epoch.current&&session===accessToken.snapshot();
   const fail=(reason:unknown)=>{
     if(reason instanceof HttpResponseError&&[401,403].includes(reason.status)){setState(null);setConfirm(false);denied.current();}
-    setError(reason instanceof Error?reason.message:'无法读取处理状态');
+    setError(reason instanceof Error?resourceError(reason.message):'无法读取处理状态');
   };
   useEffect(()=>{
     alive.current=true;working.current=false;const ticket=++epoch.current,session=accessToken.snapshot();setState(null);setLoading(true);setBusy(false);setConfirm(false);setError('');
