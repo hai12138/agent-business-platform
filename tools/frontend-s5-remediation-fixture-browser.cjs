@@ -66,12 +66,12 @@ async function main() {
     await chooser.getByRole('button', { name: '取消', exact: true }).click();
     result.checks.push('formal API-mode Builder / public exact Business catalogue / cancel preserves / explicit apply / fresh component reads saved server revision');
     await page.goto(origin + '/tests/s5-remediation-fixture.html?agent-centre=1');
-    await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
-    const creation = page.getByRole('dialog', { name: '创建业务 Agent', exact: true });
-    await creation.getByRole('textbox', { name: 'Agent名称', exact: true }).fill('新建公开契约 Agent');
+    await page.getByRole('button', { name: '创建智能体', exact: true }).click();
+    const creation = page.getByRole('dialog', { name: '创建业务智能体', exact: true });
+    await creation.getByRole('textbox', { name: '智能体名称', exact: true }).fill('新建公开契约 Agent');
     await creation.getByRole('textbox', { name: '用途说明', exact: true }).fill('只通过 S5 API 创建');
-    const nameLabel = await creation.locator('label').filter({ hasText: 'Agent名称' }).boundingBox();
-    const nameInput = await creation.getByRole('textbox', { name: 'Agent名称', exact: true }).boundingBox();
+    const nameLabel = await creation.locator('label').filter({ hasText: '智能体名称' }).boundingBox();
+    const nameInput = await creation.getByRole('textbox', { name: '智能体名称', exact: true }).boundingBox();
     assert(nameLabel && nameInput && nameInput.x - nameLabel.x >= 136 && Math.abs(nameInput.y - nameLabel.y) < 12, 'A04 formal horizontal label/control row');
     assert.equal(await creation.getByRole('textbox', { name: '唯一标识', exact: true }).getAttribute('readonly'), '');
     assert.match(await creation.getByRole('textbox', { name: '归属管理员', exact: true }).inputValue(), /当前创建者.*a1100000/);
@@ -80,8 +80,8 @@ async function main() {
     assert.equal(await creation.getByRole('textbox', { name: '初始版本', exact: true }).inputValue(), '初始草稿修订 1');
     await creation.getByRole('button', { name: '取消', exact: true }).click();
     assert.equal((await page.evaluate(() => window.s5FixtureCalls)).filter(row => row.path === '/agents' && row.method === 'POST').length, 0);
-    await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
-    assert.equal(await creation.getByRole('textbox', { name: 'Agent名称', exact: true }).inputValue(), '新建公开契约 Agent');
+    await page.getByRole('button', { name: '创建智能体', exact: true }).click();
+    assert.equal(await creation.getByRole('textbox', { name: '智能体名称', exact: true }).inputValue(), '新建公开契约 Agent');
     await creation.getByRole('button', { name: '创建并进入装配', exact: true }).click();
     await creation.getByText('服务请求失败（422）', { exact: true }).waitFor();
     assert.equal(await creation.getByRole('textbox', { name: '用途说明', exact: true }).inputValue(), '只通过 S5 API 创建');

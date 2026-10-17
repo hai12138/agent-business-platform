@@ -14,13 +14,13 @@ afterEach(()=>{reads.state={loading:true,data:undefined,error:undefined,reload:v
 
 it('renders overview from saved metadata in the formal three-region structure',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="overview"/>);
-  for(const text of ['formal-overview','API Agent name','API purpose','Saved instructions','policy-r3','Agent 定义','知识与模型','发布与运行','冻结不等于已发布','绑定引用不授予访问权限','此处未读取 TEST 可用性'])expect(markup).toContain(text);
+  for(const text of ['formal-overview','API Agent name','API purpose','Saved instructions','policy-r3','智能体定义','知识与模型','发布与运行','冻结不等于已发布','绑定引用不授予访问权限','此处未读取测试环境可用性'])expect(markup).toContain(text);
   expect(markup).toContain('href="/agents/'+id+'/builder"');expect(markup).toContain('href="/testing?agent='+id+'&amp;revision=2"');
   expect(markup).not.toContain('<input');expect(markup).not.toContain('<textarea');
 });
 it('renders actual current capability provenance without inventing permission results',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="capabilities"/>);
-  for(const text of [publication,'capability-r9',resource,versionId,'要求角色','执行时按当前授权核查','不能据此判定 ALLOW','不自动获得业务审批权'])expect(markup).toContain(text);
+  for(const text of [publication,'capability-r9',resource,versionId,'要求角色','执行时按当前授权核查','不能据此判定允许','不自动获得业务审批权'])expect(markup).toContain(text);
   expect(markup).not.toContain('示例结果');expect(markup).not.toContain('当前拒绝示例');
 });
 it('does not label historical capability provenance as the current draft',()=>{
@@ -29,17 +29,17 @@ it('does not label historical capability provenance as the current draft',()=>{
 });
 it('renders exact extra knowledge while keeping missing required details explicitly unknown',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="knowledge"/>);
-  for(const text of ['Business Required Knowledge','Extra Knowledge',resource,'knowledge-r2','未返回 Required Knowledge','绑定不等于授权'])expect(markup).toContain(text);
+  for(const text of ['业务必需知识','补充知识',resource,'knowledge-r2','未返回业务必需知识','绑定不等于授权'])expect(markup).toContain(text);
   expect(markup).not.toContain('全部满足');expect(markup).not.toContain('新增知识需求');
 });
 it('renders each immutable version and a TEST link pinned to its actual version ID',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="versions"/>);
-  expect(markup).toContain(versionId);expect(markup).toContain('Frozen · 未判定运行可用');expect(markup).toContain('c'.repeat(64));expect(markup).toContain('href="/testing?agent='+id+'&amp;version='+versionId+'"');
-  expect(markup).not.toContain('部署成功');expect(markup).not.toContain('启用 Agent');
+  expect(markup).toContain(versionId);expect(markup).toContain('已冻结 · 未判定运行可用');expect(markup).toContain('c'.repeat(64));expect(markup).toContain('href="/testing?agent='+id+'&amp;version='+versionId+'"');
+  expect(markup).not.toContain('部署成功');expect(markup).not.toContain('启用智能体');
 });
 it('shows explicit empty states without fabricating resources or runtime status',()=>{
   const empty={draft:{...detail.draft,configuration:{...configuration,publication_ids:[],extra_knowledge:[]}},versions:[]};
-  for(const [view,text] of [['capabilities','草稿尚未选择发布能力'],['knowledge','草稿尚未选择额外知识'],['versions','尚无 Frozen Agent Version']] as const)expect(renderToStaticMarkup(<AgentDetailContent detail={empty} view={view}/>)).toContain(text);
+  for(const [view,text] of [['capabilities','草稿尚未选择发布能力'],['knowledge','草稿尚未选择补充知识'],['versions','尚无已冻结智能体版本']] as const)expect(renderToStaticMarkup(<AgentDetailContent detail={empty} view={view}/>)).toContain(text);
 });
 it('keys the entire read session by Agent ID, view and token generation',()=>{
   const first=RealAgentDetail({id,view:'overview'});
@@ -54,5 +54,18 @@ it.each([{loading:true,error:undefined},{loading:false,error:'无权读取此 Ag
 });
 it('rejects an unsupported view before mounting a read session',()=>{
   const markup=renderToStaticMarkup(<RealAgentDetail id={id} view="unknown"/>);
-  expect(markup).toContain('此 Agent 详情页尚未提供');expect(markup).not.toContain('API Agent name');
+  expect(markup).toContain('此智能体详情页尚未提供');expect(markup).not.toContain('API Agent name');
+});
+
+it('renders channel intent in Chinese without altering raw channel arrays or arbitrary saved instructions',()=>{
+  const configured={...detail,draft:{...detail.draft,configuration:{...configuration,channel_intent:['web','h5'] as ('web'|'h5')[],instruction:'Agent / Business / TEST 原始指令（虚构）'}}};
+  const original=structuredClone(configured),markup=renderToStaticMarkup(<AgentDetailContent detail={configured} view="overview"/>);
+  expect(markup).toContain('渠道意图：网页端 / 移动网页端');expect(markup).toContain('Agent / Business / TEST 原始指令（虚构）');
+  expect(markup).toContain('进入测试环境');expect(markup).toContain('不表示渠道已启用');expect(configured).toEqual(original);
+  expect(configured.draft.configuration.channel_intent).toEqual(['web','h5']);
+});
+it.each(['constructor','__proto__','toString','future-channel'])('preserves unknown channel display %s without inventing a supported channel',channel=>{
+  const configured={...detail,draft:{...detail.draft,configuration:{...configuration,channel_intent:[channel] as ('web'|'h5')[]}}};
+  const original=structuredClone(configured),markup=renderToStaticMarkup(<AgentDetailContent detail={configured} view="overview"/>);
+  expect(markup).toContain('渠道意图：'+channel);expect(configured).toEqual(original);
 });

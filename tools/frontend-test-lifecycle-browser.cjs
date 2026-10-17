@@ -95,13 +95,13 @@ async function business(page, ids) {
 }
 async function createAgent(page, ids) {
   await navigate(page, '/agents');
-  await button(page, '创建 Agent').click();
-  const dialog = page.getByRole('dialog', { name: '创建业务 Agent', exact: true });
-  await dialog.getByRole('textbox', { name: 'Agent名称', exact: true }).fill('生命周期页面验收 Agent');
+  await button(page, '创建智能体').click();
+  const dialog = page.getByRole('dialog', { name: '创建业务智能体', exact: true });
+  await dialog.getByRole('textbox', { name: '智能体名称', exact: true }).fill('生命周期页面验收 Agent');
   await dialog.getByRole('textbox', { name: '用途说明', exact: true }).fill('隔离合成数据验证 TEST 页面完整操作链');
   await button(dialog, '取消').click();
-  await button(page, '创建 Agent').click();
-  assert.equal(await dialog.getByRole('textbox', { name: 'Agent名称', exact: true }).inputValue(), '生命周期页面验收 Agent');
+  await button(page, '创建智能体').click();
+  assert.equal(await dialog.getByRole('textbox', { name: '智能体名称', exact: true }).inputValue(), '生命周期页面验收 Agent');
   await button(dialog, '创建并进入装配').click();
   await page.getByRole('dialog', { name: '选择业务与版本', exact: true }).waitFor();
   ids.agent = new URL(page.url()).pathname.split('/')[2];
@@ -114,42 +114,42 @@ async function createAgent(page, ids) {
   await screenshot(page, 'agent-created-business-selected');
 }
 async function agentLifecycle(page, ids) {
-  assert.equal(await button(page, '冻结用于 TEST').isDisabled(), true, 'model prerequisite must block freeze');
+  assert.equal(await button(page, '冻结用于测试环境').isDisabled(), true, 'model prerequisite must block freeze');
   await button(page, '交互与固定引用').click();
   const editor = page.getByRole('dialog', { name: '交互与固定引用', exact: true });
   const instruction = '请先明确选择业务；写操作需独立 Human 确认。';
-  await editor.getByRole('textbox', { name: '交互 Instructions', exact: true }).fill(instruction);
+  await editor.getByRole('textbox', { name: '交互指令', exact: true }).fill(instruction);
   await editor.getByRole('textbox', { name: '模型策略 ID', exact: true }).fill(ids.policy);
   await editor.getByRole('textbox', { name: '模型策略版本', exact: true }).fill(ids.policyVersion || '1');
-  await button(editor, '添加额外知识引用').click();
+  await button(editor, '添加补充知识引用').click();
   await editor.getByRole('textbox', { name: '知识资源 ID 1', exact: true }).fill(ids.knowledge || ids.policy);
   await editor.getByRole('textbox', { name: '知识版本 1', exact: true }).fill('1');
   if (!backend) {
     await fault(page, '/agents/' + ids.agent + '/draft', 'PUT', 'denied');
     await button(editor, '保存交互与引用').click();
     await editor.getByText(/403/).waitFor();
-    assert.equal(await editor.getByRole('textbox', { name: '交互 Instructions', exact: true }).inputValue(), instruction);
+    assert.equal(await editor.getByRole('textbox', { name: '交互指令', exact: true }).inputValue(), instruction);
     await fault(page, '/agents/' + ids.agent + '/draft', 'PUT', 'conflict');
     await button(editor, '保存交互与引用').click();
     await editor.getByText(/409/).waitFor();
     await button(editor, '读取最新草稿并保留输入').click();
     await editor.getByText(/修订对比/).waitFor();
-    assert.equal(await editor.getByRole('textbox', { name: '交互 Instructions', exact: true }).inputValue(), instruction);
+    assert.equal(await editor.getByRole('textbox', { name: '交互指令', exact: true }).inputValue(), instruction);
     await button(editor, '以最新草稿修订重新确认').click();
     await fault(page, '/agents/' + ids.agent + '/draft', 'PUT', 'lost');
   }
   await button(editor, '保存交互与引用').click();
   await editor.waitFor({ state: 'hidden' });
-  await page.getByText(/Extra Knowledge 引用可保存与冻结/).waitFor();
+  await page.getByText(/补充知识引用可保存与冻结/).waitFor();
   await screenshot(page, 'agent-instructions-exact-references');
   await button(page, '交互与固定引用').click();
-  assert.equal(await editor.getByRole('textbox', { name: '交互 Instructions', exact: true }).inputValue(), instruction);
+  assert.equal(await editor.getByRole('textbox', { name: '交互指令', exact: true }).inputValue(), instruction);
   assert.equal(await editor.getByRole('textbox', { name: '知识版本 1', exact: true }).inputValue(), '1');
-  await button(editor, '移除额外引用 1').click();
+  await button(editor, '移除补充引用 1').click();
   await button(editor, '保存交互与引用').click();
   await editor.waitFor({ state: 'hidden' });
   result.checks.push(backend ? 'Actual Agent page saves and reads back Instructions/model/Extra Knowledge exact references; knowledge runtime limitation is visible and user explicitly removes extra reference before runnable TEST' : 'Agent Instructions/model/Extra Knowledge exact references save and read back; knowledge runtime limitation visible; explicit remove before runnable TEST; draft conflict preserves inputs and accepts latest revision only explicitly');
-  await button(page, '冻结用于 TEST').click();
+  await button(page, '冻结用于测试环境').click();
   await button(page, '配置 TEST 入口').waitFor();
   ids.version = new URL(page.url()).searchParams.get('version');
   assert.equal(await button(page, '确认提交 Agent TEST').count(), 0, 'freeze must not configure or test');
