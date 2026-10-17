@@ -8,6 +8,7 @@ const labels:Readonly<Record<string,string>>={
  WAITING_HUMAN:'等待人员办理',WAITING_EXTERNAL:'等待外部结果',WAITING_SUPPLEMENT:'等待补录',REJECTED:'已驳回',COMPLETED:'已完成',WAITING_RECONCILIATION:'待核实',
  NOT_STARTED:'未开始',SUCCEEDED:'已成功',FAILED:'已失败',
 };
+const commands:Readonly<Record<string,string>>={pending:'等待处理',dispatching:'正在核实',succeeded:'已确认',failed:'失败',outcome_unknown:'结果待核实'};
 const steps:Readonly<Record<string,string>>={completed:'已完成',active:'当前步骤',pending:'等待办理'};
 const verification:Readonly<Record<string,string>>={verified:'已验证',duplicate:'重复回调',rejected:'已拒绝'};
 const auditEvents:Readonly<Record<string,string>>={
@@ -18,6 +19,7 @@ function display(value:unknown,table:Readonly<Record<string,string>>):string{
  const key=String(value??'—');return Object.prototype.hasOwnProperty.call(table,key)?table[key]:key;
 }
 export function userDisplay(value:unknown):string{return display(value,labels);}
+export function userCommandDisplay(value:unknown):string{return display(value,commands);}
 export function userStepDisplay(value:unknown):string{return display(value,steps);}
 export function userVerificationDisplay(value:unknown):string{return display(value,verification);}
 /** Apply only to audit-module event identifiers, never arbitrary record names. */

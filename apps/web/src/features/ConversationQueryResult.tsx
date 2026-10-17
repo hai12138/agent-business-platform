@@ -13,13 +13,13 @@ export function ConversationQueryResult({ projection }: { projection: RuntimePro
       { key: 'workflow', title: '流程状态', render: row => runtimeLabel(row.workflow_state) },
       { key: 'integration', title: '集成状态', render: row => runtimeLabel(row.integration_status) },
     ]} /> : <Empty title="当前授权范围内没有记录" />}
-    {projection.value.next_cursor && <p className="muted spaced">还有可见记录，请从 My Work 继续查询。</p>}
+    {projection.value.next_cursor && <p className="muted spaced">还有可见记录，请从我的工作继续查询。</p>}
   </Card>;
   if (projection.kind === 'start') return null;
   const value = projection.value, summary = value.summary;
   return <Card title={summary.business_name}><p>实例 {summary.id} · 固定版本 {summary.version_id}</p>
     <div className="user-state-facts"><span>业务：{summary.business_status_label}</span><span>流程：{runtimeLabel(summary.workflow_state)}</span><span>集成：{runtimeLabel(summary.integration_status)}</span></div>
-    {projection.kind === 'task' && <p>Human Task {projection.value.task.id} · {projection.value.node_name} · {runtimeLabel(projection.value.task.state)}</p>}
+    {projection.kind === 'task' && <p>人工任务 {projection.value.task.id} · {projection.value.node_name} · {runtimeLabel(projection.value.task.state)}</p>}
     <RuntimeFields fields={value.fields} values={{}} />
     <Link className="button button-secondary spaced" href={'/my-work/instances/' + summary.id}>查看同一业务事实</Link>
   </Card>;

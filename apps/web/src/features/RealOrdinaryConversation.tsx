@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ConversationActionSubmission, ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn, type RuntimeAgentEntry } from '../data/conversation-runtime';
 import { accessToken } from '../data/access';
 import { DataError } from '../data/contracts';
+import { userError } from '../data/user-display';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
 import type { RuntimeProjection } from '../data/workflow-runtime';
 import type { ConversationInteractionChoice, ConversationInteractionView } from '../data/conversation-interaction';
@@ -15,7 +16,7 @@ import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
 import { ConversationAttachments } from './ConversationAttachments';
 
-const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成，请重试';
+const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
 const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
 const clientFor = (client?: ConversationRuntimeClient) => client ?? new ConversationRuntimeClient(platform.http);
 
@@ -63,23 +64,23 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
       navigate((mobile ? '/h5' : '/conversation/' + created.agentId) + '?conversation=' + created.id);
     } catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
   }
-  return <RuntimeEndUserFrame mobile={mobile} title="Agent Portal" subjectId={subjectId} recent={rows}><header className="user-heading"><div><h1>Agent Portal</h1><p>选择当前可访问的 Agent，或从全局 My Work 继续未完成事项。候选 TEST 会话不会出现在普通入口。</p></div><div><span className="user-available">● 当前 Platform User</span><small>{subjectId ?? '正在核验身份'}</small></div></header>
+  return <RuntimeEndUserFrame mobile={mobile} title="智能体门户" subjectId={subjectId} recent={rows}><header className="user-heading"><div><h1>智能体门户</h1><p>选择当前可访问的智能体，或从全局我的工作继续未完成事项。候选测试会话不会出现在普通入口。</p></div><div><span className="user-available">● 当前平台用户</span><small>{subjectId ?? '正在核验身份'}</small></div></header>
     {error && <Alert tone="red">{error}</Alert>}
-    {rows === undefined && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-portal-panel" title="可用 Agent">
+    {rows === undefined && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-portal-panel" title="可用智能体">
       {visible.length ? <Table rows={visible} rowKey={row => row.configurationId} columns={[
-        { key: 'name', title: 'Agent / Version', render: row => <button className="link-button" onClick={() => setSelectedId(row.configurationId)}>{row.name}<small className="muted"> / {row.versionId}</small></button> },
-        { key: 'scope', title: 'Capability 范围', render: row => row.capabilities.map(cap => cap.name).join(' · ') },
+        { key: 'name', title: '智能体 / 版本', render: row => <button className="link-button" onClick={() => setSelectedId(row.configurationId)}>{row.name}<small className="muted"> / {row.versionId}</small></button> },
+        { key: 'scope', title: '能力范围', render: row => row.capabilities.map(cap => cap.name).join(' · ') },
         { key: 'recent', title: '最近使用', render: row => rows?.find(conversation => conversation.agentId === row.agentId)?.title ?? '尚未使用' },
         { key: 'enter', title: '状态', render: row => <Button variant="ghost" disabled={busy || !subjectId} onClick={() => void openConversation(row)}>可进入</Button> },
-      ]} /> : <Empty title="暂无可用 Agent" description="当前渠道与受众范围内没有可进入的 Agent。" />}
+      ]} /> : <Empty title="暂无可用智能体" description="当前渠道与受众范围内没有可进入的智能体。" />}
       <div className="actions spaced"><Button variant="secondary" disabled={!offset || busy} onClick={() => setOffset(value => Math.max(0, value - 100))}>上一页</Button><Button variant="secondary" disabled={busy} onClick={() => setOffset(value => value + 100)}>下一页</Button></div>
-      {selected && <Card className="spaced" title={selected.name}><p>{selected.description}</p><p className="muted spaced">固定 Agent Version {selected.versionId}</p><h3 className="spaced">最近会话</h3>
+      {selected && <Card className="spaced" title={selected.name}><p>{selected.description}</p><p className="muted spaced">固定智能体版本 {selected.versionId}</p><h3 className="spaced">最近会话</h3>
         {rows?.filter(row => row.agentId === selected.agentId).map(row => <p className="spaced" key={row.id}><Link href={(mobile ? '/h5' : '/conversation/' + row.agentId) + '?conversation=' + row.id}>{row.title}</Link></p>)}
-        <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button><Link className="button button-secondary spaced" href={agentWorkHref(selected.agentId,mobile,selected.configurationId)}>本 Agent · My Work</Link></Card>}
-      <small className="muted spaced">候选 TEST 会话不会出现在普通入口。入口可见不代表业务授权。执行时重新核验当前主体、目标、版本和任务状态。</small>
-    </Card><aside className="user-context"><Card title="Agent Portal"><p>当前页可用 Agent {entries.length}</p><p>全局 My Work 与会话共用同一 Runtime Task / Business Instance，不复制业务事实。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开全局 My Work</Link></Card>
-      <Card title="访问规则"><ol className="user-flow"><li><strong>Deployment Audience</strong><small>当前 TEST 受众</small></li><li><strong>Agent Access Policy</strong><small>实时核验入口</small></li><li><strong>User Permission / Channel</strong><small>业务请求独立授权</small></li><li><strong>进入 Agent</strong><small>执行前再次核验</small></li></ol></Card>
-      <Card title="当前主体"><p>Platform User：{subjectId ?? '核验中'}</p><p>稳定主体 ID 与外部身份绑定分离。Agent 可见不等于 Business Capability 授权。</p></Card></aside></div>}
+        <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button><Link className="button button-secondary spaced" href={agentWorkHref(selected.agentId,mobile,selected.configurationId)}>本智能体 · 我的工作</Link></Card>}
+      <small className="muted spaced">候选测试会话不会出现在普通入口。入口可见不代表业务授权。执行时重新核验当前主体、目标、版本和任务状态。</small>
+    </Card><aside className="user-context"><Card title="智能体门户"><p>当前页可用智能体 {entries.length}</p><p>全局我的工作与会话共用同一组运行时任务和业务实例，不复制业务事实。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开全局我的工作</Link></Card>
+      <Card title="访问规则"><ol className="user-flow"><li><strong>部署受众</strong><small>当前测试环境受众</small></li><li><strong>智能体访问策略</strong><small>实时核验入口</small></li><li><strong>用户权限 / 渠道</strong><small>业务请求独立授权</small></li><li><strong>进入智能体</strong><small>执行前再次核验</small></li></ol></Card>
+      <Card title="当前主体"><p>平台用户：{subjectId ?? '核验中'}</p><p>稳定主体 ID 与外部身份绑定分离。智能体可见不等于已发布业务能力授权。</p></Card></aside></div>}
   </RuntimeEndUserFrame>;
 }
 
@@ -193,7 +194,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
           return;
         }
         if (++attempts >= 30) {
-          setResponseWaiting(false); setInteractionError('本轮仍在处理中，可重新读取同一 Turn；不会自动重新提交消息或模型调用');
+          setResponseWaiting(false); setInteractionError('本轮仍在处理中，可重新读取同一会话轮次；不会自动重新提交消息或模型调用');
           return;
         }
         timer = window.setTimeout(() => void read(), 1000);
@@ -267,26 +268,26 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
     try { const current = await runtime.timeline(interaction.instanceId); if (active.current) setTimeline(current.instanceId + ' · ' + current.eventCount + ' 条事件'); }
     catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
   }
-  return <RuntimeEndUserFrame mobile={mobile} title="Agent 对话" subjectId={subjectId} agentId={conversation?.agentId}><header className="user-heading"><div><h1>{conversation?.title || 'Agent 对话'}</h1><p>发送只提交消息。业务动作需要单独核对并确认，待处理回执不是办理成功。</p></div></header>
-    {!conversationId ? <Empty title="请从 Portal 进入" description="普通入口只打开 runtime 会话。" action={<Link href={mobile ? '/h5' : '/portal'}>返回 Portal</Link>} /> : !conversation && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-conversation" title={conversation?.title || '会话'}>
+  return <RuntimeEndUserFrame mobile={mobile} title="智能体对话" subjectId={subjectId} agentId={conversation?.agentId}><header className="user-heading"><div><h1>{conversation?.title || '智能体对话'}</h1><p>发送只提交消息。业务动作需要单独核对并确认，待处理回执不是办理成功。</p></div></header>
+    {!conversationId ? <Empty title="请从门户进入" description="普通入口只打开运行时会话。" action={<Link href={mobile ? '/h5' : '/portal'}>返回门户</Link>} /> : !conversation && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-conversation" title={conversation?.title || '会话'}>
       <div className="user-message-list">{history.map(item => <div className="user-message from-user" key={item.id}><strong>你</strong><p>{item.text}</p><Button variant="ghost" disabled={busy || actionOpen} onClick={() => void restoreTurn(item.turnId)}>查看本轮记录</Button></div>)}{sent.map((item, index) => <div className="user-message from-user" key={index}><strong>你</strong><p>{item}</p></div>)}
-      {view && <div className="user-message"><strong>Agent</strong><p>{view.response.text}</p>{view.response.clarification && view.response.clarification !== view.response.text && <p>{view.response.clarification}</p>}</div>}</div>
+      {view && <div className="user-message"><strong>智能体</strong><p>{view.response.text}</p>{view.response.clarification && view.response.clarification !== view.response.text && <p>{view.response.clarification}</p>}</div>}</div>
       {view && <div className="user-task-actions">{view.choices.flatMap(choice => choice.projections.map((projection, index) => <Button key={choice.publicationId + ':' + index} variant="secondary" disabled={busy || actionOpen} onClick={() => void select(choice, index)}>{choice.name} · {projection.kind === 'instances' ? '查询记录' : projection.kind === 'instance' ? projection.value.summary.id : projection.kind === 'task' ? projection.value.task.id : projection.value.deployment.id}</Button>))}</div>}
       {queryResult && <ConversationQueryResult projection={queryResult} />}
-      {recovered.map(operation => operation.kind === 'query' ? <Card key={operation.id} title="已保留的查询">{operation.result ? <ConversationQueryResult projection={operation.result} /> : <p>查询结果尚待核实；读取记录不会重新发起查询。</p>}</Card> : <Card key={operation.offer.id} title={operation.confirmationId ? '已确认的动作' : '待确认的动作'}>{operation.receipt ? <Alert tone={operation.receipt.state === 'succeeded' ? 'green' : 'amber'}>{receiptLabel(operation.receipt)}</Alert> : <p>{operation.confirmationId ? '确认已保留，执行结果尚待核实。' : '服务端保留了准备输入，尚未确认执行。'}</p>}{operation.offer.taskId && <p>Human Task {operation.offer.taskId}</p>}{!operation.confirmationId && <Button variant="secondary" disabled={!view || busy || actionOpen} onClick={() => restoreOffer(operation)}>核对已准备的输入</Button>}</Card>)}
+      {recovered.map(operation => operation.kind === 'query' ? <Card key={operation.id} title="已保留的查询">{operation.result ? <ConversationQueryResult projection={operation.result} /> : <p>查询结果尚待核实；读取记录不会重新发起查询。</p>}</Card> : <Card key={operation.offer.id} title={operation.confirmationId ? '已确认的动作' : '待确认的动作'}>{operation.receipt ? <Alert tone={operation.receipt.state === 'succeeded' ? 'green' : 'amber'}>{receiptLabel(operation.receipt)}</Alert> : <p>{operation.confirmationId ? '确认已保留，执行结果尚待核实。' : '服务端保留了准备输入，尚未确认执行。'}</p>}{operation.offer.taskId && <p>人工任务 {operation.offer.taskId}</p>}{!operation.confirmationId && <Button variant="secondary" disabled={!view || busy || actionOpen} onClick={() => restoreOffer(operation)}>核对已准备的输入</Button>}</Card>)}
       {!!recovered.length && turn && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => void restoreTurn(turn.id)}>重新读取本轮记录</Button>}
       {interaction && <ConversationActionPanel view={offerView ?? interaction} values={values} comment={comment} target={target} offer={offer} busy={busy} confirmationStarted={confirmationStarted} onChange={(id, value) => { if (!offer && !busy) setValues(current => ({ ...current, [id]: value })); }} onComment={setComment} onTarget={setTarget} onPrepare={() => void prepare()} onEdit={() => { if (busy || confirmationStarted) return; submission.current?.close(); submission.current = undefined; setOfferView(undefined); setOffer(undefined); setError(''); }} />}
       <Button type="button" disabled={!offer || Boolean(receipt) || Boolean(pendingInvocation) || busy} onClick={() => void confirm()}>确认执行</Button>
-      {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : 'amber'} title={receiptLabel(receipt)}>{offer?.taskId && <p>同一 Human Task {offer.taskId}</p>}</Alert>}
-      {interaction?.instanceId && <Button type="button" variant="secondary" onClick={() => void readTimeline()}>查看 Timeline</Button>}
+      {receipt && <Alert tone={receipt.state === 'succeeded' ? 'green' : 'amber'} title={receiptLabel(receipt)}>{offer?.taskId && <p>同一 人工任务 {offer.taskId}</p>}</Alert>}
+      {interaction?.instanceId && <Button type="button" variant="secondary" onClick={() => void readTimeline()}>查看时间线</Button>}
       {timeline && <p>{timeline}</p>}
-      {responseWaiting && <Alert>正在读取同一 Turn 的回复状态；消息不等于业务确认。</Alert>}
+      {responseWaiting && <Alert>正在读取同一会话轮次的回复状态；消息不等于业务确认。</Alert>}
       {interactionError && <Alert tone="amber"><p>{interactionError}</p><Button variant="secondary" className="spaced" disabled={responseWaiting || busy} onClick={() => setResponseRead(value => value + 1)}>重新读取回复</Button></Alert>}
       {pendingInvocation && !receiptWaiting && receipt?.state !== 'succeeded' && receipt?.state !== 'failed' && receipt?.state !== 'outcome_unknown' && <Button variant="secondary" disabled={busy} onClick={() => setReceiptRead(value => value + 1)}>重新读取回执</Button>}
       {error && <Alert tone="red">{error}</Alert>}
       {!historyReady && error && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => setHistoryRead(value => value + 1)}>重新读取会话历史</Button>}
       {conversation && subjectId && historyReady && <ConversationAttachments conversation={conversation.id} actor={subjectId} />}
       <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={!historyReady || busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!historyReady || !text.trim() || busy || actionOpen}>发送</Button></div></form>
-    </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? 'Human Task ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与 Query 不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>Platform User：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开 My Work</Link></Card></aside></div>}
+    </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? '人工任务 ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与查询不自动执行业务动作'}</p></Card><Card title="身份与资料"><p>平台用户：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开我的工作</Link></Card></aside></div>}
   </RuntimeEndUserFrame>;
 }

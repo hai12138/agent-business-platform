@@ -205,7 +205,7 @@ async function main() {
     result.checks.push('restored prepared offer remains immutable / explicit Human confirmation only / no replacement offer or message');
     await page.setViewportSize({ width: 430, height: 932 });
     await page.goto(origin + '/tests/s5-remediation-fixture.html?channel=h5');
-    await page.locator('.user-h5-header').getByRole('link', { name: 'My Work', exact: true }).click();
+    await page.locator('.user-h5-header').getByRole('link', { name: '我的工作', exact: true }).click();
     await page.getByRole('button', { name: /共享复核/ }).waitFor();
     assert.equal(new URL(page.url()).pathname, '/my-work');
     assert.equal(new URL(page.url()).searchParams.get('channel'), 'h5');
@@ -223,7 +223,7 @@ async function main() {
     assert.equal((await page.evaluate(() => window.s5FixtureCalls)).filter(row => row.method !== 'GET').length, 0);
     result.checks.push('H5 Portal -> existing My Work route -> same Task/Instance -> mobile return / GET only');
     await page.goto(origin + '/tests/s5-remediation-fixture.html?conversation=' + id + '&channel=h5');
-    await page.locator('.user-h5-header').getByRole('link', { name: 'My Work', exact: true }).click();
+    await page.locator('.user-h5-header').getByRole('link', { name: '我的工作', exact: true }).click();
     await page.getByRole('button', { name: /共享复核/ }).waitFor();
     assert.equal(await page.locator('.user-root.user-mobile').count(), 1);
     result.checks.push('H5 Conversation -> existing mobile My Work with shared facts');
