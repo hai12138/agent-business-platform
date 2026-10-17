@@ -150,53 +150,53 @@ async function agentLifecycle(page, ids) {
   await editor.waitFor({ state: 'hidden' });
   result.checks.push(backend ? 'Actual Agent page saves and reads back Instructions/model/Extra Knowledge exact references; knowledge runtime limitation is visible and user explicitly removes extra reference before runnable TEST' : 'Agent Instructions/model/Extra Knowledge exact references save and read back; knowledge runtime limitation visible; explicit remove before runnable TEST; draft conflict preserves inputs and accepts latest revision only explicitly');
   await button(page, '冻结用于测试环境').click();
-  await button(page, '配置 TEST 入口').waitFor();
+  await button(page, '配置测试环境入口').waitFor();
   ids.version = new URL(page.url()).searchParams.get('version');
-  assert.equal(await button(page, '确认提交 Agent TEST').count(), 0, 'freeze must not configure or test');
-  await button(page, '配置 TEST 入口').click();
-  const config = page.getByRole('dialog', { name: '配置 TEST 入口', exact: true });
+  assert.equal(await button(page, '确认提交智能体测试').count(), 0, 'freeze must not configure or test');
+  await button(page, '配置测试环境入口').click();
+  const config = page.getByRole('dialog', { name: '配置测试环境入口', exact: true });
   await config.getByRole('textbox', { name: '访问对象 ID', exact: true }).fill(ids.actor);
-  await config.getByRole('textbox', { name: 'TEST Human 受众 ID', exact: true }).fill(ids.actor);
+  await config.getByRole('textbox', { name: '测试环境人员受众 ID', exact: true }).fill(ids.actor);
   if (!backend) {
     await fault(page, '/agents/' + ids.agent + '/versions/' + ids.version + '/runtime-configuration', 'PUT', 'denied');
-    await button(config, '保存 TEST 入口').click();
+    await button(config, '保存测试环境入口').click();
     await config.getByText(/403/).waitFor();
-    assert.equal(await config.getByRole('textbox', { name: 'TEST Human 受众 ID', exact: true }).inputValue(), ids.actor);
+    assert.equal(await config.getByRole('textbox', { name: '测试环境人员受众 ID', exact: true }).inputValue(), ids.actor);
     await fault(page, '/agents/' + ids.agent + '/versions/' + ids.version + '/runtime-configuration', 'PUT', 'lost');
   }
-  await button(config, '保存 TEST 入口').click();
+  await button(config, '保存测试环境入口').click();
   if (!backend) {
     await config.getByText(/写入结果待核实/).waitFor();
-    assert.equal(await button(config, '保存 TEST 入口').isDisabled(), true);
+    assert.equal(await button(config, '保存测试环境入口').isDisabled(), true);
     await button(config, '读取本次配置结果').click();
   }
   await config.waitFor({ state: 'hidden' });
-  await button(page, '确认提交 Agent TEST').waitFor();
+  await button(page, '确认提交智能体测试').waitFor();
   if (backend) ids.configuration = result.apiResponses.filter(row => row.method === 'PUT' && row.path.endsWith('/runtime-configuration') && row.status < 300).at(-1)?.body.id;
   else {
-    await button(page, '配置 TEST 入口').click();
+    await button(page, '配置测试环境入口').click();
     await fault(page, '/agents/' + ids.agent + '/versions/' + ids.version + '/runtime-configuration', 'PUT', 'conflict');
-    await button(config, '保存 TEST 入口').click();
+    await button(config, '保存测试环境入口').click();
     await config.getByText(/409/).waitFor();
     await button(config, '读取最新配置并保留输入').click();
     await config.getByText(/修订对比/).waitFor();
     await button(config, '以最新修订重新确认').click();
-    await button(config, '保存 TEST 入口').click();
+    await button(config, '保存测试环境入口').click();
     await config.waitFor({ state: 'hidden' });
   }
-  assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+  assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
   result.checks.push(backend ? 'Actual Agent freeze opens exact version; explicit TEST Human audience and channel configuration; missing evidence blocks enable' : 'Frozen Agent navigates to exact version; explicit TEST Human audience/channel config; missing evidence blocks enable; rejected/uncertain/conflicting config never silently succeeds');
   await screenshot(page, 'agent-test-configured-not-enabled');
   const input = '读取本业务实例集合';
   await page.getByRole('textbox', { name: '测试输入', exact: true }).fill(input);
   if (!backend) {
     await fault(page, '/agent-runtime-configurations/' + ids.configuration + '/tests', 'POST', 'denied');
-    await button(page, '确认提交 Agent TEST').click();
+    await button(page, '确认提交智能体测试').click();
     await page.getByText(/本次请求明确被拒绝/).waitFor();
     assert.equal(await page.getByRole('textbox', { name: '测试输入', exact: true }).inputValue(), input);
     await fault(page, '/agent-runtime-configurations/' + ids.configuration + '/tests', 'POST', 'lost');
   }
-  await button(page, '确认提交 Agent TEST').click();
+  await button(page, '确认提交智能体测试').click();
   if (!backend) {
     await button(page, '核对同一测试申请').waitFor();
     const submitted = (await state(page)).calls.filter(row => row.path.endsWith('/tests') && row.path.startsWith('/agent-runtime-configurations')).at(-1);
@@ -214,53 +214,53 @@ async function agentLifecycle(page, ids) {
     await button(page, '读取测试证据').waitFor();
     const calls = (await state(page)).calls.filter(row => row.path.endsWith('/tests') && row.path.startsWith('/agent-runtime-configurations'));
     assert.deepEqual(calls.at(-1).body, submitted.body, 'unknown retry must preserve original body/key');
-    await page.getByText('测试已受理，等待 Worker', { exact: true }).waitFor();
-    assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+    await page.getByText('测试已受理，等待后台执行器', { exact: true }).waitFor();
+    assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
     await page.evaluate(() => window.testLifecycleFixture.outcome('outcome_unproven'));
     await button(page, '读取测试证据').click();
     await page.getByText('执行结果待核实', { exact: true }).waitFor();
-    assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+    assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
     await screenshot(page, 'agent-test-unproven-not-enabled');
     await page.evaluate(() => window.testLifecycleFixture.outcome('passed'));
     await button(page, '读取测试证据').click();
   } else {
     await button(page, '读取测试证据').waitFor();
     for (let attempt = 0; attempt < 90; attempt++) {
-      if (await page.getByText('所选 Query 测试通过', { exact: true }).count()) break;
-      assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+      if (await page.getByText('所选查询测试通过', { exact: true }).count()) break;
+      assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
       await button(page, '读取测试证据').click();
       await page.waitForTimeout(1000);
     }
   }
-  await page.getByText('所选 Query 测试通过', { exact: true }).waitFor();
+  await page.getByText('所选查询测试通过', { exact: true }).waitFor();
   assert.equal(await page.getByRole('textbox', { name: '测试输入', exact: true }).inputValue(), input, 'manual current readback must also restore the canonical claim input');
   await page.getByText(/保存的启用状态不保证当前可进入/).waitFor();
   await screenshot(page, 'agent-test-selected-query-passed');
   if (!backend) {
     await fault(page, '/agent-runtime-configurations/' + ids.configuration + '/deploy', 'POST', 'denied');
-    await button(page, '确认启用 TEST').click();
+    await button(page, '确认启用测试环境').click();
     await page.getByText(/403/).waitFor();
     assert.equal((await state(page)).availability, null);
     await fault(page, '/agent-runtime-configurations/' + ids.configuration + '/deploy', 'POST', 'lost');
   }
-  await button(page, '确认启用 TEST').click();
+  await button(page, '确认启用测试环境').click();
   if (!backend) {
     await page.getByText(/操作结果待核实/).waitFor();
-    assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+    assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
     await button(page, '读取本次可用性结果').click();
   }
-  await page.getByText(/保存的状态：已启用 TEST/).waitFor();
+  await page.getByText(/保存的状态：已启用测试环境/).waitFor();
   await screenshot(page, 'agent-explicitly-enabled');
   if (!backend) await fault(page, '/agent-runtime-configurations/' + ids.configuration + '/disable', 'POST', 'lost');
-  await button(page, '确认停用 TEST').click();
+  await button(page, '确认停用测试环境').click();
   if (!backend) { await page.getByText(/操作结果待核实/).waitFor(); await button(page, '读取本次可用性结果').click(); }
-  await page.getByText(/保存的状态：已停用 TEST/).waitFor();
+  await page.getByText(/保存的状态：已停用测试环境/).waitFor();
   if (backend) {
     const retainedRoute = new URL(page.url()).pathname + new URL(page.url()).search;
     const mutationCount = result.apiResponses.filter(row => row.method !== 'GET').length;
     await login(page, 'reader', retainedRoute);
-    await page.getByText('所选 Query 测试通过', { exact: true }).waitFor();
-    await page.getByText(/保存的状态：已停用 TEST/).waitFor();
+    await page.getByText('所选查询测试通过', { exact: true }).waitFor();
+    await page.getByText(/保存的状态：已停用测试环境/).waitFor();
     assert.equal(result.apiResponses.filter(row => row.method !== 'GET').length, mutationCount, 'reauthenticated readback must not mutate or redispatch');
     result.checks.push('Fresh real frontend load and synthetic reauthentication read the retained exact claim/result and disabled availability using GET only');
   }

@@ -21,7 +21,19 @@ it('reads exact ordinary Agent scope through sparse pages with shared task IDs a
 it.each(['configuration_id','configuration_revision','agent_id','agent_version_id','agent_hash','kind'])('rejects mismatched %s rather than showing another entry',async field=>{
  const changed={...response,[field]:field==='configuration_revision'?3:field==='agent_hash'?'b'.repeat(64):field==='kind'?'instances':field==='agent_version_id'?id:other};
  const service=new AgentMyWorkService(new AgentMyWorkRepository(new HttpRepository('/api',async()=>Response.json(changed))));
- await expect(service.tasks(entry,'web')).rejects.toThrow();
+ await expect(service.tasks(entry,'web')).rejects.toMatchObject({code:'validation',message:'智能体待办来源已变更或响应无效，请重新选择当前版本'});
+});
+
+it('rejects the page limit without returning partial rows or changing the exact source',async()=>{
+ const calls:{path:string;method:string;body:unknown}[]=[],before=structuredClone(entry),cursor=(index:number)=>'a1100000-0000-4000-8000-'+String(index).padStart(12,'0');
+ const service=new AgentMyWorkService(new AgentMyWorkRepository(new HttpRepository('/api',async(input,init)=>{
+  calls.push({path:String(input),method:init?.method??'GET',body:init?.body});
+  return Response.json({...response,page:{items:[task],next_cursor:cursor(calls.length)}});
+ })));
+ await expect(service.tasks(entry,'web')).rejects.toMatchObject({code:'validation',message:'智能体待办分页超过安全上限，不呈现不完整结果'});
+ expect(calls).toHaveLength(1000);
+ expect(calls).toEqual(Array.from({length:1000},(_,index)=>({path:'/api/v1/agent-runtime-configurations/'+id+'/my-work?channel=web&kind=tasks'+(index?'&after_id='+cursor(index):''),method:'GET',body:undefined})));
+ expect(entry).toEqual(before);
 });
 
 it('fails closed on repeated cursor, unknown fields and invalid shared state, without partial success',async()=>{

@@ -44,48 +44,48 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); accessToken.clear
 
 it('configuration save remains active after StrictMode cleanup/replay and single-flights writes', async () => {
   const late = deferred<AgentTestConfiguration>(), configure = vi.spyOn(client, 'configure').mockReturnValue(late.promise);
-  const node = entry(); strictEffects(); click(node, '保存 TEST 入口'); click(node, '保存 TEST 入口');
+  const node = entry(); strictEffects(); click(node, '保存测试环境入口'); click(node, '保存测试环境入口');
   expect(configure).toHaveBeenCalledExactlyOnceWith(version, configuration, configuration.policy);
   late.resolve({ ...configuration, revision: 2 }); await flush(); expect(saved).toHaveBeenCalledOnce();
 });
 
 it('a denied configuration preserves input and never reports saved success', async () => {
   vi.spyOn(client, 'configure').mockRejectedValue(new HttpResponseError(403, 'permission', 'denied'));
-  const node = entry(); strictEffects(); value(node, 'TEST Human 受众 ID').props.onChange({ target: { value: id } }); click(entry(), '保存 TEST 入口'); await flush();
-  expect(saved).not.toHaveBeenCalled(); expect(value(entry(), 'TEST Human 受众 ID').props.value).toBe(id); expect(button(entry(), '保存 TEST 入口').props.disabled).toBe(false);
+  const node = entry(); strictEffects(); value(node, '测试环境人员受众 ID').props.onChange({ target: { value: id } }); click(entry(), '保存测试环境入口'); await flush();
+  expect(saved).not.toHaveBeenCalled(); expect(value(entry(), '测试环境人员受众 ID').props.value).toBe(id); expect(button(entry(), '保存测试环境入口').props.disabled).toBe(false);
 });
 
 it('uncertain configuration response locks writes and only readback can report matching success', async () => {
   const configure = vi.spyOn(client, 'configure').mockRejectedValue(new DataError('network', 'lost'));
   const recover = vi.spyOn(client, 'recoverConfiguration').mockResolvedValue({ ...configuration, revision: 2 });
-  const node = entry(); strictEffects(); click(node, '保存 TEST 入口'); await flush();
-  expect(button(entry(), '保存 TEST 入口').props.disabled).toBe(true); click(entry(), '读取本次配置结果'); await flush();
+  const node = entry(); strictEffects(); click(node, '保存测试环境入口'); await flush();
+  expect(button(entry(), '保存测试环境入口').props.disabled).toBe(true); click(entry(), '读取本次配置结果'); await flush();
   expect(configure).toHaveBeenCalledOnce(); expect(recover).toHaveBeenCalledExactlyOnceWith(version, configuration, configuration.policy); expect(saved).toHaveBeenCalledOnce();
 });
 
 it('drops a configuration write result after identity replacement', async () => {
   const late = deferred<AgentTestConfiguration>(); vi.spyOn(client, 'configure').mockReturnValue(late.promise);
-  const node = entry(); strictEffects(); click(node, '保存 TEST 入口'); accessToken.accept('different-synthetic-human', 600); late.resolve({ ...configuration, revision: 2 }); await flush();
+  const node = entry(); strictEffects(); click(node, '保存测试环境入口'); accessToken.accept('different-synthetic-human', 600); late.resolve({ ...configuration, revision: 2 }); await flush();
   expect(saved).not.toHaveBeenCalled();
 });
 
 it('availability deploy survives StrictMode replay and does not enable on acceptance or stale pass', async () => {
   const deploy = vi.spyOn(client, 'deploy').mockResolvedValue(availability);
-  let node = panel(); strictEffects(); click(node, '确认启用 TEST'); await flush(); expect(deploy).toHaveBeenCalledOnce();
-  node = panel({ ...evidence, state: 'requested' }); expect(button(node, '确认启用 TEST').props.disabled).toBe(true);
-  node = panel({ ...evidence, matches: false }); expect(button(node, '确认启用 TEST').props.disabled).toBe(true);
+  let node = panel(); strictEffects(); click(node, '确认启用测试环境'); await flush(); expect(deploy).toHaveBeenCalledOnce();
+  node = panel({ ...evidence, state: 'requested' }); expect(button(node, '确认启用测试环境').props.disabled).toBe(true);
+  node = panel({ ...evidence, matches: false }); expect(button(node, '确认启用测试环境').props.disabled).toBe(true);
 });
 
 it('drifted historical availability still permits independently authorized disable without a passing result', async () => {
   h.availability = { ...availability, matches: false, configurationRevision: 2 };
   const disable = vi.spyOn(client, 'disable').mockResolvedValue({ ...availability, enabled: false, revision: 2 });
-  const node = render(AvailabilityPanel, { configuration, result: undefined, client }); strictEffects(); expect(button(node, '确认停用 TEST').props.disabled).toBe(false); click(node, '确认停用 TEST'); await flush(); expect(disable).toHaveBeenCalledOnce();
+  const node = render(AvailabilityPanel, { configuration, result: undefined, client }); strictEffects(); expect(button(node, '确认停用测试环境').props.disabled).toBe(false); click(node, '确认停用测试环境'); await flush(); expect(disable).toHaveBeenCalledOnce();
 });
 
 it('unknown deploy is never re-posted and recovery uses the original result and base revision', async () => {
   const deploy = vi.spyOn(client, 'deploy').mockRejectedValue(new DataError('network', 'lost'));
   const recover = vi.spyOn(client, 'recoverDeploy').mockResolvedValue(availability);
-  const node = panel(); strictEffects(); click(node, '确认启用 TEST'); await flush(); expect(button(panel(), '确认启用 TEST').props.disabled).toBe(true);
+  const node = panel(); strictEffects(); click(node, '确认启用测试环境'); await flush(); expect(button(panel(), '确认启用测试环境').props.disabled).toBe(true);
   click(panel(), '读取本次可用性结果'); await flush(); expect(deploy).toHaveBeenCalledOnce(); expect(recover).toHaveBeenCalledExactlyOnceWith(configuration, null, evidence);
 });
 
@@ -99,8 +99,8 @@ it('late initial pass cannot overwrite a more recent denied evidence refresh', a
 it('initial definite TEST denial clears only its new envelope, preserving editable input', async () => {
   vi.spyOn(AgentTestPendingStore.prototype, 'prepare').mockResolvedValue(pending);
   const clear = vi.spyOn(AgentTestPendingStore.prototype, 'clear'), request = vi.spyOn(client, 'request').mockRejectedValue(new HttpResponseError(403, 'permission', 'denied'));
-  const node = form(); h.effects.forEach(effect => effect()); value(node, '测试输入').props.onChange({ target: { value: 'original' } }); click(form(), '确认提交 Agent TEST'); await flush();
-  expect(request).toHaveBeenCalledOnce(); expect(clear).toHaveBeenCalledOnce(); expect(value(form(), '测试输入').props.value).toBe('original'); expect(button(form(), '确认提交 Agent TEST')).toBeDefined();
+  const node = form(); h.effects.forEach(effect => effect()); value(node, '测试输入').props.onChange({ target: { value: 'original' } }); click(form(), '确认提交智能体测试'); await flush();
+  expect(request).toHaveBeenCalledOnce(); expect(clear).toHaveBeenCalledOnce(); expect(value(form(), '测试输入').props.value).toBe('original'); expect(button(form(), '确认提交智能体测试')).toBeDefined();
 });
 
 it('a prior unknown TEST envelope survives a later denied same-key retry', async () => {
@@ -175,8 +175,8 @@ it('storage getter refusal stays visible and prevents TEST writes without crashi
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get: () => { throw new Error('SecurityError'); } });
   const request = vi.spyOn(client, 'request');
   let node: ReactNode; expect(() => { node = form(); }).not.toThrow();
-  h.effects.forEach(effect => effect()); expect(button(node!, '确认提交 Agent TEST').props.disabled).toBe(true);
-  click(node!, '确认提交 Agent TEST'); await flush(); expect(request).not.toHaveBeenCalled();
+  h.effects.forEach(effect => effect()); expect(button(node!, '确认提交智能体测试').props.disabled).toBe(true);
+  click(node!, '确认提交智能体测试'); await flush(); expect(request).not.toHaveBeenCalled();
 });
 
 it('storage revocation while starting a new test reports an error and keeps the current evidence', async () => {
@@ -195,6 +195,6 @@ it('manual claim refresh hydrates input and channel even when it supersedes the 
 it('storage cleanup failure after an initial definite refusal remains handled with original request retained', async () => {
   vi.spyOn(AgentTestPendingStore.prototype, 'prepare').mockResolvedValue(pending); vi.spyOn(AgentTestPendingStore.prototype, 'clear').mockImplementation(() => { throw new Error('storage denied'); });
   vi.spyOn(client, 'request').mockRejectedValue(new HttpResponseError(403, 'permission', 'denied'));
-  const node = form(); h.effects.forEach(effect => effect()); value(node, '测试输入').props.onChange({ target: { value: 'original' } }); click(form(), '确认提交 Agent TEST'); await flush();
+  const node = form(); h.effects.forEach(effect => effect()); value(node, '测试输入').props.onChange({ target: { value: 'original' } }); click(form(), '确认提交智能体测试'); await flush();
   expect(value(form(), '测试输入').props.value).toBe('original'); expect(button(form(), '核对同一测试申请')).toBeDefined();
 });

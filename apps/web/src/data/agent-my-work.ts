@@ -5,7 +5,7 @@ import {decodeRuntimeInstancePage,decodeRuntimeTaskPage,type RuntimeTransport} f
 import type {RuntimePage,RuntimeSummary,RuntimeTask} from './workflow-runtime-contract';
 
 type Channel='web'|'h5';
-function invalid():never{throw new DataError('validation','Agent 待办来源已变更或响应无效，请重新选择当前版本');}
+function invalid():never{throw new DataError('validation','智能体待办来源已变更或响应无效，请重新选择当前版本');}
 function exactPage(value:unknown,entry:RuntimeAgentEntry,kind:'tasks'|'instances'):unknown{
  if(!value||typeof value!=='object'||Array.isArray(value))return invalid();
  const row=value as Record<string,unknown>;
@@ -35,6 +35,6 @@ export class AgentMyWorkService{
    if(seen.has(result.next_cursor))return invalid();
    seen.add(result.next_cursor);after=result.next_cursor;
   }
-  throw new DataError('validation','Agent 待办分页超过安全上限，不呈现不完整结果');
+  throw new DataError('validation','智能体待办分页超过安全上限，不呈现不完整结果');
  }
 }

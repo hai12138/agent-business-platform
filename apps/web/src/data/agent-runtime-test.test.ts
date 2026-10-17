@@ -35,7 +35,7 @@ it.each(['agent', 'version', 'owner', 'revision', 'digest', 'input', 'key', 'cap
   if (mismatch === 'capability') altered.capabilities[0].publication_id = other;
   if (mismatch === 'model') altered.model_evidence.policy.version = '2';
   const client = new AgentRuntimeTestClient({ request: async () => altered });
-  await expect(client.request(configuration, id, 'h5', claim.user_input, claim.idempotency_key)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client.request(configuration, id, 'h5', claim.user_input, claim.idempotency_key)).rejects.toMatchObject({ code: 'validation', message: '智能体测试来源或证据关联无效' });
 });
 
 it('keeps real provider evidence distinct and rejects unknown evidence kinds', async () => {

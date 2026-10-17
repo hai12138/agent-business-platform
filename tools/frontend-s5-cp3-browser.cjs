@@ -36,8 +36,8 @@ async function main() {
     const page = await context.newPage(); page.setDefaultTimeout(15000);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin + agentPath);
-    const selector = page.getByRole('combobox', { name: 'Agent 装配版本', exact: true });
-    await selector.waitFor(); await page.getByRole('heading', { name: '请选择可用 Agent 版本', exact: true }).waitFor();
+    const selector = page.getByRole('combobox', { name: '智能体装配版本', exact: true });
+    await selector.waitFor(); await page.getByRole('heading', { name: '请选择可用智能体版本', exact: true }).waitFor();
     assert.equal(await selector.locator('option').count(), 3);
     assert.equal((await page.evaluate(() => window.cp3Fixture.calls)).filter(row => row.path.includes('/my-work')).length, 0);
     await selector.selectOption(id(2));
@@ -64,7 +64,7 @@ async function main() {
     result.checks.push('version switch immediately clears prior rows / late A cannot populate B');
 
     await page.evaluate(next => { history.pushState({}, '', next); window.dispatchEvent(new PopStateEvent('popstate')); }, '/agents/' + id(10) + '/my-work');
-    await page.getByRole('heading', { name: '请选择可用 Agent 版本', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '请选择可用智能体版本', exact: true }).waitFor();
     assert.equal(await selector.locator('option').count(), 2);
     assert.equal(await page.getByRole('button', { name: /版本 B 复核/ }).count(), 0);
     await page.evaluate(next => { history.pushState({}, '', next); window.dispatchEvent(new PopStateEvent('popstate')); }, agentPath + '?configuration_id=' + id(3));
@@ -85,7 +85,7 @@ async function main() {
     await page.getByRole('button', { name: /版本 A 复核/ }).waitFor();
     await page.evaluate(() => { window.cp3Fixture.sourceMismatch = true; });
     await page.getByRole('button', { name: '刷新', exact: true }).click();
-    await page.getByText('Agent 待办来源已变更或响应无效，请重新选择当前版本', { exact: true }).waitFor();
+    await page.getByText('智能体待办来源已变更或响应无效，请重新选择当前版本', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /版本 A 复核/ }).count(), 0);
     assert.equal(await page.getByRole('button', { name: '批准', exact: true }).count(), 0);
     result.checks.push('hash mismatch fail closed / old rows and actions hidden');

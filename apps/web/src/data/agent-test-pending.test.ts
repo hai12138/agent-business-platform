@@ -42,8 +42,10 @@ it('partitions by Human and exact Agent version and restores accepted claim read
 it('fails closed when marker cannot be retained or was corrupted', async () => {
   const broken = new AgentTestPendingStore({ getItem: () => null, setItem: () => { throw new Error('storage denied'); }, removeItem: () => undefined });
   await expect(broken.prepare(configuration, id, 'web', 'original')).rejects.toThrow('storage denied');
-  const corrupt = new AgentTestPendingStore({ getItem: () => '{invalid', setItem: () => undefined, removeItem: () => undefined });
-  expect(() => corrupt.load(id, id)).toThrow('不能创建替代申请');
+  const { rows, store } = fixture(), key = 'abp.agent-test.pending.v1:' + id + ':' + id;
+  rows.set(key, '{invalid');
+  expect(() => store.load(id, id)).toThrowError(expect.objectContaining({ code: 'validation', message: '保留的智能体测试申请无效，不能创建替代申请' }));
+  expect([...rows]).toEqual([[key, '{invalid']]);
 });
 
 it('two simultaneous prepares cannot replace each other after asynchronous fingerprinting', async () => {
@@ -51,6 +53,8 @@ it('two simultaneous prepares cannot replace each other after asynchronous finge
   const results = await Promise.allSettled([store.prepare(configuration, id, 'web', 'one'), store.prepare(configuration, id, 'web', 'two')]);
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
   expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
+  expect(results.find(result => result.status === 'rejected')).toMatchObject({ status: 'rejected', reason: { code: 'conflict', message: '待核对的测试申请已变化，请重新读取' } });
+  expect(store.load(id, configuration.version.id)).toEqual(results.find(result => result.status === 'fulfilled')?.value);
 });
 
 it('explicit new-configuration testing retains the old unknown envelope without reusing its evidence', async () => {

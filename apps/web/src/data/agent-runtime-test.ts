@@ -27,7 +27,7 @@ export interface AgentTestReadback {
   claim: AgentTestClaim; state: AgentTestState; matches: boolean;
   resultId?: string; resultHash?: string; coverage?: 'selected_query'; conversationId?: string; turnId?: string;
 }
-const invalid = () => new DataError('validation', 'Agent TEST 来源或证据关联无效');
+const invalid = () => new DataError('validation', '智能体测试来源或证据关联无效');
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   return value as Record<string, unknown>;
