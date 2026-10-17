@@ -1,8 +1,23 @@
 import { expect,it,vi } from 'vitest';
 import { HttpRepository } from './http';
-import {HttpResponseError} from './contracts';
+import {DataError,HttpResponseError} from './contracts';
 import { MemoryAccessToken } from './access';
 function checkedFailure(error:unknown):asserts error is HttpResponseError {expect(error).toBeInstanceOf(HttpResponseError);if(!(error instanceof HttpResponseError))throw new Error('Expected HTTP refusal');}
+it.each([{principal_kind:'service',status:'enabled'},{principal_kind:'human',status:'active'}])('rejects invalid personnel responses in Chinese without exposing raw fields: %j',async invalid=>{
+  // Synthetic response data; the invalid row must never become an accepted user.
+  const row={id:'a6a00000-0000-4000-8000-000000000001',...invalid,phone:'SYNTHETIC_PRIVATE_CONTACT',detail:'SYNTHETIC_PRIVATE_DETAIL'};
+  const before=structuredClone(row),fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>Response.json([row]));
+  const error:unknown=await new HttpRepository('/api',fetcher).list('users').catch(reason=>reason);
+  expect(error).toBeInstanceOf(DataError);
+  expect(error).toMatchObject({code:'validation',message:'人员响应无效'});
+  expect(JSON.stringify(error)).not.toContain('SYNTHETIC_PRIVATE');
+  expect(String(error)).not.toContain('SYNTHETIC_PRIVATE');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0][0]).toBe('/api/v1/platform-users');
+  expect(fetcher.mock.calls[0][1]?.method).toBe('GET');
+  expect(fetcher.mock.calls[0][1]?.body).toBeUndefined();
+  expect(row).toEqual(before);
+});
 it('maps organization writes to only the exact S1 DTO fields',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(JSON.stringify({id:'uuid',name:'示例',status:'enabled'})));
   const http=new HttpRepository('/api',fetcher);

@@ -14,6 +14,18 @@ it('creates a platform user and membership without implicit role or identity bin
   expect((await service.list('bindings')).some(row=>row.fields.platform_user_id===result.user.id)).toBe(false);
   expect((await service.get('business-roles','br1')).fields.member_ids).toBe('["u2"]');
 });
+it('explains the service-identity boundary in Chinese without changing identity, membership, role, or audit facts',async()=>{
+  const service=setup(),user=await service.get('users','u1');
+  const existing=await service.save({...user,fields:{...user.fields,principal_kind:'service'}});
+  const modules=['users','memberships','bindings','business-roles','platform-roles','audit'] as const;
+  const before=await Promise.all(modules.map(module=>service.list(module)));
+  // All profile inputs below are fictional; the attempted conversion must have no effects.
+  const input={name:'服务身份转换（虚构）',username:'synthetic_no_conversion',phone:'13812345678',email:'synthetic@example.test',unitId:'unit2',status:'enabled',roleIds:[]};
+  const original=structuredClone({existing,input});
+  await expect(saveUserProfile(input,existing,service)).rejects.toMatchObject({code:'permission',message:'服务身份不能转换为人员'});
+  expect(await Promise.all(modules.map(module=>service.list(module)))).toEqual(before);
+  expect({existing,input}).toEqual(original);
+});
 it('previews source-specific organization hierarchy and rejects self-parent and cycles',async()=>{
   const service=setup();const before=(await service.list('units')).length;
   const rows=await previewOrganizationImport('code,name,parent_code,external_id\nnew-root,新根,,hr001\nnew-child,新子节点,new-root,hr002\nbad,错误,bad,hr003','org1','hr-preview',service);

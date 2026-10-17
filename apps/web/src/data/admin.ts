@@ -110,7 +110,7 @@ export async function bindVerifiedIdentity(binding:RecordModel,platformUserId:st
   if(current.revision!==binding.revision)throw new DataError('conflict','映射已变更，请重新复核');
   const candidates:unknown=JSON.parse(String(current.fields.candidate_ids??'[]'));
   if(current.fields.verification!=='verified'||current.fields.enterprise_verified!==true||current.fields.identity_verified!==true||!Array.isArray(candidates)||candidates.length!==1||candidates[0]!==platformUserId)throw new DataError('permission','可信企业、外部身份验证和唯一候选证据不完整');
-  if(user.status!=='enabled'||user.fields.principal_kind!=='human'||current.fields.principal_kind!=='human'||provider.status!=='enabled')throw new DataError('permission','只能映射启用的 Human Platform User');
+  if(user.status!=='enabled'||user.fields.principal_kind!=='human'||current.fields.principal_kind!=='human'||provider.status!=='enabled')throw new DataError('permission','只能映射启用的人员平台用户');
   const bindings=await service.list('bindings');if(bindings.some(row=>row.id!==current.id&&row.status==='active'&&row.fields.identity_provider_id===current.fields.identity_provider_id&&row.fields.subject===current.fields.subject))throw new DataError('conflict','相同来源与外部身份已绑定');
   return service.save({...current,status:'active',fields:{...current.fields,platform_user_id:platformUserId,mapped_at:new Date().toISOString()}});
 }
