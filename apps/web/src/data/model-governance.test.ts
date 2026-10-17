@@ -1,9 +1,17 @@
 import {describe,it,expect,vi} from 'vitest';
-import {ModelGovernanceClient,readMetadata,policyLimitIssues,type ModelConfiguration} from './model-governance';
+import {ModelGovernanceClient,readMetadata,policyLimitIssues,modelConfigurationIssues,constraintReasonLabels,type ModelConfiguration} from './model-governance';
 const id='a6600000-0000-4000-8000-000000000001';
 const config:ModelConfiguration={name:'Draft',provider:'metadata',model_id:'example',endpoint:'https://model.example.test',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 const record={id,revision:1,selected_revision:1,configuration:config,disabled:false,verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id,trace_id:id,reason:'draft',created_at:'2026-10-04T00:00:00Z',updated_at:'2026-10-04T00:00:00Z'};
 describe('authoritative metadata boundary',()=>{
+  it('uses Chinese diagnostics while retaining exact configuration fields and constraint reason keys',()=>{
+    const limits={max_output_tokens:101,context_tokens:100};
+    expect(policyLimitIssues(limits)).toEqual(['输出词元上限不能超过上下文词元上限']);
+    expect(modelConfigurationIssues({...config,embedding_dimensions:1024})).toEqual(['声明维度仅适用于文本向量模型，须为 1–65536 的整数']);
+    expect(constraintReasonLabels.limits_incomplete).toBe('超时或每日词元上限未配置');
+    expect(Object.keys(constraintReasonLabels)).toEqual(['draft_not_effective','models_unverified','credentials_unresolved','current_reference_unavailable','bindings_incomplete','limits_incomplete','parent_limits_incomplete','money_limits_incomplete']);
+    expect(limits).toEqual({max_output_tokens:101,context_tokens:100});
+  });
   it('retains bounded editable technical defaults without granting runtime authority',()=>{
     const call_settings={timeout_seconds:7,max_output_tokens:256,stream:false,retry_limit:0};
     const saved=readMetadata({...record,configuration:{...config,call_settings}},'model-registry');
