@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {adminDisplay,adminError,adminPrincipal,adminTone} from './admin-display';
+import {adminDisplay,adminError,adminPrincipal,adminTone,adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission} from './admin-display';
 
 describe('administration display boundaries',()=>{
  it('translates finite lifecycle and mapping facts without changing their original values',()=>{
@@ -20,5 +20,21 @@ describe('administration display boundaries',()=>{
   for(const value of ['profile_denied','Error: profile_denied','DataError: profile_denied'])expect(adminError(value)).toBe('操作未完成，请核对当前状态（错误码：profile_denied）');
   expect(adminError('PROFILE.V1:denied-42')).toBe('操作未完成，请核对当前状态（错误码：PROFILE.V1:denied-42）');
   for(const value of ['Error: upstream response unavailable','DataError: 已有中文说明','TypeError: profile_denied','https://example.invalid/private','profile_denied extra',''])expect(adminError(value)).toBe(value);
+ });
+});
+
+describe('role policy display',()=>{
+ it('labels current platform catalog additions and role state',()=>{
+  expect(adminResource('platform_user_profile')).toBe('人员资料');expect(adminResource('menu_models')).toBe('模型菜单');expect(adminResource('installation_admin')).toBe('安装管理员权限');
+  expect(adminResource('workflow_deployment')).toBe('流程部署');expect(adminAction('enable')).toBe('启用');expect(adminAction('access')).toBe('访问');expect(adminAction('test_connection')).toBe('测试连接');expect(adminDisplay('Draft')).toBe('草稿');
+ });
+ it('keeps scope, effect, environment and full menu permissions in separate contexts',()=>{
+  expect(['self_owned','explicit_resources','organization','organization_unit','organization_subtree','all'].map(adminScope)).toEqual(['当前主体所有','精确资源 ID','有效成员所属组织','直接成员部门','成员部门及有效子树','当前策略边界内全部']);
+  expect(['allow','deny'].map(adminEffect)).toEqual(['允许','明确拒绝']);expect(['TEST','PROD','default'].map(adminEnvironment)).toEqual(['测试环境','生产环境','默认环境']);
+  expect(adminPermission('security.view')).toBe('组织与安全 · 查看');expect(adminPermission('businesses.versions.publish')).toBe('业务版本 · 发布');expect(adminPermission('businesses.designer.nodes.edit')).toBe('节点配置 · 编辑');
+  expect(adminEnvironment('read')).toBe('read');expect(adminAction('TEST')).toBe('TEST');expect(adminPermission('security.publish')).toBe('security.publish');
+ });
+ it.each(['constructor','__proto__','toString','FutureValue','自定义值（虚构）'])('preserves unknown policy value %s in every context',value=>{
+  for(const display of [adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission])expect(display(value)).toBe(value);
  });
 });

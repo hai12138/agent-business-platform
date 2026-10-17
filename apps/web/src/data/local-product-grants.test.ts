@@ -47,6 +47,7 @@ it('adds a distinct exact role only to the verified admin, rereads policy/member
   const f=fixture(),result=await f.operation.apply(admin);
   expect(result.subjectId).toBe(admin);expect(result.policyCount).toBe(25);expect(result.policyVersion).toBe(5);expect(result.policies).toHaveLength(25);
   expect(f.http.assignRole).toHaveBeenCalledExactlyOnceWith('platform-roles',roleId,admin);
+  expect(f.http.create).toHaveBeenCalledExactlyOnceWith('platform-roles',{name:'Local product TEST access',description:'Approved P1-P5: 25 Platform ALLOW TEST policies; no bootstrap or tester changes.',fields:{code:'local-product-test-20261009'},links:[]});
   expect(f.service.replaceRolePolicies).toHaveBeenCalledExactlyOnceWith('platform',roleId,3,productTestPolicies());
   expect(f.service.rolePolicies).toHaveBeenCalledTimes(4);expect(f.http.roleAssignments).toHaveBeenCalledTimes(3);
   expect(result.advisories).toHaveLength(11);expect(result.advisories.filter(d=>d.decision==='deny')).toHaveLength(3);
@@ -84,4 +85,8 @@ it('rollback revokes only the exact recorded membership and disables the role wh
 });
 it('rollback refuses unrelated membership or edited policy instead of overwriting concurrent work',async()=>{
   const f=fixture();await f.operation.apply(admin);f.state.policies[0].scope='explicit_resources';await expect(f.operation.rollback(admin,roleId,assignmentId)).rejects.toThrow();expect(f.http.revokeRole).not.toHaveBeenCalled();expect(f.http.roleLifecycle).not.toHaveBeenCalled();
+});
+
+it('localizes the finite diagnostic without changing its code or writing grants',async()=>{
+  const f=fixture();await expect(f.operation.inspect(tester)).rejects.toMatchObject({code:'permission',message:'本次测试环境授权条件不匹配；请保留现状并复核。'});expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
 });

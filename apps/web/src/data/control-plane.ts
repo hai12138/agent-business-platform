@@ -8,7 +8,7 @@ export function hasRoleManagementGrant(actor:RecordModel|undefined):boolean {
 }
 
 export async function requireRoleManagement(actorId='u1',service:PlatformService=platform){
-  if(service.modeFor('platform-roles')==='api'||service.modeFor('business-roles')==='api')throw new DataError('unsupported','角色管理 API 尚未提供；Mock grant 不用于生产授权');
+  if(service.modeFor('platform-roles')==='api'||service.modeFor('business-roles')==='api')throw new DataError('unsupported','角色管理 API 尚未提供；模拟授权不用于生产授权');
   const actor=await service.get('users',actorId);
   if(!hasRoleManagementGrant(actor))throw new DataError('permission','当前主体缺少独立的 role.manage 预览授权，或主体已停用');
   return actor;

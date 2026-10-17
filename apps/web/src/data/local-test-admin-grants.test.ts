@@ -29,6 +29,7 @@ it('freezes 111 unique Platform actions across 30 resources, explicitly all TEST
 it('inspects without writes and installs only the fixed independent role for admin, preserving existing roles',async()=>{
   const f=fixture();const shared:RecordModel={id:tester,module:'platform-roles',name:'Shared',status:'enabled',description:'Preserve',revision:0,updatedAt:'synthetic',source:'api',links:[],fields:{code:'local-product-test-20261009'}};f.state.roles.push(shared);
   await expect(f.operation.apply()).rejects.toThrow();await f.operation.inspect();expect(f.http.create).not.toHaveBeenCalled();const result=await f.operation.apply();expect(result).toMatchObject({policyCount:111,subjectId:admin,roleId,assignmentId,policyVersion:5});
+  expect(f.http.create).toHaveBeenCalledExactlyOnceWith('platform-roles',{name:'Local Platform TEST administrator',description:'Approved fixed 111 Platform ALLOW all TEST actions for one Human; no fee or execution admission.',fields:{code:testAdminRoleCode},links:[]});
   expect(f.state.roles[0]).toBe(shared);expect(f.http.assignRole).toHaveBeenCalledExactlyOnceWith('platform-roles',roleId,admin);expect(f.service.replaceRolePolicies).toHaveBeenCalledExactlyOnceWith('platform',roleId,3,testAdminPolicies());
 });
 it.each(['wrong-human','service','expired','missing-action','duplicate-action','denied'])('rejects %s before creation',async fault=>{
@@ -61,4 +62,9 @@ it('single-flights apply and preserves uncertain partial writes without retry or
 });
 it('cancels following writes on unmount',async()=>{
   const f=fixture();await f.operation.inspect();const create=vi.mocked(f.http.create).getMockImplementation()!;vi.mocked(f.http.create).mockImplementation(async(...args)=>{const row=await create(...args);f.operation.cancel();return row;});await expect(f.operation.apply()).rejects.toThrow();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();
+});
+
+it('localizes duplicate-role diagnostics while retaining code and zero-write refusal',async()=>{
+  const f=fixture();f.state.roles.push({fields:{code:testAdminRoleCode}} as unknown as RecordModel);
+  await expect(f.operation.inspect()).rejects.toMatchObject({code:'conflict',message:'已有同名测试环境管理员角色，请核对其策略与成员；本次不重复创建或覆盖。'});expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
 });

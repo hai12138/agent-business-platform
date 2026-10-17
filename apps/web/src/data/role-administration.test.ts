@@ -61,6 +61,21 @@ it.each(['TEST','PROD'])('edits only supported actions in the stored unique %s e
 it.each(['mixed','self_owned','explicit_resources','business'])('keeps %s policies read-only without any PUT',async kind=>{
   const f=environmentFixture();if(kind==='mixed')f.state.policies[1].environment='PROD';else if(kind==='business')f.state.policies[0].business_id=actorId;else{f.state.policies[0].scope=kind as 'self_owned'|'explicit_resources';if(kind==='explicit_resources')f.state.policies[0].resource_ids=[roleId];}
   const matrix=await f.service.policyMatrix(role);expect(matrix.readOnly).toBe(true);expect(matrix.readOnlyReason).toBeTruthy();await expect(f.service.saveMatrix(role,matrix.snapshot,{'security.edit':true},'reviewed')).rejects.toMatchObject({code:'unsupported'});expect(f.access.replaceRolePolicies).not.toHaveBeenCalled();
+  expect(matrix.readOnlyReason).toBe(kind==='mixed'?'此角色包含多个环境；简化矩阵不能合并环境。':'此角色包含本人所有、精确资源或其他细分范围；简化矩阵不能覆盖这些规则。');
+  expect(matrix.snapshot).toEqual(f.state);
+});
+it('explains the business context boundary in Chinese before reading or writing any policy',async()=>{
+  const f=environmentFixture(),businessRole:RecordModel={...role,module:'business-roles',name:'Business role（虚构）',fields:{code:'synthetic_business_role'}};
+  const original=structuredClone(businessRole);
+  await expect(f.service.policyMatrix(businessRole)).rejects.toMatchObject({code:'unsupported',message:'业务策略必须绑定明确的业务与版本'});
+  expect(f.access.rolePolicies).not.toHaveBeenCalled();expect(f.access.catalog).not.toHaveBeenCalled();expect(f.access.replaceRolePolicies).not.toHaveBeenCalled();expect(businessRole).toEqual(original);
+});
+it.each(['SYNTHETIC_ASSIGNMENT_DENIED','已有中文拒绝说明','An arbitrary synthetic failure sentence'])('retains assignment error %s and target IDs for terminal display without a write',async message=>{
+  const f=environmentFixture();vi.mocked(f.access.require).mockRejectedValue(new Error(message));
+  const history=vi.spyOn(f.service.http,'roleAssignments'),assign=vi.spyOn(f.service.http,'assignRole');
+  expect(await f.service.assign(role,[actorId])).toEqual([{roleId,userId:actorId,status:message}]);
+  expect(f.access.require).toHaveBeenCalledExactlyOnceWith({resource_type:'platform_role_assignment',action:'assign',resource_id:roleId});
+  expect(history).not.toHaveBeenCalled();expect(assign).not.toHaveBeenCalled();expect(f.access.replaceRolePolicies).not.toHaveBeenCalled();
 });
 it('keeps empty-role default explicit and never infers TEST',async()=>{
   const f=environmentFixture();f.state.policies=[];expect(await f.service.policyMatrix(role)).toMatchObject({environment:'default',readOnly:false});

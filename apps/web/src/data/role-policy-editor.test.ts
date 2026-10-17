@@ -113,6 +113,23 @@ describe('complete Platform policy input validation', () => {
     expect(validateRolePolicyInputs([], catalog)).toEqual([]);
     expect(() => validateRolePolicyInputs([input], [...catalog, catalog[0]])).toThrow();
   });
+
+  it.each([
+    ['unknown resource', { resource_type: 'future_resource' }, '请选择当前平台目录中的资源与动作'],
+    ['unknown action', { action: 'delete' }, '请选择当前平台目录中的资源与动作'],
+    ['business action', { resource_type: 'human_task', action: 'approve' }, '请选择当前平台目录中的资源与动作'],
+    ['uppercase effect', { effect: 'ALLOW' }, '请选择允许或明确拒绝'],
+    ['business context', { business_id: resourceId }, '平台策略不能包含业务或业务版本'],
+    ['business version context', { business_version_id: resourceId }, '平台策略不能包含业务或业务版本'],
+    ['IDs outside the explicit scope', { scope: 'all', resource_ids: [resourceId] }, '只有精确资源范围可以携带精确资源 ID'],
+  ])('reports the %s boundary in Chinese without translating or mutating policy inputs', (_name, change, message) => {
+    const proposed = [policy(), policy(change as Partial<PolicyInput>)], original = structuredClone(proposed), originalCatalog = structuredClone(catalog);
+    let failure: unknown;
+    try { validateRolePolicyInputs(proposed, catalog); } catch (error) { failure = error; }
+    expect(failure).toMatchObject({ code: 'validation', message: `第 2 条规则：${message}` });
+    expect(proposed).toEqual(original);
+    expect(catalog).toEqual(originalCatalog);
+  });
 });
 
 describe('versioned granular role editor HTTP workflow', () => {
@@ -170,6 +187,15 @@ describe('versioned granular role editor HTTP workflow', () => {
     expect(f.requests).toHaveLength(0);
   });
 
+  it('explains the business/version context requirement in Chinese without reading or changing a business role', async () => {
+    const f = setup(), businessRole: RecordModel = { ...role, module: 'business-roles', name: 'Business role（虚构）', fields: { code: 'synthetic_business_role' } };
+    const original = structuredClone(businessRole);
+    await expect(f.service.load(businessRole)).rejects.toMatchObject({ code: 'unsupported', message: '业务策略必须在明确的业务与版本上下文中编辑' });
+    expect(f.requests).toHaveLength(0);
+    expect(f.recheck).not.toHaveBeenCalled();
+    expect(businessRole).toEqual(original);
+  });
+
   it.each(['version', 'environment', 'effect', 'scope', 'resource IDs', 'policy ID', 'catalog'])('exposes latest %s drift for comparison without a PUT', async kind => {
     const f = setup([policy({ scope: 'explicit_resources', resource_ids: [resourceId] })]);
     const review = await f.service.load(role);
@@ -209,8 +235,12 @@ describe('versioned granular role editor HTTP workflow', () => {
   it('rejects a Service Identity even if the advisory fixture claims ALLOW', async () => {
     const f = setup(), review = await f.service.load(role);
     f.state.subjectType = 'service';
-    await expect(f.service.save(role, review, review.snapshot.policies, review.sessionGeneration)).rejects.toMatchObject({ code: 'permission' });
+    await expect(f.service.save(role, review, review.snapshot.policies, review.sessionGeneration)).rejects.toMatchObject({ code: 'permission', message: '平台策略编辑需要当前人员身份' });
     expect(f.writes()).toHaveLength(0);
+    expect(f.requests).toHaveLength(3);
+    expect(f.requests[2].body).toEqual({ resource_type: 'permission_policy', action: 'update', resource_id: roleId });
+    expect(f.state.rules).toEqual(review.snapshot.policies);
+    expect(f.recheck).not.toHaveBeenCalled();
   });
 
   it('does not claim last-administrator HTTP 409 as success, and exposes the unchanged latest snapshot', async () => {

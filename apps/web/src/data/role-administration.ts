@@ -22,14 +22,14 @@ export class RoleAdministrationService {
   }
   async revoke(role:RecordModel,assignmentId:string){const module=roleModule(role);await this.access.require({resource_type:resource(module)+'_assignment',action:'revoke',resource_id:role.id});const result=await this.http.revokeRole(module,role.id,assignmentId);this.access.token.recheck();return result;}
   async policyMatrix(role:RecordModel){
-    if(roleModule(role)!=='platform-roles')throw new DataError('unsupported','Business 策略必须绑定明确的 Business 与版本');
+    if(roleModule(role)!=='platform-roles')throw new DataError('unsupported','业务策略必须绑定明确的业务与版本');
     const [snapshot,catalog]=await Promise.all([this.access.rolePolicies('platform',role.id),this.access.catalog()]);
     const actions=catalog.filter(isSupportedSecurityAction);
     const environments=[...new Set(snapshot.policies.map(rule=>rule.environment))];
     // Empty roles retain the existing explicit default; never infer TEST from the actor or URL.
     const environment=environments.length===0?'default':environments.length===1?environments[0]:null;
     const scoped=snapshot.policies.some(rule=>rule.scope!=='all'||rule.business_id!==null||rule.business_version_id!==null||rule.resource_ids.length>0);
-    const readOnlyReason=scoped?'此角色包含 SELF、精确资源或其他细分范围；简化矩阵不能覆盖这些规则。':environment===null?'此角色包含多个环境；简化矩阵不能合并环境。':null;
+    const readOnlyReason=scoped?'此角色包含本人所有、精确资源或其他细分范围；简化矩阵不能覆盖这些规则。':environment===null?'此角色包含多个环境；简化矩阵不能合并环境。':null;
     const readOnly=readOnlyReason!==null;
     const permissions=Object.fromEntries(['view','edit'].map(key=>{const group=actions.filter(action=>(action.action==='read')===(key==='view'));return ['security.'+key,group.length>0&&group.every(action=>snapshot.policies.some(rule=>rule.effect==='allow'&&rule.action===action.action&&rule.resource_type===action.resource_type&&rule.scope==='all'&&rule.environment===environment))];}));
     return {snapshot,actions,readOnly,readOnlyReason,environment,permissions};

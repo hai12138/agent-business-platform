@@ -145,7 +145,7 @@ async function main(){
     await snapshot('03-invalid-resource-id');result.checks.push('invalid exact resource ID preserves draft and blocks review/save with zero mutation; first and repeated validation errors receive focus and enter viewport');
 
     dialog=await openEditor();await dialog.getByRole('button',{name:'移除策略 3',exact:true}).click();save=await review(dialog);
-    assert.match(await dialog.innerText(),/deny/i);assert.match(await dialog.innerText(),/移除|删除|减少/);await snapshot('04-deny-removal-review');await save.click();
+    assert.match(await dialog.getByRole('table',{name:'保存前策略',exact:true}).innerText(),/明确拒绝/);assert.doesNotMatch(await dialog.getByRole('table',{name:'保存后策略',exact:true}).innerText(),/明确拒绝/);assert.match(await dialog.innerText(),/移除|删除|减少/);await snapshot('04-deny-removal-review');await save.click();
     await page.getByText('权限变更已生效 · 策略版本 8',{exact:true}).waitFor();assert.deepEqual(committed[0].policies,initial.filter((_,index)=>index!==2).map(input));
     result.checks.push('explicit DENY removal remains visible in original/proposed review and requires confirmation before a scoped full replacement');
 
