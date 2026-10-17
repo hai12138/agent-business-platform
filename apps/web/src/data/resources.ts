@@ -4,7 +4,7 @@ export async function createKnowledgeSource(library:RecordModel,type:'web'|'faq'
   if(library.status==='Published')throw new DataError('conflict','已发布知识版本不可修改');
   if(!name.trim()||!content.trim())throw new DataError('validation','请填写来源标题和预览内容');
   if(type==='web'){try{if(new URL(url).protocol!=='https:')throw new Error();}catch{throw new DataError('validation','网页来源必须使用有效 HTTPS URL');}}
-  return service.create('documents',{name,description:type==='faq'?'FAQ 知识来源':'网页知识来源（仅预览，不抓取网络）',status:'待解析',fields:{knowledge:library.id,source_type:type,source_url:url,content,size:new Blob([content]).size,type:'text/plain'},links:[library.id]});
+  return service.create('documents',{name,description:type==='faq'?'常见问题知识来源':'网页知识来源（仅预览，不抓取网络）',status:'待解析',fields:{knowledge:library.id,source_type:type,source_url:url,content,size:new Blob([content]).size,type:'text/plain'},links:[library.id]});
 }
 export interface RetrievalHit { id:string; title:string; excerpt:string; source:string; score:number; version:string; index:string; location:string }
 export async function retrieve(query:string,library:string,service:PlatformService=platform):Promise<RetrievalHit[]> {
@@ -14,7 +14,7 @@ export async function retrieve(query:string,library:string,service:PlatformServi
   const terms=query.replace(/[？?，,。]/g,' ').split(/\s+/).filter(Boolean);
   const docs=(await service.list('documents')).filter(doc=>doc.fields.knowledge===library&&['待检索验证','已验证'].includes(doc.status));
   const version=records.find(row=>row.id===library)!;
-  const candidates=docs.map(doc=>({id:doc.id,title:doc.name,excerpt:String(doc.fields.content??'').slice(0,500),source:library,score:1,version:String(version.fields.version),index:String(version.fields.index_id??''),location:doc.fields.page?'第 '+String(doc.fields.page)+' 页':String(doc.fields.source_type==='faq'?'FAQ 正文':'正文片段')}));
+  const candidates=docs.map(doc=>({id:doc.id,title:doc.name,excerpt:String(doc.fields.content??'').slice(0,500),source:library,score:1,version:String(version.fields.version),index:String(version.fields.index_id??''),location:doc.fields.page?'第 '+String(doc.fields.page)+' 页':String(doc.fields.source_type==='faq'?'常见问题正文':'正文片段')}));
   const hits=structuredClone(candidates.filter(hit=>hit.source===library && terms.some(term=>hit.title.includes(term)||hit.excerpt.includes(term)||Array.from(term).some((_,i)=>term.length>1&&hit.excerpt.includes(term.slice(i,i+2))&&term.slice(i,i+2).length===2))));
   return hits;
 }

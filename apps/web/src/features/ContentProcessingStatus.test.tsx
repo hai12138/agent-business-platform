@@ -26,6 +26,27 @@ async function flush(){for(let i=0;i<8;i++)await Promise.resolve();}
 function deferred<T>(){let resolve!:(v:T)=>void,reject!:(reason:unknown)=>void;const promise=new Promise<T>((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
 beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.cleanups=[];onDenied=vi.fn();accessToken.accept('synthetic-processing',600);service=new ContentProcessingClient({request:async()=>null});vi.spyOn(service,'read').mockResolvedValue(state);});
 afterEach(()=>{for(const cleanup of h.cleanups)cleanup?.();vi.restoreAllMocks();accessToken.clear();});
+it.each([
+  ['processing_not_configured','资源操作未完成，请核对当前状态（错误码：processing_not_configured）'],
+  ['处理修订已变化，请重新读取','处理修订已变化，请重新读取'],
+  ['response lost (temporary)','response lost (temporary)'],
+])('localizes a read error only when it is a bare code: %s',async(message,expected)=>{
+  const failure=new HttpResponseError(503,'network',message);
+  vi.mocked(service.read).mockRejectedValue(failure);view();await flush();
+  expect(text(view())).toContain(expected);expect(failure.message).toBe(message);expect(failure.code).toBe('network');
+  expect(service.read).toHaveBeenCalledExactlyOnceWith({asset,intent:id,generation,revision:1});expect(onDenied).not.toHaveBeenCalled();
+});
+it.each([
+  ['processing_revision_conflict','资源操作未完成，请核对当前状态（错误码：processing_revision_conflict）'],
+  ['处理修订已变化，请重新读取','处理修订已变化，请重新读取'],
+  ['response lost (temporary)','response lost (temporary)'],
+])('localizes a cancellation error without changing confirmation or the request: %s',async(message,expected)=>{
+  const failure=new HttpResponseError(409,'conflict',message),cancel=vi.spyOn(service,'cancel').mockRejectedValue(failure);
+  view();await flush();click(view(),'取消处理请求');click(view(),'确认取消处理');await flush();
+  expect(text(view())).toContain(expected);expect(failure.message).toBe(message);expect(failure.code).toBe('conflict');
+  expect(cancel).toHaveBeenCalledExactlyOnceWith({asset,intent:id,generation,revision:1},1);
+  expect(modal(view()).props.open).toBe(true);expect(modal(view()).props.dismissible).toBe(true);expect(onDenied).not.toHaveBeenCalled();
+});
 it('never mutates on mount, and cancellation requires explicit confirmation',async()=>{
   const cancel=vi.spyOn(service,'cancel').mockResolvedValue({...state,state:'cancelled',state_revision:2,cancel_requested:true}),register=vi.spyOn(service,'register');
   view();await flush();expect(register).not.toHaveBeenCalled();expect(cancel).not.toHaveBeenCalled();click(view(),'取消处理请求');expect(modal(view()).props.open).toBe(true);expect(cancel).not.toHaveBeenCalled();click(view(),'确认取消处理');await flush();expect(cancel).toHaveBeenCalledExactlyOnceWith({asset,intent:id,generation,revision:1},1);expect(text(view())).toContain('来源文件与原始请求保留');

@@ -1,0 +1,85 @@
+import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNode} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {ContentClient,type ContentAsset,type ContentCapabilities,type ContentOperation,type ContentReceipt} from '../data/content';
+import {HttpResponseError,type Module,type RecordModel} from '../data/contracts';
+import {platform} from '../data/service';
+import * as resources from '../data/resources';
+import {Button,Field,Input,Select,Textarea} from '../ui/components';
+import {Knowledge,KnowledgeDetail,NewKnowledge,Retrieval} from './KnowledgeWorkspace';
+import {KnowledgeSources} from './KnowledgeSources';
+
+const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[],rows:{} as Partial<Record<Module,RecordModel[]>>}));
+vi.mock('react',async original=>{
+ const actual=await original<typeof import('react')>();
+ return {...actual,useState:(initial:unknown)=>{if(!h.capture)return actual.useState(initial);const index=h.cursor++;if(!(index in h.states))h.states[index]=typeof initial==='function'?initial():initial;return [h.states[index],(next:unknown)=>{h.states[index]=typeof next==='function'?next(h.states[index]):next;}];},
+  useRef:(initial:unknown)=>{if(!h.capture)return actual.useRef(initial);const index=h.cursor++;if(!(index in h.states))h.states[index]={current:initial};return h.states[index];},
+  useSyncExternalStore:(...args:Parameters<typeof actual.useSyncExternalStore>)=>h.capture?args[1]():actual.useSyncExternalStore(...args),
+  useEffect:(effect:()=>void|(()=>void),deps:unknown[])=>{if(!h.capture)return actual.useEffect(effect,deps);const index=h.cursor++,old=h.states[index] as unknown[]|undefined;if(!old||deps.some((value,i)=>value!==old[i])){h.states[index]=deps;h.effects.push(()=>{h.cleanups[index]?.();const cleanup=effect();if(cleanup)h.cleanups[index]=cleanup;});}},
+ };
+});
+vi.mock('../data/hooks',()=>({useRecords:(module:Module)=>({rows:h.rows[module]??[],loading:false,error:'',reload:vi.fn()})}));
+const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+const asset:ContentAsset={id,owner_id:other,environment:'TEST',revision:3,selected_revision:3,name:'Original FAQ library',description:'Original description',sources:[{id:other,file_id:other,sha256:'a'.repeat(64),label:'Original File.md',position:0}],disabled:false,created_at:'2026-10-18T00:00:00Z',actor_id:other,trace_id:other,reason:'Original reason',published:false,runtime_eligible:false};
+const caps:ContentCapabilities={media_types:['text/plain','text/markdown'],file_max_bytes:1024,request_max_bytes:2048,stored_bytes_limit:4096,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:['engine_not_admitted']};
+const receipt=(operation:ContentOperation):ContentReceipt=>({idempotency_key:other,operation,resource_id:id,target_id:id,accepted_revision:3,event_id:other,created_at:'2026-10-18T00:00:00Z'});
+function record(module:Module,key:string,fields:RecordModel['fields']={},status='Draft'):RecordModel{return {module,id:key,name:'Original '+key,description:'Original description',status,revision:2,updatedAt:'2026-10-18T00:00:00Z',source:'mock',fields,links:[]};}
+function capture(render:()=>ReactElement){h.capture=true;h.cursor=0;try{return render();}finally{h.capture=false;}}
+function workspace(render:()=>ReactElement){return capture(()=>{const outer=render();return (outer.type as (props:typeof outer.props)=>ReactElement)(outer.props);});}
+function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...['children','footer','actions'].flatMap(key=>elements(child.props[key] as ReactNode))]:[]);}
+function find<T>(node:ReactNode,type:unknown,match:(props:T)=>boolean=()=>true):ReactElement<T>{const result=elements(node).find(element=>element.type===type&&match(element.props as T));if(!result)throw new Error('Expected component missing');return result as ReactElement<T>;}
+function field(node:ReactNode,label:string){return find<Parameters<typeof Field>[0]>(node,Field,props=>props.label===label);}
+function fill(node:ReactNode,label:string,value:string){find<Parameters<typeof Input>[0]>(field(node,label),Input).props.onChange?.({target:{value}} as ChangeEvent<HTMLInputElement>);}
+function choose(node:ReactNode,label:string,value:string){find<Parameters<typeof Select>[0]>(field(node,label),Select).props.onChange?.({target:{value}} as ChangeEvent<HTMLSelectElement>);}
+function button(node:ReactNode,label:string){return find<Parameters<typeof Button>[0]>(node,Button,props=>props.children===label);}
+function click(node:ReactNode,label:string){button(node,label).props.onClick?.({} as never);}
+function options(node:ReactNode,label:string){return Children.toArray(find<Parameters<typeof Select>[0]>(field(node,label),Select).props.children).filter(isValidElement<{value?:string;children:ReactNode}>).map(option=>[option.props.value??option.props.children,option.props.children]);}
+async function submit(node:ReactNode){await find<{onSubmit:(event:{preventDefault:()=>void})=>Promise<void>|void}>(node,'form').props.onSubmit({preventDefault:vi.fn()});}
+async function flush(){for(let i=0;i<12;i++)await Promise.resolve();}
+async function mount(render:()=>ReactElement){const node=render();for(const effect of h.effects.splice(0))effect();await flush();return node;}
+beforeEach(()=>{
+ h.capture=false;h.cursor=0;h.states=[];h.effects=[];h.cleanups=[];h.rows={};vi.spyOn(platform,'modeFor').mockReturnValue('mock');vi.stubGlobal('window',{location:{search:''}});
+ vi.spyOn(ContentClient.prototype,'capabilities').mockResolvedValue(caps);vi.spyOn(ContentClient.prototype,'page').mockResolvedValue({items:[asset],next_offset:null});vi.spyOn(ContentClient.prototype,'asset').mockResolvedValue(asset);vi.spyOn(ContentClient.prototype,'intents').mockResolvedValue([]);vi.spyOn(ContentClient.prototype,'pending').mockReturnValue(false);vi.spyOn(ContentClient.prototype,'hasUpload').mockReturnValue(false);
+});
+afterEach(()=>{for(const cleanup of h.cleanups)cleanup?.();vi.restoreAllMocks();vi.unstubAllGlobals();});
+
+it('labels the FAQ option in Chinese while preserving its original creation payload and custom names',async()=>{
+ const row=record('knowledge','saved'),save=vi.spyOn(resources,'createKnowledgeLibrary').mockResolvedValue(row),onSaved=vi.fn();
+ const view=()=>capture(()=>NewKnowledge({open:true,onClose:vi.fn(),onSaved}));
+ expect(options(view(),'内容来源')).toEqual([['上传文档','上传文档'],['网页','网页'],['FAQ','常见问题']]);
+ fill(view(),'知识库名称','Original FAQ name');fill(view(),'说明','Original content');choose(view(),'向量模型','raw-model');choose(view(),'重排模型','raw-reranker');choose(view(),'访问范围','Raw Role');choose(view(),'内容来源','FAQ');await submit(view());
+ expect(save).toHaveBeenCalledExactlyOnceWith({name:'Original FAQ name',description:'Original content',model:'raw-model',reranker:'raw-reranker',access:'Raw Role',sourceType:'FAQ'});expect(onSaved).toHaveBeenCalledExactlyOnceWith(row);
+});
+it('localizes source fields while submitting the original faq kind and unchanged question, answer and name',async()=>{
+ const library=record('knowledge','library',{version:'raw-v1'}),doc=record('documents','doc'),save=vi.spyOn(resources,'createKnowledgeSource').mockResolvedValue(doc),process=vi.spyOn(resources,'processDocument').mockResolvedValue(doc),onSaved=vi.fn();
+ const view=()=>capture(()=>KnowledgeSources({library,onSaved}));
+ expect(renderToStaticMarkup(view())).toContain('网页与常见问题知识来源');expect(options(view(),'来源类型')).toEqual([['web','网页'],['faq','常见问题']]);
+ fill(view(),'来源名称','Original FAQ source');fill(view(),'常见问题','  Original question?  ');find<Parameters<typeof Textarea>[0]>(field(view(),'常见问题答案'),Textarea).props.onChange?.({target:{value:'  Original answer  '}} as ChangeEvent<HTMLTextAreaElement>);await submit(view());
+ expect(save).toHaveBeenCalledExactlyOnceWith(library,'faq','Original FAQ source','  Original question?  \n  Original answer  ','');expect(process).toHaveBeenCalledExactlyOnceWith(doc);expect(onSaved).toHaveBeenCalledOnce();
+});
+it('localizes preview boundaries and terminal document states without changing status tone, names or raw records',()=>{
+ const library=record('knowledge','library',{version:'raw-v1'}),doc=record('documents','doc',{knowledge:'library',content:'Original FAQ passage'},'passed'),before=structuredClone(doc);h.rows.knowledge=[library];h.rows.documents=[doc];
+ const list=renderToStaticMarkup(workspace(Knowledge));expect(list).toContain('已发布知识版本内容不可变');expect(list).toContain('业务 / 智能体引用');
+ h.states=[];const detail=renderToStaticMarkup(workspace(()=>KnowledgeDetail({id:'library'})));
+ expect(detail).toContain('业务 / 智能体绑定');expect(detail).toContain('badge tone-blue">通过');expect(detail).toContain('Original FAQ passage');expect(detail).toContain('Original doc');expect(doc).toEqual(before);
+});
+it.each([['file.create','上传文件'],['file.disable','停用文件'],['knowledge_asset.create','创建知识草稿'],['knowledge_asset.update','更新知识草稿'],['knowledge_asset.ingest','记录处理请求'],['knowledge_asset.disable','停用知识库']] as const)('shows recovered %s in Chinese without changing its receipt or resending commands',async(operation,label)=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');let pending=true;vi.mocked(ContentClient.prototype.pending).mockImplementation(()=>pending);const recovered=receipt(operation),before=structuredClone(recovered),recover=vi.spyOn(ContentClient.prototype,'recover').mockImplementation(async()=>{pending=false;return recovered;}),command=vi.spyOn(ContentClient.prototype,'command'),upload=vi.spyOn(ContentClient.prototype,'uploadSource');
+ const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);expect(recover).not.toHaveBeenCalled();click(view(),'核实命令');await flush();const html=renderToStaticMarkup(view());
+ expect(html).toContain('已核实 '+label+' · '+id+' · 修订 3');expect(recover).toHaveBeenCalledOnce();expect(command).not.toHaveBeenCalled();expect(upload).not.toHaveBeenCalled();expect(recovered).toEqual(before);
+});
+it('keeps authorized drafts readable when capabilities return 403 and keeps unadmitted processing controls disabled',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
+ for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','解析、向量化、检索与发布均未启用','常见问题的完整处理仍待准入验证'])expect(html).toContain(text);
+ for(const label of ['上传文档','添加网页 / 常见问题','检索测试','发布草稿版本','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
+ expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(Retrieval())).toContain('当前不执行检索、向量化或模型调用');
+});
+it('retains the exact TEST command payload when creating an API draft',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');await submit(view());await flush();
+ expect(command).toHaveBeenCalledExactlyOnceWith('knowledge_asset.create',null,{name:'Original FAQ library',description:'  Original body  ',environment:'TEST',reason:'独立创建知识资源草稿'});
+});
+it('adds a Chinese explanation to an unknown recovery code while retaining the pending write and no automatic resend',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.pending).mockReturnValue(true);const recover=vi.spyOn(ContentClient.prototype,'recover').mockRejectedValue(new Error('CONTENT_RESULT_UNKNOWN')),command=vi.spyOn(ContentClient.prototype,'command'),upload=vi.spyOn(ContentClient.prototype,'uploadSource');
+ const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);expect(recover).not.toHaveBeenCalled();click(view(),'核实命令');await flush();const html=renderToStaticMarkup(view());
+ expect(html).toContain('资源操作未完成，请核对当前状态（错误码：CONTENT_RESULT_UNKNOWN）');expect(html).toContain('命令待核实');expect(html).toContain('不自动重发');expect(recover).toHaveBeenCalledOnce();expect(command).not.toHaveBeenCalled();expect(upload).not.toHaveBeenCalled();
+});

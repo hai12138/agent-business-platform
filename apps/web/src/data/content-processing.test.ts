@@ -12,6 +12,11 @@ function storage(){const data=new Map<string,string>();return {data,getItem:(key
 const recovery=(key:string)=>({idempotency_key:key,action:'cancel',event_id:id,created_at:'2026-10-10T01:00:00Z',accepted:cancelled,current:cancelled});
 
 describe('bounded processing controls',()=>{
+  it.each(['register','cancel'] as const)('explains the Human boundary in Chinese before %s can write',async action=>{
+    const saved=storage(),request=vi.fn().mockResolvedValue({...session,subject_type:'service_identity'}),client=new ContentProcessingClient({request},new MemoryAccessToken(),saved);
+    await expect(action==='register'?client.register(target):client.cancel(target,1)).rejects.toMatchObject({code:'permission',message:'处理操作需要当前人员'});
+    expect(request).toHaveBeenCalledExactlyOnceWith('/access/session','GET',undefined);expect(saved.data.size).toBe(0);expect(client.pending()).toBeNull();
+  });
   it.each([
     {asset_id:other},{intent_id:other},{generation_id:other},{source_revision:2},
     {state_revision:0},{state_revision:1.5},{attempt:-1},{execution_allowed:true},
@@ -69,7 +74,7 @@ describe('bounded processing controls',()=>{
     const saved=storage(),request=vi.fn().mockResolvedValueOnce(session).mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce({...session,subject_id:other});
     const client=new ContentProcessingClient({request},new MemoryAccessToken(),saved);
     await expect(client.cancel(target,1)).rejects.toThrow();
-    await expect(client.recover(target)).rejects.toThrow('发起者');
+    await expect(client.recover(target)).rejects.toMatchObject({code:'permission',message:'当前人员不是该命令的发起者'});
     expect(request).toHaveBeenCalledTimes(3);expect(client.pending()).toBeNull();
   });
   it('blocks a write when durable recovery storage is unavailable',async()=>{

@@ -5,6 +5,21 @@ import {DataError,HttpResponseError} from './contracts';
 const id='a6600000-0000-4000-8000-000000000001';
 const asset={id,environment:'TEST',owner_id:id,revision:1,selected_revision:1,name:'Governed',description:'',sources:[],disabled:false,created_at:'now',actor_id:id,trace_id:id,reason:'explicit',published:false,runtime_eligible:false};
 describe('content public transport boundary',()=>{
+  it('explains the Human boundary in Chinese and rejects a non-Human before any command write',async()=>{
+    const request=vi.fn().mockResolvedValue({subject_id:id,subject_type:'service_identity'}),storage={getItem:()=>null,setItem:vi.fn()};
+    const client=new ContentClient({request},new MemoryAccessToken(),storage);
+    await expect(client.command('knowledge_asset.create',null,{name:'FAQ raw',environment:'TEST'},id)).rejects.toMatchObject({code:'permission',message:'内容操作需要当前人员'});
+    expect(request).toHaveBeenCalledExactlyOnceWith('/access/session','GET',undefined);expect(storage.setItem).not.toHaveBeenCalled();expect(client.pending()).toBe(false);
+  });
+  it('clears a proven missing content command receipt without replaying its original write',async()=>{
+    const pending={actor:id,key:id,operation:'knowledge_asset.create',scope:'00000000-0000-0000-0000-000000000000'};
+    const saved=new Map([['abp.content.receipt.v1',JSON.stringify(pending)]]),storage={getItem:(key:string)=>saved.get(key)??null,setItem:(key:string,value:string)=>{saved.set(key,value);},removeItem:(key:string)=>{saved.delete(key);}};
+    const failure=new HttpResponseError(404,'not_found','not observed'),request=vi.fn().mockResolvedValueOnce({subject_id:id,subject_type:'human'}).mockRejectedValueOnce(failure);
+    const client=new ContentClient({request},new MemoryAccessToken(),storage);
+    await expect(client.recover()).rejects.toBe(failure);
+    expect(request).toHaveBeenNthCalledWith(2,'/content-command-receipts/'+id+'?operation=knowledge_asset.create&scope_id='+pending.scope,'GET',undefined);
+    expect(request).toHaveBeenCalledTimes(2);expect(client.pending()).toBe(false);expect(saved.size).toBe(0);
+  });
   it('never replaces a denied API read with preview data',async()=>{
     const failure=new Error('403');const request=vi.fn().mockRejectedValue(failure);
     await expect(new ContentClient({request}).page()).rejects.toBe(failure);
