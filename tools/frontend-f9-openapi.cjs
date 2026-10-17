@@ -8,7 +8,7 @@ async function main(){
  try{
   await page.goto('http://127.0.0.1:5173/resources/capabilities?import=api&business=biz1&node=review&gap=read-status');
   const dialog=page.getByRole('dialog',{name:'导入 API 文档与能力发现'});
-  await dialog.getByLabel('数据源名称').fill('独立合成 YAML API');await dialog.getByLabel('Base URL').fill('https://api.example.test');await dialog.getByLabel('凭据引用').fill('credential://preview/yaml');
+  await dialog.getByLabel('数据源名称').fill('独立合成 YAML API');await dialog.getByLabel('基础地址').fill('https://api.example.test');await dialog.getByLabel('凭据引用').fill('credential://preview/yaml');
   const upload=dialog.getByLabel('OpenAPI JSON / YAML 文档');
   const yaml=fs.readFileSync(path.resolve('tools/fixtures/synthetic-openapi.yaml'),'utf8');
   await upload.setInputFiles({name:'erp-openapi.yaml',mimeType:'application/yaml',buffer:Buffer.from(yaml)});
@@ -19,7 +19,7 @@ async function main(){
   await dialog.getByText(/禁止外部引用/).waitFor();assert.equal(await dialog.getByRole('button',{name:'保存候选能力',exact:true}).isDisabled(),true);assert.equal(await dialog.locator('tbody tr').count(),0);
   await upload.setInputFiles({name:'erp-openapi.yaml',mimeType:'application/yaml',buffer:Buffer.from(yaml)});await dialog.getByText('查询合成供应商',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'保存候选能力',exact:true}).click();const receipt=page.getByRole('dialog',{name:'操作反馈'});await receipt.getByText('候选能力已登记',{exact:true}).waitFor();await shot('I02-save-feedback');await receipt.getByRole('button',{name:'关闭',exact:true}).last().click();
-  await page.getByRole('button',{name:'创建合成采购订单',exact:true}).click();await page.getByRole('button',{name:'编辑动作输入输出映射',exact:true}).click();await page.getByRole('heading',{name:'能力契约与字段映射',exact:true}).waitFor();assert.match(await page.getByLabel('请求参数样例').innerText(),/synthetic-order/);assert.match(await page.getByRole('main').innerText(),/Candidate 草稿/);await shot('I09-imported-local-ref');await page.reload();await page.getByLabel('请求参数样例').waitFor();assert.match(await page.getByLabel('请求参数样例').innerText(),/synthetic-order/);
+  await page.getByRole('button',{name:'创建合成采购订单',exact:true}).click();await page.getByRole('button',{name:'编辑动作输入输出映射',exact:true}).click();await page.getByRole('heading',{name:'能力契约与字段映射',exact:true}).waitFor();assert.match(await page.getByLabel('请求参数样例').innerText(),/synthetic-order/);assert.match(await page.getByRole('main').innerText(),/候选草稿/);await shot('I09-imported-local-ref');await page.reload();await page.getByLabel('请求参数样例').waitFor();assert.match(await page.getByLabel('请求参数样例').innerText(),/synthetic-order/);
   console.log('PASS YAML ordinary upload / 4 independent Query Action Event candidates / local refs / request sample / persisted Draft');
   console.log('PASS external reference refusal clears candidates and disables save / correction recovers');
   assert.deepEqual(providerRequests,[]);assert.deepEqual(errors,[]);console.log('PASS no provider request / no browser errors');

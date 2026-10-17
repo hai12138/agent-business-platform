@@ -10,7 +10,7 @@ export class IntegrationDiscoveryService {
   return {bindings,runs};
  }
  intent(sourceId:string,binding:DiscoveryBinding):DiscoveryIntent{
-  if(this.data.modeFor('data-sources')!=='api'||sourceId!==binding.sourceId||!binding.enabled)throw new DataError('validation','请选择当前启用的精确 TEST Binding');
+  if(this.data.modeFor('data-sources')!=='api'||sourceId!==binding.sourceId||!binding.enabled)throw new DataError('validation','请选择当前启用的精确测试环境绑定');
   return new DiscoveryIntent(this.data,structuredClone(binding));
  }
 }
@@ -22,7 +22,7 @@ export class DiscoveryIntent {
  confirm():Promise<DiscoveryJobReceipt>{return this.pending??=this.submit();}
  private async submit(){
   const current=(await this.data.http.integrations.discoveryBindings(this.binding.sourceId)).find(row=>row.id===this.binding.id);
-  if(!current||!current.enabled||current.revision!==this.binding.revision)throw new DataError('conflict','Binding 已更新或停用；不会重新启用旧配置');
+  if(!current||!current.enabled||current.revision!==this.binding.revision)throw new DataError('conflict','绑定已更新或停用；不会重新启用旧配置');
   this.receipt=await this.data.http.integrations.prepareDiscovery(this.binding,this.requestId);return this.receipt;
  }
  async refresh(){

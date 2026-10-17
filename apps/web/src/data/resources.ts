@@ -52,12 +52,12 @@ export async function reviseKnowledge(library:RecordModel){
 }
 export async function validateResource(record:RecordModel){
   if(record.module==='capabilities'){
-    if(!record.fields.input||!record.fields.output||!record.fields.provider)throw new DataError('validation','请填写输入、输出与 Provider Binding');
+    if(!record.fields.input||!record.fields.output||!record.fields.provider)throw new DataError('validation','请填写输入、输出与提供方绑定');
     const provider=await platform.get('data-sources',String(record.fields.provider));
-    if(provider.status!=='enabled')throw new DataError('conflict','Provider 已停用');
+    if(provider.status!=='enabled')throw new DataError('conflict','提供方已停用');
   }
-  if(record.module==='data-sources'&&!record.fields.endpoint)throw new DataError('validation','Endpoint 不能为空');
-  return '预览结构校验通过；未发送外部 Provider 请求。';
+  if(record.module==='data-sources'&&!record.fields.endpoint)throw new DataError('validation','端点地址不能为空');
+  return '预览结构校验通过；未发送外部提供方请求。';
 }
 export async function dependencies(id:string) {
   const modules=['businesses','agents','capabilities','knowledge','deployments','channels','assets'] as const;

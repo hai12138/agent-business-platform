@@ -1,9 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MockRepository } from './mock';
 import { HttpRepository } from './http';
-import { PlatformService } from './service';
+import { platform, PlatformService } from './service';
+import { validateResource } from './resources';
 const service=()=>new PlatformService(new MockRepository(),new HttpRepository());
 describe('frontend preview invariants',()=>{
+  it('localizes capability publication guards without changing stored scope or publishing',async()=>{
+    const s=service();
+    const business=await s.create('capabilities',{name:'Original business capability',description:'',status:'Draft',fields:{scope:'business'}});
+    const enterprise=await s.create('capabilities',{name:'Original enterprise capability',description:'',status:'Draft',fields:{scope:'enterprise',provider:'ds1',input:'id'}});
+    await expect(s.publish(business)).rejects.toMatchObject({code:'conflict',message:'业务能力只能随所属业务明确发布'});
+    await expect(s.publish(enterprise)).rejects.toMatchObject({code:'conflict',message:'能力契约与提供方绑定尚未验证'});
+    expect(await s.get('capabilities',business.id)).toEqual(business);expect(await s.get('capabilities',enterprise.id)).toEqual(enterprise);
+  });
+  it('reports Chinese resource validation without dispatching a provider request',async()=>{
+    const s=service(),source=await s.get('data-sources','ds1');
+    const capability=await s.create('capabilities',{name:'Original source mapping',description:'',status:'Draft',fields:{provider:source.id,input:'id',output:'value'}});
+    const get=vi.spyOn(platform,'get').mockResolvedValue(source);
+    try{
+      await expect(validateResource({...capability,fields:{}})).rejects.toMatchObject({code:'validation',message:'请填写输入、输出与提供方绑定'});
+      await expect(validateResource({...source,fields:{}})).rejects.toMatchObject({code:'validation',message:'端点地址不能为空'});
+      await expect(validateResource(capability)).resolves.toBe('预览结构校验通过；未发送外部提供方请求。');
+      get.mockResolvedValue({...source,status:'disabled'});
+      await expect(validateResource(capability)).rejects.toMatchObject({code:'conflict',message:'提供方已停用'});
+      expect(get.mock.calls).toEqual([['data-sources',source.id],['data-sources',source.id]]);
+    }finally{get.mockRestore();}
+  });
   it('rejects changing a published version through the lifecycle shortcut',async()=>{
     const s=service();const published=await s.get('agents','agent1');
     await expect(s.setStatus({...published,status:'Draft'},'disabled')).rejects.toThrow('已发布');

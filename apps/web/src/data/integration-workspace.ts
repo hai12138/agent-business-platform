@@ -49,7 +49,7 @@ export class CapabilityTestIntent {
  private async submit():Promise<CapabilityTestReceipt>{
   const current=await this.data.get('capabilities',this.record.id);
   if(current.revision!==this.record.revision)throw new DataError('conflict','能力修订已变化，请核对最新契约后重新确认');
-  if(!['Review','Test'].includes(current.status))throw new DataError('conflict','需完成独立 Review 后才能运行真实契约测试');
+  if(!['Review','Test'].includes(current.status))throw new DataError('conflict','需完成独立审查后才能运行真实契约测试');
   this.receipt=await this.data.http.integrations.prepareTest(this.record.id,this.requestId,this.input);
   return this.receipt;
  }

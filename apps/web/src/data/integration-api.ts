@@ -78,7 +78,7 @@ export class IntegrationRepository {
   return result;
  }
  async saveMapping(record:RecordModel,mapping:FieldMapping[]):Promise<RecordModel>{
-  if(record.source!=='api'||record.module!=='capabilities'||!['Candidate','Review','Test'].includes(record.status))throw new DataError('conflict','请先确认完整 Candidate Contract；已发布版本必须另建修订');
+  if(record.source!=='api'||record.module!=='capabilities'||!['Candidate','Review','Test'].includes(record.status))throw new DataError('conflict','请先确认完整候选契约；已发布版本必须另建修订');
   const contract=object(JSON.parse(text(record.fields.contract))),provider=object(contract.provider);
   if(contract.environment!=='TEST'||platformId(provider.source_id)!==record.fields.provider)throw invalid();
   const schema=object(contract.output_schema),properties=object(schema.properties),required=schema.required;
@@ -95,9 +95,9 @@ export class IntegrationRepository {
   const path='/data-sources/'+platformId(provider.source_id)+'/bindings';
   const rows=await this.http.request(path);if(!Array.isArray(rows))throw invalid();
   const bindings=rows.map(object),binding=bindings.find(row=>row.id===provider.binding_id&&row.revision===provider.revision);
-  if(!binding||binding.source_id!==provider.source_id||binding.environment!=='TEST'||binding.enabled!==true||!['rest','postgresql'].includes(text(binding.kind)))throw new DataError('conflict','当前精确 Provider Binding 不可编辑');
+  if(!binding||binding.source_id!==provider.source_id||binding.environment!=='TEST'||binding.enabled!==true||!['rest','postgresql'].includes(text(binding.kind)))throw new DataError('conflict','当前精确提供方绑定不可编辑');
   const revision=Math.max(...bindings.filter(row=>row.id===binding.id).map(row=>positive(row.revision)))+1;
-  if(revision!==positive(binding.revision)+1)throw new DataError('conflict','Provider Binding 已有更新修订，请先核对当前配置；不会恢复旧连接或停用状态');
+  if(revision!==positive(binding.revision)+1)throw new DataError('conflict','提供方绑定已有更新修订，请先核对当前配置；不会恢复旧连接或停用状态');
   const next={...binding,revision,response_mapping:{fields}};
   const saved=object(await this.http.request(path,'POST',next));
   if(saved.id!==binding.id||saved.revision!==revision||saved.source_id!==provider.source_id)throw invalid();
@@ -162,7 +162,7 @@ function capabilityPath(key:string):string{
 function sourceRecord(value:unknown):RecordModel{
  const row=object(value),kind=choice(row.kind,['rest','postgresql','event']);
  if(typeof row.enabled!=='boolean')throw invalid();
- return {id:platformId(row.id),module:'data-sources',name:text(row.name),revision:positive(row.revision),status:row.enabled?'enabled':'disabled',source:'api',updatedAt:text(row.updated_at),description:'平台数据源；连接与执行状态由独立证据确认',links:[],fields:{kind,type:{rest:'REST API',postgresql:'PostgreSQL',event:'Event'}[kind],health:'尚未读取连接验证证据',endpoint:'由独立 Provider Binding 指定',environment:'按绑定区分'}};
+ return {id:platformId(row.id),module:'data-sources',name:text(row.name),revision:positive(row.revision),status:row.enabled?'enabled':'disabled',source:'api',updatedAt:text(row.updated_at),description:'平台数据源；连接与执行状态由独立证据确认',links:[],fields:{kind,type:{rest:'REST API',postgresql:'PostgreSQL',event:'Event'}[kind],health:'尚未读取连接验证证据',endpoint:'由独立提供方绑定指定',environment:'按绑定区分'}};
 }
 function capabilityRecord(value:unknown):RecordModel{
  const row=object(value),id=platformId(row.id),version=positive(row.version),source=platformId(row.source_id);

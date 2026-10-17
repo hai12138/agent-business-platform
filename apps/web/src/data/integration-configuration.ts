@@ -19,12 +19,12 @@ export class IntegrationConfigurationService {
  constructor(private readonly data:PlatformService){}
  eventIntent(fields:Record<string,string>):ConfigurationIntent{
   closed(fields,['name','source','service_identity_id','signing_credential_ref','environment']);
-  if(this.data.modeFor('data-sources')!=='api'||this.data.modeFor('capabilities')!=='api'||fields.environment!=='TEST')throw new DataError('validation','真实事件配置需要 TEST 和两个 API 目录');
+  if(this.data.modeFor('data-sources')!=='api'||this.data.modeFor('capabilities')!=='api'||fields.environment!=='TEST')throw new DataError('validation','真实事件配置需要测试环境和两个 API 目录');
   const sourceId=platformId(fields.source),name=required(fields.name,'事件名称',160);
   const binding={id:crypto.randomUUID(),revision:1,kind:'event',source_id:sourceId,environment:'TEST',service_identity_id:platformId(fields.service_identity_id),signing_credential_ref:platformId(fields.signing_credential_ref),enabled:true};
   return new ConfigurationIntent(async receipts=>{
    const source=await this.data.get('data-sources',sourceId);
-   if(source.source!=='api'||source.fields.kind!=='event'||source.status!=='enabled')throw new DataError('validation','请选择已登记且启用的 Event 来源');
+   if(source.source!=='api'||source.fields.kind!=='event'||source.status!=='enabled')throw new DataError('validation','请选择已登记且启用的事件来源');
    receipts.source=source;
    receipts.binding=await this.data.http.integrations.bind(sourceId,binding);
    receipts.capability=await this.data.http.integrations.detect(sourceId,name,'Event');
@@ -36,7 +36,7 @@ export class IntegrationConfigurationService {
   closed(fields,kind==='rest'?['name','kind','environment','configure_binding','origin','path','method','authentication','credential_ref','approved_addresses']:['name','kind','environment','host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns']);
   if(kind==='rest'){
    if(fields.environment!=='TEST'||!['true','false'].includes(fields.configure_binding))throw new DataError('unsupported','请明确文档导入范围');
-   if(fields.configure_binding==='false'&&['origin','path','method','authentication','credential_ref','approved_addresses'].some(key=>fields[key]?.trim()))throw new DataError('validation','仅导入文档时不得携带未使用的 Binding 配置');
+   if(fields.configure_binding==='false'&&['origin','path','method','authentication','credential_ref','approved_addresses'].some(key=>fields[key]?.trim()))throw new DataError('validation','仅导入文档时不得携带未使用的绑定配置');
    const document=readOpenApiDocument(documentText??'');
    supportedDiscoveryDocument(document);
    if(this.data.modeFor('capabilities')!=='api')throw new DataError('validation','真实发现需要 API 能力目录模式');
@@ -47,7 +47,7 @@ export class IntegrationConfigurationService {
     receipts.discovery=await this.data.http.integrations.discoverOpenApi(receipts.source.id,document);
    });
   }
-  if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确 TEST 数据库');
+  if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确测试环境数据库');
   const port=Number(fields.port);if(!Number.isInteger(port)||port<1||port>65535)throw new DataError('validation','端口必须为 1–65535');
   const configuration={id:crypto.randomUUID(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),operation:'select',enabled:true};
   return new ConfigurationIntent(async receipts=>{
@@ -61,16 +61,16 @@ function required(value:string|undefined,label:string,max:number):string{const r
 function closed(fields:Record<string,string>,keys:string[]):void{if(Object.keys(fields).some(key=>!keys.includes(key)))throw new DataError('unsupported','存在未支持的配置字段；不会忽略协议、安全参数或接收明文凭据');}
 function supportedDiscoveryDocument(document:Record<string,unknown>):void{
  const paths=document.paths;
- if(document.webhooks||!paths||typeof paths!=='object'||Array.isArray(paths)||!Object.keys(paths).length)throw new DataError('unsupported','真实发现仅接受 paths 操作；Webhook 请使用独立事件配置');
+ if(document.webhooks||!paths||typeof paths!=='object'||Array.isArray(paths)||!Object.keys(paths).length)throw new DataError('unsupported','真实发现仅接受路径（paths）操作；事件回调（Webhook）请使用独立事件配置');
  for(const methods of Object.values(paths)){
   if(!methods||typeof methods!=='object'||Array.isArray(methods))throw new DataError('validation','路径操作必须是对象');
   if(Object.keys(methods).some(key=>['head','options','trace'].includes(key)))throw new DataError('unsupported','真实发现仅支持 GET / POST / PUT / PATCH / DELETE；不会忽略其他操作');
  }
 }
 function restConfiguration(fields:Record<string,string>):Record<string,unknown>{
- const origin=required(fields.origin,'Base URL',500),path=required(fields.path,'接口路径',1000);
- let url:URL;try{url=new URL(origin);}catch{throw new DataError('validation','Base URL 格式无效');}
- if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/'||!path.startsWith('/')||path.startsWith('//')||/[?#\r\n]/.test(path))throw new DataError('validation','连接必须是无凭据的 origin 和独立接口路径');
+ const origin=required(fields.origin,'基础地址',500),path=required(fields.path,'接口路径',1000);
+ let url:URL;try{url=new URL(origin);}catch{throw new DataError('validation','基础地址格式无效');}
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/'||!path.startsWith('/')||path.startsWith('//')||/[?#\r\n]/.test(path))throw new DataError('validation','连接必须使用不含凭据的基础地址与独立接口路径');
  if(!['GET','POST','PUT','PATCH','DELETE'].includes(fields.method)||!['none','bearer'].includes(fields.authentication))throw new DataError('validation','请明确请求方法和认证方式');
  if(fields.authentication==='none'&&fields.credential_ref?.trim())throw new DataError('validation','无认证连接不能携带未使用的凭据引用');
  return {id:crypto.randomUUID(),revision:1,kind:'rest',environment:'TEST',origin,path,method:fields.method,approved_addresses:addresses(fields.approved_addresses),authentication:fields.authentication,credential_ref:fields.authentication==='bearer'?platformId(fields.credential_ref):null,enabled:true};

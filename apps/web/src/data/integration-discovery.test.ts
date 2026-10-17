@@ -7,6 +7,18 @@ import {IntegrationDiscoveryService} from './integration-discovery';
 const source='b4400000-0000-4000-8000-000000000001',binding='b4400000-0000-4000-8000-000000000002',job='b4400000-0000-4000-8000-000000000003',run='b4400000-0000-4000-8000-000000000004';
 const reference={source_id:source,binding_id:binding,revision:2};
 const config={id:binding,source_id:source,revision:2,kind:'postgresql',environment:'TEST',enabled:true,schema_name:'public',table_name:'records',columns:['id'],operation:'select'};
+it('localizes binding guards while refusing stale discovery without writes',async()=>{
+ const requests:string[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(_input,init)=>{
+  requests.push(init?.method??'GET');return Response.json([{...config,revision:3,enabled:false}]);
+ }),'mock',{'data-sources':'api'});
+ const service=new IntegrationDiscoveryService(platform),selected={id:binding,sourceId:source,revision:2,relation:'public.records',columns:['id'],enabled:true};
+ expect(()=>service.intent(source,{...selected,enabled:false})).toThrow('请选择当前启用的精确测试环境绑定');
+ const intent=service.intent(source,selected);
+ await expect(intent.confirm()).rejects.toMatchObject({code:'conflict',message:'绑定已更新或停用；不会重新启用旧配置'});
+ await expect(intent.confirm()).rejects.toMatchObject({code:'conflict'});
+ expect(requests).toEqual(['GET']);expect(selected).toEqual({id:binding,sourceId:source,revision:2,relation:'public.records',columns:['id'],enabled:true});
+});
 it('reads actual metadata and confirms one pinned discovery job, then refreshes without redispatch',async()=>{
  const requests:{path:string;method:string}[]=[];let requestId='';
  const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{

@@ -9,6 +9,16 @@ const credentialId='a4400000-0000-4000-8000-000000000012';
 const source={id:sourceId,name:'Explicit metadata source',kind:'postgresql',enabled:true,revision:1,updated_at:'2026-09-23T00:00:00Z'};
 const database={name:source.name,kind:'postgresql',host:'db.example.invalid',port:'5432',database:'external_fixture',username:'metadata_reader',credential_ref:credentialId,approved_addresses:'192.0.2.10',schema_name:'catalog',table_name:'records',columns:'id,name',environment:'TEST'};
 
+it('reports Chinese configuration diagnostics without admitting production or unused bindings',()=>{
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
+ const service=new IntegrationConfigurationService(platform),fields={name:'Untranslated source',kind:'rest',environment:'TEST',configure_binding:'true',origin:'not-a-url',path:'/lookup'};
+ const document='{"openapi":"3.0.3","paths":{"/lookup":{"get":{}}}}';
+ expect(()=>service.sourceIntent({...database,environment:'PROD'})).toThrow('当前配置只接受明确测试环境数据库');
+ expect(()=>service.sourceIntent({...fields,configure_binding:'false'},document)).toThrow('仅导入文档时不得携带未使用的绑定配置');
+ expect(()=>service.sourceIntent(fields,document)).toThrow('基础地址格式无效');
+ expect(fields).toMatchObject({name:'Untranslated source',environment:'TEST',origin:'not-a-url',path:'/lookup'});
+});
+
 it('rejects leftover REST binding fields when import-only was selected',()=>{
  const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
  expect(()=>new IntegrationConfigurationService(platform).sourceIntent({name:'docs',kind:'rest',environment:'TEST',configure_binding:'false',origin:'https://ignored.example.invalid'},'{"openapi":"3.0.3","paths":{"/lookup":{"get":{}}}}')).toThrow();

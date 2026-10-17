@@ -18,7 +18,7 @@ export async function registryAssets(service:PlatformService=platform) {return (
 export function directResourceDependencies(record:RecordModel,all:RecordModel[]){return all.filter(row=>row.id!==record.id&&(record.links.includes(row.id)||Object.values(record.fields).some(value=>includesReference(value,row.id))));}
 export function resourceDependents(id:string,all:RecordModel[]){const ids=new Set([id]);const result:RecordModel[]=[];let changed=true;while(changed){changed=false;for(const row of all)if(!ids.has(row.id)&&[...ids].some(target=>row.links.includes(target)||Object.values(row.fields).some(value=>includesReference(value,target)))){ids.add(row.id);result.push(row);changed=true;}}return result;}
 export async function resourceImpact(id:string,service:PlatformService=platform) {
- if(modules.some(module=>service.modeFor(module)==='api'))throw new DataError('unsupported','真实跨资源依赖查询尚无完整 API Contract；不会以预览引用数判断删除安全');
+ if(modules.some(module=>service.modeFor(module)==='api'))throw new DataError('unsupported','真实跨资源依赖查询尚无完整 API 契约；不会以预览引用数判断删除安全');
  const all=(await Promise.all(modules.map(module=>service.list(module)))).flat();const ids=new Set([id]);const result:RecordModel[]=[];
  let changed=true;while(changed){changed=false;for(const row of all)if(!ids.has(row.id)&&[...ids].some(target=>row.links.includes(target)||Object.values(row.fields).some(value=>includesReference(value,target)))){ids.add(row.id);result.push(row);changed=true;}}
  return result;
@@ -31,7 +31,7 @@ export async function discoverCandidates(source:RecordModel,service:PlatformServ
  if(selectedNames?.some(name=>!candidates.some(row=>row.name===name)))throw new DataError('validation','候选已改变，请重新发现');
  const existing=await service.list('capabilities');const result:RecordModel[]=[];
  for(const candidate of candidates.filter(row=>!selectedNames||selectedNames.includes(row.name))){const found=existing.find(row=>row.fields.provider===source.id&&row.name===candidate.name&&row.fields.scope==='enterprise');if(found){result.push(found);continue;}
- result.push(await service.create('capabilities',{name:candidate.name,description:'由数据源发现，等待人工 Review 与测试；未授权生产执行',status:'Draft',fields:{scope:'enterprise',kind:candidate.kind,provider:source.id,input:candidate.input,output:candidate.output,version:'0.1.0-draft',candidate_state:'Needs Confirmation',contract_validation:'待验证',mapping:JSON.stringify(candidate.mapping??[]),sample:JSON.stringify(candidate.sample??{}),request_sample:JSON.stringify(candidate.requestSample??{}),endpoint:candidate.endpoint??'',request_schema:JSON.stringify(candidate.requestSchema??{}),response_schema:JSON.stringify(candidate.responseSchema??{}),authentication:JSON.stringify(candidate.authentication??[])},links:[source.id]}));}
+ result.push(await service.create('capabilities',{name:candidate.name,description:'由数据源发现，等待人工审查与测试；未授权生产执行',status:'Draft',fields:{scope:'enterprise',kind:candidate.kind,provider:source.id,input:candidate.input,output:candidate.output,version:'0.1.0-draft',candidate_state:'Needs Confirmation',contract_validation:'待验证',mapping:JSON.stringify(candidate.mapping??[]),sample:JSON.stringify(candidate.sample??{}),request_sample:JSON.stringify(candidate.requestSample??{}),endpoint:candidate.endpoint??'',request_schema:JSON.stringify(candidate.requestSchema??{}),response_schema:JSON.stringify(candidate.responseSchema??{}),authentication:JSON.stringify(candidate.authentication??[])},links:[source.id]}));}
  return result;
 }
 export async function inspectSourceSchema(source:RecordModel,service:PlatformService=platform) {
@@ -75,14 +75,14 @@ export function mapEnterpriseOutput(input:Record<string,unknown>,mapping:FieldMa
 }
 export async function saveEnterpriseMapping(record:RecordModel,mapping:FieldMapping[],sample:Record<string,unknown>,service:PlatformService=platform) {
  if(record.source==='api'||service.modeFor('capabilities')==='api')return service.http.integrations.saveMapping(await fresh(record,service),mapping);
- const latest=await fresh(record,service);if(latest.fields.scope!=='enterprise')throw new DataError('validation','资源目录只编辑 Enterprise Capability');
+ const latest=await fresh(record,service);if(latest.fields.scope!=='enterprise')throw new DataError('validation','资源目录只编辑企业能力');
  if(latest.status==='Published')throw new DataError('conflict','已发布契约不可变，请先进入修订草稿');
  for(const locked of readJson<FieldMapping[]>(latest.fields.mapping,[]).filter(field=>field.required)){const next=mapping.find(field=>field.target===locked.target);if(!next?.required||next.type!==locked.type)throw new DataError('validation','必要输出字段和类型不得移除或降级：'+locked.target);}
  mapEnterpriseOutput(sample,mapping);
  return service.save({...latest,fields:{...latest.fields,mapping:JSON.stringify(mapping),sample:JSON.stringify(sample),contract_validation:'待验证',candidate_state:'Needs Confirmation'}});
 }
 export async function validateEnterpriseMapping(record:RecordModel,service:PlatformService=platform) {
- const latest=await fresh(record,service);if(latest.fields.scope!=='enterprise')throw new DataError('validation','只接受 Enterprise Capability');
+ const latest=await fresh(record,service);if(latest.fields.scope!=='enterprise')throw new DataError('validation','只接受企业能力');
  const mapping=readJson<FieldMapping[]>(latest.fields.mapping,[]);const sample=readJson<Record<string,unknown>>(latest.fields.sample,{});
  const output=mapEnterpriseOutput(sample,mapping);
  if(!mapping.some(field=>field.required))throw new DataError('validation','请指定必要输出字段与拒绝用例');
@@ -95,9 +95,9 @@ export async function saveEventConfiguration(input:Record<string,string>,service
  for(const key of ['name','source','signature_ref','event_id','correlation'])if(!input[key]?.trim())throw new DataError('validation','请填写事件来源、鉴权、幂等标识和实例关联');
  if(!input.signature_ref.startsWith('credential://'))throw new DataError('validation','鉴权只接受 credential:// 凭据引用');
  const source=await service.get('data-sources',input.source);
- if(['Deprecated','disabled'].includes(source.status))throw new DataError('conflict','已弃用或停用的来源不得新建事件 Binding');
+ if(['Deprecated','disabled'].includes(source.status))throw new DataError('conflict','已弃用或停用的来源不得新建事件绑定');
  const event=await service.create('events',{name:input.name,description:'外部事件契约草稿；未接收生产事件',status:'Draft',fields:input,links:[source.id]});
- await service.create('capabilities',{name:input.name,description:'External Event Candidate；需验签、关联、幂等和乱序校验，不自动推进业务',status:'Draft',fields:{scope:'enterprise',kind:'Event',provider:source.id,event_config:event.id,version:'0.1.0-draft',input:input.event_id+', signature, timestamp, sequence, '+input.correlation,output:'event_id, instance_reference',candidate_state:'Needs Confirmation',contract_validation:'待验证',mapping:JSON.stringify([{source:input.event_id,target:'event_id',required:true,transform:'保持原值'},{source:input.correlation,target:'instance_reference',required:true,transform:'保持原值'}]),sample:JSON.stringify({[input.event_id]:'preview-event',[input.correlation]:'preview-instance'})},links:[source.id,event.id]});
+ await service.create('capabilities',{name:input.name,description:'外部事件候选；需验签、关联、幂等和乱序校验，不自动推进业务',status:'Draft',fields:{scope:'enterprise',kind:'Event',provider:source.id,event_config:event.id,version:'0.1.0-draft',input:input.event_id+', signature, timestamp, sequence, '+input.correlation,output:'event_id, instance_reference',candidate_state:'Needs Confirmation',contract_validation:'待验证',mapping:JSON.stringify([{source:input.event_id,target:'event_id',required:true,transform:'保持原值'},{source:input.correlation,target:'instance_reference',required:true,transform:'保持原值'}]),sample:JSON.stringify({[input.event_id]:'preview-event',[input.correlation]:'preview-instance'})},links:[source.id,event.id]});
  return event;
 }
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
@@ -167,5 +167,5 @@ export async function registerDataSource(input:Record<string,string>,apiDocument
   if(scopes.some(value=>!/^\w+\.\w+$/.test(value)))throw new DataError('validation','发现范围须为明确的 schema.table，多个范围用逗号分隔');
   for(const scope of scopes){const name=scope.split('.')[1];tables.push({name,fields:previewDatabaseFields});candidates.push({name:'查询 '+name,kind:'Query',input:'id: string',output:previewDatabaseFields.map(field=>field.name+': '+field.type).join(', '),mapping:previewDatabaseFields.map(field=>({source:field.name,target:field.name,required:field.required,transform:'保持原值'})),sample:previewDatabaseSample});}
  }
- return service.create('data-sources',{name:input.name,description:'独立接入的测试连接，发现不等于授权或 Business Binding',status:'Draft',fields:{...input,health:'待验证',discovery_mode:'Simulation / Mock',schema:JSON.stringify(tables),discovery_candidates:JSON.stringify(candidates)}});
+ return service.create('data-sources',{name:input.name,description:'独立接入的测试连接，发现不等于授权或业务绑定',status:'Draft',fields:{...input,health:'待验证',discovery_mode:'Simulation / Mock',schema:JSON.stringify(tables),discovery_candidates:JSON.stringify(candidates)}});
 }
