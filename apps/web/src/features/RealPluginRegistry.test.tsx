@@ -28,7 +28,7 @@ async function effects(){const cleanups=h.effects.map(effect=>effect());await se
 beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.generation=1;vi.clearAllMocks();});
 
 it('renders public metadata, formal list/detail regions and no installation or execution controls',()=>{
- const markup=html();for(const text of ['Generic Plugin Registry','resource-layout','Manifest 详情','Manifest / Configuration Schema','保留的插件配置','当前修订 3','所查看修订 2','当前已停用','Business Binding','没有安装或执行操作'])expect(markup).toContain(text);
+ const markup=html();for(const text of ['通用插件注册表','resource-layout','清单详情','清单 / 配置结构定义','保留的插件配置','当前修订 3','所查看修订 2','当前已停用','业务绑定','没有安装或执行操作'])expect(markup).toContain(text);
  expect(markup).toContain('href="/resources/plugins/'+id+'"');expect(markup).not.toContain('安装插件');expect(markup).not.toContain('部署成功');
 });
 it('keeps a resource-scoped detail usable when directory authority is denied',()=>{
@@ -37,11 +37,31 @@ it('keeps a resource-scoped detail usable when directory authority is denied',()
 it('labels revision history separately and never infers a published version from it',()=>{
  const markup=html({tab:'version',history:{state:'ready',value:{items:[record],next_offset:null}}});
  for(const text of ['不可变修订历史','历史说明','修订记录不是发布证明','精确发布版本'])expect(markup).toContain(text);
- expect(markup).not.toContain('已发布 Manifest · 版本');expect(markup).not.toContain('Schema：已验证');
+ expect(markup).not.toContain('已发布清单 · 版本');expect(markup).not.toContain('结构定义：已验证');
 });
 it('keeps exact published schema evidence, disabled availability and blocked execution distinct',()=>{
  const markup=html({tab:'version',published:{state:'ready',value:publication}});
- for(const text of ['已发布 Manifest · 版本 2','已停用（适用于历史版本）','Schema：已验证','执行仍被阻断','需要 Calendar 与 Runtime 资格'])expect(markup).toContain(text);
+ for(const text of ['已发布清单 · 版本 2','已停用（适用于历史版本）','结构定义：已验证','执行仍被阻断','需要日历与运行时资格'])expect(markup).toContain(text);
+});
+it('localizes every mechanism while keeping custom names and configuration values intact',()=>{
+ for(const [mechanism,label] of [['sla','服务时限'],['calendar','日历'],['trigger','触发器'],['notification','通知']] as const){
+  const row:PluginManifest={...record,configuration:{...record.configuration,name:'notification',mechanism,timer_semantics:mechanism==='notification'?'none':'elapsed'}},original=structuredClone(row);
+  const markup=html({page:{state:'ready',value:{items:[row],next_offset:null}},detail:{state:'ready',value:row}});
+  expect(markup).toContain('>'+label+'<');expect(markup).toContain('>notification<');expect(markup).toContain('测试环境');expect(markup).not.toContain('>TEST<');expect(row).toEqual(original);
+ }
+});
+it('localizes parameter and dependency kinds without rewriting identifiers, bounds or exact references',()=>{
+ const row:PluginManifest={...record,configuration:{...record.configuration,parameters:[
+  {name:'raw_boolean',kind:'boolean',required:false,minimum:null,maximum:null,max_length:null},
+  {name:'raw_integer',kind:'integer',required:true,minimum:0,maximum:60,max_length:null},
+  {name:'raw_text',kind:'text',required:false,minimum:null,maximum:null,max_length:100},
+  {name:'raw_reference',kind:'resource_reference',required:true,minimum:null,maximum:null,max_length:null},
+ ],dependencies:(['plugin','calendar','service_identity','channel','data_egress_policy'] as const).map(kind=>({kind,reference:{resource_id:other,version:'raw-'+kind+'-v2'}}))}},original=structuredClone(row);
+ const markup=html({detail:{state:'ready',value:row}});
+ for(const label of ['布尔值','整数','文本','资源引用','插件','日历','服务身份','渠道','数据外发策略'])expect(markup).toContain('>'+label+'<');
+ for(const parameter of row.configuration.parameters)expect(markup).toContain('>'+parameter.name+'<');
+ for(const dependency of row.configuration.dependencies)expect(markup).toContain('版本 '+dependency.reference.version);
+ expect(markup).toContain(other);expect(markup).toContain('0–60');expect(markup).toContain('最多 100 字符');expect(markup).toContain('true / false');expect(row).toEqual(original);
 });
 it('shows empty results only after a successful page read and bounds navigation at offset 10000',()=>{
  expect(html({page:{state:'loading'}})).not.toContain('当前目录页没有插件');
@@ -51,7 +71,7 @@ it('shows empty results only after a successful page read and bounds navigation 
 it('uses explicit refresh and version submit callbacks without offering mutations',()=>{
  const p=props({tab:'version'}),tree=RealPluginRegistryView(p);
  const form=nodes(tree).find(node=>node.type==='form')!;const preventDefault=vi.fn();(form.props.onSubmit as (event:unknown)=>void)({preventDefault});expect(preventDefault).toHaveBeenCalledOnce();expect(p.onReadVersion).toHaveBeenCalledOnce();
- const header=nodes(tree).find(node=>node.props.title==='Generic Plugin Registry')!;const button=header.props.actions as ReactElement<{onClick:()=>void}>;expect(button.type).toBe(Button);button.props.onClick();expect(p.onRefresh).toHaveBeenCalledOnce();
+ const header=nodes(tree).find(node=>node.props.title==='通用插件注册表')!;const button=header.props.actions as ReactElement<{onClick:()=>void}>;expect(button.type).toBe(Button);button.props.onClick();expect(p.onRefresh).toHaveBeenCalledOnce();
 });
 it('reads exact detail even if the independent directory returns 403; does not automatically read history or publication',async()=>{
  const source=client();source.page.mockRejectedValue(new HttpResponseError(403,'permission','private'));

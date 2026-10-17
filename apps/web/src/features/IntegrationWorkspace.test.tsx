@@ -31,6 +31,32 @@ async function flush(){for(let i=0;i<12;i++)await Promise.resolve();}
 beforeEach(()=>{h.capture=false;h.cursor=0;h.states=[];h.rows={};vi.spyOn(platform,'modeFor').mockReturnValue('mock');vi.stubGlobal('window',{location:{search:''}});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 
+it('localizes preview plugin metadata while preserving names, manifest fields, references, versions and status tone',()=>{
+ const row={...record('plugins','plugin',{type:'Capability Provider',version:'1.0.0',origin:'Built-in',compatibility:'compatible',security_review:'Approved',lifecycle:'Enabled',manifest:'configuration_schema / accepted_events / credential_refs / credential://preview/plugin',configuration_snapshot:'{"mechanism":"notification","version":"raw-v1"}',network_policy:'仅 https://approved.example'},'enabled'),name:'notification'},before=structuredClone(row);h.rows.plugins=[row];
+ const tree=workspace('plugins'),html=renderToStaticMarkup(tree);
+ for(const value of ['通用插件注册表','清单 / 配置结构定义','企业能力提供方','来源：内置','运行兼容性：兼容','安全审查：已批准','插件版本 1.0.0','配置快照','测试环境 / 生产环境运行绑定分离','业务绑定锁定版本与配置快照','默认无全库、全部凭据或任意网络权限','notification','configuration_schema / accepted_events / credential_refs / credential://preview/plugin','https://approved.example'])expect(html).toContain(value);
+ expect(html).toContain('badge tone-blue">已启用');expect(html).toContain('badge tone-green">启用');
+ expect(elements(tree).some(element=>element.type==='p'&&element.props.children===row.fields.manifest)).toBe(true);
+ expect(elements(tree).some(element=>element.type==='p'&&Children.toArray(element.props.children as ReactNode).includes(String(row.fields.configuration_snapshot)))).toBe(true);
+ const actions=elements(tree).filter(element=>element.type===Button).map(element=>element.props.children);for(const label of ['安装插件','启用插件','运行插件'])expect(actions).not.toContain(label);expect(row).toEqual(before);
+});
+
+it('keeps plugin option values and original search fields while mapping only types and origin values',()=>{
+ const rows=[{...record('plugins','service',{type:'Service',origin:'Built-in'}),name:'notification'},record('plugins','provider',{type:'Capability Provider',owner:'Built-in'},'disabled'),record('plugins','future',{type:'future-plugin',origin:'Custom origin'})];h.rows.plugins=rows;const before=structuredClone(rows),tree=workspace('plugins');
+ expect(options(select(tree,'资源类型'))).toEqual([['','全部类型'],['Service','服务'],['Capability Provider','企业能力提供方'],['future-plugin','future-plugin']]);
+ const table=find<Parameters<typeof Table<RecordModel>>[0]>(tree,Table),source=table.props.columns.find(column=>column.key==='source')!;
+ expect(source.render(rows[0])).toBe('内置');expect(source.render(rows[1])).toBe('Built-in');expect(source.render(rows[2])).toBe('Custom origin');
+ changeSelect(tree,'资源类型','Capability Provider');expect(find<Parameters<typeof Table<RecordModel>>[0]>(workspace('plugins'),Table).props.rows).toEqual([rows[1]]);
+ changeSelect(workspace('plugins'),'资源类型','');input(workspace('plugins'),'搜索资源').props.onChange?.({target:{value:'notification'}} as ChangeEvent<HTMLInputElement>);expect(find<Parameters<typeof Table<RecordModel>>[0]>(workspace('plugins'),Table).props.rows).toEqual([rows[0]]);
+ input(workspace('plugins'),'搜索资源').props.onChange?.({target:{value:'服务'}} as ChangeEvent<HTMLInputElement>);expect(find<Parameters<typeof Table<RecordModel>>[0]>(workspace('plugins'),Table).props.rows).toEqual([]);expect(rows).toEqual(before);
+});
+
+it('does not apply plugin type or origin translations to non-plugin resources',()=>{
+ const rows=[record('data-sources','source',{type:'Service',origin:'Built-in'})];h.rows['data-sources']=rows;
+ const tree=workspace('data-sources'),table=find<Parameters<typeof Table<RecordModel>>[0]>(tree,Table);
+ expect(options(select(tree,'资源类型'))).toEqual([['','全部类型'],['Service','Service']]);expect(table.props.columns.find(column=>column.key==='type')!.render(rows[0])).toBe('Service');expect(table.props.columns.find(column=>column.key==='source')!.render(rows[0])).toBe('Built-in');
+});
+
 it('translates capability type options while preserving raw filtering, custom names and original search fields',()=>{
  const rows=[record('capabilities','Query',{scope:'enterprise',kind:'Query',version:'raw-v1'}),record('capabilities','Action',{scope:'enterprise',kind:'Action'}),record('capabilities','future',{scope:'enterprise',kind:'future-kind'})];h.rows.capabilities=rows;const before=structuredClone(rows);
  const tree=workspace(),html=renderToStaticMarkup(tree);

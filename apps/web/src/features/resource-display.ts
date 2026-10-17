@@ -10,6 +10,15 @@ const labels:Readonly<Record<string,string>>={
 export function resourceDisplay(value:unknown):string{
  const key=String(value??'—');return Object.prototype.hasOwnProperty.call(labels,key)?labels[key]:key;
 }
+const pluginLabels:Readonly<Record<string,string>>={
+ sla:'服务时限',calendar:'日历',trigger:'触发器',notification:'通知',boolean:'布尔值',integer:'整数',text:'文本',resource_reference:'资源引用',
+ plugin:'插件',service_identity:'服务身份',channel:'渠道',data_egress_policy:'数据外发策略',
+ 'Capability Provider':'企业能力提供方',Service:'服务','Built-in':'内置',compatible:'兼容',Approved:'已批准',
+};
+/** Plugin metadata only; never translate arbitrary names, schemas or stored values. */
+export function pluginDisplay(value:unknown):string{
+ const key=String(value??'—');return Object.prototype.hasOwnProperty.call(pluginLabels,key)?pluginLabels[key]:resourceDisplay(value);
+}
 /** Match Status using the original value so localization cannot change a badge's meaning. */
 export function resourceTone(value:string){
  return /^(Ready|Confirmed|Published|enabled|active|success|通过|已发布|运行中|已完成|启用)$/.test(value)?'green':/Conflict|Error|failed|失败|异常/.test(value)?'red':/Missing|Needs|Draft|Pending|待|草稿/.test(value)?'amber':/disabled|archived|inactive|停用/.test(value)?'muted':'blue';
