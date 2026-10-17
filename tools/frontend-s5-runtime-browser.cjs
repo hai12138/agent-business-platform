@@ -135,7 +135,7 @@ async function main() {
     await reviewerPage.getByRole('link', { name: '打开我的工作', exact: true }).click();
     await reviewerPage.getByRole('button', { name: new RegExp(taskId.slice(0, 8)) }).waitFor();
     await reviewerPage.screenshot({ path: path.join(evidenceDir, 'desktop-my-work.png') });
-    await reviewerPage.getByRole('link', { name: 'Agent 首页' }).click();
+    await reviewerPage.getByRole('link', { name: '智能体首页' }).click();
     await reviewerPage.getByRole('link', { name: '办理', exact: true }).click();
     await reviewerPage.getByRole('textbox', { name: '消息', exact: true }).fill('complete-review');
     await reviewerPage.getByRole('button', { name: '发送', exact: true }).click();

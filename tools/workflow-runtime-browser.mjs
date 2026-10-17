@@ -42,13 +42,13 @@ async function main(){
  const admin=await actor('admin','/testing');
  await poll(()=>admin.get('/workflow-deployments'),r=>r.items.some(d=>d.ready),'TEST deployment');
  await admin.page.getByRole('button',{name:'刷新部署',exact:true}).click();
- await admin.page.getByRole('checkbox',{name:'确认以当前身份在 TEST 启动该固定版本',exact:true}).check();
+ await admin.page.getByRole('checkbox',{name:'确认以当前身份在测试环境启动该固定版本',exact:true}).check();
  const invalid=admin.page.waitForResponse(r=>r.url()===origin+'/v1/business-instances'&&r.request().method()==='POST');
  await admin.page.getByRole('button',{name:'确认提交',exact:true}).click();assert.equal((await invalid).status(),422);
  await admin.page.getByRole('textbox',{name:'核对说明',exact:true}).fill('浏览器初始说明');
  await admin.page.getByLabel('核对时间',{exact:true}).fill('2026-09-23T09:30:00+08:00');
  pass('Known input rejection keeps the TEST form editable for a separately confirmed correction');
- await admin.page.getByRole('checkbox',{name:'确认以当前身份在 TEST 启动该固定版本',exact:true}).check();
+ await admin.page.getByRole('checkbox',{name:'确认以当前身份在测试环境启动该固定版本',exact:true}).check();
  const started=admin.page.waitForResponse(r=>r.url()===origin+'/v1/business-instances'&&r.request().method()==='POST');
  await admin.page.getByRole('button',{name:'确认提交',exact:true}).click();const command=await (await started).json();
  await poll(()=>admin.get('/runtime-commands/'+command.id),r=>r.state==='succeeded','instance start');

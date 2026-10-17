@@ -1,0 +1,97 @@
+import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNode} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {beforeEach,expect,it,vi} from 'vitest';
+import {accessToken} from '../data/access';
+import {HttpResponseError} from '../data/contracts';
+import type {RuntimeCommand,RuntimeFailure,RuntimeField,TaskInteraction} from '../data/workflow-runtime-contract';
+import {Button,Checkbox,Field,Input,Select,Textarea} from '../ui/components';
+import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError} from './RuntimeInteraction';
+
+const h=vi.hoisted(()=>({capture:false,cursor:0,lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:''}));
+vi.mock('../data/service',()=>({platform:{http:{request:h.request}}}));
+vi.mock('react',async original=>{
+ const actual=await original<typeof import('react')>();return {...actual,
+  useState:(initial:unknown)=>{if(!h.capture)return actual.useState(initial);const states=h.states[h.lane]??=[],index=h.cursor++;if(!(index in states))states[index]=typeof initial==='function'?initial():initial;return [states[index],(next:unknown)=>{states[index]=typeof next==='function'?next(states[index]):next;}];},
+  useRef:(initial:unknown)=>{if(!h.capture)return actual.useRef(initial);const states=h.states[h.lane]??=[],index=h.cursor++;if(!(index in states))states[index]={current:initial};return states[index];},
+  useCallback:(callback:()=>unknown,deps:unknown[])=>{if(!h.capture)return actual.useCallback(callback,deps);const states=h.states[h.lane]??=[],index=h.cursor++,old=states[index] as {deps:unknown[];callback:()=>unknown}|undefined;if(!old||deps.some((value,i)=>value!==old.deps[i]))states[index]={deps,callback};return (states[index] as {callback:()=>unknown}).callback;},
+  useSyncExternalStore:(...args:Parameters<typeof actual.useSyncExternalStore>)=>h.capture?args[1]():actual.useSyncExternalStore(...args),
+  useEffect:(effect:()=>void|(()=>void),deps:unknown[])=>{if(!h.capture)return actual.useEffect(effect,deps);const states=h.states[h.lane]??=[],index=h.cursor++,old=states[index] as unknown[]|undefined;if(!old||deps.some((value,i)=>value!==old[i])){states[index]=deps;h.effects.push(effect);}},
+ };
+});
+const id=(digit:string)=>'a1100000-0000-4000-8000-00000000000'+digit;
+const now='2026-10-18T00:00:00Z';
+const failure:RuntimeFailure={code:'runtime_observation_unknown',category:'reconciliation_needed',recovery:'reconcile',automatic_write_retry:false};
+const validation={minimum:null,maximum:null,min_length:null,max_length:null,choices:[]};
+const fields:RuntimeField[]=[
+ {id:id('5'),label:'Original choice（虚构）',section:'Original section（虚构）',field_type:'choice',required:true,readonly:false,validation:{...validation,choices:['succeeded','Original choice value（虚构）']},value:'succeeded'},
+ {id:id('6'),label:'Original boolean（虚构）',section:'',field_type:'boolean',required:false,readonly:false,validation,value:true},
+ {id:id('7'),label:'Original readonly（虚构）',section:'',field_type:'text',required:false,readonly:true,validation,value:'Original raw value（虚构）'},
+];
+function interaction():TaskInteraction{return {
+ task:{id:id('1'),instance_id:id('2'),engine_task_id:'original-engine-id',node_id:'original-node',state:'unclaimed',participants:[],candidate_ids:[id('8')],pending_command_id:null,revision:7,error_code:null,created_at:now,updated_at:now},
+ summary:{id:id('2'),business_id:id('3'),version_id:id('4'),deployment_id:id('4'),business_name:'Original business（虚构）',business_status_id:id('5'),business_status_label:'succeeded',workflow_state:'running',integration_status:'outcome_unknown',applicant_id:id('8'),revision:3,updated_at:now},
+ node_name:'Original node（虚构）',fields:structuredClone(fields),actions:[{action:'transfer',enabled:true,confirmation:true,requires_reason:true,requires_input:true,eligible_target_ids:[id('8')],failure:null}],
+};}
+function receipt(state:RuntimeCommand['state']='outcome_unknown'):RuntimeCommand{return {id:id('9'),target_id:id('1'),business_id:id('3'),version_id:id('4'),actor_id:id('8'),kind:'task',key:h.lastKey,request_hash:'a'.repeat(64),state,revision:1,error_code:null,trace_id:id('9'),created_at:now,updated_at:now,failure:null};}
+function capture(render:()=>ReactNode,lane='main'){h.capture=true;h.cursor=0;h.lane=lane;try{return render();}finally{h.capture=false;}}
+function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...['children','actions','footer'].flatMap(key=>elements(child.props[key] as ReactNode))]:[]);}
+function find<T>(node:ReactNode,type:unknown,predicate:(props:T)=>boolean=()=>true):ReactElement<T>{const found=elements(node).find(element=>element.type===type&&predicate(element.props as T));if(!found)throw new Error('Expected actual runtime component missing');return found as ReactElement<T>;}
+function button(node:ReactNode,text:string){return find<Parameters<typeof Button>[0]>(node,Button,props=>Children.toArray(props.children).join('')===text);}
+function click(node:ReactNode,text:string){const control=button(node,text);expect(control.props.disabled).not.toBe(true);control.props.onClick?.({} as never);}
+async function settle(view:()=>ReactNode){for(let round=0;round<3;round++){view();for(const effect of h.effects.splice(0))effect();for(let i=0;i<20;i++)await Promise.resolve();}return view();}
+async function open(){const main=()=>capture(()=>RuntimeInteraction({taskId:id('1')}));await settle(main);click(main(),'转交');const dialog=elements(main()).find(element=>typeof element.type==='function'&&element.props.action==='transfer')!;return ()=>capture(()=>(dialog.type as (props:typeof dialog.props)=>ReactNode)(dialog.props),'confirmation');}
+function check(view:()=>ReactNode){find<Parameters<typeof Checkbox>[0]>(view(),Checkbox).props.onChange?.({target:{checked:true}} as ChangeEvent<HTMLInputElement>);}
+function fill(view:()=>ReactNode){
+ const form=()=>RuntimeFields(find<Parameters<typeof RuntimeFields>[0]>(view(),RuntimeFields).props);
+ const choice=find<Parameters<typeof Field>[0]>(form(),Field,props=>props.label===fields[0].label);
+ find<Parameters<typeof Select>[0]>(choice,Select).props.onChange?.({target:{value:'succeeded'}} as ChangeEvent<HTMLSelectElement>);
+ const boolean=find<Parameters<typeof Field>[0]>(form(),Field,props=>props.label===fields[1].label);
+ find<Parameters<typeof Select>[0]>(boolean,Select).props.onChange?.({target:{value:'false'}} as ChangeEvent<HTMLSelectElement>);
+ find<Parameters<typeof Select>[0]>(view(),Select).props.onChange?.({target:{value:id('8')}} as ChangeEvent<HTMLSelectElement>);
+ find<Parameters<typeof Textarea>[0]>(view(),Textarea).props.onChange?.({target:{value:'Original comment（虚构）'}} as ChangeEvent<HTMLTextAreaElement>);
+}
+const posts=()=>h.request.mock.calls.filter(call=>call[1]==='POST');
+beforeEach(()=>{
+ h.capture=false;h.cursor=0;h.states={};h.effects=[];h.view=interaction();h.writeError=undefined;h.receiptState='outcome_unknown';h.lastKey='';accessToken.clear();
+ h.request.mockReset().mockImplementation(async(path,method,body)=>{
+  if(path==='/human-tasks/'+id('1')+'/interaction')return h.view;
+  if(path==='/human-tasks/'+id('1')+'/actions'&&method==='POST'){h.lastKey=(body as {idempotency_key:string}).idempotency_key;if(h.writeError)throw h.writeError;return receipt(h.receiptState);}
+  if(path==='/runtime-commands/'+id('9'))return receipt(h.receiptState);
+  throw new Error('Unexpected fixture request '+path);
+ });
+});
+
+it.each(['RUNTIME_READ_UNKNOWN','invalid resource','old failure','当前没有权限。'])('explains only a pure error message while retaining the Error and HTTP details: %s',message=>{
+ const error=new HttpResponseError(403,'permission',message);expect(runtimeError(error)).toBe(message==='RUNTIME_READ_UNKNOWN'?'操作未完成，请核对当前状态（错误码：RUNTIME_READ_UNKNOWN）':message);expect(error).toMatchObject({message,status:403,code:'permission'});expect(runtimeError({message})).toBe('请求未完成，请重新读取');
+});
+it.each([
+ ['pending','amber','等待处理','reread','重新读取'],['dispatching','amber','正在核实','correct_input','修正输入'],['succeeded','green','已确认','refresh_and_confirm','刷新后重新确认'],['failed','red','失败','repair_required','需要修复'],['outcome_unknown','amber','结果待核实','reconcile','核对已有执行结果'],
+] as const)('keeps %s receipt tone and explains its recovery without claiming business completion',(state,tone,label,recovery,recoveryLabel)=>{
+ const command={...receipt(state),failure:{...failure,recovery}},before=structuredClone(command),refresh=vi.fn(),tree=CommandReceipt({receipt:command,onRefresh:refresh}),html=renderToStaticMarkup(tree);
+ expect(html).toContain('alert tone-'+tone);expect(html).toContain('回执 '+command.id+' · '+label);expect(html).toContain('操作未完成，请核对当前状态（错误码：'+failure.code+'） · 恢复建议：'+recoveryLabel);expect(html).toContain('动作结果不等于业务终态；以重新读取的业务事实为准。');expect(refresh).not.toHaveBeenCalled();click(tree,'读取处理回执');expect(refresh).toHaveBeenCalledOnce();expect(command).toEqual(before);
+});
+it('explains a disabled action and retains the original Status label chain and custom field contents',async()=>{
+ h.view!.actions[0]={...h.view!.actions[0],enabled:false,failure};const before=structuredClone(h.view),view=()=>capture(()=>RuntimeInteraction({taskId:id('1')}));let tree=await settle(view),html=renderToStaticMarkup(tree);
+ expect(button(tree,'转交').props).toMatchObject({disabled:true,title:'操作未完成，请核对当前状态（错误码：'+failure.code+'）'});expect(html).toContain('badge tone-amber">待认领');for(const text of [h.view!.node_name,fields[0].label,'succeeded',String(fields[2].value),id('1')])expect(html).toContain(text);expect(posts()).toHaveLength(0);expect(h.view).toEqual(before);
+ h.states={};h.effects=[];h.view!.task.state='completed';tree=await settle(view);html=renderToStaticMarkup(tree);expect(html).toContain('badge tone-green">已完成');expect(html).toContain('此任务已结束，历史记录保留；不代表业务必然成功。');
+});
+it('keeps raw choices, target IDs and explicit confirmation, then reads an unknown receipt without resending',async()=>{
+ const before=structuredClone(h.view),view=await open();let html=renderToStaticMarkup(view());expect(html).toContain('请选择当前允许的人员');expect(html).toContain(h.view!.summary.business_name);expect(html).toContain('任务修订 7 · 固定版本 '+id('4'));
+ const form=RuntimeFields(find<Parameters<typeof RuntimeFields>[0]>(view(),RuntimeFields).props),choice=find<Parameters<typeof Field>[0]>(form,Field,props=>props.label===fields[0].label);
+ expect(Children.toArray(find<Parameters<typeof Select>[0]>(choice,Select).props.children).filter(isValidElement<{children:ReactNode}>).map(option=>option.props.children)).toEqual(['请选择','succeeded','Original choice value（虚构）']);
+ expect(find<Parameters<typeof Input>[0]>(form,Input,props=>props.readOnly===true).props.value).toBe(fields[2].value);expect(button(view(),'确认转交').props.disabled).toBe(true);fill(view);expect(posts()).toHaveLength(0);check(view);click(view(),'确认转交');let tree=await settle(view);
+ expect(posts()).toHaveLength(1);expect(posts()[0][2]).toEqual({action:'transfer',confirmed:true,comment:'Original comment（虚构）',target_user_id:id('8'),fields:{[id('5')]:'succeeded',[id('6')]:false},expected_revision:7,idempotency_key:expect.any(String)});expect(button(tree,'确认转交').props.disabled).toBe(true);expect(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(1);
+ const receiptView=CommandReceipt(find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props);expect(h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'))).toHaveLength(0);click(receiptView,'读取处理回执');tree=await settle(view);expect(h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'))).toEqual([['/runtime-commands/'+id('9')]]);expect(posts()).toHaveLength(1);html=renderToStaticMarkup(tree);expect(html).toContain('结果待核实');expect(h.view).toEqual(before);
+});
+it('keeps a lost response locked without resubmitting or inventing a receipt',async()=>{
+ h.writeError=new Error('RUNTIME_TRANSPORT_UNKNOWN');const view=await open();fill(view);check(view);click(view(),'确认转交');const tree=await settle(view),html=renderToStaticMarkup(tree);
+ expect(html).toContain('操作未完成，请核对当前状态（错误码：RUNTIME_TRANSPORT_UNKNOWN）');expect(html).toContain('未取得回执时请核对实例与服务端命令，不要重复发起。');expect(html).not.toContain('读取处理回执');expect(button(tree,'确认转交').props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(1);expect(h.writeError.message).toBe('RUNTIME_TRANSPORT_UNKNOWN');
+});
+it.each([422,409])('preserves the %s correction branch, inputs and reconfirmation without an automatic write',async status=>{
+ h.writeError=new HttpResponseError(status,'validation','runtime_input_changed');const view=await open();fill(view);check(view);click(view(),'确认转交');let tree=await settle(view);expect(posts()).toHaveLength(1);expect(find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.value).toBe('Original comment（虚构）');expect(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props.values).toEqual({[id('5')]:'succeeded',[id('6')]:false});expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(false);expect(button(tree,'确认转交').props.disabled).toBe(true);expect(renderToStaticMarkup(tree)).toContain('操作未完成，请核对当前状态（错误码：runtime_input_changed）；输入已保留，请核对后重新确认。');
+ if(status===409){h.view!.task.revision=8;click(tree,'刷新任务并保留输入');tree=await settle(view);expect(posts()).toHaveLength(1);expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(false);}else expect(renderToStaticMarkup(tree)).not.toContain('刷新任务并保留输入');
+ h.writeError=undefined;check(view);click(view(),'确认转交');await settle(view);expect(posts()).toHaveLength(2);expect(posts()[1][2]).toMatchObject({expected_revision:status===409?8:7,fields:{[id('5')]:'succeeded',[id('6')]:false},comment:'Original comment（虚构）',target_user_id:id('8'),confirmed:true});
+});
+it('keeps identity replacement from submitting the previously confirmed inputs',async()=>{
+ const view=await open();fill(view);check(view);accessToken.clear();const tree=view();expect(renderToStaticMarkup(tree)).toContain('会话已变化，请关闭后重新读取任务；本次输入未提交。');expect(button(tree,'确认转交').props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(0);
+});
