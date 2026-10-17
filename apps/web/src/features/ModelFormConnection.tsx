@@ -87,7 +87,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       setEligible(qualification.runtime_eligible===true&&test.status==='passed'&&!!test.provider_completion_id);
       setRuntimeMessage(qualification.runtime_blocker?'连接测试已通过；'+modelExecutionMessage(qualification):modelExecutionMessage(qualification));
       const code=qualification.diagnostic_code;
-      setDiagnostic(code==='invalid_key'?'供应商拒绝了 API Key，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='provider_rejected'?'供应商拒绝了本次请求；请核对模型、账户状态和调用限制，不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
+      setDiagnostic(code==='invalid_key'?'供应商拒绝了 API 密钥，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='provider_rejected'?'供应商拒绝了本次请求；请核对模型、账户状态和调用限制，不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
       if(unfinished(test)&&(owned?.phase!=='inflight'&&owned?.phase!=='unverified'&&owned?.phase!=='rejected')){setQuote(undefined);scheduleRead(run,test.id,count+1);return;}
       stopPolling();setPolling(false);
     }else if(poll&&tracked){scheduleRead(run,tracked,count+1);return;}
@@ -102,7 +102,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     try{
       const status=readProbeReadiness(await platform.http.request(path+'/readiness'),row.id,row.revision);
       if(current(run)&&follow.current===stamp)setError(status.checks.filter(c=>c.status!=='ready').map(c=>readinessLabels[c.key]+'：'+readinessMessages[c.code]).join('；')+'。保存配置不受影响，尚未发送测试。');
-    }catch(failure){if(current(run)&&follow.current===stamp)setError(readPermissionError(failure)??'未取得可确认的测试条件。请先保存 API Key；服务器的型号、价格、调用额度与数据外发设置需由部署管理员配置。保存配置不受影响。');}
+    }catch(failure){if(current(run)&&follow.current===stamp)setError(readPermissionError(failure)??'未取得可确认的测试条件。请先保存 API 密钥；服务器的型号、价格、调用额度与数据外发设置需由部署管理员配置。保存配置不受影响。');}
   }
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;runRef.current++;stopPolling();};},[]);
   useEffect(()=>{const listener=()=>setAttemptTick(value=>value+1);attemptListeners.add(listener);return()=>{attemptListeners.delete(listener);};},[]);
@@ -164,7 +164,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     const run=runRef.current;
     if(lock.current||!current(run)||!currentState?.generation||!revokeConfirm||saving)return;
     lock.current=true;setBusy(true);setError('');
-    try{await credentials.revoke(row,currentState,'Explicit credential removal',crypto.randomUUID());if(current(run)){runRef.current++;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setRuntimeMessage('');setResult(undefined);setQuote(undefined);setState({...currentState,status:'revoked'});onCredentialState?.(false);setRevokeConfirm(false);setError('API Key 已撤销并删除存储材料。');await onRevoked?.();}}
+    try{await credentials.revoke(row,currentState,'Explicit credential removal',crypto.randomUUID());if(current(run)){runRef.current++;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setRuntimeMessage('');setResult(undefined);setQuote(undefined);setState({...currentState,status:'revoked'});onCredentialState?.(false);setRevokeConfirm(false);setError('API 密钥已撤销并删除存储材料。');await onRevoked?.();}}
     catch(failure){if(current(run))setError(credentialError(failure).message);}
     finally{lock.current=false;if(mounted.current&&accessToken.snapshot()===generation)setBusy(false);}
   }
@@ -173,19 +173,19 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
   const waiting=!!visibleResult&&unfinished(visibleResult);
   const heldOpen=held?.phase==='inflight'||held?.phase==='unverified';
   return <div className="stack" aria-label="模型连接测试">
-    <p className="muted">{currentState?.storage==='encrypted_postgres'?(currentState.status==='available'?'API Key 已加密持久保存，重启后可恢复；没有默认过期时间，留空保留。':'当前采用加密持久存储；Key 尚未可用，请保存或核对存储状态。'):(currentState?.status==='available'?`当前为临时存储，有效至 ${currentState.expires_at}；重启须重新输入。`:currentState?'API Key 尚未可用，请核对当前凭据状态。':'正在核对凭据和测试状态。')} {currentState?.storage==='process_memory'&&'本服务尚未启用持久化，临时 Key 最长 30 分钟。'}</p>
+    <p className="muted">{currentState?.storage==='encrypted_postgres'?(currentState.status==='available'?'API 密钥已加密持久保存，重启后可恢复；没有默认过期时间，留空保留。':'当前采用加密持久存储；密钥尚未可用，请保存或核对存储状态。'):(currentState?.status==='available'?`当前为临时存储，有效至 ${currentState.expires_at}；重启须重新输入。`:currentState?'API 密钥尚未可用，请核对当前凭据状态。':'正在核对凭据和测试状态。')} {currentState?.storage==='process_memory'&&'本服务尚未启用持久化，临时密钥最长 30 分钟。'}</p>
     {!dirty&&currentState&&quote&&!heldOpen&&<p>测试向 {quote.offer.model_id} 发送一条固定测试内容，最多 1 次，费用上限 {testFee(quote)}。点击即确认本次调用。</p>}
     <Button variant="secondary" disabled={busy||saving||row.disabled||dirty} onClick={()=>void preflight()}>更新测试条件</Button>
     <Button variant="secondary" disabled={busy||saving||row.disabled||heldOpen||(!dirty&&(waiting||!offerReady))} onClick={()=>void test()}>测试连接</Button>
-    {dirty&&<p className="muted">当前输入尚未保存，旧测试结果不适用于本次输入。点击将先保存配置和 API Key；核对新版本的目标与费用后，再明确确认一次发送。</p>}
+    {dirty&&<p className="muted">当前输入尚未保存，旧测试结果不适用于本次输入。点击将先保存配置和 API 密钥；核对新版本的目标与费用后，再明确确认一次发送。</p>}
     {row.disabled&&<p className="muted">模型已停用，请先完成独立启用操作。</p>}
-    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):runtimeMessage||'连接测试已通过；业务调用条件尚未就绪，请查看具体原因'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API Key。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
+    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):runtimeMessage||'连接测试已通过；业务调用条件尚未就绪，请查看具体原因'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API 密钥。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
     {!dirty&&polling&&<p className="muted">正在只读核对本次测试；不会重新发送模型请求。</p>}
     {!dirty&&currentState&&diagnostic&&<Alert tone="amber">{diagnostic}</Alert>}
     {heldOpen&&<Alert tone="amber">本次确认结果待核实。旧测试结果不能代替本次确认，不会自动重发，也不能再次发送。</Alert>}
     {held?.phase==='rejected'&&<Alert tone="amber">{held.error}。不会自动重发。</Alert>}
     {error&&<Alert tone="amber">{error}</Alert>}
-    {currentState?.generation&&currentState.status!=='revoked'&&<details><summary>撤销并删除 API Key</summary><p>停止使用当前 Key 并删除服务端存储材料，历史元信息保留；不会撤销供应商账户中的原始 Key。数据库历史备份仍可能保留密文。</p><label><input type="checkbox" checked={revokeConfirm} onChange={e=>setRevokeConfirm(e.target.checked)}/>确认撤销当前 Key</label><Button variant="secondary" disabled={busy||saving||dirty||!revokeConfirm} onClick={()=>void revoke()}>确认撤销并删除</Button></details>}
+    {currentState?.generation&&currentState.status!=='revoked'&&<details><summary>撤销并删除 API 密钥</summary><p>停止使用当前密钥并删除服务端存储材料，历史元信息保留；不会撤销供应商账户中的原始密钥。数据库历史备份仍可能保留密文。</p><label><input type="checkbox" checked={revokeConfirm} onChange={e=>setRevokeConfirm(e.target.checked)}/>确认撤销当前密钥</label><Button variant="secondary" disabled={busy||saving||dirty||!revokeConfirm} onClick={()=>void revoke()}>确认撤销并删除</Button></details>}
   </div>;
 }
 

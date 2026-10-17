@@ -19,6 +19,13 @@ it('uses own-property labels and leaves unknown identifiers, references and arbi
  expect(modelDisplay(3)).toBe('3');expect(modelDisplay(false)).toBe('false');expect(modelDisplay(null)).toBe('—');expect(modelDisplay(undefined)).toBe('—');
 });
 
+it('localizes resource and action labels without changing authorization identifiers',()=>{
+ const values=['model_credential','model_registry','read','provision','use','revoke','test_connection'];
+ expect(values.map(modelDisplay)).toEqual(['模型凭据','模型注册表','读取','录入','使用','撤销','连接测试']);
+ expect(values.join('/')).toBe('model_credential/model_registry/read/provision/use/revoke/test_connection');
+ expect(modelDisplay('plugin_manifest')).toBe('plugin_manifest');expect(modelDisplay('future_action')).toBe('future_action');expect(modelDisplay('constructor')).toBe('constructor');
+});
+
 it('adds a Chinese explanation only to an opaque error code and retains existing explanations',()=>{
  expect(modelError('model.not_ready:current')).toBe('模型操作未完成，请核对后重新读取（错误码：model.not_ready:current）');
  expect(modelError('模型配置已变化，请重新复核')).toBe('模型配置已变化，请重新复核');

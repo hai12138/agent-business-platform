@@ -25,13 +25,13 @@ describe('disabled TEST model credential controls',()=>{
     reads.rows=[row];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
     expect(buttonDisabled(markup,'编辑配置')).toBe(false);
     expect(markup).toContain('此模型已停用，不能发起连接测试');
-    expect(markup).not.toContain('API Key 与连接测试');
+    expect(markup).not.toContain('API 密钥与连接测试');
   });
   it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as const}}])('keeps historical and PROD targets out of credential actions %o',patch=>{
     const target={...row,...patch};reads.rows=[target];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
     expect(credentialTargetAllows(target,'read')).toBe(false);
     expect(buttonDisabled(markup,'编辑配置')).toBe(false);
-    expect(markup).not.toContain('API Key 与连接测试');
+    expect(markup).not.toContain('API 密钥与连接测试');
   });
   it('renders enabled read and revoke alongside disabled provision for the retained unavailable binding',()=>{
     const markup=renderToStaticMarkup(createElement(CredentialControls,controls));
@@ -55,7 +55,9 @@ describe('disabled TEST model credential controls',()=>{
     expect(markup).toContain('有效期 30 分钟，到期不可用');expect(markup).toContain('模型已停用');
     expect(markup).toMatch(/<input[^>]*type="password"[^>]*disabled=""/);
     expect(buttonDisabled(markup,'连接测试（待确认）')).toBe(true);
-    expect(markup).toContain('平台登录密码不是 API Key');
-    expect(markup).not.toContain('内存最长');expect(markup).toContain('测试准入状态尚未确认');expect(markup).not.toContain('尚未配置测试准入');expect(markup).toContain('模型菜单权限覆盖 TEST 模型');expect(markup).not.toContain('替换已有凭据还需');
+    expect(markup).toContain('平台登录密码不是 API 密钥');
+    expect(markup).not.toContain('内存最长');expect(markup).toContain('测试准入状态尚未确认');expect(markup).not.toContain('尚未配置测试准入');expect(markup).toContain('模型菜单权限覆盖测试环境模型');expect(markup).not.toContain('替换已有凭据还需');
+    expect(markup).toContain('aria-label="录入 API 密钥"');expect(markup).toContain('供应商：metadata · 模型 ID：synthetic');
+    expect(markup).toContain('不代表能力已验证、策略生效或智能体可执行。');expect(markup).not.toContain('API Key');
   });
 });

@@ -68,7 +68,7 @@ it.each(['qualification revoked','foreign owner','completed turn','foreign conve
 const blockerCases = [
   ['not_tested', '尚未完成连接测试'],
   ['connection_unverified', '当前连接尚未得到确认'],
-  ['credential_unavailable', '当前 API Key 不可用'],
+  ['credential_unavailable', '当前 API 密钥不可用'],
   ['business_disabled', '业务调用尚未开放'],
   ['runtime_unconfigured', '运行配置尚未就绪'],
   ['configuration_changed', '当前配置与连接测试证据不一致'],

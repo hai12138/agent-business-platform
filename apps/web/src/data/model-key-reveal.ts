@@ -3,7 +3,7 @@ import {credentialError,credentialTargetAllows,type CredentialTarget} from './mo
 interface Transport{request(path:string,method?:string,body?:unknown,responseType?:'json'|'blob',signal?:AbortSignal):Promise<unknown>}
 export interface KeyRevealStatus{registry_id:string;registry_revision:number;generation:string|null;status:'missing'|'stored'|'revoked'|'expired'|'unavailable';feature_enabled:boolean;reveal_allowed:boolean}
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v);
-const invalid=()=>new DataError('validation','无法核对此配置的已保存 Key；请重新打开配置。');
+const invalid=()=>new DataError('validation','无法核对此配置的已保存密钥；请重新打开配置。');
 function object(value:unknown,keys:string[]){if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();const row=value as Record<string,unknown>;if(Object.keys(row).length!==keys.length||keys.some(k=>!Object.hasOwn(row,k)))throw invalid();return row;}
 function path(row:CredentialTarget){if(!credentialTargetAllows(row,'read'))throw invalid();return '/model-registry/'+row.id+'/credential';}
 /** Only explicit reveal returns a transient value. No storage, logging, retry or save coupling. */

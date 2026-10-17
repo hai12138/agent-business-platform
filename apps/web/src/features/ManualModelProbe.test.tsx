@@ -1,4 +1,5 @@
 import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
 import type {CredentialState} from '../data/model-credentials';
@@ -9,6 +10,7 @@ import {ManualModelProbe,readProbeQuote,supportsManualProbe,type ProbeQuote} fro
 import {initialModelConfiguration} from './model-provider-presets';
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useEffect:()=>{}}));
+vi.mock('./ModelProbeReadiness',()=>({ModelProbeReadiness:()=>null}));
 const id='a8800000-0000-4000-8000-000000000001',gen='a8800000-0000-4000-8000-000000000002';
 const row={id,revision:2,selected_revision:2,disabled:false,configuration:initialModelConfiguration()} as MetadataRecord<ModelConfiguration>;
 const state={registry_id:id,registry_revision:2,generation:gen,status:'available',test_admission:'unconfigured'} as CredentialState;
@@ -73,4 +75,26 @@ it('clears old confirmation when reading new conditions fails',async()=>{
   (button(view(),'读取本次测试条件').props.onClick as ()=>void)();await flush();
   expect(button(view(),'确认并执行一次连接测试').props.disabled).toBe(true);
   expect(request.mock.calls.every(call=>call[1]===undefined)).toBe(true);
+});
+it('localizes the probe explanation while showing the exact offered content, price and expiry',async()=>{
+  const offered=quote(),request=vi.spyOn(platform.http,'request').mockResolvedValueOnce(offered);
+  expect(renderToStaticMarkup(view())).toContain('不会执行历史测试或业务分析助手任务');
+  (button(view(),'读取本次测试条件').props.onClick as ()=>void)();await flush();
+  const html=renderToStaticMarkup(view());expect(html).toContain('发送内容：Synthetic connection check（公开级别合成内容，附固定结构化响应要求）');
+  expect(html).toContain('费用上限：5 最小货币单位（USD）；最多 1 次，不自动重试。有效至 '+offered.offer.expires_at);
+  expect(html).toContain(offered.offer.endpoint);expect(html).toContain(offered.offer.model_id);
+  expect(request.mock.calls).toEqual([[`/model-registry/${id}/connection-tests/offer`]]);expect(readProbeQuote(offered,row,state)).toBe(offered);
+});
+it('localizes unsupported-type guidance without admitting that configuration',()=>{
+  const unsupported={...row,configuration:{...row.configuration,type:'Embedding' as const}};
+  expect(renderToStaticMarkup(view(true,state,unsupported))).toContain('非对话类型仅可保存配置，不能测试。');
+  expect(supportsManualProbe(unsupported.configuration)).toBe(false);
+});
+it('localizes a real-provider receipt without treating it as intelligent-agent eligibility',async()=>{
+  const created_at=new Date().toISOString(),request=vi.spyOn(platform.http,'request').mockResolvedValueOnce(quote()).mockResolvedValueOnce({id:gen,registry_id:id,registry_revision:2,credential_generation:gen,status:'passed',evidence_kind:'real_provider',provider_completion_id:gen,code:null,attempt_count:1,created_at,completed_at:created_at});
+  (button(view(),'读取本次测试条件').props.onClick as ()=>void)();await flush();
+  (elements(view()).find(e=>e.type==='input')!.props.onChange as (e:unknown)=>void)({target:{checked:true}});
+  (button(view(),'确认并执行一次连接测试').props.onClick as ()=>void)();await flush();
+  const html=renderToStaticMarkup(view());expect(html).toContain('固定探针通过，不代表智能体或其他能力可运行');expect(html).toContain('供应商执行回执');expect(html).toContain('测试 ID：'+gen);
+  expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);expect(button(view(),'确认并执行一次连接测试').props.disabled).toBe(true);
 });

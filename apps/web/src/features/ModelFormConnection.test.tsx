@@ -472,7 +472,7 @@ it.each([
   const node=render(),html=renderToStaticMarkup(node);
   expect(html).toContain('（'+status+'）');
   expect(html).toContain('不会自动重发测试');
-  expect(html).not.toContain('请先保存 API Key');
+  expect(html).not.toContain('请先保存 API 密钥');
   expect(html).not.toContain('Untrusted diagnostic');
   expect(activate(node)).toBe('disabled');
   expect(posts(request)).toHaveLength(0);
@@ -567,5 +567,33 @@ it.each([
   expect(html).toContain(message);
   if (evidence_kind === 'synthetic_transport') expect(html).toContain('不证明供应商连通');
   expect(posts(request)).toHaveLength(0);
+  cleanup();
+});
+
+it('localizes stored-key and failure guidance without sending a connection request',async()=>{
+  const failed=connection(primary,newTestId,{status:'failed',code:'connection_test_failed',evidence_kind:'synthetic_transport'});
+  const request=route(path=>path.endsWith('/qualification')?qualification(primary,failed,'invalid_key'):quote(primary));
+  const cleanup=mount(render());await flush();
+  const html=renderToStaticMarkup(render());
+  expect(html).toContain('API 密钥已加密持久保存，重启后可恢复；没有默认过期时间，留空保留。');
+  expect(html).toContain('测试失败，请核对配置和 API 密钥。');
+  expect(html).toContain('供应商拒绝了 API 密钥，请在此更换。');
+  expect(html).toContain('撤销并删除 API 密钥');
+  expect(html).toContain('不会撤销供应商账户中的原始密钥');
+  expect(posts(request)).toHaveLength(0);cleanup();
+});
+
+it('retains the explicit removal request value behind the Chinese confirmation',async()=>{
+  const request=route((path,method)=>method==='POST'?{...credential(primary),registry_revision:11,status:'revoked'}:path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const cleanup=mount(render());await flush();
+  const node=render();
+  expect(renderToStaticMarkup(node)).toContain('确认撤销当前密钥');
+  const checkbox=elements(node).find(item=>item.type==='input'&&item.props.type==='checkbox');
+  (checkbox!.props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:true}});
+  expect(activate(render(),'确认撤销并删除')).toBe('clicked');await flush();
+  expect(posts(request)).toHaveLength(1);
+  expect(posts(request)[0][0]).toBe('/model-registry/'+primary.id+'/credential/revoke');
+  expect(posts(request)[0][2]).toEqual({expected_revision:10,generation:credentialGeneration,reason:'Explicit credential removal',idempotency_key:expect.any(String)});
+  expect(renderToStaticMarkup(render())).toContain('API 密钥已撤销并删除存储材料。');
   cleanup();
 });
