@@ -29,7 +29,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     await page.locator('input[type=password]').fill('SYNTHETIC_KEY_ALPHA');
     await page.getByRole('button',{name:'测试连接'}).click();
     await page.getByText(/费用上限/).waitFor();
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').textContent(),'SYNTHETIC_KEY_ALPHA');
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').textContent(),'SYNTHETIC_KEY_ALPHA');
     assert.equal(await page.locator('input[type=password]').inputValue(),'');
     assert.equal(await page.evaluate(()=>window.modelFormFixture.confirms),0);
     await page.getByRole('button',{name:'测试连接'}).evaluate(button=>{button.click();button.click();});
@@ -38,11 +38,11 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     assert.equal(await page.getByRole('button',{name:'读取测试结果'}).count(),0);
     await page.locator('input[type=password]').fill('SYNTHETIC_KEY_BETA');
     assert.equal(await page.getByText(/模拟测试通过/).count(),0);
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').count(),0);
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').count(),0);
     await page.getByRole('button',{name:'测试连接'}).click();
     await page.getByText(/修订 2/).waitFor();
     await page.getByText(/费用上限/).waitFor();
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').textContent(),'SYNTHETIC_KEY_BETA');
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').textContent(),'SYNTHETIC_KEY_BETA');
     assert.equal(await page.locator('input[type=password]').inputValue(),'');
     assert.equal(await page.evaluate(()=>window.modelFormFixture.confirms),1);
     await page.evaluate(()=>{window.modelFormFixture.mode='unknown';});
@@ -53,34 +53,34 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     assert.equal(await page.evaluate(()=>window.modelFormFixture.confirms),2);
     await page.getByRole('button',{name:'取消'}).click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').isVisible(),false);
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').isVisible(),false);
     await page.getByRole('button',{name:'编辑配置'}).click();
-    await page.getByLabel('已保存 Key 的只读显示').waitFor();
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').textContent(),'SYNTHETIC_KEY_BETA');
+    await page.getByLabel('已保存密钥的只读显示').waitFor();
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').textContent(),'SYNTHETIC_KEY_BETA');
     assert.equal(await page.locator('input[type=password]').inputValue(),'');
     assert.equal(await page.evaluate(()=>window.modelFormFixture.revealReads),3);
     await page.getByRole('button',{name:'取消'}).click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.evaluate(()=>{window.modelFormFixture.statusDelayMs=400;});
     await page.getByRole('button',{name:'编辑配置'}).click();
-    await page.getByRole('region',{name:'已保存的 API Key'}).getByText('正在核对并读取已保存 Key…').waitFor();
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').count(),0);
-    await page.getByLabel('已保存 Key 的只读显示').waitFor();
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').textContent(),'SYNTHETIC_KEY_BETA');
+    await page.getByRole('region',{name:'已保存的 API 密钥'}).getByText('正在核对并读取已保存密钥…').waitFor();
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').count(),0);
+    await page.getByLabel('已保存密钥的只读显示').waitFor();
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').textContent(),'SYNTHETIC_KEY_BETA');
     await page.getByRole('button',{name:'取消'}).click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await page.evaluate(()=>{window.modelFormFixture.statusDelayMs=0;});
     for(const [mode,message] of [
-      ['rejected','已保存 Key 状态读取失败；请核对服务连接。'],
-      ['403','当前账号无权读取已保存 Key 状态，请核对会话和权限。'],
-      ['404','已保存 Key 状态不可用；请核对当前模型修订或服务路由。'],
-      ['featureoff','当前服务尚未启用查看已保存 Key。'],
-      ['nonowner','当前账号无权查看已保存 Key。'],
+      ['rejected','已保存密钥状态读取失败；请核对服务连接。'],
+      ['403','当前账号无权读取已保存密钥状态，请核对会话和权限。'],
+      ['404','已保存密钥状态不可用；请核对当前模型修订或服务路由。'],
+      ['featureoff','当前服务尚未启用查看已保存密钥。'],
+      ['nonowner','当前账号无权查看已保存密钥。'],
     ]){
       await page.evaluate(mode=>{window.modelFormFixture.statusMode=mode;},mode);
       await page.getByRole('button',{name:'编辑配置'}).click();
-      await page.getByRole('region',{name:'已保存的 API Key'}).getByText(message).waitFor();
-      assert.equal(await page.getByLabel('已保存 Key 的只读显示').count(),0);
+      await page.getByRole('region',{name:'已保存的 API 密钥'}).getByText(message).waitFor();
+      assert.equal(await page.getByLabel('已保存密钥的只读显示').count(),0);
       assert.equal(await page.locator('input[type=password]').inputValue(),'');
       await page.getByRole('button',{name:'取消'}).click();
       await page.getByRole('dialog').waitFor({state:'hidden'});
@@ -95,12 +95,12 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     await page.getByRole('button',{name:'取消'}).click();
     await page.getByRole('dialog').waitFor({state:'hidden'});
     await delay(550);
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').isVisible(),false);
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').isVisible(),false);
     await page.getByRole('button',{name:'编辑配置'}).click();
     await page.waitForFunction(()=>window.modelFormFixture.revealReads===6);
     await page.evaluate(()=>window.modelFormFixture.replaceSession());
     await delay(550);
-    assert.equal(await page.getByLabel('已保存 Key 的只读显示').count(),0);
+    assert.equal(await page.getByLabel('已保存密钥的只读显示').count(),0);
     const calls=await page.evaluate(()=>window.modelFormFixture.calls);
     assert.equal(calls.filter(call=>call.path.endsWith('/confirm')).length,2);
     assert.equal(calls.filter(call=>call.path.endsWith('/credential/reveal')).length,6);

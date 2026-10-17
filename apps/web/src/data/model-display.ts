@@ -6,6 +6,7 @@ const labels:Readonly<Record<string,string>>={
  Draft:'草稿',Frozen:'已冻结',Published:'已发布',Previewed:'已预览',available:'可用',unavailable:'不可用',revoked:'已撤销',
  agents:'智能体',knowledge:'知识',policies:'策略',models:'模型',platform:'平台',agent:'智能体',platform_ai:'平台人工智能资源池',agent_runtime:'智能体运行资源池',
  'synthetic-preview':'合成预览',
+ model_credential:'模型凭据',model_registry:'模型注册表',read:'读取',provision:'录入',use:'使用',revoke:'撤销',test_connection:'连接测试',
 };
 export function modelDisplay(value:unknown):string {
  const key=String(value??'—');

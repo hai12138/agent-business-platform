@@ -37,6 +37,12 @@ it.each(['wrong-human','service','expired','denied','foreign-model','prod','disa
   if(fault==='foreign-model')f.state.model.id=tester;if(fault==='prod')f.state.model.configuration.environment='PROD';if(fault==='disabled')f.state.model.disabled=true;if(fault==='historic')f.state.model.revision=2;
   await expect(f.operation.inspect()).rejects.toThrow();expect(f.http.create).not.toHaveBeenCalled();
 });
+it.each(['identity','environment'])('localizes %s denial without changing its issue or making writes',async fault=>{
+  const f=fixture();
+  if(fault==='identity')vi.mocked(f.service.session).mockResolvedValue({subject_id:tester,subject_type:'human',policy_version:3});else f.state.model.configuration.environment='PROD';
+  await expect(f.operation.inspect()).rejects.toMatchObject(fault==='identity'?{stage:'identity',issue:'wrong_actor',message:'当前登录身份与批准的唯一人员不一致。请使用批准账号重新打开此链接。'}:{stage:'model',issue:'wrong_environment',message:'已批准模型不在测试环境，已停止核对，未扩大授权范围。'});
+  expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
+});
 it('identifies a readable disabled revision separately from role or identity failure, with zero writes',async()=>{
   const f=fixture();f.state.model.disabled=true;f.state.model.revision=2;f.state.model.selected_revision=2;
   let failure:unknown;try{await f.operation.inspect();}catch(error){failure=error;}
@@ -60,6 +66,7 @@ it('preserves the shared role, creates one distinct role, assigns only admin and
   const f=fixture();const shared={id:tester,module:'platform-roles',name:'Shared',status:'enabled',description:'Preserve',revision:0,updatedAt:'synthetic',source:'api',links:[],fields:{code:'local-product-test-20261009'}} as RecordModel;f.state.roles.push(shared);
   await f.operation.inspect();const result=await f.operation.apply();expect(result.policyCount).toBe(5);expect(result.policyVersion).toBe(5);expect(f.state.roles[0]).toBe(shared);
   expect(f.http.assignRole).toHaveBeenCalledExactlyOnceWith('platform-roles',roleId,admin);expect(f.service.replaceRolePolicies).toHaveBeenCalledExactlyOnceWith('platform',roleId,3,modelCredentialPolicies(registryId));
+  expect(f.http.create).toHaveBeenCalledExactlyOnceWith('platform-roles',{name:'Local model credential TEST access',description:'Approved five TEST model credential permissions for one reviewed Registry and one Human; no Provider admission.',fields:{code:'local-model-credential-test-20261009'},links:[]});
   expect(result.advisories.map(row=>row.decision)).toEqual(['allow','allow','deny','deny','deny']);
   for(const [request] of vi.mocked(f.service.decide).mock.calls)expect(request.resource_id).toBe(registryId);
   expect(vi.mocked(f.http.request).mock.calls.every(call=>call[0]==='/model-registry/'+registryId&&call[1]===undefined)).toBe(true);

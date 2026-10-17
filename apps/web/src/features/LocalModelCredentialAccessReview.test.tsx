@@ -20,7 +20,11 @@ beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];accessToken.accept('synthetic
 afterEach(()=>{cleanups.forEach(f=>f());cleanups=[];vi.restoreAllMocks();accessToken.clear();});
 it('shows the verified target and all five exact policies before any write',async()=>{
   const f=fixture(),view=f.view();mount();expect(f.apply).not.toHaveBeenCalled();expect(elements(view).find(e=>e.type===Button)?.props.disabled).toBe(true);await flush();
-  const ready=f.view(),html=renderToStaticMarkup(ready);expect(html).toContain('local-access-admin');expect(html).toContain(target);expect(html).toContain('explicit_resources');expect(html).toContain('不分配给 tester');expect((elements(ready).find(e=>e.type===Table)?.props.rows as unknown[])).toHaveLength(5);expect(f.apply).not.toHaveBeenCalled();
+  const ready=f.view(),html=renderToStaticMarkup(ready);expect(html).toContain('local-access-admin');expect(html).toContain(target);expect(html).toContain('共 5 项平台允许策略，范围仅为测试环境中的指定资源');expect(html).toContain('不分配给 tester');expect((elements(ready).find(e=>e.type===Table)?.props.rows as unknown[])).toHaveLength(5);expect(f.apply).not.toHaveBeenCalled();
+  expect(elements(ready).find(e=>e.type===Modal)!.props.title).toBe('本模型的测试环境凭据权限');
+  expect(elements(ready).find(e=>e.type===Table)!.props.rows).toEqual(modelCredentialPolicies(registry));
+  for(const label of ['模型凭据','模型注册表','读取','录入','使用','撤销','连接测试','仅上述模型 ID · 测试环境','授权不保存或读取 API 密钥'])expect(html).toContain(label);
+  expect(html).not.toContain('API Key');expect(html).not.toContain('explicit_resources');expect(html).not.toContain('model_credential');
 });
 it('requires successful identity inspection and contains its synchronous failure',async()=>{
   const f=fixture();f.inspect.mockImplementation(()=>{throw Error('private session');});f.view();mount();await flush();submit(f.view());expect(f.apply).not.toHaveBeenCalled();const html=renderToStaticMarkup(f.view());expect(html).toContain('无法核对');expect(html).not.toContain('private session');
@@ -46,4 +50,12 @@ it('blocks immediate close while submitting and cancels continuation on unmount'
   const f=fixture(),late=deferred<unknown>();f.apply.mockReturnValue(late.promise);f.view();mount();await flush();const ready=f.view();submit(ready);
   (elements(ready).find(e=>e.type===Modal)!.props.onClose as ()=>void)();expect(f.close).not.toHaveBeenCalled();expect(elements(f.view()).find(e=>e.type===Modal)!.props.dismissible).toBe(false);
   cleanups.forEach(cleanup=>cleanup());cleanups=[];expect(f.cancel).toHaveBeenCalledOnce();late.resolve({roleId:'stale-result'});await flush();expect(renderToStaticMarkup(f.view())).not.toContain('stale-result');
+});
+it('localizes returned model actions while preserving the exact permission records and current decisions',async()=>{
+  const f=fixture(),policies=modelCredentialPolicies(registry),advisories=[{resource_type:'model_credential',action:'provision',decision:'allow'},{resource_type:'model_registry',action:'test_connection',decision:'deny'}];
+  f.apply.mockResolvedValue({roleId:'verified-role',assignmentId:'verified-assignment',policyVersion:5,policies,advisories});f.view();mount();await flush();submit(f.view());await flush();
+  const node=f.view(),tables=elements(node).filter(e=>e.type===Table),html=renderToStaticMarkup(node);
+  expect(tables[0].props.rows).toEqual(policies);expect(tables[1].props.rows).toEqual(advisories);expect(f.apply).toHaveBeenCalledExactlyOnceWith();
+  for(const text of ['模型凭据','模型注册表','录入','连接测试','允许','拒绝','首次录入会独立检查读取、录入、使用权限'])expect(html).toContain(text);
+  expect(html).not.toContain('read/provision/use');expect(html).not.toContain('model_registry');expect(html).not.toContain('test_connection');
 });
