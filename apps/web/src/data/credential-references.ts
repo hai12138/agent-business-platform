@@ -6,7 +6,7 @@ export interface CredentialReferenceCandidate {id:string;name:string;reference:s
 /** Synthetic metadata projection only, not a Secret Store or production permission evaluator. */
 export async function listPreviewCredentialReferences(scope:CredentialScope,service:PlatformService=platform):Promise<CredentialReferenceCandidate[]>{
  if(service.modeFor('models')==='api'||service.modeFor('revisions')==='api')throw new DataError('unsupported','凭据候选与使用资格 API 尚未提供');
- const actor=await service.get('users',scope.actorId);if(actor.status!=='enabled'||actor.fields.principal_kind!=='human')throw new DataError('permission','需要启用的 Human User');
+ const actor=await service.get('users',scope.actorId);if(actor.status!=='enabled'||actor.fields.principal_kind!=='human')throw new DataError('permission','需要启用的人员');
  return (await service.list('revisions')).filter(row=>row.fields.kind==='credential-reference'&&row.fields.provider===scope.provider).map(row=>{
   const environment=String(row.fields.environment??''),reference=String(row.fields.credential_ref??'');
   const reason=row.status==='revoked'?'凭据已撤销':row.status!=='available'?'凭据当前不可用':environment!==scope.environment?'环境不匹配':!stringList(row.fields.allowed_user_ids).includes(actor.id)?'没有该凭据的访问资格':row.fields.synthetic!==true||!reference.startsWith('credential://')?'缺少可信的合成引用元数据':'';

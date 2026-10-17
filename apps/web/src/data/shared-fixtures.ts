@@ -7,9 +7,9 @@ export function enrichSharedFixtures(records:RecordModel[]):RecordModel[]{
   const credentials:RecordModel[]=[
     ['credential-chat','企业对话模型凭据','credential://demo/chat','PROD','available'],
     ['credential-embedding','企业向量模型凭据','credential://demo/embedding','PROD','available'],
-    ['credential-local-test','model-local-test-key','credential://demo/model-local-test-key','TEST','available'],
-    ['credential-local-prod','model-local-prod-key','credential://demo/model-local-prod-key','PROD','available'],
-    ['credential-retired','model-retired-key','credential://demo/model-retired-key','TEST','revoked'],
+    ['credential-local-test','本地测试模型凭据','credential://demo/model-local-test-key','TEST','available'],
+    ['credential-local-prod','本地生产模型凭据','credential://demo/model-local-prod-key','PROD','available'],
+    ['credential-retired','已撤销模型凭据','credential://demo/model-retired-key','TEST','revoked'],
   ].map(([id,name,reference,environment,status])=>({module:'revisions',id,name,description:'独立合成凭据元数据；不包含密钥，使用资格不由模型状态或管理员名称推导',status,revision:1,updatedAt:'2026-09-22T00:00:00Z',source:'mock',links:[],fields:{kind:'credential-reference',provider:'OpenAI-compatible',environment,credential_ref:reference,allowed_user_ids:'["u1"]',synthetic:true}}));
   return [...records,agent,trace,...credentials.filter(row=>!records.some(existing=>existing.id===row.id))];
 }
