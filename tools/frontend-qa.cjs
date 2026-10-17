@@ -161,19 +161,19 @@ async function main(){
       }
       const user=await api('create-user');
       const issuer='https://frontend-qa-'+Date.now()+'.example.test';
-      await api('provider',{'名称':'QA OIDC','Issuer':issuer});
-      const binding=await api('bind',{'Platform User UUID':user.id,'Issuer':issuer,'Subject':'qa-subject'});
-      const resolution=await api('resolve',{'Issuer':issuer,'Subject':'qa-subject'});assert.equal(resolution.platform_user_id,user.id);
+      await api('provider',{'名称':'QA OIDC','身份签发方':issuer});
+      const binding=await api('bind',{'平台用户 ID':user.id,'身份签发方':issuer,'外部主体标识':'qa-subject'});
+      const resolution=await api('resolve',{'身份签发方':issuer,'外部主体标识':'qa-subject'});assert.equal(resolution.platform_user_id,user.id);
       const org=await api('org',{'名称':'QA Company','编码':'QA'+Date.now()});
-      const unit=await api('unit',{'Organization UUID':org.id,'名称':'QA Root','编码':'ROOT','Parent UUID（根节点留空）':''});
-      await api('membership',{'Platform User UUID':user.id,'Organization Unit UUID':unit.id,'Membership type':'employee'});
-      const memberships=await api('memberships',{'Platform User UUID':user.id});assert.equal(memberships.length,1);
-      const hierarchy=await api('path',{'目标平台 UUID':unit.id});assert.equal(hierarchy[0].id,unit.id);
-      await api('user-disabled',{'Platform User UUID':user.id});
+      const unit=await api('unit',{'组织 ID':org.id,'名称':'QA Root','编码':'ROOT','上级组织单元 ID（根节点留空）':''});
+      await api('membership',{'平台用户 ID':user.id,'组织单元 ID':unit.id,'成员关系类型':'employee'});
+      const memberships=await api('memberships',{'平台用户 ID':user.id});assert.equal(memberships.length,1);
+      const hierarchy=await api('path',{'目标平台 ID':unit.id});assert.equal(hierarchy[0].id,unit.id);
+      await api('user-disabled',{'平台用户 ID':user.id});
       await dialog.getByLabel('操作',{exact:true}).selectOption('resolve');await dialog.getByRole('button',{name:'执行 API 操作'}).click();
       await dialog.getByRole('alert').filter({hasText:'403'}).waitFor();
-      await api('user-enabled',{'Platform User UUID':user.id});
-      await api('unbind',{'Identity Binding UUID':binding.id});
+      await api('user-enabled',{'平台用户 ID':user.id});
+      await api('unbind',{'身份绑定 ID':binding.id});
       checks.push('real S1 API user/provider/bind/resolve/disabled403/unbind/org/unit/membership/path');
       await screenshot('real-api-result');
     }

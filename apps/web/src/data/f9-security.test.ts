@@ -31,7 +31,11 @@ it('requires unique trusted human evidence and preserves identity conflicts',asy
   const ambiguous=await service.save({...binding,fields:{...binding.fields,candidate_ids:'["u1","u2"]'}});
   await expect(bindVerifiedIdentity(ambiguous,'u1',service)).rejects.toThrow('证据');
   const serviceIdentity=await service.save({...ambiguous,fields:{...ambiguous.fields,candidate_ids:'["u1"]',principal_kind:'service'}});
-  await expect(bindVerifiedIdentity(serviceIdentity,'u1',service)).rejects.toThrow('Human');
+  const before=await service.list('bindings');
+  await expect(bindVerifiedIdentity(serviceIdentity,'u1',service)).rejects.toThrow('只能映射启用的人员平台用户');
+  expect(await service.list('bindings')).toEqual(before);
+  expect(serviceIdentity.fields.principal_kind).toBe('service');
+  expect(serviceIdentity.fields.candidate_ids).toBe('["u1"]');
 });
 
 it('reports each additive role item and prevents disabling a pending-task role',async()=>{

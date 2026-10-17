@@ -71,7 +71,7 @@ export class HttpRepository implements Repository {
   async assignRole(module:RoleModule,id:string,userId:string){return assignment(module,id,await this.request('/'+module+'/'+platformId(id)+'/assignments','POST',{platform_user_id:platformId(userId)}));}
   async revokeRole(module:RoleModule,id:string,assignmentId:string){return assignment(module,id,await this.request('/'+module+'/'+platformId(id)+'/assignments/'+platformId(assignmentId),'DELETE'));}
 }
-function adaptUser(value:unknown):RecordModel{const result=adapt('users',value);platformId(result.id);if(result.fields.principal_kind!=='human'||!['enabled','disabled'].includes(result.status))throw new DataError('validation','Human User 响应无效');return result;}
+function adaptUser(value:unknown):RecordModel{const result=adapt('users',value);platformId(result.id);if(result.fields.principal_kind!=='human'||!['enabled','disabled'].includes(result.status))throw new DataError('validation','人员响应无效');return result;}
 function adaptRole(module:RoleModule,value:unknown):RecordModel{
   const result=adapt(module,value);const kind=module==='platform-roles'?'platform':'business';platformId(result.id);
   if(result.fields.role_kind!==kind||!['active','disabled'].includes(result.status)||typeof result.fields.name!=='string'||typeof result.fields.code!=='string'||typeof result.fields.description!=='string')throw new DataError('validation','角色目录类型或响应无效');
