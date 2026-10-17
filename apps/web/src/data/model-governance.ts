@@ -59,7 +59,7 @@ export function policyLimitIssues(value:PolicyLimits):string[]{
       issues.push('金额须为非负十进制数（最多六位小数），并填写三位大写币种');
     }
   }
-  if(value.max_output_tokens!=null&&value.context_tokens!=null&&value.max_output_tokens>value.context_tokens)issues.push('输出 Token 上限不能超过上下文 Token 上限');
+  if(value.max_output_tokens!=null&&value.context_tokens!=null&&value.max_output_tokens>value.context_tokens)issues.push('输出词元上限不能超过上下文词元上限');
   return [...new Set(issues)];
 }
 export function modelConfigurationIssues(value:ModelConfiguration):string[]{
@@ -67,10 +67,10 @@ export function modelConfigurationIssues(value:ModelConfiguration):string[]{
   const settings=value.call_settings;
   if(settings!=null&&(typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).sort().join(',')!=='max_output_tokens,retry_limit,stream,timeout_seconds'||!Number.isSafeInteger(settings.timeout_seconds)||settings.timeout_seconds<1||settings.timeout_seconds>120||!Number.isSafeInteger(settings.max_output_tokens)||settings.max_output_tokens<1||settings.max_output_tokens>393216||settings.stream!==false||settings.retry_limit!==0))issues.push('调用策略须包含有效超时和输出上限；当前适配器不支持流式或自动重试');
   if(value.credential_reference!==null&&(value.credential_reference.length>200||!/^credential:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value.credential_reference)))issues.push('只接受非秘密 credential:// 引用标识；不要填写密钥');
-  if(value.embedding_dimensions!=null&&(value.type!=='Embedding'||!Number.isInteger(value.embedding_dimensions)||value.embedding_dimensions<1||value.embedding_dimensions>65536))issues.push('声明维度仅适用于 Embedding，须为 1–65536 的整数');
+  if(value.embedding_dimensions!=null&&(value.type!=='Embedding'||!Number.isInteger(value.embedding_dimensions)||value.embedding_dimensions<1||value.embedding_dimensions>65536))issues.push('声明维度仅适用于文本向量模型，须为 1–65536 的整数');
   return issues;
 }
-export const constraintReasonLabels:Record<string,string>={draft_not_effective:'草稿尚未生效',models_unverified:'模型尚未真实验证',credentials_unresolved:'凭据引用尚未解析',current_reference_unavailable:'当前精确引用不可用',bindings_incomplete:'模型绑定未完整配置',limits_incomplete:'超时或每日 Token 上限未配置',parent_limits_incomplete:'父策略的必要数量上限未完整配置',money_limits_incomplete:'每日或每月金额预算未配置'};
+export const constraintReasonLabels:Record<string,string>={draft_not_effective:'草稿尚未生效',models_unverified:'模型尚未真实验证',credentials_unresolved:'凭据引用尚未解析',current_reference_unavailable:'当前精确引用不可用',bindings_incomplete:'模型绑定未完整配置',limits_incomplete:'超时或每日词元上限未配置',parent_limits_incomplete:'父策略的必要数量上限未完整配置',money_limits_incomplete:'每日或每月金额预算未配置'};
 export function readMetadata(value:unknown,kind:Kind):MetadataRecord {
   const row=object(value);closed(row,['id','revision','selected_revision','configuration','disabled','verification_status','credential_status','verified_capabilities','runtime_eligible','effective','actor_id','trace_id','reason','created_at','updated_at']);
   if(row.runtime_eligible!==false||row.effective!==false||row.verification_status!=='unverified'||row.credential_status!=='unresolved'||!Array.isArray(row.verified_capabilities)||row.verified_capabilities.length||typeof row.disabled!=='boolean')throw invalid();
@@ -109,8 +109,8 @@ export class ModelGovernanceClient {
   }
   models(){return this.list<ModelConfiguration>('model-registry');}
   async saveConfiguration(configuration:ModelConfiguration,secret:string,current?:MetadataRecord<ModelConfiguration>){
-    if(secret&&typeof window!=='undefined'&&(window.location.protocol!=='https:'||!window.isSecureContext))throw new DataError('validation','API Key 只能通过可信 HTTPS 页面提交');
-    if(secret&&(secret.length>4096||/[^!-~]/.test(secret)||JSON.stringify(configuration).includes(secret)))throw new DataError('validation','API Key 格式无效，或被填入配置字段；请检查输入');
+    if(secret&&typeof window!=='undefined'&&(window.location.protocol!=='https:'||!window.isSecureContext))throw new DataError('validation','API 密钥只能通过可信 HTTPS 页面提交');
+    if(secret&&(secret.length>4096||/[^!-~]/.test(secret)||JSON.stringify(configuration).includes(secret)))throw new DataError('validation','API 密钥格式无效，或被填入配置字段；请检查输入');
     const body={configuration,idempotency_key:crypto.randomUUID(),...(current?{expected_revision:current.revision}:{}),...(secret?{secret}:{})};
     try{
       const result=readMetadata(await this.transport.request('/model-registry'+(current?'/'+platformId(current.id):'')+'/configuration','POST',body),'model-registry') as MetadataRecord<ModelConfiguration>;
@@ -132,7 +132,7 @@ export class ModelGovernanceClient {
     return readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/disable','POST',{expected_revision:row.revision,reason}),'model-registry') as MetadataRecord<ModelConfiguration>;
   }
   async enable(row:MetadataRecord<ModelConfiguration>,reason:string,confirmed:boolean){
-    if(!row.disabled||row.configuration.environment!=='TEST'||!reason.trim()||confirmed!==true)throw new DataError('validation','请核对 TEST 已停用模型并明确确认启用');
+    if(!row.disabled||row.configuration.environment!=='TEST'||!reason.trim()||confirmed!==true)throw new DataError('validation','请核对测试环境已停用模型并明确确认启用');
     const result=readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/enable','POST',{expected_revision:row.revision,reason,confirmed:true}),'model-registry') as MetadataRecord<ModelConfiguration>;
     if(result.id!==row.id||result.revision!==row.revision+1||result.selected_revision!==result.revision||result.disabled||Object.entries(row.configuration).some(([key,value])=>result.configuration[key as keyof ModelConfiguration]!==value)||Object.keys(result.configuration).length!==Object.keys(row.configuration).length)throw invalid();
     return result;

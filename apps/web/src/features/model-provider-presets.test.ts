@@ -28,4 +28,10 @@ describe('model connection form validation',()=>{
     expect(modelProviderHelp('Existing enterprise gateway').hint).toContain('不代表平台已支持其协议');
     expect(modelProviderChoice('DeepSeek')).toBe('DeepSeek');
   });
+  it('localizes provider and address feedback without changing validation or exposing supplied secrets',()=>{
+    expect(modelConnectionIssues({...config,provider:''})).toEqual(['供应商 / 兼容协议须填写 1–80 个字符']);
+    expect(modelConnectionIssues({...config,model_id:''})).toEqual(['模型 ID须填写 1–200 个字符']);
+    expect(modelConnectionIssues({...config,endpoint:'https://user:secret@api.example.com'})).toEqual(['API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；仅本地草稿可使用 localhost、127.0.0.1 或 [::1] 的 HTTP 地址']);
+    expect(modelProviderHelp('Custom Provider').hint).toBe('填写该供应商的非秘密配置；未知供应商可保存草稿，但不代表平台已支持其协议。');
+  });
 });

@@ -1,9 +1,9 @@
-import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
+import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNode} from 'react';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
 import {DataError} from '../data/contracts';
 import {ModelGovernanceClient,type ModelConfiguration,type MetadataRecord} from '../data/model-governance';
-import {Button,Field,Modal,PageHeader} from '../ui/components';
+import {Button,Field,Input,Modal,PageHeader,Select} from '../ui/components';
 import {RegistrySession,ModelConnectionFields} from './RealModelRegistry';
 import {RealModelCredentials} from './RealModelCredentials';
 import {ModelFormConnection} from './ModelFormConnection';
@@ -29,7 +29,7 @@ it('starts with usable editable defaults, optional Key and no separate credentia
   const node=open(),form=fields(node).props.form as ModelConfiguration;
   expect(form).toEqual(initialModelConfiguration());expect(form.environment).toBe('TEST');expect(form.credential_reference).toBeNull();
   expect(fields(node).props.errors).toEqual({});expect(elements(node).some(e=>e.type===Field&&e.props.label==='变更说明')).toBe(false);
-  expect(elements(node).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);expect(elements(node).some(e=>e.type===Field&&e.props.label==='API Key（可选）')).toBe(true);
+  expect(elements(node).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);expect(elements(node).some(e=>e.type===Field&&e.props.label==='API 密钥（可选）')).toBe(true);
 });
 it('shows field feedback on blur or explicit submit and does not write an invalid draft',()=>{
   const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration');change(open(),{name:'',model_id:'',endpoint:''});let node=view();expect(fields(node).props.errors).toEqual({});
@@ -64,4 +64,22 @@ it('applies declared defaults without overwriting custom existing endpoints or m
   expect(applyModelProviderPreset({...original,model_id:'custom-model',endpoint:'https://custom.invalid/approved'},'OpenAI-compatible')).toMatchObject({model_id:'custom-model',endpoint:'https://custom.invalid/approved'});
   expect(applyModelProviderPreset({...original,provider:'OpenAI-compatible',model_id:'',endpoint:''},'DeepSeek')).toMatchObject({model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions'});
   expect(modelConnectionFieldErrors({...original,endpoint:'https://user:secret@api.invalid'}).endpoint).not.toContain('user:secret');
+});
+it('keeps original environment and type values in translated options and the exact saved configuration',async()=>{
+  const initial=initialModelConfiguration(),node=open();
+  const select=(tree:ReactNode,label:string)=>{
+    const field=elements(tree).find(element=>element.type===Field&&element.props.label===label)!;
+    expect(field).toBeDefined();return elements(field).find(element=>element.type===Select) as ReactElement<Parameters<typeof Select>[0]>;
+  };
+  const choices=(tree:ReactNode,label:string)=>Children.toArray(select(tree,label).props.children).filter(isValidElement<{value:string;children:ReactNode}>).map(option=>[option.props.value,option.props.children]);
+  expect(choices(node,'运行环境')).toEqual([['TEST','测试环境'],['PROD','生产环境']]);
+  expect(choices(node,'模型类型')).toEqual([['Chat','对话生成'],['Embedding','文本向量'],['Vision','视觉理解'],['Reranker','检索重排']]);
+  expect(choices(node,'部署位置')).toEqual([['cloud','云端'],['local','本地']]);
+  select(node,'模型类型').props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);
+  const dimension=elements(view()).find(element=>element.type===Field&&element.props.label==='文本向量声明维度')!;expect(dimension).toBeDefined();
+  const input=elements(dimension).find(element=>element.type===Input) as ReactElement<Parameters<typeof Input>[0]>;input.props.onChange?.({target:{value:'1024'}} as ChangeEvent<HTMLInputElement>);
+  expect(elements(view()).some(element=>element.type===Field&&element.props.label==='最大输出词元数')).toBe(true);
+  const configuration={...initial,type:'Embedding' as const,embedding_dimensions:1024};
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue({...saved(),configuration});click(view(),'保存配置');await flush();
+  expect(save).toHaveBeenCalledExactlyOnceWith(configuration,'',undefined);expect(initialModelConfiguration()).toEqual(initial);
 });
