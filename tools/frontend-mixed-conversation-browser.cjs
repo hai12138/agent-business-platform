@@ -25,29 +25,29 @@ module.exports = async function runMixed({ browser, page, ids, result, origin, b
   await editor.getByRole('textbox', { name: '模型策略 ID', exact: true }).fill(ids.policy);
   await editor.getByRole('textbox', { name: '模型策略版本', exact: true }).fill(ids.policyVersion);
   await button(editor, '保存交互与引用').click(); await editor.waitFor({ state: 'hidden' });
-  await button(page, '冻结用于测试环境').click(); await button(page, '配置 TEST 入口').waitFor();
+  await button(page, '冻结用于测试环境').click(); await button(page, '配置测试环境入口').waitFor();
   ids.version = new URL(page.url()).searchParams.get('version');
-  await button(page, '配置 TEST 入口').click();
-  const config = page.getByRole('dialog', { name: '配置 TEST 入口', exact: true });
+  await button(page, '配置测试环境入口').click();
+  const config = page.getByRole('dialog', { name: '配置测试环境入口', exact: true });
   await config.getByRole('textbox', { name: '访问对象 ID', exact: true }).fill(ids.actor);
-  await config.getByRole('textbox', { name: 'TEST Human 受众 ID', exact: true }).fill(ids.actor);
-  await button(config, '保存 TEST 入口').click(); await config.waitFor({ state: 'hidden' });
+  await config.getByRole('textbox', { name: '测试环境人员受众 ID', exact: true }).fill(ids.actor);
+  await button(config, '保存测试环境入口').click(); await config.waitFor({ state: 'hidden' });
   ids.configuration = responses(row => row.method === 'PUT' && row.path.endsWith('/runtime-configuration') && row.status < 300).at(-1)?.body.id;
-  assert(ids.configuration); assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+  assert(ids.configuration); assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
   await page.getByRole('textbox', { name: '测试输入', exact: true }).fill('读取本业务实例集合');
-  await button(page, '确认提交 Agent TEST').click(); await button(page, '读取测试证据').waitFor();
+  await button(page, '确认提交智能体测试').click(); await button(page, '读取测试证据').waitFor();
   for (let attempt = 0; attempt < 90; attempt++) {
-    if (await page.getByText('所选 Query 测试通过', { exact: true }).count()) break;
-    assert.equal(await button(page, '确认启用 TEST').isDisabled(), true);
+    if (await page.getByText('所选查询测试通过', { exact: true }).count()) break;
+    assert.equal(await button(page, '确认启用测试环境').isDisabled(), true);
     await button(page, '读取测试证据').click(); await page.waitForTimeout(1000);
   }
-  await page.getByText('所选 Query 测试通过', { exact: true }).waitFor();
+  await page.getByText('所选查询测试通过', { exact: true }).waitFor();
   const execution = responses(row => row.path.startsWith('/v1/agent-runtime-tests/') && row.body?.state === 'passed').at(-1)?.body;
   assert.equal(execution?.result.coverage.kind, 'selected_query');
   assert.equal(execution.result.coverage.capability.publication_id, ids.publication);
   assert.equal(execution.claim.capabilities.length, 2);
   result.selectedQueryEvidence = execution;
-  await button(page, '确认启用 TEST').click(); await page.getByText(/保存的状态：已启用 TEST/).waitFor();
+  await button(page, '确认启用测试环境').click(); await page.getByText(/保存的状态：已启用测试环境/).waitFor();
   await screenshot(page, 'mixed-agent-selected-query-enabled');
   result.checks.push('Fresh mixed Query+Action Agent is assembled/frozen through real pages; retained selected_query evidence explicitly enables TEST without claiming Action pass coverage');
 
@@ -149,7 +149,7 @@ module.exports = async function runMixed({ browser, page, ids, result, origin, b
   assert.equal(responses(row => row.method !== 'GET').length, mutations, 'history readback must not resubmit messages, confirmations or actions');
   await screenshot(page, 'ordinary-action-retained-history');
   await navigate(page, '/testing?agent=' + ids.agent + '&version=' + ids.version);
-  await button(page, '确认停用 TEST').click(); await page.getByText(/保存的状态：已停用 TEST/).waitFor();
+  await button(page, '确认停用测试环境').click(); await page.getByText(/保存的状态：已停用测试环境/).waitFor();
   await navigate(page, conversationRoute); await page.getByText('服务请求失败（403）', { exact: true }).first().waitFor();
   await screenshot(page, 'ordinary-history-denied-after-test-disable');
   result.checks.push('Explicit ordinary Human confirmation survives actual response-body loss with the identical key/body and one real Gateway/S3 execution; succeeded receipt/history are retained; no Agent passing result is created; TEST disable denies later history reads');

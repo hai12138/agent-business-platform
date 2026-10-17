@@ -7,7 +7,7 @@ export interface PendingAgentTest {
   key: string; ownerId: string; versionId: string; configurationId: string; revision: number; digest: string;
   channel: 'web' | 'h5'; inputHash: string; claimId?: string;
 }
-const invalid = () => new DataError('validation', '保留的 Agent TEST 申请无效，不能创建替代申请');
+const invalid = () => new DataError('validation', '保留的智能体测试申请无效，不能创建替代申请');
 const storageKey = (owner: string, version: string) => 'abp.agent-test.pending.v1:' + platformId(owner) + ':' + platformId(version);
 const fingerprint = async (input: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input.trim())))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
@@ -31,7 +31,7 @@ export class AgentTestPendingStore {
     const existing = this.load(owner, configuration.version.id), inputHash = await fingerprint(input);
     // Recheck after hashing so another pending operation in this tab cannot replace it.
     const current = this.load(owner, configuration.version.id);
-    if (JSON.stringify(existing) !== JSON.stringify(current)) throw new DataError('conflict', '待核对的 TEST 申请已变化，请重新读取');
+    if (JSON.stringify(existing) !== JSON.stringify(current)) throw new DataError('conflict', '待核对的测试申请已变化，请重新读取');
     if (existing) {
       if (existing.configurationId !== configuration.id || existing.revision !== configuration.revision || existing.digest !== configuration.digest || existing.channel !== channel || existing.inputHash !== inputHash || existing.claimId) throw new DataError('conflict', '请使用原配置、原渠道和原测试输入核对同一申请；不能换标识重复提交');
       return existing;
