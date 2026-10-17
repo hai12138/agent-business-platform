@@ -37,6 +37,39 @@
 同一张卡闸门连续失败 2 次，GPT 必须停止并写 `STOP REPORT`，不要第三次硬修。你可以说 `解释一下`，
 也可以说 `搁置 <卡号>`；GPT 会在队列里把它标为"搁置"并跳过。
 
+## 1A. 连续模式（Human 2026-10-18 授权）
+
+Human 说 `连续开工，到 <卡号> 为止`（或 `连续开工，到 <阶段> 为止`）时，执行会话循环执行下面的步骤，
+中间不需要 Human 转述：
+
+1. 按第 2 节完成一张卡，提交。
+2. **在沙箱外**运行 `python3 .local/gpt-handoffs/gate.py check <卡号> <分支>`。
+   这条命令必须以提升权限运行，否则全量 pytest 会因沙箱禁止端口而产生大量假失败。
+3. 根据结果处理：
+   - `GATE: PASS`：在沙箱外运行 `python3 .local/gpt-handoffs/gate.py merge <卡号> <分支>`，然后回到第 1 步做下一张卡。
+     这是 Human 对"闸门 PASS 即可合入"的常设授权，只对 PASS 有效。
+   - `GATE: FAIL`：读报告，以及 `.local/gpt-handoffs/gate/last-pytest.txt` 或 `last-web.txt`，
+     在同一分支上修复，再 check。同一张卡最多修复 2 次；第 3 次仍然 FAIL 就停止，写 `STOP REPORT`。
+   - `GATE: NEEDS_DECISION`：**停止**。不得使用 `--confirm`，不得自己审查自己。
+     向 Human 报告卡号和报告全文，等 Human 处理。
+4. 遇到以下任一情况就停止：
+   - 到达 Human 指定的卡号或阶段：完成这张卡并合入后停；
+   - 下一张是"需你批准"或"需你本人"的卡（"可后置"的卡可以跳过）；
+   - 任何停止条件或冲突。
+5. 停止时用中文汇总：本轮合入了哪些卡（卡号、合入提交）、当前停在哪里、为什么停、需要 Human 做什么。
+
+连续模式下额外禁止：
+- 修改 `.local/gpt-handoffs/gate.py`、`gate/` 下的任何文件（基线、报告、pass 记录），
+  或在 check 开始后修改 `<卡号>.allowed`。
+  闸门本身有问题时，停止并报告，由 Human 处理。
+- 绕过闸门直接 `git merge` 到 `release/v1`。
+- 在提升权限下运行闸门以外的命令。其它命令仍在沙箱内运行，规则同交接文档第 4 节。
+
+Human 的抽查方式：
+- 运行 `shasum -a 256 .local/gpt-handoffs/gate.py`，应为
+  `923663d0d7bccb899ea6bbef55d93f3375aae6f2f4bbc0004f42ee7fbfc82c1f`；
+- 运行 `python3 .local/gpt-handoffs/gate.py status` 查看合入记录。
+
 ## 2. `开工` 时 GPT 的固定流程
 
 1. 读 `AGENTS.md`、本文件、交接文档第 4 节、
