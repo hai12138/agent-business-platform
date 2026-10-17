@@ -5,7 +5,7 @@ async function main(){
  const folder=path.resolve('.local/frontend-f9/user-history');fs.mkdirSync(folder,{recursive:true});const errors=[];page.on('pageerror',error=>errors.push(error.message));
  const shot=name=>page.screenshot({path:path.join(folder,name+'.png'),fullPage:true});
  try{
-  await page.goto('http://127.0.0.1:5173/conversation/agent1');await page.getByRole('heading',{name:'企业服务 Agent',exact:true}).waitFor();
+  await page.goto('http://127.0.0.1:5173/conversation/agent1');await page.getByRole('heading',{name:'企业服务智能体',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'确认提交申请',exact:true}).count(),0,'未选会话不混入历史申请');
   await page.getByRole('link',{name:/历史会话/}).click();await page.getByRole('heading',{name:'历史会话',exact:true}).waitFor();
   await page.getByRole('button',{name:'采购说明附件待重试（独立合成会话）',exact:true}).click();await page.getByRole('button',{name:'确认提交申请',exact:true}).waitFor();const historyUrl=page.url();

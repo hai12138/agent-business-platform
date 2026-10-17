@@ -70,7 +70,7 @@ async function main(){
     await page.getByLabel('提交采购申请 / 1.0.0').check();
     await page.getByRole('button',{name:'保存草稿',exact:true}).click();
     await page.getByRole('tab',{name:'Agent Version',exact:true}).click();
-    await page.getByRole('button',{name:'发布 Agent Version'}).click();
+    await page.getByRole('button',{name:'发布智能体版本'}).click();
     await page.getByRole('button',{name:'新建修订',exact:true}).waitFor();
     checks.push('Agent assembly/save/immutable publish');
     await goto('/testing');await page.getByRole('button',{name:'运行回归测试',exact:true}).click();
