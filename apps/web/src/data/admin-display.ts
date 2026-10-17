@@ -4,14 +4,38 @@ export {userTone as adminTone} from './user-display';
 /** Finite display labels; requests, authorization and persisted values keep their original keys. */
 const states:Readonly<Record<string,string>>={
  enabled:'启用',disabled:'停用',archived:'已归档',active:'有效',inactive:'无效',unbound:'已解绑',
- success:'成功',failed:'失败',Pending:'待处理',Conflict:'冲突',pending:'待处理',unmapped:'待映射',conflict:'冲突',
+ success:'成功',failed:'失败',Pending:'待处理',Conflict:'冲突',pending:'待处理',unmapped:'待映射',conflict:'冲突',Draft:'草稿',
 };
 const principals:Readonly<Record<string,string>>={human:'人员',service:'服务身份'};
+const resources:Readonly<Record<string,string>>={
+ platform_user:'平台用户',identity_provider:'身份提供方',identity_binding:'身份绑定',service_identity:'服务身份',service_identity_binding:'服务身份绑定',
+ organization:'组织',organization_unit:'组织单元',organization_membership:'组织成员关系',external_organization_binding:'外部组织绑定',
+ platform_role:'平台角色',business_role:'业务角色',platform_role_assignment:'平台角色分配',business_role_assignment:'业务角色分配',service_role_assignment:'服务角色分配',permission_policy:'权限策略',
+ business_definition:'业务定义',business_publication:'业务发布',agent_definition:'智能体定义',agent_test_runtime:'智能体测试运行',data_source:'数据源',enterprise_capability:'企业能力',data_egress_policy:'数据外发策略',
+ model_registry:'模型注册表',model_credential:'模型凭据',model_policy:'模型策略',notification_channel:'通知渠道',plugin_manifest:'插件清单',file:'文件',knowledge_asset:'知识资产',workflow_deployment:'流程部署',
+ menu_models:'模型菜单',installation_admin:'安装管理员权限',platform_user_profile:'人员资料',
+};
+const actions:Readonly<Record<string,string>>={read:'读取',create:'创建',update:'更新',delete:'删除',assign:'分配',revoke:'撤销',propose:'提议',confirm:'确认',bind:'绑定',freeze:'冻结',test:'测试',publish:'发布',disable:'停用',deploy:'部署',discover:'发现',review:'审查',deprecate:'弃用',test_connection:'测试连接',provision:'录入',use:'使用',ingest:'处理入库',enable:'启用',access:'访问'};
+const scopes:Readonly<Record<string,string>>={self_owned:'当前主体所有',explicit_resources:'精确资源 ID',organization:'有效成员所属组织',organization_unit:'直接成员部门',organization_subtree:'成员部门及有效子树',all:'当前策略边界内全部'};
+const effects:Readonly<Record<string,string>>={allow:'允许',deny:'明确拒绝'};
+const environments:Readonly<Record<string,string>>={TEST:'测试环境',PROD:'生产环境',default:'默认环境'};
+const permissions:Readonly<Record<string,string>>={
+ 'businesses.view':'业务中心 · 查看','businesses.edit':'业务中心 · 编辑','businesses.designer.view':'业务设计器 · 查看','businesses.designer.edit':'业务设计器 · 编辑',
+ 'businesses.designer.nodes.view':'节点配置 · 查看','businesses.designer.nodes.edit':'节点配置 · 编辑','businesses.designer.roles.view':'角色映射 · 查看','businesses.designer.roles.edit':'角色映射 · 编辑',
+ 'businesses.versions.view':'业务版本 · 查看','businesses.versions.edit':'业务版本 · 编辑','businesses.versions.publish':'业务版本 · 发布','integrations.view':'数据与集成 · 查看','integrations.edit':'数据与集成 · 编辑',
+ 'knowledge.view':'知识中心 · 查看','knowledge.edit':'知识中心 · 编辑','security.view':'组织与安全 · 查看','security.edit':'组织与安全 · 编辑','settings.view':'系统设置 · 查看','settings.edit':'系统设置 · 编辑',
+};
 function label(value:unknown,table:Readonly<Record<string,string>>){
  const key=String(value??'—');return Object.prototype.hasOwnProperty.call(table,key)?table[key]:key;
 }
 export function adminDisplay(value:unknown):string{return label(value,states);}
 export function adminPrincipal(value:unknown):string{return label(value,principals);}
+export function adminResource(value:unknown):string{return label(value,resources);}
+export function adminAction(value:unknown):string{return label(value,actions);}
+export function adminScope(value:unknown):string{return label(value,scopes);}
+export function adminEffect(value:unknown):string{return label(value,effects);}
+export function adminEnvironment(value:unknown):string{return label(value,environments);}
+export function adminPermission(value:unknown):string{return label(value,permissions);}
 /** String(Error) is already used by preview editors; accept only a complete, bounded code. */
 export function adminError(value:string):string{
  const wrapped=/^(?:Error|DataError): ([A-Za-z_][A-Za-z0-9_.:-]*)$/.exec(value);

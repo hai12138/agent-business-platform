@@ -56,14 +56,14 @@ export function validateRolePolicyInputs(
     const invalid = (message: string): never => {
       throw new DataError('validation', `第 ${index + 1} 条规则：${message}`);
     };
-    if (!rule || !known.has(actionKey(rule))) invalid('请选择当前 Platform 目录中的资源与动作');
-    if (rule.effect !== 'allow' && rule.effect !== 'deny') invalid('请选择 ALLOW 或 DENY');
+    if (!rule || !known.has(actionKey(rule))) invalid('请选择当前平台目录中的资源与动作');
+    if (rule.effect !== 'allow' && rule.effect !== 'deny') invalid('请选择允许或明确拒绝');
     if (!rolePolicyScopes.includes(rule.scope)) invalid('请选择有效的数据范围');
     if (typeof rule.environment !== 'string' || !rule.environment.trim() ||
         rule.environment !== rule.environment.trim() || rule.environment.length > 64 ||
         rule.environment.includes('\0')) invalid('环境须为 1–64 个字符，不得有首尾空白或空字符');
     if (rule.business_id !== null || rule.business_version_id !== null) {
-      invalid('Platform 策略不能包含 Business 或 Business Version');
+      invalid('平台策略不能包含业务或业务版本');
     }
     if (!Array.isArray(rule.resource_ids)) invalid('精确资源必须使用稳定平台 ID 列表');
     const ids: string[] = rule.resource_ids.map((id: unknown) => platformId(id));
@@ -71,7 +71,7 @@ export function validateRolePolicyInputs(
       if (!ids.length || new Set(ids.map(id => id.toLowerCase())).size !== ids.length) {
         invalid('精确资源须包含至少一个不重复的稳定平台 UUID');
       }
-    } else if (ids.length) invalid('只有 explicit_resources 可以携带精确资源 ID');
+    } else if (ids.length) invalid('只有精确资源范围可以携带精确资源 ID');
     // Select only PolicyWrite fields: policy IDs, domain and role never enter the PUT DTO.
     return {
       action: rule.action, resource_type: rule.resource_type, effect: rule.effect,
@@ -141,7 +141,7 @@ function inputKey(inputs: readonly PolicyInput[]): string {
 function roleIdFor(role: RecordModel): string {
   if (role.source !== 'api') throw new DataError('validation', '真实策略编辑只接受真实角色目录记录');
   if (role.module !== 'platform-roles') {
-    throw new DataError('unsupported', 'Business 策略必须在明确的 Business 与版本上下文中编辑');
+    throw new DataError('unsupported', '业务策略必须在明确的业务与版本上下文中编辑');
   }
   return platformId(role.id);
 }
@@ -190,7 +190,7 @@ export class RolePolicyEditorService {
         resource_type: 'permission_policy', action: 'update', resource_id: roleId,
       });
       this.guard(expectedSessionGeneration);
-      if (decision.subject_type !== 'human') throw new DataError('permission', 'Platform 策略编辑需要当前 Human 身份');
+      if (decision.subject_type !== 'human') throw new DataError('permission', '平台策略编辑需要当前人员身份');
       const latest = await this.read(roleId, expectedSessionGeneration);
       if (snapshotKey(latest.snapshot) !== snapshotKey(base.snapshot) ||
           catalogKey(latest.catalog) !== catalogKey(base.catalog) ||

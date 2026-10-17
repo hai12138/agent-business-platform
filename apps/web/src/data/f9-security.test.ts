@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { PlatformService } from './service';
 import { MockRepository } from './mock';
 import { HttpRepository } from './http';
@@ -6,6 +6,7 @@ import { assignPreviewRole, assignPreviewRoles, bindVerifiedIdentity, disablePre
 import { initialRecords } from './fixtures';
 import { enrichRuntimeFixtures } from './runtime-fixtures';
 import { createPreviewRole, saveRoleConfiguration } from './security-config';
+import { hasRoleManagementGrant } from './control-plane';
 
 it('adds role bindings idempotently without removing existing members', async () => {
   const service = new PlatformService(new MockRepository(undefined, enrichRuntimeFixtures(initialRecords())), new HttpRepository('/api'));
@@ -76,4 +77,16 @@ it('rechecks disabled management actors and stale role revisions before mutation
   await service.setStatus(await service.get('users','u1'),'disabled');
   await expect(saveRoleConfiguration(changed,{},'停用主体',service,false,'u1')).rejects.toThrow('role.manage');
   expect(await service.get('platform-roles','pr1')).toEqual(changed);
+});
+
+it.each(['platform-roles','business-roles'] as const)('explains why a mock grant cannot manage API %s without making a request or changing preview roles',async module=>{
+  const mock=new MockRepository(undefined,initialRecords()),transport=vi.fn<typeof fetch>();
+  const service=new PlatformService(mock,new HttpRepository('/api',transport),'mock',{[module]:'api'});
+  const actor=await mock.get('users','u1'),before=await Promise.all([mock.list('platform-roles'),mock.list('business-roles')]);
+  expect(hasRoleManagementGrant(actor)).toBe(true);
+  const get=vi.spyOn(service,'get');
+  await expect(createPreviewRole(true,'越权 API 角色（虚构）','synthetic_api_role','虚构角色，不应创建',service,'u1')).rejects.toMatchObject({code:'unsupported',message:'角色管理 API 尚未提供；模拟授权不用于生产授权'});
+  expect(get).not.toHaveBeenCalled();expect(transport).not.toHaveBeenCalled();
+  expect(await Promise.all([mock.list('platform-roles'),mock.list('business-roles')])).toEqual(before);
+  expect(await mock.get('users','u1')).toEqual(actor);
 });
