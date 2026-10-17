@@ -11,6 +11,19 @@ const timestamp='2026-09-23T00:00:00Z';
 const source={id:sourceId,name:'Governed source',kind:'rest',revision:3,enabled:true,created_at:timestamp,updated_at:timestamp};
 const candidate={id:capabilityId,version:2,revision:4,name:'Record lookup',kind:'Query',source_id:sourceId,state:'Detected',created_at:timestamp,updated_at:timestamp,contract:null,contract_digest:null,test_evidence:null,published_at:null};
 
+it('localizes fixed source and contract diagnostics while preserving raw catalog values and review gates',async()=>{
+ const requests:string[]=[];
+ const service=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  requests.push(init?.method??'GET');return Response.json(String(input).includes('/data-sources')?{...source,kind:'event'}:candidate);
+ }),'mock',{'data-sources':'api',capabilities:'api'});
+ const origin=await service.get('data-sources',sourceId),record=await service.get('capabilities',capabilityId+'@2');
+ expect(origin).toMatchObject({name:source.name,status:'enabled',fields:{kind:'event',type:'Event',endpoint:'由独立提供方绑定指定'}});
+ expect(record).toMatchObject({name:candidate.name,status:'Detected',fields:{kind:'Query',scope:'enterprise',contract:'null'}});
+ await expect(service.http.integrations.saveMapping(record,[])).rejects.toMatchObject({code:'conflict',message:'请先确认完整候选契约；已发布版本必须另建修订'});
+ await expect(new IntegrationWorkspaceService(service).testIntent(record,{}).confirm()).rejects.toMatchObject({code:'conflict',message:'需完成独立审查后才能运行真实契约测试'});
+ expect(requests.every(method=>method==='GET')).toBe(true);
+});
+
 it('reads the pinned mapping rather than a newer provider revision and never creates sample evidence',async()=>{
  const bindingId='a4400000-0000-4000-8000-000000000005';
  const contract={semantics:'Lookup',provider:{source_id:sourceId,binding_id:bindingId,revision:1},environment:'TEST',input_schema:{type:'object'},output_schema:{type:'object',properties:{result:{type:'string'}},required:['result']}};

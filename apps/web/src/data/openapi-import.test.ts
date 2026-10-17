@@ -93,6 +93,11 @@ it('keeps quoted reference-like strings inert and resolves escaped local pointer
   expect(inspectApiDocument(document)[0]).toMatchObject({name:'*not-an-alias # literal',sample:{id:'item-1',state:'ready'}});
 });
 
+it('explains unsupported syntax and external references in Chinese while retaining syntax tokens',()=>{
+ expect(()=>inspectApiDocument(api.replace('#/components/schemas/Status','https://example.test/schema.json'))).toThrow('OpenAPI 文档：仅支持文档内 $ref，禁止外部引用');
+ expect(()=>inspectApiDocument(api.replace('title: Synthetic API','title: *shared'))).toThrow('OpenAPI 文档：不支持标签（tag）、锚点（anchor）、别名（alias）、复杂键或块纯量；请使用普通映射、序列和单行纯量');
+});
+
 it('keeps ordinary single-line punctuation as literal text without interpreting code or URLs',()=>{
   const document=api.replace('summary: Read status','summary: Read status, safely (preview)').replace('title: Synthetic API','title: https://example.test/data#section');
   expect(inspectApiDocument(document)[0].name).toBe('Read status, safely (preview)');

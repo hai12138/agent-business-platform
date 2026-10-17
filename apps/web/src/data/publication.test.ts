@@ -20,7 +20,7 @@ it('cannot forge readiness, bypass the business publication source or create alr
   const s=setup();const business=await s.get('businesses','biz1-draft');
   await expect(s.publish({...business,fields:{...business.fields,readiness:'Ready',tests_passed:true,production_approved:true}})).rejects.toThrow();
   const cap=await s.create('capabilities',{name:'未发布来源',description:'',status:'Draft',fields:{scope:'business',business:business.id,provider:'ds1',input:'id',output:'value'}});
-  await expect(s.publish(cap)).rejects.toThrow('Business');
+  await expect(s.publish(cap)).rejects.toThrow('业务能力只能随所属业务明确发布');
   await expect(s.create('agents',{name:'绕过发布',description:'',status:'Published',fields:{}})).rejects.toThrow('发布');
   expect((await s.get('businesses',business.id)).status).toBe('Draft');expect((await s.get('capabilities',cap.id)).status).toBe('Draft');
 });

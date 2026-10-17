@@ -8,6 +8,7 @@ it('keeps runtime-referenced connections while deprecation only prevents new bin
   const source=await service.create('data-sources',{name:'测试连接',description:'',status:'enabled',fields:{environment:'TEST',endpoint:'https://example.test',discovery_candidates:JSON.stringify([{name:'查询状态',kind:'Query',input:'id',output:'status'}])}});
   const candidates=await discoverCandidates(source,service);
   expect(candidates[0].fields.scope).toBe('enterprise');
+  expect(candidates[0].description).toBe('由数据源发现，等待人工审查与测试；未授权生产执行');
   expect(candidates[0].status).toBe('Draft');
   expect(candidates[0].fields.business).toBeUndefined();
   const instance=await service.create('instances',{name:'历史实例',description:'',fields:{},links:[candidates[0].id]});
@@ -66,17 +67,20 @@ it('records a configured Event as an Enterprise candidate with no Business bindi
  const source=await service.create('data-sources',{name:'受控来源',description:'',status:'enabled',fields:{environment:'TEST'}});
  const event=await saveEventConfiguration({name:'外部完成事件',source:source.id,signature_ref:'credential://preview/event',event_id:'eventId',correlation:'instanceId'},service);
  const candidate=(await service.list('capabilities')).find(row=>row.fields.event_config===event.id);
+ expect(candidate?.description).toBe('外部事件候选；需验签、关联、幂等和乱序校验，不自动推进业务');
  expect(candidate?.fields.kind).toBe('Event');expect(candidate?.fields.scope).toBe('enterprise');expect(candidate?.status).toBe('Draft');expect(candidate?.fields.business).toBeUndefined();
  expect(await service.list('instances')).toEqual([]);
 });
 it('takes a new preview database through bounded discovery and a testable Enterprise mapping without binding a Business',async()=>{
  const service=new PlatformService(new MockRepository(undefined,[]),new HttpRepository());
  const source=await registerDataSource({name:'只读目录',type:'PostgreSQL',endpoint:'db.example.test:5432',credential_ref:'credential://preview/catalog',database:'preview',discovery_scope:'public.asset',environment:'TEST'},'',service);
+ expect(source).toMatchObject({name:'只读目录',description:'独立接入的测试连接，发现不等于授权或业务绑定',fields:{type:'PostgreSQL',environment:'TEST',discovery_mode:'Simulation / Mock',credential_ref:'credential://preview/catalog'}});
  expect(JSON.parse(String(source.fields.schema))).toMatchObject([{name:'asset',fields:[{name:'id',required:true},{name:'status',required:true},{name:'updated_at',required:false}]}]);
  const [candidate]=await discoverCandidates(source,service);
  expect(candidate.fields.scope).toBe('enterprise');
  expect(candidate.fields.business).toBeUndefined();
  const validation=await validateEnterpriseMapping(candidate,service);
+ expect(validation.checks).toEqual([{name:'正常响应字段映射',result:'PASS'},{name:'缺少必要来源字段',result:'预期拒绝 PASS'},{name:'生产执行授权',result:'未授予'}]);
  expect(validation.output).toMatchObject({id:'preview-record-001'});
  expect((await service.get('capabilities',candidate.id)).status).toBe('Draft');
 });

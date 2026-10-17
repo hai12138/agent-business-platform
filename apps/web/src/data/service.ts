@@ -85,9 +85,9 @@ export class PlatformService {
       if(!docs.length||docs.some(doc=>doc.status!=='已验证'))throw new DataError('conflict','全部文档必须完成解析、索引和检索验证');
     }
     if(record.module==='capabilities'){
-      if(record.fields.scope==='business')throw new DataError('conflict','Business Capability 只能随所属 Business 明确发布');
+      if(record.fields.scope==='business')throw new DataError('conflict','业务能力只能随所属业务明确发布');
       const provider=await this.get('data-sources',String(record.fields.provider));
-      if(provider.status!=='enabled'||!record.fields.input||!record.fields.output)throw new DataError('conflict','能力契约与 Provider Binding 尚未验证');
+      if(provider.status!=='enabled'||!record.fields.input||!record.fields.output)throw new DataError('conflict','能力契约与提供方绑定尚未验证');
     }
     if (record.module === 'agents') { const caps = await this.list('capabilities'); const selected=caps.filter(cap=>record.links.includes(cap.id)); if (!selected.length) throw new DataError('conflict', '请装配至少一个已发布业务能力'); if (selected.some(cap=>cap.status!=='Published'||cap.fields.scope!=='business')) throw new DataError('conflict', '只能装配已发布业务能力'); }
     if(record.module==='agents'){

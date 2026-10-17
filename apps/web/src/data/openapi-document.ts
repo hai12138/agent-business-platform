@@ -8,7 +8,7 @@ const safeKey=(key:string)=>{if(['__proto__','prototype','constructor','<<'].inc
 const isObject=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 
 function plain(value:string):unknown {
-  if(/^[!&*?%@`|>]/.test(value))fail('不支持 tag、anchor、alias、复杂键或块纯量；请使用普通映射、序列和单行纯量');
+  if(/^[!&*?%@`|>]/.test(value))fail('不支持标签（tag）、锚点（anchor）、别名（alias）、复杂键或块纯量；请使用普通映射、序列和单行纯量');
   if(/^(?:[-+]?\.inf|\.nan|[-+]?0[xob][\da-f]+)$/i.test(value))fail('不支持特殊数值格式');
   if(value==='null'||value==='~')return null;
   if(value==='true')return true;if(value==='false')return false;
@@ -105,7 +105,7 @@ export function readOpenApiDocument(text:string):Record<string,unknown> {
     if(depth>MAX_DEPTH)fail('嵌套超过 40 层');if(++nodes>MAX_NODES)fail('节点超过 30000');
     if(typeof value==='number'&&(!Number.isFinite(value)||Number.isInteger(value)&&!Number.isSafeInteger(value)))fail('数字超出安全范围');
     if(Array.isArray(value))value.forEach(child=>validate(child,depth+1));
-    else if(isObject(value))for(const [key,child]of Object.entries(value)){safeKey(key);if(key==='$ref'&&(typeof child!=='string'||!child.startsWith('#/')))fail('仅支持文档内 local $ref，禁止外部引用');validate(child,depth+1);}
+    else if(isObject(value))for(const [key,child]of Object.entries(value)){safeKey(key);if(key==='$ref'&&(typeof child!=='string'||!child.startsWith('#/')))fail('仅支持文档内 $ref，禁止外部引用');validate(child,depth+1);}
   }
   validate(document,0);if(!isObject(document))return fail('根节点必须为映射');const root=document;
   let references=0,expanded=0;
