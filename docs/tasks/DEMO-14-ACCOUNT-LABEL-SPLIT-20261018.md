@@ -28,9 +28,12 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | --- | --- | --- |
 | DEMO-14P | account-labels 合同、批准 CR、Access Control/README/UI 基线、本拆卡记录、AUTOPILOT、PROJECT_STATUS，共 8 路径 | 仅文档；审批准确、链接/基线/原 gate，保留独立审查门 |
 | DEMO-14A | 新 `api/account_labels/__init__.py`、`domain.py`、`service.py`；新 `tests/test_account_label_service.py` | 闭集纯投影与可替换端口；Human/self/逐项授权、先整批检查、拒绝零外部调用 |
+| DEMO-14Q | 本拆卡记录与 AUTOPILOT，共 2 路径 | 仅预算规划；C/D/F1 在实现前细分，保留全部检查与权限边界 |
 | DEMO-14B | 新 `api/persistence/account_label_repository.py`；新 `tests/test_account_label_repository.py`、`test_account_label_postgres.py` | 参数化只读平台 SQL；唯一受信绑定、停用/解绑/跨类型/歧义失败，原身份事实不变 |
-| DEMO-14C | 新 `api/account_labels/transport.py`；新 `tests/test_account_label_transport.py` | TLS、精确目的地、禁重定向/代理、响应大小、绝对总时限、无重试与原始响应泄露 |
-| DEMO-14D | 新 `api/account_labels/keycloak.py`、`configuration.py`；新 `tests/test_account_label_keycloak.py`、`test_account_label_configuration.py` | 精确 IdP ID/启用/Human、username 原样、默认关闭、私有配置、最小权限与失败降级 |
+| DEMO-14C1 | 新 `api/account_labels/connection.py`；新 `tests/test_account_label_connection.py` | 固定可信目的地、有界 DNS、数值地址连接及正常 TLS；复用既有 NetworkDeadline，连接/握手/响应头共享绝对期限 |
+| DEMO-14C2 | 新 `api/account_labels/transport.py`；新 `tests/test_account_label_transport.py` | 使用 C1；固定目的地相对路径、禁重定向/代理/重试；JSON/编码/大小/慢正文/重复键负例及关闭连接 |
+| DEMO-14D1 | 新 `api/account_labels/keycloak.py`；新 `tests/test_account_label_keycloak.py` | 一个 token 及每目标一个 lookup 共用整批五秒；精确 IdP ID/启用/Human、username 原样、附加字段丢弃 |
+| DEMO-14D2 | 新 `api/account_labels/configuration.py`；新 `tests/test_account_label_configuration.py` | 默认关闭、可信 issuer、私有闭集配置和凭据不泄露；使用既有安全文件读取，拒绝不安全 TLS 配置 |
 | DEMO-14E | 新 `api/account_labels/api.py`、`http.py`；现有 `api/authorization/http.py`、`api/main.py`；新 `tests/test_account_label_http.py`；现有 `tests/test_access_http_mount.py` | 闭集请求/响应、标准认证事务、no-store、无新平台 grant、原接口不变，默认关闭可用性清晰 |
 
 不修改 AuthenticationVerifier、Subject、已有连接/安全锁实现、迁移、权限 catalog 或 bootstrap。
@@ -43,7 +46,8 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 
 | 卡 | 允许范围候选（另加本记录） | 验收 |
 | --- | --- | --- |
-| DEMO-14F1 | 新 `src/data/account-labels.ts`、`.test.ts`；新 `src/ui/use-account-labels.ts`、`.test.tsx` | 严格 DTO/请求集合对应、有界读取、会话隔离/退出/晚响应、同名不同 ID、拒绝诚实降级，无持久化或失败轮询 |
+| DEMO-14F1A | 新 `src/data/account-labels.ts`、`.test.ts` | 严格 DTO/请求集合对应、Unicode 原样、有界批次、跨会话成功/失败响应隔离，不持久化或扫描 profile |
+| DEMO-14F1B | 新 `src/ui/use-account-labels.ts`、`.test.tsx` | 使用 F1A；稳定 ID 集合、顺序批次、会话/权限变化清空、退出/卸载/晚响应、无失败轮询或拒绝项探测 |
 | DEMO-14F2 | `src/ui/AppShell.tsx`、`AppShell.logout.test.tsx`；`src/features/RealUserRuntime.tsx`、`.test.tsx`；`RealRoleViews.tsx`、`RoleDisplay.test.tsx` | 当前 Human 顶栏、角色成员/分配/影响；Service 不查询 Human 标签，角色权限不自动赋予成员账号读取权 |
 | DEMO-14F3 | `src/features/RealSecurityDirectories.tsx`、`.test.tsx` | 人员目录/详情/人员选择；保留 UUID 搜索、原命令和 profile 独立权限；不改 IdP subject/provider/binding ID 标签 |
 | DEMO-14F4 | `src/features/RuntimeInteraction.tsx`、`.test.tsx`；`ConversationActionPanel.tsx`、`.test.ts`；`RealBusinessPublication.tsx`、`.test.tsx` | 只替换原 eligible_target_ids 文案，显式 option value=UUID；确认/提交/恢复及资格断言保持 |
@@ -80,3 +84,9 @@ engine_unavailable 保留 503；普通拒绝安全 403；数据库失败不隐�
 默认 reader 关闭，批次端口接收统一五秒绝对时限；本卡未挂载、未创建来源配置或访问真实服务。
 先红：新增测试因模块缺失收集失败；后绿：指定核心测试 24 项、ruff 与 mypy 通过。
 原 gate/合入与真实外部时限验证仍属后续检查；后者由 14C/14D 的有界传输实现并验证。
+
+## DEMO-14Q 预算细分
+
+14A 原 gate PASS 后，在后续代码实施前核对网络和前端负面测试预算。
+原 C、D、F1 分别细分为 C1/C2、D1/D2、F1A/F1B；自然排版下完整实现与测试预计超过单卡约 300 行。
+不减少测试、不修改合同或授权；其余顺序依赖及 14R 本地启用边界不变。各卡先冻结实际 allowed。
