@@ -11,8 +11,20 @@ from typing import cast
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
 
+def account_tls_context() -> ssl.SSLContext:
+    """Prepare local CA material before starting any account-read batch."""
+    if "SSLKEYLOGFILE" in os.environ:
+        raise ValueError("account_reader_tls")
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class AccountHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, host: str, port: int, deadline: NetworkDeadline) -> None:
+    def __init__(
+        self, host: str, port: int, deadline: NetworkDeadline, *, context: ssl.SSLContext
+    ) -> None:
+        deadline.remaining()
         if (
             not re.fullmatch(r"[A-Za-z0-9.:-]+", host)
             or type(port) is not int
@@ -20,8 +32,13 @@ class AccountHTTPSConnection(http.client.HTTPSConnection):
             or "SSLKEYLOGFILE" in os.environ
         ):
             raise ValueError("account_reader_origin")
-        context = ssl.create_default_context()
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        if (
+            not isinstance(context, ssl.SSLContext)
+            or not context.check_hostname
+            or context.verify_mode != ssl.CERT_REQUIRED
+            or context.minimum_version < ssl.TLSVersion.TLSv1_2
+        ):
+            raise ValueError("account_reader_tls")
         super().__init__(host, port, timeout=deadline.remaining(), context=context)
         self._trusted_context, self._deadline = context, deadline
 
@@ -40,6 +57,7 @@ class AccountHTTPSConnection(http.client.HTTPSConnection):
         self.response_class = Response
 
     def connect(self) -> None:
+        self._deadline.remaining()
         if getattr(self, "_tunnel_host", None) is not None:
             raise ValueError("account_reader_origin")
         answers = self._deadline.resolve(
