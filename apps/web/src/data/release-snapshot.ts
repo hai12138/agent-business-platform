@@ -1,3 +1,4 @@
+import {releaseStatus} from './release-display';
 import type { Module, RecordModel, Scalar } from './contracts';
 export type ReleaseDependencyCategory='Business'|'Business Capability'|'Enterprise Capability'|'Knowledge'|'Business Role'|'Provider'|'Model'|'Model Policy';
 export interface ReleaseDependency {id:string;module:Module;name:string;category:ReleaseDependencyCategory;version:string;revision:number;status:string;facts:Record<string,Scalar>}
@@ -53,9 +54,9 @@ export interface ReleaseComparisonRow {key:string;category:string;name:string;cu
 export function compareReleaseSnapshots(current:RecordModel|undefined,candidate:RecordModel|undefined):ReleaseComparisonRow[]{
   const before=readReleaseSnapshot(current),after=readReleaseSnapshot(candidate);
   const keys=[...new Set([...(before?.dependencies??[]),...(after?.dependencies??[])].map(row=>row.module+':'+row.id))];
-  const summary=(row:ReleaseDependency|undefined,known:boolean)=>!row?(known?'未引用':'证据缺失'):('v'+(row.version||'—')+' / r'+row.revision+' · '+row.status+(row.facts.index_id?' / '+row.facts.index_id:''));
+  const summary=(row:ReleaseDependency|undefined,known:boolean)=>!row?(known?'未引用':'证据缺失'):('v'+(row.version||'—')+' / r'+row.revision+' · '+releaseStatus(row.status)+(row.facts.index_id?' / '+row.facts.index_id:''));
   const rows:ReleaseComparisonRow[]=keys.map(key=>{const a=before?.dependencies.find(row=>row.module+':'+row.id===key),b=after?.dependencies.find(row=>row.module+':'+row.id===key);return {key,category:(b??a)!.category,name:(b??a)!.name,current:summary(a,!!before),candidate:summary(b,!!after),change:!before||!after?'缺少可验证快照':JSON.stringify(a)===JSON.stringify(b)?'无变化':!a?'新增固定依赖':!b?'不再引用':'版本 / 修订 / 证据变化'};});
-  if(!rows.length)rows.push({key:'missing',category:'Dependency Snapshot',name:'分类依赖快照',current:'证据缺失',candidate:'证据缺失',change:'重新创建 TEST 候选；不补造历史证据'});
-  rows.push({key:'model-policy',category:'Model Policy',name:'固定 Agent 模型策略',current:before?JSON.stringify(before.modelPolicy):'证据缺失',candidate:after?JSON.stringify(after.modelPolicy):'证据缺失',change:before&&after&&JSON.stringify(before.modelPolicy)===JSON.stringify(after.modelPolicy)?'无变化':'需验证策略变化'});
+  if(!rows.length)rows.push({key:'missing',category:'Dependency Snapshot',name:'分类依赖快照',current:'证据缺失',candidate:'证据缺失',change:'重新创建测试候选；不补造历史证据'});
+  rows.push({key:'model-policy',category:'Model Policy',name:'固定智能体模型策略',current:before?JSON.stringify(before.modelPolicy):'证据缺失',candidate:after?JSON.stringify(after.modelPolicy):'证据缺失',change:before&&after&&JSON.stringify(before.modelPolicy)===JSON.stringify(after.modelPolicy)?'无变化':'需验证策略变化'});
   return rows;
 }

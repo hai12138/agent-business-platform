@@ -4,9 +4,9 @@ export function ReleasePreflightChecks({checks,confirmed=false,canPublish=false}
   if(!checks.length)return <Skeleton/>;
   const displayed=[...checks,{id:'approval',label:'发布审批',passed:confirmed&&canPublish,detail:!canPublish?'缺少独立发布授权':confirmed?'高影响能力及生产发布已明确确认；提交时原子记录确认':'请在下方明确确认高影响能力及生产发布影响'}];
   const groups=[
-    {label:'Business / Capability Version',ids:['immutable','business-capability']},
+    {label:'业务 / 能力版本',ids:['immutable','business-capability']},
     {label:'角色与权限引用',ids:['roles']},
-    {label:'Dependency Snapshot / PROD Binding',ids:['snapshot','knowledge','providers','binding','health']},
+    {label:'依赖快照 / 生产环境绑定',ids:['snapshot','knowledge','providers','binding','health']},
     {label:'模型能力与健康',ids:['model']},
     {label:'同版本回归验证',ids:['regression']},
     {label:'发布审批',ids:['approval']},
