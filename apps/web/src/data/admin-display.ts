@@ -1,3 +1,4 @@
+export {userDisplay as adminRuntimeState} from './user-display';
 import {userError} from './user-display';
 export {userTone as adminTone} from './user-display';
 
@@ -50,3 +51,10 @@ export function adminError(value:string):string{
 const dashboardTaskStates:Readonly<Record<string,string>>={unclaimed:'待领取',assigned:'已分配',in_progress:'处理中',completed:'已完成',cancelled:'已取消',intervention_required:'需人工介入'};
 export function adminDashboardTaskState(value:unknown):string{return label(value,dashboardTaskStates);}
 export function adminGovernanceValue(domain:string,value:unknown):string{return domain==='channel_fallback'?label(value,{'认证 H5':'认证移动端'}):String(value??'—');}
+
+const traceMetrics:Readonly<Record<string,string>>={tokens:'词元用量',cost:'费用',latencyMs:'延迟（毫秒）',modelRef:'模型引用',policyRevision:'策略修订'};
+const recoveryFields:Readonly<Record<string,string>>={eventId:'事件 ID',requestId:'外部请求',result:'结果',duplicate:'重复回传',compensation:'补偿'};
+const auditFields:Readonly<Record<string,string>>={id:'记录 ID',event:'事件',actor:'主体',target:'目标',time:'时间'};
+export function adminTraceMetric(value:unknown):string{return label(value,traceMetrics);}
+export function adminRecoveryField(value:unknown):string{return label(value,recoveryFields);}
+export function adminAuditField(value:unknown):string{return label(value,auditFields);}

@@ -63,3 +63,12 @@ describe('dashboard and governance context',()=>{
  });
  it.each(['constructor','__proto__','toString','FutureState'])('preserves unknown value %s',value=>{expect(adminDashboardTaskState(value)).toBe(value);expect(adminGovernanceValue('channel_fallback',value)).toBe(value);});
 });
+
+// Runtime labels must not become protocol or persisted-value transformations.
+it('labels only finite runtime, trace and audit display keys',async()=>{
+ const {adminRuntimeState,adminTraceMetric,adminRecoveryField,adminAuditField}=await import('./admin-display');
+ expect(adminRuntimeState('WAITING_EXTERNAL')).toBe('等待外部结果');expect(adminRuntimeState('NOT_STARTED')).toBe('未开始');
+ expect(adminTraceMetric('latencyMs')).toBe('延迟（毫秒）');expect(adminTraceMetric('tokens')).toBe('词元用量');
+ expect(adminRecoveryField('eventId')).toBe('事件 ID');expect(adminAuditField('actor')).toBe('主体');
+ for(const value of ['constructor','__proto__','TEST raw user text'])for(const fn of [adminTraceMetric,adminRecoveryField,adminAuditField])expect(fn(value)).toBe(value);
+});

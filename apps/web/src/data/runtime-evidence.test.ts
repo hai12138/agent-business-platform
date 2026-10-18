@@ -21,6 +21,8 @@ it('ignores an exact stored replay and isolates a payload conflict without chang
   const service=setup();await decideWork(await service.get('work','work1'),'approved','确认',service,'u2');
   const before=await service.get('instances','instance1'),input={eventId:'replay-event-001',source:String(before.fields.callback_source),requestId:String(before.fields.external_request_id),instanceId:before.id,version:String(before.fields.version),sequence:1,receivedAt:new Date().toISOString(),signatureVerified:true,result:'succeeded' as const};
   const first=await applyVerifiedCallback(input,service),repeat=await replayStoredCallback(first.evidence.id,service);
+  expect(projectTraceEvidence(first.evidence).stages.some(stage=>stage.detail==='本次合成适配器证据校验已记录')).toBe(true);
+  expect(first.evidence.fields.callback_digest).toBeTruthy();expect(first.instance.fields.workflow_state).toBe('COMPLETED');
   expect(repeat.duplicate).toBe(true);expect(repeat.evidence.status).toBe('ignored');
   expect(repeat.instance).toEqual(first.instance);
   const error=await applyVerifiedCallback({...input,sequence:4},service).catch(error=>error);
