@@ -34,7 +34,7 @@ it('renders the prepared server A snapshot readonly rather than the changed B ed
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
 function find<T>(node:ReactNode,type:unknown){const found=elements(node).find(element=>element.type===type);if(!found)throw new Error('Expected component missing');return found as ReactElement<T>;}
 const task:OrdinaryInteraction={kind:'task',publicationId:id,taskId:id,expectedTaskRevision:4,fields:[{...view.fields[0],label:'Original Field（虚构）',value:'Original value（虚构）'}],action:{action:'transfer',enabled:true,confirmation:true,requires_reason:true,requires_input:false,eligible_target_ids:[id],failure:null}};
-it.each([true, false])('preserves raw targets, fields and callbacks with available account=%s', available => {
+function checkTargetAccount(available: boolean) {
  const name = available ? '合成处理账号' : '账号不可用 · ' + id.slice(0, 8);
  if (available) h.labels.mockReturnValue(new Map([[id, { platform_user_id: id, status: 'available', username: name }]]));
  const before=structuredClone(task),onTarget=vi.fn(),onComment=vi.fn(),onPrepare=vi.fn();const tree=ConversationActionPanel({view:task,values:{[id]:'Original value（虚构）'},comment:'',target:'',busy:false,confirmationStarted:false,onChange:noop,onComment,onTarget,onPrepare,onEdit:noop});const html=renderToStaticMarkup(tree);
@@ -48,7 +48,9 @@ it.each([true, false])('preserves raw targets, fields and callbacks with availab
  select.props.onChange?.({target:{value:id}} as ChangeEvent<HTMLSelectElement>);
  expect(onTarget).toHaveBeenCalledExactlyOnceWith(id);
  find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.onChange?.({target:{value:'Original reason（虚构）'}} as ChangeEvent<HTMLTextAreaElement>);expect(onComment).toHaveBeenCalledExactlyOnceWith('Original reason（虚构）');expect(onPrepare).not.toHaveBeenCalled();expect(task).toEqual(before);
-});
+}
+it('localizes task and person labels while preserving raw targets, custom field values and callbacks',()=>checkTargetAccount(true));
+it('keeps target callbacks and fields when the account is unavailable',()=>checkTargetAccount(false));
 it('keeps prepared task inputs immutable and editing locked after confirmation or while busy',()=>{
  const prepared:PreparedActionOffer={...offer,taskId:id,request:{...offer.request,target:{kind:'task_action',task_id:id},expected_task_revision:4,target_user_id:id,comment:'Original reason（虚构）'}};const before=structuredClone(prepared);
  for(const state of [{busy:false,confirmationStarted:true},{busy:true,confirmationStarted:false}]){
