@@ -1,5 +1,11 @@
 # Canonical Baseline
 
+CR-DEMO-14-ACCOUNT-LABEL-001 option A was explicitly approved on 2026-10-18: an independent
+read-only Human login-account label projection and a dedicated minimum-read Keycloak client.
+Stable Platform User IDs, original DTOs and profile permissions remain unchanged. The owning
+[Access Control baseline](ACCESS_CONTROL_BASELINE.md) and [approved CR](../tasks/CR-DEMO-14-ACCOUNT-LABEL-001.md)
+record the exact visibility and local activation boundary; implementation is still pending.
+
 CR-S6-MODEL-REVEAL-001 and the Human's editor-reopen clarification permit an owner-only,
 separately enabled saved-Key display in the existing model editor. See
 `contracts/model-key-reveal.v1.md`; live activation remains separate.
