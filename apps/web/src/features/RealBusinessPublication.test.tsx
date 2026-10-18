@@ -7,11 +7,13 @@ import { RuntimeFields } from './RuntimeInteraction';
 import { BusinessActionTest, CandidateTest } from './RealBusinessPublication';
 import { BusinessActionRecoveryStore, BusinessTestPublicationClient, type BusinessActionInput, type BusinessActionReceipt, type BusinessTestCandidate } from '../data/business-test-publication';
 import { accessToken } from '../data/access';
+import type { AccountLabel } from '../data/account-labels';
 import { HttpResponseError } from '../data/contracts';
 import { runtimeClient } from '../data/runtime-client';
 import { Alert, Button, Checkbox, Input, Select, Textarea } from '../ui/components';
 
-const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => (() => void))[] }));
+const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => (() => void))[], labels: vi.fn<(ids: readonly string[], enabled?: boolean) => ReadonlyMap<string, AccountLabel>>() }));
+vi.mock('../ui/use-account-labels', () => ({ useAccountLabels: h.labels }));
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useState: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = typeof initial === 'function' ? initial() : initial; return [h.slots[i], (value: unknown) => { h.slots[i] = value; }]; }, useRef: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = { current: initial }; return h.slots[i]; }, useEffect: (effect: () => () => void) => { h.effects.push(effect); }, useCallback: (callback: unknown) => callback }));
 vi.mock('./RuntimeInteraction', async original => ({ ...await original<typeof import('./RuntimeInteraction')>(), useRuntimeRead: () => ({ data: [], loading: false, reload: vi.fn() }) }));
 const id = (n: number) => 'a5200000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -29,7 +31,7 @@ function memoryStore() { const map = new Map<string, string>(); return { getItem
 let cleanups: (() => void)[] = [];
 function mount() { cleanups = h.effects.map(effect => effect()); }
 function resetHooks() { cleanups.forEach(fn => fn()); cleanups = []; h.slots = []; h.cursor = 0; h.effects = []; }
-beforeEach(() => { resetHooks(); accessToken.accept('synthetic-business-ui', 600); vi.stubGlobal('window', { sessionStorage: memoryStore() }); });
+beforeEach(() => { resetHooks(); h.labels.mockReset().mockReturnValue(new Map()); accessToken.accept('synthetic-business-ui', 600); vi.stubGlobal('window', { sessionStorage: memoryStore() }); });
 afterEach(() => { resetHooks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); accessToken.clear(); });
 function frozenVersion(current: BusinessTestCandidate): BusinessVersion {
   return { id: current.mapping.business_version_id, business_id: current.mapping.business_id, status: 'Frozen', revision: 2, integrity_hash: current.business_hash, actor_id: owner, trace_id: id(6), frozen_at: now, dependencies: [], readiness: { facts: [], design_ready: true, test_ready: true, production_ready: false, evidence_origin: 'authoritative' }, blueprint: { schema_version: '4', metadata: { name: 'Business', purpose: 'Synthetic recovery test' }, requirements: [], bindings: [], fields: [], ui_fields: [], rules: [], statuses: [], transitions: [], workflow: null, permission_policies: [], capabilities: [current.declaration], runtime_definition: { human_tasks: [{ node_id: 'review', assignment: { mode: 'designated', user_ids: [owner] }, actions: [{ action: 'approve', actor: 'assignee', outcome: null, target_node_id: null, confirmation: true }], forbid_self_approval: false, editable_field_ids: [] }], status_mappings: [] }, configuration: { plugins: [], triggers: [], sla: [], notifications: [], metrics: [], views: [] } } };
@@ -44,6 +46,60 @@ function actionFixture() {
   return { current, client, request, evidence, interaction, read, submit, view, source };
 }
 async function ready(f: ReturnType<typeof actionFixture>) { const initial = f.view(); mount(); choose(initial, id(30)); click(f.view(), '读取目标与前置条件'); await flush(); confirm(f.view()); }
+async function transferFixture() {
+  const f = actionFixture(), targets = [id(40), id(41)];
+  f.current.mapping = { ...f.current.mapping, operation: 'task_action', node_id: 'review', task_action: 'transfer' };
+  f.current.declaration.authorization_requirement.workflow_operation = 'transfer';
+  f.source.version!.blueprint.runtime_definition!.human_tasks[0].actions[0].action = 'transfer';
+  const interaction = { task: { id: id(30), revision: 4, node_id: 'review', pending_command_id: null }, summary: { business_id: id(1), version_id: id(2) }, fields: [], actions: [
+    { action: 'transfer', enabled: true, requires_reason: false, eligible_target_ids: targets },
+    { action: 'delegate', enabled: true, requires_reason: false, eligible_target_ids: [id(99)] },
+  ] } as unknown as TaskInteraction;
+  const readTask = vi.spyOn(runtimeClient, 'interaction').mockResolvedValue(interaction);
+  const initial = f.view(); mount();
+  expect(h.labels).toHaveBeenLastCalledWith([], false);
+  (elements(initial).find(element => element.type === Input)!.props.onChange as (event: unknown) => void)({ target: { value: id(30) } });
+  click(f.view(), '读取目标与前置条件'); await flush();
+  return { ...f, targets, readTask, taskInteraction: interaction };
+}
+it.each(['available', 'unavailable'] as const)('labels only the original transfer targets with %s accounts and submits the stable ID', async status => {
+  const label: AccountLabel = status === 'available' ? { platform_user_id: id(41), status, username: 'Synthetic handler' } : { platform_user_id: id(41), status, username: null };
+  h.labels.mockReturnValue(new Map([[id(41), label]]));
+  const f = await transferFixture(), tree = f.view(), original = structuredClone(f.taskInteraction);
+  const options = elements(tree).filter(element => element.type === 'option' && element.props.value);
+  expect(options.map(option => option.props.value)).toEqual(f.targets);
+  const html = renderToStaticMarkup(tree);
+  expect(renderToStaticMarkup(options[1])).toContain(status === 'available' ? 'Synthetic handler' : '账号不可用 · ' + id(41).slice(0, 8));
+  expect(html).toContain(id(40)); expect(html).toContain(id(41)); expect(html).not.toContain(id(99));
+  expect(h.labels).toHaveBeenLastCalledWith(f.targets, true);
+  choose(tree, id(41)); confirm(f.view()); click(f.view(), '确认提交操作测试');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  expect(f.submit.mock.calls[0]).toEqual([f.current, owner, { kind: 'task_action', task_id: id(30), action: 'transfer', expected_revision: 4, idempotency_key: expect.stringMatching(/^business-action-/), confirmed: true, fields: {}, comment: '', target_user_id: id(41) }]);
+  expect(f.taskInteraction).toEqual(original); expect(f.readTask).toHaveBeenCalledExactlyOnceWith(id(30)); expect(f.request).not.toHaveBeenCalled();
+});
+it('does not make a disabled transfer executable when its target account is available', async () => {
+  h.labels.mockReturnValue(new Map([[id(41), { platform_user_id: id(41), status: 'available', username: 'Readable account' }]]));
+  const f = await transferFixture(); f.taskInteraction.actions[0].enabled = false;
+  choose(f.view(), id(41)); confirm(f.view()); const tree = f.view();
+  expect(button(tree, '确认提交操作测试').props.disabled).toBe(true); click(tree, '确认提交操作测试'); await flush();
+  expect(f.submit).not.toHaveBeenCalled(); expect(f.taskInteraction.actions[0].eligible_target_ids).toEqual(f.targets);
+});
+it('restores the original transfer request without reading its target account or current task again', async () => {
+  const f = await transferFixture(); f.submit.mockRejectedValueOnce(new Error('response lost'));
+  choose(f.view(), id(41)); confirm(f.view()); click(f.view(), '确认提交操作测试');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  const original = structuredClone(f.submit.mock.calls[0][2]);
+  h.labels.mockClear(); f.view(); expect(h.labels).toHaveBeenLastCalledWith([], false);
+  resetHooks(); h.labels.mockClear(); const restored = f.view(); mount();
+  const html = renderToStaticMarkup(restored); expect(html).toContain('原请求处理人 ' + id(41));
+  expect(elements(restored).some(element => element.type === Select)).toBe(false);
+  confirm(restored); click(f.view(), '使用同一请求标识恢复操作');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2)); await flush(); f.view();
+  expect(f.submit.mock.calls[1][2]).toEqual(original); expect(f.readTask).toHaveBeenCalledExactlyOnceWith(id(30));
+  expect(h.labels).toHaveBeenLastCalledWith([], false);
+  expect(h.labels.mock.calls.every(([ids, enabled]) => ids.length === 0 && enabled === false)).toBe(true);
+  expect(f.request).not.toHaveBeenCalled(); expect(f.evidence).not.toHaveBeenCalled();
+});
 it('requires current target projection and explicit confirmation before an Action request', async () => {
   const f = actionFixture(), initial = f.view(); mount();
   expect(button(initial, '读取目标与前置条件').props.disabled).toBe(true); expect(f.submit).not.toHaveBeenCalled();

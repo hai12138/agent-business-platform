@@ -2,12 +2,14 @@ import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNod
 import {renderToStaticMarkup} from 'react-dom/server';
 import {beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
+import type {AccountLabel} from '../data/account-labels';
 import {HttpResponseError} from '../data/contracts';
 import type {RuntimeCommand,RuntimeFailure,RuntimeField,TaskInteraction} from '../data/workflow-runtime-contract';
 import {Button,Checkbox,Field,Input,Select,Textarea} from '../ui/components';
 import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError} from './RuntimeInteraction';
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:''}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:'',labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('../data/service',()=>({platform:{http:{request:h.request}}}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();return {...actual,
@@ -52,7 +54,7 @@ function fill(view:()=>ReactNode){
 }
 const posts=()=>h.request.mock.calls.filter(call=>call[1]==='POST');
 beforeEach(()=>{
- h.capture=false;h.cursor=0;h.states={};h.effects=[];h.view=interaction();h.writeError=undefined;h.receiptState='outcome_unknown';h.lastKey='';accessToken.clear();
+ h.capture=false;h.cursor=0;h.states={};h.effects=[];h.view=interaction();h.writeError=undefined;h.receiptState='outcome_unknown';h.lastKey='';h.labels.mockReset().mockReturnValue(new Map());accessToken.clear();
  h.request.mockReset().mockImplementation(async(path,method,body)=>{
   if(path==='/human-tasks/'+id('1')+'/interaction')return h.view;
   if(path==='/human-tasks/'+id('1')+'/actions'&&method==='POST'){h.lastKey=(body as {idempotency_key:string}).idempotency_key;if(h.writeError)throw h.writeError;return receipt(h.receiptState);}
@@ -94,4 +96,16 @@ it.each([422,409])('preserves the %s correction branch, inputs and reconfirmatio
 });
 it('keeps identity replacement from submitting the previously confirmed inputs',async()=>{
  const view=await open();fill(view);check(view);accessToken.clear();const tree=view();expect(renderToStaticMarkup(tree)).toContain('会话已变化，请关闭后重新读取任务；本次输入未提交。');expect(button(tree,'确认转交').props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(0);
+});
+
+it.each([true,false])('labels only eligible targets while submitting the original UUID (available=%s)',async available=>{
+ const username='Synthetic target',expected=available?username:'账号不可用 · '+id('8').slice(0,8);
+ if(available)h.labels.mockReturnValue(new Map([[id('8'),{platform_user_id:id('8'),status:'available',username}]]));
+ const before=structuredClone(h.view),view=await open(),tree=view(),select=find<Parameters<typeof Select>[0]>(tree,Select);
+ const options=Children.toArray(select.props.children).filter(isValidElement<{value:string;children:ReactNode}>);
+ expect(options.map(option=>option.props.value)).toEqual(['',id('8')]);expect(renderToStaticMarkup(options[1])).toContain(expected);expect(renderToStaticMarkup(options[1])).toContain(id('8'));
+ expect(h.labels).toHaveBeenLastCalledWith([id('8')],true);expect(posts()).toHaveLength(0);
+ fill(view);check(view);click(view(),'确认转交');await settle(view);
+ expect(posts()).toHaveLength(1);expect(posts()[0][2]).toMatchObject({action:'transfer',target_user_id:id('8'),expected_revision:7,confirmed:true});expect(h.view).toEqual(before);
+ accessToken.clear();view();expect(h.labels).toHaveBeenLastCalledWith([],false);
 });

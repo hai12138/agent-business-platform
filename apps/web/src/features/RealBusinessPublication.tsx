@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { access, accessToken } from '../data/access';
+import { accountName } from '../data/account-labels';
 import type { BusinessVersion } from '../data/business-modeling-contract';
 import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessActionRecoveryFields, businessPublicationError, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
@@ -8,6 +9,7 @@ import { runtimeClient } from '../data/runtime-client';
 import type { RuntimeStart, RuntimeValue, TaskInteraction } from '../data/workflow-runtime-contract';
 import { Alert, Button, Card, Checkbox, Empty, Field, Input, Select, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
+import { useAccountLabels } from '../ui/use-account-labels';
 import { actionLabels, RuntimeFields, useRuntimeRead } from './RuntimeInteraction';
 import { displayBusinessCapabilityKind, displayBusinessCommandState, displayBusinessState, displayBusinessTestState } from './business-display';
 
@@ -122,6 +124,8 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence, ver
   const submission = useRef<BusinessActionSubmission | undefined>(undefined), command = useOperation(), start = candidate.mapping.operation === 'start';
   const readDeployments = useCallback(() => start ? runtimeClient.deployments(candidate.mapping.business_id).then(rows => rows.filter(row => row.version_id === candidate.mapping.business_version_id)) : Promise.resolve([]), [start, candidate]), deployments = useRuntimeRead(readDeployments);
   const task = view && 'task' in view ? view : undefined, action = task?.actions.find(item => item.action === candidate.mapping.task_action);
+  const targetIds = !recovery ? action?.eligible_target_ids ?? [] : [];
+  const labels = useAccountLabels(targetIds, targetIds.length > 0);
   const allowed = view && ('deployment' in view ? view.deployment.ready && view.sources.includes('admin_test') : !!action?.enabled && !view.task.pending_command_id);
   const recoveryForm = (() => {
     if (!recovery || intent) return undefined;
@@ -197,7 +201,7 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence, ver
     {formReady && <><p>{task ? '任务修订 ' + task.task.revision + (recovery?.request.kind === 'task_action' ? ' · 原请求修订 ' + recovery.request.expected_revision : '') : recovery?.request.kind === 'task_action' ? '原任务修订 ' + recovery.request.expected_revision + ' · 原动作 ' + actionLabels[recovery.request.action] : '部署目标 ' + targetId}；固定版本 {candidate.mapping.business_version_id}</p><RuntimeFields fields={fields} values={values} disabled={locked} onChange={(id, value) => setValues({ ...values, [id]: value })} />
       {(!allowed && !recovery || missing) && <Alert tone="amber">当前动作不可用或声明字段尚未获得可见投影。请核对目标状态、映射及独立执行权限。</Alert>}
       {recovery?.request.kind === 'task_action' && recovery.request.target_user_id && <p>原请求处理人 {recovery.request.target_user_id}</p>}
-      {(task || recovery?.request.kind === 'task_action') && <><Field label={action?.requires_reason ? '处理原因' : '处理意见'}><Textarea maxLength={500} value={comment} disabled={locked} onChange={event => setComment(event.target.value)} /></Field>{!!action?.eligible_target_ids.length && !recovery && <Field label="当前允许的处理人"><Select value={targetUser} disabled={locked} onChange={event => setTargetUser(event.target.value)}><option value="">请选择处理人</option>{action.eligible_target_ids.map(id => <option key={id}>{id}</option>)}</Select></Field>}</>}
+      {(task || recovery?.request.kind === 'task_action') && <><Field label={action?.requires_reason ? '处理原因' : '处理意见'}><Textarea maxLength={500} value={comment} disabled={locked} onChange={event => setComment(event.target.value)} /></Field>{!!action?.eligible_target_ids.length && !recovery && <Field label="当前允许的处理人"><Select value={targetUser} disabled={locked} onChange={event => setTargetUser(event.target.value)}><option value="">请选择处理人</option>{action.eligible_target_ids.map(id => <option key={id} value={id}>{accountName(id, labels)} · {id}</option>)}</Select></Field>}</>}
       <Checkbox label="我确认执行此测试环境操作，可能产生隔离环境的业务事实" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
       {!intent && <Button busy={command.busy} disabled={!confirmed || !allowed && !restoring || missing || rejected || !!initialRecovery.error} onClick={() => void submit()}>{submission.current || recovery ? '使用同一请求标识恢复操作' : '确认提交操作测试'}</Button>}
       {rejected && <Alert tone="amber">当前授权、修订或前置条件拒绝了请求。输入已保留；首次明确拒绝可重读目标并重新确认。曾有未知响应的请求继续保留原标识和原修订。</Alert>}
