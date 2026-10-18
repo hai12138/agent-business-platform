@@ -2,9 +2,11 @@ import { Children,createElement,isValidElement,type ReactElement,type ReactNode 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { ConversationRuntimeClient,type PreparedActionOffer,type RuntimeActionReceipt } from '../data/conversation-runtime';
+import type { AccountLabel } from '../data/account-labels';
 import { Button } from '../ui/components';
 import { navigate } from '../ui/router';
 import { receiptLabel, RealOrdinaryConversation, RealOrdinaryPortal } from './RealOrdinaryConversation';
+import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 
 it('labels a pending receipt as unfinished', () => {
   expect(receiptLabel({ invocationId: 'a1100000-0000-4000-8000-000000000001', state: 'pending' })).toContain('尚未成功');
@@ -22,7 +24,8 @@ it('keeps ordinary portal and conversation free of a candidate entry and a succe
 });
 
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[],location:'/portal'}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[],location:'/portal',labels:vi.fn<(ids:readonly string[],enabled?:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();return {...actual,
   useState:(initial:unknown)=>{if(!h.capture)return actual.useState(initial);const index=h.cursor++;if(!(index in h.states))h.states[index]=typeof initial==='function'?initial():initial;return [h.states[index],(next:unknown)=>{h.states[index]=typeof next==='function'?next(h.states[index]):next;}];},
@@ -42,7 +45,7 @@ async function flush(){for(let i=0;i<12;i++)await Promise.resolve();}
 async function mount(render:()=>ReactElement){for(let i=0;i<4;i++){render();for(const effect of h.effects.splice(0))effect();await flush();}return render();}
 function client(){const runtime=new ConversationRuntimeClient({request:async()=>{throw new Error('Unexpected request（虚构）');}});vi.spyOn(runtime,'subject').mockResolvedValue(saved.ownerId);vi.spyOn(runtime,'list').mockResolvedValue([saved]);vi.spyOn(runtime,'entries').mockResolvedValue([entry]);vi.spyOn(runtime,'get').mockResolvedValue(saved);vi.spyOn(runtime,'messages').mockResolvedValue([]);return runtime;}
 function reset(){for(const cleanup of h.cleanups)cleanup?.();h.capture=false;h.cursor=0;h.states=[];h.effects=[];h.cleanups=[];}
-beforeEach(()=>{reset();h.location='/portal';vi.stubGlobal('window',{setTimeout,clearTimeout});});
+beforeEach(()=>{reset();h.location='/portal';h.labels.mockReset().mockReturnValue(new Map());vi.stubGlobal('window',{setTimeout,clearTimeout});});
 afterEach(()=>{reset();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
 it('localizes the ordinary portal while keeping entry names, exact version and original open payload',async()=>{
@@ -64,4 +67,34 @@ it('shows retained task and receipt labels without changing facts or automatical
  const view=()=>capture(()=>RealOrdinaryConversation({client:runtime})),tree=await mount(view),html=renderToStaticMarkup(tree);
  for(const text of ['人工任务 '+offer.taskId,'当前回执尚未成功：等待处理','Original message（虚构）','对话与查询不自动执行业务动作','平台用户：'+saved.ownerId,'打开我的工作','本轮回复失败，不会自动重试模型调用'])expect(html).toContain(text);
  expect(confirm).not.toHaveBeenCalled();expect(send).not.toHaveBeenCalled();expect(prepare).not.toHaveBeenCalled();expect(retained).toEqual(before);expect(button(tree,'确认执行').props.disabled).toBe(true);
+});
+
+function accountView(page:string,mobile:boolean,runtime:ConversationRuntimeClient){
+ h.location=page==='portal'?(mobile?'/h5':'/portal'):(mobile?'/h5':'/conversation/'+saved.agentId)+'?conversation='+saved.id;
+ return ()=>capture(()=>page==='portal'?RealOrdinaryPortal({mobile,client:runtime}):RealOrdinaryConversation({mobile,client:runtime}));
+}
+it.each(['portal','conversation'].flatMap(page=>[false,true].flatMap(mobile=>[true,false].map(available=>({page,mobile,available})))))('shows only the verified account for $page mobile=$mobile available=$available without duplicate Frame reads',async({page,mobile,available})=>{
+ const label:AccountLabel=available?{platform_user_id:saved.ownerId,status:'available',username:'Synthetic current account'}:{platform_user_id:saved.ownerId,status:'unavailable',username:null};
+ h.labels.mockReturnValue(new Map([[saved.ownerId,label]]));
+ const runtime=client(),view=accountView(page,mobile,runtime);view();expect(h.labels).toHaveBeenLastCalledWith([],false);
+ const tree=await mount(view),name=available?'Synthetic current account':'账号不可用 · '+saved.ownerId.slice(0,8);
+ expect(tree.type).toBe(RuntimeEndUserFrame);expect(tree.props).toMatchObject({subjectId:saved.ownerId,subjectLabel:name,mobile});
+ expect(h.labels).toHaveBeenLastCalledWith([saved.ownerId],true);
+ const calls=h.labels.mock.calls.length,html=renderToStaticMarkup(tree);
+ expect(h.labels).toHaveBeenCalledTimes(calls);expect(html).toContain(name);expect(html).toContain('平台用户：'+saved.ownerId);expect(html).toContain('title="'+saved.ownerId+'"');
+ expect(h.labels.mock.calls.filter(([,enabled])=>enabled).every(([ids])=>ids.length===1&&ids[0]===saved.ownerId)).toBe(true);
+ expect(runtime.subject).toHaveBeenCalledOnce();
+ if(page==='portal'){expect(runtime.list).toHaveBeenCalledOnce();expect(runtime.entries).toHaveBeenCalledExactlyOnceWith(mobile?'h5':'web',100,0);expect(runtime.messages).not.toHaveBeenCalled();}
+ else{expect(runtime.get).toHaveBeenCalledExactlyOnceWith(saved.id);expect(runtime.messages).toHaveBeenCalledExactlyOnceWith(saved.id,saved.ownerId);expect(runtime.entries).not.toHaveBeenCalled();}
+});
+it.each(['portal','conversation'].flatMap(page=>['denied','owner_mismatch'].map(reason=>({page,reason}))))('does not query or display an account for $page when identity is $reason',async({page,reason})=>{
+ h.labels.mockReturnValue(new Map([[saved.ownerId,{platform_user_id:saved.ownerId,status:'available',username:'Must stay hidden'}]]));
+ const runtime=client(),open=vi.spyOn(runtime,'open');
+ if(reason==='denied')vi.mocked(runtime.subject).mockRejectedValue(new Error('Synthetic identity denied'));
+ else{vi.mocked(runtime.list).mockResolvedValue([{...saved,ownerId:uuid('0')}]);vi.mocked(runtime.get).mockResolvedValue({...saved,ownerId:uuid('0')});}
+ const tree=await mount(accountView(page,false,runtime));expect(tree.props).toMatchObject({subjectId:undefined,subjectLabel:undefined});
+ const html=renderToStaticMarkup(tree);expect(html).not.toContain('Must stay hidden');
+ expect(html).toContain(reason==='denied'?'Synthetic identity denied':page==='portal'?'会话目录主体不匹配':'会话不属于当前主体');
+ expect(h.labels).toHaveBeenLastCalledWith([],false);expect(h.labels.mock.calls.every(([ids,enabled])=>ids.length===0&&!enabled)).toBe(true);
+ expect(runtime.messages).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();expect(runtime.subject).toHaveBeenCalledOnce();
 });

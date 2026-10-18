@@ -2,6 +2,7 @@ import { Children, isValidElement, type ChangeEvent, type ReactElement, type Rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { accessToken } from '../data/access';
+import type { AccountLabel } from '../data/account-labels';
 import { AgentAssemblyClient, type AgentBusinessGroup, type AgentConfiguration, type AgentDraft } from '../data/agent-assembly';
 import { ConversationRuntimeClient } from '../data/conversation-runtime';
 import { DataError, HttpResponseError } from '../data/contracts';
@@ -9,7 +10,8 @@ import { Button, Field, Input, Modal, Tabs } from '../ui/components';
 import { navigate } from '../ui/router';
 import { RealAgents } from './RealAgents';
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void|(()=>void))[]}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void|(()=>void))[],labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();
  return {...actual,useState:(initial:unknown)=>{
@@ -44,8 +46,20 @@ async function loaded(rows:AgentDraft[]=[draft()],catalogue=groups()){
 }
 async function filled(){await loaded([]);click(view(),'创建智能体');change(dialog(view()),'智能体名称','  New Agent 名称（虚构）  ');change(dialog(view()),'用途说明','  Original TEST 用途（虚构）  ');}
 const createConfiguration:AgentConfiguration={name:'New Agent 名称（虚构）',description:'Original TEST 用途（虚构）',instruction:'',model_policy:null,publication_ids:[],extra_knowledge:[],channel_intent:['web','h5'],router:{mode:'authorized_intent',ambiguous:'clarify',no_match:'clarify'}};
-beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];vi.mocked(navigate).mockClear();accessToken.accept('synthetic-centre-only',600);vi.stubGlobal('location',{search:''});});
+beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];h.labels.mockReset().mockReturnValue(new Map());vi.mocked(navigate).mockClear();accessToken.accept('synthetic-centre-only',600);vi.stubGlobal('location',{search:''});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
+
+it.each(['available','unavailable'] as const)('labels only the current Human creator while creation is open with %s accounts',async status=>{
+ const label:AccountLabel=status==='available'?{platform_user_id:actor,status,username:'Creator 账号（虚构）'}:{platform_user_id:actor,status,username:null};
+ h.labels.mockReturnValue(new Map([[actor,label]]));
+ const historic={...draft(),created_by:publication},original=structuredClone(historic),tree=await loaded([historic]);
+ expect(h.labels).toHaveBeenNthCalledWith(1,[],false);expect(h.labels).toHaveBeenLastCalledWith([actor],false);
+ click(tree,'创建智能体');const current=dialog(view());
+ expect(h.labels).toHaveBeenLastCalledWith([actor],true);
+ expect(input(current,'归属管理员').props.value).toBe('当前创建者 '+(status==='available'?'Creator 账号（虚构）':'账号不可用 · '+actor.slice(0,8))+' · '+actor+'（不代表归属授权）');
+ expect(h.labels.mock.calls.flatMap(([ids])=>ids)).not.toContain(publication);expect(historic).toEqual(original);
+ click(current,'取消');view();expect(h.labels).toHaveBeenLastCalledWith([actor],false);
+});
 
 it('renders translated centre tabs while retaining source names, reference versions and exact navigation',async()=>{
  const agent=draft(),catalogue=groups(),original=structuredClone({agent,catalogue}),tree=await loaded([agent],catalogue),html=renderToStaticMarkup(tree);
