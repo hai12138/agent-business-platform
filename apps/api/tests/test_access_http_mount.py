@@ -5,7 +5,11 @@ from test_access_http import SecuredHttp, access_request, bearer
 from test_access_http import secured as secured
 from test_access_postgres import DSN
 from test_access_postgres import database as database
+from test_account_label_http import PATH, QUERY, call, composition_harness
+from test_account_label_service import OTHER
 from test_identity_api import request
+from test_model_credentials_api import request as account_request
+from test_security_directory_service import ACTOR
 
 from agent_platform_api.authorization.configuration import build_access_application_from_environment
 from agent_platform_api.authorization.http import AccessMiddleware
@@ -100,3 +104,38 @@ def test_mounted_authenticated_routes_admit_real_app_relative_operations(
         access_request(outer, "GET", "/proxy/v1/future-admin", headers=bearer("admin-token"))[0]
         == 403
     )
+
+
+@pytest.mark.parametrize("prefix", ["/proxy", "/proxy/nested"])
+def test_mounted_account_labels_use_the_real_factory_and_current_authority(
+    monkeypatch: pytest.MonkeyPatch, prefix: str
+) -> None:
+    h = composition_harness(monkeypatch)
+    app = create_app(access_application=h.facts.access, account_labels=h.service)
+    outer = FastAPI()
+    outer.mount(prefix, app)
+    assert call(outer, path=prefix + PATH).status == 200
+    result = account_request(outer, "GET", prefix + PATH, query=QUERY)
+    assert result.status == 401 and result.body == {"code": "authentication_required"}
+    assert result.headers[b"cache-control"] == b"no-store"
+    assert result.headers[b"pragma"] == b"no-cache"
+    assert call(outer, path=prefix + PATH, method="POST").status == 403
+    assert call(outer, path=prefix + PATH + "/extra").status == 403
+    assert call(outer, "machine", path=prefix + PATH).status == 403
+    assert call(outer, path=prefix + PATH, query=QUERY + f"&user_id={OTHER}".encode()).status == 403
+    assert len(h.source.calls) == len(h.reader.calls) == 1
+    assert request(outer, "GET", prefix + "/health")[0] == 200
+
+
+@pytest.mark.parametrize(
+    "root_path,path",
+    [("/proxy", "/proxy" + PATH), ("/proxy", PATH), ("/v", PATH), ("/", PATH)],
+)
+def test_account_labels_root_path_preserves_the_application_route(
+    monkeypatch: pytest.MonkeyPatch, root_path: str, path: str
+) -> None:
+    h = composition_harness(monkeypatch)
+    app = create_app(access_application=h.facts.access, account_labels=h.service)
+    app.root_path = root_path
+    assert call(app, path=path).status == 200
+    assert h.source.calls == [ACTOR]

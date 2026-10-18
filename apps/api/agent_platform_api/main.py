@@ -4,6 +4,9 @@ from typing import Literal, TypedDict
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .account_labels.api import router as account_label_router
+from .account_labels.configuration import build_account_reader
+from .account_labels.service import AccountLabels
 from .agent.action_api import router as conversation_action_router
 from .agent.api import agent_error
 from .agent.api import router as agent_router
@@ -34,6 +37,7 @@ from .authorization.application import AccessApplication
 from .authorization.configuration import (
     build_access_application_from_environment,
     build_development_access_application_from_environment,
+    read_bootstrap_configuration_from_environment,
 )
 from .authorization.development import PlatformAccessMode
 from .authorization.http import AccessMiddleware
@@ -96,6 +100,7 @@ from .organization.errors import (
 )
 from .organization.service import OrganizationService
 from .persistence.access_machine import PostgresMachineDirectory
+from .persistence.account_label_repository import PostgresAccountLabelRepository
 from .persistence.agent_entry_repository import PostgresAgentEntryRepository
 from .persistence.agent_repository import PostgresAgentRepository
 from .persistence.analyst_repository import PostgresAnalystRepository
@@ -161,6 +166,7 @@ def create_app(
     business_role_service: BusinessRoleService | None = None,
     *,
     access_application: AccessApplication | None = None,
+    account_labels: AccountLabels | None = None,
     machine_administration: MachineAdministration | None = None,
     agent_runtime_services: AgentRuntimeServices | None = None,
     agent_runtime_management_enabled: bool = False,
@@ -186,7 +192,11 @@ def create_app(
         raise ValueError("Agent Runtime composition requires an authenticated access application")
     if model_credentials is not None and access_application is None:
         raise ValueError("Model credentials require authenticated application composition")
+    if account_labels is not None and account_labels.access is not access_application:
+        raise ValueError("Account labels require the same authenticated application")
     application = FastAPI(title="Agent业务产出平台", version="0.1.0")
+    if account_labels is not None:
+        application.state.account_labels = account_labels
     if model_credentials is not None:
         application.state.model_credentials = model_credentials
     if identity_service is None:
@@ -214,6 +224,7 @@ def create_app(
     application.include_router(organization_router)
     application.include_router(role_router)
     application.include_router(access_router)
+    application.include_router(account_label_router)
     application.include_router(machine_router)
     application.include_router(security_directory_router)
     application.include_router(security_maintenance_router)
@@ -277,6 +288,25 @@ def create_app(
         application.add_exception_handler(runtime_error_type, runtime_error)
     if access_application is not None:
         application.state.access_application = access_application
+        if (
+            account_labels is None and database_url
+            and getattr(access_application.repository, "_dsn", None) == database_url
+            and getattr(access_application.directory, "_dsn", None) == database_url
+        ):
+            configuration = read_bootstrap_configuration_from_environment()
+            issuer = (
+                configuration.trusted_issuer
+                if configuration is not None and configuration.dsn == database_url
+                and configuration.environment == access_application.environment
+                and configuration.trusted_issuer
+                == getattr(access_application.verifier, "_issuer", None)
+                else None
+            )
+            application.state.account_labels = AccountLabels(
+                access_application,
+                PostgresAccountLabelRepository(database_url, access_application),
+                build_account_reader(issuer),
+            )
         if database_url:
             application.state.security_maintenance = SecurityMaintenance(
                 access_application, PostgresSecurityMaintenanceRepository(database_url)
