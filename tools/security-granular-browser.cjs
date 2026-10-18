@@ -12,6 +12,7 @@ const origin='http://127.0.0.1:'+port;
 const evidence=path.join(root,'.local','security-granular-browser',Date.now()+'-'+randomUUID().slice(0,8));
 const id=n=>'a8900000-0000-4000-8000-'+String(n).padStart(12,'0');
 const admin=id(1),roleId=id(10),registryId=id(20),secondRegistryId=id(21),thirdRegistryId=id(22);
+const memberAccount='Synthetic member login';
 const role={id:roleId,name:'合成精细权限角色',code:'synthetic-granular-role',description:'隔离 SELF、精确资源、组织范围与 TEST / PROD 策略核验',status:'active',role_kind:'platform',created_at:'synthetic',updated_at:'synthetic'};
 const policy=(n,resource_type,action,extra={})=>({id:id(100+n),role_id:roleId,domain:'platform',resource_type,action,effect:'allow',scope:'all',environment:'TEST',resource_ids:[],business_id:null,business_version_id:null,...extra});
 const initial=[
@@ -29,8 +30,9 @@ const result={boundary:'ACTUAL_ISOLATED_CHROME_PUBLIC_UI_SYNTHETIC_HTTP_ONLY',he
 const errors=[],unexpected=[],outside=[],calls=[],committed=[];
 let state,vite,browser,page;
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};};
-const resetState=()=>{state={version:7,policies:structuredClone(initial),roleName:role.name,denyUpdate:false,holdReads:false,pendingReads:[],holdWrite:null,rejectWrite:false};calls.length=0;committed.length=0;};
+const resetState=()=>{state={version:7,policies:structuredClone(initial),roleName:role.name,denyUpdate:false,holdReads:false,pendingReads:[],holdWrite:null,rejectWrite:false,accountStatus:'available'};calls.length=0;committed.length=0;};
 const writes=()=>calls.filter(call=>call.method!=='GET'&&call.path!=='access/decisions');
+const accountReads=()=>calls.filter(call=>call.path==='platform-user-account-labels');
 const tick=()=>new Promise(resolve=>setTimeout(resolve,25));
 async function until(predicate,label){for(let i=0;i<400;i++){if(await predicate())return;await tick();}throw new Error('Timed out: '+label);}
 async function openEditor(){
@@ -53,7 +55,7 @@ async function visibleFeedback(alert){
 }
 async function main(){
   fs.mkdirSync(evidence,{recursive:true});
-  for(const file of ['apps/web/src/features/RealRoleViews.tsx','apps/web/src/features/GranularRolePolicyEditor.tsx','apps/web/src/data/role-policy-editor.ts','apps/web/tests/security-granular-fixture.tsx','tools/security-granular-browser.cjs'])if(fs.existsSync(path.join(root,file)))result.sourceHashes[file]=createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
+  for(const file of ['apps/web/src/features/RealRoleViews.tsx','apps/web/src/features/GranularRolePolicyEditor.tsx','apps/web/src/data/role-policy-editor.ts','apps/web/src/data/account-labels.ts','apps/web/src/ui/use-account-labels.ts','apps/web/tests/security-granular-fixture.tsx','tools/security-granular-browser.cjs'])if(fs.existsSync(path.join(root,file)))result.sourceHashes[file]=createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
   try{
     const {createServer}=await import(pathToFileURL(path.join(web,'node_modules/vite/dist/node/index.js')).href);
     const react=(await import(pathToFileURL(path.join(web,'node_modules/@vitejs/plugin-react/dist/index.js')).href)).default;
@@ -61,14 +63,24 @@ async function main(){
       if((req.url||'').split('?')[0]!=='/security/platform-roles'){next();return;}
       res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml('/','<!doctype html><meta charset="UTF-8"><div id="root"></div><script type="module" src="/tests/security-granular-fixture.tsx"></script>'));
     });}}],resolve:{alias:{react:path.join(web,'node_modules/react'),'react-dom':path.join(web,'node_modules/react-dom')}},define:{'import.meta.env.VITE_DATA_MODE':JSON.stringify('api'),'import.meta.env.VITE_API_BASE_URL':JSON.stringify('/api')},server:{host:'127.0.0.1',port,strictPort:true}});
-    await vite.listen();browser=await chromium.launch({headless:true});result.browserVersion=browser.version();
+    await vite.listen();
+    browser=await chromium.launch({headless:true,...(process.env.CHROME_EXECUTABLE?{executablePath:process.env.CHROME_EXECUTABLE}:{})});
+    result.browserVersion=browser.version();result.browserSelection=process.env.CHROME_EXECUTABLE?'explicit CHROME_EXECUTABLE':'Playwright default';
     const context=await browser.newContext({viewport:{width:760,height:600},reducedMotion:'reduce',serviceWorkers:'block'});
     await context.route('**/*',async route=>{
       const request=route.request(),url=new URL(request.url());
       if(url.origin!==origin){outside.push(url.origin);await route.abort();return;}
       if(!url.pathname.startsWith('/api/')){await route.continue();return;}
       const pathname=url.pathname.slice('/api/v1/'.length),method=request.method(),body=request.postDataJSON();
-      calls.push({path:pathname,method,body});const reply=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
+      calls.push({path:pathname,query:url.search,method,body});const reply=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
+      if(pathname==='platform-user-account-labels'&&method==='GET'){
+        const ids=url.searchParams.getAll('user_id');
+        if(ids.length!==1||ids[0]!==admin||[...url.searchParams.keys()].some(key=>key!=='user_id')||body!==null){
+          unexpected.push(method+' '+pathname+url.search);await reply({code:'invalid_account_request'},422);return;
+        }
+        if(state.accountStatus==='denied'){await reply({code:'account_labels_denied'},403);return;}
+        await reply({items:ids.map(platform_user_id=>({platform_user_id,username:state.accountStatus==='available'?memberAccount:null,status:state.accountStatus}))});return;
+      }
       if(pathname==='access/session'){await reply({subject_id:admin,subject_type:'human',policy_version:state.version});return;}
       if(pathname==='platform-roles'&&method==='GET'){await reply([{...role,name:state.roleName}]);return;}
       if(pathname==='business-roles'&&method==='GET'){await reply([]);return;}
@@ -97,6 +109,32 @@ async function main(){
       unexpected.push(method+' '+pathname);await reply({unexpected:true},500);
     });
     page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
+
+    for(const status of ['available','unavailable','denied']){
+      resetState();state.accountStatus=status;await page.goto(origin+'/security/platform-roles');
+      await page.getByText('1 位已绑定用户',{exact:true}).waitFor();
+      const trigger=page.getByRole('button',{name:'预览受影响用户',exact:true});
+      await until(()=>trigger.isEnabled(),'member impact admission');
+      assert.equal(accountReads().length,0);
+      const responseReady=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/platform-user-account-labels');
+      await trigger.click();const response=await responseReady;await response.finished();
+      assert.equal(response.status(),status==='denied'?403:200);
+      const impact=page.getByRole('dialog',{name:'权限变更影响',exact:true});
+      const label=status==='available'?memberAccount:'账号不可用 · '+admin.slice(0,8);
+      await impact.getByText(label,{exact:true}).waitFor();
+      assert((await impact.innerText()).includes(admin));
+      if(status!=='available')assert(!(await impact.innerText()).includes(memberAccount));
+      assert.deepEqual(accountReads().map(call=>({method:call.method,query:call.query})),[{method:'GET',query:'?user_id='+admin}]);
+      await page.waitForLoadState('networkidle');const callsAfterRead=calls.length;
+      await impact.getByRole('checkbox',{name:'已复核上述明确权限与成员影响范围',exact:true}).check();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(calls.length,callsAfterRead);assert.equal(accountReads().length,1);
+      assert.equal(calls.filter(call=>call.path.endsWith('/profile')).length,0);
+      assert.equal(writes().length,0);assert.equal(committed.length,0);assert.deepEqual(state.policies,initial);
+      await snapshot('00-member-account-'+status);await page.keyboard.press('Escape');await impact.waitFor({state:'hidden'});
+      assert.equal(calls.length,callsAfterRead);
+      result.checks.push('member account '+status+': known Human only, full stable ID retained, no profile reads, retries, grants or writes');
+    }
 
     let dialog=await openEditor();
     assert.equal(await dialog.getByLabel('数据范围 1',{exact:true}).inputValue(),'self_owned');
