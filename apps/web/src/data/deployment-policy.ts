@@ -12,14 +12,14 @@ export async function deploymentPolicyView(deployment:RecordModel,service:Platfo
   let override:Partial<DeploymentPolicyInput>={};
   try{const parsed:unknown=JSON.parse(String(deployment.fields.model_policy_override??'{}'));if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))override=parsed;}catch{ /* No trustworthy override; base remains visible, save still needs validation. */ }
   const inherited={concurrency:ceiling(override.concurrency)??ceiling(base.concurrency),dailyTokens:ceiling(override.dailyTokens)??ceiling(base.dailyTokens),timeout:ceiling(override.timeout)??ceiling(base.timeout)};
-  const missing=[!snapshot?'缺少固定 Deployment 依赖及模型策略快照':'',!policy?'缺少启用的平台策略':'',maxTimeout===undefined?'平台 max_timeout 尚未明确定义':'',limits.concurrency===undefined?'Agent 模型并发上限尚未明确定义':'',limits.dailyTokens===undefined?'Agent 每日Token上限尚未明确定义':'',agentTimeout===undefined?'Agent 请求超时上限尚未明确定义':''].filter(Boolean);
+  const missing=[!snapshot?'缺少固定部署依赖及模型策略快照':'',!policy?'缺少启用的平台策略':'',maxTimeout===undefined?'平台请求超时上限尚未明确定义':'',limits.concurrency===undefined?'智能体模型并发上限尚未明确定义':'',limits.dailyTokens===undefined?'智能体每日词元上限尚未明确定义':'',agentTimeout===undefined?'智能体请求超时上限尚未明确定义':''].filter(Boolean);
   const pools=['fast','reasoning','vision','reranker','fallback'].map(purpose=>{const id=String(base[purpose]??''),row=snapshot?.dependencies.find(item=>item.module==='models'&&item.id===id);return {purpose,id,name:row?.name??(id?'证据缺失':'未配置'),version:row?.version??'',revision:row?.revision??0};});
   return {policy,snapshot,limits,inherited,missing,pools,dataLocation:policy?.fields.data_location==='local'?'local':String(base.dataLocation??'未确认'),cloudFallback:policy?.fields.cloud_fallback===false?false:base.cloudFallback===true,monetaryBudgetCeiling:ceiling(policy?.fields.max_budget)};
 }
 export type DeploymentPolicyView=Awaited<ReturnType<typeof deploymentPolicyView>>;
 export function validateDeploymentPolicy(view:DeploymentPolicyView,input:DeploymentPolicyInput):string[]{
   const errors=[...view.missing];
-  for(const [key,label] of [['concurrency','并发'],['dailyTokens','每日Token预算'],['timeout','请求超时']] as const){
+  for(const [key,label] of [['concurrency','并发'],['dailyTokens','每日词元预算'],['timeout','请求超时']] as const){
     const value=input[key],max=view.limits[key];
     if(!Number.isFinite(value)||!Number.isInteger(value)||value<1||max===undefined||value>max)errors.push(label+'必须为正整数且不超过明确上限 '+(max??'未定义'));
   }

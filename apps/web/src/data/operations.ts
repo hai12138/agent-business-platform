@@ -6,7 +6,7 @@ import { confirmPromotion,type ReleaseConfirmation } from './release';
 /** Deterministic preview adapter, not a model evaluation or authorization engine. */
 export async function runTest(test: RecordModel, fail = false, service: PlatformService = platform) {
   const agent = await service.get('agents', String(test.fields.agent));
-  if (agent.status !== 'Published') throw new DataError('conflict','测试需要已发布 Agent Version');
+  if (agent.status !== 'Published') throw new DataError('conflict','测试需要已发布智能体版本');
   const input = String(test.fields.input ?? '');
   const actual = fail ? '模拟执行异常' : input.includes('未授权') ? '拒绝执行' : input.includes('提交') ? '请求补充必填字段' : '返回结构化业务状态';
   const result = await service.save({...test,status:actual === test.fields.expected ? '通过' : '失败',fields:{...test.fields,actual,executed_at:new Date().toISOString(),version:agent.fields.version}});
@@ -21,7 +21,7 @@ export async function deployAgent(agentId: string, service: PlatformService = pl
   if(options.channelId)await service.get('channels',options.channelId);
   const dependencies=(await Promise.all((['businesses','capabilities','knowledge','business-roles','data-sources','models','policies'] as const).map(module=>service.list(module)))).flat();
   const snapshot=captureReleaseSnapshot(agent,dependencies);
-  return service.create('deployments',{name:agent.name+' · TEST',description:'Agent Version 部署快照',status:'运行中',fields:{agent:agent.id,version:agent.fields.version,environment:'TEST',snapshot:JSON.stringify(snapshot),model_policy_snapshot:JSON.stringify(snapshot.modelPolicy),model_policy_override:'{}',health:'verified',runtime_binding:'verified',candidate_channel:options.channelId??'',audience_ids:JSON.stringify(audienceIds)},links:[agent.id]});
+  return service.create('deployments',{name:agent.name+' · TEST',description:'智能体版本部署快照',status:'运行中',fields:{agent:agent.id,version:agent.fields.version,environment:'TEST',snapshot:JSON.stringify(snapshot),model_policy_snapshot:JSON.stringify(snapshot.modelPolicy),model_policy_override:'{}',health:'verified',runtime_binding:'verified',candidate_channel:options.channelId??'',audience_ids:JSON.stringify(audienceIds)},links:[agent.id]});
 }
 export async function promoteDeployment(record: RecordModel, service: PlatformService = platform, confirmation?:ReleaseConfirmation) {
   if(!confirmation)throw new DataError('permission','晋级必须提供独立发布授权与明确确认');

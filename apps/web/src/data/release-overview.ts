@@ -9,7 +9,7 @@ export function projectReleaseOverview(records:ReleaseOverviewRecords){
  const {deployments,channels,instances,traces,work}=records;
  const incidents=traces.filter(row=>row.status==='failed'||row.status==='isolated');
  return {
-  metrics:[{label:'部署总数',value:deployments.length,source:'deployments'},{label:'运行中',value:deployments.filter(row=>row.status==='运行中').length,source:'deployments.status'},{label:'渠道',value:channels.length,source:'channels'},{label:'Business Instance',value:instances.length,source:'instances'},{label:'Incident / 异常',value:incidents.length,source:'traces.status = failed | isolated'}],
+  metrics:[{label:'部署总数',value:deployments.length,source:'deployments'},{label:'运行中',value:deployments.filter(row=>row.status==='运行中').length,source:'deployments.status'},{label:'渠道',value:channels.length,source:'channels'},{label:'业务实例',value:instances.length,source:'instances'},{label:'异常事件',value:incidents.length,source:'traces.status = failed | isolated'}],
   deployments:deployments.map(record=>({record,channels:channels.filter(row=>row.fields.deployment===record.id).map(row=>row.name)})),
   instances:instances.map(record=>({record,currentNode:String(record.fields.current_node??frozenRuntimeSteps(record).find(step=>step.state==='active')?.name??'未记录')})),
   operations:{rate:null,window:null,businessStates:distribution(instances),workflowStates:distribution(instances,'workflow_state'),taskStates:distribution(work),source:'instances.status / instances.workflow_state / work.status；各自独立'},

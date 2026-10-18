@@ -22,13 +22,13 @@ it('uses the explicit platform max_timeout and frozen Agent limits, not default 
   const view=await deploymentPolicyView(deployment,service);
   expect(view.limits).toEqual({concurrency:8,dailyTokens:3000000,timeout:45});
   expect(view.monetaryBudgetCeiling).toBeUndefined();
-  await expect(saveDeploymentPolicyDraft(deployment,100,20,'不能把默认预算当最大值',service)).rejects.toThrow('ceiling 未明确定义');
+  await expect(saveDeploymentPolicyDraft(deployment,100,20,'不能把默认预算当最大值',service)).rejects.toThrow('上限未明确定义');
   expect(view.pools.some(row=>row.purpose==='fast'&&row.id==='model1'&&row.revision===1)).toBe(true);
   const draft=await saveDeploymentPolicyOverride(deployment,{concurrency:6,dailyTokens:2500000,timeout:40},'收紧固定Agent上限',service);
   expect(draft.fields).toMatchObject({kind:'deployment-policy',concurrency:6,dailyTokens:2500000,timeout:40,parent_revision:deployment.revision,requires_revalidation:true});
   expect(await service.get('deployments',deployment.id)).toEqual(deployment);
   await expect(saveDeploymentPolicyOverride(deployment,{concurrency:9,dailyTokens:2500000,timeout:40},'越界',service)).rejects.toThrow('并发');
-  await expect(saveDeploymentPolicyOverride(deployment,{concurrency:6,dailyTokens:3000001,timeout:40},'越界',service)).rejects.toThrow('Token');
+  await expect(saveDeploymentPolicyOverride(deployment,{concurrency:6,dailyTokens:3000001,timeout:40},'越界',service)).rejects.toThrow('词元');
   await expect(saveDeploymentPolicyOverride(deployment,{concurrency:6,dailyTokens:2500000,timeout:46},'越界',service)).rejects.toThrow('超时');
 });
 
@@ -38,7 +38,7 @@ it('fails closed for missing explicit ceilings, NaN, stale deployments and stale
   const fields={...policy.fields};delete fields.max_timeout;
   await service.save({...policy,fields});
   expect((await deploymentPolicyView(deployment,service)).limits.timeout).toBeUndefined();
-  await expect(saveDeploymentPolicyOverride(deployment,{concurrency:1,dailyTokens:100,timeout:20},'没有明确上限',service)).rejects.toThrow('max_timeout');
+  await expect(saveDeploymentPolicyOverride(deployment,{concurrency:1,dailyTokens:100,timeout:20},'没有明确上限',service)).rejects.toThrow('平台请求超时上限');
   const currentPolicy=await service.get('policies','policy1');
   await service.save({...currentPolicy,fields:{...currentPolicy.fields,max_timeout:10}});
   await expect(saveDeploymentPolicyOverride(deployment,{concurrency:1,dailyTokens:100,timeout:20},'旧值不能沿用',service)).rejects.toThrow('超时');
@@ -72,4 +72,10 @@ it('fails closed on opaque historic snapshots instead of inferring frozen facts 
   const checks=await releasePreflight(legacy,service);
   expect(checks.find(row=>row.id==='snapshot')?.passed).toBe(false);
   expect(checks.find(row=>row.id==='snapshot')?.detail).toContain('重新创建');
+});
+
+it('localizes comparison summaries without mutating captured dependencies, original names or model policy JSON',async()=>{
+ const service=setup(),deployment=await deployAgent('agent1',service),before=structuredClone(deployment),snapshot=readReleaseSnapshot(deployment)!;
+ const rows=compareReleaseSnapshots(undefined,deployment);expect(rows.some(row=>row.category==='Business Capability'&&row.candidate.includes('已发布'))).toBe(true);expect(rows.find(row=>row.key==='model-policy')).toMatchObject({name:'固定智能体模型策略',candidate:JSON.stringify(snapshot.modelPolicy)});
+ expect(readReleaseSnapshot(deployment)).toEqual(snapshot);expect(deployment).toEqual(before);expect(snapshot.dependencies.some(row=>row.status==='Published')).toBe(true);
 });
