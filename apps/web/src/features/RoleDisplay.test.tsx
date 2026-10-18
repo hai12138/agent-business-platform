@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { access, AccessService, accessToken, type AccessAction, type PolicyInput } from '../data/access';
 import { DataError, type Module, type RecordModel } from '../data/contracts';
+import type { AccountLabel } from '../data/account-labels';
 import { roleAdministration } from '../data/role-administration';
 import { RolePolicyEditorService, rolePolicyEditor } from '../data/role-policy-editor';
 import { platform } from '../data/service';
@@ -14,7 +15,7 @@ import { RoleDisableImpact } from './RoleDisableImpact';
 import { RoleEditor } from './RoleEditor';
 import { RoleAssignment, Roles } from './SecurityActions';
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,scope:'',slots:{} as Record<string,unknown[]>,effects:[] as (()=>unknown)[],allowed:true,records:{} as Record<string,{rows:RecordModel[];loading:boolean;error:string;reload:()=>void}>,reload:vi.fn(),details:vi.fn(),configuration:vi.fn(),create:vi.fn(),disable:vi.fn(),assign:vi.fn()}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,scope:'',slots:{} as Record<string,unknown[]>,effects:[] as (()=>unknown)[],allowed:true,records:{} as Record<string,{rows:RecordModel[];loading:boolean;error:string;reload:()=>void}>,reload:vi.fn(),details:vi.fn(),configuration:vi.fn(),create:vi.fn(),disable:vi.fn(),assign:vi.fn(),names:new Map<string,AccountLabel>(),labels:vi.fn()}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();
  const slot=(initial:unknown)=>{const slots=h.slots[h.scope]??(h.slots[h.scope]=[]),index=h.cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return {slots,index};};
@@ -24,6 +25,7 @@ vi.mock('react',async original=>{
   useSyncExternalStore:(subscribe:()=>()=>void,snapshot:()=>unknown,server:()=>unknown)=>h.capture?snapshot():actual.useSyncExternalStore(subscribe,snapshot,server)};
 });
 vi.mock('../data/hooks',()=>({useRecords:(module:string)=>h.records[module]??{rows:[],loading:false,error:'',reload:h.reload}}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('../ui/access',()=>({useAccessGrant:()=>h.allowed}));
 vi.mock('../ui/router',async original=>({...await original<typeof import('../ui/router')>(),useLocation:()=>'/security/platform-roles'}));
 vi.mock('../data/security-config',async original=>({...await original<typeof import('../data/security-config')>(),saveRoleDetails:h.details,saveRoleConfiguration:h.configuration,createPreviewRole:h.create}));
@@ -50,6 +52,7 @@ beforeEach(()=>{
  accessToken.accept('synthetic-display-test',60);vi.spyOn(platform,'modeFor').mockReturnValue('mock');
  role=fact('platform-roles',uuid(1),'enabled',{code:'custom_role',member_ids:JSON.stringify([uuid(2)]),menu_permissions:'{"security.view":true}'});
  user=fact('users',uuid(2),'enabled',{principal_kind:'human',control_plane_permissions:'["role.manage"]'});
+ h.names=new Map([[user.id,{platform_user_id:user.id,status:'available',username:user.name}]]);h.labels.mockReset().mockImplementation(()=>h.names);
  for(const [module,rows] of [['platform-roles',[role]],['users',[user]],['business-roles',[]],['businesses',[]],['work',[]]] as const)h.records[module]={rows:[...rows],loading:false,error:'',reload:h.reload};
 });
 afterEach(()=>accessToken.clear());
@@ -171,4 +174,33 @@ it('uses the preset Chinese label in batch selection and results while assigning
  const assign=vi.spyOn(roleAdministration,'assign').mockResolvedValue([{roleId:role.id,userId:user.id,status:'assigned'}]),render=()=>view('localized-assignment',()=>RealRoleAssignment({onSaved:vi.fn()}));
  render();await settle();click(render(),'批量赋角色');await settle();check(render(),user.name);check(render(),'访问控制管理员 · 平台角色');await click(render(),'确认追加分配');await settle();
  expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(render())).toContain('访问控制管理员');expect(html(render())).not.toContain(role.name);expect(role).toEqual(before);
+});
+
+it.each([true,false])('labels the original assignment candidates without changing submitted IDs (available=%s)',async available=>{
+ presetRole();const before=structuredClone(user),name=available?'登录成员甲':'账号不可用 · '+user.id.slice(0,8);
+ h.names=available?new Map([[user.id,{platform_user_id:user.id,status:'available',username:name}]]):new Map();
+ vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='platform-roles'?[role]:[]);
+ vi.spyOn(roleAdministration,'users').mockResolvedValue([user]);vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
+ const assign=vi.spyOn(roleAdministration,'assign').mockResolvedValue([{roleId:role.id,userId:user.id,status:'assigned'}]);
+ const render=()=>view('account-assignment',()=>RealRoleAssignment({}));render();await settle();
+ expect(h.labels.mock.calls.every(([ids,enabled])=>!enabled&&ids.length===0)).toBe(true);
+ click(render(),'批量赋角色');await settle();let tree=render();
+ expect(h.labels).toHaveBeenLastCalledWith([user.id],true);
+ const candidates=elements(tree).filter(element=>element.type===Checkbox&&element.props.label===name);
+ expect(candidates).toHaveLength(1);expect(candidates[0].props.disabled).toBe(false);expect(html(tree)).toContain(user.id);
+ check(tree,name);check(render(),'访问控制管理员 · 平台角色');await click(render(),'确认追加分配');await settle();tree=render();
+ expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(tree)).toContain(name);expect(html(tree)).toContain(user.id);
+ expect(user).toEqual(before);expect(h.labels.mock.calls.flatMap(([ids])=>ids)).not.toContain(role.id);
+});
+it.each([false,true])('labels only active role members in the displayed scope (business=%s)',async business=>{
+ const member={id:uuid(90),role_kind:business?'business' as const:'platform' as const,platform_user_id:user.id,role_id:role.id,status:'active' as const,created_at:'2026-10-18T00:00:00Z',updated_at:'2026-10-18T00:00:00Z',revoked_at:null};
+ if(business){role={...role,module:'business-roles'};h.records['business-roles'].rows=[role];}
+ h.names.set(user.id,{platform_user_id:user.id,status:'available',username:'已授权登录成员'});
+ vi.spyOn(roleAdministration,'assignments').mockResolvedValue([member,{...member,id:uuid(91),platform_user_id:uuid(3),status:'disabled'}]);
+ vi.spyOn(roleAdministration,'policyMatrix').mockResolvedValue({permissions:{},readOnly:true,readOnlyReason:'',snapshot:{policy_version:1,policies:[]},actions:[],environment:'TEST'});
+ const render=()=>view('account-members',()=>RealRoles({business}));render();await settle();
+ if(!business){expect(h.labels.mock.calls.every(([ids,enabled])=>!enabled&&ids.length===0)).toBe(true);click(render(),'预览受影响用户');}
+ const tree=render();expect(h.labels).toHaveBeenLastCalledWith([user.id],true);expect(html(tree)).toContain('已授权登录成员');expect(html(tree)).toContain(user.id);
+ expect(h.labels.mock.calls.flatMap(([ids])=>ids)).not.toContain(uuid(3));
+ h.names.clear();expect(html(render())).toContain('账号不可用 · '+user.id.slice(0,8));
 });
