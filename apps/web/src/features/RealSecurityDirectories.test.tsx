@@ -2,13 +2,16 @@ import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
+import type {AccountLabel} from '../data/account-labels';
 import {DataError,HttpResponseError} from '../data/contracts';
 import {securityDirectory,type Organization} from '../data/security-directory';
+import {securityMetadata} from '../data/security-metadata';
 import {Button,Checkbox,Input,Modal,Select,Status,Table} from '../ui/components';
 import {DirectoryPaging,HumanBindingDirectory,HumanCommandDialog,HumanDetail,HumanDirectory,OrganizationCommandDialog,OrganizationDirectory,ProviderDirectory,RealSecurityDirectories} from './RealSecurityDirectories';
 import {HumanProfilePanel,RealOrganizationMetadataEditor} from './RealSecurityMetadataEditors';
 
-const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,read:undefined as undefined|{data?:unknown;loading:boolean;error?:string},callbacks:[] as (()=>Promise<unknown>)[],reload:vi.fn()}));
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,read:undefined as undefined|{data?:unknown;loading:boolean;error?:string},callbacks:[] as (()=>Promise<unknown>)[],reload:vi.fn(),labels:vi.fn<(ids:readonly string[],enabled?:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useEffect:()=>undefined,useSyncExternalStore:(_subscribe:unknown,snapshot:()=>unknown)=>snapshot()}));
 vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:(read:()=>Promise<unknown>)=>{h.callbacks.push(read);return {...(h.read??{data:[],loading:false}),reload:h.reload};}}));
 vi.mock('../ui/router',()=>({Link:({href,children}:{href:string;children:ReactNode})=><a href={href}>{children}</a>}));
@@ -21,8 +24,18 @@ function confirm(node:ReactNode){const box=elements(node).find(row=>row.type===C
 function input(node:ReactNode,index:number,value:string){const field=elements(node).filter(row=>row.type===Input)[index];(field.props.onChange as (event:unknown)=>void)({target:{value}});}
 function deferred<T>(){let resolve!:(value:T)=>void;let reject!:(value:unknown)=>void;const promise=new Promise<T>((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
 async function flush(){for(let i=0;i<6;i++)await Promise.resolve();}
-beforeEach(()=>{h.slots=[];h.cursor=0;h.read=undefined;h.callbacks=[];h.reload.mockClear();accessToken.accept('synthetic-ui',600);});
+beforeEach(()=>{h.slots=[];h.cursor=0;h.read=undefined;h.callbacks=[];h.reload.mockClear();h.labels.mockReset().mockReturnValue(new Map());accessToken.accept('synthetic-ui',600);});
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();accessToken.clear();});
+it('shows a read Human account name while keeping the directory route on its stable ID',()=>{
+ const profile=vi.spyOn(securityMetadata,'profile');
+ const user={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time};h.read={loading:false,data:[user]};
+ h.labels.mockReturnValue(new Map([[id,{platform_user_id:id,status:'available',username:'Synthetic login 用户'}]]));
+ const node=HumanDirectory(),read=elements(node).find(row=>typeof row.props.children==='function')!;
+ const html=renderToStaticMarkup((read.props.children as (data:unknown)=>ReactNode)([user]));
+ expect(html).toContain('Synthetic login 用户');expect(html).toContain('href="/security/users/'+id+'"');expect(html).toContain(id);
+ expect(h.labels).toHaveBeenCalledWith([id],true);
+ expect(h.callbacks).toHaveLength(1);expect(profile).not.toHaveBeenCalled();
+});
 it('shows authorized pages only, and disables next at the authorized-result horizon without source counts',()=>{
  const items=Array.from({length:50},(_,index)=>index);
  let html=renderToStaticMarkup(<DirectoryPaging page={{items,next_offset:50}} offset={0} onNext={()=>undefined}/>);expect(html).toContain('已授权结果尚未读完');expect(html).toContain('授权结果起点');expect(html).toMatch(/aria-busy="false">下一窗口/);expect(html).not.toMatch(/源窗口|源目录|共 0/);
@@ -122,4 +135,56 @@ it('renders verified organization status as Chinese without rewriting names or r
 });
 it.each([['permission_denied','操作未完成，请核对当前状态（错误码：permission_denied）'],['当前权限已变化','当前权限已变化']])('formats only the final known-rejection message %s and retains the original error and draft',async(message,display)=>{
  const reason=new HttpResponseError(403,'permission',message),save=vi.spyOn(securityDirectory,'createOrganization').mockRejectedValue(reason),{view,onSaved}=createDialog();input(view(),0,'保留名称');input(view(),1,'RAW');confirm(view());click(view(),'确认提交');await flush();expect(renderToStaticMarkup(view())).toContain(display);expect(elements(view()).filter(row=>row.type===Input).map(row=>row.props.value)).toEqual(['保留名称','RAW']);expect(reason.message).toBe(message);expect(reason.status).toBe(403);expect(save).toHaveBeenCalledExactlyOnceWith('保留名称','RAW');expect(onSaved).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).not.toContain('结果待核实');
+});
+it.each(['missing','unavailable'])('keeps Human routes and full IDs when the account label is %s',mode=>{
+ const user={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time};h.read={loading:false,data:[user]};
+ if(mode==='unavailable')h.labels.mockReturnValue(new Map([[id,{platform_user_id:id,status:'unavailable',username:null}]]));
+ const read=elements(HumanDirectory()).find(row=>typeof row.props.children==='function')!;
+ const html=renderToStaticMarkup((read.props.children as (data:unknown)=>ReactNode)([user]));
+ expect(html).toContain('账号不可用 · '+id.slice(0,8));expect(html).toContain(id);expect(html).toContain('href="/security/users/'+id+'"');
+});
+it.each([{loading:true},{loading:false},{loading:false,error:'403'},{loading:false,data:{id,principal_kind:'service'}}])('does not query labels from a route before a successful Human read: %j',state=>{
+ h.read=state;const node=HumanDetail({id});expect(h.labels).toHaveBeenCalledExactlyOnceWith([],false);
+ expect(elements(node).find(row=>row.type===HumanProfilePanel)?.props.userId).toBe(id);
+});
+it('renders a verified Human label independently of the profile panel and clears it on invalidation',()=>{
+ const user={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time};h.read={loading:false,data:user};
+ const labels=new Map<string,AccountLabel>([[id,{platform_user_id:id,status:'available',username:'Verified account'}]]);h.labels.mockReturnValue(labels);
+ const view=()=>{h.cursor=0;return HumanDetail({id});};let node=view();const profile=elements(node).find(row=>row.type===HumanProfilePanel)!;
+ const read=elements(node).find(row=>typeof row.props.children==='function')!;
+ const html=renderToStaticMarkup((read.props.children as (data:unknown)=>ReactNode)(user));expect(html).toContain('Verified account');expect(html).toContain(id);
+ expect(h.labels).toHaveBeenLastCalledWith([id],true);expect(profile.props).toMatchObject({userId:id,parentReadable:true,enabled:true});
+ const binding=elements(node).find(row=>typeof row.type==='function'&&row.type.name==='BindingWindow')!;expect(binding.props.labels).toBe(labels);
+ h.read={loading:true};node=view();expect(h.labels).toHaveBeenLastCalledWith([],false);
+ const pending=elements(node).find(row=>row.type===HumanProfilePanel)!;expect(pending.key).toBe(profile.key);expect(pending.props).toMatchObject({userId:id,parentReadable:false,enabled:false});
+});
+it('reuses the parent Human label in binding facts without rewriting provider, binding or external subject IDs',()=>{
+ const user={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time};h.read={loading:false,data:[user]};
+ const labels=new Map<string,AccountLabel>([[id,{platform_user_id:id,status:'available',username:'Binding account'}]]);h.labels.mockReturnValue(labels);
+ const view=()=>{h.cursor=0;return HumanBindingDirectory();};const read=elements(view()).find(row=>typeof row.props.children==='function')!;
+ const selection=(read.props.children as (data:unknown)=>ReactNode)([user]),option=elements(selection).find(row=>row.type==='option'&&row.props.value===id)!;
+ expect(renderToStaticMarkup(option)).toContain('Binding account · '+id+' · 启用');expect(option.props.value).toBe(id);
+ (elements(selection).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:id}});
+ const child=elements(view()).find(row=>typeof row.type==='function'&&row.type.name==='BindingWindow')!;expect(child.props.labels).toBe(labels);
+ const record={id:other,platform_user_id:id,identity_provider_id:third,subject:'External/subject',status:'active',created_at:time,unbound_at:null};
+ h.slots=[];h.read={loading:false,data:{items:[record],next_offset:null}};h.labels.mockClear();
+ const bindingView=()=>{h.cursor=0;return (child.type as (props:typeof child.props)=>ReactNode)(child.props);};
+ const bindingRead=elements(bindingView()).find(row=>typeof row.props.children==='function')!;
+ const table=elements((bindingRead.props.children as (data:unknown)=>ReactNode)(h.read.data)).find(row=>row.type===Table)!;
+ const columns=table.props.columns as {key:string;render:(row:typeof record)=>ReactNode}[];
+ (columns.find(row=>row.key==='binding')!.render(record) as ReactElement<{onClick:()=>void}>).props.onClick();
+ const html=renderToStaticMarkup(bindingView());expect(html).toContain('Binding account');expect(html).toContain(id);expect(html).toContain(other);expect(html).toContain(third);expect(html).toContain('External/subject');
+ expect(h.labels).not.toHaveBeenCalled();
+});
+it('labels a known Human command while preserving the exact stable-ID mutation and receipt',async()=>{
+ const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},saved={...user,status:'disabled' as const};
+ const save=vi.spyOn(securityDirectory,'setUserStatus').mockResolvedValue(saved),onSaved=vi.fn();
+ h.labels.mockReturnValue(new Map([[id,{platform_user_id:id,status:'available',username:'Command account'}]]));
+ const view=()=>{h.cursor=0;return HumanCommandDialog({user,onClose:vi.fn(),onSaved});};const html=renderToStaticMarkup(view());expect(html).toContain('Command account');expect(html).toContain(id);expect(h.labels).toHaveBeenLastCalledWith([id],true);
+ (elements(view()).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});confirm(view());click(view(),'确认提交');await flush();
+ expect(save).toHaveBeenCalledExactlyOnceWith(id,'disabled');expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+ h.slots=[];h.cursor=0;h.labels.mockClear();HumanCommandDialog({onClose:vi.fn(),onSaved});expect(h.labels).toHaveBeenCalledExactlyOnceWith([],false);
+});
+it('does not ask for Human labels on provider or organization pages',()=>{
+ h.read={loading:false,data:{items:[],next_offset:null}};ProviderDirectory();h.slots=[];h.cursor=0;OrganizationDirectory();expect(h.labels).not.toHaveBeenCalled();
 });
