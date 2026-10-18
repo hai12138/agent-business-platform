@@ -46,3 +46,7 @@ export function adminError(value:string):string{
  const wrapped=/^(?:Error|DataError): ([A-Za-z_][A-Za-z0-9_.:-]*)$/.exec(value);
  return userError(wrapped?wrapped[1]:value);
 }
+
+const dashboardTaskStates:Readonly<Record<string,string>>={unclaimed:'待领取',assigned:'已分配',in_progress:'处理中',completed:'已完成',cancelled:'已取消',intervention_required:'需人工介入'};
+export function adminDashboardTaskState(value:unknown):string{return label(value,dashboardTaskStates);}
+export function adminGovernanceValue(domain:string,value:unknown):string{return domain==='channel_fallback'?label(value,{'认证 H5':'认证移动端'}):String(value??'—');}

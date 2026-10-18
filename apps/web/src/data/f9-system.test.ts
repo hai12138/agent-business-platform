@@ -15,5 +15,5 @@ it('governance rejects lower-level weakening and stores a new preview revision',
   const service=setup();const policy=await service.get('policies','governance1');
   await expect(saveGovernanceDraft(policy,{...policy.fields,anonymous_access:'允许'},'调整',service)).rejects.toThrow('边界');
   const draft=await saveGovernanceDraft(policy,{...policy.fields,runtime_concurrency:1},'调整并发',service);
-  expect(draft.status).toBe('Draft');expect(await service.get('policies','governance1')).toEqual(policy);
+  expect(draft.status).toBe('Draft');expect(draft.fields.channel_fallback).toBe('认证 H5');expect(draft.description).toBe('调整并发');expect((await service.list('audit')).find(row=>row.fields.target===draft.id)).toMatchObject({name:'policy.revision.created',status:'success',fields:{effective_changed:false}});expect(await service.get('policies','governance1')).toEqual(policy);
 });
