@@ -63,9 +63,10 @@ class AccountHTTPSConnection(http.client.HTTPSConnection):
         answers = self._deadline.resolve(
             lambda: socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
         )
-        # A single numeric address, without hidden connect retries or proxy handling.
-        family, kind, protocol, _, address = next(
-            row for row in answers if row[0] in (socket.AF_INET, socket.AF_INET6)
+        # Prefer IPv4 when both exist; select only once, with no connect fallback/retry.
+        family, kind, protocol, _, address = min(
+            (row for row in answers if row[0] in (socket.AF_INET, socket.AF_INET6)),
+            key=lambda row: row[0] != socket.AF_INET,
         )
         expected = ipaddress.ip_address(address[0])
         raw = socket.socket(family, kind, protocol)

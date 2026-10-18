@@ -37,7 +37,9 @@ class Deadline:
 @pytest.fixture
 def wire(monkeypatch: pytest.MonkeyPatch) -> Any:
     deadline = Deadline()
-    state = SimpleNamespace(deadline=deadline, failure="", contexts=[], sockets=[])
+    state = SimpleNamespace(
+        deadline=deadline, failure="", contexts=[], sockets=[], peer="127.0.0.1"
+    )
 
     class Socket:
         def __init__(self, name: str) -> None:
@@ -50,7 +52,7 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> Any:
                 raise OSError("synthetic")
 
         def getpeername(self) -> tuple[str, int]:
-            return ("127.0.0.2" if state.failure == "peer" else "127.0.0.1", 19445)
+            return ("127.0.0.2" if state.failure == "peer" else state.peer, 19445)
 
         def do_handshake(self) -> None:
             deadline.events.append("handshake")
@@ -111,6 +113,40 @@ def test_failure_closes_owned_sockets_without_retry(wire: Any, failure: str) -> 
     assert all(sock.closed for sock in wire.sockets)
     assert sum(isinstance(e, tuple) and e[0] == "connect" for e in wire.deadline.events) == 1
     assert connection.sock is None
+
+
+@pytest.mark.parametrize("mode", ["dual", "ipv6_only", "failure"])
+def test_one_deterministic_address_without_connect_fallback(
+    wire: Any, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    ipv6 = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 19445, 0, 0))
+    ipv4 = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 19445))
+    answers = [ipv6] if mode == "ipv6_only" else [ipv6, ipv4]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_k: answers)
+    families = []
+    create_socket = socket.socket
+
+    def create(family: int, kind: int, protocol: int) -> Any:
+        families.append(family)
+        return create_socket(family, kind, protocol)
+
+    monkeypatch.setattr(socket, "socket", create)
+    wire.peer = "::1" if mode == "ipv6_only" else "127.0.0.1"
+    connection = AccountHTTPSConnection(
+        "localhost", 19445, wire.deadline, context=account_tls_context()
+    )
+    if mode == "failure":
+        wire.failure = "connect"
+        with pytest.raises(OSError):
+            connection.connect()
+    else:
+        connection.connect()
+    assert families == [socket.AF_INET6 if mode == "ipv6_only" else socket.AF_INET]
+    expected = ipv6[4] if mode == "ipv6_only" else ipv4[4]
+    assert [event for event in wire.deadline.events if isinstance(event, tuple)
+            and event[0] == "connect"] == [("connect", expected)]
+    assert wire.deadline.events.count("dns") == 1
+    connection.close()
 
 
 def test_keylog_rejected_before_context_and_tunnel_before_dns(
