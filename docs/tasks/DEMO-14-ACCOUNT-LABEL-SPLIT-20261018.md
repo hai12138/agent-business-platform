@@ -30,17 +30,19 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | DEMO-14A | 新 `api/account_labels/__init__.py`、`domain.py`、`service.py`；新 `tests/test_account_label_service.py` | 闭集纯投影与可替换端口；Human/self/逐项授权、先整批检查、拒绝零外部调用 |
 | DEMO-14Q | 本拆卡记录与 AUTOPILOT，共 2 路径 | 仅预算规划；C/D/F1 在实现前细分，保留全部检查与权限边界 |
 | DEMO-14B | 新 `api/persistence/account_label_repository.py`；新 `tests/test_account_label_repository.py`、`test_account_label_postgres.py` | 参数化只读平台 SQL；唯一受信绑定、停用/解绑/跨类型/歧义失败，原身份事实不变 |
+| DEMO-14Q2 | 本拆卡记录与 AUTOPILOT，共 2 路径 | 剩余预算细分；E/F2 在实现前分卡，保留完整测试与权限边界 |
 | DEMO-14C1 | 新 `api/account_labels/connection.py`；新 `tests/test_account_label_connection.py` | 固定可信目的地、有界 DNS、数值地址连接及正常 TLS；复用既有 NetworkDeadline，连接/握手/响应头共享绝对期限 |
 | DEMO-14C2 | 新 `api/account_labels/transport.py`；新 `tests/test_account_label_transport.py` | 使用 C1；固定目的地相对路径、禁重定向/代理/重试；JSON/编码/大小/慢正文/重复键负例及关闭连接 |
 | DEMO-14D1 | 新 `api/account_labels/keycloak.py`；新 `tests/test_account_label_keycloak.py` | 一个 token 及每目标一个 lookup 共用整批五秒；精确 IdP ID/启用/Human、username 原样、附加字段丢弃 |
 | DEMO-14D2 | 新 `api/account_labels/configuration.py`；新 `tests/test_account_label_configuration.py` | 默认关闭、可信 issuer、私有闭集配置和凭据不泄露；使用既有安全文件读取，拒绝不安全 TLS 配置 |
-| DEMO-14E | 新 `api/account_labels/api.py`、`http.py`；现有 `api/authorization/http.py`、`api/main.py`；新 `tests/test_account_label_http.py`；现有 `tests/test_access_http_mount.py` | 闭集请求/响应、标准认证事务、no-store、无新平台 grant、原接口不变，默认关闭可用性清晰 |
+| DEMO-14E1 | 新 `api/account_labels/api.py`、`http.py`；现有 `api/authorization/http.py`；新 `tests/test_account_label_http.py` | 闭集请求/响应、标准认证事务、整批授权、no-store 与有界错误；真实中间件组合负例，无新 grant |
+| DEMO-14E2 | 现有 `api/main.py`、`tests/test_access_http_mount.py`、`tests/test_account_label_http.py` | 生产/开发应用装配、挂载路径、同一授权对象；未配置来源与默认关闭 reader 的可用性区分，原接口不变 |
 
 不修改 AuthenticationVerifier、Subject、已有连接/安全锁实现、迁移、权限 catalog 或 bootstrap。
 源码与测试在同卡交付；数据库或浏览器环境不可用时明确记录，不把合成证据当真实通过。
 挂载前覆盖完整负面矩阵和配置关闭路径；未通过必需读取边界测试不得启用。
 
-## 前端卡（14E 合入后，顺序依赖）
+## 前端卡（14E2 合入后，顺序依赖）
 
 `src/` 表示 `apps/web/src/`；下表现有测试扩展名已核查，新文件特别标明。
 
@@ -48,7 +50,8 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | --- | --- | --- |
 | DEMO-14F1A | 新 `src/data/account-labels.ts`、`.test.ts` | 严格 DTO/请求集合对应、Unicode 原样、有界批次、跨会话成功/失败响应隔离，不持久化或扫描 profile |
 | DEMO-14F1B | 新 `src/ui/use-account-labels.ts`、`.test.tsx` | 使用 F1A；稳定 ID 集合、顺序批次、会话/权限变化清空、退出/卸载/晚响应、无失败轮询或拒绝项探测 |
-| DEMO-14F2 | `src/ui/AppShell.tsx`、`AppShell.logout.test.tsx`；`src/features/RealUserRuntime.tsx`、`.test.tsx`；`RealRoleViews.tsx`、`RoleDisplay.test.tsx` | 当前 Human 顶栏、角色成员/分配/影响；Service 不查询 Human 标签，角色权限不自动赋予成员账号读取权 |
+| DEMO-14F2A | `src/ui/AppShell.tsx`、`AppShell.logout.test.tsx`；`src/features/RealUserRuntime.tsx`、`.test.tsx` | 当前 Human 顶栏和当前用户；保留会话类型/代际，Service 与预览不查询 Human 标签，退出和晚响应隔离 |
+| DEMO-14F2B | `src/features/RealRoleViews.tsx`、`RoleDisplay.test.tsx` | 角色成员/分配/影响的已知 Human 标签与失败回退；角色权限不自动赋予成员账号读取权，提交仍为稳定 ID |
 | DEMO-14F3 | `src/features/RealSecurityDirectories.tsx`、`.test.tsx` | 人员目录/详情/人员选择；保留 UUID 搜索、原命令和 profile 独立权限；不改 IdP subject/provider/binding ID 标签 |
 | DEMO-14F4 | `src/features/RuntimeInteraction.tsx`、`.test.tsx`；`ConversationActionPanel.tsx`、`.test.ts`；`RealBusinessPublication.tsx`、`.test.tsx` | 只替换原 eligible_target_ids 文案，显式 option value=UUID；确认/提交/恢复及资格断言保持 |
 | DEMO-14F5 | `src/features/RealRuntime.tsx`、`.test.tsx`；`RealAgentDetail.tsx`、`.test.tsx`；`RealAgentRuntimeTest.tsx`、`.test.tsx` | Human 申请人/创建人/冻结人/受众标签；受众配置中的原 user_ids/role_ids 和角色标签保持 |
@@ -98,3 +101,10 @@ engine_unavailable 保留 503；普通拒绝安全 403；数据库失败不隐�
 先红：仓储模块缺失导致两个测试文件收集失败；后绿：12 项单元测试通过，7 项专用数据库测试未配置而跳过。
 根目录完整 ruff 检查仍为原 9 条问题，新文件无新增；mypy 3 文件通过。夹具只复用，不注册新插件。
 本卡未挂载、未设置 DSN、未启动或访问真实数据库/IdP；原 gate、合入与实际数据库证据另行记录。
+
+## DEMO-14Q2 预算细分
+
+在相关实现前按既有装配与页面测试核对剩余预算：E 预计 330–420 行，F2 约 270–360 行。
+将其分别拆为 E1/E2 与 F2A/F2B；其余 F3–F8 保持原范围。完整授权、会话竞态、
+默认关闭与原请求载荷断言均保留；不重排无关源码，不减少测试以迁就预算。
+本卡只更新规划，无 API、UI、权限、契约或部署变化。
