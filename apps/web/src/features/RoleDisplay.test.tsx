@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ChangeEvent, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AccessService, accessToken, type AccessAction, type PolicyInput } from '../data/access';
+import { access, AccessService, accessToken, type AccessAction, type PolicyInput } from '../data/access';
 import { DataError, type Module, type RecordModel } from '../data/contracts';
 import { roleAdministration } from '../data/role-administration';
 import { RolePolicyEditorService, rolePolicyEditor } from '../data/role-policy-editor';
@@ -9,7 +9,7 @@ import { platform } from '../data/service';
 import { Button, Checkbox, Field, Input, Select, Table, Textarea } from '../ui/components';
 import { GranularRolePolicyEditor } from './GranularRolePolicyEditor';
 import { PermissionTreeEditor } from './PermissionTreeEditor';
-import { RealRoleEditor, RealRoles } from './RealRoleViews';
+import { RealRoleAssignment, RealRoleEditor, RealRoles } from './RealRoleViews';
 import { RoleDisableImpact } from './RoleDisableImpact';
 import { RoleEditor } from './RoleEditor';
 import { RoleAssignment, Roles } from './SecurityActions';
@@ -145,4 +145,30 @@ it('keeps unknown catalog labels raw and displays pure granular errors without r
   vi.mocked(rolePolicyEditor.save).mockRejectedValue(error);click(s.render(),'预览精确变更');check(s.render(),'已逐条确认资源、动作、效果、环境与数据范围');click(s.render(),'保存精确策略');await settle();expect(html(s.render())).toContain(error.message==='POLICY_UNKNOWN'?'操作未完成，请核对当前状态（错误码：POLICY_UNKNOWN）':String(error));expect(s.writes).toHaveLength(0);check(s.render(),'放弃当前草稿并重新读取策略');click(s.render(),'重新读取策略');await settle();
  }
  const load=vi.mocked(rolePolicyEditor.load),review=await load(role);load.mockResolvedValue({...review,snapshot:{...review.snapshot,policies:[{...review.snapshot.policies[0],resource_type:'constructor',action:'__proto__',environment:'TEST_custom'}]}});check(s.render(),'放弃当前草稿并重新读取策略');click(s.render(),'重新读取策略');await settle();const tree=s.render();expect(html(tree)).toContain('constructor / __proto__ · 目录中已不可用');expect(find<Parameters<typeof Select>[0]>(field(tree,'资源与动作 1'),Select).props.value).toBe('constructor/__proto__');expect(find<Parameters<typeof Input>[0]>(field(tree,'环境 1'),Input).props.value).toBe('TEST_custom');expect(s.writes).toHaveLength(0);
+});
+
+function presetRole(){Object.assign(role,{source:'api',name:'Access Control Administrator',description:'Explicit bounded access administration; no Business authority',fields:{...role.fields,code:'platform_access_administrator'}});return role;}
+it('shows preset labels in the real catalog and details while searching Chinese, original names and exact codes',async()=>{
+ presetRole();const before=structuredClone(role);vi.spyOn(roleAdministration,'assignments').mockResolvedValue([]);vi.spyOn(roleAdministration,'policyMatrix').mockResolvedValue({permissions:{},readOnly:true,readOnlyReason:'',snapshot:{policy_version:1,policies:[]},actions:[],environment:'TEST'});
+ const render=()=>view('localized-catalog',()=>RealRoles({business:false}));render();await settle();
+ const markup=html(render());expect(markup).toContain('<strong>访问控制管理员</strong>');expect(markup).toContain('<h2>访问控制管理员</h2>');expect(markup).toContain('明确范围内的访问权限管理；不包含业务办理权限。');expect(markup).not.toContain(role.name);expect(markup).not.toContain(role.description);
+ for(const query of ['访问控制管理员',role.name,String(role.fields.code),'absent-role']){
+  find<Parameters<typeof Input>[0]>(render(),Input,props=>props['aria-label']==='搜索角色').props.onChange?.({target:{value:query}} as ChangeEvent<HTMLInputElement>);
+  expect(elements(render()).filter(item=>item.type==='button'&&String(item.props.className).startsWith('role-choice'))).toHaveLength(query==='absent-role'?0:1);
+ }
+ expect(role).toEqual(before);
+});
+it('localizes read-only editor and granular headings without changing the role or lifecycle payload',async()=>{
+ presetRole();const before=structuredClone(role),lifecycle=vi.spyOn(roleAdministration,'lifecycle').mockResolvedValue(role);
+ const tree=view('localized-editor',()=>RealRoleEditor({business:false,record:role,onClose:vi.fn(),onSaved:vi.fn()}));
+ expect(find<Parameters<typeof Input>[0]>(field(tree,'角色名称'),Input).props).toMatchObject({readOnly:true,value:'访问控制管理员'});
+ expect(find<Parameters<typeof Textarea>[0]>(field(tree,'职责说明'),Textarea).props).toMatchObject({readOnly:true,value:'明确范围内的访问权限管理；不包含业务办理权限。'});
+ expect(find<Parameters<typeof Input>[0]>(field(tree,'稳定角色编码'),Input).props.value).toBe(role.fields.code);await submit(tree);expect(lifecycle).toHaveBeenCalledExactlyOnceWith(role,'enabled');
+ const s=policyService();s.render();await settle();expect(html(s.render())).toContain('访问控制管理员 · '+role.id);expect(s.writes).toEqual([]);expect(role).toEqual(before);
+});
+it('uses the preset Chinese label in batch selection and results while assigning the original role',async()=>{
+ presetRole();const before=structuredClone(role);vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='platform-roles'?[role]:[]);vi.spyOn(roleAdministration,'users').mockResolvedValue([user]);vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
+ const assign=vi.spyOn(roleAdministration,'assign').mockResolvedValue([{roleId:role.id,userId:user.id,status:'assigned'}]),render=()=>view('localized-assignment',()=>RealRoleAssignment({onSaved:vi.fn()}));
+ render();await settle();click(render(),'批量赋角色');await settle();check(render(),user.name);check(render(),'访问控制管理员 · 平台角色');await click(render(),'确认追加分配');await settle();
+ expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(render())).toContain('访问控制管理员');expect(html(render())).not.toContain(role.name);expect(role).toEqual(before);
 });

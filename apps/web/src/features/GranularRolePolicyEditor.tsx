@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { adminAction, adminEffect, adminEnvironment, adminError, adminResource } from '../data/admin-display';
 import { accessToken, type DataScope, type PolicyInput, type RolePolicies } from '../data/access';
 import type { RecordModel } from '../data/contracts';
+import { roleDisplay } from '../data/role-display';
 import { rolePolicyEditor, RolePolicyConflict, validateRolePolicyInputs, type RolePolicyReview } from '../data/role-policy-editor';
 import { useAccessGrant } from '../ui/access';
 import { Alert, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Skeleton, Table, Textarea } from '../ui/components';
@@ -96,7 +97,7 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
   }
   return <Modal open title="精细编辑权限策略" width={1000} dismissible={!busy} onClose={onClose}>
     {!sessionCurrent ? <Alert tone="amber">登录身份已改变；原策略草稿已隔离，请关闭后重新读取。</Alert> : <div className="stack">
-      <p>{role.name} · {role.id} · 策略版本 {review?.snapshot.policy_version ?? '待读取'}</p>
+      <p>{roleDisplay(role).name} · {role.id} · 策略版本 {review?.snapshot.policy_version ?? '待读取'}</p>
       <Alert>逐条配置平台控制面权限。当前主体所有使用服务端所有者事实；组织成员身份不授予动作。允许与明确拒绝均完整保留，匹配的明确拒绝优先。保存不分配角色成员。</Alert>
       {error && <div ref={errorFocus} tabIndex={-1}><Alert tone="red">{adminError(error)}</Alert></div>}
       {loading ? <Skeleton/> : review ? <>
