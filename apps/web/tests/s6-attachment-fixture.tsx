@@ -9,6 +9,7 @@ import '../src/ui/motion.css';
 import '../src/ui/workspaces.css';
 import '../src/ui/responsive.css';
 const id=(n:number)=>'a6600000-0000-4000-8000-'+String(n).padStart(12,'0');
+accessToken.accept('synthetic-attachment-browser-only',3600);
 const original=window.fetch.bind(window),now='2026-10-05T00:00:00Z';
 type Row=Record<string,unknown>;
 const state=JSON.parse(sessionStorage.getItem('fixture.attachment.server')??'{"files":{},"rows":[],"receipts":{},"calls":[]}') as {files:Record<string,Row>;rows:Row[];receipts:Record<string,Row>;calls:Row[]};
@@ -17,10 +18,22 @@ Object.assign(window,{attachmentFixture:fixture});
 const save=()=>sessionStorage.setItem('fixture.attachment.server',JSON.stringify(state));
 window.fetch=async(input,init)=>{
  const url=new URL(String(input),window.location.origin);if(!url.pathname.startsWith('/api/v1/'))return original(input,init);
- const path=url.pathname.slice('/api/v1'.length),method=init?.method??'GET',body=init?.body?JSON.parse(String(init.body)):{};
+ const path=url.pathname.slice('/api/v1'.length),method=init?.method??'GET',body=init?.body?path==='/platform-user-account-labels'?String(init.body):JSON.parse(String(init.body)):{};
  state.calls.push({path,method});save();
  if(path==='/access/session')return Response.json({subject_id:fixture.otherActor?id(9):id(1),subject_type:'human',policy_version:1});
- if(fixture.revoked)return Response.json({}, {status:403});
+ const accountHeaders={'Cache-Control':'no-store','Pragma':'no-cache'};
+ if(fixture.revoked)return Response.json(path==='/platform-user-account-labels'?{code:'permission_denied'}:{}, {status:403,...(path==='/platform-user-account-labels'?{headers:accountHeaders}:{})});
+ if(path==='/platform-user-account-labels'){
+   const ids=url.searchParams.getAll('user_id');
+   const valid=method==='GET'&&init?.body==null&&ids.length>=1&&ids.length<=10
+     &&new Set(ids).size===ids.length&&[...url.searchParams.keys()].every(key=>key==='user_id')
+     &&ids.every(value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value));
+   if(!valid)return Response.json({code:'invalid_request'},{status:422,headers:accountHeaders});
+   if(ids.some(value=>![id(1),id(9)].includes(value)))return Response.json({code:'permission_denied'},{status:403,headers:accountHeaders});
+   return Response.json({items:ids.map(platform_user_id=>({platform_user_id,
+     username:platform_user_id===id(1)?'Synthetic attachment owner':'Synthetic attachment applicant',status:'available'}))},
+     {headers:accountHeaders});
+ }
  if(/^\/conversations\/[\w-]+$/.test(path))return Response.json({id:path.split('/')[2],owner_id:id(1),agent_id:id(4),mode:'runtime',status:'active',channel:'web',title:'附件验证会话',revision:fixture.revision});
  if(path.endsWith('/messages'))return Response.json([]);
  if(path==='/content-capabilities')return Response.json({media_types:['text/plain','text/markdown'],file_max_bytes:2097152,request_max_bytes:3145728,stored_bytes_limit:67108864,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[]});

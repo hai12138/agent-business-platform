@@ -16,7 +16,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin), 'isolated loopback server req
 const runId = (backend ? 'real-api-' : 'transport-') + new Date().toISOString().replace(/[^0-9]/g, '') + '-' + randomUUID().slice(0, 8);
 const evidence = path.join(root, '.local', 'test-lifecycle-browser', runId);
 const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-const sourceSnapshot = () => Object.fromEntries(git(['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web', 'tools/frontend-test-lifecycle-browser.cjs', 'tools/frontend-mixed-conversation-browser.cjs', 'pnpm-lock.yaml']).split(/\r?\n/).filter(Boolean).map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
+const sourceSnapshot = () => Object.fromEntries(git(['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web', 'tools/frontend-test-lifecycle-browser.cjs', 'tools/frontend-mixed-conversation-browser.cjs', 'pnpm-lock.yaml']).split(/\r?\n/).filter(file => file && file !== 'apps/web/node_modules' && !file.startsWith('apps/web/node_modules/')).map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
 function artifactSnapshot(directory) {
   if (!fs.existsSync(directory)) return null;
   const entries = [];
@@ -30,6 +30,18 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 async function screenshot(page, name) { const file = name + '.png'; await page.screenshot({ path: path.join(evidence, file), fullPage: true }); result.screenshots.push(file); }
 async function state(page) { return page.evaluate(() => window.testLifecycleFixture.snapshot()); }
 async function fault(page, path, method, kind) { await page.evaluate(value => window.testLifecycleFixture.fault(value.path, value.method, value.kind), { path, method, kind }); }
+const syntheticAccount = 'Synthetic lifecycle login';
+async function savedAccounts(page, actor) {
+  for (const prefix of ['访问对象：', '测试环境受众：', '当前平台用户 ']) {
+    const row = page.locator('p').filter({ hasText: prefix });
+    await row.getByText(syntheticAccount, { exact: true }).waitFor();
+    assert((await row.innerText()).includes(actor), 'account display must retain the full Human ID');
+  }
+}
+async function settleRecoveryReads(page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal((await state(page)).calls.filter(row => row.path.startsWith('/platform-user-account-labels')).length, 0, 'recovery pages without eligible Human targets must not read accounts');
+}
 async function navigate(page, route) {
   await page.evaluate(route => { history.pushState({}, '', route); window.dispatchEvent(new PopStateEvent('popstate')); }, route);
 }
@@ -102,6 +114,11 @@ async function createAgent(page, ids) {
   await button(dialog, '取消').click();
   await button(page, '创建智能体').click();
   assert.equal(await dialog.getByRole('textbox', { name: '智能体名称', exact: true }).inputValue(), '生命周期页面验收 Agent');
+  if (!backend) {
+    const expected = '当前创建者 ' + syntheticAccount + ' · ' + ids.actor + '（不代表归属授权）';
+    await page.waitForFunction(value => [...document.querySelectorAll('input')].some(input => input.readOnly && input.value === value), expected);
+    assert.equal(await dialog.getByRole('textbox', { name: '归属管理员', exact: true }).inputValue(), expected);
+  }
   await button(dialog, '创建并进入装配').click();
   await page.getByRole('dialog', { name: '选择业务与版本', exact: true }).waitFor();
   ids.agent = new URL(page.url()).pathname.split('/')[2];
@@ -172,6 +189,7 @@ async function agentLifecycle(page, ids) {
   }
   await config.waitFor({ state: 'hidden' });
   await button(page, '确认提交智能体测试').waitFor();
+  if (!backend) await savedAccounts(page, ids.actor);
   if (backend) ids.configuration = result.apiResponses.filter(row => row.method === 'PUT' && row.path.endsWith('/runtime-configuration') && row.status < 300).at(-1)?.body.id;
   else {
     await button(page, '配置测试环境入口').click();
@@ -180,6 +198,9 @@ async function agentLifecycle(page, ids) {
     await config.getByText(/409/).waitFor();
     await button(config, '读取最新配置并保留输入').click();
     await config.getByText(/修订对比/).waitFor();
+    const latestPeople = config.locator('p').filter({ hasText: '已保存最新人员账号：' });
+    await latestPeople.getByText(syntheticAccount, { exact: true }).waitFor();
+    assert((await latestPeople.innerText()).includes(ids.actor));
     await button(config, '以最新修订重新确认').click();
     await button(config, '保存测试环境入口').click();
     await config.waitFor({ state: 'hidden' });
@@ -204,6 +225,7 @@ async function agentLifecycle(page, ids) {
     assert.equal(JSON.stringify(savedStorage).includes(input), false, 'test recovery must not persist input plaintext');
     await page.reload();
     await page.getByRole('textbox', { name: '测试输入', exact: true }).waitFor();
+    await savedAccounts(page, ids.actor);
     assert.equal(await page.getByRole('textbox', { name: '测试输入', exact: true }).inputValue(), '');
     await page.getByRole('textbox', { name: '测试输入', exact: true }).fill('不同输入应被阻断');
     await button(page, '核对同一测试申请').click();
@@ -398,6 +420,7 @@ async function actionStorageCase(browser, method, recoveryPath) {
     assert.equal((await page.evaluate(() => window.testLifecycleFixture.storageSnapshot())).marker, faultState.marker);
     assert.equal((await actionCalls()).length, 1, 'restoring storage must not submit automatically');
     if (recoveryPath !== 'reload') {
+      await settleRecoveryReads(page);
       const beforeCheck = (await state(page)).calls.length;
       await button(page, recoveryPath === 'marker' ? '重新核对原请求标识' : '重新核对当前目标').click();
       await page.getByText(/当前授权、修订或前置条件拒绝了请求/).waitFor({ state: 'hidden' });
@@ -542,6 +565,7 @@ async function taskActionRecoveryCase(browser, mode) {
       assert.equal(record.denied.effectCount, 1); assert.equal(record.denied.transportReply.status, 403); assert.equal(record.denied.transportReply.delivered, true);
       await assertUnproven(); await screenshot(page, label + '-authoritative-403');
       await page.evaluate(() => window.testLifecycleFixture.taskAccess({ denyReplay: false }));
+      await settleRecoveryReads(page);
       const beforeCheck = (await state(page)).calls.length;
       await button(page, '重新核对原请求标识').click();
       await page.getByText(/当前授权、修订或前置条件拒绝了请求/).waitFor({ state: 'hidden' });
@@ -585,6 +609,7 @@ async function main() {
     }
     assert(process.env.CHROME_EXECUTABLE, 'explicit isolated Chrome executable required');
     browser = await chromium.launch({ executablePath: process.env.CHROME_EXECUTABLE, headless: true });
+    result.browserVersion = browser.version();
     if (['storage', 'recovery', 'task-recovery'].includes(result.phase)) {
       assert(!backend, 'storage fault phase requires the isolated transport fixture');
       if (result.phase !== 'task-recovery') for (const method of ['getItem', 'removeItem']) for (const recoveryPath of ['same-page', 'reload']) await actionStorageCase(browser, method, recoveryPath);

@@ -35,15 +35,27 @@ let createdDraft: typeof agentDraft | undefined;
 let createRejected = false;
 const agentTestReady = new URLSearchParams(window.location.search).has('agent-test-ready') || window.location.pathname === '/testing' && new URLSearchParams(window.location.search).has('version');
 const testVersion = { id: other, agent_id: id, revision: 1, configuration: { ...agentDraft.configuration, model_policy: { resource_id: field, version: '1' }, publication_ids: [id] }, capabilities: [reference], integrity_hash: 'a'.repeat(64), actor_id: id, trace_id: id, frozen_at: now };
-const testConfiguration = { id: field, agent_id: id, agent_version_id: other, agent_hash: testVersion.integrity_hash, revision: 2, digest: 'b'.repeat(64), environment: 'TEST', policy: { channels: ['web', 'h5'] } };
+const testConfiguration = { id: field, agent_id: id, agent_version_id: other, agent_hash: testVersion.integrity_hash, revision: 2, digest: 'b'.repeat(64), environment: 'TEST', policy: { access: { kind: 'users', user_ids: [id] }, test_audience_user_ids: [id], channels: ['web', 'h5'] } };
 let testClaim = { id: createdId, configuration_id: field, configuration_revision: 2, configuration_digest: testConfiguration.digest, agent_id: id, agent_version_id: other, agent_hash: testVersion.integrity_hash, capabilities: [reference], model_evidence: { policy: testVersion.configuration.model_policy, pool: 'agent_runtime', task: 'intent_classification', environment: 'TEST', evidence_kind: 'test_adapter' }, model_evidence_hash: 'c'.repeat(64), environment: 'TEST', channel: 'h5', user_input: '读取当前事项', idempotency_key: 'retained-test-key', actor_id: id, trace_id: id, created_at: now, integrity_hash: 'd'.repeat(64) };
 const originalFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(String(input), window.location.origin);
   if (!url.pathname.startsWith('/api/v1/')) return originalFetch(input, init);
   const path = url.pathname.slice('/api/v1'.length) + url.search, method = init?.method ?? 'GET';
-  const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+  const accountLabels = url.pathname === '/api/v1/platform-user-account-labels';
+  const body = init?.body ? accountLabels ? String(init.body) : JSON.parse(String(init.body)) : undefined;
   calls.push({ path, method, body });
+  if (accountLabels) {
+    const ids = url.searchParams.getAll('user_id');
+    const headers = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
+    if (method !== 'GET' || init?.body != null || [...url.searchParams.keys()].some(key => key !== 'user_id')
+      || ids.length < 1 || ids.length > 10 || new Set(ids).size !== ids.length
+      || ids.some(value => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value))) {
+      return Response.json({ code: 'invalid_request' }, { status: 422, headers });
+    }
+    if (ids.some(value => value !== id)) return Response.json({ code: 'forbidden' }, { status: 403, headers });
+    return Response.json({ items: ids.map(platform_user_id => ({ platform_user_id, username: '合成门户账号', status: 'available' })) }, { headers });
+  }
   if (path === '/access/session') return Response.json({ subject_id: id, subject_type: 'human', policy_version: 1 });
   if (path.startsWith('/human-tasks?') || path === '/human-tasks') return Response.json({ items: [sharedTask], next_cursor: null });
   if (path === '/human-tasks/' + id + '/interaction') return Response.json({ task: sharedTask, summary: sharedSummary, node_name: '共享复核', fields: [], actions: [] });

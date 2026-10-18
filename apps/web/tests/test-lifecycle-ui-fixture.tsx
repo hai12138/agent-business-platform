@@ -79,6 +79,16 @@ window.fetch = async (input, init) => {
   const reply = (value: unknown, status = 200) => {
     if (path === '/business-capability-publications/candidates/' + ids.taskCandidate + '/action-tests' || path === '/human-tasks/' + ids.task + '/interaction') (state.taskResponses ??= []).push({ path, method, status, delivered: currentFault?.kind !== 'lost' });
     persist(); if (currentFault?.kind === 'lost') throw new TypeError('Synthetic committed write response lost'); return Response.json(value, { status }); };
+  if (path === '/platform-user-account-labels') {
+    const targets = url.searchParams.getAll('user_id');
+    if (method !== 'GET' || init?.body != null || targets.length < 1 || targets.length > 10
+      || new Set(targets).size !== targets.length || [...url.searchParams.keys()].some(key => key !== 'user_id')
+      || targets.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))) {
+      return reply({ code: 'invalid_account_request' }, 422);
+    }
+    if (targets.some(id => id !== ids.actor)) return reply({ code: 'account_labels_denied' }, 403);
+    return reply({ items: targets.map(platform_user_id => ({ platform_user_id, username: 'Synthetic lifecycle login', status: 'available' })) });
+  }
   if (path === '/access/session') return reply({ subject_id: ids.actor, subject_type: 'human', policy_version: 1 });
   if (path === '/agents' && method === 'GET') return reply(state.draft ? [state.draft] : []);
   if (path === '/agents' && method === 'POST') {

@@ -20,20 +20,22 @@ async function main() {
   // Never take over an occupied port or stop an existing server.
   await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen({ host: '127.0.0.1', port, exclusive: true }, () => probe.close(resolve)); });
   fs.mkdirSync(evidence, { recursive: true });
+  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const sourcePaths = git(['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web', 'tools/frontend-s5-remediation-fixture-browser.cjs', 'pnpm-lock.yaml']).split(/\r?\n/).filter(file => file && file !== 'apps/web/node_modules' && !file.startsWith('apps/web/node_modules/'));
+  const sourceHashes = Object.fromEntries(sourcePaths.map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITE_')));
   const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'tests/s5-remediation-vite.config.ts', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: path.join(root, 'apps', 'web'), env: { ...env, VITE_DATA_MODE: 'mock' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let serverLog = '';
   server.stdout.on('data', chunk => { serverLog += chunk; }); server.stderr.on('data', chunk => { serverLog += chunk; });
   let browser;
-  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  const sourcePaths = git(['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web', 'tools/frontend-s5-remediation-fixture-browser.cjs', 'pnpm-lock.yaml']).split(/\r?\n/).filter(Boolean);
-  const sourceHashes = Object.fromEntries(sourcePaths.map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
   const result = { runId, boundary: 'PUBLIC_UI_SERVICE_TRANSPORT_DOUBLE_ONLY', head: git(['rev-parse', 'HEAD']), dirtyPaths: git(['status', '--short']), sourceHashes, node: process.version, platform: process.platform, architecture: process.arch, formalApi: 'NOT_USED', gateway: 'NOT_USED', oidc: 'NOT_USED', serverPid: server.pid, port, checks: [] };
   try {
     let ready = false;
     for (let attempt = 0; attempt < 40; attempt++) { try { ready = (await fetch(origin + '/tests/s5-remediation-fixture.html')).ok; } catch { /* own startup only */ } if (ready) break; if (server.exitCode !== null) throw new Error('fixture server exited'); await new Promise(resolve => setTimeout(resolve, 250)); }
     assert(ready, 'owned fixture server not ready');
-    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    const executablePath = process.env.CHROME_EXECUTABLE;
+    browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'msedge' }) });
+    result.browserVersion = browser.version(); result.browserSelection = executablePath ? 'explicit CHROME_EXECUTABLE' : 'msedge';
     const context = await browser.newContext({ viewport: { width: 1448, height: 1086 }, reducedMotion: 'reduce' });
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage(); page.setDefaultTimeout(15000);
@@ -74,7 +76,9 @@ async function main() {
     const nameInput = await creation.getByRole('textbox', { name: '智能体名称', exact: true }).boundingBox();
     assert(nameLabel && nameInput && nameInput.x - nameLabel.x >= 136 && Math.abs(nameInput.y - nameLabel.y) < 12, 'A04 formal horizontal label/control row');
     assert.equal(await creation.getByRole('textbox', { name: '唯一标识', exact: true }).getAttribute('readonly'), '');
+    await creation.locator('input[value*="合成门户账号"]').waitFor();
     assert.match(await creation.getByRole('textbox', { name: '归属管理员', exact: true }).inputValue(), /当前创建者.*a1100000/);
+    assert.equal(await creation.getByRole('textbox', { name: '归属管理员', exact: true }).inputValue(), '当前创建者 合成门户账号 · ' + id + '（不代表归属授权）');
     assert.equal(await creation.getByRole('combobox').count(), 0);
     assert.equal(await creation.getByRole('textbox', { name: '模型策略来源', exact: true }).inputValue(), '尚未配置精确策略引用');
     assert.equal(await creation.getByRole('textbox', { name: '初始版本', exact: true }).inputValue(), '初始草稿修订 1');
@@ -97,7 +101,10 @@ async function main() {
     await page.goto(origin + '/tests/s5-remediation-fixture.html');
     await page.getByRole('button', { name: '可进入', exact: true }).waitFor();
     assert.equal(await page.getByText('交互预览 · 无真实提交', { exact: true }).count(), 0);
-    assert.equal(await page.locator('.runtime-account').getByText(id, { exact: true }).count(), 1);
+    await page.locator('.runtime-account').getByText('合成门户账号', { exact: true }).waitFor();
+    assert.equal(await page.locator('.runtime-account strong[title="' + id + '"]').count(), 1);
+    assert.equal(await page.locator('.runtime-account strong').textContent(), '合成门户账号');
+    assert.equal(await page.getByText('平台用户：' + id, { exact: true }).count(), 1);
     await page.screenshot({ path: path.join(evidence, 'ordinary-portal-transport-fixture.png'), fullPage: true });
     await page.getByRole('button', { name: '可进入', exact: true }).click();
     await page.getByRole('textbox', { name: '消息', exact: true }).waitFor();
