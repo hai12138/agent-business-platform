@@ -1,5 +1,6 @@
 """Socketless account API tests with the actual authenticated transaction boundary."""
 
+import os
 import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,7 +27,6 @@ from agent_platform_api.persistence.account_label_repository import PostgresAcco
 
 PATH = "/v1/platform-user-account-labels"
 QUERY = f"user_id={ACTOR}".encode()
-SYNTHETIC_DSN = "postgresql://synthetic:synthetic@127.0.0.1:1/synthetic"
 
 
 @pytest.fixture
@@ -193,8 +193,9 @@ def composition_harness(monkeypatch: pytest.MonkeyPatch) -> Harness:
     monkeypatch.delenv("PLATFORM_ACCOUNT_LABEL_READER_FILE", raising=False)
     monkeypatch.delenv("PLATFORM_CAPABILITY_RUNTIME", raising=False)
     h = Harness(monkeypatch)
-    monkeypatch.setattr(h.facts.store, "_dsn", SYNTHETIC_DSN, raising=False)
-    monkeypatch.setattr(h.facts.access.directory, "_dsn", SYNTHETIC_DSN, raising=False)
+    dsn = os.environ["PLATFORM_DATABASE_URL"]  # Set by the synthetic fixture above.
+    monkeypatch.setattr(h.facts.store, "_dsn", dsn, raising=False)
+    monkeypatch.setattr(h.facts.access.directory, "_dsn", dsn, raising=False)
     return h
 
 
@@ -278,7 +279,7 @@ def test_reader_needs_matching_bootstrap_graph(
 ) -> None:
     h = composition_harness(monkeypatch)
     configuration = BootstrapConfiguration(
-        "other" if mismatch == "dsn" else SYNTHETIC_DSN,
+        "other" if mismatch == "dsn" else os.environ["PLATFORM_DATABASE_URL"],
         "https://untrusted.invalid/realms/other",
         "other" if mismatch == "environment" else "TEST",
     )
