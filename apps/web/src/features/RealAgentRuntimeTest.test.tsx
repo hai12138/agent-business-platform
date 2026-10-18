@@ -2,6 +2,7 @@ import { Children, isValidElement, type ChangeEvent, type ReactElement, type Rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { accessToken } from '../data/access';
+import type { AccountLabel } from '../data/account-labels';
 import { type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
 import { AgentRuntimeTestClient, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
@@ -10,7 +11,8 @@ import { Alert, Button, Checkbox, Field, Select, Textarea } from '../ui/componen
 import { AvailabilityPanel, EntryEditor, RealAgentRuntimeTest, TestForm } from './RealAgentRuntimeTest';
 import { displayAgentError, displayAgentModelEvidence, displayAgentTestState } from './agent-display';
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void|(()=>void))[],data:null as unknown,error:undefined as string|undefined,reads:[] as (()=>Promise<unknown>)[],navigate:vi.fn(),reload:vi.fn()}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void|(()=>void))[],data:null as unknown,error:undefined as string|undefined,reads:[] as (()=>Promise<unknown>)[],navigate:vi.fn(),reload:vi.fn(),labels:vi.fn<(ids:readonly string[],enabled?:boolean) => ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();
  return {...actual,useState:(initial:unknown)=>{
@@ -49,6 +51,7 @@ const explained=(value:string)=>'请求结果待核查，请核对后重新读�
 const suffixes=['；本次请求明确被拒绝，输入保留，可核对前置条件后重新提交。','；本次请求被拒绝，但浏览器未能清理申请标识。输入和原标识保留，请恢复会话存储后核对。','；请求标识已保留，重试必须使用同一输入与标识。','；未发送测试申请，输入已保留。'];
 beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];h.data=null;h.error=undefined;h.reads=[];h.navigate.mockReset();h.reload.mockReset();saved.mockReset();close.mockReset();accessToken.accept('synthetic-runtime-only',600);const rows=new Map<string,string>();vi.stubGlobal('sessionStorage',{getItem:(key:string)=>rows.get(key)??null,setItem:(key:string,value:string)=>rows.set(key,value),removeItem:(key:string)=>rows.delete(key)});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
+beforeEach(()=>{h.labels.mockReset().mockReturnValue(new Map());});
 
 it.each([code,'__proto__','constructor','toString','agent.test:unknown-1'])('adds a neutral explanation to an opaque code %s',value=>{expect(displayAgentError(value)).toBe(explained(value));});
 it.each(suffixes)('explains only the code and preserves the complete existing suffix: %s',suffix=>{expect(displayAgentError(code+suffix)).toBe(explained(code)+suffix);});
@@ -132,4 +135,73 @@ it('explains unknown availability writes, locks duplicate writes, and recovers u
  const before=structuredClone(evidence),deploy=vi.spyOn(client,'deploy').mockRejectedValue(new DataError('network',code)),recover=vi.spyOn(client,'recoverDeploy').mockResolvedValue(availability);
  panel();startEffects();click(panel(),'确认启用测试环境');await flush();const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);expect(button(tree,'确认停用测试环境').props.disabled).toBe(true);click(tree,'确认启用测试环境');await flush();expect(deploy).toHaveBeenCalledOnce();
  click(panel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,null,evidence);expect(renderToStaticMarkup(panel())).toContain('已读回匹配状态：测试环境启用 · 修订 1');expect(evidence).toEqual(before);
+});
+
+function accountRows(): ReadonlyMap<string, AccountLabel> {
+ return new Map([[id, '合成当前账号'], [uuid(7), '合成访问账号'], [uuid(8), '合成受众账号']]
+  .map(([platform_user_id, username]) => [platform_user_id, { platform_user_id, username, status: 'available' as const }]));
+}
+function configuredView(value: AgentTestConfiguration) {
+ h.data = { draft, versions: [version], ownerId: id };
+ const session = capture(() => {
+  const element = RealAgentRuntimeTest({ agentId: id });
+  return (element.type as (props: { agentId: string }) => ReactNode)(element.props);
+ });
+ const nested = elements(session).find(element => typeof element.type === 'function' && 'version' in element.props && 'retainedId' in element.props)!;
+ h.slots = []; h.data = value;
+ return () => capture(() => (nested.type as (props: Record<string, unknown>) => ReactNode)(nested.props));
+}
+it.each([true, false])('labels saved Human audiences without changing their IDs (available=%s)', available => {
+ const value: AgentTestConfiguration = { ...configuration, policy: {
+  ...configuration.policy, access: { kind: 'users', user_ids: [uuid(7)] }, test_audience_user_ids: [uuid(8)],
+ } };
+ const before = structuredClone(value);
+ if (available) h.labels.mockReturnValue(accountRows());
+ const render = configuredView(value), tree = render();
+ const markup = renderToStaticMarkup(find<Parameters<typeof TestForm>[0]>(tree, TestForm).props.configurationPanel);
+ expect(h.labels).toHaveBeenLastCalledWith([uuid(7), uuid(8)], true);
+ for (const [target, name] of [[uuid(7), '合成访问账号'], [uuid(8), '合成受众账号']]) {
+  expect(markup).toContain(available ? name : '账号不可用 · ' + target.slice(0, 8));
+  expect(markup).toContain(target);
+ }
+ expect(value).toEqual(before);
+ h.error = code; render(); expect(h.labels).toHaveBeenLastCalledWith([], false);
+});
+it('keeps saved business-role selectors outside Human account reads', () => {
+ const value: AgentTestConfiguration = { ...configuration, policy: {
+  ...configuration.policy, access: { kind: 'business_roles', role_ids: [uuid(7)] }, test_audience_user_ids: [uuid(8)],
+ } };
+ h.labels.mockReturnValue(accountRows());
+ const tree = configuredView(value)();
+ const markup = renderToStaticMarkup(find<Parameters<typeof TestForm>[0]>(tree, TestForm).props.configurationPanel);
+ expect(h.labels).toHaveBeenLastCalledWith([uuid(8)], true);
+ expect(markup).toContain('访问对象：' + uuid(7));
+ expect(markup).not.toContain('合成访问账号'); expect(markup).toContain('合成受众账号');
+});
+it.each(['users', 'business_roles'] as const)('describes saved latest %s without querying unsaved editor text', async kind => {
+ const latest: AgentTestConfiguration = { ...configuration, revision: 2, policy: {
+  ...configuration.policy, access: kind === 'users' ? { kind, user_ids: [uuid(7)] } : { kind, role_ids: [uuid(7)] },
+  test_audience_user_ids: [uuid(8)],
+ } };
+ const before = structuredClone(latest);
+ h.labels.mockReturnValue(accountRows());
+ vi.spyOn(client, 'configuration').mockResolvedValue(latest);
+ entry(); startEffects(); change(entry(), '访问对象 ID', uuid(9)); change(entry(), '测试环境人员受众 ID', uuid(10));
+ entry(); expect(h.labels).toHaveBeenLastCalledWith([], false);
+ click(entry(), '读取最新配置并保留输入'); await flush(); const tree = entry(), markup = renderToStaticMarkup(tree);
+ expect(h.labels).toHaveBeenLastCalledWith(kind === 'users' ? [uuid(7), uuid(8)] : [uuid(8)], true);
+ expect(h.labels.mock.calls.flatMap(call => call[0])).not.toContain(uuid(9));
+ expect(h.labels.mock.calls.flatMap(call => call[0])).not.toContain(uuid(10));
+ expect(markup).toContain(JSON.stringify(latest.policy.access).replaceAll('"', '&quot;'));
+ expect(markup).toContain('最新测试环境受众：' + uuid(8)); expect(markup).toContain('修订对比：原 1 / 最新 2');
+ expect(markup).toContain('合成受众账号'); expect(markup.includes('合成访问账号')).toBe(kind === 'users');
+ expect(field(tree, '访问对象 ID').props.value).toBe(uuid(9));
+ expect(field(tree, '测试环境人员受众 ID').props.value).toBe(uuid(10)); expect(latest).toEqual(before);
+});
+it.each([true, false])('labels the verified Human owner without changing its request identity (available=%s)', available => {
+ if (available) h.labels.mockReturnValue(accountRows());
+ const markup = renderToStaticMarkup(form());
+ expect(h.labels).toHaveBeenLastCalledWith([id], true);
+ expect(markup).toContain(available ? '合成当前账号' : '账号不可用 · ' + id.slice(0, 8));
+ expect(markup).toContain(id);
 });
