@@ -2,12 +2,14 @@ import { Children, isValidElement, type ChangeEvent, type ReactElement, type Rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { runtimeClient } from '../data/runtime-client';
+import type { AccountLabel } from '../data/account-labels';
 import type { RuntimeDetail, RuntimeEvent, RuntimeSummary, RuntimeTask, RuntimeTimeline as Timeline } from '../data/workflow-runtime-contract';
 import { Button, ErrorState, Input, PageHeader, Pagination, Select, Table, Tabs } from '../ui/components';
 import { RuntimeInteraction } from './RuntimeInteraction';
 import { RealRuntimeDetail, RealRuntimeList, RealWorkItems, RuntimeStateCards, RuntimeTimeline } from './RealRuntime';
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],data:undefined as unknown,error:undefined as string|undefined,loading:false,reads:[] as (()=>Promise<unknown>)[],reload:vi.fn(),timeline:{instance_id:'instance-synthetic',events:[],diagnostics:[]}}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],data:undefined as unknown,error:undefined as string|undefined,loading:false,reads:[] as (()=>Promise<unknown>)[],reload:vi.fn(),timeline:{instance_id:'instance-synthetic',events:[],diagnostics:[]},labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();
  return {...actual,useState:(initial:unknown)=>{
@@ -28,7 +30,7 @@ function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return 
 function find<T>(node:ReactNode,type:unknown,match:(props:T)=>boolean=()=>true):ReactElement<T>{const found=elements(node).find(element=>element.type===type&&match(element.props as T));if(!found)throw new Error('Expected actual component was not rendered');return found as ReactElement<T>;}
 function view(render:()=>ReactNode){h.capture=true;h.cursor=0;try{return render();}finally{h.capture=false;}}
 const html=(node:ReactNode)=>renderToStaticMarkup(node);
-beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.data=undefined;h.error=undefined;h.loading=false;h.reads=[];h.reload.mockReset();vi.restoreAllMocks();});
+beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.data=undefined;h.error=undefined;h.loading=false;h.reads=[];h.reload.mockReset();vi.restoreAllMocks();h.labels.mockReset().mockReturnValue(new Map());});
 
 it('localizes platform events and all diagnostic recovery labels while preserving business outcomes and error codes',()=>{
  const value:Timeline={instance_id:summary.id,events:[event('task.delegated',1,'human','approve'),event('task.delegation_resolved',2,'engine','succeeded'),event('custom.event（虚构）',3,'system','instance.completed'),{...event('constructor',4),error_code:'ENGINE_UNCERTAIN'}],diagnostics:['reread','correct_input','refresh_and_confirm','repair_required','reconcile'].map((recovery,index)=>({id:'diagnostic-'+index,instance_id:summary.id,scope:(['workflow_observation','task_observation','timer_execution'] as const)[index%3],revision:1,failure:{code:'DIAGNOSTIC_'+index,category:'reconciliation_needed',recovery:recovery as NonNullable<Timeline['diagnostics'][number]['failure']>['recovery'],automatic_write_retry:false},event_id:'event-'+index,created_at:time}))};
@@ -84,4 +86,20 @@ it('keeps instance names, version facts and route IDs unchanged in the Chinese l
  h.data=[summary];const readInstances=vi.fn().mockResolvedValue([summary]);const tree=view(()=>RealRuntimeList({readInstances,endUser:true,mobile:true}));await h.reads.at(-1)!();expect(readInstances).toHaveBeenCalledExactlyOnceWith();
  const markup=html(tree);expect(markup).toContain('测试环境 · 当前身份可读取的固定版本实例');expect(markup).toContain(summary.business_name);expect(markup).toContain('badge tone-blue">succeeded');expect(markup).toContain('/h5/instances/'+summary.id);
  find<Parameters<typeof Button>[0]>(find<Parameters<typeof PageHeader>[0]>(tree,PageHeader).props.actions,Button).props.onClick?.({} as never);expect(h.reload).toHaveBeenCalledOnce();expect(h.data).toEqual([summary]);
+});
+
+it.each([true,false])('shows only the read applicant account while retaining source IDs (available=%s)',available=>{
+ const applicant='a8550000-0000-4000-8000-000000000001',name=available?'Synthetic applicant':'账号不可用 · '+applicant.slice(0,8);
+ const detail:RuntimeDetail={summary:{...summary,applicant_id:applicant},fields:[],workflow_nodes:[],tasks:[],next_task_cursor:null};h.data=detail;
+ if(available)h.labels.mockReturnValue(new Map([[applicant,{platform_user_id:applicant,status:'available',username:name}]]));
+ const tree=view(()=>RealRuntimeDetail({id:summary.id})),markup=html(tree);
+ expect(markup).toContain(name);expect(markup).toContain(applicant);expect(markup).toContain(summary.version_id);expect(h.labels).toHaveBeenCalledExactlyOnceWith([applicant],true);
+ expect(h.reads).toHaveLength(1);expect(detail.summary.applicant_id).toBe(applicant);
+});
+it('does not query applicant labels before a successful detail read or for timeline actors',()=>{
+ for(const state of ['loading','error','empty']){
+  h.loading=state==='loading';h.error=state==='error'?'denied':undefined;h.data=state==='empty'?undefined:{summary};
+  view(()=>RealRuntimeDetail({id:summary.id}));expect(h.labels).toHaveBeenLastCalledWith([],false);
+ }
+ h.labels.mockClear();html(<RuntimeTimeline value={{instance_id:summary.id,events:[event('custom',1,'system'),event('custom',2,'human')],diagnostics:[]}}/>);expect(h.labels).not.toHaveBeenCalled();
 });

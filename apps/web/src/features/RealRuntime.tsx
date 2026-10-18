@@ -1,6 +1,8 @@
 import {globalWorkHref,userInstanceHref} from '../ui/runtime-navigation';
 import {useCallback,useState} from 'react';
 import {runtimeClient} from '../data/runtime-client';
+import {accountName} from '../data/account-labels';
+import {useAccountLabels} from '../ui/use-account-labels';
 import type {RuntimeSummary,RuntimeTask,RuntimeTimeline as Timeline} from '../data/workflow-runtime-contract';
 import {Alert,Button,Card,Empty,ErrorState,Input,PageHeader,Pagination,Select,Skeleton,Status,Table,Tabs} from '../ui/components';
 import {Link} from '../ui/router';
@@ -22,6 +24,7 @@ export function RuntimeStateCards({summary,tasks}:{summary:RuntimeSummary;tasks:
 }
 export function RealRuntimeDetail({id,endUser=false,mobile=false}:{id:string;endUser?:boolean;mobile?:boolean}){
  const read=useCallback(()=>runtimeClient.detail(id),[id]),state=useRuntimeRead(read),[tab,setTab]=useState('overview');
+ const applicant=!state.loading&&!state.error?state.data?.summary.applicant_id:undefined;const labels=useAccountLabels(applicant?[applicant]:[],!!applicant);
  if(state.loading)return <Skeleton/>;if(state.error)return <ErrorState message={userError(state.error)} onRetry={state.reload}/>;
  const detail=state.data;if(!detail)return null;const {summary,tasks}=detail;
  return <><PageHeader title={summary.business_name+' · '+summary.id.slice(0,8)} description={'测试环境 · 固定版本 '+summary.version_id} actions={<><Button variant="secondary" onClick={state.reload}>刷新事实</Button><Button variant="secondary" onClick={()=>setTab('records')}>查看相关记录</Button><Link className="button button-primary" href={endUser?globalWorkHref(mobile,{view:'tasks'}):'/runtime/approvals'}>处理待办</Link></>}/>
@@ -31,7 +34,7 @@ export function RealRuntimeDetail({id,endUser=false,mobile=false}:{id:string;end
     tab==='tasks'?<Table rows={tasks} rowKey={t=>t.id} columns={[{key:'id',title:'任务标识',render:t=>t.id},{key:'node',title:'节点',render:t=>detail.workflow_nodes.find(n=>n.id===t.node_id)?.name??t.node_id},{key:'status',title:'任务状态',render:t=><Status value={runtimeLabel(t.state)}/>},{key:'revision',title:'修订',render:t=>t.revision}]}/>:
     tab==='records'?<><dl className="record-details"><div><dt>平台实例</dt><dd>{summary.id}</dd></div><div><dt>业务定义</dt><dd>{summary.business_id}</dd></div><div><dt>固定版本</dt><dd>{summary.version_id}</dd></div><div><dt>测试环境部署</dt><dd>{summary.deployment_id}</dd></div></dl><Alert>业务时间线与运行诊断分开呈现。技术跟踪和审计需要独立授权，不由本页读取权限推导。</Alert></>:
     <><InstanceTimeline key={summary.id+':'+summary.revision} id={id}/><Button variant="secondary" onClick={()=>setTab('workflow')}>查看运行流程</Button><Alert>业务状态来自固定版本的显式事件映射；流程结束或任务完成不自动代表业务成功。</Alert></>}
-  </Card><aside className="stack"><Card title="实例附件"><InstanceAttachments instance={summary.id}/></Card><Card title="业务信息"><dl className="record-details"><div><dt>申请人</dt><dd>{summary.applicant_id}</dd></div><div><dt>固定版本</dt><dd>{summary.version_id}</dd></div><div><dt>更新时间</dt><dd>{new Date(summary.updated_at).toLocaleString('zh-CN')}</dd></div></dl><RuntimeFields fields={detail.fields} values={{}}/></Card>{tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled').map(task=><RuntimeInteraction key={task.id} taskId={task.id} onChanged={state.reload}/>)}<Alert>管理查看不代表审批权限。每次操作重新校验当前人员、任务关系、数据范围和业务规则。</Alert></aside></div>
+  </Card><aside className="stack"><Card title="实例附件"><InstanceAttachments instance={summary.id}/></Card><Card title="业务信息"><dl className="record-details"><div><dt>申请人</dt><dd><strong>{accountName(summary.applicant_id,labels)}</strong><small className="muted"> · {summary.applicant_id}</small></dd></div><div><dt>固定版本</dt><dd>{summary.version_id}</dd></div><div><dt>更新时间</dt><dd>{new Date(summary.updated_at).toLocaleString('zh-CN')}</dd></div></dl><RuntimeFields fields={detail.fields} values={{}}/></Card>{tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled').map(task=><RuntimeInteraction key={task.id} taskId={task.id} onChanged={state.reload}/>)}<Alert>管理查看不代表审批权限。每次操作重新校验当前人员、任务关系、数据范围和业务规则。</Alert></aside></div>
  </>;
 }
 export function RealRuntimeList({readInstances,endUser=false,mobile=false}:{readInstances?:()=>Promise<RuntimeSummary[]>;endUser?:boolean;mobile?:boolean}={}){

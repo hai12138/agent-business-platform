@@ -1,11 +1,13 @@
 import { displayAgentChannel } from './agent-display';
 import {useCallback,useSyncExternalStore} from 'react';
 import {access,accessToken} from '../data/access';
+import {accountName,type AccountLabel} from '../data/account-labels';
 import {AgentAssemblyClient,type AgentResourceReference,type FrozenAgentVersion} from '../data/agent-assembly';
 import {agentDetailError,currentAgentSnapshot,isAgentDetailView,RealAgentDetailReader,type AgentDetail,type AgentDetailView} from '../data/real-agent-detail';
 import {platform} from '../data/service';
 import {Alert,Card,Empty,ErrorState,PageHeader,Skeleton,Table} from '../ui/components';
 import {Link} from '../ui/router';
+import {useAccountLabels} from '../ui/use-account-labels';
 import {AgentTabs} from './BusinessAgentShared';
 import {useRuntimeRead} from './RuntimeInteraction';
 import './business-agent.css';
@@ -26,7 +28,7 @@ function AgentDetailSession({id,view,generation}:{id:string;view:AgentDetailView
   return <AgentDetailContent detail={state.data} view={view}/>;
 }
 function ExactReference({reference}:{reference:AgentResourceReference|null}){return reference?<span>{reference.resource_id} / {reference.version}</span>:<span>尚未配置</span>;}
-function VersionProvenance({version}:{version:FrozenAgentVersion}){
+function VersionProvenance({version,labels}:{version:FrozenAgentVersion;labels:ReadonlyMap<string,AccountLabel>}){
   return <details><summary>查看精确依赖快照</summary><div className="stack spaced">
     <p>完整性摘要：<code>{version.integrity_hash}</code></p><p>模型策略：<ExactReference reference={version.configuration.model_policy}/></p>
     <p>补充知识：{version.configuration.extra_knowledge.length} 项</p>{version.configuration.extra_knowledge.map(reference=><p key={reference.resource_id+':'+reference.version}><ExactReference reference={reference}/></p>)}
@@ -34,20 +36,22 @@ function VersionProvenance({version}:{version:FrozenAgentVersion}){
       <p>能力版本：{capability.capability_version}</p><p>发布 ID：{capability.publication_id}</p><p>候选 ID：{capability.candidate_id}</p>
       <p>来源业务：{capability.business_id} / {capability.business_version_id}</p><p>业务摘要：<code>{capability.business_hash}</code></p><p>发布摘要：<code>{capability.digest}</code></p>
     </Card>)}
-    <p>冻结人：{version.actor_id} · 冻结时间：{version.frozen_at}</p>
+    <p>冻结人：<strong>{accountName(version.actor_id,labels)}</strong> <small>{version.actor_id}</small> · 冻结时间：{version.frozen_at}</p>
   </div></details>;
 }
 
 /** Read-only formal regions. No inferred roles, provider readiness or runtime availability. */
 export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentDetailView}){
   const {draft,versions}=detail,configuration=draft.configuration,snapshot=currentAgentSnapshot(detail);
+  const humanIds=view==='overview'?[draft.created_by]:view==='capabilities'?(snapshot?[snapshot.actor_id]:[]):view==='versions'?versions.map(version=>version.actor_id):[];
+  const labels=useAccountLabels(humanIds,humanIds.length>0);
   const base='/agents/'+draft.id,test='/testing?agent='+draft.id+'&revision='+draft.revision;
   return <div className="formal-workspace">
     <PageHeader title={view==='capabilities'?'业务权限矩阵':configuration.name} description="查看当前草稿与精确冻结版本；运行权限和可用性独立核查。" actions={<><Link className="button button-secondary" href={test}>进入测试环境</Link><Link className="button button-primary" href={base+'/builder'}>编辑智能体装配</Link></>}/>
     <AgentTabs id={draft.id} view={view}/>
     <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {versions.length} 个已冻结智能体版本。冻结不等于已发布、运行可用或生产环境就绪。</Alert>
     {view==='overview'?<div className="formal-overview">
-      <Card title="智能体定义"><p>{configuration.description||'尚未填写用途说明'}</p><p>智能体 ID：{draft.id}</p><p>当前草稿修订：{draft.revision}</p><p>创建人：{draft.created_by}</p><p>更新：{draft.updated_at}</p>
+      <Card title="智能体定义"><p>{configuration.description||'尚未填写用途说明'}</p><p>智能体 ID：{draft.id}</p><p>当前草稿修订：{draft.revision}</p><p>创建人：<strong>{accountName(draft.created_by,labels)}</strong> <small>{draft.created_by}</small></p><p>更新：{draft.updated_at}</p>
         <h3 className="spaced">交互与路由</h3><p>渠道意图：{configuration.channel_intent.length?configuration.channel_intent.map(displayAgentChannel).join(' / '):'尚未配置'}；意图不表示渠道已启用。</p><p>仅对当前获授权候选进行意图路由；歧义与无匹配均需澄清。</p>
         <h3 className="spaced">交互指令</h3><p style={{whiteSpace:'pre-wrap'}}>{configuration.instruction||'尚未填写'}</p>
       </Card>
@@ -67,7 +71,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
         <Link className="button button-secondary spaced" href={base+'/builder'}>返回智能体装配</Link>
       </Card>
       <Card title="权限与来源证据"><p>装配、冻结和角色引用均不授予业务执行权。平台管理员不自动获得业务审批权。</p><p>仅当前草稿对应的精确冻结快照可说明其业务 / 能力来源；历史版本不会冒充当前装配。</p>
-        {snapshot?<VersionProvenance version={snapshot}/>:<Alert tone="amber">尚无当前草稿的精确冻结快照。请在装配核对引用与源业务。</Alert>}
+        {snapshot?<VersionProvenance version={snapshot} labels={labels}/>:<Alert tone="amber">尚无当前草稿的精确冻结快照。请在装配核对引用与源业务。</Alert>}
         <div className="actions spaced"><Link className="button button-secondary" href="/security/business-roles">查看业务角色</Link><Link className="button button-secondary" href={test}>进入权限测试环境</Link></div>
       </Card>
     </div>:view==='knowledge'?<div className="detail-layout">
@@ -77,7 +81,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
       <Table caption="智能体冻结版本" rows={versions} rowKey={version=>version.id} columns={[
         {key:'version',title:'智能体版本 ID',render:version=>version.id},{key:'revision',title:'源草稿修订',render:version=>version.revision},{key:'time',title:'冻结时间',render:version=>version.frozen_at},
         {key:'capabilities',title:'能力数',render:version=>version.capabilities.length},{key:'state',title:'状态',render:()=> '已冻结 · 未判定运行可用'},
-        {key:'provenance',title:'精确依赖',render:version=><VersionProvenance version={version}/>},
+        {key:'provenance',title:'精确依赖',render:version=><VersionProvenance version={version} labels={labels}/>},
         {key:'test',title:'测试环境',render:version=><Link href={'/testing?agent='+draft.id+'&version='+version.id}>进入此版本测试环境</Link>},
       ]}/>{!versions.length&&<Empty title="尚无已冻结智能体版本" description="完成草稿后，通过已有装配与测试环境流程核查精确版本。"/>}
     </Card>}

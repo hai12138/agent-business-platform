@@ -1,16 +1,48 @@
 import {renderToStaticMarkup} from 'react-dom/server';
-import {afterEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
+import type {AccountLabel} from '../data/account-labels';
 import type {AgentDetail} from '../data/real-agent-detail';
 import {AgentDetailContent,RealAgentDetail} from './RealAgentDetail';
 
-const reads=vi.hoisted(()=>({state:{loading:true,data:undefined as AgentDetail|undefined,error:undefined as string|undefined,reload:vi.fn()}}));
+const reads=vi.hoisted(()=>({state:{loading:true,data:undefined as AgentDetail|undefined,error:undefined as string|undefined,reload:vi.fn()},labels:vi.fn<(ids:readonly string[],enabled?:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../ui/use-account-labels',()=>({useAccountLabels:reads.labels}));
 vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:()=>reads.state}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useSyncExternalStore:(_subscribe:unknown,snapshot:()=>number)=>snapshot()}));
 const id='a7700000-0000-4000-8000-000000000001',versionId='a7700000-0000-4000-8000-000000000002',owner='a7700000-0000-4000-8000-000000000003',publication='a7700000-0000-4000-8000-000000000004',resource='a7700000-0000-4000-8000-000000000005';
 const configuration={name:'API Agent name',description:'API purpose',instruction:'Saved instructions',model_policy:{resource_id:resource,version:'policy-r3'},publication_ids:[publication],extra_knowledge:[{resource_id:resource,version:'knowledge-r2'}],channel_intent:['web' as const],router:{mode:'authorized_intent' as const,ambiguous:'clarify' as const,no_match:'clarify' as const}};
 const detail:AgentDetail={draft:{id,revision:2,configuration,created_by:owner,created_at:'2026-10-09T00:00:00Z',updated_at:'2026-10-09T00:01:00Z'},versions:[{id:versionId,agent_id:id,revision:2,configuration,capabilities:[{publication_id:publication,candidate_id:owner,digest:'a'.repeat(64),business_id:resource,business_version_id:versionId,business_hash:'b'.repeat(64),capability_id:owner,capability_version:'capability-r9'}],integrity_hash:'c'.repeat(64),actor_id:owner,trace_id:owner,frozen_at:'2026-10-09T00:00:00Z'}]};
+beforeEach(()=>{reads.labels.mockReset().mockReturnValue(new Map());});
 afterEach(()=>{reads.state={loading:true,data:undefined,error:undefined,reload:vi.fn()};accessToken.clear();});
+
+const humans=[6,7,8].map(suffix=>'a7700000-0000-4000-8000-00000000000'+suffix);
+const namedDetail:AgentDetail={draft:{...detail.draft,created_by:humans[0]},versions:[
+  {...detail.versions[0],actor_id:humans[1]},
+  {...detail.versions[0],id:'a7700000-0000-4000-8000-000000000009',revision:1,actor_id:humans[2]},
+]};
+it.each([
+  ['overview',[humans[0]]],['capabilities',[humans[1]]],['versions',[humans[1],humans[2]]],['knowledge',[]],
+] as const)('queries only displayed Human provenance once in %s and preserves stable source IDs', (view,ids)=>{
+  reads.labels.mockReturnValue(new Map<string,AccountLabel>(humans.map((subject,index)=>[subject,{platform_user_id:subject,status:'available',username:'Synthetic account '+index}])));
+  const original=structuredClone(namedDetail),markup=renderToStaticMarkup(<AgentDetailContent detail={namedDetail} view={view}/>);
+  expect(reads.labels).toHaveBeenCalledExactlyOnceWith(ids,ids.length>0);
+  for(const subject of ids){expect(markup).toContain('Synthetic account '+humans.indexOf(subject));expect(markup).toContain(subject);}
+  expect(markup).toContain(resource);expect(markup).toContain('href="/agents/'+id+'/builder"');expect(namedDetail).toEqual(original);
+  if(view==='capabilities'||view==='versions')for(const value of [publication,versionId,owner,'capability-r9','c'.repeat(64),detail.versions[0].frozen_at])expect(markup).toContain(value);
+});
+it.each(['overview','capabilities','versions'] as const)('keeps complete Human IDs with unavailable accounts in %s',view=>{
+  reads.labels.mockReturnValue(new Map<string,AccountLabel>(humans.map(subject=>[subject,{platform_user_id:subject,status:'unavailable',username:null}])));
+  const markup=renderToStaticMarkup(<AgentDetailContent detail={namedDetail} view={view}/>);
+  const ids=view==='overview'?[humans[0]]:view==='capabilities'?[humans[1]]:[humans[1],humans[2]];
+  expect(markup.match(/账号不可用/g)).toHaveLength(ids.length);for(const subject of ids)expect(markup).toContain(subject);
+  expect(reads.labels).toHaveBeenCalledExactlyOnceWith(ids,true);expect(markup).not.toContain('Synthetic account');
+});
+it.each(['revision','configuration'])('does not query a historical freezing actor when the current %s differs',change=>{
+  const draft=change==='revision'?{...namedDetail.draft,revision:3}:{...namedDetail.draft,configuration:{...configuration,instruction:'Changed saved instruction'}};
+  const markup=renderToStaticMarkup(<AgentDetailContent detail={{...namedDetail,draft}} view="capabilities"/>);
+  expect(reads.labels).toHaveBeenCalledExactlyOnceWith([],false);expect(markup).toContain('尚无当前草稿的精确冻结快照');
+  expect(markup).not.toContain('capability-r9');expect(markup).not.toContain(humans[1]);expect(markup).not.toContain(humans[2]);
+});
 
 it('renders overview from saved metadata in the formal three-region structure',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="overview"/>);
@@ -51,10 +83,12 @@ it.each([{loading:true,error:undefined},{loading:false,error:'无权读取此 Ag
   reads.state={...state,data:detail,reload:vi.fn()};const markup=renderToStaticMarkup(<RealAgentDetail id={id}/>);
   expect(markup).not.toContain('API Agent name');expect(markup).not.toContain(publication);
   if(state.error)expect(markup).toContain(state.error);
+  expect(reads.labels).not.toHaveBeenCalled();
 });
 it('rejects an unsupported view before mounting a read session',()=>{
   const markup=renderToStaticMarkup(<RealAgentDetail id={id} view="unknown"/>);
   expect(markup).toContain('此智能体详情页尚未提供');expect(markup).not.toContain('API Agent name');
+  expect(reads.labels).not.toHaveBeenCalled();
 });
 
 it('renders channel intent in Chinese without altering raw channel arrays or arbitrary saved instructions',()=>{
