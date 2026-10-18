@@ -2,12 +2,13 @@ from dataclasses import asdict, replace
 from uuid import UUID
 
 import pytest
+from test_security_directory_service import ACTOR, NOW, Fixture
+
 from agent_platform_api.account_labels.domain import AccountLabelError
 from agent_platform_api.account_labels.service import AccountLabels
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.authorization.domain import DecisionEffect, Subject, SubjectKind
 from agent_platform_api.identity.domain import LifecycleStatus, PlatformUser
-from test_security_directory_service import ACTOR, NOW, Fixture
 
 OTHER = UUID(int=200)
 
