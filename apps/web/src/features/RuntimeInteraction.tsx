@@ -1,5 +1,7 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
+import {accountName} from '../data/account-labels';
+import {useAccountLabels} from '../ui/use-account-labels';
 import {HttpResponseError} from '../data/contracts';
 import {userError} from '../data/user-display';
 import {runtimeClient} from '../data/runtime-client';
@@ -40,6 +42,7 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
  const submission=useRef<RuntimeSubmission|undefined>(undefined);
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot),initialGeneration=useRef(generation);
  const expired=generation!==initialGeneration.current;
+ const targetIds=expired?[]:option?.eligible_target_ids??[];const labels=useAccountLabels(targetIds,targetIds.length>0);
  async function submit(){
   if(busy||submission.current||expired)return;
   setBusy(true);setError('');try{
@@ -56,7 +59,7 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
  return <Modal open title={actionLabels[action]+' · '+view.node_name} onClose={()=>{if(!busy)onClose();}}>
   <div className="stack"><p className="muted">{view.summary.business_name} · 任务修订 {view.task.revision} · 固定版本 {view.summary.version_id}</p>
   <RuntimeFields fields={view.fields} values={values} disabled={busy||!!submission.current||expired} onChange={(id,value)=>setValues({...values,[id]:value})}/>
-  {!!option?.eligible_target_ids.length&&<Field label="处理人" required><Select disabled={busy||!!submission.current||expired} value={target} onChange={event=>setTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{option.eligible_target_ids.map(id=><option key={id}>{id}</option>)}</Select></Field>}
+  {!!option?.eligible_target_ids.length&&<Field label="处理人" required><Select disabled={busy||!!submission.current||expired} value={target} onChange={event=>setTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{option.eligible_target_ids.map(id=><option key={id} value={id}>{accountName(id,labels)} · {id}</option>)}</Select></Field>}
   <Field label={option?.requires_reason?'处理原因':'处理意见'} required={option?.requires_reason}><Textarea value={comment} maxLength={500} disabled={busy||!!submission.current||expired} onChange={event=>setComment(event.target.value)}/></Field>
   <Alert tone={action==='reject'?'red':action==='return'||action==='cancel'||action==='withdraw'?'amber':'blue'} title="提交前确认">仅提交当前节点声明的字段。权限、任务归属、修订与业务规则由服务端再次校验；历史事实和固定版本保持不变。</Alert>
   <Checkbox label={'我已核对并确认'+actionLabels[action]} checked={confirmed} disabled={busy||!!submission.current||expired} onChange={event=>setConfirmed(event.target.checked)}/>
