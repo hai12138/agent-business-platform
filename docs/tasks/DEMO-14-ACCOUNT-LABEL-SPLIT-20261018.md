@@ -1,7 +1,7 @@
 # DEMO-14 — 登录账号显示实施拆卡
 
 Authority: [CR-DEMO-14-ACCOUNT-LABEL-001](CR-DEMO-14-ACCOUNT-LABEL-001.md) option A，Human 2026-10-18 已批准。
-STATUS: PASS_WITH_LIMITATIONS（14A 核心已实现并通过离线检查；API/reader/UI、启用与真实验收尚未完成）。
+STATUS: PASS_WITH_LIMITATIONS（14A/B 核心与绑定来源已实现；数据库集成、API/reader/UI、启用与真实验收尚未完成）。
 Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-20261018`。
 既有 DEMO-14 条目保留为最终验收，实施子卡插在其前；14P 合入不代表账号显示已修复。
 
@@ -90,3 +90,11 @@ engine_unavailable 保留 503；普通拒绝安全 403；数据库失败不隐�
 14A 原 gate PASS 后，在后续代码实施前核对网络和前端负面测试预算。
 原 C、D、F1 分别细分为 C1/C2、D1/D2、F1A/F1B；自然排版下完整实现与测试预计超过单卡约 300 行。
 不减少测试、不修改合同或授权；其余顺序依赖及 14R 本地启用边界不变。各卡先冻结实际 allowed。
+
+## DEMO-14B 验证记录
+
+绑定来源在原事务/安全锁内读取当前信任配置，参数化查询唯一 enabled Human/provider/binding，
+再由原 typed resolver 复核同一 Human；来源歧义或失效不可用，数据库/解析异常不隐藏。
+先红：仓储模块缺失导致两个测试文件收集失败；后绿：12 项单元测试通过，7 项专用数据库测试未配置而跳过。
+根目录完整 ruff 检查仍为原 9 条问题，新文件无新增；mypy 3 文件通过。夹具只复用，不注册新插件。
+本卡未挂载、未设置 DSN、未启动或访问真实数据库/IdP；原 gate、合入与实际数据库证据另行记录。
