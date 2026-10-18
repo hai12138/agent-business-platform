@@ -21,6 +21,10 @@ function savedHumanIds(configuration?: AgentTestConfiguration | null): string[] 
 function AccountPeople({ ids, labels }: { ids: readonly string[]; labels: ReadonlyMap<string, AccountLabel> }) {
   return <>{ids.map((id, index) => <span key={id}>{index > 0 && '、'}<strong>{accountName(id, labels)}</strong><small className="muted"> · {id}</small></span>)}</>;
 }
+function HumanAccountPeople({ ids, enabled }: { ids: readonly string[]; enabled: boolean }) {
+  const labels = useAccountLabels(ids, enabled);
+  return <AccountPeople ids={ids} labels={labels} />;
+}
 
 export function RealAgentRuntimeTest({ agentId }: { agentId: string }) {
   const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
@@ -83,7 +87,6 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
   const active = useRef(true), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
   const current = () => active.current && generation.current === accessToken.snapshot();
   const latestPeople = current() ? savedHumanIds(latest) : [];
-  const latestLabels = useAccountLabels(latestPeople, latestPeople.length > 0);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const ids = (value: string) => value.split(/[\s,，]+/).filter(Boolean);
   async function run(operation: () => Promise<void>) {
@@ -111,7 +114,7 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
     {locked && <><Alert tone="amber">写入结果待核实；不会重新发送保存请求。</Alert><Button busy={busy} onClick={() => void run(async () => { const p = pending.current!; const value = await client.recoverConfiguration(version, p.base, p.policy); if (current()) onSaved(value); })}>读取本次配置结果</Button></>}
     <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { const value = await client.configuration(version); if (current()) setLatest(value); })}>读取最新配置并保留输入</Button>
     {latest !== undefined && <Alert tone="amber" title={'修订对比：原 ' + (base?.revision ?? 0) + ' / 最新 ' + (latest?.revision ?? 0)}><p>本地输入仍保留。最新访问对象：{latest ? JSON.stringify(latest.policy.access) : '未配置'}；最新测试环境受众：{latest?.policy.test_audience_user_ids.join('、') ?? '无'}；渠道：{latest?.channels.map(displayAgentChannel).join(' / ') ?? '无'}</p><Button variant="secondary" disabled={busy} onClick={() => { setBase(latest); setLatest(undefined); pending.current = undefined; setError('已采用最新修订作为基线，请核对保留输入后明确保存。'); }}>以最新修订重新确认</Button></Alert>}
-    {latest && latestPeople.length > 0 && <p>已保存最新人员账号：<AccountPeople ids={latestPeople} labels={latestLabels} /></p>}
+    {latest && latestPeople.length > 0 && <p>已保存最新人员账号：<HumanAccountPeople ids={latestPeople} enabled={current()} /></p>}
   </Modal>;
 }
 
@@ -124,7 +127,6 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
   const [error, setError] = useState(restored.error), [busy, setBusy] = useState(false);
   const active = useRef(true), request = useRef<PendingAgentTest | null>(restored.pending), readSequence = useRef(0), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
   const current = () => active.current && generation.current === accessToken.snapshot();
-  const labels = useAccountLabels([ownerId], current());
   const claimId = retainedId ?? claim?.id ?? restored.pending?.claimId;
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
@@ -174,7 +176,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     {draft.revision !== configuration.version.revision && <Alert tone="amber">当前选择为历史冻结修订 {configuration.version.revision}，不代表当前草稿修订 {draft.revision}。</Alert>}
     <Field label="测试渠道"><Select value={channel} disabled={!!request.current || !!claimId || busy} onChange={event => setChannel(event.target.value as 'web' | 'h5')}>{configuration.channels.map(item => <option key={item} value={item}>{displayAgentChannel(item)}</option>)}</Select></Field>
     <Field label="测试输入"><Textarea value={input} maxLength={16000} disabled={!!claimId || busy} onChange={event => setInput(event.target.value)} /></Field>
-    <p>当前平台用户 <AccountPeople ids={[ownerId]} labels={labels} />；执行独立核验当前权限。</p>
+    <p>当前平台用户 <HumanAccountPeople ids={[ownerId]} enabled={current()} />；执行独立核验当前权限。</p>
     {request.current && !claimId && <Alert tone="amber">已保留同一申请 {request.current.key}。刷新后请重新输入原文核对；本地只保存输入摘要，没有保存输入明文。</Alert>}
     {oldPending && <Alert tone="amber">未知申请固定在旧配置修订 {request.current?.revision}，不能自动用于当前修订 {configuration.revision}。<Button variant="secondary" disabled={busy} onClick={() => { if (!store) return; try { store.retainForNewConfiguration(configuration, ownerId); newTest(); } catch (reason) { setError(errorText(reason)); } }}>保留旧申请并开始当前配置测试</Button></Alert>}
     {!claimId && <Button busy={busy} disabled={!input.trim() || blockedKnowledge || !!restored.error || !!oldPending} onClick={() => void submit()}>{request.current ? '核对同一测试申请' : '确认提交智能体测试'}</Button>}

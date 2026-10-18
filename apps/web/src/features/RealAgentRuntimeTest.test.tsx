@@ -187,7 +187,7 @@ it.each(['users', 'business_roles'] as const)('describes saved latest %s without
  h.labels.mockReturnValue(accountRows());
  vi.spyOn(client, 'configuration').mockResolvedValue(latest);
  entry(); startEffects(); change(entry(), '访问对象 ID', uuid(9)); change(entry(), '测试环境人员受众 ID', uuid(10));
- entry(); expect(h.labels).toHaveBeenLastCalledWith([], false);
+ renderToStaticMarkup(entry()); expect(h.labels).not.toHaveBeenCalled();
  click(entry(), '读取最新配置并保留输入'); await flush(); const tree = entry(), markup = renderToStaticMarkup(tree);
  expect(h.labels).toHaveBeenLastCalledWith(kind === 'users' ? [uuid(7), uuid(8)] : [uuid(8)], true);
  expect(h.labels.mock.calls.flatMap(call => call[0])).not.toContain(uuid(9));
