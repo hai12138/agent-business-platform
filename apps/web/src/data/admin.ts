@@ -1,3 +1,4 @@
+import { adminImportField } from './admin-display';
 import { DataError, type RecordModel, type RepositoryMutation } from './contracts';
 import { platform, type PlatformService } from './service';
 import { requireRoleManagement } from './control-plane';
@@ -24,11 +25,11 @@ export async function previewUserImport(text:string,service:PlatformService=plat
     const source=value('source_system');const externalId=value('external_id');const operation=value('operation')||'upsert';const stableMatches=source&&externalId?users.filter(user=>user.fields.source_system===source&&user.fields.external_id===externalId):[];
     const matches=units.filter(unit=>(unit.name===department||unitPath(unit)===department)&&unit.status==='enabled');const identityKey=source&&externalId?source+'::'+externalId:phone;
     if(operation==='deleted'){
-      const current=stableMatches[0];const error=cells.length>header.length?'数据列超过表头':seen.has(identityKey)?'文件内主体重复':stableMatches.length!==1?'外部删除未匹配唯一已有主体':current.fields.principal_kind!=='human'?'Service Identity 不能导入为 Human User':current.fields.authority_status!==source?'来源没有主体生命周期字段权威':'';
+      const current=stableMatches[0];const error=cells.length>header.length?'数据列超过表头':seen.has(identityKey)?'文件内主体重复':stableMatches.length!==1?'外部删除未匹配唯一已有主体':current.fields.principal_kind!=='human'?'服务身份不能导入为人员':current.fields.authority_status!==source?'来源没有主体生命周期字段权威':'';
       seen.add(identityKey);return {line,name:current?.name??name,phone:String(current?.fields.phone??phone),department:String(current?.fields.department??department),unitId:'',source,externalId,existingId:current?.id,expectedRevision:current?.revision,operation,differences:[],error};
     }
     const differences=stableMatches[0]?userDifferences(stableMatches[0],{name,phone,department}):[];
-    const error=cells.length>header.length?'数据列超过表头':!name?'名称为空':!/^\d{7,15}$/.test(phone)?'手机号格式无效':seen.has(identityKey)?'文件内主体重复':matches.length!==1?'组织单元不存在或名称不唯一':stableMatches.length>1?'稳定外部标识冲突':!!source!==!!externalId?'来源与外部 ID 必须同时提供':users.some(user=>user.id!==stableMatches[0]?.id&&user.fields.phone===phone)?'联系方式冲突，需要稳定外部标识确认；不会自动合并':stableMatches[0]?.status==='disabled'?'已有主体已停用，不自动恢复':differences.some(item=>item.authority!==source)?'字段权威不属于当前来源：'+differences.filter(item=>item.authority!==source).map(item=>item.field+' → '+item.authority).join('、'):'';
+    const error=cells.length>header.length?'数据列超过表头':!name?'名称为空':!/^\d{7,15}$/.test(phone)?'手机号格式无效':seen.has(identityKey)?'文件内主体重复':matches.length!==1?'组织单元不存在或名称不唯一':stableMatches.length>1?'稳定外部标识冲突':!!source!==!!externalId?'来源与外部 ID 必须同时提供':users.some(user=>user.id!==stableMatches[0]?.id&&user.fields.phone===phone)?'联系方式冲突，需要稳定外部标识确认；不会自动合并':stableMatches[0]?.status==='disabled'?'已有主体已停用，不自动恢复':differences.some(item=>item.authority!==source)?'字段权威不属于当前来源：'+differences.filter(item=>item.authority!==source).map(item=>adminImportField(item.field,'user')+' → '+item.authority).join('、'):'';
     seen.add(identityKey);return {line,name,phone,department,unitId:matches[0]?.id??'',source,externalId,existingId:stableMatches[0]?.id,expectedRevision:stableMatches[0]?.revision,operation,differences,error:operation!=='upsert'?'不支持的来源操作':error};
   });
 }

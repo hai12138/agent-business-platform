@@ -7,6 +7,9 @@ const states:Readonly<Record<string,string>>={
  success:'成功',failed:'失败',Pending:'待处理',Conflict:'冲突',pending:'待处理',unmapped:'待映射',conflict:'冲突',Draft:'草稿',
 };
 const principals:Readonly<Record<string,string>>={human:'人员',service:'服务身份'};
+const userImportFields:Readonly<Record<string,string>>={name:'姓名',phone:'手机号',department:'部门'};
+const organizationImportFields:Readonly<Record<string,string>>={name:'名称',code:'编码',parent:'父级'};
+const importRoleStates:Readonly<Record<string,string>>={enabled:'启用',disabled:'停用'};
 const resources:Readonly<Record<string,string>>={
  platform_user:'平台用户',identity_provider:'身份提供方',identity_binding:'身份绑定',service_identity:'服务身份',service_identity_binding:'服务身份绑定',
  organization:'组织',organization_unit:'组织单元',organization_membership:'组织成员关系',external_organization_binding:'外部组织绑定',
@@ -36,6 +39,8 @@ export function adminScope(value:unknown):string{return label(value,scopes);}
 export function adminEffect(value:unknown):string{return label(value,effects);}
 export function adminEnvironment(value:unknown):string{return label(value,environments);}
 export function adminPermission(value:unknown):string{return label(value,permissions);}
+export function adminImportField(value:unknown,kind:'user'|'organization'):string{return label(value,kind==='user'?userImportFields:organizationImportFields);}
+export function adminImportRoleState(value:unknown):string{return label(value,importRoleStates);}
 /** String(Error) is already used by preview editors; accept only a complete, bounded code. */
 export function adminError(value:string):string{
  const wrapped=/^(?:Error|DataError): ([A-Za-z_][A-Za-z0-9_.:-]*)$/.exec(value);

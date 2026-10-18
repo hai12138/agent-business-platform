@@ -15,7 +15,7 @@ it('applies only source-owned user fields at the previewed revision, preserving 
  await commitUserImport(await previewUserImport(csv.replace('来源员工','来源新姓名'),service),service);
  const updated=await service.get('users',user.id);expect(updated.name).toBe('来源新姓名');expect(updated.id).toBe(user.id);
  await service.save({...updated,fields:{...updated.fields,authority_name:'platform'}});
- const blocked=await previewUserImport(csv,service);expect(blocked[0].error).toContain('字段权威');
+ const blocked=await previewUserImport(csv,service);expect(blocked[0].error).toContain('字段权威');expect(blocked[0].error).toBe('字段权威不属于当前来源：姓名 → platform');expect(blocked[0].differences).toEqual([{field:'name',before:'来源新姓名',after:'来源员工',authority:'platform'}]);
  await commitUserImport(blocked,service);expect((await service.get('users',user.id)).name).toBe('来源新姓名');
  expect(await service.list('memberships')).toEqual(memberships);expect(await service.list('bindings')).toEqual(bindings);
 });
