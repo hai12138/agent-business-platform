@@ -71,7 +71,7 @@ export class RealRequirementsService {
     const generation = this.ports.generation();
     const current = () => { if (generation !== this.ports.generation()) throw new DataError('permission', '会话或权限已变化，请重新读取知识需求。'); };
     const session = await this.ports.session(); current();
-    if (session.subject_type !== 'human') throw new DataError('permission', '知识需求需要已验证的 Human 会话');
+    if (session.subject_type !== 'human') throw new DataError('permission', '知识需求需要已验证的人员会话');
     const subjectId = platformId(session.subject_id);
     if (businessId) {
       const read = await this.readBusiness(() => this.ports.request('/businesses/' + businessId), current, businessId);

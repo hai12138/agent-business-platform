@@ -123,7 +123,7 @@ it('rejects non-platform business IDs and overfull/duplicate windows', async () 
 
 it('requires a verified Human before reading businesses', async () => {
   const { ports, service } = setup(); ports.session.mockResolvedValue({ subject_id: userId, subject_type: 'service', policy_version: 2 });
-  await expect(service.load()).rejects.toMatchObject({ code: 'permission' }); expect(ports.request).not.toHaveBeenCalled();
+  await expect(service.load()).rejects.toMatchObject({ code: 'permission', message: '知识需求需要已验证的人员会话' }); expect(ports.request).not.toHaveBeenCalled();
 });
 
 it.each(['session', 'catalog', 'readiness', 'reread'])('discards all data on generation changes during %s', async phase => {

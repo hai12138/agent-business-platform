@@ -3,6 +3,7 @@ import {expect,it} from 'vitest';
 
 import glossary from '../../../../docs/frontend/ZH-CN-GLOSSARY.md?raw';
 const sources=import.meta.glob<string>('../**/*.tsx',{query:'?raw',import:'default',eager:true});
+const dataSources=import.meta.glob<string>('../data/**/*.ts',{query:'?raw',import:'default',eager:true});
 const terms=[...new Set(glossary.split('\n').flatMap(line=>{
  const cell=/^\| ([A-Za-z][^|]+) \|/.exec(line)?.[1];
  return cell?cell.replace(/（[^）]*）/g,'').split('/').map(part=>part.trim()):[];
@@ -11,8 +12,8 @@ const escaped=(term:string)=>term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const forbidden=new RegExp('\\b(?:'+terms.map(escaped).join('|')+')\\b','gi');
 type Hit={line:number;text:string;term:string};
 
-function scan(text:string):Hit[]{
- const source=ts.createSourceFile('display.tsx',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),hits:Hit[]=[];
+function scan(text:string,data=false):Hit[]{
+ const source=ts.createSourceFile(data?'data.ts':'display.tsx',text,ts.ScriptTarget.Latest,true,data?ts.ScriptKind.TS:ts.ScriptKind.TSX),hits:Hit[]=[];
  function check(node:ts.Node,value:string){
   // Only exact branding and syntactically namespaced identifiers (e.g. role.manage).
   // This is not a per-file exception or an exemption for prose containing an English term.
@@ -32,7 +33,13 @@ function scan(text:string):Hit[]{
   }
  }
  function visit(node:ts.Node){
-  if(ts.isJsxText(node))check(node,node.text);
+  if(data){
+   if((ts.isStringLiteral(node)||ts.isNoSubstitutionTemplateLiteral(node))&&/\p{Script=Han}/u.test(node.text))check(node,node.text);
+   else if(ts.isTemplateExpression(node)){
+    const parts=[node.head,...node.templateSpans.map(span=>span.literal)];
+    if(parts.some(part=>/\p{Script=Han}/u.test(part.text)))for(const part of parts)check(part,part.text);
+   }
+  }else if(ts.isJsxText(node))check(node,node.text);
   else if(ts.isJsxAttribute(node)&&['placeholder','aria-label','title'].includes(node.name.getText(source))){
    if(node.initializer&&ts.isStringLiteral(node.initializer))check(node.initializer,node.initializer.text);
    else if(node.initializer&&ts.isJsxExpression(node.initializer))displayExpression(node.initializer.expression);
@@ -59,5 +66,22 @@ it('does not interpret protocol values, routes, conditions, dynamic user content
 it('keeps all non-test TSX direct display positions free of untranslated glossary terms',()=>{
  const files=Object.keys(sources).filter(file=>!/\.(test|spec)\.tsx$/.test(file)).sort();expect(files).toContain('../App.tsx');
  const hits=files.flatMap(file=>scan(sources[file]).map(hit=>({file,...hit})));
+ expect(hits).toEqual([]);
+});
+
+it('detects glossary terms in Chinese data literals and every static portion of a Chinese template',()=>{
+ for(const term of terms)expect(scan('const message='+JSON.stringify('提示 '+term+' 待核对'),true).map(hit=>hit.term)).toEqual([term]);
+ const text='const message="已验证的 Human 会话"; const template=`业务 ${name} Business`; const literal=`Draft 草稿`; const escaped="\\u4eba员 Permission";';
+ expect(scan(text,true).map(hit=>hit.term)).toEqual(['Human','Business','Draft','Permission']);
+ expect(scan('const message=\n"Human 会话";',true)[0].line).toBe(2);
+ expect(scan('const message="Agent业务产出平台 · role.manage · Human 会话";',true).map(hit=>hit.term)).toEqual(['Human']);
+});
+it('preserves raw data protocols, identifiers, comments and approved technical text without a new exemption list',()=>{
+ const text='// 中文注释中的 Human 不属于字符串\nconst raw="Human"; const state="TEST"; const route="/agents/Agent"; const text="人员会话 · Agent业务产出平台 · OpenAI · API · BPMN · ID · v1.0 · role.manage";';
+ expect(scan(text,true)).toEqual([]);
+});
+it('keeps Chinese strings in all non-test data TS files free of untranslated glossary terms',()=>{
+ const files=Object.keys(dataSources).filter(file=>!/\.(test|spec)\.ts$/.test(file)).sort();expect(files).toContain('../data/real-requirements.ts');
+ const hits=files.flatMap(file=>scan(dataSources[file],true).map(hit=>({file,...hit})));
  expect(hits).toEqual([]);
 });
