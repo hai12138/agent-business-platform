@@ -32,6 +32,7 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | DEMO-14B | 新 `api/persistence/account_label_repository.py`；新 `tests/test_account_label_repository.py`、`test_account_label_postgres.py` | 参数化只读平台 SQL；唯一受信绑定、停用/解绑/跨类型/歧义失败，原身份事实不变 |
 | DEMO-14Q2 | 本拆卡记录与 AUTOPILOT，共 2 路径 | 剩余预算细分；E/F2 在实现前分卡，保留完整测试与权限边界 |
 | DEMO-14C1 | 新 `api/account_labels/connection.py`；新 `tests/test_account_label_connection.py` | 固定可信目的地、有界 DNS、数值地址连接及正常 TLS；复用既有 NetworkDeadline，连接/握手/响应头共享绝对期限 |
+| DEMO-14C1R | 现有 `api/account_labels/connection.py`、`tests/test_account_label_connection.py`；本记录和 AUTOPILOT | TLS 上下文在外部批次前准备；过期连接零 DNS，阻塞握手按共享期限退出 |
 | DEMO-14C2 | 新 `api/account_labels/transport.py`；新 `tests/test_account_label_transport.py` | 使用 C1；固定目的地相对路径、禁重定向/代理/重试；JSON/编码/大小/慢正文/重复键负例及关闭连接 |
 | DEMO-14D1 | 新 `api/account_labels/keycloak.py`；新 `tests/test_account_label_keycloak.py` | 一个 token 及每目标一个 lookup 共用整批五秒；精确 IdP ID/启用/Human、username 原样、附加字段丢弃 |
 | DEMO-14D2 | 新 `api/account_labels/configuration.py`；新 `tests/test_account_label_configuration.py` | 默认关闭、可信 issuer、私有闭集配置和凭据不泄露；使用既有安全文件读取，拒绝不安全 TLS 配置 |
@@ -116,3 +117,11 @@ engine_unavailable 保留 503；普通拒绝安全 403；数据库失败不隐�
 先红：模块缺失收集失败；后绿：11 项离线测试，含失败关闭、单次连接、持续临时响应、
 慢响应头与有界 DNS；未访问真实服务。源码/测试类型检查和新路径 lint 通过。
 原 gate/合入另存私有交接；该连接尚未装配到账号查询或真实服务。
+
+## DEMO-14C1R 验证记录
+
+C1 原 gate 合入后收到独立复核：批次内 CA 加载不可由 socket watchdog 中断，
+且既有 resolver 会先启动线程再检查期限。新增本卡在 C2 前修正，C2 尚未实施。
+连接必须注入预建的安全 TLS 上下文，构造/connect 先检查期限；上下文工厂在批次外运行。
+新增过期连接零 DNS/零 socket 回归先红后绿；14 项离线连接测试通过，含阻塞 TLS 握手中断。
+保留原断言与正常 TLS 校验，无真实服务、配置或部署变化；原 gate 证据另存私有交接。
