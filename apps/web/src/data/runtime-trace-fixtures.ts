@@ -7,8 +7,8 @@ export function enrichRuntimeTraceFixtures(records:RecordModel[]):RecordModel[]{
   const callback=records.find(row=>row.id==='user-example-callback'&&row.module==='traces'&&row.fields.instance===instance.id&&row.fields.verification==='verified'&&row.fields.version===instance.fields.version&&row.fields.request_id===instance.fields.external_request_id&&row.fields.sequence===instance.fields.external_sequence);
   if(!callback||typeof callback.fields.callback_event_id!=='string')return records;
   const stages=[
-    {id:'identity',label:'身份解析',detail:'Platform User / 合成授权上下文',outcome:'passed'},
-    {id:'capability',label:'意图与能力',detail:'独立合成 Capability 调用',outcome:'passed'},
+    {id:'identity',label:'身份解析',detail:'平台用户 / 合成授权上下文',outcome:'passed'},
+    {id:'capability',label:'意图与能力',detail:'独立合成能力调用',outcome:'passed'},
     {id:'permission',label:'权限决策',detail:'角色、范围、已审批条件（合成示例）',outcome:'allowed'},
     {id:'knowledge',label:'知识检索',detail:'合成知识版本快照 / 非真实检索遥测',outcome:'passed'},
     {id:'validation',label:'输入校验',detail:'金额 24000.00 与合成审批记录一致',outcome:'passed'},

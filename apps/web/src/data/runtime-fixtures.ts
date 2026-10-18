@@ -22,7 +22,7 @@ export function enrichRuntimeFixtures(records: RecordModel[]): RecordModel[] {
     binding1: { verification:'verified',enterprise_verified:true,identity_verified:true,candidate_ids:'["u1"]',principal_kind:'human' },
   };
   const result=records.map(record=>({...record,fields:{...record.fields,...evidence[record.id]}}));
-  if(!result.some(record=>record.id==='channel-api'))result.push({id:'channel-api',module:'channels',name:'Conversation API',description:'面向服务调用方的对话渠道；与 Capability API 暴露分离',status:'disabled',revision:1,updatedAt:'2026-09-21T08:00:00Z',source:'mock',fields:{type:'API',environment:'TEST',service_identity:'service://preview/conversation-api',credential_ref:'credential://demo/conversation-api',application_id:'conversation_demo',allowed_capabilities:'cap1',rate_limit:60},links:[]});
+  if(!result.some(record=>record.id==='channel-api'))result.push({id:'channel-api',module:'channels',name:'对话 API',description:'面向服务调用方的对话渠道；与能力 API 暴露分离',status:'disabled',revision:1,updatedAt:'2026-09-21T08:00:00Z',source:'mock',fields:{type:'API',environment:'TEST',service_identity:'service://preview/conversation-api',credential_ref:'credential://demo/conversation-api',application_id:'conversation_demo',allowed_capabilities:'cap1',rate_limit:60},links:[]});
   for(const deployment of result.filter(row=>row.module==='deployments'&&['deploy1','deploy2'].includes(row.id))){const agent=result.find(row=>row.module==='agents'&&row.id===deployment.fields.agent);if(agent&&deployment.fields.snapshot==='snapshot-demo-100')deployment.fields.snapshot=JSON.stringify(captureReleaseSnapshot(agent,result));}
   return result;
 }

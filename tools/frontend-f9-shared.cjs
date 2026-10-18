@@ -6,8 +6,8 @@ async function main(){
  const folder=path.resolve('.local/frontend-f9/shared');fs.mkdirSync(folder,{recursive:true});const a=await context.newPage(),b=await context.newPage();const errors=[];for(const p of [a,b])p.on('pageerror',e=>errors.push(e.message));
  const goto=async(p,route)=>{await p.goto('http://127.0.0.1:5173'+route);await p.waitForLoadState('networkidle');};
  try{
-  for(const p of [a,b]){await goto(p,'/security/identity-providers');await p.getByRole('button',{name:'编辑',exact:true}).first().click();await p.getByRole('dialog',{name:'编辑Identity Provider',exact:true}).waitFor();}
-  const editA=a.getByRole('dialog',{name:'编辑Identity Provider',exact:true}),editB=b.getByRole('dialog',{name:'编辑Identity Provider',exact:true});
+  for(const p of [a,b]){await goto(p,'/security/identity-providers');await p.getByRole('button',{name:'编辑',exact:true}).first().click();await p.getByRole('dialog',{name:'编辑身份提供方',exact:true}).waitFor();}
+  const editA=a.getByRole('dialog',{name:'编辑身份提供方',exact:true}),editB=b.getByRole('dialog',{name:'编辑身份提供方',exact:true});
   await editA.getByLabel(/^名称/).fill('已保存的最新名称');await editB.getByLabel(/^名称/).fill('未保存的本地名称');
   await editA.getByRole('button',{name:'保存',exact:true}).click();await a.getByRole('dialog',{name:'操作反馈',exact:true}).waitFor();await a.screenshot({path:path.join(folder,'G01-success.png')});console.log('PASS G01 after actual repository success');
   await editB.getByRole('button',{name:'保存',exact:true}).click();const conflict=b.getByRole('dialog',{name:'草稿修订冲突',exact:true});await conflict.waitFor();await conflict.getByRole('button',{name:'比较版本差异',exact:true}).click();await conflict.getByText('已保存的最新名称',{exact:true}).waitFor();await b.screenshot({path:path.join(folder,'G02-conflict.png')});

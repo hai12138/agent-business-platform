@@ -72,3 +72,11 @@ it('labels only finite runtime, trace and audit display keys',async()=>{
  expect(adminRecoveryField('eventId')).toBe('事件 ID');expect(adminAuditField('actor')).toBe('主体');
  for(const value of ['constructor','__proto__','TEST raw user text'])for(const fn of [adminTraceMetric,adminRecoveryField,adminAuditField])expect(fn(value)).toBe(value);
 });
+
+it('limits catalog display translations to the owning module and field',async()=>{
+ const {adminCatalogField,adminCatalogStatus}=await import('./admin-display');
+ expect(adminCatalogField('capabilities','kind','Action')).toBe('操作');expect(adminCatalogField('channels','type','Web')).toBe('网页');expect(adminCatalogField('businesses','readiness','Ready')).toBe('就绪');expect(adminCatalogField('models','type','Embedding')).toBe('文本向量');
+ expect(adminCatalogStatus('agents','Published')).toBe('已发布');expect(adminCatalogStatus('instances','Published')).toBe('Published');
+ for(const value of ['constructor','__proto__','Custom Agent','Action'])expect(adminCatalogField('capabilities','input',value)).toBe(value);
+ expect(adminCatalogField('constructor','type','Action')).toBe('Action');expect(adminCatalogField('capabilities','constructor','Action')).toBe('Action');
+});

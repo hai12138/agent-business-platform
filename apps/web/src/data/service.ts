@@ -18,7 +18,7 @@ export class PlatformService {
   get(module: Module, id: string) { return this.repository(module).get(module, id); }
   detectRequirements(businessId: string, expectedRevision: number, items: readonly {name: string; description?: string; sourceNode: string; required: boolean}[]): Promise<RecordModel[]> {
     const operation = this.generationQueue.then(async () => {
-      if(this.modeFor('businesses')==='api'||this.modeFor('requirements')==='api') throw new DataError('unsupported','业务知识分析尚无 API Contract');
+      if(this.modeFor('businesses')==='api'||this.modeFor('requirements')==='api') throw new DataError('unsupported','业务知识分析尚无 API 契约');
       const business=await this.get('businesses',businessId);
       if(business.revision!==expectedRevision) throw new DataError('conflict','业务基础修订已变化，请重新分析');
       if(business.status!=='Draft') throw new DataError('conflict','知识分析仅对当前业务草稿执行');
@@ -43,13 +43,13 @@ export class PlatformService {
   }
   async save(record: RecordModel) {
     const previous = await this.repository(record.module).get(record.module,record.id);
-    if(record.module==='deployments' && JSON.stringify(record.fields)!==JSON.stringify(previous.fields))throw new DataError('conflict','Deployment 的版本与依赖快照不可修改');
+    if(record.module==='deployments' && JSON.stringify(record.fields)!==JSON.stringify(previous.fields))throw new DataError('conflict','部署的版本与依赖快照不可修改');
     if (previous.status === 'Published' || record.status === 'Published') throw new DataError('conflict', '已发布版本不可修改，请先创建新的修订草稿');
     await this.validate(record.module, record, record.id);
     return this.repository(record.module).update(record);
   }
   async setStatus(record: RecordModel, status: string) {
-    if(this.modeFor(record.module)==='api'&&record.source!=='api')throw new DataError('unsupported','API-only 模式不接受预览记录，请使用真实平台 ID');
+    if(this.modeFor(record.module)==='api'&&record.source!=='api')throw new DataError('unsupported','仅 API 模式不接受预览记录，请使用真实平台 ID');
     if (record.status === 'Published') throw new DataError('conflict','已发布版本不可修改，请创建新修订');
     if (record.source === 'api') { if (record.module !== 'users' && record.module !== 'organizations' && record.module !== 'units') throw new DataError('unsupported', '该资源生命周期尚未提供 API'); return this.http.lifecycle(record.module, record.id, status); }
     const previous=await this.mock.get(record.module,record.id);
@@ -57,7 +57,7 @@ export class PlatformService {
     return this.mock.update({ ...previous, revision:record.revision, status });
   }
   async remove(record: RecordModel) {
-    if(this.modeFor(record.module)==='api'&&record.source!=='api')throw new DataError('unsupported','API-only 模式不接受预览记录，请使用真实平台 ID');
+    if(this.modeFor(record.module)==='api'&&record.source!=='api')throw new DataError('unsupported','仅 API 模式不接受预览记录，请使用真实平台 ID');
     if (record.source === 'api') return this.http.remove(record);
     const referencedModules: Module[] = ['units','memberships','bindings','agents','businesses','capabilities','deployments','channels'];
     for (const module of referencedModules) {
@@ -115,7 +115,7 @@ export class PlatformService {
       while (parent) { if (seen.has(parent)) throw new DataError('conflict', '不能形成组织循环引用'); seen.add(parent); const unit = units.find(row => row.id === parent); if (!unit || unit.fields.organization_id !== input.fields.organization_id) throw new DataError('validation', '父节点必须属于同一组织'); parent = String(unit.fields.parent_id ?? ''); }
     }
     if (module === 'memberships') {
-      const user = await this.mock.get('users', String(input.fields.platform_user_id)); if (user.fields.principal_kind !== 'human') throw new DataError('validation', '成员关系只接受 Platform User');
+      const user = await this.mock.get('users', String(input.fields.platform_user_id)); if (user.fields.principal_kind !== 'human') throw new DataError('validation', '成员关系只接受平台用户');
       const unit = await this.mock.get('units', String(input.fields.organization_unit_id)); const org = await this.mock.get('organizations', String(unit.fields.organization_id));
       if (unit.status !== 'enabled' || org.status !== 'enabled') throw new DataError('conflict', '停用的组织不接受新成员');
       const memberships = await this.mock.list('memberships');
@@ -123,12 +123,12 @@ export class PlatformService {
     }
     if (module === 'bindings') {
       await this.mock.get('users', String(input.fields.platform_user_id));
-      const providers = await this.mock.list('providers'); if (!providers.some(row => row.fields.issuer === input.fields.issuer)) throw new DataError('validation', '请先注册对应 issuer 的 Identity Provider');
-      const bindings = await this.mock.list('bindings'); if (bindings.some(row => row.id !== id && row.status === 'active' && row.fields.issuer === input.fields.issuer && row.fields.subject === input.fields.subject)) throw new DataError('conflict', '同一 issuer + subject 已绑定');
+      const providers = await this.mock.list('providers'); if (!providers.some(row => row.fields.issuer === input.fields.issuer)) throw new DataError('validation', '请先注册对应身份签发方的身份提供方');
+      const bindings = await this.mock.list('bindings'); if (bindings.some(row => row.id !== id && row.status === 'active' && row.fields.issuer === input.fields.issuer && row.fields.subject === input.fields.subject)) throw new DataError('conflict', '同一身份签发方与主体标识已绑定');
     }
     if(module==='channels'&&input.fields.deployment){
       const deployment=await this.get('deployments',String(input.fields.deployment));
-      if(deployment.status!=='运行中'&&input.status==='enabled')throw new DataError('conflict','渠道必须绑定运行中的 Deployment');
+      if(deployment.status!=='运行中'&&input.status==='enabled')throw new DataError('conflict','渠道必须绑定运行中的部署');
     }
   }
 }
