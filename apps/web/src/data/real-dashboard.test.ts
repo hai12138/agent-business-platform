@@ -10,7 +10,8 @@ function setup(overrides: Partial<DashboardPorts> = {}) {
 }
 it('requires the trusted Human session before any dashboard resource request', async () => {
   const { ports, service } = setup({ session: async () => ({ subject_id: actor, subject_type: 'service', policy_version: 4 }) });
-  await expect(service.load()).rejects.toMatchObject({ code: 'permission' });
+  await expect(service.load()).rejects.toMatchObject({ code: 'permission', message: '工作台需要已验证的人员会话。' });
+  for(const request of [ports.businesses,ports.agents,ports.tasks,ports.instances,ports.deployments])expect(request).not.toHaveBeenCalled();
   expect(ports.businesses).not.toHaveBeenCalled(); expect(ports.tasks).not.toHaveBeenCalled();
 });
 it('does not read resources after failed authentication or accept a preview actor', async () => {

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {adminDisplay,adminError,adminPrincipal,adminTone,adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission,adminImportField,adminImportRoleState} from './admin-display';
+import {adminDisplay,adminError,adminPrincipal,adminTone,adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission,adminImportField,adminImportRoleState,adminDashboardTaskState,adminGovernanceValue} from './admin-display';
 
 describe('administration display boundaries',()=>{
  it('translates finite lifecycle and mapping facts without changing their original values',()=>{
@@ -52,4 +52,14 @@ describe('import display context',()=>{
  it.each(['constructor','__proto__','toString','FutureField'])('keeps unknown import key %s',value=>{
   expect(adminImportField(value,'user')).toBe(value);expect(adminImportField(value,'organization')).toBe(value);expect(adminImportRoleState(value)).toBe(value);
  });
+});
+
+describe('dashboard and governance context',()=>{
+ it('labels only closed task states and retains the original Status colors',()=>{
+  const states=['unclaimed','assigned','in_progress','completed','cancelled','intervention_required'];expect(states.map(adminDashboardTaskState)).toEqual(['待领取','已分配','处理中','已完成','已取消','需人工介入']);expect(states.map(adminTone)).toEqual(states.map(()=> 'blue'));
+ });
+ it('changes only the declared channel fallback display, never its stored choice',()=>{
+  expect(adminGovernanceValue('channel_fallback','认证 H5')).toBe('认证移动端');expect(adminGovernanceValue('other','认证 H5')).toBe('认证 H5');expect(adminGovernanceValue('channel_fallback','TEST')).toBe('TEST');
+ });
+ it.each(['constructor','__proto__','toString','FutureState'])('preserves unknown value %s',value=>{expect(adminDashboardTaskState(value)).toBe(value);expect(adminGovernanceValue('channel_fallback',value)).toBe(value);});
 });

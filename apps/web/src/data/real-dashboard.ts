@@ -50,7 +50,7 @@ export class RealDashboardService {
     const current = () => { if (this.ports.generation() !== generation) throw new DataError('permission', '会话或权限已变化，请重新读取工作台。'); };
     const session = await this.ports.session();
     current();
-    if (session.subject_type !== 'human') throw new DataError('permission', '工作台需要已验证的 Human 会话。');
+    if (session.subject_type !== 'human') throw new DataError('permission', '工作台需要已验证的人员会话。');
     const subjectId = platformId(session.subject_id);
     const [businesses, agents, tasks, instances, deployments] = await Promise.all([
       read(async () => (await this.ports.businesses()).map(business)), read(() => this.ports.agents()),

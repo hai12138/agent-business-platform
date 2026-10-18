@@ -11,7 +11,7 @@ function task(node: string, candidate: string, state: RuntimeTask['state'] = 'un
   return { id: node, instance_id: actor, engine_task_id: 'private-engine', node_id: node, state, participants: [], candidate_ids: [candidate], pending_command_id: null, revision: 1, error_code: null, created_at: '', updated_at: '' };
 }
 it('retains the formal regions with explicit unavailable aggregate metrics and bounded windows', () => {
-  const html = render(); for (const title of ['工作台', '我的待办', '业务进展', 'Agent 概况', '运行概况', '最近变更', '待接入数据需求', '知识需求提醒']) expect(html).toContain(title);
+  const html = render(); for (const title of ['工作台', '我的待办', '业务进展', '智能体概况', '运行概况', '最近变更', '待接入数据需求', '知识需求提醒']) expect(html).toContain(title);
   for (const style of ['f9-dashboard', 'dashboard-main', 'dashboard-bottom', 'metrics']) expect(html).toContain(style);
   expect(html).toContain('最多 100 条'); expect(html).toContain('本页数量不是全部记录的总数'); expect(html).toContain('全局告警查询尚未开放'); expect(html).toContain('发布统计暂不可用'); expect(html).not.toContain('良好');
   expect(html).toContain('暂无法获取的数据以“—”显示'); expect(html).toContain('整体健康状态：暂无法获取');
@@ -19,7 +19,7 @@ it('retains the formal regions with explicit unavailable aggregate metrics and b
 });
 it('makes denial visible in its region without replacing it with an empty success or hiding other regions', () => {
   const value = data(); value.businesses = { status: 'denied', message: '业务读取拒绝（403）' };
-  const html = render(value); expect(html).toContain('业务读取拒绝（403）'); expect(html).not.toContain('本页暂无可见业务'); expect(html).toContain('测试环境工作流部署：0'); expect(html).toContain('Agent 概况');
+  const html = render(value); expect(html).toContain('业务读取拒绝（403）'); expect(html).not.toContain('本页暂无可见业务'); expect(html).toContain('测试环境工作流部署：0'); expect(html).toContain('智能体概况');
 });
 it('uses the verified subject for own candidate tasks and does not display another user or completed tasks', () => {
   const value = data(); value.tasks = { status: 'ok', value: { items: [task('my-task', actor), task('other-task', 'u1'), task('completed-task', actor, 'completed')], next_cursor: 'secret-cursor-not-for-display' } };
@@ -50,4 +50,9 @@ it('does not interpret confirmed requirements as satisfied knowledge or producti
 it('does not convert runtime read errors into zero activity or health', () => {
   const value = data(); value.instances = { status: 'error', message: '实例读取失败' }; value.deployments = { status: 'denied', message: '部署拒绝（403）' };
   const html = render(value); expect(html).toContain('实例读取失败'); expect(html).toContain('部署拒绝（403）'); expect(html).not.toContain('活动业务实例：0'); expect(html).not.toContain('测试环境工作流部署：0');
+});
+
+it.each([['unclaimed','待领取'],['assigned','已分配'],['in_progress','处理中'],['intervention_required','需人工介入']] as const)('labels visible task state %s without changing ownership or tone', (state,label)=>{
+ const value=data();const item=task('TEST Draft 节点（虚构）',actor,state);item.participants=[{id:actor,user_id:actor,placement:'original',state:'active',delegate_id:null,delegated_outcome:null,outcome:null,order:0}];value.tasks={status:'ok',value:{items:[item],next_cursor:null}};const before=structuredClone(value);
+ const result=render(value);expect(result).toContain('badge tone-blue">'+label);expect(result).toContain(item.node_id);expect(result).toContain('href="/my-work"');expect(value).toEqual(before);
 });
