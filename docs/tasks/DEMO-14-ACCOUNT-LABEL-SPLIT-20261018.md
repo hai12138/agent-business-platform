@@ -39,6 +39,7 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | DEMO-14E1 | 新 `api/account_labels/api.py`、`http.py`；现有 `api/authorization/http.py`；新 `tests/test_account_label_http.py` | 闭集请求/响应、标准认证事务、整批授权、no-store 与有界错误；真实中间件组合负例，无新 grant |
 | DEMO-14E2 | 现有 `api/main.py`、`tests/test_access_http_mount.py`、`tests/test_account_label_http.py` | 生产/开发应用装配、挂载路径、同一授权对象；未配置来源与默认关闭 reader 的可用性区分，原接口不变 |
 | DEMO-14Q3 | 本拆卡记录与 AUTOPILOT，共 2 路径 | 浏览器回归运行前提规划；插入 F8P，保留原断言与证据边界 |
+| DEMO-14C1R2 | `api/account_labels/connection.py`、`tests/test_account_label_connection.py`、本记录和 AUTOPILOT | 单次解析优先 IPv4、IPv6-only 保留；仅一个连接，无回退重试，TLS 与期限保持 |
 
 不修改 AuthenticationVerifier、Subject、已有连接/安全锁实现、迁移、权限 catalog 或 bootstrap。
 源码与测试在同卡交付；数据库或浏览器环境不可用时明确记录，不把合成证据当真实通过。
@@ -178,3 +179,10 @@ C1 原 gate 合入后收到独立复核：批次内 CA 加载不可由 socket wa
 源码快照还会把未跟踪 node_modules 符号链接当文件读取；保护链接不修改。
 实施前插入 F8P 并明确 F7/F8 的有限兼容修正；不减少测试断言、源码与锁文件证据或请求计数检查。
 本卡仅规划，不启动服务或浏览器；实际浏览器版本和合成证据限制在执行卡记录。
+
+## DEMO-14C1R2 验证记录
+
+本地部署配置仅发布 IPv4，但 localhost 的 IPv6 解析结果在前；原首地址选择会读不到账号。
+同一次受信 host 解析结果中优先 IPv4，没有 IPv4 时保持首个 IPv6；只选择和连接一次。
+不硬编码特定主机、不改 DNS/TLS/peer 校验、共享期限或增加重试。三项合成选择/失败回归先红后绿。
+连接、传输、reader 相关回归 90 项通过，类型/lint 无新增问题；真实监听和读取仍留 R。
