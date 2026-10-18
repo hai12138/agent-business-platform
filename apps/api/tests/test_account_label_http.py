@@ -1,17 +1,29 @@
 """Socketless account API tests with the actual authenticated transaction boundary."""
 
+import os
+import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
 
+import psycopg
 import pytest
 from fastapi import FastAPI
-from test_account_label_service import ACTOR, OTHER, Harness
+from test_access_configuration import configure_synthetic_environment
+from test_account_label_service import OTHER, Harness
 from test_model_credentials_api import HttpResult, request
+from test_security_directory_service import ACTOR
 
+from agent_platform_api import main
 from agent_platform_api.account_labels.api import router
+from agent_platform_api.account_labels.service import AccountLabels
+from agent_platform_api.authorization.configuration import BootstrapConfiguration
+from agent_platform_api.authorization.development import PlatformAccessMode
 from agent_platform_api.authorization.http import AccessMiddleware
+from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
+from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+from agent_platform_api.persistence.account_label_repository import PostgresAccountLabelRepository
 
 PATH = "/v1/platform-user-account-labels"
 QUERY = f"user_id={ACTOR}".encode()
@@ -38,8 +50,9 @@ def call(app: FastAPI, token: str = "human", **kwargs: Any) -> HttpResult:
     return result
 
 
-def test_self_and_ordered_batch_use_original_transaction(api: Any,
-                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+def test_self_and_ordered_batch_use_original_transaction(
+    api: tuple[FastAPI, Harness], monkeypatch: pytest.MonkeyPatch
+) -> None:
     app, h = api
     seen = []
     original = h.source.subject
@@ -172,3 +185,155 @@ def test_unavailable_never_releases_buffered_names(api: Any, monkeypatch: pytest
     assert h.facts.store.rolled_back == 1 and h.facts.store.committed == 0
     if failure == "commit":
         assert len(h.reader.calls) == 1
+
+
+def composition_harness(monkeypatch: pytest.MonkeyPatch) -> Harness:
+    configure_synthetic_environment(monkeypatch)
+    monkeypatch.setenv("PLATFORM_AUTHORIZATION_ENVIRONMENT", "TEST")
+    monkeypatch.delenv("PLATFORM_ACCOUNT_LABEL_READER_FILE", raising=False)
+    monkeypatch.delenv("PLATFORM_CAPABILITY_RUNTIME", raising=False)
+    h = Harness(monkeypatch)
+    dsn = os.environ["PLATFORM_DATABASE_URL"]  # Set by the synthetic fixture above.
+    monkeypatch.setattr(h.facts.store, "_dsn", dsn, raising=False)
+    monkeypatch.setattr(h.facts.access.directory, "_dsn", dsn, raising=False)
+    return h
+
+
+@pytest.mark.parametrize("development", [False, True])
+def test_factories_construct_one_graph_without_startup_io(
+    monkeypatch: pytest.MonkeyPatch, development: bool
+) -> None:
+    composition_harness(monkeypatch)
+    monkeypatch.delenv("SSLKEYLOGFILE", raising=False)
+    observations: list[object] = []
+
+    def forbidden(*args: object, **kwargs: object) -> Any:
+        observations.append("unexpected I/O")
+        raise OSError("synthetic forbidden startup I/O")
+
+    def reader(issuer: str | None) -> None:
+        observations.append(issuer)
+
+    monkeypatch.setattr(psycopg, "connect", forbidden)
+    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    monkeypatch.setattr(PostgresAccessRepository, "trust_configuration", forbidden)
+    monkeypatch.setattr(main, "build_account_reader", reader)
+    app = (
+        main.create_development_app(development_platform_access=True)
+        if development else main.create_production_app()
+    )
+    labels, access = app.state.account_labels, app.state.access_application
+    assert isinstance(labels, AccountLabels)
+    assert isinstance(labels.source, PostgresAccountLabelRepository)
+    assert labels.access is labels.source._access is access
+    assert isinstance(access.repository, PostgresAccessRepository)
+    assert isinstance(access.directory, PostgresPrincipalDirectory)
+    assert labels.source._dsn == access.repository._dsn == access.directory._dsn
+    assert [middleware.kwargs.get("access") for middleware in app.user_middleware] == [access]
+    expected = PlatformAccessMode.DEVELOPMENT if development else PlatformAccessMode.ENFORCED
+    assert access.authorization.platform_access_mode is expected
+    assert observations == ["https://issuer.example.test/realms/synthetic"]
+    assert labels.reader is None
+
+
+def test_composed_default_reader_is_unavailable_without_reading_bindings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = composition_harness(monkeypatch)
+    app = main.create_app(access_application=h.facts.access)
+    seen: list[object] = []
+
+    def forbidden(target: UUID) -> None:
+        seen.append(target)
+        raise OSError("disabled reader must not read bindings")
+
+    monkeypatch.setattr(app.state.account_labels.source, "subject", forbidden)
+    result = call(app)
+    assert result.status == 200
+    assert result.body == {
+        "items": [{"platform_user_id": str(ACTOR), "username": None, "status": "unavailable"}]
+    }
+    assert app.state.account_labels.reader is None and seen == []
+
+
+@pytest.mark.parametrize("missing", ["dsn", "repository", "directory"])
+def test_unconfigured_or_mismatched_source_has_no_fallback(
+    monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    h = composition_harness(monkeypatch)
+    if missing == "dsn":
+        monkeypatch.delenv("PLATFORM_DATABASE_URL")
+    else:
+        monkeypatch.setattr(getattr(h.facts.access, missing), "_dsn", "other-database")
+    app = main.create_app(access_application=h.facts.access)
+    result = call(app)
+    assert result.status == 503 and result.body == {"code": "access_unavailable"}
+    assert not hasattr(app.state, "account_labels")
+    assert h.source.calls == h.reader.calls == []
+
+
+@pytest.mark.parametrize("mismatch", ["dsn", "environment", "missing"])
+def test_reader_needs_matching_bootstrap_graph(
+    monkeypatch: pytest.MonkeyPatch, mismatch: str
+) -> None:
+    h = composition_harness(monkeypatch)
+    configuration = BootstrapConfiguration(
+        "other" if mismatch == "dsn" else os.environ["PLATFORM_DATABASE_URL"],
+        "https://untrusted.invalid/realms/other",
+        "other" if mismatch == "environment" else "TEST",
+    )
+    monkeypatch.setattr(
+        main, "read_bootstrap_configuration_from_environment",
+        lambda: None if mismatch == "missing" else configuration,
+    )
+    issuers: list[str | None] = []
+
+    def reader(issuer: str | None) -> None:
+        issuers.append(issuer)
+
+    monkeypatch.setattr(main, "build_account_reader", reader)
+    app = main.create_app(access_application=h.facts.access)
+    assert app.state.account_labels.reader is None
+    assert issuers == [None]
+    assert call(app).status == 200
+
+
+def test_injected_labels_must_share_the_exact_access_application(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = composition_harness(monkeypatch)
+    other = Harness(monkeypatch)
+    for access in (None, other.facts.access):
+        with pytest.raises(ValueError):
+            main.create_app(access_application=access, account_labels=h.service)
+    app = main.create_app(access_application=h.facts.access, account_labels=h.service)
+    assert app.state.account_labels is h.service
+    assert call(app).body["items"][0]["username"] == "用戶Admin"
+
+
+@pytest.mark.parametrize("issuer", [None, "https://different.invalid/realms/other"])
+def test_auto_reader_cannot_cross_the_existing_verifier_issuer(
+    monkeypatch: pytest.MonkeyPatch, issuer: str | None,
+) -> None:
+    h = composition_harness(monkeypatch)
+    monkeypatch.setattr(h.facts.access.verifier, "_issuer", issuer, raising=False)
+    seen: list[str | None] = []
+
+    def reader(value: str | None) -> None:
+        seen.append(value)
+
+    monkeypatch.setattr(main, "build_account_reader", reader)
+    app = main.create_app(access_application=h.facts.access)
+    assert seen == [None] and app.state.account_labels.reader is None
+    assert call(app).body["items"][0]["username"] is None
+    assert h.source.calls == h.reader.calls == []
+
+
+def test_production_without_access_keeps_account_route_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PLATFORM_DATABASE_URL", raising=False)
+    monkeypatch.setattr(main, "build_access_application_from_environment", lambda: None)
+    result = call(main.create_production_app())
+    assert result.status == 503 and result.body == {"code": "access_unavailable"}
