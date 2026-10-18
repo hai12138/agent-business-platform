@@ -1,7 +1,7 @@
 # DEMO-14 — 登录账号显示实施拆卡
 
 Authority: [CR-DEMO-14-ACCOUNT-LABEL-001](CR-DEMO-14-ACCOUNT-LABEL-001.md) option A，Human 2026-10-18 已批准。
-STATUS: PASS_WITH_LIMITATIONS（14A/B 核心与绑定来源已实现；数据库集成、API/reader/UI、启用与真实验收尚未完成）。
+STATUS: PASS_WITH_LIMITATIONS（后端核心、来源、reader 与认证接口已合入；专用数据库集成、UI、启用与真实验收尚未完成）。
 Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-20261018`。
 既有 DEMO-14 条目保留为最终验收，实施子卡插在其前；14P 合入不代表账号显示已修复。
 
@@ -38,6 +38,7 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | DEMO-14D2 | 新 `api/account_labels/configuration.py`；新 `tests/test_account_label_configuration.py` | 默认关闭、可信 issuer、私有闭集配置和凭据不泄露；使用既有安全文件读取，拒绝不安全 TLS 配置 |
 | DEMO-14E1 | 新 `api/account_labels/api.py`、`http.py`；现有 `api/authorization/http.py`；新 `tests/test_account_label_http.py` | 闭集请求/响应、标准认证事务、整批授权、no-store 与有界错误；真实中间件组合负例，无新 grant |
 | DEMO-14E2 | 现有 `api/main.py`、`tests/test_access_http_mount.py`、`tests/test_account_label_http.py` | 生产/开发应用装配、挂载路径、同一授权对象；未配置来源与默认关闭 reader 的可用性区分，原接口不变 |
+| DEMO-14Q3 | 本拆卡记录与 AUTOPILOT，共 2 路径 | 浏览器回归运行前提规划；插入 F8P，保留原断言与证据边界 |
 
 不修改 AuthenticationVerifier、Subject、已有连接/安全锁实现、迁移、权限 catalog 或 bootstrap。
 源码与测试在同卡交付；数据库或浏览器环境不可用时明确记录，不把合成证据当真实通过。
@@ -58,11 +59,15 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 | DEMO-14F5 | `src/features/RealRuntime.tsx`、`.test.tsx`；`RealAgentDetail.tsx`、`.test.tsx`；`RealAgentRuntimeTest.tsx`、`.test.tsx` | Human 申请人/创建人/冻结人/受众标签；受众配置中的原 user_ids/role_ids 和角色标签保持 |
 | DEMO-14F6 | `src/features/RuntimeEndUserFrame.tsx`、`.test.tsx`；`RealOrdinaryConversation.tsx`、`.test.ts`；`RealAgents.tsx`、`.test.tsx` | 门户/对话 Web/H5 当前账号与身份卡、创建者标签；原资料/会话权限和 saved.created_by 校验不变 |
 | DEMO-14F7 | `tools/security-directory-browser.cjs`、`security-metadata-browser.cjs`、`security-granular-browser.cjs` | 脚本中的账号接口/会话 mock；保留目录零 profile 扫描、无联系方式泄露和授权负例，合成截图不作真实账号验收 |
+| DEMO-14F8P | `tools/frontend-s6-attachment-browser.cjs`、`frontend-s6-instance-attachment-browser.cjs` | 附件浏览器启动兼容：显式已装浏览器、依赖目录不作源码文件读取；保留其余源码 hash 和原断言 |
 | DEMO-14F8 | `apps/web/tests/s5-remediation-fixture.tsx`、`s6-attachment-fixture.tsx`、`s6-instance-attachment-fixture.tsx`、`test-lifecycle-ui-fixture.tsx`；`tools/frontend-s5-remediation-fixture-browser.cjs`、`frontend-test-lifecycle-browser.cjs` | 为 fixture 自带 fetch 补账号响应；保留恢复时总请求不增加等原断言，等初始账号读取结束再取基线，不过滤请求或减断言；原附件浏览器脚本重跑 |
 
 后续发现超出清单的真实人员显示，先记录并拆独立卡，不漏报也不临时扩 allowed。
 不推测 audit/engine/system 的无类型主体为 Human，不改内部 UUID 比较或授权逻辑。
 所有 Web 卡运行相关回归与完整检查；浏览器卡关闭模拟服务后保存合成证据。
+浏览器运行前提见 Q3：F7 三脚本与 F8 两脚本在原范围内支持显式已装 Chrome；不安装或升级依赖。
+F8/F8P 源码快照仅排除 `apps/web/node_modules` 及其子项，其余源码/锁文件、dirtyPaths 和原比较保持。
+适用脚本的 hash 在启动 Vite 前计算，避免失败遗留服务。F8P 仅准备启动，最终附件回归在 F8 运行。
 
 ## DEMO-14R — 私有客户端启用与本地部署
 
@@ -166,3 +171,10 @@ C1 原 gate 合入后收到独立复核：批次内 CA 加载不可由 socket wa
 并行实现后验证：相关两文件 55 通过、1 项专用数据库跳过；类型与完整 lint 无新增问题。
 覆盖代理/嵌套/root_path、未认证与服务身份、整批拒绝、旧 health；真实部署及显示留 R。
 独立复核补齐已注入 verifier 的身份源匹配；两项新错配回归先红后绿。
+
+## DEMO-14Q3 浏览器回归前提规划
+
+只读核对发现原 Edge/默认 Chromium 启动前提不满足，而已有 Chrome 可用于合成回归。
+源码快照还会把未跟踪 node_modules 符号链接当文件读取；保护链接不修改。
+实施前插入 F8P 并明确 F7/F8 的有限兼容修正；不减少测试断言、源码与锁文件证据或请求计数检查。
+本卡仅规划，不启动服务或浏览器；实际浏览器版本和合成证据限制在执行卡记录。
