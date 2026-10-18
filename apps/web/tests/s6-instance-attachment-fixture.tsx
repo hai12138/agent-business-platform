@@ -18,10 +18,22 @@ Object.assign(window,{instanceAttachmentFixture:fixture});
 const save=()=>sessionStorage.setItem('fixture.instance-attachment.server',JSON.stringify(state));
 window.fetch=async(input,init)=>{
  const url=new URL(String(input),window.location.origin);if(!url.pathname.startsWith('/api/v1/'))return original(input,init);
- const path=url.pathname.slice('/api/v1'.length),method=init?.method??'GET',body=init?.body?JSON.parse(String(init.body)):{};
+ const path=url.pathname.slice('/api/v1'.length),method=init?.method??'GET',body=init?.body?path==='/platform-user-account-labels'?String(init.body):JSON.parse(String(init.body)):{};
  state.calls.push({path,method});save();
  if(path==='/access/session')return Response.json({subject_id:fixture.otherActor?id(9):id(1),subject_type:'human',policy_version:1});
- if(fixture.revoked)return Response.json({}, {status:403});
+ const accountHeaders={'Cache-Control':'no-store','Pragma':'no-cache'};
+ if(fixture.revoked)return Response.json(path==='/platform-user-account-labels'?{code:'permission_denied'}:{}, {status:403,...(path==='/platform-user-account-labels'?{headers:accountHeaders}:{})});
+ if(path==='/platform-user-account-labels'){
+   const ids=url.searchParams.getAll('user_id');
+   const valid=method==='GET'&&init?.body==null&&ids.length>=1&&ids.length<=10
+     &&new Set(ids).size===ids.length&&[...url.searchParams.keys()].every(key=>key==='user_id')
+     &&ids.every(value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value));
+   if(!valid)return Response.json({code:'invalid_request'},{status:422,headers:accountHeaders});
+   if(ids.some(value=>![id(1),id(9)].includes(value)))return Response.json({code:'permission_denied'},{status:403,headers:accountHeaders});
+   return Response.json({items:ids.map(platform_user_id=>({platform_user_id,
+     username:platform_user_id===id(1)?'Synthetic attachment owner':'Synthetic attachment applicant',status:'available'}))},
+     {headers:accountHeaders});
+ }
  const contextId=path.split('/')[2];
  const summary={id:contextId,business_id:id(4),version_id:id(5),deployment_id:id(6),business_name:'实例附件验证',business_status_id:id(7),business_status_label:'已受理',workflow_state:fixture.terminal?'completed':'running',integration_status:'succeeded',applicant_id:id(9),revision:fixture.revision,updated_at:now};
  if(/^\/business-instances\/[\w-]+$/.test(path))return Response.json(summary);
