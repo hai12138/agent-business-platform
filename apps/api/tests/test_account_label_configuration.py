@@ -75,7 +75,7 @@ def test_closed_schema_and_trusted_issuer(private: Any, changes: Any) -> None:
 
 
 @pytest.mark.parametrize("body", ["[]", "null", "{}", "not json", "NaN",
-                                   '{"enabled":true,"enabled":false}',
+                                   '{"enabled":true,"enabled":false}', "[" * 10000 + "]" * 10000,
                                    '{"enabled":true,"client_secret":"' + "x" * 65536 + '"}'])
 def test_malformed_or_oversized_configuration(private: Any, body: str) -> None:
     private.path.write_text(body)
@@ -111,6 +111,17 @@ def test_insecure_paths_never_create_reader(private: Any, monkeypatch: pytest.Mo
     monkeypatch.setenv(ENV, str(path))
     assert configuration.build_account_reader(ISSUER) is None
     assert private.calls == []
+
+
+@pytest.mark.parametrize("error", [ValueError, OSError, RecursionError])
+def test_file_reader_failures_stay_disabled(private: Any, monkeypatch: pytest.MonkeyPatch,
+                                          capsys: Any, error: Any) -> None:
+    def failed(*args: object) -> None:
+        raise error("synthetic-private-secret")
+
+    monkeypatch.setattr(configuration, "read_private_json", failed)
+    assert configuration.build_account_reader(ISSUER) is None
+    assert private.calls == [] and capsys.readouterr() == ("", "")
 
 
 @pytest.mark.parametrize("error", [ValueError, OSError])

@@ -15,7 +15,10 @@ def build_account_reader(trusted_issuer: str | None) -> KeycloakAccountReader | 
     path = Path(configured)
     if not path.is_absolute() or ".." in path.parts:
         return None
-    raw = read_private_json(path)
+    try:
+        raw = read_private_json(path)
+    except (ValueError, OSError, RecursionError):
+        return None
     if (
         not isinstance(raw, dict)
         or set(raw) != {"enabled", "issuer", "client_id", "client_secret"}
