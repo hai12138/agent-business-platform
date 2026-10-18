@@ -13,6 +13,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from agent_platform_api.account_labels.http import ROOT as ACCOUNT_LABEL_ROOT
+from agent_platform_api.account_labels.http import is_account_label_path, read_account_body
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.security_directory.http import is_directory_read
 from agent_platform_api.security_maintenance.http import is_maintenance_path as _maintenance_path
@@ -105,8 +107,9 @@ class AccessMiddleware:
         path = _application_path(scope)
         protected = path == "/v1" or path.startswith("/v1/")
         private = _credential_path(path)
+        account_private = is_account_label_path(path)
         if (
-            private or _processing_control_path(path)
+            private or account_private or _processing_control_path(path)
             or is_directory_read(scope.get("method", ""), path)
             or _maintenance_path(path)
         ):
@@ -133,7 +136,7 @@ class AccessMiddleware:
             return
         try:
             token = _bearer(scope)
-            body = await _body(
+            body = await read_account_body(receive) if account_private else await _body(
                 receive,
                 _CREDENTIAL_REQUEST_LIMIT if private else (
                     self.content_request_limit
@@ -157,7 +160,8 @@ class AccessMiddleware:
                     cast(dict[str, object], jsonable_encoder(error.decision))
                 )
             await JSONResponse(
-                {"code": "access_denied"} if private else payload, status_code=403
+                {"code": "access_denied"} if private or account_private else payload,
+                status_code=403,
             )(scope, receive, send)
             return
         except LastAdministratorError:
@@ -235,7 +239,8 @@ class AccessMiddleware:
                         {
                             "code": "access_unavailable",
                             **(
-                                {} if _credential_path(_application_path(scope))
+                                {} if (_credential_path(_application_path(scope))
+                                       or is_account_label_path(_application_path(scope)))
                                 else {"detail": "Protected access is unavailable."}
                             ),
                         },
@@ -289,7 +294,8 @@ async def _error(
     )
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
     await JSONResponse(
-        {"code": code} if _credential_path(_application_path(scope))
+        {"code": code} if (_credential_path(_application_path(scope))
+                          or is_account_label_path(_application_path(scope)))
         else {"code": code, "detail": detail},
         status_code=status, headers=headers
     )(scope, receive, send)
@@ -443,6 +449,8 @@ def _processing_control_path(path: str) -> bool:
 
 def _route(method: str, path: str, body: bytes) -> _Route:
     # Authenticate first; the dedicated service applies exact Human and target gates.
+    if method == "GET" and path == ACCOUNT_LABEL_ROOT:
+        return _Route(None)
     if method in ("GET", "PUT"):
         for metadata_collection, metadata_suffix in (
             ("platform-users", "profile"),
