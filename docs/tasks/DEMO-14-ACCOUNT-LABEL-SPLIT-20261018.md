@@ -1,7 +1,7 @@
 # DEMO-14 — 登录账号显示实施拆卡
 
 Authority: [CR-DEMO-14-ACCOUNT-LABEL-001](CR-DEMO-14-ACCOUNT-LABEL-001.md) option A，Human 2026-10-18 已批准。
-STATUS: PASS_WITH_LIMITATIONS（本记录仅合同/规划；产品实现、启用、真实验收尚未开始）。
+STATUS: PASS_WITH_LIMITATIONS（14A 核心已实现并通过离线检查；API/reader/UI、启用与真实验收尚未完成）。
 Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-20261018`。
 既有 DEMO-14 条目保留为最终验收，实施子卡插在其前；14P 合入不代表账号显示已修复。
 
@@ -72,3 +72,11 @@ Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-2
 实施前已读 AGENTS、canonical 来源、当前状态、相关契约/Figma映射/ADR、执行协议与AUTOPILOT，
 核对 release/v1@7226a9c 和保护路径；private plan/allowed 已冻结。本卡无产品代码、测试删除、
 真实客户端创建、凭据读取、服务操作或部署。提交后的原 gate 和独立复核结果另存私有交接。
+
+## DEMO-14A 验证记录
+
+核心服务复用当前认证 AccessApplication，整批授权后才读取绑定；自身无新增 grant，其他逐项精确 read。
+engine_unavailable 保留 503；普通拒绝安全 403；数据库失败不隐藏，reader 缺失/失败或逾期诚实不可用。
+默认 reader 关闭，批次端口接收统一五秒绝对时限；本卡未挂载、未创建来源配置或访问真实服务。
+先红：新增测试因模块缺失收集失败；后绿：指定核心测试 24 项、ruff 与 mypy 通过。
+原 gate/合入与真实外部时限验证仍属后续检查；后者由 14C/14D 的有界传输实现并验证。
