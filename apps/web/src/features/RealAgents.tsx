@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
+import { accountName } from '../data/account-labels';
 import { AgentAssemblyClient, type AgentBusinessGroup, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
 import { ConversationRuntimeClient } from '../data/conversation-runtime';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { platform } from '../data/service';
 import { Alert, Button, Card, Empty, ErrorState, Field, Input, Modal, PageHeader, Skeleton, Status, Tabs } from '../ui/components';
 import { navigate } from '../ui/router';
+import { useAccountLabels } from '../ui/use-account-labels';
 import './business-agent.css';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败，输入已保留';
@@ -30,6 +32,7 @@ function AgentCentreSession({ generation }: { generation: number }) {
   const [factsId, setFactsId] = useState('');
   const active = useRef(true), inFlight = useRef(false);
   const current = () => active.current && accessToken.snapshot() === generation;
+  const creatorLabels = useAccountLabels(creator ? [creator] : [], create && !!creator && current());
   useEffect(() => {
     active.current = true; let valid = true;
     void Promise.all([client.list(), identity.subject()]).then(([rows, subject]) => {
@@ -99,7 +102,7 @@ function AgentCentreSession({ generation }: { generation: number }) {
         <Field label="唯一标识"><Input readOnly value="创建成功后由平台分配稳定 ID" /></Field>
         <Field label="用途说明" required><Input maxLength={4000} disabled={busy || unknownCreate} value={purpose} onChange={event => setPurpose(event.target.value)} /></Field>
         <Field label="默认交互"><Input readOnly value="会话 + 动态业务表单（现有契约）" /></Field>
-        <Field label="归属管理员"><Input readOnly value={'当前创建者 ' + creator + '（不代表归属授权）'} /></Field>
+        <Field label="归属管理员"><Input readOnly value={'当前创建者 ' + accountName(creator, creatorLabels) + ' · ' + creator + '（不代表归属授权）'} /></Field>
         <Field label="模型策略来源"><Input readOnly value="尚未配置精确策略引用" /></Field>
         <Field label="初始版本"><Input readOnly value="初始草稿修订 1" /></Field>
       </div>
