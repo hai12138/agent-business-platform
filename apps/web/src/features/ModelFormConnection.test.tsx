@@ -2,14 +2,16 @@ import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
-import {DataError,HttpResponseError} from '../data/contracts';
+import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
+import {connectionStatus,readModelConnectionStatuses} from '../data/model-connection-status';
 import {HttpRepository} from '../data/http';
 import type {ConnectionTest,CredentialState} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {readinessKeys} from '../data/probe-readiness';
 import {platform} from '../data/service';
-import {Button} from '../ui/components';
-import {ModelFormConnection,resetConnectionAttemptsForTests} from './ModelFormConnection';
+import {Button,Card} from '../ui/components';
+import {ModelRegistryView} from './ModelRegistryView';
+import {ModelFormConnection,resetConnectionAttemptsForTests,unresolvedModelConnection} from './ModelFormConnection';
 import {initialModelConfiguration} from './model-provider-presets';
 
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[]}));
@@ -596,4 +598,126 @@ it('retains the explicit removal request value behind the Chinese confirmation',
   expect(posts(request)[0][2]).toEqual({expected_revision:10,generation:credentialGeneration,reason:'Explicit credential removal',idempotency_key:expect.any(String)});
   expect(renderToStaticMarkup(render())).toContain('API 密钥已撤销并删除存储材料。');
   cleanup();
+});
+
+it('notifies registry readback after current qualification and accepted confirm without retry',async()=>{
+  vi.useFakeTimers();const onChanged=vi.fn(),accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});
+  const request=route((path,method)=>method==='POST'?accepted:path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const view=()=>{h.cursor=0;h.effects=[];return ModelFormConnection({row:primary,generation:session,dirty:false,onChanged});};
+  const cleanup=mount(view());await flush();expect(onChanged).toHaveBeenCalledOnce();
+  click(view());await flush();expect(onChanged.mock.calls).toEqual([[undefined],['pending'],['pending']]);
+  await vi.advanceTimersByTimeAsync(1000);expect(onChanged.mock.calls).toEqual([[undefined],['pending'],['pending']]);expect(posts(request)).toHaveLength(1);cleanup();
+});
+it('does not notify registry from a qualification read belonging to a replaced session',async()=>{
+  const onChanged=vi.fn(),late=deferred<unknown>(),request=route(()=>late.promise);
+  h.cursor=0;h.effects=[];const cleanup=mount(ModelFormConnection({row:primary,generation:session,dirty:false,onChanged}));
+  accessToken.accept('replacement-status-reader',600);late.resolve(qualification(primary,null));await flush();
+  expect(onChanged).not.toHaveBeenCalled();expect(posts(request)).toHaveLength(0);cleanup();
+});
+it('does not notify registry when a confirm settles after its session was replaced',async()=>{
+  const onChanged=vi.fn(),late=deferred<unknown>(),request=route((path,method)=>method==='POST'?late.promise:path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const view=()=>{h.cursor=0;h.effects=[];return ModelFormConnection({row:primary,generation:session,dirty:false,onChanged});};
+  const cleanup=mount(view());await flush();expect(onChanged).toHaveBeenCalledOnce();click(view());
+  accessToken.accept('replacement-confirm-owner',600);late.resolve(connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null}));await flush();
+  expect(onChanged.mock.calls).toEqual([[undefined],['pending']]);expect(posts(request)).toHaveLength(1);cleanup();
+});
+
+it.each(['lost','malformed'] as const)('keeps a %s new confirmation unknown even when reopening reads an old pass',async failure=>{
+  const onChanged=vi.fn(),pending=deferred<unknown>();
+  const historical=connection(primary,oldTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:oldTestId});
+  const request=route((path,method)=>method==='POST'?pending.promise:path.endsWith('/qualification')?qualification(primary,historical):quote(primary));
+  const view=()=>{h.cursor=0;h.effects=[];return ModelFormConnection({row:primary,generation:session,dirty:false,onChanged});};
+  const cleanup=mount(view());await flush();onChanged.mockClear();
+  click(view());expect.soft(onChanged).toHaveBeenLastCalledWith('pending');
+  pending.resolve(failure==='lost'?Promise.reject(new DataError('network','虚构确认响应丢失')):{id:newTestId,status:'passed'});
+  await flush();expect.soft(onChanged).toHaveBeenLastCalledWith('unknown');
+  expect.soft(onChanged.mock.calls.every(call=>call[0]==='pending'||call[0]==='unknown')).toBe(true);
+  expect(activate(view())).toBe('disabled');expect(posts(request)).toHaveLength(1);cleanup();
+  h.slots=[];onChanged.mockClear();const reopened=mount(view());await flush();
+  expect.soft(onChanged).toHaveBeenCalledExactlyOnceWith('unknown');
+  expect(renderToStaticMarkup(view())).toContain('本次确认结果待核实');
+  expect(activate(view())).toBe('disabled');expect(posts(request)).toHaveLength(1);reopened();
+});
+it('clears the pending registry override only after the exact new terminal qualification',async()=>{
+  vi.useFakeTimers();const onChanged=vi.fn(),pending=deferred<unknown>();
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});
+  let latest=connection(primary,oldTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:oldTestId});
+  const request=route((path,method)=>method==='POST'?pending.promise:path.endsWith('/qualification')?qualification(primary,latest):quote(primary));
+  const view=()=>{h.cursor=0;h.effects=[];return ModelFormConnection({row:primary,generation:session,dirty:false,onChanged});};
+  const cleanup=mount(view());await flush();onChanged.mockClear();click(view());
+  expect.soft(onChanged).toHaveBeenLastCalledWith('pending');pending.resolve(accepted);await flush();
+  await vi.advanceTimersByTimeAsync(700);expect.soft(onChanged.mock.calls.every(call=>call[0]==='pending')).toBe(true);
+  const previousReads=onChanged.mock.calls.length;
+  latest=connection(primary,newTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:newTestId});
+  await vi.advanceTimersByTimeAsync(900);expect(onChanged).toHaveBeenCalledTimes(previousReads+1);expect(onChanged.mock.calls.at(-1)?.[0]).toBeUndefined();
+  expect(renderToStaticMarkup(view())).toContain('连接测试已通过');expect(posts(request)).toHaveLength(1);cleanup();
+});
+it.each([false,true])('reports an initial qualification failure only to its current session (replaced=%s)',async replaced=>{
+  const onChanged=vi.fn(),late=deferred<unknown>(),request=route(()=>late.promise);
+  h.cursor=0;h.effects=[];const cleanup=mount(ModelFormConnection({row:primary,generation:session,dirty:false,onChanged}));
+  if(replaced)accessToken.accept('fictional-replaced-failed-reader',600);
+  late.resolve(Promise.reject(new HttpResponseError(403,'permission','虚构只读拒绝')));await flush();
+  if(replaced)expect(onChanged).not.toHaveBeenCalled();else expect(onChanged).toHaveBeenCalledExactlyOnceWith('unavailable');
+  expect(posts(request)).toHaveLength(0);cleanup();
+});
+it.each(['lost','accepted'] as const)('preserves the %s attempt when a remounted registry reads only existing qualifications',async outcome=>{
+  const pending=deferred<unknown>(),historical=connection(primary,oldTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:oldTestId});
+  const request=route((path,method)=>method==='POST'?pending.promise:path.endsWith('/qualification')?qualification(primary,historical):quote(primary));
+  const cleanup=mount(render());await flush();click(render());cleanup();h.slots=[];
+  let latest=historical;
+  const read=vi.fn(async()=>qualification(primary,latest));
+  const list=async()=>(await readModelConnectionStatuses([primary],{request:read},()=>true,unresolvedModelConnection))[primary.id+':10'];
+  expect((await list()).status).toBe('pending');
+  pending.resolve(outcome==='lost'?Promise.reject(new DataError('network','虚构关闭后响应丢失')):connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null}));
+  await flush();expect((await list()).status).toBe(outcome==='lost'?'unknown':'pending');
+  latest=connection(primary,newTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:newTestId});
+  expect((await list()).status).toBe(outcome==='lost'?'unknown':'passed');
+  expect(read.mock.calls).toEqual(Array(3).fill(['/model-registry/'+primary.id+'/connection-tests/qualification','GET']));
+  expect(posts(request)).toHaveLength(1);
+  accessToken.accept('fictional-remounted-session-replacement',600);
+  expect((await list()).status).toBe('passed');expect(posts(request)).toHaveLength(1);
+});
+
+it.each([
+  [null,'not_tested'],['accepted','pending'],['failed','failed'],['blocked','blocked'],['unknown','unknown'],
+  ['real_provider','passed'],['synthetic_transport','synthetic_passed'],
+] as const)('projects %s connection evidence independently of Business permission',async(kind,status)=>{
+  const passed=kind==='real_provider'||kind==='synthetic_transport';
+  const test=kind===null?null:connection(primary,newTestId,passed?{status:'passed',code:null,evidence_kind:kind,provider_completion_id:newTestId}:kind==='accepted'?{status:kind,code:null,attempt_count:0,completed_at:null}:{status:kind});
+  const q={...qualification(primary,test),...(passed?{runtime_blocker:'business_disabled' as const}:{})},state=connectionStatus(q);
+  expect(state.status).toBe(status);expect(state.checkedAt).toBe(test?.completed_at??undefined);
+  if(passed)expect(state.message).toContain('业务调用尚未开放');
+  const request=vi.fn(async()=>q);expect((await readModelConnectionStatuses([primary],{request}))[primary.id+':10']).toEqual(state);
+  expect(request).toHaveBeenCalledExactlyOnceWith('/model-registry/'+primary.id+'/connection-tests/qualification','GET');
+});
+it.each(['403','revision','generation'] as const)('keeps %s read failures unavailable instead of untested or passed',async(failure)=>{
+  const test=connection(primary,newTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:newTestId});
+  const q=qualification(primary,test);if(failure==='revision')q.registry_revision++;if(failure==='generation')q.test={...test,credential_generation:owner};
+  const request=vi.fn(async()=>{if(failure==='403')throw new HttpResponseError(403,'permission','fictional denial');return q;});
+  expect((await readModelConnectionStatuses([primary],{request}))[primary.id+':10'].status).toBe('unavailable');expect(request).toHaveBeenCalledOnce();
+});
+it('does not read disabled, production or historical model targets',async()=>{
+  const rows=[{...primary,disabled:true},{...other,configuration:{...other.configuration,environment:'PROD' as const}},{...primary,revision:11}];
+  const request=vi.fn(),states=await readModelConnectionStatuses(rows,{request});expect(request).not.toHaveBeenCalled();
+  expect(states[primary.id+':10'].status).toBe('disabled');expect(states[other.id+':10'].status).toBe('unsupported');expect(states[primary.id+':11'].status).toBe('unsupported');
+});
+it('bounds qualification reads at four and discards late sessions without dispatching queued reads',async()=>{
+  const rows=Array.from({length:9},(_,i)=>model('a8800000-0000-4000-8000-'+String(i+1).padStart(12,'0'))),waiting=rows.map(()=>deferred<unknown>());
+  let inFlight=0,peak=0;const request=vi.fn((path:string,method?:string)=>{expect(method).toBe('GET');const index=rows.findIndex(row=>path.includes(row.id));peak=Math.max(peak,++inFlight);return waiting[index].promise.finally(()=>{inFlight--;});});
+  const read=readModelConnectionStatuses(rows,{request});await flush();expect(request).toHaveBeenCalledTimes(4);
+  for(let i=0;i<rows.length;i++){waiting[i].resolve(qualification(rows[i],null));await flush();}
+  expect(Object.keys(await read)).toHaveLength(9);expect(peak).toBe(4);expect(request).toHaveBeenCalledTimes(9);
+  let current=true;const late=deferred<unknown>(),stale=vi.fn(()=>late.promise),old=readModelConnectionStatuses(rows,{request:stale},()=>current);
+  await flush();expect(stale).toHaveBeenCalledTimes(4);current=false;late.resolve(qualification(rows[0],null));expect(await old).toEqual({});expect(stale).toHaveBeenCalledTimes(4);
+});
+it('shows current list/detail facts and time without fabricating capabilities or changing preview semantics',()=>{
+  const record=(row:typeof primary):RecordModel=>({id:row.id,module:'models',name:'虚构模型',status:'Draft',description:'',revision:row.revision,updatedAt:createdAt,source:'api',fields:{type:row.configuration.type,environment:row.configuration.environment,location:row.configuration.location,model_id:row.configuration.model_id,endpoint:row.configuration.endpoint,health:'unverified',verified_capabilities:'[]'},links:[]});
+  const rows=[record(primary),record(other)],passed=connection(primary,newTestId,{status:'passed',code:null,evidence_kind:'real_provider',provider_completion_id:newTestId});
+  const states={[primary.id+':10']:connectionStatus({...qualification(primary,passed),runtime_blocker:'business_disabled' as const}),[other.id+':10']:connectionStatus(qualification(other,connection(other,newTestId,{status:'passed',code:null,evidence_kind:'synthetic_transport'})))};
+  const props={records:rows,selected:rows[0],loading:false,error:'',onReload:vi.fn(),onSelect:vi.fn(),onTest:vi.fn(),onEdit:vi.fn(),onImpact:vi.fn(),onSynchronize:vi.fn(),busy:false,connectionStates:states};
+  const view=(metadataOnly:boolean)=>{h.slots=[];h.cursor=0;h.effects=[];return ModelRegistryView({...props,metadataOnly});};
+  const tree=view(true),html=renderToStaticMarkup(tree),metric=elements(tree).find(e=>e.type===Card&&elements(e.props.children as ReactNode).some(p=>p.type==='p'&&p.props.children==='连接测试通过'))!;
+  expect(html.match(/>连接测试通过<\/span>/g)).toHaveLength(2);expect(html).toContain('模拟测试通过');expect(html).toContain(new Date(completedAt).toLocaleString());
+  expect(elements(metric).find(e=>e.type==='strong')?.props.children).toBe(1);expect(html).toContain('业务调用尚未开放');expect(html).toContain('没有已验证能力');expect(html).not.toContain('✓');
+  const preview=renderToStaticMarkup(view(false));expect(preview).toContain('未测试');expect(preview).not.toContain('连接测试通过');expect(preview).not.toContain('模拟测试通过');
 });

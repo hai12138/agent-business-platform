@@ -8,6 +8,7 @@ import {RegistrySession,ModelConnectionFields} from './RealModelRegistry';
 import {RealModelCredentials} from './RealModelCredentials';
 import {ModelFormConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
+import {ModelRegistryView} from './ModelRegistryView';
 import {initialModelConfiguration,initialModelReason,applyModelProviderPreset,modelConnectionFieldErrors} from './model-provider-presets';
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,rows:[] as unknown[],reload:vi.fn(),navigate:vi.fn()}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useEffect:()=>undefined}));
@@ -42,6 +43,26 @@ it('single-flights the unified save and retains exactly the returned registry an
   expect(elements(view()).find(e=>e.type===Modal)!.props.dismissible).toBe(false);
   const result={...saved(),revision:3,selected_revision:3};late.resolve(result);await flush();
   expect(elements(view()).find(e=>e.type===ModelFormConnection)!.props.row).toEqual(result);expect(elements(view()).find(e=>e.type===SavedModelKey)!.props.row).toEqual(result);expect(h.reload).toHaveBeenCalledOnce();
+});
+it('refreshes connection facts from the current editor without saving or testing again',async()=>{
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(saved());
+  click(open(),'保存配置');await flush();
+  const connection=elements(view()).find(e=>e.type===ModelFormConnection)!;
+  expect(connection.props.onChanged).toBeTypeOf('function');h.reload.mockClear();
+  (connection.props.onChanged as ()=>void)();expect(h.reload).toHaveBeenCalledOnce();
+  accessToken.accept('replacement-model-session',600);
+  (connection.props.onChanged as ()=>void)();expect(h.reload).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledOnce();
+});
+it('keeps an unresolved new connection attempt distinct from an older passed record',async()=>{
+  vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(saved());click(open(),'保存配置');await flush();
+  const notify=elements(view()).find(e=>e.type===ModelFormConnection)!.props.onChanged as (state?:'pending'|'unknown')=>void;
+  const states=()=>elements(view()).find(e=>e.type===ModelRegistryView)!.props.connectionStates as Record<string,{status:string}>;
+  notify('pending');expect(states()[id+':1'].status).toBe('pending');
+  notify('unknown');expect(states()[id+':1'].status).toBe('unknown');
+  notify();expect(states()[id+':1']).toBeUndefined();
+  const notifyRead=notify as (state?:'unavailable')=>void;notifyRead('unavailable');expect(states()[id+':1'].status).toBe('unavailable');
+  (elements(view()).find(e=>e.type===ModelRegistryView)!.props.onReload as ()=>void)();expect(states()[id+':1']).toBeUndefined();
 });
 it('cancel never saves and reopening resets uncommitted values and validation',()=>{
   const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration');change(open(),{name:'unsaved',endpoint:''});click(view(),'取消');expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(false);

@@ -149,6 +149,7 @@ Human 的抽查方式：
 
 | 卡号 | 内容 | 类型 | 依据与说明 |
 | --- | --- | --- | --- |
+| DEMO-12 | 彩排修复：模型连接测试状态回显 | 自动 | Human 2026-10-18 反馈；[任务记录](DEMO-12-MODEL-CONNECTION-STATUS-20261018.md)，沿用已有精确连接状态读取契约，不触发模型调用 |
 | DEMO-0 | 中文术语表 | 自动（已批准） | Human 2026-10-16 已批准“按推荐”，依据 DEMO-PREP §2；正式表见 [ZH-CN-GLOSSARY](../frontend/ZH-CN-GLOSSARY.md)，走闸门，完成仍按合并标记判定 |
 | DEMO-1 | 中文化：共享框架 | 自动 | DEMO-PREP §3 |
 | DEMO-2 | 中文化：业务（本卡完成拆卡规划，实施见下列子卡） | 自动 | DEMO-PREP §3；[拆卡记录](DEMO-2-BUSINESS-ZH-SPLIT-20261016.md)，本卡合入不代表业务中文化完成 |

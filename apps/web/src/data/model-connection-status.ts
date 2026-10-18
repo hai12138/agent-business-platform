@@ -1,0 +1,39 @@
+import {credentialTargetAllows} from './model-credentials';
+import {modelExecutionMessage,readModelQualification,type ModelQualification} from './model-execution';
+import type {MetadataRecord,ModelConfiguration} from './model-governance';
+
+export type ModelConnectionStatus={status:'loading'|'unavailable'|'unsupported'|'disabled'|'not_tested'|'pending'|'passed'|'synthetic_passed'|'failed'|'blocked'|'unknown';checkedAt?:string;message?:string};
+
+/** Accept only qualification already checked against its exact current configuration. */
+export function connectionStatus(q:ModelQualification):ModelConnectionStatus{
+  const test=q.test;
+  if(!test)return {status:'not_tested',message:modelExecutionMessage(q)};
+  const checkedAt=test.completed_at??undefined;
+  if(test.status==='accepted'||!checkedAt)return {status:'pending',message:'测试尚未完成；请读取已有结果，不会自动重试。'};
+  if(test.status==='passed')return {status:test.evidence_kind==='real_provider'?'passed':'synthetic_passed',checkedAt,message:modelExecutionMessage(q)};
+  const messages={failed:'测试失败，请核对配置和 API 密钥。',blocked:'本次测试被当前权限或安全条件阻止。',unknown:'结果未知；请读取并核对已有结果，不会自动重试。'};
+  return {status:test.status,checkedAt,message:messages[test.status]};
+}
+
+/** Read only, bounded, session-scoped; failures never become an untested or old passed result. */
+export async function readModelConnectionStatuses(rows:MetadataRecord<ModelConfiguration>[],transport:{request(path:string,method?:string,body?:unknown):Promise<unknown>},current:()=>boolean=()=>true,unresolved:(qualification:ModelQualification)=>'pending'|'unknown'|undefined=()=>undefined):Promise<Record<string,ModelConnectionStatus>>{
+  const result:Record<string,ModelConnectionStatus>={};let cursor=0;
+  async function read(){
+    while(current()&&cursor<rows.length){
+      const row=rows[cursor++],key=row.id+':'+row.revision;
+      if(row.disabled){result[key]={status:'disabled'};continue;}
+      if(!credentialTargetAllows(row,'read')){result[key]={status:'unsupported'};continue;}
+      try{
+        const value=await transport.request('/model-registry/'+row.id+'/connection-tests/qualification','GET');
+        if(!current())return;
+        const qualification=readModelQualification(value,row),held=unresolved(qualification);
+        result[key]=held?{status:held,message:held==='pending'?'正在核对本次测试结果。':'本次确认结果待核实；旧测试结果不能代替本次确认，不会自动重发。'}:connectionStatus(qualification);
+      }catch{
+        if(!current())return;
+        result[key]={status:'unavailable',message:'无法读取当前连接状态，请重新加载；不会自动发起测试。'};
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(4,rows.length)},read));
+  return current()?result:{};
+}
