@@ -1,0 +1,74 @@
+# DEMO-14 — 登录账号显示实施拆卡
+
+Authority: [CR-DEMO-14-ACCOUNT-LABEL-001](CR-DEMO-14-ACCOUNT-LABEL-001.md) option A，Human 2026-10-18 已批准。
+STATUS: PASS_WITH_LIMITATIONS（本记录仅合同/规划；产品实现、启用、真实验收尚未开始）。
+Base: `release/v1` @ `7226a9c`；14P 分支 `codex/demo-account-label-contract-20261018`。
+既有 DEMO-14 条目保留为最终验收，实施子卡插在其前；14P 合入不代表账号显示已修复。
+
+## 共同边界
+
+只给已需要的稳定 Human ID 增加可信登录 username 标签。Self 来自当前已认证启用 Human；
+其它目标先逐项 exact `platform_user/read`，任一不允许则整批 403，不探测绑定或 IdP。
+保留原 session/User/Profile DTO、资料独立授权、平台/业务权限、服务身份分离、原候选集合、
+所有请求/路由/审计/历史 ID；无资料扫描、账号回填、迁移、依赖变更、通配授权或模型调用。
+原认证事务持有安全锁；外部整批最多五秒、每批十个 ID、无自动重试，不为读取重构全局锁。
+专用 reader 默认关闭。配置、凭据与真实账户证据只能在私有启用卡处理，不能提交仓库。
+
+每卡先冻结 private plan/allowed，再从最新 release/v1 开任务分支。下表是候选精确路径，
+开卡时核对实际依赖；预计超过约 8 文件或 300 行必须先拆卡，不压缩实现或减少测试凑预算。
+各实现卡都更新本记录对应行的证据，计数已经包含此文件；不额外逐卡改队列或状态页。
+前置卡必须已合入才开始依赖实现，未挂载的中间代码不等于上线。所有卡保留原 gate；
+14P 修改敏感文档，预计 NEEDS_DECISION，须停止交独立审查，不能自行 --confirm 或提前做后续卡。
+
+## 后端卡（顺序依赖）
+
+下表 `api/` 表示 `apps/api/agent_platform_api/`，`tests/` 表示 `apps/api/tests/`。
+
+| 卡 | 允许范围候选（另加本记录） | 验收 |
+| --- | --- | --- |
+| DEMO-14P | account-labels 合同、批准 CR、Access Control/README/UI 基线、本拆卡记录、AUTOPILOT、PROJECT_STATUS，共 8 路径 | 仅文档；审批准确、链接/基线/原 gate，保留独立审查门 |
+| DEMO-14A | 新 `api/account_labels/__init__.py`、`domain.py`、`service.py`；新 `tests/test_account_label_service.py` | 闭集纯投影与可替换端口；Human/self/逐项授权、先整批检查、拒绝零外部调用 |
+| DEMO-14B | 新 `api/persistence/account_label_repository.py`；新 `tests/test_account_label_repository.py`、`test_account_label_postgres.py` | 参数化只读平台 SQL；唯一受信绑定、停用/解绑/跨类型/歧义失败，原身份事实不变 |
+| DEMO-14C | 新 `api/account_labels/transport.py`；新 `tests/test_account_label_transport.py` | TLS、精确目的地、禁重定向/代理、响应大小、绝对总时限、无重试与原始响应泄露 |
+| DEMO-14D | 新 `api/account_labels/keycloak.py`、`configuration.py`；新 `tests/test_account_label_keycloak.py`、`test_account_label_configuration.py` | 精确 IdP ID/启用/Human、username 原样、默认关闭、私有配置、最小权限与失败降级 |
+| DEMO-14E | 新 `api/account_labels/api.py`、`http.py`；现有 `api/authorization/http.py`、`api/main.py`；新 `tests/test_account_label_http.py`；现有 `tests/test_access_http_mount.py` | 闭集请求/响应、标准认证事务、no-store、无新平台 grant、原接口不变，默认关闭可用性清晰 |
+
+不修改 AuthenticationVerifier、Subject、已有连接/安全锁实现、迁移、权限 catalog 或 bootstrap。
+源码与测试在同卡交付；数据库或浏览器环境不可用时明确记录，不把合成证据当真实通过。
+挂载前覆盖完整负面矩阵和配置关闭路径；未通过必需读取边界测试不得启用。
+
+## 前端卡（14E 合入后，顺序依赖）
+
+`src/` 表示 `apps/web/src/`；下表现有测试扩展名已核查，新文件特别标明。
+
+| 卡 | 允许范围候选（另加本记录） | 验收 |
+| --- | --- | --- |
+| DEMO-14F1 | 新 `src/data/account-labels.ts`、`.test.ts`；新 `src/ui/use-account-labels.ts`、`.test.tsx` | 严格 DTO/请求集合对应、有界读取、会话隔离/退出/晚响应、同名不同 ID、拒绝诚实降级，无持久化或失败轮询 |
+| DEMO-14F2 | `src/ui/AppShell.tsx`、`AppShell.logout.test.tsx`；`src/features/RealUserRuntime.tsx`、`.test.tsx`；`RealRoleViews.tsx`、`RoleDisplay.test.tsx` | 当前 Human 顶栏、角色成员/分配/影响；Service 不查询 Human 标签，角色权限不自动赋予成员账号读取权 |
+| DEMO-14F3 | `src/features/RealSecurityDirectories.tsx`、`.test.tsx` | 人员目录/详情/人员选择；保留 UUID 搜索、原命令和 profile 独立权限；不改 IdP subject/provider/binding ID 标签 |
+| DEMO-14F4 | `src/features/RuntimeInteraction.tsx`、`.test.tsx`；`ConversationActionPanel.tsx`、`.test.ts`；`RealBusinessPublication.tsx`、`.test.tsx` | 只替换原 eligible_target_ids 文案，显式 option value=UUID；确认/提交/恢复及资格断言保持 |
+| DEMO-14F5 | `src/features/RealRuntime.tsx`、`.test.tsx`；`RealAgentDetail.tsx`、`.test.tsx`；`RealAgentRuntimeTest.tsx`、`.test.tsx` | Human 申请人/创建人/冻结人/受众标签；受众配置中的原 user_ids/role_ids 和角色标签保持 |
+| DEMO-14F6 | `src/features/RuntimeEndUserFrame.tsx`、`.test.tsx`；`RealOrdinaryConversation.tsx`、`.test.ts`；`RealAgents.tsx`、`.test.tsx` | 门户/对话 Web/H5 当前账号与身份卡、创建者标签；原资料/会话权限和 saved.created_by 校验不变 |
+| DEMO-14F7 | `tools/security-directory-browser.cjs`、`security-metadata-browser.cjs`、`security-granular-browser.cjs` | 脚本中的账号接口/会话 mock；保留目录零 profile 扫描、无联系方式泄露和授权负例，合成截图不作真实账号验收 |
+| DEMO-14F8 | `apps/web/tests/s5-remediation-fixture.tsx`、`s6-attachment-fixture.tsx`、`s6-instance-attachment-fixture.tsx`、`test-lifecycle-ui-fixture.tsx`；`tools/frontend-s5-remediation-fixture-browser.cjs`、`frontend-test-lifecycle-browser.cjs` | 为 fixture 自带 fetch 补账号响应；保留恢复时总请求不增加等原断言，等初始账号读取结束再取基线，不过滤请求或减断言；原附件浏览器脚本重跑 |
+
+后续发现超出清单的真实人员显示，先记录并拆独立卡，不漏报也不临时扩 allowed。
+不推测 audit/engine/system 的无类型主体为 Human，不改内部 UUID 比较或授权逻辑。
+所有 Web 卡运行相关回归与完整检查；浏览器卡关闭模拟服务后保存合成证据。
+
+## DEMO-14R — 私有客户端启用与本地部署
+
+所有实现卡合入且相关检查通过后，先核验固定 Keycloak 版本支持的最小 realm 账号读取能力。
+仅建立批准的专用客户端/私有配置，保留现有账号、introspection 客户端、绑定与授权；
+无合适的最小只读能力、来源不明或实际权限比批准范围更宽时停止。
+准备制品来源、配置关闭/专用读取权限撤销回退；核对在途请求，再按已授权流程最小部署并重启。
+不得为便利更换证书、开启旧过期窗口、调用模型或触碰无关数据库/容器。
+验证身份/历史保留、健康/来源、已登录 Human 与授权目录账号显示；原始账户、凭据和返回正文不入仓。
+该卡私有，不走产品闸门；只有交接通过后才能创建 done/DEMO-14R，人工视觉确认仍独立。
+母卡 DEMO-14 在 Human 确认实际显示后才标完成；不自动转入下一发布阶段。
+
+## DEMO-14P 验证记录
+
+实施前已读 AGENTS、canonical 来源、当前状态、相关契约/Figma映射/ADR、执行协议与AUTOPILOT，
+核对 release/v1@7226a9c 和保护路径；private plan/allowed 已冻结。本卡无产品代码、测试删除、
+真实客户端创建、凭据读取、服务操作或部署。提交后的原 gate 和独立复核结果另存私有交接。

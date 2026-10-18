@@ -1,5 +1,19 @@
 # Access Control Baseline
 
+## Approved account-label projection — 2026-10-18
+
+[CR-DEMO-14-ACCOUNT-LABEL-001](../tasks/CR-DEMO-14-ACCOUNT-LABEL-001.md) option A permits an
+independent, default-off read projection of trusted Human login usernames. Current enabled
+Humans may read their own label without receiving administration authority; other targets
+require existing exact `platform_user/read`, including current scope and DENY checks.
+Only a unique enabled Human binding to the configured trusted issuer may supply a label.
+The dedicated opt-in IdP reader has minimum verified read-only authority, no user-write or
+impersonation. No platform profile/contact access, grant, identity/role mutation or migration
+is implied. Existing session/User/Profile DTOs and original directory behavior stay unchanged.
+Labels never replace stable IDs or participate in authorization. Contract, source failure,
+five-second batch limit and privacy rules: [account-labels.v1](../../contracts/account-labels.v1.md).
+Approval is recorded; implementation and local activation evidence remain separate.
+
 ## Approved V1 menu/admin refinement (2026-10-11)
 
 CR-S6-V1-MENU-ADMIN-001 explicitly supersedes the per-action grant requirement below

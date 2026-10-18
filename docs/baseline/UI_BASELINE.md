@@ -1,5 +1,12 @@
 # UI and Figma Baseline
 
+Approved [CR-DEMO-14-ACCOUNT-LABEL-001](../tasks/CR-DEMO-14-ACCOUNT-LABEL-001.md) replaces UUID-only
+Human labels with the authorized login username in existing user, role and runtime surfaces.
+Retain stable IDs as secondary information and every route, selection value and command key;
+unavailable labels remain honest, Service identities stay distinct, eligible sets never expand.
+No profile/contact read, new page, navigation, CTA or Figma-file change is authorized. Session
+changes clear pending/displayed labels. This is approved scope, not implementation or visual evidence.
+
 The approved owner-only saved-Key exception displays the complete current Key when its
 configuration editor opens. The read-only display and blank replacement input are separate;
 closing the editor clears browser display state without deleting the encrypted server Key.

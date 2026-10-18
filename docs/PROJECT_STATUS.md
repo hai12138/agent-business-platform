@@ -9,6 +9,16 @@ executor self-planning and an objective merge gate.
 Last reconciled: 2026-10-15 (backend closure review); dated records below are newer. V1 is in development and is not
 complete. Release scope and acceptance remain governed by `docs/baseline/V1_DOD.md`.
 
+## Account labels — 2026-10-18
+
+Human approved [DEMO-14 option A](tasks/CR-DEMO-14-ACCOUNT-LABEL-001.md): a separate read-only
+login-account label projection and dedicated minimum-read Keycloak client. DEMO-14P records
+the contract, owning baseline and [execution cards](tasks/DEMO-14-ACCOUNT-LABEL-SPLIT-20261018.md).
+Implementation, account-reader activation and username visual acceptance are pending; this
+record does not claim the UUID display issue is fixed. Existing identity/profile/grants stay intact.
+The preceding role-label fix DEMO-13 is merged at `7226a9c`; its local Web deployment and health
+passed, with Human visual approval still separate.
+
 ## Analyst autonomy — 2026-10-16
 
 [CR-S6-ANALYST-AUTONOMY-001](tasks/S6-analyst-autonomy-implementation-20261016.md) A1–A4b
