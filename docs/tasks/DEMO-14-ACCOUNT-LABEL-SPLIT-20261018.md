@@ -133,3 +133,11 @@ C1 原 gate 合入后收到独立复核：批次内 CA 加载不可由 socket wa
 标准 chunked 自行有界核验长度与 CRLF/终止，元数据也限额；不支持的 extensions/trailers 诚实不可用。
 先红模块缺失，后绿 32 项内存 HTTP 回归（真实标准库解析器）；类型及新路径 lint 通过。
 原 gate 证据另存交接；本卡无真实请求，固定 Keycloak 实际响应兼容性留给本地启用验证。
+
+## DEMO-14D1 验证记录
+
+固定受信 issuer 派生 token 与单用户路径，专用 client_credentials 每批仅交换一次 token。
+所有 lookup 共享一个最多五秒的绝对 deadline；逐项失败无重试，到期后不继续未完成目标。
+仅接受精确字符串 ID、enabled=true、非 Service 账号和有效原样 username，其余上游字段丢弃。
+不安全外部路径段拒绝；正常 federation ID 编码为单段。TLS 准备在批次开始前完成。
+先红模块缺失，后绿 41 项离线回归；类型/新路径 lint 通过，真实专用客户端尚未创建或启用。
