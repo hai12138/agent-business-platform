@@ -18,6 +18,6 @@ it('projects stored business and workflow facts while isolated or ignored traces
  expect(view.operations.businessStates).toEqual([{status:'等待审批',count:1},{status:'已完成',count:1}]);
  expect(view.operations.workflowStates).toContainEqual({status:'WAITING_HUMAN',count:1});
  expect(view.channelRequests.every(row=>row.count===null)).toBe(true);
- expect(view.deployments.find(row=>row.record.id==='deploy2')?.channels).toEqual(['Web 用户门户','企业微信','飞书']);
+ expect(view.deployments.find(row=>row.record.id==='deploy2')?.channels).toEqual(['网页用户门户','企业微信','飞书']);
  expect(view.instances.find(row=>row.record.id==='instance1')?.currentNode).toBe('部门经理审批');
 });

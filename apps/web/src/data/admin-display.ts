@@ -1,3 +1,4 @@
+import {userDisplay} from './user-display';
 export {userDisplay as adminRuntimeState} from './user-display';
 import {userError} from './user-display';
 export {userTone as adminTone} from './user-display';
@@ -58,3 +59,24 @@ const auditFields:Readonly<Record<string,string>>={id:'记录 ID',event:'事件'
 export function adminTraceMetric(value:unknown):string{return label(value,traceMetrics);}
 export function adminRecoveryField(value:unknown):string{return label(value,recoveryFields);}
 export function adminAuditField(value:unknown):string{return label(value,auditFields);}
+
+const catalogFields:Readonly<Record<string,Readonly<Record<string,Readonly<Record<string,string>>>>>>={
+ users:{principal_kind:principals},'platform-roles':{scope:{'control-plane':'控制面'}},'business-roles':{scope:{business:'业务'}},
+ businesses:{readiness:{'Needs Confirmation':'待确认','Missing Dependency':'缺少依赖',Conflict:'冲突','Not Applicable':'不适用',Confirmed:'已确认',Ready:'就绪'}},
+ knowledge:{index:{Ready:'就绪','Needs Confirmation':'待确认'}},
+ 'data-sources':{environment:environments},deployments:{environment:environments},
+ capabilities:{scope:{enterprise:'企业',business:'业务'},kind:{Query:'查询',Action:'操作',Event:'事件'}},
+ channels:{type:{Web:'网页',H5:'移动端',WeCom:'企业微信',Feishu:'飞书',API:'API'}},
+ models:{type:{Chat:'对话生成',Embedding:'文本向量',Vision:'视觉理解',Reranker:'检索重排'}},
+ plugins:{type:{'Capability Provider':'企业能力提供方',Service:'服务'}},
+};
+/** Module/field allowlist prevents transforming user text, contracts or business-instance states. */
+export function adminCatalogField(module:string,key:string,value:unknown):string{
+ if(!Object.prototype.hasOwnProperty.call(catalogFields,module)||!Object.prototype.hasOwnProperty.call(catalogFields[module],key))return String(value??'—');
+ return label(value,catalogFields[module][key]);
+}
+const catalogStatuses:Readonly<Record<string,string>>={Detected:'已发现',Candidate:'候选',Review:'审查中',Test:'测试中',Disabled:'已停用',Deprecated:'已弃用',Archived:'已归档',Enabled:'已启用',Installed:'已安装','Security Review':'安全审查',queue_timeout:'排队超时',isolated:'已隔离',ignored:'已忽略'};
+export function adminCatalogStatus(module:string,value:unknown):string{
+ if(!['users','providers','bindings','platform-roles','business-roles','audit','businesses','agents','knowledge','requirements','data-sources','capabilities','events','plugins','assets','tests','deployments','channels','traces','models','policies'].includes(module))return String(value??'—');
+ const raw=String(value??'—');return Object.prototype.hasOwnProperty.call(catalogStatuses,raw)?catalogStatuses[raw]:userDisplay(value);
+}

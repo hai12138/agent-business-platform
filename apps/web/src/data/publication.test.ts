@@ -31,3 +31,8 @@ it('blocks a ready business without an explicit contract, and revision drafts in
   const revision=await s.revise(await s.get('businesses','biz1'));
   expect(revision.fields.tests_passed).toBe(false);expect(revision.fields.production_approved).toBe(false);
 });
+
+it('explains unavailable publication without changing authority or invoking an API',async()=>{
+ const {publishBusiness}=await import('./publication');const s=setup();const record=await s.get('businesses','biz1-draft');const api=new PlatformService(s.mock,s.http,'api');
+ await expect(publishBusiness(record,api)).rejects.toMatchObject({code:'unsupported',message:'业务发布尚无 API 契约'});expect(await s.get('businesses',record.id)).toEqual(record);
+});
