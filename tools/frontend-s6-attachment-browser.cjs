@@ -12,15 +12,18 @@ const run='browser-'+Date.now()+'-'+randomUUID().slice(0,8),evidence=path.join(r
 async function main(){
  await new Promise((resolve,reject)=>{const probe=net.createServer();probe.once('error',reject);probe.listen({host:'127.0.0.1',port,exclusive:true},()=>probe.close(resolve));});
  fs.mkdirSync(evidence,{recursive:true});
+ const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+ const files=git(['ls-files','--cached','--others','--exclude-standard','apps/web','tools/frontend-s6-attachment-browser.cjs','pnpm-lock.yaml']).split(/\r?\n/).filter(file=>file&&file!=='apps/web/node_modules'&&!file.startsWith('apps/web/node_modules/'));
+ const result={boundary:'PUBLIC_UI_HTTP_TRANSPORT_DOUBLE',head:git(['rev-parse','HEAD']),checks:[],sourceHashes:Object.fromEntries(files.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]))};
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('VITE_')));
  const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--config','tests/s6-attachment-vite.config.ts','--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:path.join(root,'apps/web'),env:{...env,VITE_DATA_MODE:'mock'},windowsHide:true,stdio:['ignore','pipe','pipe']});
  let log='',browser;server.stdout.on('data',chunk=>log+=chunk);server.stderr.on('data',chunk=>log+=chunk);
- const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
- const files=git(['ls-files','--cached','--others','--exclude-standard','apps/web','tools/frontend-s6-attachment-browser.cjs','pnpm-lock.yaml']).split(/\r?\n/).filter(Boolean);
- const result={boundary:'PUBLIC_UI_HTTP_TRANSPORT_DOUBLE',head:git(['rev-parse','HEAD']),checks:[],sourceHashes:Object.fromEntries(files.map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex')]))};
  try{
   let ready=false;for(let attempt=0;attempt<40;attempt++){try{ready=(await fetch(origin+'/tests/s6-attachment-fixture.html')).ok;}catch{}if(ready)break;await new Promise(resolve=>setTimeout(resolve,250));}assert(ready);
-  browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1448,height:1086},reducedMotion:'reduce'});
+  const executablePath=process.env.CHROME_EXECUTABLE;
+  browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{channel:'msedge'})});
+  result.browserVersion=browser.version();result.browserSelection=executablePath?'explicit CHROME_EXECUTABLE':'msedge';
+  const context=await browser.newContext({viewport:{width:1448,height:1086},reducedMotion:'reduce'});
   await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);
 
