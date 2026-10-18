@@ -157,9 +157,10 @@ def test_interim_responses_and_status_read_cannot_extend_deadline() -> None:
 
 
 def test_watchdog_interrupts_incomplete_headers() -> None:
+    context = account_tls_context()
     deadline = NetworkDeadline(0.05)
     sock: Any = BlockedSocket(b"HTTP/1.1 200 OK\r\nX-Slow: partial")
-    connection = AccountHTTPSConnection("localhost", 19445, deadline, context=account_tls_context())
+    connection = AccountHTTPSConnection("localhost", 19445, deadline, context=context)
     response = connection.response_class(sock)
     try:
         deadline.track(sock)
@@ -185,8 +186,9 @@ def test_dns_wait_uses_the_shared_deadline(monkeypatch: pytest.MonkeyPatch) -> N
             finished.set()
 
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    context = account_tls_context()
     deadline = NetworkDeadline(0.05)
-    connection = AccountHTTPSConnection("localhost", 19445, deadline, context=account_tls_context())
+    connection = AccountHTTPSConnection("localhost", 19445, deadline, context=context)
     started = time.monotonic()
     try:
         with pytest.raises(TimeoutError):
@@ -232,10 +234,11 @@ def test_context_is_prepared_outside_deadline_and_unsafe_context_rejected(
 def test_watchdog_interrupts_blocked_tls_handshake(monkeypatch: pytest.MonkeyPatch) -> None:
     context = account_tls_context()
     raw: Any = BlockedSocket(b"")
+    handshake_closed: list[bool] = []
 
     class TLS(BlockedSocket):
         def do_handshake(self) -> None:
-            self.closed_event.wait(2)
+            handshake_closed.append(self.closed_event.wait(1))
 
     tls: Any = TLS(b"")
     original_socket = socket.socket
@@ -258,6 +261,7 @@ def test_watchdog_interrupts_blocked_tls_handshake(monkeypatch: pytest.MonkeyPat
     try:
         with pytest.raises(TimeoutError):
             connection.connect()
+        assert handshake_closed == [True]
         assert tls.closed_event.is_set() and raw.closed_event.is_set()
         assert connection.sock is None
     finally:
