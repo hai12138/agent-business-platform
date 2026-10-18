@@ -26,7 +26,7 @@ export async function createPreviewRole(business:boolean,name:string,code:string
   const module=business?'business-roles':'platform-roles';if(!/^[a-z][a-z0-9_]{2,63}$/.test(code))throw new DataError('validation','角色编码需为 3–64 位小写字母、数字或下划线');
   if((await service.list(module)).some(role=>role.fields.code===code))throw new DataError('conflict','角色编码已存在');
   if(!description.trim())throw new DataError('validation','请填写职责说明');
-  if(!['enabled','disabled'].includes(initialStatus))throw new DataError('validation','角色导入状态必须为 enabled 或 disabled');
+  if(!['enabled','disabled'].includes(initialStatus))throw new DataError('validation','角色导入状态必须为启用（enabled）或停用（disabled）');
   return service.create(module,{name,description,status:business?initialStatus:'Draft',fields:{code,member_ids:'[]',members:'',scope:business?'enterprise':'platform',menu_permissions:'{}'}});
 }
 export async function saveRoleDetails(role:RecordModel,name:string,description:string,status:string,service:PlatformService=platform,actorId='u1'){

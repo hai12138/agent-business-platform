@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {adminDisplay,adminError,adminPrincipal,adminTone,adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission} from './admin-display';
+import {adminDisplay,adminError,adminPrincipal,adminTone,adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission,adminImportField,adminImportRoleState} from './admin-display';
 
 describe('administration display boundaries',()=>{
  it('translates finite lifecycle and mapping facts without changing their original values',()=>{
@@ -36,5 +36,20 @@ describe('role policy display',()=>{
  });
  it.each(['constructor','__proto__','toString','FutureValue','自定义值（虚构）'])('preserves unknown policy value %s in every context',value=>{
   for(const display of [adminResource,adminAction,adminScope,adminEffect,adminEnvironment,adminPermission])expect(display(value)).toBe(value);
+ });
+});
+
+describe('import display context',()=>{
+ it('labels only the declared user or organization difference fields',()=>{
+  expect(['name','phone','department'].map(value=>adminImportField(value,'user'))).toEqual(['姓名','手机号','部门']);
+  expect(['name','code','parent'].map(value=>adminImportField(value,'organization'))).toEqual(['名称','编码','父级']);
+  expect(adminImportField('phone','organization')).toBe('phone');expect(adminImportField('code','user')).toBe('code');
+ });
+ it('labels only valid role import states, keeping invalid lifecycle input visibly unchanged',()=>{
+  expect(['enabled','disabled'].map(adminImportRoleState)).toEqual(['启用','停用']);
+  for(const value of ['Draft','Published','active','TEST','platform','自定义值（虚构）'])expect(adminImportRoleState(value)).toBe(value);
+ });
+ it.each(['constructor','__proto__','toString','FutureField'])('keeps unknown import key %s',value=>{
+  expect(adminImportField(value,'user')).toBe(value);expect(adminImportField(value,'organization')).toBe(value);expect(adminImportRoleState(value)).toBe(value);
  });
 });
