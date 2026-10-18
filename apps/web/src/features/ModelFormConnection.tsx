@@ -5,13 +5,13 @@ import {credentialError,ModelCredentialsClient,readConnectionTest,type Connectio
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {readProbeReadiness,readinessLabels,readinessMessages} from '../data/probe-readiness';
 import {platform} from '../data/service';
-import {modelExecutionMessage,readModelQualification} from '../data/model-execution';
+import {modelExecutionMessage,readModelQualification,type ModelQualification} from '../data/model-execution';
 import {Alert,Button} from '../ui/components';
 import {readProbeQuote,type ProbeQuote} from './ManualModelProbe';
 
 const credentials=new ModelCredentialsClient(platform.http);
 const maxResultReads=25;
-type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void};
+type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void;onChanged?:(status?:'pending'|'unknown'|'unavailable')=>void};
 type AttemptPhase='inflight'|'unverified'|'rejected'|'result';
 type AttemptRecord={scope:string;registryId:string;revision:number;generation:string;modelId:string;offerHash:string;idempotencyKey:string;phase:AttemptPhase;test?:ConnectionTest;error?:string};
 const attempts=new Map<string,AttemptRecord>();
@@ -19,6 +19,11 @@ const attemptListeners=new Set<()=>void>();
 function unfinished(test?:ConnectionTest){return !!test&&test.completed_at===null;}
 function scopeOf(registryId:string,revision:number,generation:string){return accessToken.sessionSnapshot()+':'+registryId+':'+revision+':'+generation;}
 function attemptFor(registryId:string,revision:number,generation?:string|null){return generation?attempts.get(scopeOf(registryId,revision,generation)):undefined;}
+export function unresolvedModelConnection(qualification:ModelQualification):'pending'|'unknown'|undefined{
+  const owned=attemptFor(qualification.registry_id,qualification.registry_revision,qualification.credential.generation);
+  if(owned?.phase==='unverified')return 'unknown';
+  if(owned?.phase==='inflight'||owned?.phase==='result'&&owned.test&&(owned.test.id!==qualification.test?.id||!!owned.test.completed_at&&unfinished(qualification.test??undefined)))return 'pending';
+}
 function publishAttempt(){for(const listener of attemptListeners)listener();}
 function beginAttempt(next:AttemptRecord){
   const current=attempts.get(next.scope);
@@ -46,7 +51,7 @@ function readPermissionError(failure:unknown){
 /** Test isolation only. Production attempts stay until the owning confirm settles. */
 export function resetConnectionAttemptsForTests(){attempts.clear();}
 
-export function ModelFormConnection({row,generation,dirty,active=true,saving=false,onSaveForTest,onRevoked,onCredentialState}:Props){
+export function ModelFormConnection({row,generation,dirty,active=true,saving=false,onSaveForTest,onRevoked,onCredentialState,onChanged}:Props){
   const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[runtimeMessage,setRuntimeMessage]=useState(''),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[polling,setPolling]=useState(false),[attemptTick,setAttemptTick]=useState(0),[qualifiedTarget,setQualifiedTarget]=useState('');
   const mounted=useRef(true),lock=useRef(false),runRef=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),follow=useRef<string|undefined>(undefined);
   const target=row.id+':'+row.revision+':'+generation,targetRef=useRef(target);targetRef.current=target;
@@ -72,7 +77,9 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     if(!current(run))return;
     const stamp=follow.current;
     if(!poll){setEligible(false);setRuntimeMessage('');setQuote(undefined);if(!attemptFor(row.id,row.revision,state?.generation)?.test)setResult(undefined);setDiagnostic('');setError('');}
-    const qualification=readModelQualification(await platform.http.request(path+'/qualification'),row);
+    let qualification:ReturnType<typeof readModelQualification>;
+    try{qualification=readModelQualification(await platform.http.request(path+'/qualification'),row);}
+    catch(failure){if(current(run)&&follow.current===stamp)onChanged?.('unavailable');throw failure;}
     if(!current(run)||follow.current!==stamp)return;
     const value=qualification.credential;
     setState(value);setQualifiedTarget(target);onCredentialState?.(value.status==='available');
@@ -81,6 +88,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     if(owned?.phase==='result'&&owned.test?.id===test?.id&&owned.test?.completed_at&&unfinished(test))return;
     const tracked=testId??(owned?.phase==='result'?owned.test?.id:undefined);
     if(tracked&&test?.id!==tracked){if(owned?.phase==='result'&&owned.test)setResult(owned.test);scheduleRead(run,tracked,count+1);return;}
+    onChanged?.(owned?.phase==='inflight'?'pending':owned?.phase==='unverified'?'unknown':undefined);
     if(test){
       if(owned?.phase==='result'&&owned.test?.id===test.id)settleAttempt(owned.scope,owned.idempotencyKey,{phase:'result',test});
       setResult(test);
@@ -143,21 +151,22 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     const record:AttemptRecord={scope:scopeOf(row.id,row.revision,generationId),registryId:row.id,revision:row.revision,generation:generationId,modelId:row.configuration.model_id,offerHash:quote.offer_hash,idempotencyKey,phase:'inflight'};
     if(beginAttempt(record).idempotencyKey!==idempotencyKey){lock.current=false;setBusy(false);return;}
     const stamp='pending:'+idempotencyKey;
-    follow.current=stamp;
+    follow.current=stamp;onChanged?.('pending');
     try{
       const value=await platform.http.request(path+'/confirm','POST',{expected_revision:row.revision,credential_generation:generationId,idempotency_key:idempotencyKey,offer_hash:quote.offer_hash,confirmed:true});
       let accepted:ConnectionTest;
       try{accepted=readConnectionTest(value,row.id,row.revision,generationId);}
-      catch{settleAttempt(record.scope,idempotencyKey,{phase:'unverified'});if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');}return;}
+      catch{settleAttempt(record.scope,idempotencyKey,{phase:'unverified'});if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');onChanged?.('unknown');}return;}
       settleAttempt(record.scope,idempotencyKey,{phase:'result',test:accepted});
       if(!current(run)||follow.current!==stamp)return;
+      onChanged?.('pending');
       follow.current=accepted.id;setResult(accepted);setEligible(false);setRuntimeMessage('');setDiagnostic('');
       if(unfinished(accepted))scheduleRead(run,accepted.id);
       else void refresh(run,accepted.id,true).catch(failure=>{if(current(run)&&follow.current===accepted.id)setError(readPermissionError(failure)??'测试已提交；读取结果暂不可用，重新打开配置只会读取状态。');});
     }catch(failure){
       const explicit=confirmationOutcome(failure)==='explicit';
       settleAttempt(record.scope,idempotencyKey,{phase:explicit?'rejected':'unverified',error:credentialError(failure).message});
-      if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');if(explicit)scheduleRead(run);}
+      if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');onChanged?.(explicit?undefined:'unknown');if(explicit)scheduleRead(run);}
     }finally{lock.current=false;if(current(run))setBusy(false);}
   }
   async function revoke(){
