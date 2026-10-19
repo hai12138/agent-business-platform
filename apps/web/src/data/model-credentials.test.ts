@@ -141,8 +141,9 @@ describe('credential commands do not retry, cache or reflect secrets',()=>{
     const transport=vi.fn<typeof fetch>().mockResolvedValue(json({code:secret},503));
     await expect(new ModelCredentialsClient(new HttpRepository('/api',transport)).state(target)).rejects.toMatchObject({status:503,code:'unsupported'});
   });
-  it('401 invalidates credentials without replacing draft identity, retry or reflecting the response body',async()=>{
-    const token=new MemoryAccessToken();token.accept('synthetic-bearer',300);const generation=token.snapshot(),identity=token.sessionSnapshot(),availability=token.availabilitySnapshot(),credential=token.credentialSnapshot();
+  it('401 clears auth generation without retry or reflecting the response body',async()=>{
+    const token=new MemoryAccessToken();token.accept('synthetic-bearer',300);// Authentication invalidation now advances availability, preserving ordinary draft identity.
+    const generation=token.snapshot(),identity=token.sessionSnapshot(),availability=token.availabilitySnapshot(),credential=token.credentialSnapshot();
     const transport=vi.fn<typeof fetch>().mockResolvedValue(json({code:secret},401));
     const result=await new ModelCredentialsClient(new HttpRepository('/api',transport,token)).provision(target,secret,'entry',key).catch(error=>error);
     expect(token.snapshot()).toBe(generation);expect(token.sessionSnapshot()).toBe(identity);
