@@ -2,6 +2,11 @@
 
 Status: **APPROVED — implemented; real one-click Human acceptance pending**.
 
+2026-10-19 amendment: approved [CR-DEMO-15-SILENT-RENEWAL-001](CR-DEMO-15-SILENT-RENEWAL-001.md)
+supersedes only the refresh-discard/no-refresh-loop and natural-expiry navigation boundary below.
+The original ID-token hint purpose, lifetime, logout/CSRF/account-switch safeguards remain unchanged.
+This historical implementation record does not itself claim the new renewal has been implemented.
+
 Explicit Human approval: `Sentinel_19d5d6596f848191bcd571e0281566a9`, 2026-10-09
 09:19 UTC, “批准” in response to this exact volatile-memory/same-Keycloak POST scope.
 Implementation and evidence: `S6-logout-hint-and-access-diagnosis-20261009.md`.

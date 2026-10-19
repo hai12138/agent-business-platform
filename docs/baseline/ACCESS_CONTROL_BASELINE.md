@@ -1,5 +1,19 @@
 # Access Control Baseline
 
+## Approved volatile session renewal — 2026-10-19
+
+[CR-DEMO-15-SILENT-RENEWAL-001](../tasks/CR-DEMO-15-SILENT-RENEWAL-001.md) option A permits one
+tab-private memory refresh token for the same configured Keycloak client and verified Human.
+No persistent token, offline access, new session backend, permission or IdP setting is added.
+Renewed bearers require current platform Human verification before replacement. Credential rotation
+does not replace identity; real logout/account/subject changes still invalidate all old drafts/results.
+Expired/unusable authentication blocks protected requests and clears credentials and secret fields;
+only ordinary unsubmitted input may remain in the current page for explicit Human handling.
+Late 401/renewal responses cannot clear or revive a different credential/session. Singleflight,
+bounded failures, no business-write replay and the existing cross-tab logout/ID-hint rules apply.
+This narrowly supersedes the older refresh-discard/automatic-expiry-navigation rule. Implementation,
+gate, local deployment and real acceptance remain separate evidence.
+
 ## Approved account-label projection — 2026-10-18
 
 [CR-DEMO-14-ACCOUNT-LABEL-001](../tasks/CR-DEMO-14-ACCOUNT-LABEL-001.md) option A permits an

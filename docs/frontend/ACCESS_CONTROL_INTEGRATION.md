@@ -41,18 +41,26 @@ Application boundary checks the same current subject again.
 The existing enterprise-login action initiates PKCE through the browser's Web Crypto API.
 State and one-use verifier are kept in sessionStorage, valid for ten minutes, and removed
 before exchange; callback origin/path, issuer, state, age and duplicate parameters are checked.
-Code/state leave the URL immediately. Access tokens remain in memory only. Refresh tokens
-and ID tokens are not retained or used as platform authority. The backend's verified session
-determines the stable Platform User and rejects a Service Identity for the Human login UI.
-Reload/expiry requires authentication again; there is no silent persistent refresh token.
+Code/state leave the URL immediately. Access tokens remain in memory only. The approved
+[DEMO-15 CR](../tasks/CR-DEMO-15-SILENT-RENEWAL-001.md) additionally permits one tab-private memory
+refresh token, with bounded singleflight renewal and same-Human platform verification before replacement.
+No credential enters persistent browser storage. ID tokens remain limited to the separately approved
+private, bounded logout hint; neither ID/refresh claims nor account labels establish platform authority.
+The backend's verified session determines the stable Platform User and rejects Service identities.
+Same-Human renewal retains identity generation and mounted inputs. Failed natural expiry stops protected
+operations, clears credentials/secrets and retains only ordinary current-page input for explicit handling;
+it does not automatically navigate. Explicit logout/account/subject changes clear all old content.
+Reload still requires authentication; no credential or ordinary draft is recovered from persistent storage.
+These are approved target rules; DEMO-15 implementation/deployment evidence is tracked separately.
 References: [Keycloak browser guidance](https://www.keycloak.org/securing-apps/javascript-adapter)
 and [PKCE S256](https://www.rfc-editor.org/info/rfc7636/).
 
 ## Contracts and controls
 
 `AccessService` owns typed session, decision, finite catalog and versioned role-policy calls.
-`HttpRepository` attaches the same in-memory bearer to existing S1 contracts. A 401 clears the
-token; 401/403 propagate as permission failures. The preview actor in browser storage is never
+`HttpRepository` attaches the same in-memory bearer to existing S1 contracts. A current-credential 401
+invalidates authentication; a late old-credential 401 cannot clear a verified replacement. Both 401/403
+still propagate as permission failures and never trigger write replay. The preview actor in browser storage is never
 sent as a trusted subject. Command decisions are not cached; hints refresh on focus and every
 ten seconds and successful real mutations invalidate hints immediately. Actual commands
 always recheck, regardless of a temporarily stale enabled button.
