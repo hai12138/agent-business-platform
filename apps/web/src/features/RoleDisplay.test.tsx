@@ -151,6 +151,26 @@ it('keeps unknown catalog labels raw and displays pure granular errors without r
 });
 
 function presetRole(){Object.assign(role,{source:'api',name:'Access Control Administrator',description:'Explicit bounded access administration; no Business authority',fields:{...role.fields,code:'platform_access_administrator'}});return role;}
+// Synthetic model suffix only; no installed role or account identifiers.
+it.each([
+ ['local-model-key-00000002-admin','Local exact TEST model Key and test','Approved four actions on one TEST model for one Human. No provider runtime, budget, egress or other credential authority.','本地指定模型密钥与测试权限（测试环境）','已批准一名人员对一个测试环境模型执行四项操作；不包含供应商运行、预算、数据出站或其他凭据权限。'],
+ ['installation_super_admin','部署超级管理员','All known functions in this installation; DENY, Owner and execution safety remain mandatory.','部署超级管理员','本部署中的全部已知功能；仍须遵守明确拒绝、所有者约束及执行安全规则。'],
+])('localizes the remaining %s preset across catalog, search and editors while preserving lifecycle requests',async(code,name,description,zhName,zhDescription)=>{
+ Object.assign(role,{source:'api',name,description,fields:{...role.fields,code}});const before=structuredClone(role);
+ vi.spyOn(roleAdministration,'assignments').mockResolvedValue([]);vi.spyOn(roleAdministration,'policyMatrix').mockResolvedValue({permissions:{},readOnly:true,readOnlyReason:'',snapshot:{policy_version:1,policies:[]},actions:[],environment:'TEST'});
+ const render=()=>view('remaining-catalog',()=>RealRoles({business:false}));render();await settle();
+ const markup=html(render());expect(markup).toContain(`<strong>${zhName}</strong>`);expect(markup).toContain(`<h2>${zhName}</h2>`);expect(markup).toContain(zhDescription);expect(markup).not.toContain(description);
+ for(const query of [zhName,name,code,'absent-role']){
+  find<Parameters<typeof Input>[0]>(render(),Input,props=>props['aria-label']==='搜索角色').props.onChange?.({target:{value:query}} as ChangeEvent<HTMLInputElement>);
+  expect(elements(render()).filter(item=>item.type==='button'&&String(item.props.className).startsWith('role-choice'))).toHaveLength(query==='absent-role'?0:1);
+ }
+ const lifecycle=vi.spyOn(roleAdministration,'lifecycle').mockResolvedValue(role),editor=view('remaining-editor',()=>RealRoleEditor({business:false,record:role,onClose:vi.fn(),onSaved:vi.fn()}));
+ expect(find<Parameters<typeof Input>[0]>(field(editor,'角色名称'),Input).props).toMatchObject({readOnly:true,value:zhName});
+ expect(find<Parameters<typeof Textarea>[0]>(field(editor,'职责说明'),Textarea).props).toMatchObject({readOnly:true,value:zhDescription});
+ expect(find<Parameters<typeof Input>[0]>(field(editor,'稳定角色编码'),Input).props.value).toBe(code);
+ await submit(editor);expect(lifecycle).toHaveBeenCalledExactlyOnceWith(role,'enabled');
+ const s=policyService();s.render();await settle();expect(html(s.render())).toContain(`<p>${zhName} · ${role.id} · 策略版本 7</p>`);expect(s.writes).toEqual([]);expect(role).toEqual(before);
+});
 it('shows preset labels in the real catalog and details while searching Chinese, original names and exact codes',async()=>{
  presetRole();const before=structuredClone(role);vi.spyOn(roleAdministration,'assignments').mockResolvedValue([]);vi.spyOn(roleAdministration,'policyMatrix').mockResolvedValue({permissions:{},readOnly:true,readOnlyReason:'',snapshot:{policy_version:1,policies:[]},actions:[],environment:'TEST'});
  const render=()=>view('localized-catalog',()=>RealRoles({business:false}));render();await settle();
