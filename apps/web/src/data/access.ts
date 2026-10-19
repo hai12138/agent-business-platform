@@ -12,17 +12,24 @@ export type RoleKind='platform'|'business';
 
 /** Bearers live only in memory; never in a record, URL, browser storage or preview actor. */
 export class MemoryAccessToken {
-  private token='';private expiresAt=0;private generation=0;private sessionGeneration=0;private listeners=new Set<()=>void>();
+  private token='';private expiresAt=0;private generation=0;private sessionGeneration=0;private credentialGeneration=0;private listeners=new Set<()=>void>();
   constructor(private now:()=>number=Date.now){}
   read=()=>this.expiresAt>this.now()?this.token:'';
   snapshot=()=>this.generation;
   sessionSnapshot=()=>this.sessionGeneration;
+  credentialSnapshot=()=>this.credentialGeneration;
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
   accept(token:string,expiresIn:number){
     if(!token||/\s/.test(token)||!Number.isFinite(expiresIn)||expiresIn<=0)throw new DataError('permission','认证响应无效，请重新登录');
-    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.sessionGeneration++;this.changed();
+    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.credentialGeneration++;this.sessionGeneration++;this.changed();
   }
-  clear(){this.token='';this.expiresAt=0;this.sessionGeneration++;this.changed();}
+  /** Only a caller that verified the same Human may rotate, including after natural bearer expiry. */
+  rotate(token:string,expiresIn:number,expectedCredential:number):boolean{
+    if(expectedCredential!==this.credentialGeneration||!this.token)return false;
+    if(!token||/\s/.test(token)||!Number.isFinite(expiresIn)||expiresIn<=0)throw new DataError('permission','认证响应无效，请重新登录');
+    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.credentialGeneration++;return true;
+  }
+  clear(){this.token='';this.expiresAt=0;this.credentialGeneration++;this.sessionGeneration++;this.changed();}
   recheck(){this.changed();}
   private changed(){this.generation++;this.listeners.forEach(listener=>listener());}
 }
@@ -39,10 +46,10 @@ function policies(value:unknown,kind:RoleKind,roleId:string):RolePolicies{const 
 export class AccessService {
   constructor(private base='/api',private transport:typeof fetch=(input,init)=>fetch(input,init),readonly token:MemoryAccessToken=accessToken){}
   async request(path:string,method='GET',body?:unknown):Promise<unknown>{
-    const bearer=this.token.read();const generation=this.token.sessionSnapshot();if(!bearer)throw new DataError('permission','会话已过期，请重新登录');
+    const bearer=this.token.read();const credential=this.token.credentialSnapshot();if(!bearer)throw new DataError('permission','会话已过期，请重新登录');
     let response:Response;
     try{response=await this.transport(this.base+'/v1/access'+path,{method,credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});}catch{throw new DataError('network','权限服务连接失败，请稍后重试');}
-    if(!response.ok){if(response.status===401&&generation===this.token.sessionSnapshot())this.token.clear();throw new DataError(response.status===401||response.status===403?'permission':response.status===409?'conflict':response.status===404?'not_found':'validation',response.status===401?'会话已过期，请重新登录':response.status===403?'当前主体无权执行此操作':'权限服务请求失败（'+response.status+'）');}
+    if(!response.ok){if(response.status===401&&credential===this.token.credentialSnapshot())this.token.clear();throw new DataError(response.status===401||response.status===403?'permission':response.status===409?'conflict':response.status===404?'not_found':'validation',response.status===401?'会话已过期，请重新登录':response.status===403?'当前主体无权执行此操作':'权限服务请求失败（'+response.status+'）');}
     try{return await response.json();}catch{throw new DataError('validation','权限服务响应无效');}
   }
   async session():Promise<AccessSession>{return session(await this.request('/session'));}
