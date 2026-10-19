@@ -141,11 +141,14 @@ describe('credential commands do not retry, cache or reflect secrets',()=>{
     const transport=vi.fn<typeof fetch>().mockResolvedValue(json({code:secret},503));
     await expect(new ModelCredentialsClient(new HttpRepository('/api',transport)).state(target)).rejects.toMatchObject({status:503,code:'unsupported'});
   });
-  it('401 clears auth generation without retry or reflecting the response body',async()=>{
-    const token=new MemoryAccessToken();token.accept('synthetic-bearer',300);const generation=token.snapshot();
+  it('401 invalidates credentials without replacing draft identity, retry or reflecting the response body',async()=>{
+    const token=new MemoryAccessToken();token.accept('synthetic-bearer',300);const generation=token.snapshot(),identity=token.sessionSnapshot(),availability=token.availabilitySnapshot(),credential=token.credentialSnapshot();
     const transport=vi.fn<typeof fetch>().mockResolvedValue(json({code:secret},401));
     const result=await new ModelCredentialsClient(new HttpRepository('/api',transport,token)).provision(target,secret,'entry',key).catch(error=>error);
-    expect(token.snapshot()).toBeGreaterThan(generation);expect(result.code).toBe('permission');expect(result.message).not.toContain(secret);expect(transport).toHaveBeenCalledOnce();
+    expect(token.snapshot()).toBe(generation);expect(token.sessionSnapshot()).toBe(identity);
+    expect(token.availabilitySnapshot()).toBeGreaterThan(availability);expect(token.credentialSnapshot()).toBeGreaterThan(credential);
+    expect(token.read()).toBe('');expect(token.unavailableSnapshot()).toBe(true);expect(token.checkAvailability()).toBe(false);
+    expect(result.code).toBe('permission');expect(result.message).not.toContain(secret);expect(transport).toHaveBeenCalledOnce();
   });
   it('revoke pins generation and expects a new revision with retained reference',async()=>{
     const request=vi.fn().mockResolvedValue({...state,registry_revision:3,status:'revoked'});

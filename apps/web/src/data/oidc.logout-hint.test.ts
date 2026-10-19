@@ -55,7 +55,7 @@ it('retains same identity hint across policy rechecks and bounds even long-lived
 });
 it('does not renew hint expiry while the platform Human check is delayed',async()=>{
   const f=fixture(),late=deferred<Response>();f.transport.mockResolvedValueOnce(Response.json(tokens)).mockReturnValueOnce(late.promise);
-  const pending=f.login.complete(callback(await f.login.begin('/dashboard')));await vi.waitFor(()=>expect(f.transport).toHaveBeenCalledTimes(2));f.setNow(61001);late.resolve(Response.json(human));await pending;
+  const pending=f.login.complete(callback(await f.login.begin('/dashboard')));await vi.waitFor(()=>expect(f.transport).toHaveBeenCalledTimes(2));f.setNow(61001);late.resolve(Response.json(human));await expect(pending).rejects.toMatchObject({code:'permission'});expect(f.token.read()).toBe('');
   f.login.redirectLogout();expect(f.posted).toEqual([]);expect(f.replace).toHaveBeenCalledOnce();
 });
 it.each([undefined,null,'','bad whitespace',42])('falls back safely for absent/malformed hint %s',async id_token=>{

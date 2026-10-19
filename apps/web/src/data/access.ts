@@ -13,25 +13,45 @@ export type RoleKind='platform'|'business';
 /** Bearers live only in memory; never in a record, URL, browser storage or preview actor. */
 export class MemoryAccessToken {
   private token='';private expiresAt=0;private generation=0;private sessionGeneration=0;private credentialGeneration=0;private listeners=new Set<()=>void>();
+  private availabilityEpoch=0;private expiredNotified=false;private unavailable=false;
   constructor(private now:()=>number=Date.now){}
-  read=()=>this.expiresAt>this.now()?this.token:'';
+  read=()=>!this.expiredNotified&&this.expiresAt>this.now()?this.token:'';
   snapshot=()=>this.generation;
   sessionSnapshot=()=>this.sessionGeneration;
   credentialSnapshot=()=>this.credentialGeneration;
+  availabilitySnapshot=()=>this.availabilityEpoch;
+  unavailableSnapshot=()=>this.unavailable;
+  isAvailable=()=>!this.unavailable&&!this.expiredNotified&&(!this.token||this.expiresAt>this.now());
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
+  /** Only an untouched empty instance retains the legacy anonymous HTTP test seam. */
+  checkAvailability():boolean{
+    if(this.token&&!this.expiredNotified&&this.expiresAt<=this.now()){
+      this.expiredNotified=true;this.availabilityChanged();
+    }
+    return this.isAvailable();
+  }
+  /** Final authentication failure clears credentials while ordinary drafts retain their identity. */
+  invalidate(){
+    if(this.unavailable)return;
+    this.token='';this.expiresAt=0;this.unavailable=true;this.credentialGeneration++;this.availabilityChanged();
+  }
   accept(token:string,expiresIn:number){
     if(!token||/\s/.test(token)||!Number.isFinite(expiresIn)||expiresIn<=0)throw new DataError('permission','认证响应无效，请重新登录');
-    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.credentialGeneration++;this.sessionGeneration++;this.changed();
+    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.expiredNotified=false;this.unavailable=false;this.availabilityEpoch++;this.credentialGeneration++;this.sessionGeneration++;this.changed();
   }
   /** Only a caller that verified the same Human may rotate, including after natural bearer expiry. */
   rotate(token:string,expiresIn:number,expectedCredential:number):boolean{
     if(expectedCredential!==this.credentialGeneration||!this.token)return false;
     if(!token||/\s/.test(token)||!Number.isFinite(expiresIn)||expiresIn<=0)throw new DataError('permission','认证响应无效，请重新登录');
-    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.credentialGeneration++;return true;
+    const recovering=this.expiredNotified||this.expiresAt<=this.now();
+    this.token=token;this.expiresAt=this.now()+expiresIn*1000;this.expiredNotified=false;this.credentialGeneration++;
+    if(recovering)this.availabilityChanged();return true;
   }
-  clear(){this.token='';this.expiresAt=0;this.credentialGeneration++;this.sessionGeneration++;this.changed();}
+  clear(){this.token='';this.expiresAt=0;this.expiredNotified=false;this.unavailable=true;this.availabilityEpoch++;this.credentialGeneration++;this.sessionGeneration++;this.changed();}
   recheck(){this.changed();}
-  private changed(){this.generation++;this.listeners.forEach(listener=>listener());}
+  private availabilityChanged(){this.availabilityEpoch++;this.notify();}
+  private changed(){this.generation++;this.notify();}
+  private notify(){this.listeners.forEach(listener=>listener());}
 }
 export const accessToken=new MemoryAccessToken();
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new DataError('validation','权限服务响应无效');return value as Record<string,unknown>;}
@@ -46,11 +66,15 @@ function policies(value:unknown,kind:RoleKind,roleId:string):RolePolicies{const 
 export class AccessService {
   constructor(private base='/api',private transport:typeof fetch=(input,init)=>fetch(input,init),readonly token:MemoryAccessToken=accessToken){}
   async request(path:string,method='GET',body?:unknown):Promise<unknown>{
-    const bearer=this.token.read();const credential=this.token.credentialSnapshot();if(!bearer)throw new DataError('permission','会话已过期，请重新登录');
+    const available=this.token.checkAvailability(),bearer=this.token.read(),credential=this.token.credentialSnapshot(),epoch=this.token.availabilitySnapshot();
+    if(!available||!bearer)throw new DataError('permission','会话已过期，请重新登录');
     let response:Response;
     try{response=await this.transport(this.base+'/v1/access'+path,{method,credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});}catch{throw new DataError('network','权限服务连接失败，请稍后重试');}
-    if(!response.ok){if(response.status===401&&credential===this.token.credentialSnapshot())this.token.clear();throw new DataError(response.status===401||response.status===403?'permission':response.status===409?'conflict':response.status===404?'not_found':'validation',response.status===401?'会话已过期，请重新登录':response.status===403?'当前主体无权执行此操作':'权限服务请求失败（'+response.status+'）');}
-    try{return await response.json();}catch{throw new DataError('validation','权限服务响应无效');}
+    if(!response.ok){if(response.status===401&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new DataError(response.status===401||response.status===403?'permission':response.status===409?'conflict':response.status===404?'not_found':'validation',response.status===401?'会话已过期，请重新登录':response.status===403?'当前主体无权执行此操作':'权限服务请求失败（'+response.status+'）');}
+    let result:unknown;
+    try{result=response.status===204?undefined:await response.json();}catch{throw new DataError('validation','权限服务响应无效');}
+    if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
+    return result;
   }
   async session():Promise<AccessSession>{return session(await this.request('/session'));}
   async decide(input:AccessRequest):Promise<AccessDecision>{
