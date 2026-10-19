@@ -1,5 +1,14 @@
 # UI and Figma Baseline
 
+Approved [CR-DEMO-15-SILENT-RENEWAL-001](../tasks/CR-DEMO-15-SILENT-RENEWAL-001.md) keeps the current
+page, ordinary inputs, focus/selection and open forms during verified same-Human credential renewal.
+Natural expiry without usable renewal shows a bounded in-page Alert/Button notice instead of automatic
+navigation. Ordinary unsubmitted input remains available for explicit handling; protected operations
+stop and secret fields clear. Explicit logout, account/subject replacement and cross-tab logout still
+clear old content. Reauthentication navigation requires Human action after the unsaved-input notice;
+there is no cross-document draft persistence. No new route, menu, Business action or Figma-file change.
+Approval is not implementation or visual evidence.
+
 Approved [CR-DEMO-14-ACCOUNT-LABEL-001](../tasks/CR-DEMO-14-ACCOUNT-LABEL-001.md) replaces UUID-only
 Human labels with the authorized login username in existing user, role and runtime surfaces.
 Retain stable IDs as secondary information and every route, selection value and command key;
