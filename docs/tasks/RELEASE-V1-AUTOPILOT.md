@@ -151,6 +151,21 @@ Human 的抽查方式：
 | --- | --- | --- | --- |
 | DEMO-15P | 已批准无感续期边界与执行拆卡 | 自动（方案 A 已批准） | Human 2026-10-19 批准 [CR](CR-DEMO-15-SILENT-RENEWAL-001.md)；[执行记录](DEMO-15-SILENT-RENEWAL-20261019.md)，原敏感路径闸门仍保留 |
 | DEMO-15A | 同身份凭证轮换及旧 401 隔离 | 自动 | 依赖 P 合入；不改变真正身份切换隔离 |
+| DEMO-15Q | 实施前细分续期与输入保护预算 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15A2 | 独立可用性通知与请求隔离 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15B1 | 隔离候选凭证平台核验 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15B2 | 私有续期链及单次兑换 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15B3 | 单飞调度与后台恢复 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15B4 | 续期竞态与隐私负例 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15C1 | 原 OIDC 登录接入续期 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15C2 | 失效原页停留与提示 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15C3 | 交互阻断与弹窗可达提示 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15C4 | 秘密清空与模型表单保留 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15C5 | 权限与身份读取停用 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15C6 | 业务及运行表单读取隔离 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15D1 | 隔离浏览器入口与合成 IdP/API | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15D2 | 多周期与失败浏览器回归 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
+| DEMO-15D3 | 整体验证与证据 | 自动 | [DEMO-15 预算细分](DEMO-15-SILENT-RENEWAL-20261019.md)；批准边界、原验收与闸门不变 |
 | DEMO-15B | 内存续期生命周期与同 Human 核验 | 自动 | 依赖 A；单飞、有界、无持久凭证、无业务重放 |
 | DEMO-15C | OIDC/Gate 接入与输入保留 | 自动 | 依赖 B；失败停留、停止受保护操作、清秘密、退出换号清全部 |
 | DEMO-15D | 合成浏览器多周期回归 | 自动 | 依赖 C；虚构输入、受控 IdP/API，原完整 check |
