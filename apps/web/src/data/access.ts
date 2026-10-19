@@ -77,6 +77,32 @@ export class AccessService {
     return result;
   }
   async session():Promise<AccessSession>{return session(await this.request('/session'));}
+  /** Candidate verification never publishes a credential or changes the current session. */
+  async verifyCandidate(bearer:string,expiresIn:number,signal?:AbortSignal,now:()=>number=Date.now):Promise<AccessSession>{
+    const cancelled=()=>new DataError('permission','会话核验已取消，请重新登录');
+    const timedOut=()=>new DataError('network','会话核验超时，请重新登录');
+    if(signal?.aborted)throw cancelled();
+    const temporary=new MemoryAccessToken(now),controller=new AbortController(),deadline=now()+15000;
+    let timer:ReturnType<typeof setTimeout>|undefined,onAbort:(()=>void)|undefined;
+    try{
+      temporary.accept(bearer,expiresIn);
+      const stopped=new Promise<never>((_,reject)=>{
+        onAbort=()=>{reject(cancelled());controller.abort();};
+        signal?.addEventListener('abort',onAbort,{once:true});
+        timer=setTimeout(()=>{reject(timedOut());controller.abort();},Math.max(0,deadline-now()));
+      });
+      const isolated=new AccessService(this.base,(input,init)=>this.transport(input,{...init,signal:controller.signal}),temporary);
+      const verified=await Promise.race([isolated.session(),stopped]);
+      if(signal?.aborted)throw cancelled();
+      if(now()>=deadline)throw timedOut();
+      if(!temporary.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
+      return verified;
+    }finally{
+      if(timer!==undefined)clearTimeout(timer);
+      if(onAbort)signal?.removeEventListener('abort',onAbort);
+      controller.abort();temporary.clear();
+    }
+  }
   async decide(input:AccessRequest):Promise<AccessDecision>{
     if(input.resource_id)platformId(input.resource_id);
     const row=object(await this.request('/decisions','POST',input));
