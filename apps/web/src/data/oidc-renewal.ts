@@ -3,7 +3,7 @@ import { DataError } from './contracts';
 
 export interface RenewalBinding {issuer:string;clientId:string;allowInsecureLoopback?:boolean;current:()=>boolean}
 export type RenewalResult={kind:'renewed';expiresAt:number;renewable:boolean}|{kind:'ended';expiresAt:number}|{kind:'cancelled'};
-interface Chain {human:string;generation:number;credential:number;expiresAt:number;refresh:string}
+interface Chain {human:string;generation:number;credential:number;expiresAt:number;renewAt:number;refresh:string}
 const invalid=()=>new DataError('permission','认证续期失败，请重新登录');
 function opaque(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=32768&&!/\s/.test(value);}
 async function boundedBody(response:Response,signal:AbortSignal,deadline:number,now:()=>number):Promise<unknown>{
@@ -25,6 +25,7 @@ async function boundedBody(response:Response,signal:AbortSignal,deadline:number,
 export class OidcRenewal {
   #access:AccessService;#transport:typeof fetch;#now:()=>number;#current:()=>boolean;
   #endpoint:string;#clientId:string;#chain:Chain|undefined;#controller:AbortController|undefined;#unsubscribe:(()=>void)|undefined;
+  #timer:ReturnType<typeof setTimeout>|undefined;#pending:Promise<RenewalResult>|undefined;
   constructor(binding:RenewalBinding,access:AccessService,transport:typeof fetch=(input,init)=>fetch(input,init),now:()=>number=Date.now){
     const issuer=new URL(binding.issuer);
     if(issuer.username||issuer.password||issuer.hash||issuer.search||binding.issuer.endsWith('/')||!binding.clientId||
@@ -35,14 +36,47 @@ export class OidcRenewal {
   start(human:AccessSession,refresh:unknown,expiresAt:number):boolean{
     this.cancel();const token=this.#access.token;
     if(human.subject_type!=='human'||!Number.isFinite(expiresAt)||expiresAt<=this.#now()||!token.read())return false;
-    const row:Chain={human:platformId(human.subject_id),generation:token.sessionSnapshot(),credential:token.credentialSnapshot(),expiresAt,refresh:opaque(refresh)?refresh:''};
+    const row:Chain={human:platformId(human.subject_id),generation:token.sessionSnapshot(),credential:token.credentialSnapshot(),expiresAt,renewAt:this.#renewAt(expiresAt),refresh:opaque(refresh)?refresh:''};
     this.#chain=row;if(!this.#guard(row))return false;
     this.#unsubscribe=token.subscribe(()=>{if(row.generation!==token.sessionSnapshot()||token.unavailableSnapshot())this.cancel();});
+    this.#arm(row);
     return !!row.refresh;
   }
   cancel(){
+    const controller=this.#controller;this.#controller=undefined;this.#pending=undefined;
+    clearTimeout(this.#timer);this.#timer=undefined;
     if(this.#chain)this.#chain.refresh='';this.#chain=undefined;
-    this.#unsubscribe?.();this.#unsubscribe=undefined;this.#controller?.abort();this.#controller=undefined;
+    this.#unsubscribe?.();this.#unsubscribe=undefined;controller?.abort();
+  }
+  #renewAt(expiresAt:number){const now=this.#now(),remaining=expiresAt-now;return now+Math.max(1000,remaining-Math.min(30000,remaining/10));}
+  #arm(row:Chain){
+    if(!this.#guard(row))return;
+    clearTimeout(this.#timer);this.#timer=undefined;const now=this.#now();
+    // Once old expiry has been notified, the in-flight exchange owns its bounded deadline.
+    if(this.#pending&&row.expiresAt<=now)return;
+    const target=this.#pending||!row.refresh?row.expiresAt:Math.min(row.renewAt,row.expiresAt>now?row.expiresAt:Infinity);
+    const timer=setTimeout(()=>{if(this.#timer!==timer)return;this.#timer=undefined;void this.wake();},Math.min(2147483647,Math.max(0,target-now)));
+    this.#timer=timer;
+  }
+  /** Timer, focus and visibility recovery use the same real-clock and in-flight checks. */
+  wake():Promise<RenewalResult|undefined>{
+    const row=this.#chain,token=this.#access.token;if(!row)return Promise.resolve(undefined);
+    token.checkAvailability();if(!this.#guard(row))return Promise.resolve(undefined);
+    const pending=this.#pending;if(pending){this.#arm(row);return pending;}
+    if(row.refresh&&this.#now()>=row.renewAt)return this.renew();
+    if(!row.refresh&&!token.read()){
+      this.cancel();if(this.#owns(row))token.invalidate();return Promise.resolve({kind:'ended',expiresAt:row.expiresAt});
+    }
+    this.#arm(row);return Promise.resolve(undefined);
+  }
+  renew():Promise<RenewalResult>{
+    if(this.#pending)return this.#pending;const row=this.#chain;if(!row)return Promise.resolve({kind:'cancelled'});
+    let resolve!:(result:RenewalResult)=>void,reject!:(error:unknown)=>void;
+    const pending=new Promise<RenewalResult>((done,fail)=>{resolve=done;reject=fail;});this.#pending=pending;
+    const finish=()=>{if(this.#pending===pending){this.#pending=undefined;this.#arm(row);}};
+    void pending.then(finish,finish);this.#arm(row);
+    if(this.#chain===row)void this.#exchange().then(resolve,reject);else resolve({kind:'cancelled'});
+    return pending;
   }
   #owns(row:Chain):boolean{const token=this.#access.token;return row.generation===token.sessionSnapshot()&&row.credential===token.credentialSnapshot();}
   #guard(row:Chain):boolean{
@@ -53,11 +87,14 @@ export class OidcRenewal {
     if(row.generation!==token.sessionSnapshot()||row.credential!==token.credentialSnapshot()||token.unavailableSnapshot()){this.cancel();return false;}
     if(!current){this.cancel();if(this.#owns(row))token.clear();return false;}return true;
   }
-  async renew():Promise<RenewalResult>{
+  async #exchange():Promise<RenewalResult>{
     const row=this.#chain,token=this.#access.token;
     if(!row||this.#controller)return {kind:'cancelled'};
     token.checkAvailability();if(!this.#guard(row))return {kind:'cancelled'};
-    if(!row.refresh){this.cancel();if(this.#owns(row)&&!token.read())token.invalidate();return {kind:'ended',expiresAt:row.expiresAt};}
+    if(!row.refresh){
+      if(!token.read()){this.cancel();if(this.#owns(row))token.invalidate();}
+      return {kind:'ended',expiresAt:row.expiresAt};
+    }
     const refresh=row.refresh;row.refresh='';const controller=new AbortController(),deadline=this.#now()+15000;
     this.#controller=controller;let fatal=false,timer:ReturnType<typeof setTimeout>|undefined,onAbort:(()=>void)|undefined;
     const run=async():Promise<RenewalResult>=>{
@@ -83,7 +120,7 @@ export class OidcRenewal {
       if(this.#now()>=deadline||expiresAt<=this.#now())throw invalid();
       if(!token.rotate(values.access_token,(expiresAt-this.#now())/1000,row.credential)){this.cancel();return {kind:'cancelled'};}
       row.credential++;if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
-      row.expiresAt=expiresAt;row.refresh=opaque(values.refresh_token)?values.refresh_token:'';
+      row.expiresAt=expiresAt;row.renewAt=this.#renewAt(expiresAt);row.refresh=opaque(values.refresh_token)?values.refresh_token:'';
       return {kind:'renewed',expiresAt,renewable:!!row.refresh};
     };
     try{
@@ -94,10 +131,11 @@ export class OidcRenewal {
       return await Promise.race([run(),stopped]);
     }catch{
       if(!this.#guard(row))return {kind:'cancelled'};
-      this.cancel();if(this.#owns(row)&&(fatal||!token.read()))token.invalidate();return {kind:'ended',expiresAt:row.expiresAt};
+      if(fatal||!token.read()){this.cancel();if(this.#owns(row))token.invalidate();}
+      return {kind:'ended',expiresAt:row.expiresAt};
     }finally{
       if(timer!==undefined)clearTimeout(timer);if(onAbort)controller.signal.removeEventListener('abort',onAbort);
-      controller.abort();if(this.#controller===controller)this.#controller=undefined;
+      if(this.#controller===controller)this.#controller=undefined;controller.abort();
     }
   }
 }
