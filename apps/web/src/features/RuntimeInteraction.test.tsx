@@ -1,14 +1,17 @@
 import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
 import type {AccountLabel} from '../data/account-labels';
 import {HttpResponseError} from '../data/contracts';
+import {HttpRepository} from '../data/http';
+import {RealWorkItems} from './RealRuntime';
 import type {RuntimeCommand,RuntimeFailure,RuntimeField,TaskInteraction} from '../data/workflow-runtime-contract';
-import {Button,Checkbox,Field,Input,Select,Textarea} from '../ui/components';
+import {Alert,Button,Checkbox,Field,Input,Select,Textarea} from '../ui/components';
 import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError} from './RuntimeInteraction';
 
-const h=vi.hoisted(()=>({capture:false,cursor:0,lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:'',labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+const h=vi.hoisted(()=>({capture:false,cursor:0,clock:0,cleanups:new Set<()=>void>(),lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:'',labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+vi.mock('../data/access',async original=>{const actual=await original<typeof import('../data/access')>();return {...actual,accessToken:new actual.MemoryAccessToken(()=>h.clock)};});
 vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
 vi.mock('../data/service',()=>({platform:{http:{request:h.request}}}));
 vi.mock('react',async original=>{
@@ -17,7 +20,7 @@ vi.mock('react',async original=>{
   useRef:(initial:unknown)=>{if(!h.capture)return actual.useRef(initial);const states=h.states[h.lane]??=[],index=h.cursor++;if(!(index in states))states[index]={current:initial};return states[index];},
   useCallback:(callback:()=>unknown,deps:unknown[])=>{if(!h.capture)return actual.useCallback(callback,deps);const states=h.states[h.lane]??=[],index=h.cursor++,old=states[index] as {deps:unknown[];callback:()=>unknown}|undefined;if(!old||deps.some((value,i)=>value!==old.deps[i]))states[index]={deps,callback};return (states[index] as {callback:()=>unknown}).callback;},
   useSyncExternalStore:(...args:Parameters<typeof actual.useSyncExternalStore>)=>h.capture?args[1]():actual.useSyncExternalStore(...args),
-  useEffect:(effect:()=>void|(()=>void),deps:unknown[])=>{if(!h.capture)return actual.useEffect(effect,deps);const states=h.states[h.lane]??=[],index=h.cursor++,old=states[index] as unknown[]|undefined;if(!old||deps.some((value,i)=>value!==old[i])){states[index]=deps;h.effects.push(effect);}},
+  useEffect:(effect:()=>void|(()=>void),deps:unknown[])=>{if(!h.capture)return actual.useEffect(effect,deps);const states=h.states[h.lane]??=[],index=h.cursor++,old=states[index] as {deps:unknown[];cleanup?:()=>void}|undefined;if(!old||deps.some((value,i)=>value!==old.deps[i])){const entry={deps,cleanup:undefined as (()=>void)|undefined};states[index]=entry;h.effects.push(()=>{old?.cleanup?.();if(old?.cleanup)h.cleanups.delete(old.cleanup);const cleanup=effect();if(cleanup){entry.cleanup=cleanup;h.cleanups.add(cleanup);}});}},
  };
 });
 const id=(digit:string)=>'a1100000-0000-4000-8000-00000000000'+digit;
@@ -54,14 +57,17 @@ function fill(view:()=>ReactNode){
 }
 const posts=()=>h.request.mock.calls.filter(call=>call[1]==='POST');
 beforeEach(()=>{
- h.capture=false;h.cursor=0;h.states={};h.effects=[];h.view=interaction();h.writeError=undefined;h.receiptState='outcome_unknown';h.lastKey='';h.labels.mockReset().mockReturnValue(new Map());accessToken.clear();
+ h.clock=0;h.capture=false;h.cursor=0;h.states={};h.effects=[];h.view=interaction();h.writeError=undefined;h.receiptState='outcome_unknown';h.lastKey='';h.labels.mockReset().mockReturnValue(new Map());accessToken.clear();accessToken.accept('synthetic-runtime-a',60);
  h.request.mockReset().mockImplementation(async(path,method,body)=>{
   if(path==='/human-tasks/'+id('1')+'/interaction')return h.view;
+  if(path==='/human-tasks')return {items:[h.view!.task],next_cursor:null};
   if(path==='/human-tasks/'+id('1')+'/actions'&&method==='POST'){h.lastKey=(body as {idempotency_key:string}).idempotency_key;if(h.writeError)throw h.writeError;return receipt(h.receiptState);}
   if(path==='/runtime-commands/'+id('9'))return receipt(h.receiptState);
   throw new Error('Unexpected fixture request '+path);
  });
 });
+
+afterEach(()=>{for(const cleanup of h.cleanups)cleanup();h.cleanups.clear();accessToken.clear();});
 
 it.each(['RUNTIME_READ_UNKNOWN','invalid resource','old failure','当前没有权限。'])('explains only a pure error message while retaining the Error and HTTP details: %s',message=>{
  const error=new HttpResponseError(403,'permission',message);expect(runtimeError(error)).toBe(message==='RUNTIME_READ_UNKNOWN'?'操作未完成，请核对当前状态（错误码：RUNTIME_READ_UNKNOWN）':message);expect(error).toMatchObject({message,status:403,code:'permission'});expect(runtimeError({message})).toBe('请求未完成，请重新读取');
@@ -108,4 +114,24 @@ it.each([true,false])('labels only eligible targets while submitting the origina
  fill(view);check(view);click(view(),'确认转交');await settle(view);
  expect(posts()).toHaveLength(1);expect(posts()[0][2]).toMatchObject({action:'transfer',target_user_id:id('8'),expected_revision:7,confirmed:true});expect(h.view).toEqual(before);
  accessToken.clear();view();expect(h.labels).toHaveBeenLastCalledWith([],false);
+});
+
+it.each(['network','503','old401','403'] as const)('keeps the real work-items parent and unknown submission through recovery %s only when allowed',async failure=>{
+ const parent=()=>capture(()=>RealWorkItems({}),'parent');await settle(parent);
+ const child=()=>find<Parameters<typeof RuntimeInteraction>[0]>(parent(),RuntimeInteraction);
+ const originalChild=child(),main=()=>{const props=child().props;return capture(()=>RuntimeInteraction(props));};await settle(main);click(main(),'转交');
+ const dialog=()=>elements(main()).find(element=>typeof element.type==='function'&&element.props.action==='transfer')!;
+ const originalDialog=dialog(),view=()=>{const row=dialog();return capture(()=>(row.type as (props:typeof originalDialog.props)=>ReactNode)(row.props),'confirmation');};
+ fill(view);check(view);click(view(),'确认转交');await settle(view);expect(posts()).toHaveLength(1);
+ const restore=()=>{expect(child().key).toBe(originalChild.key);expect(child().type).toBe(originalChild.type);expect(child().props.taskId).toBe(id('1'));expect(dialog().type).toBe(originalDialog.type);expect(dialog().props.view).toBe(originalDialog.props.view);expect(find<Parameters<typeof Textarea>[0]>(view(),Textarea).props.value).toBe('Original comment（虚构）');expect(find<Parameters<typeof RuntimeFields>[0]>(view(),RuntimeFields).props.values).toEqual({[id('5')]:'succeeded',[id('6')]:false});expect(button(view(),'确认转交').props.disabled).toBe(true);};
+ h.clock=60000;expect(accessToken.checkAvailability()).toBe(false);restore();await settle(parent);await settle(main);restore();
+ const replies:((response:Response)=>void)[]=[],transport=vi.fn<typeof fetch>(()=>new Promise<Response>((resolve,reject)=>{if(failure==='network')reject(new TypeError('synthetic offline'));else if(failure==='old401')replies.push(resolve);else resolve(new Response(null,{status:Number(failure)}));}));
+ const http=new HttpRepository('/api',transport,accessToken),fallback=h.request.getMockImplementation()!;
+ h.request.mockImplementation((path,method,body)=>!method||method==='GET'?http.request(path,method,body):fallback(path,method,body));
+ expect(accessToken.rotate('synthetic-runtime-b',60,accessToken.credentialSnapshot())).toBe(true);restore();await settle(parent);
+ if(failure!=='403')await settle(main);
+ if(failure==='old401'){expect(replies).toHaveLength(2);expect(accessToken.rotate('synthetic-runtime-c',60,accessToken.credentialSnapshot())).toBe(true);for(const reply of replies)reply(new Response(null,{status:401}));await settle(parent);await settle(main);expect(accessToken.isAvailable()).toBe(true);}
+ if(failure==='403'){expect(elements(parent()).filter(element=>element.type===RuntimeInteraction)).toHaveLength(0);expect(transport).toHaveBeenCalledTimes(2);}
+ else{restore();const notice=find<{children:ReactNode}>(main(),'div',props=>elements(props.children).some(element=>element.type===Alert));expect(renderToStaticMarkup(notice)).toContain(failure==='old401'?'凭证已更新':'后台核对暂未完成');button(view(),'确认转交').props.onClick?.({} as never);await settle(view);expect(transport).toHaveBeenCalledTimes(2);}
+ expect(posts()).toHaveLength(1);
 });

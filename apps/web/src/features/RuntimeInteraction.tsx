@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {accessToken} from '../data/access';
 import {accountName} from '../data/account-labels';
 import {useAccountLabels} from '../ui/use-account-labels';
-import {HttpResponseError} from '../data/contracts';
+import {DataError,HttpResponseError} from '../data/contracts';
 import {userError} from '../data/user-display';
 import {runtimeClient} from '../data/runtime-client';
 import type {RuntimeActionName,RuntimeCommand,RuntimeField,RuntimeValue,TaskInteraction} from '../data/workflow-runtime-contract';
@@ -14,10 +14,35 @@ export const actionLabels:Record<RuntimeActionName,string>={claim:'认领',relea
 export const runtimeError=(reason:unknown)=>reason instanceof Error?userError(reason.message):'请求未完成，请重新读取';
 export function useRuntimeRead<T>(read:()=>Promise<T>){
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
- const [revision,setRevision]=useState(0),[state,setState]=useState<{data?:T;error?:string;loading:boolean;generation:number;revision:number;read?:()=>Promise<T>}>({loading:true,generation:-1,revision:-1});
- const reload=useCallback(()=>setRevision(r=>r+1),[]);
- useEffect(()=>{let active=true;void Promise.resolve().then(read).then(data=>{if(active)setState({data,loading:false,generation,revision,read});},reason=>{if(active)setState({error:runtimeError(reason),loading:false,generation,revision,read});});return()=>{active=false;};},[read,revision,generation]);
- return {...(state.generation===generation&&state.revision===revision&&state.read===read?state:{data:undefined,error:undefined,loading:true}),reload};
+ const epoch=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
+ const [revision,setRevision]=useState(0),owner=useRef({generation,revision,read});
+ if(owner.current.generation!==generation||owner.current.revision!==revision||owner.current.read!==read)owner.current={generation,revision,read};
+ const scope=owner.current;
+ const [state,setState]=useState<{scope?:typeof scope;epoch?:number;data?:T;error?:string;backgroundError?:string;loading:boolean}>({loading:true});
+ const cached=useRef(state);cached.current=state;
+ const available=useCallback(()=>{
+  const current=()=>owner.current===scope&&accessToken.snapshot()===scope.generation&&accessToken.availabilitySnapshot()===epoch;
+  return current()&&accessToken.checkAvailability()&&current()&&accessToken.isAvailable();
+ },[scope,epoch]);
+ const reload=useCallback(()=>{if(available())setRevision(r=>r+1);},[available]);
+ useEffect(()=>{
+  let active=true;const previous=cached.current,current=()=>active&&available();
+  // Availability owns requests, not loaded forms. A distinct scope also fences target ABA.
+  const recovering=previous.scope===scope&&previous.data!==undefined&&previous.epoch!==epoch;
+  void Promise.resolve().then(async()=>{
+   if(!current())return;const credential=accessToken.credentialSnapshot();
+   try{const data=await scope.read();if(current())setState({scope,epoch,data,loading:false});}
+   catch(reason){
+    if(!current())return;
+    const old401=reason instanceof HttpResponseError&&reason.status===401&&credential!==accessToken.credentialSnapshot();
+    const transient=reason instanceof DataError&&reason.code==='network'||reason instanceof HttpResponseError&&reason.status>=500&&reason.status<600;
+    if(recovering&&(transient||old401))setState({...previous,epoch,backgroundError:old401?'凭证已更新，本次后台核对未完成；输入已保留。':'后台核对暂未完成，输入已保留。',loading:false});
+    else setState({scope,epoch,error:runtimeError(reason),loading:false});
+   }
+  });
+  return()=>{active=false;};
+ },[scope,epoch,available]);
+ return {...(state.scope===scope?state:{data:undefined,error:undefined,backgroundError:undefined,loading:accessToken.isAvailable()}),reload};
 }
 export function RuntimeFields({fields,values,onChange,disabled=false}:{fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean}){
  return <div className="form-layout">{fields.map(field=>{
@@ -78,6 +103,7 @@ export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:
  return <Card title={view.node_name} actions={<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><RuntimeFields fields={view.fields} values={{}}/>
   <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled} title={option.failure?userError(option.failure.code):undefined} onClick={()=>setSelection({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
   {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>此任务已结束，历史记录保留；不代表业务必然成功。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
+  <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}</div>
   {selection&&<TaskConfirmation view={selection.view} action={selection.action} onClose={()=>{setSelection(undefined);state.reload();onChanged?.();}}/>}
  </Card>;
 }
