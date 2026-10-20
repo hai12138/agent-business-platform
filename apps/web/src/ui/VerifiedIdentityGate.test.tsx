@@ -3,13 +3,16 @@ import { Children,isValidElement,type ReactNode } from 'react';
 import { VerifiedIdentityGate } from './VerifiedIdentityGate';
 import { access,accessToken } from '../data/access';
 import { Button } from './components';
-const h=vi.hoisted(()=>({verified:undefined as number|undefined,ref:{current:undefined as unknown},effect:undefined as undefined|(()=>()=>void),navigate:vi.fn(),end:vi.fn(),logout:vi.fn(),location:'/dashboard'}));
+import type { SessionRecovery } from './session-recovery-context';
+const h=vi.hoisted(()=>({verified:undefined as number|undefined,ref:{current:undefined as unknown},effect:undefined as undefined|(()=>()=>void),guardEffect:undefined as undefined|(()=>undefined|(()=>void)),guard:vi.fn(),navigate:vi.fn(),end:vi.fn(),logout:vi.fn(),location:'/dashboard'}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useState:()=>[h.verified,(value:number)=>{h.verified=value;}],
   useRef:()=>h.ref,
   useEffect:(effect:()=>()=>void)=>{h.effect=effect;},
+  useLayoutEffect:(effect:()=>undefined|(()=>void))=>{h.guardEffect=effect;},
   useSyncExternalStore:(_subscribe:unknown,snapshot:()=>number)=>snapshot(),
 }));
+vi.mock('./session-interaction',()=>({installSessionInteractionGuard:h.guard}));
 vi.mock('./router',()=>({navigate:h.navigate,useLocation:()=>h.location}));
 vi.mock('../data/oidc',()=>({endPlatformSession:h.end,beginLogoutRedirect:h.logout}));
 vi.mock('../data/access',async original=>{
@@ -20,16 +23,16 @@ let cleanup:(()=>void)|undefined;
 const child='protected-product-child',human={subject_id:'synthetic-test-subject',subject_type:'human' as const,policy_version:0};
 function render(){return VerifiedIdentityGate({children:child});}
 function mounted(tree:ReactNode=render()){return tree===child||isValidElement<{children:ReactNode[]}>(tree)&&tree.props.children[1]===child;}
-function provider(){const tree=render();if(!isValidElement<{children:ReactNode[];value:ReactNode}>(tree))throw Error('Expected provider');return tree;}
+function provider(){const tree=render();if(!isValidElement<{children:ReactNode[];value:SessionRecovery}>(tree))throw Error('Expected provider');return tree;}
 function buttons(node:ReactNode):Array<{children:ReactNode;onClick:()=>void}>{
   return Children.toArray(node).flatMap(row=>!isValidElement<{children:ReactNode;onClick:()=>void}>(row)?[]:row.type===Button?[row.props]:buttons(row.props.children));
 }
-function recovery(){return buttons(provider().props.value);}
+function recovery(){return buttons(provider().props.value.notice);}
 function effect(){cleanup?.();cleanup=h.effect?.();}
 function deferred<T>(){let resolve!:(value:T)=>void,reject!:(error:Error)=>void;const promise=new Promise<T>((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
 async function verified(){accessToken.accept('synthetic',60);const session=vi.spyOn(access,'session').mockResolvedValue(human);render();effect();await Promise.resolve();return session;}
 beforeEach(()=>{
-  vi.useFakeTimers({now:0});h.verified=undefined;h.ref.current=undefined;h.location='/dashboard';h.navigate.mockReset();accessToken.clear();
+  vi.useFakeTimers({now:0});h.verified=undefined;h.ref.current=undefined;h.location='/dashboard';h.navigate.mockReset();h.guard.mockReset();accessToken.clear();
   h.end.mockReset().mockImplementation(()=>accessToken.clear());h.logout.mockReset().mockImplementation(()=>accessToken.clear());
 });
 afterEach(()=>{cleanup?.();cleanup=undefined;vi.restoreAllMocks();vi.useRealTimers();});
@@ -64,9 +67,16 @@ it('keeps one provider identity and two child slots across rotation and authenti
   accessToken.rotate('renewed',60,accessToken.credentialSnapshot());const rotated=provider();
   expect(rotated.type).toBe(before.type);expect(rotated.key).toBe(before.key);expect(rotated.props.children).toEqual([null,child]);
   accessToken.invalidate();const paused=provider();expect(paused.type).toBe(before.type);expect(paused.key).toBe(before.key);
-  expect(paused.props.children[1]).toBe(child);expect(paused.props.children[0]).toBe(paused.props.value);
+  expect(paused.props.children[1]).toBe(child);expect(paused.props.children[0]).toBe(paused.props.value.notice);
   expect(recovery().map(button=>button.children)).toEqual(['已处理输入，重新登录','退出平台会话']);
   expect(JSON.stringify(paused.props.value)).toContain('未保存内容会丢失');expect(h.end).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+});
+it('shares a live identity-bound block predicate with dialogs and capture without waiting for a rerender',async()=>{
+  await verified();const value=provider().props.value;h.guardEffect?.();
+  const blocked=h.guard.mock.calls[0][0] as ()=>boolean;expect(value.blocked()).toBe(false);expect(blocked()).toBe(false);
+  vi.setSystemTime(60001);expect(value.blocked()).toBe(true);expect(blocked()).toBe(true);
+  accessToken.rotate('recovered',60,accessToken.credentialSnapshot());expect(value.blocked()).toBe(false);expect(blocked()).toBe(false);
+  accessToken.invalidate();expect(blocked()).toBe(true);accessToken.clear();expect(blocked()).toBe(false);expect(value.blocked()).toBe(false);
 });
 it('retains a natural-expiry candidate and removes the notice after verified same-identity recovery',async()=>{
   const session=await verified(),before=provider();vi.setSystemTime(60001);accessToken.checkAvailability();render();effect();

@@ -1,12 +1,13 @@
-import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { cloneElement, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { afterExit } from './motion';
 import { useLocation } from './router';
+import { SessionRecoveryContext } from './session-recovery-context';
 
 export function Button({ variant = 'primary', busy = false, children, className = '', disabled, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; busy?: boolean }) {
   return <button type="button" {...props} className={`button button-${variant} ${className}`} disabled={disabled || busy} aria-busy={busy}>{busy && <span className="spinner" />}{children}</button>;
 }
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) { return <input {...props} className={`input ${props.className ?? ''}`} />; }
-export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) { return <textarea {...props} className={`input textarea ${props.className ?? ''}`} />; }
+export function Input(props: InputHTMLAttributes<HTMLInputElement>) { const recovery=useContext(SessionRecoveryContext);return <input {...props} readOnly={!!recovery.notice||props.readOnly} className={`input ${props.className ?? ''}`} />; }
+export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) { const recovery=useContext(SessionRecoveryContext);return <textarea {...props} readOnly={!!recovery.notice||props.readOnly} className={`input textarea ${props.className ?? ''}`} />; }
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) { return <select {...props} className={`input ${props.className ?? ''}`} />; }
 export function Field({ label, required, error, hint, children }: { label: string; required?: boolean; error?: string; hint?: string; children: ReactNode }) {
   const id=useId();
@@ -93,20 +94,22 @@ export function Table<T>({ columns, rows, rowKey, caption, onRowSelect, selected
 export function Pagination({ page, count, pageSize = 8, onChange }: { page: number; count: number; pageSize?: number; onChange: (page: number) => void }) { const pages = Math.max(1, Math.ceil(count / pageSize)); return <nav className="pagination" aria-label="分页"><span className="muted">共 {count} 条</span><Button variant="secondary" disabled={page <= 1} onClick={() => onChange(page - 1)}>上一页</Button><span>{page} / {pages}</span><Button variant="secondary" disabled={page >= pages} onClick={() => onChange(page + 1)}>下一页</Button></nav>; }
 export function Modal({ open, title, children, onClose, footer, drawer = false,width,dismissible = true }: { open: boolean; title: string; children: ReactNode; onClose: () => void; footer?: ReactNode; drawer?: boolean;width?:number;dismissible?:boolean }) {
   const ref = useRef<HTMLDialogElement>(null); const id = useId();
+  const recovery=useContext(SessionRecoveryContext);
   const cancelExit = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     const dialog = ref.current; if (!dialog) return;
     cancelExit.current?.();
     if (open) { delete dialog.dataset.motion; if (!dialog.open) dialog.showModal(); }
-    else if (dialog.open) cancelExit.current = afterExit(dialog, () => dialog.close());
+    else if (dialog.open) cancelExit.current = afterExit(dialog, () => { if(!recovery.blocked())dialog.close();else delete dialog.dataset.motion; });
     return () => cancelExit.current?.();
   }, [open]);
+  useEffect(()=>{if(recovery.notice)cancelExit.current?.();},[recovery.notice]);
   const dismiss = () => {
     const dialog = ref.current;
-    if (!dialog || !dismissible || dialog.dataset.motion === 'exit') return;
-    cancelExit.current = afterExit(dialog, () => { dialog.close(); onClose(); });
+    if (!dialog || !dismissible || recovery.blocked() || dialog.dataset.motion === 'exit') return;
+    cancelExit.current = afterExit(dialog, () => { if(recovery.blocked()){delete dialog.dataset.motion;return;}dialog.close(); onClose(); });
   };
-  return <dialog ref={ref} aria-labelledby={id} style={width?{width:'min('+width+'px, calc(100vw - 32px))'}:undefined} className={drawer ? 'modal drawer' : 'modal'} onCancel={event => { event.preventDefault(); dismiss(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss(); } }}><header className="card-header"><h2 id={id}>{title}</h2>{dismissible&&<Button variant="ghost" onClick={dismiss}>关闭</Button>}</header><div className="modal-body">{children}</div>{footer && <footer className="modal-footer">{footer}</footer>}</dialog>;
+  return <dialog ref={ref} aria-labelledby={id} style={width?{width:'min('+width+'px, calc(100vw - 32px))'}:undefined} className={drawer ? 'modal drawer' : 'modal'} onCancel={event => { event.preventDefault(); dismiss(); }} onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss(); } }}><header className="card-header"><h2 id={id}>{title}</h2>{dismissible&&<Button variant="ghost" disabled={!!recovery.notice} onClick={dismiss}>关闭</Button>}</header><div className="modal-body">{recovery.notice}{children}</div>{footer && <footer className="modal-footer">{footer}</footer>}</dialog>;
 }
 export function Drawer(props: Omit<Parameters<typeof Modal>[0], 'drawer'>) { return <Modal {...props} drawer />; }
 export function Tooltip({ text, children }: { text: string; children: ReactNode }) {
