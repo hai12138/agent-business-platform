@@ -1,5 +1,6 @@
 import { access,type AccessService } from './access';
 import { DataError } from './contracts';
+import { OidcRenewal } from './oidc-renewal';
 import { isProductRoute } from '../ui/product-routes';
 export interface OidcConfiguration {issuer:string;clientId:string;redirectUri:string;allowInsecureLoopback?:boolean}
 interface LoginStorage {getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void}
@@ -21,9 +22,20 @@ export class OidcLogin {
   #logoutHint:{value:string;generation:number;issuer:string;clientId:string;redirectUri:string;epoch:string;expiresAt:number}|undefined;
   #hintTimer:ReturnType<typeof setTimeout>|undefined;
   #unsubscribeHint:(()=>void)|undefined;
+  #renewal:OidcRenewal|undefined;
   constructor(private config:OidcConfiguration,private storage:LoginStorage,private access:AccessService,private transport:typeof fetch=(input,init)=>fetch(input,init),private now:()=>number=Date.now,private shared?:LoginStorage){}
   /** End the exchange/session; account-switch intent survives cancellation and retry. */
-  cancel(){this.#clearHint();this.attempt++;this.starting=undefined;this.access.token.clear();this.storage.removeItem(KEY);}
+  cancel(){
+    this.#clearHint();const attempt=++this.attempt,generation=this.access.token.sessionSnapshot();this.starting=undefined;
+    this.#clearRenewal();
+    if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot())return false;
+    this.access.token.clear();
+    if(attempt!==this.attempt||generation+1!==this.access.token.sessionSnapshot())return false;
+    this.storage.removeItem(KEY);return attempt===this.attempt&&generation+1===this.access.token.sessionSnapshot();
+  }
+  #clearRenewal(){const renewal=this.#renewal;this.#renewal=undefined;renewal?.cancel();}
+  /** Lifecycle wakeup exposes no credential and never starts a login redirect. */
+  wake(){return this.#renewal?.wake()??Promise.resolve(undefined);}
   #clearHint(){this.#logoutHint=undefined;clearTimeout(this.#hintTimer);this.#hintTimer=undefined;this.#unsubscribeHint?.();this.#unsubscribeHint=undefined;}
   #rememberHint(value:unknown,generation:number,epoch:string,expiresAt:number){
     this.#clearHint();
@@ -48,7 +60,7 @@ export class OidcLogin {
   }
   /** Native RP logout confirmation owns the cookie and CSRF check; no bearer/ID/refresh token in URLs. */
   beginLogout(){
-    this.cancel();
+    if(!this.cancel())throw failure();
     const epoch=base64url(crypto.getRandomValues(new Uint8Array(32)));
     this.shared?.setItem(LOGOUT_PAUSED,'true');this.shared?.setItem(LOGOUT_EPOCH,epoch);
     const endpoints=this.endpoints();const state=base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -74,7 +86,7 @@ export class OidcLogin {
     }finally{fields.delete('id_token_hint');for(const input of inputs)input.value='';form.remove();}
   }
   completeLogout(callbackUrl:string){
-    const saved=this.storage.getItem(LOGOUT_KEY);this.storage.removeItem(LOGOUT_KEY);this.cancel();
+    const saved=this.storage.getItem(LOGOUT_KEY);this.storage.removeItem(LOGOUT_KEY);if(!this.cancel())throw failure();
     try{
       this.endpoints();const callback=new URL(callbackUrl),expected=new URL(this.config.redirectUri);
       if(!saved||callback.origin!==expected.origin||callback.pathname!==expected.pathname||callback.hash||callback.searchParams.getAll('state').length!==1||[...callback.searchParams.keys()].some(key=>key!=='state'))throw failure();
@@ -89,7 +101,9 @@ export class OidcLogin {
     // The callback is a fresh document. Another tab resuming SSO must not weaken this
     // tab's explicit account switch after an error callback, reload or failed exchange.
     if(force)this.storage.setItem(FORCE_LOGIN_KEY,'true');
-    this.cancel();this.storage.removeItem(LOGOUT_KEY);const attempt=this.attempt;const generation=this.access.token.sessionSnapshot();
+    if(!this.cancel())return Promise.reject(failure());
+    const attempt=this.attempt,generation=this.access.token.sessionSnapshot();this.storage.removeItem(LOGOUT_KEY);
+    if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot())return Promise.reject(failure());
     const start=this.prepare(returnTo,attempt,generation,epoch,force);
     this.startingForced=force;
     this.starting=start;
@@ -108,34 +122,48 @@ export class OidcLogin {
   }
   async complete(callbackUrl:string){
     const forceIntent=this.forceLoginPending();
-    let releasedForce=false;
-    this.#clearHint();const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);this.access.token.clear();
+    let releasedForce=false,renewal:OidcRenewal|undefined;
+    this.#clearHint();const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);
     const attempt=++this.attempt;let generation=this.access.token.sessionSnapshot();
-    const epoch=this.epoch();
-    const current=()=>attempt===this.attempt&&generation===this.access.token.sessionSnapshot()&&epoch===this.epoch();
+    this.#clearRenewal();if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot())throw failure();
+    this.access.token.clear();generation++;
+    const epoch=this.epoch(),bound={...this.config};
+    const current=()=>{
+      const matches=epoch===this.epoch()&&epoch===this.epoch()&&bound.issuer===this.config.issuer&&bound.clientId===this.config.clientId&&
+        bound.redirectUri===this.config.redirectUri&&bound.allowInsecureLoopback===this.config.allowInsecureLoopback;
+      return matches&&attempt===this.attempt&&generation===this.access.token.sessionSnapshot();
+    };
     try{
+      if(!current())throw failure();
       const endpoints=this.endpoints();const callback=new URL(callbackUrl);const expected=new URL(this.config.redirectUri);
       if(!saved||callback.origin!==expected.origin||callback.pathname!==expected.pathname||callback.hash||callback.searchParams.has('error'))throw failure();
       const pending:unknown=JSON.parse(saved);if(!pending||typeof pending!=='object')throw failure();const row=pending as Record<string,unknown>;
       if(row.epoch!==epoch||typeof row.verifier!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(row.verifier)||typeof row.createdAt!=='number'||this.now()-row.createdAt>600000||row.createdAt>this.now()||row.state!==callback.searchParams.get('state')||row.issuer!==this.config.issuer||row.clientId!==this.config.clientId||row.redirectUri!==this.config.redirectUri||callback.searchParams.get('iss')!==this.config.issuer||callback.searchParams.getAll('state').length!==1||callback.searchParams.getAll('code').length!==1||callback.searchParams.getAll('iss').length!==1)throw failure();
       const code=callback.searchParams.get('code');if(!code)throw failure();
       const response=await this.transport(endpoints.token,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:this.config.clientId,code,redirect_uri:this.config.redirectUri,code_verifier:row.verifier}),signal:AbortSignal.timeout(15000)});
+      const receivedAt=this.now();
+      if(!current())throw failure();
       if(!response.ok)throw failure();const result:unknown=await response.json();if(!result||typeof result!=='object')throw failure();const tokens=result as Record<string,unknown>;
       if(typeof tokens.access_token!=='string'||typeof tokens.expires_in!=='number'||typeof tokens.token_type!=='string'||tokens.token_type.toLowerCase()!=='bearer')throw failure();
-      const hintExpiresAt=this.now()+Math.min(tokens.expires_in,300)*1000;
+      const expiresAt=receivedAt+tokens.expires_in*1000,hintExpiresAt=Math.min(expiresAt,receivedAt+300000);
+      if(!Number.isFinite(expiresAt)||expiresAt<=this.now())throw failure();
       if(!current())throw failure();
-      this.access.token.accept(tokens.access_token,tokens.expires_in);
-      generation=this.access.token.sessionSnapshot();
+      this.access.token.accept(tokens.access_token,(expiresAt-this.now())/1000);generation++;
+      if(!current())throw failure();
       const session=await this.access.session();if(!current()||session.subject_type!=='human')throw failure();
       this.shared?.setItem(LOGOUT_PAUSED,'resumed:'+epoch);
       if(!current())throw failure();
       if(row.forceAuthentication===true){releasedForce=true;this.storage.removeItem(FORCE_LOGIN_KEY);}
-      if(!current())throw failure();
+      if(!current()||!this.access.token.read())throw failure();
+      renewal=new OidcRenewal({...bound,current},this.access,this.transport,this.now);this.#renewal=renewal;
+      renewal.start(session,tokens.refresh_token,expiresAt); // Missing refresh still maintains the original expiry watchdog.
+      if(!current()||!this.access.token.read())throw failure();
       this.#rememberHint(tokens.id_token,generation,epoch,hintExpiresAt);
       return {session,returnTo:returnPath(typeof row.returnTo==='string'?row.returnTo:'/dashboard')};
     }catch{
       // A logout may race the marker removal. Failed verification must never lower
       // this tab's requirement, even if another tab has already resumed the new epoch.
+      if(renewal){if(this.#renewal===renewal)this.#renewal=undefined;renewal.cancel();}
       if(forceIntent&&releasedForce){try{this.storage.setItem(FORCE_LOGIN_KEY,'true');}catch{/* Login cannot proceed without usable PKCE storage. */}}
       if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw failure();
     }

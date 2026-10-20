@@ -38,7 +38,7 @@ it('posts the current opaque hint only to the trusted native endpoint and consum
 it.each(['expired','timer','cancel','replacement','401','epoch','issuer','client','redirect','new-login'])('clears or refuses stale hint after %s',async boundary=>{
   vi.useFakeTimers();const f=fixture();await f.complete();
   if(boundary==='expired')f.setNow(61000);
-  if(boundary==='timer')vi.advanceTimersByTime(60000);
+  if(boundary==='timer'){f.setNow(61000);await vi.advanceTimersByTimeAsync(60000);}
   if(boundary==='cancel')f.login.cancel();
   if(boundary==='replacement')f.token.accept('new-access',60);
   if(boundary==='401')f.token.clear();
@@ -50,8 +50,8 @@ it.each(['expired','timer','cancel','replacement','401','epoch','issuer','client
   f.login.redirectLogout();expect(f.posted).toEqual([]);expect(f.replace).toHaveBeenCalledOnce();expect(f.replace.mock.calls[0][0]).not.toContain(tokens.id_token);expect(f.token.read()).toBe('');
 });
 it('retains same identity hint across policy rechecks and bounds even long-lived responses to five minutes',async()=>{
-  vi.useFakeTimers();const f=fixture();await f.complete({expires_in:3600});f.token.recheck();vi.advanceTimersByTime(299999);f.login.redirectLogout();expect(f.posted).toHaveLength(1);
-  const g=fixture();await g.complete({expires_in:3600});vi.advanceTimersByTime(300000);g.login.redirectLogout();expect(g.posted).toEqual([]);expect(g.replace).toHaveBeenCalledOnce();
+  vi.useFakeTimers();const f=fixture();await f.complete({expires_in:3600});f.token.recheck();f.setNow(300999);vi.advanceTimersByTime(299999);f.login.redirectLogout();expect(f.posted).toHaveLength(1);
+  const g=fixture();await g.complete({expires_in:3600});g.setNow(301000);vi.advanceTimersByTime(300000);g.login.redirectLogout();expect(g.posted).toEqual([]);expect(g.replace).toHaveBeenCalledOnce();
 });
 it('does not renew hint expiry while the platform Human check is delayed',async()=>{
   const f=fixture(),late=deferred<Response>();f.transport.mockResolvedValueOnce(Response.json(tokens)).mockReturnValueOnce(late.promise);
@@ -97,4 +97,14 @@ it('the AppShell redirect wrapper consumes the hint before clearing the singleto
   vi.stubGlobal('fetch',vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(tokens)).mockResolvedValueOnce(Response.json(human)));
   try{const module=await import('./oidc');location.href=callback(await module.beginLoginRedirect('/dashboard'));await module.completeLoginRedirect();module.beginLogoutRedirect();expect(f.posted).toHaveLength(1);expect(f.posted[0].fields.id_token_hint).toBe(tokens.id_token);}
   finally{vi.unstubAllEnvs();vi.resetModules();}
+});
+it.each([0,2000])('successful renewal never refreshes the original hint deadline after body delay %s',async delay=>{
+  vi.useFakeTimers();const f=fixture(),body=deferred<unknown>(),response=Response.json({}),read=vi.spyOn(response,'json').mockReturnValue(body.promise);
+  f.transport.mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json(human));
+  const pending=f.login.complete(callback(await f.login.begin('/dashboard')));
+  await vi.waitFor(()=>expect(read).toHaveBeenCalledOnce());f.setNow(1000+delay);body.resolve(tokens);await pending;
+  f.transport.mockResolvedValueOnce(Response.json({...tokens,access_token:'synthetic-renewed',expires_in:120,id_token:'must-not-replace-original-hint'})).mockResolvedValueOnce(Response.json(human));
+  f.setNow(56000);await f.login.wake();expect(f.token.read()).toBe('synthetic-renewed');
+  f.setNow(61001);f.login.redirectLogout();expect(f.posted).toEqual([]);expect(f.replace).toHaveBeenCalledOnce();
+  expect(f.replace.mock.calls[0][0]).not.toContain('must-not-replace-original-hint');
 });
