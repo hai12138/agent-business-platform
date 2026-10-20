@@ -1,9 +1,10 @@
-import { useEffect,useRef,useState,useSyncExternalStore,type ReactNode } from 'react';
+import { useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode } from 'react';
 import { access,accessToken } from '../data/access';
 import { beginLogoutRedirect,endPlatformSession } from '../data/oidc';
 import { navigate,useLocation } from './router';
 import { Alert,Button } from './components';
 import { SessionRecoveryContext } from './session-recovery-context';
+import { installSessionInteractionGuard } from './session-interaction';
 
 /** Login UX only. Every resource/action still requires its server-side permission checks. */
 export function VerifiedIdentityGate({children}:{children:ReactNode}){
@@ -12,6 +13,10 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
   const availability=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
   const [verified,setVerified]=useState<number>();
   const known=useRef<{generation:number;subject:string}|undefined>(undefined);
+  const paused=()=>generation===accessToken.sessionSnapshot()&&(!accessToken.isAvailable()||!accessToken.read());
+  useLayoutEffect(()=>{
+    if(verified===generation)return installSessionInteractionGuard(paused);
+  },[generation,verified]);
   useEffect(()=>{
     let active=true;
     const current=()=>active&&generation===accessToken.sessionSnapshot();
@@ -54,7 +59,6 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
     return()=>{active=false;};
   },[generation,location,availability]);
   if(verified!==generation)return <main role="status" aria-live="polite">正在验证企业登录…</main>;
-  const paused=()=>generation===accessToken.sessionSnapshot()&&(!accessToken.isAvailable()||!accessToken.read());
   const relogin=()=>{
     if(availability!==accessToken.availabilitySnapshot()||!paused())return;endPlatformSession();
     if(accessToken.sessionSnapshot()===generation+1&&!accessToken.read())navigate('/login?reason=session&returnTo='+encodeURIComponent(location),true);
@@ -67,5 +71,5 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
     <p>请先复制未保存的内容。重新登录或退出会离开当前页，未保存内容会丢失。</p>
     <div className="actions"><Button onClick={relogin}>已处理输入，重新登录</Button><Button variant="secondary" onClick={logout}>退出平台会话</Button></div>
   </Alert></div>:null;
-  return <SessionRecoveryContext.Provider key={generation} value={notice}>{notice}{children}</SessionRecoveryContext.Provider>;
+  return <SessionRecoveryContext.Provider key={generation} value={{notice,blocked:paused}}>{notice}{children}</SessionRecoveryContext.Provider>;
 }

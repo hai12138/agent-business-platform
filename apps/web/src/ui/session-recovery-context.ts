@@ -1,4 +1,5 @@
 import { createContext,type ReactNode } from 'react';
 
-/** Shared notice for the page and native dialogs; no credential or draft is stored here. */
-export const SessionRecoveryContext=createContext<ReactNode>(null);
+/** Live predicate also protects callbacks captured before the notice renders. */
+export interface SessionRecovery {notice:ReactNode;blocked:()=>boolean}
+export const SessionRecoveryContext=createContext<SessionRecovery>({notice:null,blocked:()=>false});
