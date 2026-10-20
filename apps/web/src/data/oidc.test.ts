@@ -205,10 +205,11 @@ it('scrubs and single-flights the native logout return, and invalidates same-ori
   vi.resetModules();vi.stubEnv('VITE_OIDC_ISSUER',config.issuer);vi.stubEnv('VITE_OIDC_CLIENT_ID',config.clientId);
   const saved=storage(),shared=storage(),location={origin:'https://platform.example',href:config.redirectUri};
   const replaceState=vi.fn((_state:unknown,_title:string,path:string)=>{location.href=location.origin+path;});
-  let receive:((event:Partial<StorageEvent>)=>void)|undefined;
-  vi.stubGlobal('window',{location,sessionStorage:saved,localStorage:shared,history:{replaceState},addEventListener:(_name:string,listener:typeof receive)=>{receive=listener;}});
+  const listeners=new Map<string,(event:Partial<StorageEvent>)=>void>();
+  vi.stubGlobal('window',{location,sessionStorage:saved,localStorage:shared,history:{replaceState},addEventListener:(name:string,listener:(event:Partial<StorageEvent>)=>void)=>{listeners.set(name,listener);}});
   try{
     const module=await import('./oidc'),{accessToken}=await import('./access');
+    const receive=listeners.get('storage');
     accessToken.accept('synthetic',60);location.href=logoutCallback(module.oidcLogin!.beginLogout());
     module.completeLogoutRedirect();module.completeLogoutRedirect();
     expect(location.href).toBe(config.redirectUri+'?reason=logout');expect(replaceState).toHaveBeenCalledOnce();expect(module.loginPausedAfterLogout()).toBe(true);
