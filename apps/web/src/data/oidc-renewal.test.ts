@@ -74,7 +74,9 @@ it.each(['fetch','body','verification'])('bounds a hanging %s by one total fifte
   if(phase==='verification')f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockReturnValueOnce(new Promise(()=>{}));
   const pending=f.renewal.renew();await vi.advanceTimersByTimeAsync(14999);expect(f.token.read()).toBe('original');
   f.setNow(15000);await vi.advanceTimersByTimeAsync(1);expect((await pending).kind).toBe('ended');
-  expect(f.token.read()).toBe(phase==='verification'?'':'original');expect(vi.getTimerCount()).toBe(0);
+  expect(f.token.read()).toBe(phase==='verification'?'':'original');expect(vi.getTimerCount()).toBe(phase==='verification'?0:1);
+  f.setNow(60000);await vi.advanceTimersByTimeAsync(45000);
+  expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(true);expect(vi.getTimerCount()).toBe(0);
 });
 it('checks the absolute deadline after delayed headers before sending a candidate bearer',async()=>{
   const f=fixture(),late=deferred<Response>();f.transport.mockReturnValue(late.promise);
