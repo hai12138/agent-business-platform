@@ -25,7 +25,7 @@ async function boundedBody(response:Response,signal:AbortSignal,deadline:number,
 export class OidcRenewal {
   #access:AccessService;#transport:typeof fetch;#now:()=>number;#current:()=>boolean;
   #endpoint:string;#clientId:string;#chain:Chain|undefined;#controller:AbortController|undefined;#unsubscribe:(()=>void)|undefined;
-  #timer:ReturnType<typeof setTimeout>|undefined;#pending:Promise<RenewalResult>|undefined;
+  #timer:ReturnType<typeof setTimeout>|undefined;#pending:Promise<RenewalResult>|undefined;#lifecycle=0;
   constructor(binding:RenewalBinding,access:AccessService,transport:typeof fetch=(input,init)=>fetch(input,init),now:()=>number=Date.now){
     const issuer=new URL(binding.issuer);
     if(issuer.username||issuer.password||issuer.hash||issuer.search||binding.issuer.endsWith('/')||!binding.clientId||
@@ -34,7 +34,10 @@ export class OidcRenewal {
     this.#access=access;this.#transport=transport;this.#now=now;this.#current=binding.current;
   }
   start(human:AccessSession,refresh:unknown,expiresAt:number):boolean{
-    this.cancel();const token=this.#access.token;
+    const token=this.#access.token,generation=token.sessionSnapshot(),credential=token.credentialSnapshot(),lifecycle=this.#lifecycle+1;
+    this.cancel();
+    // Abort listeners may synchronously replace identity or install a newer chain.
+    if(lifecycle!==this.#lifecycle||generation!==token.sessionSnapshot()||credential!==token.credentialSnapshot())return false;
     if(human.subject_type!=='human'||!Number.isFinite(expiresAt)||expiresAt<=this.#now()||!token.read())return false;
     const row:Chain={human:platformId(human.subject_id),generation:token.sessionSnapshot(),credential:token.credentialSnapshot(),expiresAt,renewAt:this.#renewAt(expiresAt),refresh:opaque(refresh)?refresh:''};
     this.#chain=row;if(!this.#guard(row))return false;
@@ -43,6 +46,7 @@ export class OidcRenewal {
     return !!row.refresh;
   }
   cancel(){
+    this.#lifecycle++;
     const controller=this.#controller;this.#controller=undefined;this.#pending=undefined;
     clearTimeout(this.#timer);this.#timer=undefined;
     if(this.#chain)this.#chain.refresh='';this.#chain=undefined;
