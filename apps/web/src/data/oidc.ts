@@ -198,6 +198,11 @@ export function completeLogoutRedirect(){
 if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('storage',event=>{
   if(event.storageArea===window.localStorage&&event.key===LOGOUT_EPOCH&&event.newValue!==event.oldValue)endPlatformSession();
 });
+// Waking a suspended tab checks the real deadline and joins the existing exchange.
+if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('focus',()=>{void oidcLogin?.wake();});
+if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')void oidcLogin?.wake();
+});
 export function endPlatformSession(){
   completion=undefined;completionUrl=undefined;
   if(oidcLogin)oidcLogin.cancel();else access.token.clear();
