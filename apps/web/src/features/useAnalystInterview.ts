@@ -62,6 +62,7 @@ export function useAnalystInterview() {
   const location = useLocation();
   const identifier = new URL(location, window.location.origin).searchParams.get('analyst');
   const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+  const availability=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
   const routeKey=generation+':'+location;
   const routeScope=useRef({key:routeKey,epoch:0});
   if(routeScope.current.key!==routeKey)routeScope.current={key:routeKey,epoch:routeScope.current.epoch+1};
@@ -91,18 +92,25 @@ export function useAnalystInterview() {
   const modelRef=useRef(modelTarget);modelRef.current=modelTarget;
   const mounted=useRef(true);
   const currentBusiness=(id:string|null,epoch=routeEpoch)=>routeScope.current.epoch===epoch&&mounted.current&&accessToken.snapshot()===generation&&window.location.pathname==='/businesses/new'&&new URL(window.location.href).searchParams.get('analyst')===id;
+  const readOwner=(id:string|null)=>currentBusiness(id)&&(!api||accessToken.availabilitySnapshot()===availability);
+  const currentRead=(id:string|null)=>readOwner(id)&&(!api||accessToken.checkAvailability()&&readOwner(id)&&accessToken.isAvailable()&&!!accessToken.read());
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
     if(!api)return;
-    let active=true;setModels([]);setModelQualification(undefined);setModelError('');setModelLoading(true);
-    void configured.models().then(rows=>{if(active)setModels(rows);}).catch(reason=>{if(active)setModelError(httpFailure(reason)??'无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(active)setModelLoading(false);});
+    let active=true;const current=()=>active&&currentRead(identifier);
+    if(!current()){if(readOwner(identifier)){setModelQualification(undefined);setModelLoading(false);}return;}
+    if(routeNeedsRestore||scopeGeneration!==generation)setModels([]);
+    setModelQualification(undefined);setModelError('');setModelLoading(true);
+    void configured.models().then(rows=>{if(current())setModels(rows);}).catch(reason=>{if(current())setModelError(httpFailure(reason)??'无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(current())setModelLoading(false);});
     return()=>{active=false;};
-  },[api,generation]);
+  },[api,generation,routeEpoch,availability]);
   useEffect(()=>{
-    let active=true;setModelQualification(undefined);setModelError('');
-    if(api&&model){setModelLoading(true);void configured.qualification(model).then(q=>{if(active)setModelQualification(q);}).catch(reason=>{if(active)setModelError(httpFailure(reason)??'未取得此模型的当前调用状态，请重新选择或到模型配置中检查。');}).finally(()=>{if(active)setModelLoading(false);});}
+    let active=true;const current=()=>active&&currentRead(identifier)&&modelRef.current===modelTarget;
+    if(!current()){if(readOwner(identifier)){setModelQualification(undefined);setModelLoading(false);}return;}
+    setModelQualification(undefined);setModelError('');
+    if(api&&model){setModelLoading(true);void configured.qualification(model).then(q=>{if(current())setModelQualification(q);}).catch(reason=>{if(current())setModelError(httpFailure(reason)??'未取得此模型的当前调用状态，请重新选择或到模型配置中检查。');}).finally(()=>{if(current())setModelLoading(false);});}
     return()=>{active=false;};
-  },[api,generation,model?.id,model?.revision]);
+  },[api,generation,model?.id,model?.revision,routeEpoch,availability]);
   const [conversation, setConversation] = useState<AnalystConversation>();
   const [draft, setDraft] = useState<RecordModel>();
   const [messages, setMessages] = useState<AnalystMessage[]>([]);
@@ -129,35 +137,42 @@ export function useAnalystInterview() {
     sendLock.current=false;sendOperation.current=undefined;startKey.current=crypto.randomUUID();
   }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
 
+  const restoreAvailability=useRef(availability);
   useEffect(() => {
-    let active = true;
-    if (identifier && (routeNeedsRestore||conversation?.id !== identifier||scopeGeneration!==generation||readVersion>0)) {
-      setLoading(true);setError('');
+    let active=true;const current=()=>active&&currentRead(identifier);
+    const recovering=restoreAvailability.current!==availability;restoreAvailability.current=availability;
+    const loaded=!routeNeedsRestore&&scopeGeneration===generation&&conversation?.id===identifier&&!!draft;
+    if(!current()){if(readOwner(identifier)&&loaded)setLoading(false);return;}
+    if (identifier && (routeNeedsRestore||conversation?.id!==identifier||scopeGeneration!==generation||readVersion>0||api&&recovering)) {
+      if(!loaded){setLoading(true);setError('');}
       void (async () => {
         try {
           const retained = await analyst.get(identifier);
+          if(!current())return;
           const [business, history] = await Promise.all([
             platform.get('businesses', retained.business_id), analyst.messages(retained),
           ]);
+          if(!current())return;
           const input = history.slice().reverse().find(message => message.role === 'user');
           const last = input ? await analyst.turn(retained, input.turn_id) : undefined;
-          if (active&&currentBusiness(identifier)) {
-            setScopeGeneration(generation);setReadIssue(false);setConversation(retained); setDraft(business); setMessages(history); setTurn(last);
-            setError('');
+          if (current()) {
+            setScopeGeneration(generation);setConversation(retained);setDraft(business);setMessages(history);setTurn(last);
+            // A successful background read is not proof that an outstanding write completed.
+            if(!pendingInput.current&&!confirmation.current&&!dispatchIssue&&!endRequested){setReadIssue(false);setError('');}
             if(last?.execution_kind==='provider_execution'){
-              try{const evidence=await analyst.executionStatus(retained,last);if(active&&currentBusiness(identifier)){setExecutionStatus(evidence);setPollingPaused(stopsPolling(evidence));}}
-              catch(reason){if(active&&currentBusiness(identifier)){setPollingPaused(true);setReadIssue(true);setError(failure(reason));}}
+              try{const evidence=await analyst.executionStatus(retained,last);if(current()){setExecutionStatus(evidence);setPollingPaused(stopsPolling(evidence)||!!observation.current?.paused);}}
+              catch(reason){if(current()){setPollingPaused(true);setReadIssue(true);setError(failure(reason));}}
             }
           }
-        } catch (reason) { if (active&&currentBusiness(identifier)){setReadIssue(true);setError(failure(reason));} }
-        finally { if (active&&currentBusiness(identifier)) setLoading(false); }
+        } catch (reason) { if (current()){setReadIssue(true);setError(failure(reason));} }
+        finally { if (current()) setLoading(false); }
       })();
     }
     return () => { active = false; };
-  }, [identifier,generation,readVersion,routeEpoch]);
+  }, [identifier,generation,readVersion,routeEpoch,availability]);
 
   useEffect(() => {
-    if (loading||api&&modelLoading||scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||pollingPaused||!pendingTurn(turn)) return;
+    if (!currentRead(identifier)||loading||api&&modelLoading||scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||pollingPaused||!pendingTurn(turn)) return;
     // Qualification starts in another effect; its loading state may not have rendered yet.
     const qualificationCurrent=modelQualification?.registry_id===model?.id&&modelQualification?.registry_revision===model?.revision;
     if(api&&model&&!qualificationCurrent&&!modelError)return;
@@ -170,7 +185,7 @@ export function useAnalystInterview() {
     const nextDelay=()=>Math.min(2000*2**Math.min(budget.reads-1,3),budget.maxDelayMs);
     let active=true;
     let timer:ReturnType<typeof setTimeout>|undefined;
-    const current=()=>active&&currentBusiness(conversation.id)&&observation.current===budget;
+    const current=()=>active&&currentRead(conversation.id)&&observation.current===budget;
     const pause=()=>{if(current()){budget.paused=true;setPollingPaused(true);if(timer)clearTimeout(timer);}};
     if(budget.paused||performance.now()>=budget.deadline){pause();return;}
     const deadlineTimer=setTimeout(pause,Math.max(0,budget.deadline-performance.now()));
@@ -193,33 +208,36 @@ export function useAnalystInterview() {
       }catch(reason){if(current()){pause();setReadIssue(true);setError(failure(reason));}}
     };
     timer=setTimeout(()=>{void refresh();},budget.reads?nextDelay():250);
-    return()=>{active=false;if(timer)clearTimeout(timer);clearTimeout(deadlineTimer);};
-  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,invocationSent,pollingPaused,loading,api,model?.id,model?.revision,modelLoading,modelError,modelQualification,generation,identifier,routeEpoch]);
+    const stop=()=>{active=false;if(timer)clearTimeout(timer);clearTimeout(deadlineTimer);};
+    const unsubscribe=api?accessToken.subscribe(()=>{if(accessToken.availabilitySnapshot()!==availability||!accessToken.isAvailable()||accessToken.snapshot()!==generation)stop();}):()=>undefined;
+    return()=>{stop();unsubscribe();};
+  }, [conversation,turn?.id,turn?.status,dispatchIssue,readIssue,invocationSent,pollingPaused,loading,api,model?.id,model?.revision,modelLoading,modelError,modelQualification,generation,identifier,routeEpoch,availability]);
 
   useEffect(() => {
-    let active = true;
-    if (scopeGeneration===generation&&conversation?.id===identifier&&conversation&&turn?.proposal_id) {
+    let active=true;const currentReadResult=()=>active&&currentRead(identifier);
+    if (currentReadResult()&&scopeGeneration===generation&&conversation?.id===identifier&&conversation&&turn?.proposal_id) {
       void analyst.proposal(conversation, turn).then(value => {
-        if (active&&currentBusiness(conversation.id)) setProposal(value);
-      }).catch(reason => { if (active&&currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));} });
+        if (currentReadResult()) setProposal(value);
+      }).catch(reason => { if (currentReadResult()){setReadIssue(true);setError(failure(reason));} });
     }
     return () => { active = false; };
-  }, [conversation, turn?.id, turn?.proposal_id,generation,identifier,readVersion]);
+  }, [conversation, turn?.id, turn?.proposal_id,generation,identifier,readVersion,availability,routeEpoch]);
 
   useEffect(() => {
-    let active = true;
-    if (scopeGeneration===generation&&conversation?.id===identifier&&conversation&&draft) {
+    let active=true;const currentReadResult=()=>active&&currentRead(identifier);
+    if (currentReadResult()&&scopeGeneration===generation&&conversation?.id===identifier&&conversation&&draft) {
       setReadiness(undefined);setRolesLoading(true);setRolesError('');
       void Promise.all([analyst.readiness(conversation), analyst.resources(conversation, 'business_role')]).then(([current, resources]) => {
-        if (!active||!currentBusiness(conversation.id)) return;
+        if (!currentReadResult()) return;
         const labels: Record<string, string> = { NeedsConfirmation: 'Needs Confirmation', MissingDependency: 'Missing Dependency', NotApplicable: 'Not Applicable' };
         const facts = current.facts.map(fact => ({ label: fact.key, state: labels[fact.state] ?? fact.state, detail: fact.detail }));
         setReadiness({ facts, confirmed: facts.filter(fact => ['Confirmed', 'Ready', 'Not Applicable'].includes(fact.state)).length, total: facts.length, design: current.design_ready, test: current.test_ready, production: current.production_ready });
         setRoles(resources.candidates);
-      }).catch(reason => { if (active&&currentBusiness(conversation.id)){setRoles([]);setRolesError(failure(reason));} }).finally(()=>{if(active&&currentBusiness(conversation.id))setRolesLoading(false);});
+      }).catch(reason => { if (currentReadResult()){setRoles([]);setRolesError(failure(reason));} }).finally(()=>{if(currentReadResult())setRolesLoading(false);});
     }
+    else if(readOwner(identifier))setRolesLoading(false);
     return () => { active = false; };
-  }, [conversation,draft?.revision,generation,identifier,readVersion]);
+  }, [conversation,draft?.revision,generation,identifier,readVersion,availability,routeEpoch]);
 
   async function send(name: string, text: string) {
     if (unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
