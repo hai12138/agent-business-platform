@@ -1,10 +1,10 @@
 import { Children,isValidElement,type ReactElement,type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
-import { access,accessToken,type AccessSession } from '../data/access';
+import { access,accessToken,AccessService,type AccessSession } from '../data/access';
 import type { AccountLabel } from '../data/account-labels';
 import { AppShell } from './AppShell';
-import { Dropdown } from './components';
+import { Button,Dropdown,Input } from './components';
 const h=vi.hoisted(()=>({
   real:true,required:false,begin:vi.fn(),preview:vi.fn(),current:vi.fn(),navigate:vi.fn(),session:vi.fn(),
   labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>(),
@@ -20,6 +20,7 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
       h.updates++;h.dirty=true;h.slots[i]=typeof value==='function'?value(h.slots[i]):value;
     }];
   },
+  useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
   useEffect:(effect:()=>void|(()=>void),deps:unknown[])=>{
     const i=h.cursor++,prior=h.slots[i] as unknown[]|undefined;
     if(!prior||deps.length!==prior.length||deps.some((value,j)=>!Object.is(value,prior[j]))){
@@ -27,7 +28,7 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
       h.effects.set(i,()=>{h.cleanups[i]?.();h.cleanups[i]=effect()??(()=>{});});
     }
   },
-  useSyncExternalStore:(subscribe:(listener:()=>void)=>()=>void,snapshot:()=>number)=>{
+  useSyncExternalStore:(subscribe:(listener:()=>void)=>()=>void,snapshot:()=>string|number)=>{
     const i=h.cursor++;
     if(!(i in h.slots)){
       h.slots[i]=true;h.subscriptions++;
@@ -51,9 +52,9 @@ function profile(){return renderToStaticMarkup(trigger());}
 function exit(){render();(dropdown().props.items as {action:()=>void}[]).at(-1)!.action();}
 async function flush(){for(let i=0;i<8;i++){await Promise.resolve();if(h.dirty)render();}}
 async function effects(){const pending=[...h.effects.values()];h.effects.clear();for(const effect of pending)effect();await flush();}
-function deferred(){
-  let resolve!:(value:AccessSession)=>void,reject!:(reason:unknown)=>void;
-  const promise=new Promise<AccessSession>((done,failed)=>{resolve=done;reject=failed;});
+function deferred<T=AccessSession>(){
+  let resolve!:(value:T)=>void,reject!:(reason:unknown)=>void;
+  const promise=new Promise<T>((done,failed)=>{resolve=done;reject=failed;});
   return {promise,resolve,reject};
 }
 beforeEach(()=>{
@@ -154,5 +155,74 @@ it.each([['success',true],['failure',true],['success',false],['failure',false]] 
     if(!early){finish();await flush();}
     expect(profile()).toContain('合成Bob');expect(profile()).not.toContain('合成Alice');
     expect(h.session).toHaveBeenCalledTimes(3);
+  },
+);
+
+function renewalClock(){
+  const now={value:0};vi.spyOn(accessToken as unknown as {now:()=>number},'now').mockImplementation(()=>now.value);
+  accessToken.accept('synthetic-expiring',1);
+  return {elapse:()=>{now.value=1000;},expire:()=>{now.value=1000;accessToken.checkAvailability();},
+    recover:()=>accessToken.rotate('synthetic-renewed',600,accessToken.credentialSnapshot())};
+}
+it.each(['empty','unavailable'])('does not read an API session when initially %s',async kind=>{
+  accessToken.clear();if(kind==='unavailable'){accessToken.accept('synthetic-rejected',600);accessToken.invalidate();}
+  render();await effects();expect(h.session).not.toHaveBeenCalled();expect(h.labels).toHaveBeenLastCalledWith([],false);
+});
+it('hides the actor at loss and the first recovery frame while retaining search and menu',async()=>{
+  const clock=renewalClock();render();await effects();
+  const input=elements(h.tree).find(node=>node.type===Input)!;
+  (input.props.onChange as (event:{target:{value:string}})=>void)({target:{value:'合成未提交搜索'}});
+  (elements(h.tree).find(node=>node.type===Button&&node.props.className==='mobile-menu')!.props.onClick as ()=>void)();render();
+  const notifications=h.notifications;clock.expire();expect(profile()).not.toContain('合成Alice');
+  expect(h.notifications).toBe(notifications+1);expect(h.subscriptions).toBe(1);
+  h.location='/settings/models';render();await effects();expect(h.session).toHaveBeenCalledTimes(1);
+  expect(clock.recover()).toBe(true);expect(profile()).not.toContain('合成Alice');await effects();
+  expect(profile()).toContain('合成Alice');expect(h.session).toHaveBeenCalledTimes(2);
+  expect(elements(h.tree).find(node=>node.type===Input)?.props.value).toBe('合成未提交搜索');
+  expect(elements(h.tree).find(node=>node.type==='aside')?.props.className).toContain('is-open');
+  const reads=h.session.mock.calls.length, notices=h.notifications;
+  expect(accessToken.rotate('synthetic-healthy',600,accessToken.credentialSnapshot())).toBe(true);
+  render();await effects();expect(h.session).toHaveBeenCalledTimes(reads);expect(h.notifications).toBe(notices);
+});
+it.each(['success','failure'] as const)('ignores a late session %s after same-identity recovery before cleanup',async outcome=>{
+  const clock=renewalClock(),old=deferred();h.session.mockReturnValueOnce(old.promise);render();await effects();
+  clock.expire();clock.recover();const updates=h.updates;
+  if(outcome==='success')old.resolve(session(second));else old.reject(Error('old failure'));
+  await flush();expect(h.updates).toBe(updates);expect(profile()).not.toContain('合成Bob');
+  await effects();expect(profile()).toContain('合成Alice');expect(h.session).toHaveBeenCalledTimes(2);
+});
+it('rejects an actor when loss and recovery were batched before the next render',async()=>{
+  const clock=renewalClock();render();await effects();h.rerender=()=>{};clock.expire();clock.recover();
+  render();expect(profile()).not.toContain('合成Alice');h.rerender=()=>{render();};await effects();expect(profile()).toContain('合成Alice');
+});
+it.each(['entry','success','failure'] as const)('rechecks shell ownership after synchronous recovery at %s',async phase=>{
+  const clock=renewalClock(),old=deferred();if(phase!=='entry')h.session.mockReturnValueOnce(old.promise);
+  const stop=accessToken.subscribe(()=>{if(!accessToken.isAvailable())clock.recover();});
+  try{render();if(phase!=='entry')await effects();clock.elapse();const updates=h.updates;
+    if(phase==='entry')await effects();else{if(phase==='success')old.resolve(session(second));else old.reject(Error('old failure'));await flush();}
+    expect(h.updates).toBe(updates);expect(profile()).not.toContain('合成Bob');
+    expect(h.session).toHaveBeenCalledTimes(phase==='entry'?0:1);await effects();expect(profile()).toContain('合成Alice');
+  }finally{stop();}
+});
+it.each(['success','failure'])('rejects late shell %s across route A to B to A before cleanup',async outcome=>{
+  const old=deferred();h.session.mockReturnValueOnce(old.promise);render();await effects();
+  h.location='/models';render();h.location='/dashboard';render();const updates=h.updates;
+  if(outcome==='success')old.resolve(session(second));else old.reject(Error('old failure'));
+  await flush();expect(h.updates).toBe(updates);expect(profile()).not.toContain('合成Bob');
+  await effects();expect(profile()).toContain('合成Alice');
+});
+it.each(['rotate-401','rotate-403','current-403','current-network','current-401','rotate-200'])(
+  'keeps real AccessService failure ownership for %s without retry',async kind=>{
+    const pending=deferred<Response>(),transport=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(session())).mockReturnValueOnce(pending.promise);
+    const service=new AccessService('/synthetic',transport,accessToken);h.session.mockImplementation(()=>service.session());
+    render();await effects();expect(profile()).toContain('合成Alice');h.location='/settings/models';render();await effects();
+    const updates=h.updates,notifications=h.notifications;
+    if(kind.startsWith('rotate'))expect(accessToken.rotate('synthetic-rotated',600,accessToken.credentialSnapshot())).toBe(true);
+    if(kind.endsWith('network'))pending.reject(Error('synthetic transport loss'));
+    else pending.resolve(kind.endsWith('200')?Response.json({...session(),policy_version:2}):new Response(null,{status:Number(kind.slice(-3))}));
+    await flush();expect(profile().includes('合成Alice')).toBe(kind.startsWith('rotate'));
+    if(kind.startsWith('rotate')&&!kind.endsWith('200'))expect(h.updates).toBe(updates);
+    expect(h.notifications).toBe(notifications+(kind==='current-401'?1:0));expect(accessToken.isAvailable()).toBe(kind!=='current-401');
+    expect(transport).toHaveBeenCalledTimes(2);expect(transport.mock.calls.every(([url])=>url==='/synthetic/v1/access/session')).toBe(true);
   },
 );

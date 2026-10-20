@@ -2,18 +2,24 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
 import { accountLabels, type AccountLabel } from '../data/account-labels';
 
-type Scope = { key: string; generation: number; enabled: boolean };
+type Scope = { key: string; stamp: string; enabled: boolean };
 const empty: ReadonlyMap<string, AccountLabel> = new Map();
+const authSnapshot = () => accessToken.snapshot() + ':' + accessToken.availabilitySnapshot();
 
 /** Names are transient display observations for already-needed Human IDs only. */
 export function useAccountLabels(ids: readonly string[], enabled = true): ReadonlyMap<string, AccountLabel> {
-  const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
+  const pending = useRef<{ stamp: string; controller: AbortController } | undefined>(undefined);
+  const subscribe = useRef((notify: () => void) => accessToken.subscribe(() => {
+    if (pending.current && pending.current.stamp !== authSnapshot()) pending.current.controller.abort();
+    notify();
+  })).current;
+  const stamp = useSyncExternalStore(subscribe, authSnapshot, authSnapshot);
   const key = JSON.stringify([...new Set(ids)].sort());
-  const permitted = enabled && !!accessToken.read() && ids.length > 0;
+  const permitted = enabled && accessToken.isAvailable() && !!accessToken.read() && ids.length > 0;
   const scopeRef = useRef<Scope | undefined>(undefined);
   if (!scopeRef.current || scopeRef.current.key !== key
-    || scopeRef.current.generation !== generation || scopeRef.current.enabled !== permitted) {
-    scopeRef.current = { key, generation, enabled: permitted };
+    || scopeRef.current.stamp !== stamp || scopeRef.current.enabled !== permitted) {
+    scopeRef.current = { key, stamp, enabled: permitted };
   }
   const scope = scopeRef.current;
   const [state, setState] = useState<{ scope: Scope; labels: ReadonlyMap<string, AccountLabel> }>();
@@ -22,8 +28,14 @@ export function useAccountLabels(ids: readonly string[], enabled = true): Readon
     if (!scope.enabled) return;
     let active = true;
     const controller = new AbortController();
-    const current = () => active && scopeRef.current === scope
-      && accessToken.snapshot() === scope.generation && !!accessToken.read();
+    const reading = { stamp: scope.stamp, controller }; pending.current = reading;
+    const owns = () => active && !controller.signal.aborted && scopeRef.current === scope
+      && authSnapshot() === scope.stamp;
+    const current = () => {
+      if (!owns()) return false;
+      const available = accessToken.checkAvailability();
+      return owns() && available && !!accessToken.read();
+    };
     const read = async () => {
       const requested = JSON.parse(scope.key) as string[];
       const labels = new Map<string, AccountLabel>();
@@ -40,8 +52,11 @@ export function useAccountLabels(ids: readonly string[], enabled = true): Readon
       }
     };
     void read();
-    return () => { active = false; controller.abort(); };
+    return () => {
+      active = false; controller.abort();
+      if (pending.current === reading) pending.current = undefined;
+    };
   }, [scope]);
 
-  return scope.enabled && state?.scope === scope && accessToken.read() ? state.labels : empty;
+  return scope.enabled && state?.scope === scope && accessToken.isAvailable() && accessToken.read() ? state.labels : empty;
 }
