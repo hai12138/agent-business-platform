@@ -8,11 +8,12 @@ import {initialModelConfiguration} from './model-provider-presets';
 import {useAnalystInterview} from './useAnalystInterview';
 
 const h = vi.hoisted(() => ({
-  slots: [] as unknown[], cursor: 0,
+  slots: [] as unknown[], cursor: 0, clock:0,
   effects: [] as (() => void | (() => void))[], cleanups: [] as (() => void)[],
   request: vi.fn(), get: vi.fn(),
   analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), executionStatus:vi.fn(), proposal:vi.fn(), confirm:vi.fn(), cancel:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
 }));
+vi.mock('../data/access',async original=>{const actual=await original<typeof import('../data/access')>();return {...actual,accessToken:new actual.MemoryAccessToken(()=>h.clock)};});
 vi.mock('react', async original => ({...await original<typeof import('react')>(),
   useState:(initial:unknown) => {const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},
   useRef:(initial:unknown) => {const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
@@ -32,7 +33,7 @@ function render(){h.cursor=0;return useAnalystInterview();}
 async function flush(){for(let i=0;i<30;i++)await Promise.resolve();}
 async function mount(){render();for(const effect of h.effects.splice(0)){const cleanup=effect();if(cleanup)h.cleanups.push(cleanup);}await flush();render();for(const effect of h.effects.splice(0)){const cleanup=effect();if(cleanup)h.cleanups.push(cleanup);}await flush();return render();}
 beforeEach(()=>{
-  h.slots=[];h.effects=[];h.cleanups=[];h.cursor=0;vi.clearAllMocks();
+  h.clock=0;h.slots=[];h.effects=[];h.cleanups=[];h.cursor=0;vi.clearAllMocks();
   accessToken.clear();accessToken.accept('synthetic-analyst-hook',600);
   vi.stubGlobal('window',{location:new URL('https://app.invalid/businesses/new?model='+row.id)});
   vi.spyOn(ConfiguredAnalystClient.prototype,'models').mockResolvedValue([row]);
@@ -466,4 +467,51 @@ it('discards a late manual Draft recovery after an account change without applyi
  finish({id:id(21),module:'businesses',revision:9,name:'Must remain in old session',fields:{},links:[]});await reading;
  expect(render().draft).toBeUndefined();expect(render().messages).toHaveLength(0);expect(render().turn).toBeUndefined();
  expect(h.analyst.confirm).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+
+function expireReadSession(){h.clock+=600001;expect(accessToken.checkAvailability()).toBe(false);}
+function renewReadSession(){expect(accessToken.rotate('synthetic-analyst-renewed',600,accessToken.credentialSnapshot())).toBe(true);}
+async function settleReads(){for(let i=0;i<4;i++){render();await effects();}return render();}
+function pendingRead(){let resolve!:(value:unknown)=>void,reject!:(reason:unknown)=>void;const promise=new Promise<unknown>((yes,no)=>{resolve=yes;reject=no;});void promise.catch(()=>undefined);return {promise,resolve,reject};}
+async function proposalPage(){const turn=await h.analyst.send();h.analyst.send.mockResolvedValue({...turn,proposal_id:id(990)});h.analyst.proposal.mockResolvedValue({id:id(990),business_id:id(21),base_revision:1,status:'pending'});await reopen('proposal');return settleReads();}
+it.each(['models','qualification','restore','poll','proposal','readiness'] as const)('isolates late %s success and error after availability changes without cleanup',async stage=>{
+ vi.useFakeTimers();if(stage==='poll')await reopen('generating');else await proposalPage();await settleReads();
+ const pending=pendingRead();let target;
+ if(stage==='models')target=vi.mocked(ConfiguredAnalystClient.prototype.models);
+ else if(stage==='qualification')target=vi.spyOn(ConfiguredAnalystClient.prototype,'qualification');
+ else target=h.analyst[stage==='restore'?'get':stage==='poll'?'turn':stage];
+ target.mockReturnValueOnce(pending.promise as never);const calls=target.mock.calls.length;
+ if(stage==='poll')await vi.advanceTimersByTimeAsync(300);else{expireReadSession();await settleReads();renewReadSession();await settleReads();}
+ expect(target.mock.calls.length).toBeGreaterThan(calls);const before=render();expireReadSession();renewReadSession();
+ pending.resolve(stage==='models'?[{...row,id:id(999)}]:stage==='qualification'?{...q,runtime_eligible:false}:stage==='restore'?{...before.conversation,id:id(999)}:stage==='poll'?{...before.turn,status:'failed'}:stage==='proposal'?{...before.proposal,status:'rejected'}:{facts:[{key:'obsolete',state:'Ready'}]});await flush();
+ const current=render();for(const key of ['models','modelQualification','conversation','draft','messages','turn','proposal','readiness','roles','modelLoading','error','modelError','rolesError'] as const)expect(current[key]).toEqual(before[key]);
+ const failure=pendingRead(),beforeFailure=target.mock.calls.length;target.mockReturnValueOnce(failure.promise as never);await settleReads();
+ if(stage==='poll')await vi.advanceTimersByTimeAsync(300);expect(target.mock.calls.length).toBeGreaterThan(beforeFailure);const retained=render();expireReadSession();renewReadSession();failure.reject(new Error('OBSOLETE_READ'));await flush();
+ expect(render().error).toBe(retained.error);expect(render().modelError).toBe(retained.modelError);expect(render().rolesError).toBe(retained.rolesError);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each(['network','403','success'] as const)('retains the loaded page and unresolved confirmation on recovery %s',async result=>{
+ let state=await proposalPage();h.analyst.confirm.mockRejectedValueOnce(new DataError('network','确认结果未知'));expect(await state.decide(true)).toBe(false);state=render();
+ const draft=state.draft,session=state.sessionKey,messages=state.messages;expect(state.readIssue).toBe(true);
+ expireReadSession();state=await settleReads();expect(state.loading).toBe(false);expect(state.draft).toBe(draft);
+ if(result!=='success')h.analyst.get.mockRejectedValue(result==='network'?new DataError('network','恢复读取失败'):new HttpResponseError(403,'permission','UNTRUSTED'));
+ const gets=h.analyst.get.mock.calls.length;renewReadSession();expect(render()).toMatchObject({loading:false,sessionKey:session});state=await settleReads();
+ expect(h.analyst.get.mock.calls.length).toBeGreaterThan(gets);expect(state.loading).toBe(false);expect(state.draft).toBe(draft);expect(state.messages).toEqual(messages);expect(state.sessionKey).toBe(session);expect(state.readIssue).toBe(true);expect(state.sendBlocked).toBe(true);
+ expect(await state.decide(true)).toBe(false);expect(h.analyst.confirm).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('resumes polling only inside its original observation deadline and read budget',async()=>{
+ vi.useFakeTimers();await reopen('generating');await settleReads();await vi.advanceTimersByTimeAsync(20000);const before=h.analyst.turn.mock.calls.length;
+ expireReadSession();await settleReads();await vi.advanceTimersByTimeAsync(20000);expect(h.analyst.turn).toHaveBeenCalledTimes(before);
+ renewReadSession();let state=await settleReads();expect(state.loading).toBe(false);await vi.advanceTimersByTimeAsync(21000);state=render();await effects();expect(state.pollingPaused).toBe(true);
+ const after=h.analyst.turn.mock.calls.length;expect(after).toBeLessThanOrEqual(15);await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn).toHaveBeenCalledTimes(after);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('does not reread any effect on a healthy rotation or dispatch API reads without a credential',async()=>{
+ const state=await proposalPage(),counts=[h.analyst.get.mock.calls.length,h.request.mock.calls.length,h.analyst.proposal.mock.calls.length,h.analyst.readiness.mock.calls.length];renewReadSession();const next=await settleReads();expect(next.draft).toBe(state.draft);expect(next.sessionKey).toBe(state.sessionKey);expect([h.analyst.get.mock.calls.length,h.request.mock.calls.length,h.analyst.proposal.mock.calls.length,h.analyst.readiness.mock.calls.length]).toEqual(counts);
+ accessToken.clear();await settleReads();expect([h.analyst.get.mock.calls.length,h.request.mock.calls.length,h.analyst.proposal.mock.calls.length,h.analyst.readiness.mock.calls.length]).toEqual(counts);
+});
+it('checks synchronous availability replacement before dispatch and before a restore follow-up',async()=>{
+ const notify=vi.spyOn(accessToken,'checkAvailability').mockImplementationOnce(()=>{accessToken.clear();accessToken.accept('synthetic-other',600);return true;});render();await effects();expect(notify).toHaveBeenCalled();expect(vi.mocked(ConfiguredAnalystClient.prototype.models)).not.toHaveBeenCalled();
+ vi.restoreAllMocks();vi.spyOn(ConfiguredAnalystClient.prototype,'models').mockResolvedValue([row]);await settleReads();
+ const conversation=await h.analyst.get(),pending=pendingRead();h.analyst.get.mockReturnValueOnce(pending.promise);window.location.href='https://app.invalid/businesses/new?analyst='+conversation.id;render();await effects();
+ const reads=h.get.mock.calls.length;const replace=vi.spyOn(accessToken,'checkAvailability').mockImplementationOnce(()=>{accessToken.clear();return false;});pending.resolve(conversation);await flush();expect(replace).toHaveBeenCalled();expect(h.get).toHaveBeenCalledTimes(reads);expect(render().conversation).toBeUndefined();
 });
