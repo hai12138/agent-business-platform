@@ -32,7 +32,7 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
       h.effects.set(i, () => { h.cleanups[i]?.(); h.cleanups[i] = effect() ?? (() => {}); });
     }
   },
-  useSyncExternalStore: (subscribe: (listener: () => void) => () => void, snapshot: () => number) => {
+  useSyncExternalStore: (subscribe: (listener: () => void) => () => void, snapshot: () => string | number) => {
     const i = h.cursor++;
     if (!(i in h.slots)) {
       h.slots[i] = true; h.subscriptions++;
@@ -212,4 +212,55 @@ it('aborts and unsubscribes on unmount, ignoring completion without starting ano
   change('replacement'); pending.resolve(rows(ids.slice(0, 10))); await flush();
   expect(h.updates).toBe(updates); expect(h.notifications).toBe(notifications);
   expect(h.read).toHaveBeenCalledTimes(1);
+});
+
+function renewalClock() {
+  const now = { value: 0 };
+  vi.spyOn(accessToken as unknown as { now: () => number }, 'now').mockImplementation(() => now.value);
+  accessToken.accept('synthetic-expiring', 1);
+  return { elapse: () => { now.value = 1000; },
+    expire: () => { now.value = 1000; accessToken.checkAvailability(); },
+    recover: () => accessToken.rotate('synthetic-renewed', 600, accessToken.credentialSnapshot()) };
+}
+it('clears labels before effects and rejects the old scope on the first recovery frame with one subscription', async () => {
+  const clock = renewalClock(); render([id(1)]); await effects();
+  const generation = accessToken.snapshot(), notifications = h.notifications;
+  clock.expire(); expect(h.output.size).toBe(0); expect(h.notifications).toBe(notifications + 1);
+  expect(clock.recover()).toBe(true); expect(h.output.size).toBe(0);
+  expect(accessToken.snapshot()).toBe(generation); expect(h.subscriptions).toBe(1);
+  expect(h.read).toHaveBeenCalledTimes(1); await effects();
+  expect(h.read).toHaveBeenCalledTimes(2); expect(h.output.size).toBe(1);
+});
+it.each([true, false])('aborts old batches before cleanup and ignores recovered late labels (success=%s)', async success => {
+  const clock = renewalClock(), old = deferred(), ids = Array.from({ length: 11 }, (_, i) => id(i));
+  h.read.mockReturnValueOnce(old.promise); render(ids); await effects(); const updates = h.updates;
+  clock.expire(); expect(h.read.mock.calls[0][1]?.aborted).toBe(true);
+  expect(clock.recover()).toBe(true);
+  if (success) old.resolve(rows(ids.slice(0, 10), '旧账号')); else old.reject(Error('old failure'));
+  await flush(); expect(h.updates).toBe(updates); expect(h.read).toHaveBeenCalledTimes(1);
+  await effects(); expect(h.read).toHaveBeenCalledTimes(3); expect([...h.output.values()]).toEqual(rows(ids));
+});
+it.each(['entry', 'completion'] as const)('rechecks label ownership after synchronous expiry recovery at %s', async phase => {
+  const clock = renewalClock(), old = deferred();
+  if (phase === 'completion') h.read.mockReturnValueOnce(old.promise);
+  const stop = accessToken.subscribe(() => { if (!accessToken.isAvailable()) clock.recover(); });
+  try {
+    render([id(1)]); if (phase === 'completion') await effects();
+    clock.elapse(); const updates = h.updates;
+    if (phase === 'entry') await effects(); else { old.resolve(rows([id(1)], '旧账号')); await flush(); }
+    expect(h.updates).toBe(updates); expect(h.output.size).toBe(0);
+    expect(h.read).toHaveBeenCalledTimes(phase === 'entry' ? 0 : 1);
+    await effects(); expect(h.output.size).toBe(1);
+  } finally { stop(); }
+});
+it('keeps completed labels through a healthy rotation without notification or another read', async () => {
+  render([id(1)]); await effects(); const labels = h.output, notifications = h.notifications;
+  expect(accessToken.rotate('synthetic-healthy', 600, accessToken.credentialSnapshot())).toBe(true);
+  render(); await effects(); expect(h.output).toBe(labels); expect(h.notifications).toBe(notifications);
+  expect(h.subscriptions).toBe(1); expect(h.read).toHaveBeenCalledTimes(1);
+});
+it('rejects completed labels when loss and recovery were batched before the next render', async () => {
+  const clock = renewalClock(); render([id(1)]); await effects(); h.rerender = () => {};
+  clock.expire(); clock.recover(); expect(render().size).toBe(0);
+  h.rerender = () => { render(); }; await effects(); expect(h.output.size).toBe(1);
 });

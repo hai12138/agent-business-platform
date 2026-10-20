@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, ContentLayout, Dropdown, Input } from './components';
 import { navigation } from './navigation';
 import { Link, navigate, useLocation } from './router';
@@ -10,24 +10,32 @@ import { accountName } from '../data/account-labels';
 import { useAccountLabels } from './use-account-labels';
 import { beginLogoutRedirect,realAccessEnabled } from '../data/oidc';
 
-type ShellActor={kind:'api';generation:number;session:AccessSession}|{kind:'preview';actor:RecordModel};
+type ShellActor={kind:'api';stamp:string;session:AccessSession}|{kind:'preview';actor:RecordModel};
+const authSnapshot=()=>accessToken.snapshot()+':'+accessToken.availabilitySnapshot();
 export function Icon({ name }: { name: string }) { return <img className="icon" src={'/assets/' + name + '.svg'} alt="" />; }
 export function AppShell({ children, requireVerifiedIdentity = false }: { children: ReactNode; requireVerifiedIdentity?: boolean }) {
   const location = useLocation(); const [search, setSearch] = useState(''); const [menu, setMenu] = useState(false);
   const apiIdentity=realAccessEnabled||requireVerifiedIdentity;
   const actorId=usePreviewActorId();const [actor,setActor]=useState<ShellActor|null>(null);
-  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+  const stamp=useSyncExternalStore(accessToken.subscribe,authSnapshot,authSnapshot);
+  const scopeKey=JSON.stringify([stamp,location,actorId,apiIdentity]),scopeRef=useRef<{key:string}|undefined>(undefined);
+  if(scopeRef.current?.key!==scopeKey)scopeRef.current={key:scopeKey};
+  const scope=scopeRef.current;
   useEffect(()=>{
     let active=true;
     if(apiIdentity){
-      void access.session().then(session=>{if(active&&generation===accessToken.snapshot())setActor({kind:'api',generation,session});})
-        .catch(()=>{if(active&&generation===accessToken.snapshot())setActor(null);});
+      const owns=()=>active&&scopeRef.current===scope&&authSnapshot()===stamp;
+      const current=()=>{if(!owns())return false;const available=accessToken.checkAvailability();return owns()&&available&&!!accessToken.read();};
+      if(!current())return;
+      const credential=accessToken.credentialSnapshot();
+      void access.session().then(session=>{if(current())setActor({kind:'api',stamp,session});})
+        .catch(()=>{if(current()&&credential===accessToken.credentialSnapshot())setActor(null);});
     }else{
       void previewSession.current().then(actor=>{if(active)setActor({kind:'preview',actor});}).catch(()=>{if(active)setActor(null);});
     }
     return()=>{active=false;};
-  },[actorId,location,generation,apiIdentity]);
-  const currentSession=apiIdentity&&actor?.kind==='api'&&actor.generation===generation&&accessToken.read()?actor.session:undefined;
+  },[scope,stamp,apiIdentity]);
+  const currentSession=apiIdentity&&actor?.kind==='api'&&actor.stamp===stamp&&accessToken.isAvailable()&&accessToken.read()?actor.session:undefined;
   const preview=!apiIdentity&&actor?.kind==='preview'&&actor.actor.id===actorId?actor.actor:undefined;
   const humanId=currentSession?.subject_type==='human'?currentSession.subject_id:undefined;
   const labels=useAccountLabels(humanId?[humanId]:[],!!humanId);
