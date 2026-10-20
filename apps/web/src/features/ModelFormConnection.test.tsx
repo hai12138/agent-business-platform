@@ -1,6 +1,6 @@
 import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {afterAll,afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
 import {connectionStatus,readModelConnectionStatuses} from '../data/model-connection-status';
@@ -14,10 +14,13 @@ import {ModelRegistryView} from './ModelRegistryView';
 import {ModelFormConnection,resetConnectionAttemptsForTests,unresolvedModelConnection} from './ModelFormConnection';
 import {initialModelConfiguration} from './model-provider-presets';
 
-const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[]}));
+// The singleton captures this stable clock before imports; later fake-timer installs stay visible.
+const h=vi.hoisted(()=>{const originalNow=Date.now;Date.now=()=>new Date().getTime();return {originalNow,slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[]};});
+const mountedCleanups=new Set<()=>void>();
 vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},
   useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
+  useSyncExternalStore:(_subscribe:unknown,snapshot:()=>unknown)=>snapshot(),
   useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
 }));
 
@@ -55,7 +58,9 @@ function readiness(row:MetadataRecord<ModelConfiguration>,blocked?:'budget'|'pro
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode)]:[]);}
 function render(row=primary){h.cursor=0;h.effects=[];return ModelFormConnection({row,generation:session,dirty:false});}
-function mount(view:ReactNode){void view;const cleanups=h.effects.map(effect=>effect());return ()=>{for(const cleanup of cleanups)cleanup?.();};}
+function mount(view:ReactNode){void view;const cleanups=h.effects.map(effect=>effect());const cleanup=()=>{for(const done of cleanups)done?.();mountedCleanups.delete(cleanup);};mountedCleanups.add(cleanup);return cleanup;}
+function viewWith(patch:Partial<Parameters<typeof ModelFormConnection>[0]>={}){h.cursor=0;h.effects=[];return ModelFormConnection({row:primary,generation:session,dirty:false,...patch});}
+function recover(){const credential=accessToken.credentialSnapshot();vi.setSystemTime(601_000);expect(accessToken.checkAvailability()).toBe(false);expect(accessToken.rotate('synthetic-recovered',600,credential)).toBe(true);}
 function button(node:ReactNode,label='测试连接'){const found=elements(node).find(item=>item.type===Button&&item.props.children===label);if(!found)throw new Error(`missing ${label}`);return found;}
 function click(node:ReactNode,label='测试连接'){(button(node,label).props.onClick as ()=>void)();}
 function activate(node:ReactNode,label='测试连接'){const control=button(node,label);if(control.props.disabled)return 'disabled';(control.props.onClick as ()=>void)();return 'clicked';}
@@ -66,8 +71,9 @@ function route(responses:(path:string,method:string|undefined,body:unknown)=>unk
   return vi.spyOn(platform.http,'request').mockImplementation(async (path,method,body)=>responses(String(path),method,body));
 }
 
-beforeEach(()=>{resetConnectionAttemptsForTests();h.slots=[];h.cursor=0;h.effects=[];accessToken.clear();accessToken.accept('synthetic-connection-flow',600);session=accessToken.snapshot();});
-afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();accessToken.clear();});
+beforeEach(()=>{vi.useFakeTimers({now:0});resetConnectionAttemptsForTests();h.slots=[];h.cursor=0;h.effects=[];accessToken.clear();accessToken.accept('synthetic-connection-flow',600);session=accessToken.snapshot();});
+afterEach(()=>{for(const cleanup of mountedCleanups)cleanup();vi.clearAllTimers();vi.useRealTimers();vi.restoreAllMocks();accessToken.clear();});
+afterAll(()=>{Date.now=h.originalNow;});
 
 it('shows a completed historical unknown without locking the new offer',async()=>{
   const historical=connection(primary,oldTestId);
@@ -720,4 +726,89 @@ it('shows current list/detail facts and time without fabricating capabilities or
   expect(html.match(/>连接测试通过<\/span>/g)).toHaveLength(2);expect(html).toContain('模拟测试通过');expect(html).toContain(new Date(completedAt).toLocaleString());
   expect(elements(metric).find(e=>e.type==='strong')?.props.children).toBe(1);expect(html).toContain('业务调用尚未开放');expect(html).toContain('没有已验证能力');expect(html).not.toContain('✓');
   const preview=renderToStaticMarkup(view(false));expect(preview).toContain('未测试');expect(preview).not.toContain('连接测试通过');expect(preview).not.toContain('模拟测试通过');
+});
+
+
+it('stops polling at expiry and recovers by reading without replaying the attempt',async()=>{
+  const accepted=connection(primary,newTestId,{status:'accepted',completed_at:null,attempt_count:0,code:null});
+  const request=route(path=>path.endsWith('/qualification')?qualification(primary,accepted):quote(primary));
+  const cleanup=mount(render());await flush();expect(vi.getTimerCount()).toBe(1);
+  const reads=request.mock.calls.length;expect(accessToken.rotate('synthetic-rotated',600,accessToken.credentialSnapshot())).toBe(true);
+  render();await flush();expect(request).toHaveBeenCalledTimes(reads);expect(vi.getTimerCount()).toBe(1);
+  vi.setSystemTime(601_000);expect(accessToken.checkAvailability()).toBe(false);expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(3000);expect(request).toHaveBeenCalledTimes(reads);expect(button(render()).props.disabled).toBe(true);
+  expect(accessToken.rotate('synthetic-recovered',600,accessToken.credentialSnapshot())).toBe(true);
+  render();h.effects[2]();await flush();expect(request.mock.calls.length).toBeGreaterThan(reads);expect(posts(request)).toHaveLength(0);cleanup();
+});
+it('rejects a prior offer on the recovery first frame and blocks dirty save while unavailable',async()=>{
+  const request=route(path=>path.endsWith('/qualification')?qualification(primary,null):quote(primary,211,'CNY',new Date(900_000).toISOString()));
+  mount(render());await flush();const old=render();expect(button(old).props.disabled).toBe(false);
+  recover();click(old);expect(posts(request)).toHaveLength(0);expect(button(render()).props.disabled).toBe(true);
+  const save=vi.fn();const dirty=viewWith({dirty:true,onSaveForTest:save});accessToken.invalidate();click(dirty);
+  await flush();expect(save).not.toHaveBeenCalled();expect(posts(request)).toHaveLength(0);
+});
+it.each(['qualification','offer','readiness'] as const)('ignores late %s after expiry and same-Human recovery',async phase=>{
+  const late=deferred<unknown>(),onChanged=vi.fn(),onCredentialState=vi.fn();
+  const request=route(path=>path.endsWith('/'+phase)?late.promise:path.endsWith('/qualification')?qualification(primary,null):Promise.reject(new Error('no offer')));
+  mount(viewWith({onChanged,onCredentialState}));await flush();const reads=request.mock.calls.length;onChanged.mockClear();onCredentialState.mockClear();recover();
+  late.resolve(phase==='qualification'?qualification(primary,null):phase==='offer'?quote(primary):readiness(primary,'budget'));await flush();
+  expect(onChanged).not.toHaveBeenCalled();expect(onCredentialState).not.toHaveBeenCalled();expect(request).toHaveBeenCalledTimes(reads);
+  expect(button(render()).props.disabled).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('已达到批准的费用或次数上限');
+});
+it('rechecks ownership after synchronous qualification and pending callbacks',async()=>{
+  const onChanged=vi.fn(),request=route(path=>path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const first=mount(viewWith({onChanged,onCredentialState:()=>recover()}));await flush();
+  expect(request).toHaveBeenCalledTimes(1);expect(onChanged).not.toHaveBeenCalled();first();h.slots=[];
+  const changed=vi.fn((status?:string)=>{if(status==='pending')accessToken.invalidate();});mount(viewWith({onChanged:changed}));await flush();
+  click(viewWith({onChanged:changed}));await flush();expect(posts(request)).toHaveLength(0);
+  expect(unresolvedModelConnection(qualification(primary,null))).toBeUndefined();
+});
+it('keeps a real HTTP 200 delayed body crossing expiry unknown and locked after recovery and reopening',async()=>{
+  const body=deferred<unknown>(),bodyRead=vi.fn(()=>body.promise);
+  const transport=vi.fn(async(input:RequestInfo|URL)=>String(input).endsWith('/confirm')?Object.assign(new Response('{}',{status:200}),{json:bodyRead}):new Response(JSON.stringify(String(input).endsWith('/qualification')?qualification(primary,null):quote(primary)),{status:200}));
+  const http=new HttpRepository('/api',transport,accessToken),request=vi.spyOn(platform.http,'request').mockImplementation((...args)=>http.request(...args));
+  const cleanup=mount(render());await flush();click(render());await flush();expect(bodyRead).toHaveBeenCalledOnce();const key=idempotencyKey(request);
+  recover();body.resolve(connection(primary,newTestId));await flush();expect(unresolvedModelConnection(qualification(primary,null))).toBe('unknown');
+  cleanup();h.slots=[];mount(render());await flush();expect(button(render()).props.disabled).toBe(true);click(render());await flush();
+  expect(posts(request)).toHaveLength(1);expect(idempotencyKey(request)).toBe(key);expect(renderToStaticMarkup(render())).toContain('本次确认结果待核实');
+});
+it.each([401,403,200])('preserves explicit HTTP %s and exact receipts across healthy rotation',async status=>{
+  const late=deferred<Response>(),accepted=connection(primary,newTestId,{status:'accepted',attempt_count:0,completed_at:null,code:null});
+  const transport=vi.fn(async(input:RequestInfo|URL)=>String(input).endsWith('/confirm')?late.promise:new Response(JSON.stringify(String(input).endsWith('/qualification')?qualification(primary,null):quote(primary)),{status:200}));
+  const http=new HttpRepository('/api',transport,accessToken),request=vi.spyOn(platform.http,'request').mockImplementation((...args)=>http.request(...args));
+  mount(render());await flush();click(render());expect(accessToken.rotate('synthetic-rotated',600,accessToken.credentialSnapshot())).toBe(true);
+  late.resolve(new Response(JSON.stringify(status===200?accepted:{}),{status}));await flush();
+  expect(accessToken.read()).toBe('synthetic-rotated');expect(unresolvedModelConnection(qualification(primary,null))).toBe(status===200?'pending':undefined);
+  expect(renderToStaticMarkup(render())).toContain(status===200?'测试已受理':'当前会话或凭据权限不足');expect(posts(request)).toHaveLength(1);
+});
+it.each(['current','late','callback'] as const)('keeps revoke callback ownership for %s completion',async phase=>{
+  const late=deferred<unknown>(),onRevoked=vi.fn(async()=>{}),onCredentialState=vi.fn((saved:boolean)=>{if(!saved&&phase==='callback')recover();});
+  const request=route((path,method)=>method==='POST'?late.promise:path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const view=()=>viewWith({onCredentialState,onRevoked});mount(view());await flush();
+  const checkbox=elements(view()).find(item=>item.type==='input'&&item.props.type==='checkbox');(checkbox!.props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:true}});
+  click(view(),'确认撤销并删除');if(phase==='late')recover();late.resolve({...credential(primary),registry_revision:11,status:'revoked'});await flush();
+  expect(onCredentialState.mock.calls).toEqual(phase==='late'?[[true]]:[[true],[false]]);expect(onRevoked).toHaveBeenCalledTimes(phase==='current'?1:0);
+  expect(posts(request)).toHaveLength(1);expect(renderToStaticMarkup(view())).toContain(phase==='current'?'API 密钥已撤销并删除存储材料。':'正在核对凭据和测试状态。');
+});
+it('does not save dirty input when availability notification replaces the identity synchronously',async()=>{
+  const save=vi.fn(),view=viewWith({dirty:true,onSaveForTest:save});mount(view);
+  const unsubscribe=accessToken.subscribe(()=>{if(!accessToken.isAvailable())accessToken.accept('synthetic-replacement',600);});
+  try{vi.setSystemTime(601_000);click(view);await flush();expect(save).not.toHaveBeenCalled();expect(accessToken.read()).toBe('synthetic-replacement');}finally{unsubscribe();}
+});
+
+it.each(['qualification','offer'] as const)('bounds an old %s HTTP 401 after healthy rotation without invalidating the current session',async phase=>{
+  const late=deferred<Response>(),transport=vi.fn(async(input:RequestInfo|URL)=>String(input).endsWith('/'+phase)?late.promise:new Response(JSON.stringify(qualification(primary,null)),{status:200}));
+  const http=new HttpRepository('/api',transport,accessToken),request=vi.spyOn(platform.http,'request').mockImplementation((...args)=>http.request(...args));
+  mount(render());await flush();expect(accessToken.rotate('synthetic-rotated',600,accessToken.credentialSnapshot())).toBe(true);
+  late.resolve(new Response('{}',{status:401}));await flush();
+  const html=renderToStaticMarkup(render());expect(html).toContain('登录凭证已更新，请更新测试条件');expect(html).not.toContain('当前会话已失效');
+  expect(accessToken.read()).toBe('synthetic-rotated');expect(request).toHaveBeenCalledTimes(phase==='qualification'?1:2);expect(posts(request)).toHaveLength(0);
+});
+it('stops accepted-confirm callbacks after synchronous expiry while retaining its exact receipt',async()=>{
+  let pending=0;const onChanged=vi.fn((status?:string)=>{if(status==='pending'&&++pending===2)recover();});
+  const accepted=connection(primary,newTestId,{status:'accepted',completed_at:null,attempt_count:0,code:null});
+  const request=route((path,method)=>method==='POST'?accepted:path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  mount(viewWith({onChanged}));await flush();click(viewWith({onChanged}));await flush();
+  expect(unresolvedModelConnection(qualification(primary,null))).toBe('pending');expect(vi.getTimerCount()).toBe(0);expect(posts(request)).toHaveLength(1);
+  expect(renderToStaticMarkup(render())).not.toContain('测试已受理');
 });
