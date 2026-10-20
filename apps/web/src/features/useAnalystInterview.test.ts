@@ -5,13 +5,14 @@ import {HttpRepository} from '../data/http';
 import {ConfiguredAnalystClient} from '../data/model-execution';
 import type {MetadataRecord, ModelConfiguration} from '../data/model-governance';
 import {initialModelConfiguration} from './model-provider-presets';
+import {analystDraftDefinition} from '../data/analyst-workspace';
 import {useAnalystInterview} from './useAnalystInterview';
 
 const h = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0, clock:0,
   effects: [] as (() => void | (() => void))[], cleanups: [] as (() => void)[],
   request: vi.fn(), get: vi.fn(),
-  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), executionStatus:vi.fn(), proposal:vi.fn(), confirm:vi.fn(), cancel:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
+  analyst: {start:vi.fn(), get:vi.fn(), send:vi.fn(), messages:vi.fn(), turn:vi.fn(), executionStatus:vi.fn(), proposal:vi.fn(), confirm:vi.fn(), reject:vi.fn(), bind:vi.fn(), cancel:vi.fn(), readiness:vi.fn(), resources:vi.fn()},
 }));
 vi.mock('../data/access',async original=>{const actual=await original<typeof import('../data/access')>();return {...actual,accessToken:new actual.MemoryAccessToken(()=>h.clock)};});
 vi.mock('react', async original => ({...await original<typeof import('react')>(),
@@ -514,4 +515,63 @@ it('checks synchronous availability replacement before dispatch and before a res
  vi.restoreAllMocks();vi.spyOn(ConfiguredAnalystClient.prototype,'models').mockResolvedValue([row]);await settleReads();
  const conversation=await h.analyst.get(),pending=pendingRead();h.analyst.get.mockReturnValueOnce(pending.promise);window.location.href='https://app.invalid/businesses/new?analyst='+conversation.id;render();await effects();
  const reads=h.get.mock.calls.length;const replace=vi.spyOn(accessToken,'checkAvailability').mockImplementationOnce(()=>{accessToken.clear();return false;});pending.resolve(conversation);await flush();expect(replace).toHaveBeenCalled();expect(h.get).toHaveBeenCalledTimes(reads);expect(render().conversation).toBeUndefined();
+});
+
+const writes=()=>h.request.mock.calls.filter(call=>call[1]==='POST').length;
+async function recoverActions(){expireReadSession();renewReadSession();return settleReads();}
+it.each(['send','read','confirm','reject','continue','cancel','round','bind'] as const)('blocks an unavailable %s action without changing the retained input scope',async action=>{
+ if(action==='bind'){vi.mocked(analystDraftDefinition).mockReturnValue({requirements:[{id:id(991),source_node_id:'node',kind:'business_role'}],workflow:{nodes:[{id:'node'}]}} as never);h.analyst.resources.mockResolvedValue({candidates:[{id:id(992),usable:true}]});}
+ const state=action==='confirm'||action==='reject'||action==='bind'?await proposalPage():action==='cancel'?await reopenUnknown('generating'):action==='round'?await reopenUnknown('failed'):await reopen(action==='continue'?'accepted':'questions');
+ const calls=Object.values(h.analyst).reduce((n,fn)=>n+fn.mock.calls.length,0)+h.request.mock.calls.length;expireReadSession();
+ if(action==='send')await state.send('Synthetic','Keep input');else if(action==='read')await state.readAnalysis();else if(action==='confirm'||action==='reject')await state.decide(action==='confirm');else if(action==='continue')await state.continueAnalysis();else if(action==='cancel')await state.endCurrentTurn();else if(action==='round')await state.startNewRound();else await state.bindRole('node',id(992));
+ expect(Object.values(h.analyst).reduce((n,fn)=>n+fn.mock.calls.length,0)+h.request.mock.calls.length).toBe(calls);expect(render().sessionKey).toBe(state.sessionKey);expect(render().draft).toBe(state.draft);
+});
+it('keeps old setDraft and late read finally from altering the recovered page or its new read',async()=>{
+ const state=await reopen('questions'),first=pendingRead(),second=pendingRead();h.analyst.turn.mockReturnValueOnce(first.promise);const old=state.readAnalysis();await flush();
+ let current=await recoverActions();expect(current.busy).toBe(false);const draft=current.draft;state.setDraft({...draft!,name:'Obsolete save'});expect(render().draft).toBe(draft);
+ h.analyst.turn.mockReturnValueOnce(second.promise);const active=current.readAnalysis();await flush();first.resolve({...state.turn,status:'failed'});await old;current=render();expect(current.busy).toBe(true);expect(current.reading).toBe(true);expect(current.turn?.status).toBe('questions');
+ second.resolve(state.turn);await active;expect(render().busy).toBe(false);expect(writes()).toBe(0);
+});
+it('keeps a start without an identifier locked through recovery and a late failure',async()=>{
+ const state=await mount(),pending=pendingRead();h.analyst.start.mockReturnValueOnce(pending.promise);const sending=state.send('Synthetic','Original description');await flush();
+ let current=await recoverActions();expect(current.busy).toBe(false);expect(current.sendBlocked).toBe(true);expect(await current.send('Changed','Different text')).toBe(false);expect(h.analyst.start).toHaveBeenCalledOnce();
+ pending.reject(new DataError('network','Unknown start'));expect(await sending).toBe(false);current=render();expect(current.sendBlocked).toBe(true);await current.readAnalysis();await settleReads();expect(h.analyst.start).toHaveBeenCalledOnce();expect(writes()).toBe(0);
+});
+it('retains a known start before the following Business GET can lose authentication',async()=>{
+ const state=await mount(),pending=pendingRead();h.get.mockReturnValueOnce(pending.promise);const sending=state.send('Synthetic','Original description');await flush();
+ expect(render().conversation?.id).toBe((await h.analyst.get()).id);expect(window.location.search).toContain('analyst=');await recoverActions();pending.reject(new DataError('network','Old GET'));expect(await sending).toBe(false);expect(h.analyst.start).toHaveBeenCalledOnce();expect(h.analyst.send).not.toHaveBeenCalled();expect(writes()).toBe(0);
+});
+it.each([false,true])('releases an unknown send only for its exact read-back key (matching=%s)',async matching=>{
+ const state=await reopen('questions'),pending=pendingRead();h.analyst.send.mockReturnValueOnce(pending.promise);const sending=state.send('Synthetic','Original text');await flush();const key=h.analyst.send.mock.calls.at(-1)![3];
+ let current=await recoverActions();expect(current.busy).toBe(false);expect(current.sendBlocked).toBe(true);expect(await current.send('Changed','Changed text')).toBe(false);
+ const candidate={...state.turn,id:id(995),status:'questions',request:{idempotency_key:matching?key:'different-key'}};h.analyst.messages.mockResolvedValue([{id:id(996),role:'user',turn_id:candidate.id,text:'Accepted input'}]);h.analyst.turn.mockResolvedValue(candidate);
+ await current.readAnalysis();current=render();expect(current.sendBlocked).toBe(!matching);expect(writes()).toBe(0);expect(h.analyst.send.mock.calls.at(-1)![3]).toBe(key);
+ pending.resolve(candidate);expect(await sending).toBe(false);expect(render().sendBlocked).toBe(!matching);
+});
+it.each(['pending','other proposal','stale draft','matching'] as const)('retains an unknown confirmation until exact matching facts: %s',async result=>{
+ const state=await proposalPage(),pending=pendingRead();h.analyst.confirm.mockReturnValueOnce(pending.promise);const confirming=state.decide(true);await flush();let current=await recoverActions();expect(current.busy).toBe(false);expect(await current.decide(true)).toBe(false);
+ const proposal={...state.proposal,status:result==='pending'?'pending':'confirmed',id:result==='other proposal'?id(998):state.proposal!.id};h.analyst.proposal.mockResolvedValue(proposal);h.get.mockResolvedValue({...state.draft,revision:result==='stale draft'?1:2});
+ await current.readAnalysis();current=render();expect(current.sendBlocked).toBe(result!=='matching');expect(h.analyst.confirm).toHaveBeenCalledOnce();
+ pending.resolve({business_revision:2});expect(await confirming).toBe(false);expect(render().sendBlocked).toBe(result!=='matching');expect(writes()).toBe(0);
+});
+it.each(['send','continue'] as const)('records %s invocation at onDispatch and retains its unknown lock after recovery reads',async action=>{
+ const state=await reopen(action==='send'?'questions':'accepted'),pending=pendingRead();
+ const retained={...state.turn,revision:1,request:{expected_conversation_revision:1,expected_business_revision:1,idempotency_key:'synthetic-existing',text:'Synthetic'},input_hash:'a'.repeat(64),message_id:id(997),evidence_kind:'test_adapter',questions:[],proposal_id:null,result_hash:null,trace_id:id(999),created_at:stamp,updated_at:stamp};
+ h.request.mockImplementation(async(path,method)=>method==='POST'?pending.promise:path.includes('/turns/')?retained:q);
+ const acting=action==='send'?state.send('Synthetic','Original text'):state.continueAnalysis();await flush();expect(writes()).toBe(1);expect(render().canContinue).toBe(false);h.analyst.turn.mockResolvedValue({...state.turn,status:'accepted'});
+ let current=await recoverActions();expect(current.busy).toBe(false);await current.readAnalysis();current=render();expect(current.canContinue).toBe(false);expect(current.sendBlocked).toBe(true);await current.continueAnalysis();expect(writes()).toBe(1);
+ pending.reject(new HttpResponseError(403,'permission','Old refusal'));await acting;expect(render().canContinue).toBe(false);expect(writes()).toBe(1);
+});
+it.each([403,401,'success'] as const)('keeps a healthy rotation outcome %s on the original invocation path',async outcome=>{
+ const state=await reopen('questions');h.request.mockImplementation(async(_path,method,body)=>{if(method!=='POST')return q;renewReadSession();if(outcome!=='success')throw new HttpResponseError(outcome,'permission','Synthetic refusal');return body;});
+ expect(await state.send('Synthetic','Original text')).toBe(true);expect(writes()).toBe(1);let current=render();expect(current.dispatchIssue).toBe(outcome!=='success');
+ h.analyst.turn.mockResolvedValue({...current.turn,status:'accepted',execution_kind:undefined,job:null});await current.readAnalysis();current=render();expect(current.canContinue).toBe(outcome===403);expect(writes()).toBe(1);
+});
+
+it.each(['start','send','confirm'] as const)('retains an old credential 401 as an unknown %s write after healthy rotation',async action=>{
+ const state=action==='start'?await mount():action==='confirm'?await proposalPage():await reopen('questions');
+ h.analyst[action].mockImplementationOnce(async()=>{renewReadSession();throw new HttpResponseError(401,'permission','Old credential');});
+ if(action==='confirm')await state.decide(true);else await state.send('Synthetic','Original input');let current=render();expect(current.sendBlocked).toBe(true);
+ await current.readAnalysis();current=render();expect(current.sendBlocked).toBe(true);const calls=h.analyst[action].mock.calls.length;
+ if(action==='confirm')expect(await current.decide(true)).toBe(false);else expect(await current.send('Changed','Changed input')).toBe(false);expect(h.analyst[action]).toHaveBeenCalledTimes(calls);expect(writes()).toBe(0);
 });

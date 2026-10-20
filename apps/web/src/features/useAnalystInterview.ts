@@ -57,6 +57,9 @@ function invocationFailure(reason: unknown): string {
   return '说明已保存，但尚未确认模型调用结果。请读取分析状态或检查模型配置；不会重复发送本轮调用。';
 }
 
+type AnalystOperation={id:string|null;epoch:number;availability:number;generation:number};
+type AnalystWrite={kind:'start'|'send'|'confirm'|'invoke';conversation?:string;business?:string;turn?:string;proposal?:string;base?:number;revision?:number;key?:string};
+
 /** HTTP only accepts Human input; delivery is independently owned by the selected repository. */
 export function useAnalystInterview() {
   const location = useLocation();
@@ -92,8 +95,8 @@ export function useAnalystInterview() {
   const modelRef=useRef(modelTarget);modelRef.current=modelTarget;
   const mounted=useRef(true);
   const currentBusiness=(id:string|null,epoch=routeEpoch)=>routeScope.current.epoch===epoch&&mounted.current&&accessToken.snapshot()===generation&&window.location.pathname==='/businesses/new'&&new URL(window.location.href).searchParams.get('analyst')===id;
-  const readOwner=(id:string|null)=>currentBusiness(id)&&(!api||accessToken.availabilitySnapshot()===availability);
-  const currentRead=(id:string|null)=>readOwner(id)&&(!api||accessToken.checkAvailability()&&readOwner(id)&&accessToken.isAvailable()&&!!accessToken.read());
+  const readOwner=(id:string|null,epoch=routeEpoch)=>currentBusiness(id,epoch)&&(!api||accessToken.availabilitySnapshot()===availability);
+  const currentRead=(id:string|null,epoch=routeEpoch)=>readOwner(id,epoch)&&(!api||accessToken.checkAvailability()&&readOwner(id,epoch)&&accessToken.isAvailable()&&!!accessToken.read());
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   useEffect(()=>{
     if(!api)return;
@@ -125,7 +128,29 @@ export function useAnalystInterview() {
   const startKey = useRef(crypto.randomUUID());
   const pendingInput = useRef<{ intent: string; key: string } | undefined>(undefined);
   const confirmation = useRef<{ intent: string; key: string } | undefined>(undefined);
-  const sendLock=useRef(false),sendOperation=useRef<symbol|undefined>(undefined);
+  const sendLock=useRef(false),sendOperation=useRef<AnalystOperation|undefined>(undefined);
+  const pendingWrite=useRef<AnalystWrite|undefined>(undefined);
+  const beginOperation=()=>{const operation={id:identifier,epoch:routeEpoch,availability,generation};sendOperation.current=operation;sendLock.current=true;return operation;};
+  const currentOperation=(operation:AnalystOperation)=>sendOperation.current===operation&&currentRead(operation.id,operation.epoch)&&sendOperation.current===operation;
+  const finishOperation=(operation:AnalystOperation)=>{if(currentOperation(operation)){sendOperation.current=undefined;sendLock.current=false;setBusy(false);setReading(false);}};
+  useEffect(()=>{
+    const pause=()=>{const operation=sendOperation.current;if(operation&&(operation.availability!==accessToken.availabilitySnapshot()||operation.generation!==accessToken.snapshot()||!accessToken.isAvailable())){
+      sendOperation.current=undefined;sendLock.current=false;setBusy(false);setReading(false);if(pendingWrite.current)setReadIssue(true);
+    }};
+    const unsubscribe=accessToken.subscribe(pause);pause();return unsubscribe;
+  },[]);
+  function reconcileWrite(retained:AnalystConversation,last:AnalystTurn|undefined,business:RecordModel,nextProposal?:AnalystProposal,evidence?:AnalystExecutionStatus){
+    const write=pendingWrite.current;if(!write||!last||write.conversation!==retained.id||write.business!==business.id||last.conversation_id!==retained.id||last.business_id!==business.id||last.owner_id!==retained.owner_id)return false;
+    if(write.kind==='send'){if(last.request?.idempotency_key!==write.key)return false;pendingInput.current=undefined;}
+    else if(write.kind==='confirm'){
+      if(last.id!==write.turn||!nextProposal||nextProposal.id!==write.proposal||nextProposal.base_revision!==write.base||nextProposal.status!=='confirmed'||business.revision<=(write.revision??Infinity))return false;
+      requireMatchingDraft(retained,last,business,nextProposal);confirmation.current=undefined;
+    }else if(write.kind==='invoke'){
+      if(last.id!==write.turn||last.status!=='cancelled'&&(pendingTurn(last)||stopsPolling(evidence)||last.execution_kind==='provider_execution'&&!evidence))return false;
+    }else return false;
+    pendingWrite.current=undefined;return true;
+  }
+  const explicitWriteRefusal=(reason:unknown,credential:number)=>reason instanceof HttpResponseError&&[400,401,403,404,409,422].includes(reason.status)&&(reason.status!==401||credential===accessToken.credentialSnapshot());
 
   useEffect(() => {
     if (retainedEpoch.current===routeEpoch&&scopeGeneration===generation&&(!conversation||conversation.id===identifier)) return;
@@ -134,7 +159,7 @@ export function useAnalystInterview() {
     setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
     setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;setBusy(false);
     setLoading(!!identifier);setEndRequested(false);setReleasedHistoricalTurn(undefined);setReading(false);setReadFeedback(undefined);readSequence.current=0;pendingInput.current=undefined;confirmation.current=undefined;
-    sendLock.current=false;sendOperation.current=undefined;startKey.current=crypto.randomUUID();
+    sendLock.current=false;sendOperation.current=undefined;pendingWrite.current=undefined;startKey.current=crypto.randomUUID();
   }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
 
   const restoreAvailability=useRef(availability);
@@ -157,10 +182,11 @@ export function useAnalystInterview() {
           const last = input ? await analyst.turn(retained, input.turn_id) : undefined;
           if (current()) {
             setScopeGeneration(generation);setConversation(retained);setDraft(business);setMessages(history);setTurn(last);
+            reconcileWrite(retained,last,business);
             // A successful background read is not proof that an outstanding write completed.
-            if(!pendingInput.current&&!confirmation.current&&!dispatchIssue&&!endRequested){setReadIssue(false);setError('');}
+            if(!pendingWrite.current&&!pendingInput.current&&!confirmation.current&&!dispatchIssue&&!endRequested){setReadIssue(false);setError('');}
             if(last?.execution_kind==='provider_execution'){
-              try{const evidence=await analyst.executionStatus(retained,last);if(current()){setExecutionStatus(evidence);setPollingPaused(stopsPolling(evidence)||!!observation.current?.paused);}}
+              try{const evidence=await analyst.executionStatus(retained,last);if(current()){if(reconcileWrite(retained,last,business,undefined,evidence))setReadIssue(false);setExecutionStatus(evidence);setPollingPaused(stopsPolling(evidence)||!!observation.current?.paused);}}
               catch(reason){if(current()){setPollingPaused(true);setReadIssue(true);setError(failure(reason));}}
             }
           }
@@ -202,7 +228,8 @@ export function useAnalystInterview() {
         if(stopsPolling(evidence)){setTurn(retained);setExecutionStatus(evidence);pause();return;}
         const history=!pendingTurn(retained)?await analyst.messages(conversation):undefined;
         if(!valid())return;
-        setReadIssue(false);setTurn(retained);setExecutionStatus(evidence);if(history)setMessages(history);
+        if(draft)reconcileWrite(conversation,retained,draft,undefined,evidence);
+        if(!pendingWrite.current)setReadIssue(false);setTurn(retained);setExecutionStatus(evidence);if(history)setMessages(history);
         if(pendingTurn(retained))timer=setTimeout(()=>{void refresh();},nextDelay());
         else {clearTimeout(deadlineTimer);setPollingPaused(false);}
       }catch(reason){if(current()){pause();setReadIssue(true);setError(failure(reason));}}
@@ -217,7 +244,7 @@ export function useAnalystInterview() {
     let active=true;const currentReadResult=()=>active&&currentRead(identifier);
     if (currentReadResult()&&scopeGeneration===generation&&conversation?.id===identifier&&conversation&&turn?.proposal_id) {
       void analyst.proposal(conversation, turn).then(value => {
-        if (currentReadResult()) setProposal(value);
+        if (currentReadResult()){if(draft&&reconcileWrite(conversation,turn,draft,value,executionStatus))setReadIssue(false);setProposal(value);}
       }).catch(reason => { if (currentReadResult()){setReadIssue(true);setError(failure(reason));} });
     }
     return () => { active = false; };
@@ -240,175 +267,193 @@ export function useAnalystInterview() {
   }, [conversation,draft?.revision,generation,identifier,readVersion,availability,routeEpoch]);
 
   async function send(name: string, text: string) {
-    if (unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
-    const operation=Symbol('analyst-send');sendOperation.current=operation;sendLock.current=true;
-    let recorded=false;
-    setBusy(true); setError('');
-    let activeId=identifier,activeEpoch=routeEpoch;
-    const current=()=>currentBusiness(activeId,activeEpoch)&&(!api||modelRef.current===modelTarget);
+    if (!currentRead(identifier)||pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
+    const operation=beginOperation();let recorded=false;
+    setBusy(true);setError('');
+    const current=()=>currentOperation(operation)&&(!api||modelRef.current===modelTarget);
     try {
       if(api){
         if(!model)throw new Error('请先选择已经完成连接测试的业务分析模型。');
-        const q=await configured.qualification(model);
-        if(!current())return false;
-        setModelQualification(q);
+        const q=await configured.qualification(model);if(!current())return false;setModelQualification(q);
         if(!q.runtime_eligible)throw new Error(modelExecutionMessage(q));
       }
-      const retained = conversation ?? await analyst.start({ name, goal: text, channel: 'web', idempotency_key: startKey.current });
-      const business = draft ?? await platform.get('businesses', retained.business_id);
-      if(!current())return false;
-      setConversation(retained); setDraft(business);
-      if (!conversation) {
+      let retained=conversation;
+      if(!retained){
+        pendingWrite.current={kind:'start',key:startKey.current};const credential=accessToken.credentialSnapshot();
+        try{retained=await analyst.start({name,goal:text,channel:'web',idempotency_key:startKey.current});}
+        catch(reason){if(current()&&explicitWriteRefusal(reason,credential))pendingWrite.current=undefined;throw reason;}
+        if(!current())return false;pendingWrite.current=undefined;setConversation(retained);
         const target='/businesses/new?analyst='+encodeURIComponent(retained.id)+(api?'&model='+encodeURIComponent(modelId):'');
-        // This navigation belongs to this start operation; external navigation always advances the epoch.
-        activeEpoch=routeScope.current.epoch+1;
-        routeScope.current={key:generation+':'+target,epoch:activeEpoch};retainedEpoch.current=activeEpoch;
-        activeId=retained.id;navigate(target,true);
+        operation.epoch=routeScope.current.epoch+1;operation.id=retained.id;
+        routeScope.current={key:generation+':'+target,epoch:operation.epoch};retainedEpoch.current=operation.epoch;navigate(target,true);
       }
-      const intent = JSON.stringify([retained.id, retained.revision, business.revision, text]);
-      if (pendingInput.current?.intent !== intent) pendingInput.current = { intent, key: crypto.randomUUID() };
-      const accepted = await analyst.send(retained, business.revision, text, pendingInput.current.key);
-      if(!current())return false;
+      const business=draft??await platform.get('businesses',retained.business_id);if(!current())return false;setDraft(business);
+      const intent=JSON.stringify([retained.id,retained.revision,business.revision,text]);
+      if(pendingInput.current?.intent!==intent)pendingInput.current={intent,key:crypto.randomUUID()};
+      pendingWrite.current={kind:'send',conversation:retained.id,business:business.id,key:pendingInput.current.key};
+      let accepted:AnalystTurn;const credential=accessToken.credentialSnapshot();
+      try{accepted=await analyst.send(retained,business.revision,text,pendingInput.current.key);}
+      catch(reason){if(current()&&explicitWriteRefusal(reason,credential))pendingWrite.current=undefined;throw reason;}
+      if(!current())return false;pendingWrite.current=undefined;
       recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setReleasedHistoricalTurn(undefined);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;
-      const history=await analyst.messages(retained);
-      if(!current())return false;
-      setMessages(history);
-      pendingInput.current = undefined;
+      const history=await analyst.messages(retained);if(!current())return false;setMessages(history);pendingInput.current=undefined;
       if(api&&model){
         let submitted=false;
-        try{await configured.invoke(model,retained,accepted,current,()=>{submitted=true;});if(current())setInvocationSent(true);}
-        catch(reason){if(current()){setNotDispatched(explicitInvokeRefusal(submitted,reason));if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
+        try{
+          await configured.invoke(model,retained,accepted,current,()=>{
+            if(!current())throw new DataError('permission','会话已变化，本次调用未发出');
+            submitted=true;pendingWrite.current={kind:'invoke',conversation:retained.id,business:business.id,turn:accepted.id};setInvocationSent(true);
+          });
+          if(current()){pendingWrite.current=undefined;setInvocationSent(true);}
+        }catch(reason){if(current()){
+          const refused=explicitInvokeRefusal(submitted,reason);if(refused)pendingWrite.current=undefined;
+          setNotDispatched(refused);if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));
+        }}
       }
       return current();
-    } catch (reason) { if(current()){setError(failure(reason));if(recorded)setReadIssue(true);}return false; }
-    finally { if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(activeId,activeEpoch))setBusy(false);} }
+    }catch(reason){if(current()){setError(failure(reason));if(recorded||pendingWrite.current)setReadIssue(true);}return false;}
+    finally{finishOperation(operation);}
   }
 
   async function readAnalysis(){
-    if(busy||sendLock.current)return;
+    if(!currentRead(identifier)||busy||sendLock.current)return;
     if(!conversation||!turn){setReadVersion(value=>value+1);return;}
-    const operation=Symbol('analyst-read');sendOperation.current=operation;sendLock.current=true;
+    const operation=beginOperation();
     const sequence=++readSequence.current;
     setBusy(true);setReading(true);setReadFeedback(undefined);setPollingPaused(true);if(observation.current)observation.current.paused=true;
     try{
-      const retained=await analyst.turn(conversation,turn.id);
-      if(!currentBusiness(conversation.id))return;
+      let selected=turn.id;
+      if(pendingWrite.current?.kind==='send'){
+        const history=await analyst.messages(conversation);if(!currentOperation(operation))return;
+        selected=history.slice().reverse().find(message=>message.role==='user')?.turn_id??selected;
+      }
+      const retained=await analyst.turn(conversation,selected);
+      if(!currentOperation(operation))return;
       const evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
-      if(!currentBusiness(conversation.id))return;
+      if(!currentOperation(operation))return;
       const [history,business,nextProposal]=await Promise.all([
         analyst.messages(conversation),platform.get('businesses',conversation.business_id),
         retained.proposal_id?analyst.proposal(conversation,retained):Promise.resolve(undefined),
       ]);
-      if(!currentBusiness(conversation.id))return;
+      if(!currentOperation(operation))return;
       requireMatchingDraft(conversation,retained,business,nextProposal);
+      reconcileWrite(conversation,retained,business,nextProposal,evidence);
       setTurn(retained);setExecutionStatus(evidence);setMessages(history);setDraft(business);setProposal(nextProposal);setReadIssue(false);setError('');
       setReadFeedback({turnId:retained.id,sequence,message:readResult(retained,evidence,nextProposal)});
       if(retained.status==='cancelled')setEndRequested(false);
-      if(nextProposal?.status==='confirmed')confirmation.current=undefined;
+      if(!pendingWrite.current&&nextProposal?.status==='confirmed')confirmation.current=undefined;
       if(!pendingTurn(retained)&&!stopsPolling(evidence))setPollingPaused(false);
       if(notDispatched&&retained.status==='accepted'&&retained.execution_kind===undefined&&retained.job===null){setDispatchIssue(false);setNotDispatched(false);setInvocationSent(false);}
       else if(retained.status!=='accepted')setDispatchIssue(false);
-    }catch(reason){if(currentBusiness(conversation.id)){const message=failure(reason);setReadIssue(true);setError(message);setReadFeedback({turnId:turn.id,sequence,message:'读取未完成：'+message});}}
-    finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id)){setBusy(false);setReading(false);}}}
+    }catch(reason){if(currentOperation(operation)){const message=failure(reason);setReadIssue(true);setError(message);setReadFeedback({turnId:turn.id,sequence,message:'读取未完成：'+message});}}
+    finally{finishOperation(operation);}
   }
 
   async function endCurrentTurn(){
-    if(!canEndTurn||sendLock.current||!conversation||!turn)return false;
-    const operation=Symbol('analyst-end');sendOperation.current=operation;sendLock.current=true;
+    if(!currentRead(identifier)||pendingWrite.current&&pendingWrite.current.kind!=='invoke'||!canEndTurn||sendLock.current||!conversation||!turn)return false;
+    const operation=beginOperation();
     setBusy(true);setEndRequested(true);setError('');setPollingPaused(true);if(observation.current)observation.current.paused=true;
     try{
       await analyst.cancel(conversation,turn);
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
       const retained=await analyst.turn(conversation,turn.id);
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
       if(retained.id!==turn.id||retained.status!=='cancelled'||retained.revision<=turn.revision)throw new DataError('conflict','尚未确认本轮已经结束；请读取分析状态，不会重复提交结束请求。');
       const evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
+      if(draft)reconcileWrite(conversation,retained,draft,undefined,evidence);
       setTurn(retained);setExecutionStatus(evidence);setEndRequested(false);setReadIssue(false);setDispatchIssue(false);setError('');
       return true;
-    }catch(reason){if(currentBusiness(conversation.id)){setReadIssue(true);setError('尚未确认本轮已经结束；'+failure(reason)+' 请读取分析状态，不会重复提交结束请求。');}return false;}
-    finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id))setBusy(false);}}
+    }catch(reason){if(currentOperation(operation)){setReadIssue(true);setError('尚未确认本轮已经结束；'+failure(reason)+' 请读取分析状态，不会重复提交结束请求。');}return false;}
+    finally{finishOperation(operation);}
   }
 
   async function startNewRound(){
-    if(!canStartNewRound||sendLock.current||!conversation||!turn)return false;
-    const operation=Symbol('analyst-new-round');sendOperation.current=operation;sendLock.current=true;setBusy(true);setError('');
+    if(!currentRead(identifier)||pendingWrite.current&&pendingWrite.current.kind!=='invoke'||!canStartNewRound||sendLock.current||!conversation||!turn)return false;
+    const operation=beginOperation();setBusy(true);setError('');
     try{
       const retained=await analyst.turn(conversation,turn.id);
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
       if(retained.id!==turn.id||retained.revision!==turn.revision||retained.status!=='failed'||retained.execution_kind!=='provider_execution')throw new DataError('conflict','旧轮状态已经变化，请读取分析状态。');
       const evidence=await analyst.executionStatus(conversation,retained);
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
       if(evidence.turn_id!==retained.id||evidence.turn_revision!==retained.revision||evidence.execution_state!=='unknown'||!evidence.completed_at)throw new DataError('conflict','尚未确认旧轮的未知回执，请读取分析状态。');
+      if(pendingWrite.current?.kind==='invoke'&&pendingWrite.current.turn===retained.id)pendingWrite.current=undefined;
       // This Human acknowledgement changes only the composer gate, never the Turn or ledger.
       setTurn(retained);setExecutionStatus(evidence);setReleasedHistoricalTurn({id:retained.id,revision:retained.revision});setDispatchIssue(false);setReadIssue(false);setPollingPaused(true);setError('');
       return true;
-    }catch(reason){if(currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason));}return false;}
-    finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id))setBusy(false);}}
+    }catch(reason){if(currentOperation(operation)){setReadIssue(true);setError(failure(reason));}return false;}
+    finally{finishOperation(operation);}
   }
 
   async function continueAnalysis(){
-    if(busy||sendLock.current||!api||!model||!modelQualification?.runtime_eligible||!conversation||conversation.status!=='active'||turn?.status!=='accepted'||dispatchIssue||readIssue||invocationSent)return;
-    const operation=Symbol('analyst-continue');sendOperation.current=operation;sendLock.current=true;setNotDispatched(false);setBusy(true);setError('');
-    const current=()=>currentBusiness(conversation.id)&&modelRef.current===modelTarget;
+    if(!currentRead(identifier)||pendingWrite.current||busy||sendLock.current||!api||!model||!modelQualification?.runtime_eligible||!conversation||conversation.status!=='active'||turn?.status!=='accepted'||dispatchIssue||readIssue||invocationSent)return;
+    const operation=beginOperation();setNotDispatched(false);setBusy(true);setError('');
+    const current=()=>currentOperation(operation)&&modelRef.current===modelTarget;
     let submitted=false;
-    try{await configured.continueAccepted(model,conversation,turn,current,()=>{submitted=true;});if(current()){setInvocationSent(true);setReadIssue(false);observation.current=undefined;setPollingPaused(false);}}
-    catch(reason){if(current()){setNotDispatched(explicitInvokeRefusal(submitted,reason));if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
-    finally{if(sendOperation.current===operation){sendOperation.current=undefined;sendLock.current=false;if(currentBusiness(conversation.id))setBusy(false);}}
+    try{await configured.continueAccepted(model,conversation,turn,current,()=>{
+      if(!current())throw new DataError('permission','会话已变化，本次调用未发出');
+      submitted=true;pendingWrite.current={kind:'invoke',conversation:conversation.id,business:conversation.business_id,turn:turn.id};setInvocationSent(true);
+    });if(current()){pendingWrite.current=undefined;setInvocationSent(true);setReadIssue(false);observation.current=undefined;setPollingPaused(false);}}
+    catch(reason){if(current()){const refused=explicitInvokeRefusal(submitted,reason);if(refused)pendingWrite.current=undefined;setNotDispatched(refused);if(submitted)setDispatchIssue(true);else setReadIssue(true);setError(submitted?invocationFailure(reason):'尚未开始本轮调用；'+failure(reason));}}
+    finally{finishOperation(operation);}
   }
 
   async function decide(accept: boolean) {
-    if (busy || readIssue || !conversation || !turn || !proposal || !draft) return false;
-    setBusy(true); setError('');
+    if (!currentRead(identifier)||pendingWrite.current||sendLock.current||busy || readIssue || !conversation || !turn || !proposal || !draft) return false;
+    const operation=beginOperation();setBusy(true);setError('');
     try {
       if (accept) {
         const intent = JSON.stringify([conversation.id, turn.id, proposal.id, draft.revision]);
         if (confirmation.current?.intent !== intent) confirmation.current = { intent, key: crypto.randomUUID() };
-        await analyst.confirm(conversation, turn, proposal, draft.revision, confirmation.current.key);
-        if(!currentBusiness(conversation.id))return false;
+        pendingWrite.current={kind:'confirm',conversation:conversation.id,business:draft.id,turn:turn.id,proposal:proposal.id,base:proposal.base_revision,revision:draft.revision,key:confirmation.current.key};const credential=accessToken.credentialSnapshot();
+        try{await analyst.confirm(conversation,turn,proposal,draft.revision,confirmation.current.key);}
+        catch(reason){if(currentOperation(operation)&&explicitWriteRefusal(reason,credential)){pendingWrite.current=undefined;confirmation.current=undefined;}throw reason;}
+        if(!currentOperation(operation))return false;
         const saved=await platform.get('businesses', conversation.business_id);
-        if(!currentBusiness(conversation.id))return false;
+        if(!currentOperation(operation))return false;
         const confirmed=await analyst.proposal(conversation, turn);
-        if(!currentBusiness(conversation.id))return false;
+        if(!currentOperation(operation))return false;
         requireMatchingDraft(conversation,turn,saved,confirmed);
+        if(!reconcileWrite(conversation,turn,saved,confirmed))throw new DataError('conflict','尚未读到本次确认对应的提案和草稿，请重新读取');
         setDraft(saved);setProposal(confirmed);
-        confirmation.current = undefined;
       } else {
         const rejected=await analyst.reject(conversation, turn, proposal, draft.revision);
-        if(!currentBusiness(conversation.id))return false;
+        if(!currentOperation(operation))return false;
         setProposal(rejected);
       }
       return true;
-    } catch (reason) { if(currentBusiness(conversation.id)){setReadIssue(true);setError(failure(reason)+' 请读取分析状态以核对提案和草稿；不会自动重复确认。');} return false; }
-    finally { if(currentBusiness(conversation.id))setBusy(false); }
+    } catch (reason) { if(currentOperation(operation)){setReadIssue(true);setError(failure(reason)+' 请读取分析状态以核对提案和草稿；不会自动重复确认。');} return false; }
+    finally{finishOperation(operation);}
   }
 
   async function bindRole(nodeId: string, resourceId: string) {
-    if (busy || !conversation || conversation.status!=='active' || !draft) return false;
-    setBusy(true); setError('');
+    if (!currentRead(identifier)||pendingWrite.current||sendLock.current||busy || !conversation || conversation.status!=='active' || !draft) return false;
+    const operation=beginOperation();setBusy(true);setError('');
     try {
       const need = analystDraftDefinition(draft).requirements.find(item => item.source_node_id === nodeId && item.kind === 'business_role');
       const resource = roles.find(item => item.id === resourceId);
       if (!need || !resource?.usable || !analystDraftDefinition(draft).workflow?.nodes.some(node=>node.id===nodeId)) throw new Error('请重新读取当前节点的资源需求和角色候选');
       await analyst.bind(conversation, draft.revision, need.id, resource);
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
       const saved=await platform.get('businesses', conversation.business_id);
-      if(!currentBusiness(conversation.id))return false;
+      if(!currentOperation(operation))return false;
       setDraft(saved);
       return true;
-    } catch (reason) { if(currentBusiness(conversation.id))setError(failure(reason)); return false; }
-    finally { if(currentBusiness(conversation.id))setBusy(false); }
+    } catch (reason) { if(currentOperation(operation))setError(failure(reason)); return false; }
+    finally{finishOperation(operation);}
   }
 
   const scoped=!routeNeedsRestore&&scopeGeneration===generation&&(!conversation||conversation.id===identifier);
   const historicalRoundReleased=!!(scoped&&turn?.status==='failed'&&executionStatus?.execution_state==='unknown'&&releasedHistoricalTurn?.id===turn.id&&releasedHistoricalTurn.revision===turn.revision);
   const unresolvedCurrentTurn=unresolvedTurn(turn,executionStatus)&&!historicalRoundReleased;
   const waiting=scoped&&!!turn&&(pendingTurn(turn)||unresolvedCurrentTurn);
-  const canEndTurn=scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
-  const canStartNewRound=scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
-  const canContinue=scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
-  return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft,messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
+  const operational=!api||accessToken.isAvailable()&&!!accessToken.read();
+  const canEndTurn=operational&&scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
+  const canStartNewRound=operational&&scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
+  const canContinue=operational&&!pendingWrite.current&&scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
+  return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft:(value:Parameters<typeof setDraft>[0])=>{if(currentRead(identifier))setDraft(value);},messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
     sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,reading:scoped&&reading,readFeedback:scoped&&readFeedback?.turnId===turn?.id?readFeedback:undefined,readAnalysis,waiting,canContinue,continueAnalysis,canEndTurn,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
     inputBlocked:conversation?.status==='archived'||busy||loading||!scoped||!!identifier&&!conversation,
-    sendBlocked:unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
+    sendBlocked:!operational||!!pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
 }
