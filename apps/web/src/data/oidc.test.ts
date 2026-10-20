@@ -1,8 +1,10 @@
-import { expect,it,vi } from 'vitest';
+import { afterEach,expect,it,vi } from 'vitest';
 import { AccessService,MemoryAccessToken } from './access';
 import { OidcLogin } from './oidc';
 const config={issuer:'https://identity.example/realms/company',clientId:'platform-web',redirectUri:'https://platform.example/login'};
 const subject='e58e07e9-3097-4526-a888-1eccd6e6c406';
+const logins:OidcLogin[]=[];
+afterEach(()=>{for(const login of logins.splice(0))login.cancel();});
 function storage(){const values=new Map<string,string>();return {values,getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);},removeItem:(key:string)=>{values.delete(key);}};}
 it('completes a PKCE redirect into a verified platform session without persisting tokens',async()=>{
   const saved=storage();const token=new MemoryAccessToken();
@@ -39,7 +41,7 @@ it('rejects aged PKCE attempts and insecure non-loopback configuration before se
 
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function callback(start:string){return config.redirectUri+'?'+new URLSearchParams({code:'synthetic-code',state:new URL(start).searchParams.get('state')!,iss:config.issuer});}
-function fixture(){const saved=storage(),token=new MemoryAccessToken(),transport=vi.fn<typeof fetch>();return {saved,token,transport,login:new OidcLogin(config,saved,new AccessService('/api',transport,token),transport)};}
+function fixture(){const saved=storage(),token=new MemoryAccessToken(),transport=vi.fn<typeof fetch>(),login=new OidcLogin(config,saved,new AccessService('/api',transport,token),transport);logins.push(login);return {saved,token,transport,login};}
 const human={subject_id:subject,subject_type:'human',policy_version:0};
 const bearer={access_token:'synthetic-bearer',expires_in:60,token_type:'Bearer'};
 
@@ -131,8 +133,8 @@ it('does not confuse a policy refresh with cancellation during a Human callback'
 });
 
 function logoutFixture(shared=storage()){
-  const saved=storage(),token=new MemoryAccessToken(),transport=vi.fn<typeof fetch>();
-  return {saved,shared,token,transport,login:new OidcLogin(config,saved,new AccessService('/api',transport,token),transport,Date.now,shared)};
+  const saved=storage(),token=new MemoryAccessToken(),transport=vi.fn<typeof fetch>(),login=new OidcLogin(config,saved,new AccessService('/api',transport,token),transport,Date.now,shared);
+  logins.push(login);return {saved,shared,token,transport,login};
 }
 function logoutCallback(target:string){return config.redirectUri+'?'+new URLSearchParams({state:new URL(target).searchParams.get('state')!});}
 it('uses exact native RP logout without exporting any bearer and requires a fresh credential login',async()=>{
