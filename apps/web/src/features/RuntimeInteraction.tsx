@@ -44,7 +44,20 @@ export function useRuntimeRead<T>(read:()=>Promise<T>){
  },[scope,epoch,available]);
  return {...(state.scope===scope?state:{data:undefined,error:undefined,backgroundError:undefined,loading:accessToken.isAvailable()}),reload};
 }
-export function RuntimeFields({fields,values,onChange,disabled=false}:{fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean}){
+function useRuntimeGuard(key:unknown){
+ const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
+ const epoch=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
+ const scope=useRef<{key:unknown;generation:number;epoch:number}|undefined>(undefined);
+ if(!scope.current||scope.current.key!==key||scope.current.generation!==generation||scope.current.epoch!==epoch)scope.current={key,generation,epoch};
+ const owner=scope.current,mounted=useRef(true);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ const current=()=>{
+  const owns=()=>mounted.current&&scope.current===owner&&generation===accessToken.snapshot()&&epoch===accessToken.availabilitySnapshot();
+  return owns()&&accessToken.checkAvailability()&&owns();
+ };
+ return {generation,epoch,current};
+}
+export function RuntimeFields({fields,values,onChange,disabled=false,readOnly=false}:{fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean;readOnly?:boolean}){
  return <div className="form-layout">{fields.map(field=>{
   const value=Object.hasOwn(values,field.id)?values[field.id]:field.value,readonly=field.readonly||!onChange,validation=field.validation;
   const change=(value:RuntimeValue)=>onChange?.(field.id,value);
@@ -53,7 +66,7 @@ export function RuntimeFields({fields,values,onChange,disabled=false}:{fields:Ru
     field.field_type==='boolean'?<Select disabled={disabled} value={value===null?'':String(value)} onChange={event=>change(event.target.value===''?null:event.target.value==='true')}><option value="">请选择</option><option value="true">是</option><option value="false">否</option></Select>:
     field.field_type==='choice'?<Select disabled={disabled} value={String(value??'')} onChange={event=>change(event.target.value||null)}><option value="">请选择</option>{validation.choices.map(choice=><option key={choice}>{choice}</option>)}</Select>:
     field.field_type==='file'?<Input readOnly value="需要已批准的附件能力"/>:
-    <Input disabled={disabled} type={field.field_type==='integer'||field.field_type==='decimal'?'number':field.field_type==='date'?'date':'text'} placeholder={field.field_type==='datetime'?'ISO 8601，含时区（Z 或 +08:00）':undefined} value={String(value??'')} min={validation.minimum??undefined} max={validation.maximum??undefined} minLength={validation.min_length??undefined} maxLength={validation.max_length??undefined} step={field.field_type==='integer'?1:'any'} onChange={event=>change(event.target.value===''?null:field.field_type==='integer'||field.field_type==='decimal'?Number(event.target.value):event.target.value)}/>}
+    <Input disabled={disabled&&!readOnly} readOnly={readOnly} type={field.field_type==='integer'||field.field_type==='decimal'?'number':field.field_type==='date'?'date':'text'} placeholder={field.field_type==='datetime'?'ISO 8601，含时区（Z 或 +08:00）':undefined} value={String(value??'')} min={validation.minimum??undefined} max={validation.maximum??undefined} minLength={validation.min_length??undefined} maxLength={validation.max_length??undefined} step={field.field_type==='integer'?1:'any'} onChange={event=>change(event.target.value===''?null:field.field_type==='integer'||field.field_type==='decimal'?Number(event.target.value):event.target.value)}/>}
   </Field>;
  })}</div>;
 }
@@ -65,45 +78,89 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
  const option=view.actions.find(a=>a.action===action);
  const [values,setValues]=useState<Record<string,RuntimeValue>>({}),[comment,setComment]=useState(''),[target,setTarget]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState<RuntimeCommand>();
  const submission=useRef<RuntimeSubmission|undefined>(undefined);
- const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot),initialGeneration=useRef(generation);
- const expired=generation!==initialGeneration.current;
- const targetIds=expired?[]:option?.eligible_target_ids??[];const labels=useAccountLabels(targetIds,targetIds.length>0);
+ const guard=useRuntimeGuard(initialView),initialGeneration=useRef(guard.generation);
+ const expired=guard.generation!==initialGeneration.current,paused=expired||!accessToken.isAvailable();
+ const operation=useRef<(typeof guard&{credential:number})|undefined>(undefined);
+ useEffect(()=>{
+  const stop=accessToken.subscribe(()=>{
+   const running=operation.current;
+   if(running&&(running.generation!==accessToken.snapshot()||running.epoch!==accessToken.availabilitySnapshot()||!accessToken.isAvailable())){
+    operation.current=undefined;setBusy(false);
+   }
+  });
+  return()=>{stop();operation.current=undefined;};
+ },[]);
+ const current=()=>!expired&&guard.current();
+ const begin=()=>{
+  if(operation.current||!current())return;
+  const running={...guard,credential:accessToken.credentialSnapshot()};operation.current=running;setBusy(true);return running;
+ };
+ const owns=(running:NonNullable<typeof operation.current>)=>{
+  if(operation.current!==running)return false;
+  const available=running.current();return available&&operation.current===running;
+ };
+ const finish=(running:NonNullable<typeof operation.current>)=>{if(owns(running)){operation.current=undefined;setBusy(false);}};
+ const old401=(reason:unknown,running:NonNullable<typeof operation.current>)=>reason instanceof HttpResponseError&&reason.status===401&&running.credential!==accessToken.credentialSnapshot();
+ const staleMessage='凭证已更新，本次请求结果未确认；输入已保留，请核对已有任务，不要重复发起。';
+ const close=()=>{if(!operation.current&&guard.current())onClose();};
+ const targetIds=paused?[]:option?.eligible_target_ids??[];const labels=useAccountLabels(targetIds,targetIds.length>0);
  async function submit(){
-  if(busy||submission.current||expired)return;
-  setBusy(true);setError('');try{
+  if(submission.current)return;const running=begin();if(!running)return;
+  setError('');try{
    submission.current=runtimeClient.prepareTask(view,{action,confirmed,comment,target_user_id:target||null,fields:values});
-   const result=await submission.current.submit();setReceipt(result);
+   if(!owns(running))return;
+   const result=await submission.current.submit();if(owns(running))setReceipt(result);
   }catch(reason){
+   if(!owns(running))return;
+   if(old401(reason,running)){setError(staleMessage);return;}
    if(reason instanceof HttpResponseError&&[400,401,403,404,409,422].includes(reason.status)){
     submission.current=undefined;setConfirmed(false);setNeedsRefresh(reason.status!==422&&reason.status!==400);setError(runtimeError(reason)+'；输入已保留，请核对后重新确认。');
    }else setError(runtimeError(reason)+(submission.current?'；输入已保留。未取得回执时请核对实例与服务端命令，不要重复发起。':''));
-  }finally{setBusy(false);}
+  }finally{finish(running);}
  }
- async function refresh(){if(!submission.current)return;setBusy(true);try{setReceipt(await submission.current.refresh());setError('');}catch(reason){setError(runtimeError(reason));}finally{setBusy(false);}}
- async function refreshTask(){setBusy(true);try{setView(await runtimeClient.interaction(view.task.id));setNeedsRefresh(false);setConfirmed(false);setError('');}catch(reason){setError(runtimeError(reason));}finally{setBusy(false);}}
- return <Modal open title={actionLabels[action]+' · '+view.node_name} onClose={()=>{if(!busy)onClose();}}>
+ async function refresh(){
+  if(!submission.current||!receipt)return;const running=begin();if(!running)return;
+  try{const result=await submission.current.refresh();if(owns(running)){setReceipt(result);setError('');}}
+  catch(reason){if(owns(running))setError(old401(reason,running)?staleMessage:runtimeError(reason));}
+  finally{finish(running);}
+ }
+ async function refreshTask(){
+  const running=begin();if(!running)return;
+  try{const result=await runtimeClient.interaction(view.task.id);if(owns(running)){setView(result);setNeedsRefresh(false);setConfirmed(false);setError('');}}
+  catch(reason){if(owns(running))setError(old401(reason,running)?staleMessage:runtimeError(reason));}
+  finally{finish(running);}
+ }
+ return <Modal open title={actionLabels[action]+' · '+view.node_name} onClose={close}>
   <div className="stack"><p className="muted">{view.summary.business_name} · 任务修订 {view.task.revision} · 固定版本 {view.summary.version_id}</p>
-  <RuntimeFields fields={view.fields} values={values} disabled={busy||!!submission.current||expired} onChange={(id,value)=>setValues({...values,[id]:value})}/>
-  {!!option?.eligible_target_ids.length&&<Field label="处理人" required><Select disabled={busy||!!submission.current||expired} value={target} onChange={event=>setTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{option.eligible_target_ids.map(id=><option key={id} value={id}>{accountName(id,labels)} · {id}</option>)}</Select></Field>}
-  <Field label={option?.requires_reason?'处理原因':'处理意见'} required={option?.requires_reason}><Textarea value={comment} maxLength={500} disabled={busy||!!submission.current||expired} onChange={event=>setComment(event.target.value)}/></Field>
+  <RuntimeFields fields={view.fields} values={values} disabled={busy||!!submission.current||paused} readOnly={paused} onChange={(id,value)=>setValues({...values,[id]:value})}/>
+  {!!option?.eligible_target_ids.length&&<Field label="处理人" required><Select disabled={busy||!!submission.current||paused} value={target} onChange={event=>setTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{option.eligible_target_ids.map(id=><option key={id} value={id}>{accountName(id,labels)} · {id}</option>)}</Select></Field>}
+  <Field label={option?.requires_reason?'处理原因':'处理意见'} required={option?.requires_reason}><Textarea value={comment} maxLength={500} readOnly={paused} disabled={!paused&&(busy||!!submission.current)} onChange={event=>setComment(event.target.value)}/></Field>
   <Alert tone={action==='reject'?'red':action==='return'||action==='cancel'||action==='withdraw'?'amber':'blue'} title="提交前确认">仅提交当前节点声明的字段。权限、任务归属、修订与业务规则由服务端再次校验；历史事实和固定版本保持不变。</Alert>
-  <Checkbox label={'我已核对并确认'+actionLabels[action]} checked={confirmed} disabled={busy||!!submission.current||expired} onChange={event=>setConfirmed(event.target.checked)}/>
+  <Checkbox label={'我已核对并确认'+actionLabels[action]} checked={confirmed} disabled={busy||!!submission.current||paused} onChange={event=>setConfirmed(event.target.checked)}/>
   {expired&&<Alert tone="amber">会话已变化，请关闭后重新读取任务；本次输入未提交。</Alert>}
   {needsRefresh&&<Button variant="secondary" busy={busy} onClick={()=>void refreshTask()}>刷新任务并保留输入</Button>}
   <CommandReceipt receipt={receipt} error={error} onRefresh={receipt&&!busy?()=>void refresh():undefined}/>
-  <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{receipt?'返回任务':'取消'}</Button><Button variant={action==='reject'||action==='cancel'?'danger':'primary'} busy={busy} disabled={!confirmed||!!submission.current||expired||needsRefresh||!option?.enabled} onClick={()=>void submit()}>确认{actionLabels[action]}</Button></footer></div>
+  <footer className="modal-footer"><Button variant="secondary" disabled={busy||!accessToken.isAvailable()} onClick={close}>{receipt?'返回任务':'取消'}</Button><Button variant={action==='reject'||action==='cancel'?'danger':'primary'} busy={busy} disabled={!confirmed||!!submission.current||paused||needsRefresh||!option?.enabled} onClick={()=>void submit()}>确认{actionLabels[action]}</Button></footer></div>
  </Modal>;
 }
 export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:()=>void}){
  const read=useCallback(()=>runtimeClient.interaction(taskId),[taskId]),state=useRuntimeRead(read);
  const [selection,setSelection]=useState<{view:TaskInteraction;action:RuntimeActionName}>();
+ const guard=useRuntimeGuard(taskId),selected=useRef(selection);
+ const select=(next:NonNullable<typeof selection>)=>{if(guard.current()){selected.current=next;setSelection(next);}};
+ const close=()=>{
+  if(!guard.current()||selected.current!==selection)return;
+  selected.current=undefined;setSelection(undefined);
+  if(guard.current()&&!selected.current)state.reload();
+  if(guard.current()&&!selected.current)onChanged?.();
+ };
  if(state.loading)return <Skeleton/>;
  if(state.error)return <ErrorState message={state.error} onRetry={state.reload}/>;
  const view=state.data;if(!view)return null;
  return <Card title={view.node_name} actions={<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><RuntimeFields fields={view.fields} values={{}}/>
-  <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled} title={option.failure?userError(option.failure.code):undefined} onClick={()=>setSelection({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
+  <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled||!accessToken.isAvailable()} title={option.failure?userError(option.failure.code):undefined} onClick={()=>select({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
   {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>此任务已结束，历史记录保留；不代表业务必然成功。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
   <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}</div>
-  {selection&&<TaskConfirmation view={selection.view} action={selection.action} onClose={()=>{setSelection(undefined);state.reload();onChanged?.();}}/>}
+  {selection&&<TaskConfirmation view={selection.view} action={selection.action} onClose={close}/>}
  </Card>;
 }

@@ -7,7 +7,7 @@ import {HttpResponseError} from '../data/contracts';
 import {HttpRepository} from '../data/http';
 import {RealWorkItems} from './RealRuntime';
 import type {RuntimeCommand,RuntimeFailure,RuntimeField,TaskInteraction} from '../data/workflow-runtime-contract';
-import {Alert,Button,Checkbox,Field,Input,Select,Textarea} from '../ui/components';
+import {Alert,Button,Checkbox,Field,Input,Modal,Select,Textarea} from '../ui/components';
 import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError} from './RuntimeInteraction';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,clock:0,cleanups:new Set<()=>void>(),lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:'',labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
@@ -134,4 +134,103 @@ it.each(['network','503','old401','403'] as const)('keeps the real work-items pa
  if(failure==='403'){expect(elements(parent()).filter(element=>element.type===RuntimeInteraction)).toHaveLength(0);expect(transport).toHaveBeenCalledTimes(2);}
  else{restore();const notice=find<{children:ReactNode}>(main(),'div',props=>elements(props.children).some(element=>element.type===Alert));expect(renderToStaticMarkup(notice)).toContain(failure==='old401'?'凭证已更新':'后台核对暂未完成');button(view(),'确认转交').props.onClick?.({} as never);await settle(view);expect(transport).toHaveBeenCalledTimes(2);}
  expect(posts()).toHaveLength(1);
+});
+
+function deferred<T=unknown>(){
+ let resolve!:(value:T)=>void,reject!:(reason:unknown)=>void;
+ const promise=new Promise<T>((done,failed)=>{resolve=done;reject=failed;});return {promise,resolve,reject};
+}
+function lose(){h.clock+=60000;expect(accessToken.checkAvailability()).toBe(false);}
+function recover(){expect(accessToken.rotate('synthetic-runtime-recovered',60,accessToken.credentialSnapshot())).toBe(true);}
+it.each(['success','401','403','network'])('keeps unknown task intent and copyable ordinary input after loss with late %s',async outcome=>{
+ h.view!.fields.push({id:id('0'),label:'Synthetic ordinary text',section:'',field_type:'text',required:false,readonly:false,validation,value:''});
+ const pending=deferred(),fallback=h.request.getMockImplementation()!;
+ h.request.mockImplementation((path,method,body)=>method==='POST'?pending.promise:fallback(path,method,body));
+ const view=await open();fill(view);check(view);
+ const field=find<Parameters<typeof RuntimeFields>[0]>(view(),RuntimeFields);
+ field.props.onChange?.(id('0'),'Synthetic draft');
+ const submit=button(view(),'确认转交').props.onClick;submit?.({} as never);submit?.({} as never);
+ await settle(view);expect(posts()).toHaveLength(1);lose();
+ let tree=view();expect(button(tree,'确认转交').props.busy).toBe(false);
+ expect(find<Parameters<typeof Textarea>[0]>(tree,Textarea).props).toMatchObject({value:'Original comment（虚构）',readOnly:true,disabled:false});
+ const form=RuntimeFields(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props);
+ expect(find<Parameters<typeof Input>[0]>(form,Input,props=>props.value==='Synthetic draft').props).toMatchObject({readOnly:true,disabled:false});
+ expect(find<Parameters<typeof Select>[0]>(tree,Select).props.disabled).toBe(true);
+ expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(true);
+ recover();await settle(view);
+ if(outcome==='success')pending.resolve(receipt());else pending.reject(outcome==='network'?new Error('synthetic loss'):new HttpResponseError(Number(outcome),'permission','synthetic refusal'));
+ tree=await settle(view);expect(find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props.receipt).toBeUndefined();
+ expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(true);
+ expect(button(tree,'确认转交').props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);
+ await settle(view);expect(posts()).toHaveLength(1);expect(h.request.mock.calls.some(([path])=>path.startsWith('/runtime-commands/'))).toBe(false);
+});
+it.each(['rotate-401','rotate-403','rotate-200','current-401','current-403'])('retains real runtime HTTP authority for %s',async outcome=>{
+ const pending=deferred<Response>(),transport=vi.fn<typeof fetch>().mockReturnValue(pending.promise);
+ const http=new HttpRepository('/api',transport,accessToken),fallback=h.request.getMockImplementation()!;
+ h.request.mockImplementation((path,method,body)=>{
+  if(method!=='POST')return fallback(path,method,body);
+  h.lastKey=(body as {idempotency_key:string}).idempotency_key;return http.request(path,method,body);
+ });
+ const view=await open();fill(view);check(view);click(view(),'确认转交');await settle(view);
+ if(outcome.startsWith('rotate'))expect(accessToken.rotate('synthetic-runtime-rotated',60,accessToken.credentialSnapshot())).toBe(true);
+ pending.resolve(outcome.endsWith('200')?Response.json(receipt()):new Response(null,{status:Number(outcome.slice(-3))}));
+ const tree=await settle(view),rejected=outcome.endsWith('403');
+ expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(!rejected);
+ expect(find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props.receipt!==undefined).toBe(outcome.endsWith('200'));
+ expect(find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.value).toBe('Original comment（虚构）');
+ expect(accessToken.isAvailable()).toBe(outcome!=='current-401');
+ expect(renderToStaticMarkup(tree).includes('刷新任务并保留输入')).toBe(rejected);
+ button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(transport).toHaveBeenCalledTimes(1);
+});
+it.each([['receipt',true],['receipt',false],['task',true],['task',false]] as const)('isolates late %s read and finally from a recovered read (success=%s)',async(kind,success)=>{
+ if(kind==='task')h.writeError=new HttpResponseError(409,'conflict','synthetic conflict');
+ const view=await open();fill(view);check(view);click(view(),'确认转交');await settle(view);
+ const old=deferred(),next=deferred(),fallback=h.request.getMockImplementation()!;
+ const path=kind==='receipt'?'/runtime-commands/'+id('9'):'/human-tasks/'+id('1')+'/interaction';
+ let reads=0;h.request.mockImplementation((url,method,body)=>url===path?(++reads===1?old.promise:next.promise):fallback(url,method,body));
+ const refresh=()=>kind==='receipt'?find<Parameters<typeof CommandReceipt>[0]>(view(),CommandReceipt).props.onRefresh!():click(view(),'刷新任务并保留输入');
+ refresh();await settle(view);lose();recover();await settle(view);refresh();await settle(view);expect(reads).toBe(2);
+ if(success)old.resolve(kind==='receipt'?receipt('succeeded'):{...h.view!,task:{...h.view!.task,revision:99}});else old.reject(new Error('synthetic late read'));
+ let tree=await settle(view);expect(button(tree,'确认转交').props.busy).toBe(true);
+ expect(find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props.receipt?.state).not.toBe('succeeded');
+ next.resolve(kind==='receipt'?receipt('failed'):{...h.view!,task:{...h.view!.task,revision:8}});
+ tree=await settle(view);expect(button(tree,'确认转交').props.busy).toBe(false);
+ expect(find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.value).toBe('Original comment（虚构）');
+ expect(posts()).toHaveLength(1);
+});
+it('rejects submit and close captured before synchronous expiry recovery',async()=>{
+ const view=await open();fill(view);check(view);await settle(view);
+ const submit=button(view(),'确认转交').props.onClick,close=find<Parameters<typeof Modal>[0]>(view(),Modal).props.onClose;
+ const stop=accessToken.subscribe(()=>{if(!accessToken.isAvailable())recover();});
+ try{h.clock=60000;submit?.({} as never);close();await settle(view);expect(posts()).toHaveLength(0);}
+ finally{stop();}
+});
+it('fences old selection and close callbacks while preserving a current healthy close',async()=>{
+ const changed=vi.fn(),main=()=>capture(()=>RuntimeInteraction({taskId:id('1'),onChanged:changed}));
+ await settle(main);const oldSelect=button(main(),'转交').props.onClick;lose();recover();oldSelect?.({} as never);
+ expect(elements(main()).some(element=>typeof element.type==='function'&&element.props.action==='transfer')).toBe(false);
+ await settle(main);click(main(),'转交');
+ const dialog=()=>elements(main()).find(element=>typeof element.type==='function'&&element.props.action==='transfer')!;
+ const old=dialog(),oldClose=old.props.onClose as ()=>void;
+ const confirmation=()=>{const row=dialog();return capture(()=>(row.type as (props:typeof row.props)=>ReactNode)(row.props),'confirmation');};
+ await settle(confirmation);const oldModalClose=find<Parameters<typeof Modal>[0]>(confirmation(),Modal).props.onClose;
+ const oldCancel=button(confirmation(),'取消').props.onClick;
+ lose();recover();await settle(main);oldClose();oldModalClose();oldCancel?.({} as never);
+ expect(dialog()).toBeDefined();expect(changed).not.toHaveBeenCalled();
+ const currentClose=dialog().props.onClose as ()=>void;
+ expect(accessToken.rotate('synthetic-healthy-close',60,accessToken.credentialSnapshot())).toBe(true);
+ currentClose();expect(changed).toHaveBeenCalledOnce();expect(dialog()).toBeUndefined();
+});
+it('allows the current close after policy recheck while rejecting old close callbacks',async()=>{
+ const changed=vi.fn(),main=()=>capture(()=>RuntimeInteraction({taskId:id('1'),onChanged:changed}));
+ await settle(main);click(main(),'转交');
+ const dialog=()=>elements(main()).find(element=>typeof element.type==='function'&&element.props.action==='transfer')!;
+ const view=()=>{const row=dialog();return capture(()=>(row.type as (props:typeof row.props)=>ReactNode)(row.props),'confirmation');};
+ await settle(view);const oldClose=find<Parameters<typeof Modal>[0]>(view(),Modal).props.onClose;
+ const oldCancel=button(view(),'取消').props.onClick;
+ accessToken.recheck();await settle(main);await settle(view);oldClose();oldCancel?.({} as never);
+ expect(changed).not.toHaveBeenCalled();expect(dialog()).toBeDefined();
+ expect(renderToStaticMarkup(view())).toContain('会话已变化，请关闭后重新读取任务');
+ expect(button(view(),'取消').props.disabled).toBe(false);
+ find<Parameters<typeof Modal>[0]>(view(),Modal).props.onClose();expect(changed).toHaveBeenCalledOnce();expect(dialog()).toBeUndefined();
 });
