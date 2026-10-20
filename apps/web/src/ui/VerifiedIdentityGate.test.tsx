@@ -122,6 +122,51 @@ it.each(['relogin','logout','logout-failure'])('clears old input identity only a
 it('ignores a stale recovery action after rotation or identity replacement',async()=>{
   await verified();vi.setSystemTime(60001);accessToken.checkAvailability();const old=recovery();
   accessToken.rotate('recovered',60,accessToken.credentialSnapshot());old[0].onClick();old[1].onClick();
+  vi.setSystemTime(120002);accessToken.checkAvailability();const identity=accessToken.sessionSnapshot();
+  old[0].onClick();old[1].onClick();expect(accessToken.sessionSnapshot()).toBe(identity);
   accessToken.accept('replacement',60);old[0].onClick();old[1].onClick();
   expect(accessToken.read()).toBe('replacement');expect(h.end).not.toHaveBeenCalled();expect(h.logout).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+});
+it.each(['rotate','accept'])('does not invalidate a credential synchronously recovered during failure handling: %s',async change=>{
+  const session=await verified(),late=deferred<typeof human>();session.mockReturnValueOnce(late.promise);
+  h.location='/settings/models';render();effect();vi.setSystemTime(60001);let replaced=false;
+  const unsubscribe=accessToken.subscribe(()=>{if(!replaced&&!accessToken.read()){replaced=true;
+    if(change==='rotate')accessToken.rotate('replacement',60,accessToken.credentialSnapshot());else accessToken.accept('replacement',60);
+  }});
+  try{late.reject(new Error('old failure'));await Promise.resolve();await Promise.resolve();
+    expect(replaced).toBe(true);expect(accessToken.read()).toBe('replacement');expect(accessToken.unavailableSnapshot()).toBe(false);
+    expect(h.end).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  }finally{unsubscribe();}
+});
+it.each(['rotate','accept'])('does not authorize an initial response after synchronous recovery: %s',async change=>{
+  accessToken.accept('original',1);const late=deferred<typeof human>();vi.spyOn(access,'session').mockReturnValue(late.promise);
+  render();effect();vi.setSystemTime(1001);let replaced=false;
+  const unsubscribe=accessToken.subscribe(()=>{if(!replaced&&!accessToken.read()){replaced=true;
+    if(change==='rotate')accessToken.rotate('replacement',60,accessToken.credentialSnapshot());else accessToken.accept('replacement',60);
+  }});
+  try{late.resolve(human);await Promise.resolve();expect(replaced).toBe(true);expect(mounted()).toBe(false);
+    expect(h.verified).toBeUndefined();expect(h.ref.current).toBeUndefined();
+    expect(accessToken.read()).toBe('replacement');expect(h.end).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  }finally{unsubscribe();}
+});
+it.each(['entry','retry'])('does not send an old verification after availability notification replaces identity at %s',async phase=>{
+  accessToken.accept('original',1);const late=deferred<typeof human>(),session=vi.spyOn(access,'session').mockReturnValue(late.promise);
+  if(phase==='retry'){render();effect();accessToken.rotate('rotated',1,accessToken.credentialSnapshot());}
+  vi.setSystemTime(1001);let replaced=false;
+  const unsubscribe=accessToken.subscribe(()=>{if(!replaced&&!accessToken.read()){replaced=true;accessToken.accept('replacement',60);}});
+  try{
+    if(phase==='entry'){render();effect();}else {late.resolve(human);await Promise.resolve();}
+    expect(replaced).toBe(true);expect(session).toHaveBeenCalledTimes(phase==='entry'?0:1);expect(mounted()).toBe(false);
+    expect(accessToken.read()).toBe('replacement');expect(h.end).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  }finally{unsubscribe();}
+});
+it.each(['deny','relogin','logout-failure'])('does not navigate over a new pending identity installed during %s cleanup',async action=>{
+  const session=await verified();if(action!=='deny')accessToken.invalidate();let restarted=false;
+  const unsubscribe=accessToken.subscribe(()=>{if(!restarted&&!accessToken.read()){restarted=true;accessToken.clear();}});
+  try{
+    if(action==='relogin')recovery()[0].onClick();
+    else if(action==='logout-failure'){h.logout.mockImplementation(()=>{accessToken.clear();throw new Error('native logout unavailable');});recovery()[1].onClick();}
+    else {session.mockResolvedValueOnce({...human,subject_type:'service'});h.location='/settings/models';render();effect();await Promise.resolve();}
+    expect(restarted).toBe(true);expect(accessToken.read()).toBe('');expect(mounted()).toBe(false);expect(h.navigate).not.toHaveBeenCalled();
+  }finally{unsubscribe();}
 });

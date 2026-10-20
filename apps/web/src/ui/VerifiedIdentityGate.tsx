@@ -16,11 +16,17 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
     let active=true;
     const current=()=>active&&generation===accessToken.sessionSnapshot();
     const retained=()=>known.current?.generation===generation;
-    const deny=()=>{if(current()){endPlatformSession();if(!accessToken.read())navigate('/login?reason=session&returnTo='+encodeURIComponent(location),true);}};
-    const unavailable=()=>{
-      if(!current())return;
+    const available=(credential=accessToken.credentialSnapshot())=>{
+      if(!current()||credential!==accessToken.credentialSnapshot())return;
+      const epoch=accessToken.availabilitySnapshot(),ready=accessToken.checkAvailability()&&!!accessToken.read();
+      // Expiry notifications can synchronously replace the credential or identity.
+      if(current()&&credential===accessToken.credentialSnapshot()&&epoch===accessToken.availabilitySnapshot())return ready;
+    };
+    const deny=()=>{if(current()){endPlatformSession();if(accessToken.sessionSnapshot()===generation+1&&!accessToken.read())navigate('/login?reason=session&returnTo='+encodeURIComponent(location),true);}};
+    const unavailable=(credential:number)=>{
+      const ready=available(credential);if(ready===undefined)return;
       if(!retained())deny();
-      else if(accessToken.checkAvailability())accessToken.invalidate();
+      else if(ready)accessToken.invalidate();
       // Natural expiry may still have a bounded same-Human candidate in flight.
     };
     const verify=(retry=true)=>{
@@ -28,7 +34,8 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
       const stale=()=>{
         if(credential===accessToken.credentialSnapshot())return false;
         if(!retained()){
-          if(!accessToken.checkAvailability()||!accessToken.read())deny();
+          const ready=available();if(ready===undefined)return true;
+          if(!ready)deny();
           else if(retry)verify(false);
         }
         return true;
@@ -36,23 +43,25 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
       void access.session().then(session=>{
         if(!current()||stale())return;
         if(session.subject_type!=='human'||retained()&&session.subject_id!==known.current?.subject){deny();return;}
-        if(!accessToken.checkAvailability()||!accessToken.read()){unavailable();return;}
+        const ready=available(credential);if(ready===undefined)return;
+        if(!ready){unavailable(credential);return;}
         known.current={generation,subject:session.subject_id};setVerified(generation);
-      }).catch(()=>{if(current()&&!stale())unavailable();});
+      }).catch(()=>{if(current()&&!stale())unavailable(credential);});
     };
-    if(!accessToken.checkAvailability()||!accessToken.read()){if(!retained())deny();}
-    else verify();
+    const ready=available();
+    if(ready===false){if(!retained())deny();}
+    else if(ready)verify();
     return()=>{active=false;};
   },[generation,location,availability]);
   if(verified!==generation)return <main role="status" aria-live="polite">正在验证企业登录…</main>;
   const paused=()=>generation===accessToken.sessionSnapshot()&&(!accessToken.isAvailable()||!accessToken.read());
   const relogin=()=>{
-    if(!paused())return;endPlatformSession();
-    if(!accessToken.read())navigate('/login?reason=session&returnTo='+encodeURIComponent(location),true);
+    if(availability!==accessToken.availabilitySnapshot()||!paused())return;endPlatformSession();
+    if(accessToken.sessionSnapshot()===generation+1&&!accessToken.read())navigate('/login?reason=session&returnTo='+encodeURIComponent(location),true);
   };
   const logout=()=>{
-    if(!paused())return;
-    try{beginLogoutRedirect();}catch{if(!accessToken.read())navigate('/login?reason=logout',true);}
+    if(availability!==accessToken.availabilitySnapshot()||!paused())return;
+    try{beginLogoutRedirect();}catch{if(accessToken.sessionSnapshot()===generation+1&&!accessToken.read())navigate('/login?reason=logout',true);}
   };
   const notice=paused()?<div data-session-recovery><Alert tone="amber" title="登录状态已失效">
     <p>请先复制未保存的内容。重新登录或退出会离开当前页，未保存内容会丢失。</p>
