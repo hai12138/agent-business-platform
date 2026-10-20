@@ -1,6 +1,8 @@
 import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNode} from 'react';
-import {beforeEach,afterEach,expect,it,vi} from 'vitest';
+import {beforeEach,afterAll,afterEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
+import {platform} from '../data/service';
+import {HttpRepository} from '../data/http';
 import {DataError} from '../data/contracts';
 import {ModelGovernanceClient,type ModelConfiguration,type MetadataRecord} from '../data/model-governance';
 import {Button,Field,Input,Modal,PageHeader,Select} from '../ui/components';
@@ -10,12 +12,12 @@ import {ModelFormConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {ModelRegistryView} from './ModelRegistryView';
 import {initialModelConfiguration,initialModelReason,applyModelProviderPreset,modelConnectionFieldErrors} from './model-provider-presets';
-const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,rows:[] as unknown[],reload:vi.fn(),navigate:vi.fn()}));
-vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useEffect:()=>undefined}));
+const h=vi.hoisted(()=>{vi.useFakeTimers({now:0,toFake:['Date']});return {slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],reads:[] as (()=>Promise<unknown>)[],rows:[] as unknown[],loading:false,reload:vi.fn(),navigate:vi.fn()};});
+vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useSyncExternalStore:(_subscribe:unknown,snapshot:()=>unknown)=>snapshot(),useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);}}));
 vi.mock('../ui/router',()=>({useLocation:()=>'/settings/models',Link:()=>null,navigate:h.navigate}));
-vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:()=>({data:h.rows,loading:false,error:null,reload:h.reload})}));
+vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:(read:()=>Promise<unknown>)=>{h.reads.push(read);return {data:h.rows,loading:h.loading,error:null,reload:h.reload};}}));
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode),...elements(child.props.footer as ReactNode),...elements(child.props.actions as ReactNode)]:[]);}
-function view(){h.cursor=0;return RegistrySession({generation:accessToken.snapshot()});}
+function view(id?:string){h.cursor=0;h.effects=[];h.reads=[];return RegistrySession({id,generation:accessToken.snapshot()});}
 function click(node:ReactNode,label:string){const button=elements(node).find(e=>e.type===Button&&e.props.children===label)!;expect(button).toBeDefined();return (button.props.onClick as ()=>void)();}
 function open(){const start=view();expect(elements(start).find(e=>e.type===PageHeader)).toBeDefined();click(start,'新增模型');return view();}
 function fields(node:ReactNode){return elements(node).find(e=>e.type===ModelConnectionFields)!;}
@@ -24,8 +26,8 @@ function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>
 const id='a8800000-0000-4000-8000-000000000001';
 const saved=():MetadataRecord<ModelConfiguration>=>({id,revision:1,selected_revision:1,disabled:false,configuration:initialModelConfiguration(),verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id,trace_id:id,reason:initialModelReason,created_at:'2026-10-09T00:00:00Z',updated_at:'2026-10-09T00:00:00Z'});
 async function flush(){for(let i=0;i<6;i++)await Promise.resolve();}
-beforeEach(()=>{h.slots=[];h.cursor=0;h.rows=[];h.reload.mockClear();h.navigate.mockClear();vi.stubGlobal('window',{isSecureContext:true,location:{protocol:'https:'}});accessToken.accept('synthetic-model-form',600);});
-afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
+beforeEach(()=>{vi.setSystemTime(0);h.slots=[];h.cursor=0;h.effects=[];h.rows=[];h.loading=false;h.reload.mockClear();h.navigate.mockClear();vi.stubGlobal('window',{isSecureContext:true,location:{protocol:'https:'}});accessToken.accept('synthetic-model-form',600);});
+afterEach(()=>{cleanups.splice(0).forEach(cleanup=>cleanup());vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
 it('starts with usable editable defaults, optional Key and no separate credential panel',()=>{
   const node=open(),form=fields(node).props.form as ModelConfiguration;
   expect(form).toEqual(initialModelConfiguration());expect(form.environment).toBe('TEST');expect(form.credential_reference).toBeNull();
@@ -103,4 +105,80 @@ it('keeps original environment and type values in translated options and the exa
   const configuration={...initial,type:'Embedding' as const,embedding_dimensions:1024};
   const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue({...saved(),configuration});click(view(),'保存配置');await flush();
   expect(save).toHaveBeenCalledExactlyOnceWith(configuration,'',undefined);expect(initialModelConfiguration()).toEqual(initial);
+});
+
+const cleanups:Array<()=>void>=[];
+function track(cleanup:()=>void){cleanups.push(cleanup);return cleanup;}
+function mount(){const effects=h.effects.map(effect=>effect());return track(()=>effects.forEach(cleanup=>cleanup?.()));}
+function password(node:ReactNode,value:string){const input=elements(node).find(e=>e.type==='input'&&e.props.type==='password')!;const dom={value,focus:vi.fn()};(input.props.ref as {current:unknown}).current=dom;(input.props.onChange as ()=>void)();return dom;}
+function expire(){vi.setSystemTime(600001);expect(accessToken.checkAvailability()).toBe(false);}
+function recover(){expect(accessToken.rotate('recovered-form',600,accessToken.credentialSnapshot())).toBe(true);}
+it.each(['resolve','permission'] as const)('clears secrets at expiry and retains recovered input against an old save %s',async outcome=>{
+  let settle!:(value:MetadataRecord<ModelConfiguration>)=>void,reject!:(error:unknown)=>void;
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockReturnValue(new Promise((yes,no)=>{settle=yes;reject=no;}));
+  change(open(),{name:'ordinary draft'});const node=view(),secret=password(node,'SYNTHETIC_OLD');const cleanup=mount();click(node,'保存配置');
+  expire();expect(secret.value).toBe('');expect(elements(view()).find(e=>e.type===Modal)!.props.dismissible).toBe(true);recover();
+  const resumed=view();expect((fields(resumed).props.form as ModelConfiguration).name).toBe('ordinary draft');expect(elements(resumed).find(e=>e.type===Modal)!.props.open).toBe(true);
+  const next=password(resumed,'SYNTHETIC_NEW');click(resumed,'保存配置');expect(save).toHaveBeenCalledOnce();
+  if(outcome==='resolve')settle(saved());else reject(new DataError('permission','old authentication rejected'));
+  await flush();expect(next.value).toBe('SYNTHETIC_NEW');expect((fields(view()).props.form as ModelConfiguration).name).toBe('ordinary draft');expect(h.reload).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledOnce();click(view(),'保存配置');expect(save).toHaveBeenCalledTimes(2);await flush();cleanup();
+});
+it('clears a secret even when expiry and recovery occur before a render, but leaves normal rotation alone',()=>{
+  const node=open(),secret=password(node,'SYNTHETIC_ONLY'),cleanup=mount();
+  expect(accessToken.rotate('normal-rotation',600,accessToken.credentialSnapshot())).toBe(true);expect(secret.value).toBe('SYNTHETIC_ONLY');
+  expire();recover();expect(secret.value).toBe('');expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(true);cleanup();
+});
+it('fences stale revoke and connection callbacks both before dispatch and after awaited reads',async()=>{
+  vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(saved());click(open(),'保存配置');await flush();
+  const before=view(),cleanup=mount(),connection=elements(before).find(e=>e.type===ModelFormConnection)!,late=deferred<MetadataRecord<ModelConfiguration>[]>();
+  const read=vi.spyOn(ModelGovernanceClient.prototype,'models').mockReturnValue(late.promise);const revoke=connection.props.onRevoked as ()=>Promise<void>,changed=connection.props.onChanged as ()=>void;
+  const pending=revoke();h.reload.mockClear();expire();recover();change(view(),{name:'recovered ordinary draft'});
+  late.resolve([{...saved(),configuration:{...saved().configuration,name:'stale server value'}}]);await pending;await revoke();changed();
+  expect(read).toHaveBeenCalledOnce();expect(h.reload).not.toHaveBeenCalled();expect((fields(view()).props.form as ModelConfiguration).name).toBe('recovered ordinary draft');cleanup();
+});
+it('stops old manual history callbacks and leaves ordinary input after a late history result',async()=>{
+  vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValueOnce(saved()).mockRejectedValueOnce(new DataError('conflict','409 conflict'));
+  click(open(),'保存配置');await flush();click(view(),'保存配置');await flush();const node=view(),cleanup=mount(),late=deferred<MetadataRecord<ModelConfiguration>[]>();
+  const read=vi.spyOn(ModelGovernanceClient.prototype,'history').mockReturnValue(late.promise);const pending=click(node,'读取当前修订并保留输入');expire();recover();late.resolve([saved()]);await pending;
+  await click(node,'读取当前修订并保留输入');expect(read).toHaveBeenCalledOnce();expect(JSON.stringify(view())).not.toContain('服务器当前修订');cleanup();
+});
+
+afterAll(()=>vi.useRealTimers());
+
+it('does not dispatch a save if availability checking synchronously recovers a newer epoch',()=>{
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration'),node=open(),secret=password(node,'SYNTHETIC_ONLY');
+  const unsubscribe=track(accessToken.subscribe(()=>{if(!accessToken.isAvailable())recover();})),cleanup=mount();vi.setSystemTime(600001);
+  click(node,'保存配置');expect(save).not.toHaveBeenCalled();expect(secret.value).toBe('');expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(true);unsubscribe();cleanup();
+});
+it('stops model and connection reads on authentication loss and discards late results',async()=>{
+  h.rows=[saved()];view();const [models,connections]=h.reads,late=deferred<MetadataRecord<ModelConfiguration>[]>(),connection=deferred<unknown>();
+  const read=vi.spyOn(ModelGovernanceClient.prototype,'models').mockReturnValue(late.promise),request=vi.spyOn(platform.http,'request').mockReturnValue(connection.promise);
+  const modelResult=models(),connectionResult=connections();expire();recover();late.resolve([saved()]);connection.resolve({});
+  await expect(modelResult).rejects.toMatchObject({code:'permission'});await expect(connectionResult).resolves.toEqual({});
+  await expect(models()).rejects.toMatchObject({code:'permission'});await expect(connections()).resolves.toEqual({});expect(read).toHaveBeenCalledOnce();expect(request).toHaveBeenCalledOnce();
+});
+it('clears the password on final authentication failure while retaining ordinary configuration and modal',()=>{
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration');change(open(),{name:'ordinary retained',endpoint:'https://synthetic.invalid/model'});const node=view(),secret=password(node,'SYNTHETIC_ONLY'),cleanup=mount();
+  accessToken.invalidate();expect(secret.value).toBe('');const next=view();click(next,'保存配置');expect(save).not.toHaveBeenCalled();expect(fields(next).props.form).toMatchObject({name:'ordinary retained',endpoint:'https://synthetic.invalid/model'});expect(elements(next).find(e=>e.type===Modal)!.props.open).toBe(true);cleanup();
+});
+
+it('preserves the selected editor and ordinary draft while recovery rereads an empty loading directory',()=>{
+  h.rows=[saved()];const start=view(id),edit=elements(start).find(e=>e.type===ModelRegistryView)!.props.onEdit as (row:{id:string})=>void;edit({id});
+  change(view(id),{name:'ordinary selected draft'});const before=view(id),modal=elements(before).find(e=>e.type===Modal)!,cleanup=mount();expect(modal.props.open).toBe(true);
+  expire();recover();h.rows=[];h.loading=true;const paused=view(id),after=elements(paused).find(e=>e.type===Modal)!;
+  expect(after.key).toBe(modal.key);expect(after.props.open).toBe(true);expect((fields(paused).props.form as ModelConfiguration).name).toBe('ordinary selected draft');
+  expect(elements(paused).find(e=>e.type===SavedModelKey)!.props.row).toEqual(saved());h.rows=[saved()];h.loading=false;
+  expect(elements(view(id)).find(e=>e.type===Modal)!.props.open).toBe(true);expect((fields(view(id)).props.form as ModelConfiguration).name).toBe('ordinary selected draft');cleanup();
+});
+
+it.each([401,403,200])('handles a real late HTTP %s after healthy rotation without losing its precise meaning',async status=>{
+  const late=deferred<Response>(),transport=vi.fn(()=>late.promise),http=new HttpRepository('/synthetic',transport,accessToken);
+  const request=vi.spyOn(platform.http,'request').mockImplementation(http.request.bind(http));change(open(),{name:'ordinary pending draft'});const node=view();click(node,'保存配置');
+  const epoch=accessToken.availabilitySnapshot();expect(accessToken.rotate('healthy-new-credential',600,accessToken.credentialSnapshot())).toBe(true);expect(accessToken.availabilitySnapshot()).toBe(epoch);
+  late.resolve(new Response(JSON.stringify(status===200?saved():{}),{status,headers:{'Content-Type':'application/json'}}));await flush();await flush();
+  const after=view();expect(accessToken.read()).toBe('healthy-new-credential');expect(request).toHaveBeenCalledOnce();expect(transport).toHaveBeenCalledOnce();
+  if(status===401){expect(elements(after).find(e=>e.type===Modal)!.props.open).toBe(true);expect((fields(after).props.form as ModelConfiguration).name).toBe('ordinary pending draft');expect(h.navigate).not.toHaveBeenCalled();expect(h.reload).not.toHaveBeenCalled();expect(JSON.stringify(after)).toContain('普通输入已保留');}
+  else if(status===403){expect(elements(after).find(e=>e.type===Modal)!.props.open).toBe(false);expect(fields(after).props.form).toEqual(initialModelConfiguration());}
+  else{expect(elements(after).find(e=>e.type===ModelFormConnection)!.props.row).toEqual(saved());expect(h.reload).toHaveBeenCalledOnce();expect(h.navigate).toHaveBeenCalledOnce();}
 });
