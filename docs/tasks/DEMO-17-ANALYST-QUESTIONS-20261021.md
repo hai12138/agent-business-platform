@@ -1,6 +1,6 @@
 # DEMO-17 — 结构化反问执行记录
 
-TASK: DEMO-17P；STATUS: PASS_WITH_LIMITATIONS（批准登记与拆卡；实现和原闸门待完成）。
+TASK: DEMO-17；STATUS: PASS_WITH_LIMITATIONS（P 已合入，后续实现与证据按下表推进）。
 Human 2026-10-21 明确批准方案 A，精确边界见 [CR](CR-DEMO-17-ANALYST-QUESTIONS-001.md)
 及 [合同](../../contracts/business-analyst-questions.v1.md)。P 卡基点 `release/v1` @ `dfc7fb9`，
 任务分支 `codex/demo-question-contract-20261021`。不重复 DEMO-15R/16 已完成工作。
@@ -64,4 +64,19 @@ Web 的 UTF-16 string.length 与后端码点计数有差异；F1/C1 仅对本功
 各实施卡运行相关单元/合同/集成检查和原 gate；最终完整 Web lint/typecheck/test/build、
 后端/DSH/PG 与浏览器证据不得因拆卡省略。严格区分实现、自动化、Human 视觉和真实模型表现。
 原有存量失败按精确 ID 比较，保留测试和断言；受保护文件及原脚本摘要核对保持。
-NEXT READY：P 卡原闸门与独立审查/合入后，按批准范围推进 A1；当前功能尚未实现或部署。
+P 已由 Human 合入 `14b6c37`；题卡功能尚未实现或部署。
+
+## 2026-10-21 连续执行授权
+
+Human 明确要求“继续推进到完成实现”，并将 check 命令、结果审查和 merge 交由本会话执行。
+本主题依序完成各卡，不再要求 Human 转述普通检查结果；仍使用原 gate，不修改脚本或基线。
+PASS 可合入；NEEDS_DECISION 在已批准范围内由独立只读子审查核对具体差异及原报告，
+结论允许合入后由本会话使用原 merge --confirm。本条只替代本主题原先必须新开 Human 审查会话的程序。
+客观 FAIL 不合入；新增产品决定、迁移、依赖、权限、保护重叠或两次闸门失败仍停止。
+不新增真实模型调用预算，不自动开始本主题以外任务；部署继续遵守兼容制品和 PG 证据前置门。
+
+## DEMO-17A1
+
+定义有界 QuestionOption/QuestionItem/QuestionSet 及题目投影一致性校验，附严格边界与负例测试。
+只定义类型，不接入 provider reader、生成 schema、指引或 legacy 路径；后续卡继续负责这些边界。
+目标检查、原 gate 和提交信息见本卡私有交接；本卡不宣称 UI、PG 或真实模型已通过。
