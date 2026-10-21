@@ -213,6 +213,118 @@ function providerTurn(kind:'real_provider'|'synthetic_transport'|null='synthetic
  return {...accepted,status:kind===null?'generating':'questions',revision:kind===null?2:3,execution_kind:'provider_execution',job,evidence_kind:kind,questions:kind===null?[]:response.questions,result_hash:kind===null?null:'d'.repeat(64),provider_result:result,provider_result_canonical:result===null?null:JSON.stringify(result)};
 }
 
+function questionSetFixture(count=1,options=2) {
+ return {schema_version:'analyst-question-set/1',items:Array.from({length:count},(_,index)=>({id:'q'+index,question:'Synthetic question '+index+'?',options:Array.from({length:options},(_,option)=>({id:'o'+option,label:'Answer '+option}))}))};
+}
+function questionTurn(set:unknown,questions=['Synthetic question 0?']) {
+ const fixture=providerTurn(),result=fixture.provider_result!;
+ fixture.questions=questions;Object.assign(result.response,{questions,question_set:set});
+ result.output_canonical=JSON.stringify({output:result.response});fixture.provider_result_canonical=JSON.stringify(result);
+ return fixture;
+}
+async function readQuestionTurn(fixture:unknown) {
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ return new AnalystHttpRepository({request:async()=>fixture}).turn(owner,turnId);
+}
+it.each([[1,0],[1,2],[12,5]])('retains %i provider questions with %i suggestions and exact evidence',async(count,options)=>{
+ const set=questionSetFixture(count,options),fixture=questionTurn(set,set.items.map(item=>item.question));
+ if(options)Object.assign(set.items[0].options[0],{description:''});
+ fixture.provider_result!.output_canonical=JSON.stringify({output:fixture.provider_result!.response},null,2);fixture.provider_result_canonical=JSON.stringify(fixture.provider_result,null,2);
+ const decoded=await readQuestionTurn(fixture);
+ expect(decoded).toEqual(fixture);
+});
+it('keeps absent question metadata absent and preserves original canonical strings',async()=>{
+ const fixture=providerTurn(),decoded=await readQuestionTurn(fixture);
+ expect(decoded).toEqual(fixture);
+ if(decoded.execution_kind!=='provider_execution')throw new Error('Wrong receipt variant');
+ expect(decoded.provider_result?.response).not.toHaveProperty('question_set');
+ expect(await readQuestionTurn(accepted)).toEqual(accepted);
+});
+it.each([
+ ['null set',null],['array set',[]],['string set','questions'],['unknown version',{...questionSetFixture(),schema_version:'analyst-question-set/2'}],
+ ['extra set field',{...questionSetFixture(),trusted:true}],['missing items',{schema_version:'analyst-question-set/1'}],
+ ['missing version',{items:questionSetFixture().items}],['non-array items',{...questionSetFixture(),items:{}}],
+ ['null item',{...questionSetFixture(),items:[null]}],
+ ['empty set',questionSetFixture(0)],['too many questions',questionSetFixture(13)],
+ ['one option',questionSetFixture(1,1)],['too many options',questionSetFixture(1,6)],
+])('rejects a present invalid question set without legacy fallback: %s',async(_name,set)=>{
+ await expect(readQuestionTurn(questionTurn(set))).rejects.toMatchObject({code:'validation'});
+});
+it.each([
+ ['question id', 'id', '', 'item'],['long question id','id','😀'.repeat(65),'item'],['numeric id','id',1,'item'],
+ ['blank question','question','\u0085','item'],['long question','question','😀'.repeat(1001),'item'],
+ ['numeric question','question',1,'item'],['extra item','selected',true,'item'],['non-array options','options',{},'item'],
+ ['null option','options',[null,{id:'other',label:'Other'}],'item'],
+ ['blank option id','id','\u0085','option'],['long option id','id','😀'.repeat(65),'option'],
+ ['null option id','id',null,'option'],['empty label','label','','option'],['blank label','label','\u0085','option'],['long label','label','😀'.repeat(161),'option'],['numeric label','label',2,'option'],
+ ['null description','description',null,'option'],['long description','description','😀'.repeat(501),'option'],
+ ['undefined description','description',undefined,'option'],['numeric description','description',2,'option'],['extra option','selected',true,'option'],
+] as const)('rejects invalid question metadata: %s',async(_name,field,value,level)=>{
+ const set=questionSetFixture();Object.assign(level==='item'?set.items[0]:set.items[0].options[0],{[field]:value});
+ await expect(readQuestionTurn(questionTurn(set))).rejects.toMatchObject({code:'validation'});
+});
+it.each(['duplicate question id','duplicate option id','duplicate label','missing id','missing question','missing options','missing option id','missing label','projection count','projection order','projection text'])('rejects %s in question metadata',async fault=>{
+ const set=questionSetFixture(2),questions=set.items.map(item=>item.question),item=set.items[0],option=item.options[0];
+ if(fault==='duplicate question id')set.items[1].id=item.id;
+ if(fault==='duplicate option id')item.options[1].id=option.id;
+ if(fault==='duplicate label')item.options[1].label=option.label;
+ if(fault.startsWith('missing '))Reflect.deleteProperty(fault.includes('option id')||fault==='missing label'?option:item,fault==='missing option id'?'id':fault.slice(8));
+ if(fault==='projection count')questions.pop();if(fault==='projection order')questions.reverse();if(fault==='projection text')questions[0]+=' changed';
+ await expect(readQuestionTurn(questionTurn(set,questions))).rejects.toMatchObject({code:'validation'});
+});
+it('preserves code-point bounded metadata verbatim, including distinct whitespace and normalization forms',async()=>{
+ const set=questionSetFixture(2),item=set.items[0];item.id='😀'.repeat(64);item.question='😀'.repeat(1000);
+ item.options[0]={id:'😀'.repeat(64),label:'😀'.repeat(160)};Object.assign(item.options[0],{description:'😀'.repeat(500)});
+ set.items[1].options=[{id:'\u001c',label:'\ufeff'},{id:'é',label:'é'},{id:'e\u0301',label:'e\u0301'},{id:' é ',label:' é '}];Object.assign(set.items[1].options[3],{description:'  \u0085  '});
+ const fixture=questionTurn(set,set.items.map(question=>question.question));expect(await readQuestionTurn(fixture)).toEqual(fixture);
+});
+it.each(['inner options','outer options','unknown response field','interview question set'])('rejects %s without discarding metadata or weakening canonical binding',async fault=>{
+ const set=questionSetFixture(),fixture=questionTurn(set),result=fixture.provider_result!;
+ if(fault==='inner options'){set.items[0].options[0].label='Tampered';fixture.provider_result_canonical=JSON.stringify(result);}
+ if(fault==='outer options'){set.items[0].options[0].label='Tampered';result.output_canonical=JSON.stringify({output:result.response});}
+ if(fault==='unknown response field')Object.assign(result.response,{trusted:true});
+ if(fault==='interview question set'){Object.assign(result.response,{kind:'interview',interview:pendingProposal.interview});Reflect.deleteProperty(result.response,'questions');Object.assign(fixture,{status:'proposal',questions:[],proposal_id:proposalId});}
+ if(fault.includes('field')||fault.includes('interview')){result.output_canonical=JSON.stringify({output:result.response});fixture.provider_result_canonical=JSON.stringify(result);}
+ await expect(readQuestionTurn(fixture)).rejects.toMatchObject({code:'validation'});
+});
+it.each([1000,1001])('bounds both retained question projections at 1000 code points: %i',async length=>{
+ const fixture=providerTurn(),questions=['😀'.repeat(length)];fixture.questions=questions;fixture.provider_result!.response.questions=questions;
+ fixture.provider_result!.output_canonical=JSON.stringify({output:fixture.provider_result!.response});fixture.provider_result_canonical=JSON.stringify(fixture.provider_result);
+ if(length===1000)expect(await readQuestionTurn(fixture)).toEqual(fixture);
+ else await expect(readQuestionTurn(fixture)).rejects.toMatchObject({code:'validation'});
+});
+it.each([8000,8001])('bounds message writes at 8000 code points before transport: %i',async length=>{
+ const text='😀'.repeat(length),request={...messageRequest,text},writes:unknown[]=[];
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const repository=new AnalystHttpRepository({request:async(_path,_method,body)=>{writes.push(body);return {...accepted,request};}});
+ if(length===8000){expect(await repository.send(owner,request)).toEqual({...accepted,request});expect(writes).toEqual([request]);}
+ else {await expect(repository.send(owner,request)).rejects.toMatchObject({code:'validation'});expect(writes).toEqual([]);}
+});
+it.each([16000,16001])('bounds retained message reads at 16000 code points: %i',async length=>{
+ const retained={...message,text:'😀'.repeat(length)},owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const repository=new AnalystHttpRepository({request:async()=>[retained]});
+ if(length===16000)expect(await repository.messages(owner)).toEqual([retained]);
+ else await expect(repository.messages(owner)).rejects.toMatchObject({code:'validation'});
+});
+it('rejects blank legacy messages and questions with Unicode White_Space',async()=>{
+ const text='\u0085';
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId),repository=new AnalystHttpRepository({request:async()=>[{...message,text}]});
+ await expect(repository.messages(owner)).rejects.toMatchObject({code:'validation'});
+ await expect(readQuestionTurn({...accepted,status:'questions',questions:[text]})).rejects.toMatchObject({code:'validation'});
+});
+it.each(['\u001c','\ufeff'])('preserves non-White_Space %j in retained messages, requests and questions',async text=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId),retained={...message,text};
+ expect(await new AnalystHttpRepository({request:async()=>[retained]}).messages(owner)).toEqual([retained]);
+ const fixture={...accepted,status:'questions',questions:[text],request:{...messageRequest,text}};
+ expect(await readQuestionTurn(fixture)).toEqual(fixture);
+});
+it.each(['\u0085','\u001c','\ufeff'])('normalizes only server White_Space around a sent message: %j',async boundary=>{
+ const text=boundary+messageRequest.text+boundary,expected=boundary==='\u0085'?messageRequest.text:text,request={...messageRequest,text:expected},writes:unknown[]=[];
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const repository=new AnalystHttpRepository({request:async(_path,_method,body)=>{writes.push(body);return {...accepted,request};}});
+ expect(await repository.send(owner,{...messageRequest,text})).toEqual({...accepted,request});expect(writes).toEqual([request]);
+});
+
 it('preserves a pending proposal as bounded non-authoritative context without replacing the Draft',async()=>{
  const fixture=providerTurn(null),pending={id:proposalId,business_id:businessId,base_revision:1,status:'pending',interview:pendingProposal.interview};
  Object.assign(fixture.job.context,{pending_proposal:pending});fixture.job.context_canonical=JSON.stringify(fixture.job.context);

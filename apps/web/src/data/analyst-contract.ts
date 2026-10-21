@@ -24,7 +24,10 @@ export interface AnalystPendingProposal {id:string;business_id:string;base_revis
 export type ProviderAnalystContext=Omit<AnalystGenerationContext,'model_policy_ref'|'evidence_kind'>&{schema_version:'provider-analyst-context/1';pending_proposal?:AnalystPendingProposal|null};
 export interface ProviderAnalystJob {id:string;turn_id:string;context_hash:string;context:ProviderAnalystContext;provider_admission_id:string;context_canonical:string}
 export type ProviderEvidenceKind='real_provider'|'synthetic_transport';
-export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[]}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string}
+export interface AnalystQuestionOption {id:string;label:string;description?:string}
+export interface AnalystQuestionItem {id:string;question:string;options:AnalystQuestionOption[]}
+export interface AnalystQuestionSet {schema_version:'analyst-question-set/1';items:AnalystQuestionItem[]}
+export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[];question_set?:AnalystQuestionSet}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string}
 export interface ProviderAnalystTurn extends Omit<LegacyAnalystTurn,'execution_kind'|'status'|'evidence_kind'|'job'> {execution_kind:'provider_execution';status:Exclude<LegacyAnalystTurn['status'],'accepted'>;evidence_kind:ProviderEvidenceKind|null;job:ProviderAnalystJob;provider_result:ProviderAnalystResult|null;provider_result_canonical:string|null}
 export type AnalystTurn=LegacyAnalystTurn|ProviderAnalystTurn;
 /** Read-only execution evidence. This does not change the retained Turn or authorize a retry. */

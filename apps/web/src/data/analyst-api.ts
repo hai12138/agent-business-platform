@@ -2,6 +2,7 @@ import { platformId } from './access';
 import { decodeBlueprint } from './business-api';
 import { decodePluginRuntime } from './plugin-runtime-contract';
 import { DataError } from './contracts';
+import { decodeAnalystQuestionSet } from './analyst-question-set';
 import type { AnalystExecutionStatus,AnalystArchiveRequest,AnalystBindingRequest,AnalystCancellationRequest,AnalystConfirmation,AnalystConfirmationRequest,AnalystConversation,AnalystGenerationJob,AnalystMessage,AnalystMessageRequest,AnalystOperation,AnalystPendingProposal,AnalystProposal,AnalystRejectionRequest,AnalystRepository,AnalystResolution,AnalystResource,AnalystRevisionRequest,AnalystStart,AnalystTurn,ProviderAnalystJob,ProviderAnalystResult,ProviderAnalystTurn } from './analyst-contract';
 import type { BusinessDto,BusinessVersion,Readiness,ResourceKind } from './business-modeling-contract';
 
@@ -11,6 +12,11 @@ export {conversation as decodeAnalystConversation,message as decodeAnalystMessag
 function invalid():never{throw new DataError('validation','业务分析响应或请求无效，请保留输入并重新读取');}
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))return invalid();return value as Record<string,unknown>;}
 function text(value:unknown,max:number):string{if(typeof value!=='string'||!value.trim()||value.length>max)return invalid();return value;}
+// Match the Analyst models' Unicode White_Space and code-point bounds without rewriting reads.
+function analystText(value:unknown,max:number):string{
+ if(typeof value!=='string'||[...value].length>max||!/[^\p{White_Space}]/u.test(value))return invalid();
+ return value;
+}
 function positive(value:unknown):number{if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1)return invalid();return value;}
 function choice<T extends string>(value:unknown,allowed:readonly T[]):T{for(const item of allowed)if(value===item)return item;return invalid();}
 function array<T>(value:unknown,decode:(item:unknown)=>T,max=Infinity):T[]{if(!Array.isArray(value)||value.length>max)return invalid();return value.map(decode);}
@@ -20,14 +26,14 @@ function hash(value:unknown):string{const result=text(value,64);if(!/^[a-f0-9]{6
 function timestamp(value:unknown):string{const result=text(value,80);if(!Number.isFinite(Date.parse(result)))return invalid();return result;}
 function key(value:unknown):string{const result=text(value,160);if([...result].some(character=>character.charCodeAt(0)<32))return invalid();return result;}
 function startRequest(value:unknown):AnalystStart{const row=object(value);return {name:text(row.name,160),goal:text(row.goal,4000),channel:choice(row.channel,['web','h5']),idempotency_key:key(row.idempotency_key)};}
-function messageRequest(value:unknown):AnalystMessageRequest{const row=object(value);return {expected_conversation_revision:positive(row.expected_conversation_revision),expected_business_revision:positive(row.expected_business_revision),idempotency_key:key(row.idempotency_key),text:text(row.text,8000)};}
+function messageRequest(value:unknown):AnalystMessageRequest{const row=object(value);return {expected_conversation_revision:positive(row.expected_conversation_revision),expected_business_revision:positive(row.expected_business_revision),idempotency_key:key(row.idempotency_key),text:analystText(row.text,8000)};}
 function conversation(value:unknown):AnalystConversation{
  const row=object(value);
  return {id:platformId(row.id),owner_id:platformId(row.owner_id),business_id:platformId(row.business_id),request:startRequest(row.request),request_hash:hash(row.request_hash),revision:positive(row.revision),status:choice(row.status,['active','archived']),trace_id:platformId(row.trace_id),created_at:timestamp(row.created_at),updated_at:timestamp(row.updated_at)};
 }
 function message(value:unknown):AnalystMessage{
  const row=object(value);
- return {id:platformId(row.id),conversation_id:platformId(row.conversation_id),turn_id:platformId(row.turn_id),owner_id:platformId(row.owner_id),role:choice(row.role,['user','assistant']),text:text(row.text,16000),created_at:timestamp(row.created_at)};
+ return {id:platformId(row.id),conversation_id:platformId(row.conversation_id),turn_id:platformId(row.turn_id),owner_id:platformId(row.owner_id),role:choice(row.role,['user','assistant']),text:analystText(row.text,16000),created_at:timestamp(row.created_at)};
 }
 function job(value:unknown):AnalystGenerationJob|null{
  if(value===null)return null;
@@ -58,13 +64,17 @@ function providerResult(value:unknown):ProviderAnalystResult|null {
  if(value===null)return null;
  const row=object(value),response=object(row.response),receipt=object(row.receipt),kind=choice(response.kind,['questions','interview']);
  let decoded:ProviderAnalystResult['response'];
- if(kind==='questions') {const questions=array(response.questions,v=>text(v,1000),12);if(!questions.length)return invalid();decoded={kind,questions};}
- else {const interview=object(response.interview),operations=array(interview.operations,operation,50);if(!operations.length)return invalid();decoded={kind,interview:{statement:text(interview.statement,8000),operations}};}
+ if(kind==='questions') {
+  const questions=array(response.questions,v=>analystText(v,1000),12);
+  if(!questions.length||Object.keys(response).some(key=>!['kind','questions','question_set'].includes(key)))return invalid();
+  decoded={kind,questions,...(Object.hasOwn(response,'question_set')?{question_set:decodeAnalystQuestionSet(response.question_set,questions)}:{})};
+ }
+ else {if(Object.hasOwn(response,'question_set'))return invalid();const interview=object(response.interview),operations=array(interview.operations,operation,50);if(!operations.length)return invalid();decoded={kind,interview:{statement:text(interview.statement,8000),operations}};}
  return {job_id:platformId(row.job_id),turn_id:platformId(row.turn_id),context_hash:hash(row.context_hash),response:decoded,receipt:{claim_id:platformId(receipt.claim_id),evidence_kind:choice(receipt.evidence_kind,['real_provider','synthetic_transport'])},output_canonical:canonicalEqual(row.output_canonical,{output:row.response},327680)};
 }
 function turn(value:unknown,owner:AnalystConversation):AnalystTurn{
  const row=object(value);
- const common={id:platformId(row.id),conversation_id:platformId(row.conversation_id),owner_id:platformId(row.owner_id),business_id:platformId(row.business_id),request:messageRequest(row.request),input_hash:hash(row.input_hash),message_id:platformId(row.message_id),revision:positive(row.revision),questions:array(row.questions,value=>text(value,1000),12),proposal_id:row.proposal_id===null?null:platformId(row.proposal_id),result_hash:row.result_hash===null?null:hash(row.result_hash),trace_id:platformId(row.trace_id),created_at:timestamp(row.created_at),updated_at:timestamp(row.updated_at)};
+ const common={id:platformId(row.id),conversation_id:platformId(row.conversation_id),owner_id:platformId(row.owner_id),business_id:platformId(row.business_id),request:messageRequest(row.request),input_hash:hash(row.input_hash),message_id:platformId(row.message_id),revision:positive(row.revision),questions:array(row.questions,value=>analystText(value,1000),12),proposal_id:row.proposal_id===null?null:platformId(row.proposal_id),result_hash:row.result_hash===null?null:hash(row.result_hash),trace_id:platformId(row.trace_id),created_at:timestamp(row.created_at),updated_at:timestamp(row.updated_at)};
  let result:AnalystTurn;
  if(row.execution_kind===undefined){result={...common,status:choice(row.status,['accepted','generating','questions','proposal','cancelled','failed']),evidence_kind:choice(row.evidence_kind,['test_adapter']),job:job(row.job)};}
  else {
@@ -147,7 +157,7 @@ export class AnalystHttpRepository implements AnalystRepository {
  }
  async get(id:string):Promise<AnalystConversation>{const result=conversation(await this.transport.request(path(id)));if(result.id!==id)return invalid();return result;}
  async send(owner:AnalystConversation,request:AnalystMessageRequest):Promise<AnalystTurn>{
-  const body=messageRequest({...request,text:string(request.text).trim(),idempotency_key:string(request.idempotency_key).trim()}),result=turn(await this.transport.request(path(owner.id)+'/messages','POST',body),owner);
+  const body=messageRequest({...request,text:string(request.text).replace(/^\p{White_Space}+|\p{White_Space}+$/gu,''),idempotency_key:string(request.idempotency_key).trim()}),result=turn(await this.transport.request(path(owner.id)+'/messages','POST',body),owner);
   if(JSON.stringify(result.request)!==JSON.stringify(body))return invalid();return result;
  }
  async turn(owner:AnalystConversation,turnId:string):Promise<AnalystTurn>{const result=turn(await this.transport.request(path(owner.id)+'/turns/'+platformId(turnId)),owner);if(result.id!==turnId)return invalid();return result;}
