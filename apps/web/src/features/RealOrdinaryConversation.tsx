@@ -1,3 +1,4 @@
+import { submitOnEnter } from '../ui/submit-on-enter';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ConversationActionSubmission, ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn, type RuntimeAgentEntry } from '../data/conversation-runtime';
 import { accessToken } from '../data/access';
@@ -293,7 +294,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       {error && <Alert tone="red">{error}</Alert>}
       {!historyReady && error && <Button variant="secondary" disabled={busy || actionOpen} onClick={() => setHistoryRead(value => value + 1)}>重新读取会话历史</Button>}
       {conversation && subjectId && historyReady && <ConversationAttachments conversation={conversation.id} actor={subjectId} />}
-      <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" placeholder="继续补充信息，或询问办理进度…" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={!historyReady || busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!historyReady || !text.trim() || busy || actionOpen}>发送</Button></div></form>
+      <form className="user-composer" onSubmit={event => void send(event)}><Textarea aria-label="消息" onKeyDown={submitOnEnter} title="回车发送，Shift+Enter 换行" placeholder="继续补充信息，或询问办理进度…（回车发送，Shift+Enter 换行）" value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={!historyReady || busy || actionOpen} /><div className="user-composer-actions"><small className="muted">发送消息不等于确认业务动作</small><Button type="submit" disabled={!historyReady || !text.trim() || busy || actionOpen}>发送</Button></div></form>
     </Card><aside className="user-context"><Card title="当前业务"><p>{interaction?.kind === 'task' ? '人工任务 ' + interaction.taskId : interaction?.kind === 'start' ? '当前发起信息' : '等待明确的业务选择'}</p><p>{offer ? confirmationStarted ? '已确认，正在核实同一动作' : '待你确认，尚未执行' : '对话与查询不自动执行业务动作'}</p></Card><Card title="身份与资料"><p><strong>{subjectLabel ?? '核验中'}</strong></p><p className="muted">平台用户：{subjectId ?? '核验中'}</p><p>无需切换角色；每次操作重新计算当前可用动作。</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开我的工作</Link></Card></aside></div>}
   </RuntimeEndUserFrame>;
 }
