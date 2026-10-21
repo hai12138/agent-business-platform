@@ -1,4 +1,4 @@
-"""Consumer-side AnalystResponse check. Prints only ok/code or the dumped object.
+"""Consumer-side ProviderAnalystResponse check. Prints only ok/code or the dumped object.
 
 Completed model text that fails the platform validator is returned as a structural
 `content_rejected` outcome (paths, error types, platform rule text; never model text),
@@ -14,7 +14,10 @@ site = os.environ.get("OFFLINE_PYTHON_SITE")
 if site:
     sys.path.append(site)
 
-from agent_platform_api.analyst.domain import AnalystResponse, parse_analyst_output
+from agent_platform_api.analyst.domain import (
+    ProviderAnalystResponse,
+    parse_provider_analyst_output,
+)
 from agent_platform_api.business.version import snapshot_hash
 from pydantic import TypeAdapter
 
@@ -105,7 +108,7 @@ def main() -> int:
     if mode == "schema":
         print(
             json.dumps(
-                prompt_schema(TypeAdapter(AnalystResponse).json_schema()),
+                prompt_schema(TypeAdapter(ProviderAnalystResponse).json_schema()),
                 allow_nan=False,
             )
         )
@@ -114,7 +117,7 @@ def main() -> int:
     if mode == "hash":
         print(snapshot_hash(json.loads(raw)))
         return 0
-    value = parse_analyst_output(raw)
+    value = parse_provider_analyst_output(raw)
     print(json.dumps({"ok": True, "output": value.model_dump(mode="json")}, ensure_ascii=False))
     return 0
 

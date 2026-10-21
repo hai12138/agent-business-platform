@@ -1,12 +1,12 @@
 """Versioned, Business-independent restatement of the platform TEST execution rules.
 
-Mirrors `business.executable` and the Blueprint validators; it carries no Business
-fact, Role, user or prompt-only product logic. Change the version with any rule.
+Mirrors `business.executable`, Blueprint validators and the Analyst question contract;
+it carries no Business fact, Role, user or prompt-only product logic. Version every change.
 """
 
 from typing import Final
 
-ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/2"
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/3"
 
 ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Operations replace whole sections. When the workflow or its handling changes, send both "
@@ -53,4 +53,11 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "A field first filled by a later task stays required: false.",
     "A prior assistant message may report platform problems with paths. Fix exactly those "
     "problems in the next proposal and keep everything else unchanged.",
+    "For kind questions, provide question_set with schema_version analyst-question-set/1. "
+    "Its 1–12 items have unique IDs and question texts exactly matching questions in order "
+    "and content; retain the original questions array.",
+    "Offer 2–5 distinct, plausible answer suggestions per question when useful, using unique "
+    "option IDs and labels. Use options: [] when honest suggestions are unavailable; never "
+    "invent Business facts or resources. The platform supplies editable custom input, so do "
+    "not add an Other option, select an answer or imply Human approval or authorization.",
 )

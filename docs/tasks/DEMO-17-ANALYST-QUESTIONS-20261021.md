@@ -110,3 +110,14 @@ AR 已完成同源 API/worker/validator/Web 兼容制品及独立复核，基点
 非法题组产生有计费证据的结构失败；绕过解析器的非法传输仍保持 unknown，不降级或自动重试。
 166 个定向用例、四个 Python 路径 ruff/mypy 通过；完整原 gate 由父任务后续执行。
 本卡未切换 DSH schema 或 /2 指引、未部署或调用真实模型；PG/重启证据仍待后续卡。
+
+## DEMO-17B2
+
+B1 已合入 `6efcbe1`，原 gate 2975 通过且存量失败一致；AR 兼容回退制品已准备。
+选择 /3 通用题组指引和平台 Provider schema/parser，旧类型/解析器及历史读回仍保持。
+保留旧测试函数名、旧 questions/interview 参数与对应断言，补推荐、自由输入和结构失败。
+新增三项因依赖固定 DSH 隔离驱动归类 integration，旧两项 ID/分类保持；共用完整断言，不以普通 gate 排除结果作证。
+176 个定向用例、六个 Python 路径 ruff/mypy 通过；原隔离驱动实际执行固定 DSH 的五种合成用例均通过。
+同时验证两条指引进入 wire、schema 闭集和可选界限、单次调用/回执、原文投影及 Draft 不变。
+原 OS deny-network、固定 bundle 哈希和数据库入口阻断保持；精确命令、日志与 JUnit 在私有交接。
+未部署、未调用真实模型或数据库；完整原 gate、PG/守卫/重启证据继续由后续步骤完成。
