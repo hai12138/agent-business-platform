@@ -2,9 +2,12 @@
 
 import json
 import os
+import stat
 import subprocess
 import time
 from copy import deepcopy
+from dataclasses import asdict, replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -42,7 +45,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         if args[0] == "inspect":
             output = deepcopy(state.data)
             state.mutate(output)
-        return SimpleNamespace(returncode=0, stdout=state.identifier if args[0] == "stop"
+        return SimpleNamespace(returncode=0, stdout=state.identifier if args[0] in ("stop", "restart")
                                else json.dumps(output))
 
     state.connect = MagicMock()
@@ -140,3 +143,155 @@ def test_failures_only_cleanup_after_exact_proof(
     assert any("stop" in c for c, _ in fake.calls) == (failure in {"body", "database", "timeout"})
     if failure in {"unknown", "id", "denied"}:
         assert not fake.connect.called and not any("--type=container" in c for c, _ in fake.calls)
+
+
+def test_private_roundtrip_read_is_pure_load_proves_and_write_is_exclusive(
+    fake: SimpleNamespace, tmp_path: Path,
+) -> None:
+    path = tmp_path / "target.json"
+    with pg.owned_postgres() as target:
+        pg.write_owned_postgres(path, target)
+        before = len(fake.calls)
+        assert pg.read_owned_metadata(path) == asdict(target)
+        assert len(fake.calls) == before
+        assert pg.load_owned_postgres(path) == target and len(fake.calls) == before + 1
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        saved = path.read_bytes()
+        assert set(json.loads(saved)) == {
+            "endpoint", "container_id", "name", "owner", "image_id", "port", "volume",
+        }
+        with pytest.raises(FileExistsError):
+            pg.write_owned_postgres(path, target)
+        assert path.read_bytes() == saved
+        fake.mutate = lambda data: data.update(owner="d" * 32)
+        with pytest.raises(ValueError, match="ownership_unproven"):
+            pg.load_owned_postgres(path)
+        fake.mutate = lambda data: None
+
+
+@pytest.mark.parametrize("path", [Path("relative.json"), Path("/synthetic/../target.json")])
+def test_metadata_path_must_be_absolute_without_parent_traversal(
+    fake: SimpleNamespace, path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="absolute_metadata_path_required"):
+        pg.load_owned_postgres(path)
+    assert not fake.calls and not fake.connect.called
+
+
+@pytest.mark.parametrize("field,value", [
+    ("extra", "forbidden"), ("owner", None), ("owner", "short"), ("container_id", "other"),
+    ("name", "other"), ("image_id", "other"), ("volume", "other"), ("port", True),
+    ("port", "49199"), ("port", 1023), ("port", 65536),
+    *[("port", port) for port in (55432, 55433, 55434)],
+    ("endpoint", "tcp://127.0.0.1:2375"), ("endpoint", "unix://host/path"),
+    ("endpoint", "unix:relative"), ("endpoint", "unix:///path?query"), ("endpoint", 3),
+])
+def test_metadata_closed_structure_before_any_docker(
+    fake: SimpleNamespace, tmp_path: Path, field: str, value: Any,
+) -> None:
+    with pg.owned_postgres() as target:
+        data = asdict(target)
+    data[field] = value
+    path = tmp_path / "target.json"
+    path.write_text(json.dumps(data))
+    path.chmod(0o600)
+    before = len(fake.calls)
+    with pytest.raises(ValueError):
+        pg.load_owned_postgres(path)
+    assert len(fake.calls) == before
+
+
+@pytest.mark.parametrize("fault", [
+    "missing", "duplicate", "oversize", "mode", "hardlink", "file_symlink",
+    "parent_symlink", "parent_mode", "parent_uid", "file_uid", "directory", "fifo",
+])
+def test_private_metadata_boundary_rejects_before_docker(
+    fake: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str,
+) -> None:
+    path = tmp_path / "target.json"
+    with pg.owned_postgres() as target:
+        pg.write_owned_postgres(path, target)
+    if fault in ("missing", "duplicate", "oversize"):
+        data = asdict(target)
+        del data["owner"]
+        path.write_text(json.dumps(data) if fault == "missing" else (
+            '{"port":1,"port":2}' if fault == "duplicate" else " " * 4097
+        ))
+    elif fault == "mode":
+        path.chmod(0o644)
+    elif fault == "hardlink":
+        os.link(path, tmp_path / "second.json")
+    elif fault in ("file_symlink", "directory", "fifo"):
+        path.rename(tmp_path / "saved.json")
+        if fault == "file_symlink":
+            path.symlink_to(tmp_path / "saved.json")
+        elif fault == "directory":
+            path.mkdir(mode=0o600)
+        else:
+            os.mkfifo(path, 0o600)
+    elif fault == "parent_symlink":
+        link = tmp_path / "linked"
+        link.symlink_to(tmp_path, target_is_directory=True)
+        path = link / path.name
+    elif fault == "parent_mode":
+        tmp_path.chmod(0o755)
+    elif fault == "parent_uid":
+        uid = os.getuid()
+        monkeypatch.setattr(os, "getuid", lambda: uid + 1)
+    else:
+        original = os.fstat
+        def foreign_file(descriptor: int) -> Any:
+            info = original(descriptor)
+            return SimpleNamespace(st_mode=info.st_mode, st_uid=info.st_uid + 1,
+                                   st_nlink=info.st_nlink, st_size=info.st_size) if (
+                stat.S_ISREG(info.st_mode)
+            ) else info
+        monkeypatch.setattr(os, "fstat", foreign_file)
+    before = len(fake.calls)
+    with pytest.raises((ValueError, OSError)):
+        pg.load_owned_postgres(path)
+    assert len(fake.calls) == before
+
+
+def test_restart_exact_target_preserves_data_and_fresh_gate(
+    fake: SimpleNamespace, tmp_path: Path,
+) -> None:
+    with pg.owned_postgres() as target:
+        fake.row = (pg.USER, pg.USER, True)
+        target.restart()
+        assert [command[-2:] for command, _ in fake.calls if "restart" in command] == [
+            ["restart", target.container_id],
+        ]
+        with pytest.raises(ValueError, match="fresh_database_required"):
+            target.ready()
+        fake.row = ("wrong", pg.USER, True)
+        with pytest.raises(ValueError, match="fresh_database_required"):
+            target.ready(fresh=False)
+        with pytest.raises(ValueError, match="metadata_too_large"):
+            pg.write_owned_postgres(tmp_path / "large.json", replace(target, endpoint="unix:///" + "a" * 4096))
+        assert not (tmp_path / "large.json").exists()
+
+
+@pytest.mark.parametrize("stage", ["before", "after", "reply"])
+def test_restart_refuses_changed_binding_and_unproven_reply(
+    fake: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, stage: str,
+) -> None:
+    with pg.owned_postgres() as target:
+        original = pg._docker
+        def docker(endpoint: str, *arguments: str) -> str:
+            result = original(endpoint, *arguments)
+            if arguments[0] == "restart":
+                if stage == "reply":
+                    return "unknown"
+                fake.data["mounts"][0]["Name"] = "d" * 64
+            return result
+        with monkeypatch.context() as patch:
+            patch.setattr(pg, "_docker", docker)
+            if stage == "before":
+                fake.data["mounts"][0]["Name"] = "d" * 64
+            fake.connect.reset_mock()
+            with pytest.raises((ValueError, RuntimeError)):
+                target.restart()
+            assert not fake.connect.called
+            assert any("restart" in command for command, _ in fake.calls) == (stage != "before")
+        fake.data["mounts"][0]["Name"] = "c" * 64
