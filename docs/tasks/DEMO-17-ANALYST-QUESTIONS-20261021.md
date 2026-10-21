@@ -87,3 +87,10 @@ Provider 结果新增新旧题组双读；旧输出字段及 canonical/hash 保�
 原 AnalystResponse/AnalystOutcome、模型解析器、worker 和 provider 输出入口仍保留旧生成边界。
 以合成结果验证兼容和篡改拒绝；本卡不产生实际新模型输出或数据库写入。
 A1 已合入 `e7d9144`，原 gate 2932 通过且存量失败/ruff/mypy 无新增。
+
+## DEMO-17A3
+
+指引读取接受 /1、/2、/3，缺省仍为 /1；当前生成常量仍为 /2，旧输出 schema 未扩展。
+保留未知版本拒绝测试并将其输入升为 /4，增加历史上下文、关联和 canonical/hash 兼容验证。
+A2 已合入 `cc40d2d`；原 gate 2949 通过，存量 63 个失败 ID、ruff 9、mypy 53 无新增。
+本卡仅阅读兼容，尚未产生新指引或题组的实际写入。
