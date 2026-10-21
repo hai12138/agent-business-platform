@@ -76,7 +76,7 @@ def test_new_version_does_not_relax_context_evidence(fault: str) -> None:
 
 def test_default_and_current_writer_versions_remain_selected_explicitly() -> None:
     assert ModelingGuidance(rules=ANALYST_GUIDANCE_RULES).version == "analyst-modeling-guidance/1"
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/2"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/3"
     _, raw = retained(rich=False)
     assert raw["job"]["context"]["modeling_guidance"] == {
         "version": ANALYST_GUIDANCE_VERSION, "rules": list(ANALYST_GUIDANCE_RULES),
@@ -90,11 +90,12 @@ def test_current_dsh_schema_and_parser_preserve_selected_generation_contract(
     monkeypatch.setattr(module.sys, "argv", ["validate_analyst.py", "schema"])
     assert module.main() == 0
     schema = json.loads(capsys.readouterr().out)
-    assert "question_set" not in canonical(schema)
+    assert "question_set" in schema["$defs"]["ProviderQuestions"]["properties"]
+    assert "AnalystContentRejection" not in schema["$defs"]
     _, raw = retained(rich=True)
     monkeypatch.setattr(module.sys, "argv", ["validate_analyst.py", "parse"])
     response = io.StringIO(canonical(raw["provider_result"]["response"]))
     monkeypatch.setattr(module.sys, "stdin", response)
     assert module.main() == 0
     output = json.loads(capsys.readouterr().out)["output"]
-    assert output["kind"] == "content_rejected" and output["code"] == "schema"
+    assert output == raw["provider_result"]["response"]

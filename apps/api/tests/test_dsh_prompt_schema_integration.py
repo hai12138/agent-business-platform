@@ -6,13 +6,15 @@ from typing import Any
 import pytest
 from dsh_integration_support import FIXTURE_TOKEN, IntegrationCase
 from test_analyst_core_postgres import equipment_interview
+from test_analyst_question_sets import payload
 from test_dsh_host_integration import HostFactory, SocketPlan, case_transport
 from test_dsh_host_integration import (
     enforce_no_network_and_observe_child_inputs as enforce_no_network_and_observe_child_inputs,
 )
 from test_dsh_host_integration import host_factory as host_factory
 
-from agent_platform_api.analyst.domain import AnalystConfirmationRequest
+from agent_platform_api.analyst.domain import AnalystConfirmationRequest, ProviderAnalystTurn
+from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
 from agent_platform_api.provider_boundary import ProviderOperatorConfiguration
@@ -22,6 +24,19 @@ from agent_platform_api.provider_boundary import ProviderOperatorConfiguration
 def test_native_dsh_wire_requires_all_union_tags_and_accepts_valid_output(
     host_factory: HostFactory, kind: str
 ) -> None:
+    _run_native_dsh_case(host_factory, kind)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("kind", ["options", "free", "invalid"])
+def test_native_dsh_question_sets_use_pinned_schema_and_single_dispatch(
+    host_factory: HostFactory, kind: str
+) -> None:
+    """Requires the explicit pinned DSH/OS-isolated driver; ordinary unit gates exclude it."""
+    _run_native_dsh_case(host_factory, kind)
+
+
+def _run_native_dsh_case(host_factory: HostFactory, kind: str) -> None:
     case = IntegrationCase()
     conversation, turn = case.start_turn()
     original = case.modeling.get(conversation.business_id)
@@ -47,6 +62,12 @@ def test_native_dsh_wire_requires_all_union_tags_and_accepts_valid_output(
         if kind == "questions"
         else {"kind": "interview", "interview": equipment_interview().model_dump(mode="json")}
     )
+    if kind in {"options", "free", "invalid"}:
+        question_set = payload(2, {"options": 2, "free": 0, "invalid": 1}[kind])
+        output = {
+            "kind": "questions", "question_set": question_set,
+            "questions": [item["question"] for item in question_set["items"]],
+        }
     plan = SocketPlan(json.dumps(output), retain_http_tail=True)
     transport = host_factory(plan)
     worker = ProviderAnalystWorker(
@@ -59,8 +80,22 @@ def test_native_dsh_wire_requires_all_union_tags_and_accepts_valid_output(
         completed = worker.run(conversation.id, turn.id)
     except Exception:
         pytest.fail(transport.diagnostic(plan), pytrace=False)
-    assert completed.status == ("questions" if kind == "questions" else "proposal")
+    assert completed.status == {"interview": "proposal", "invalid": "failed"}.get(kind, "questions")
     assert case.modeling.get(conversation.business_id) == original
+    assert isinstance(completed, ProviderAnalystTurn)
+    assert completed.job.context.modeling_guidance is not None
+    assert completed.job.context.modeling_guidance.version == "analyst-modeling-guidance/3"
+    if kind in {"options", "free"}:
+        result = completed.provider_result
+        assert result is not None and result.response.model_dump(mode="json") == output
+        assert json.loads(result.output_canonical) == {"output": output}
+        assistant = case.analyst.service.repository.messages(conversation.id)[-1]
+        assert assistant.text == "\n".join(completed.questions)
+    if kind == "invalid":
+        assert completed.failure is not None and completed.failure.code == "analyst_output_schema"
+        assert completed.failure.problems and completed.provider_result is None
+        assert completed.questions == () and completed.proposal_id is None
+    assert "tools" not in plan.wire
     assert plan.wire["thinking"] == {"type": "enabled"}
     assert plan.wire["reasoning_effort"] == "max" and plan.wire["max_tokens"] == 32768
     systems = [item["content"] for item in plan.wire["messages"] if item["role"] == "system"]
@@ -85,7 +120,7 @@ def test_native_dsh_wire_requires_all_union_tags_and_accepts_valid_output(
 
     check_tags(schema)
     assert {
-        "Questions",
+        "ProviderQuestions",
         "StructuredInterview",
         "SetMetadata",
         "SetWorkflow",
@@ -93,6 +128,9 @@ def test_native_dsh_wire_requires_all_union_tags_and_accepts_valid_output(
         "SetRuntimeDefinition",
     } <= tagged
     assert len(tagged) >= 12
+    wire_text = json.dumps(plan.wire["messages"], ensure_ascii=False)
+    assert "analyst-modeling-guidance/3" in wire_text
+    assert all(rule in wire_text for rule in ANALYST_GUIDANCE_RULES[-2:])
     assert transport.calls == transport.sent == plan.requests == 1
     assert plan.closed == 1 and plan.tail_reads == 0
     receipt = next(iter(case.state.data["completions"].values()))
