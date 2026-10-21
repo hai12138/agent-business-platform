@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -91,7 +92,7 @@ class OwnedPg:
         return make_conninfo(host="127.0.0.1", hostaddr="127.0.0.1", port=str(self.port),
                              user=USER, dbname=USER, password="synthetic-test-only")
 
-    def ready(self) -> None:
+    def ready(self, *, fresh: bool = True) -> None:
         deadline = time.monotonic() + 30
         while True:
             try:
@@ -101,13 +102,105 @@ class OwnedPg:
                         "SELECT current_database(), current_user, EXISTS "
                         "(SELECT 1 FROM pg_namespace WHERE nspname LIKE 'platform_%')"
                     ).fetchone()
-                    if row != (USER, USER, False):
+                    if row not in ((USER, USER, False), (USER, USER, True)) or (
+                        fresh and row != (USER, USER, False)
+                    ):
                         raise ValueError("owned_postgres_fresh_database_required")
                 return
             except psycopg.OperationalError:
                 if time.monotonic() >= deadline:
                     raise TimeoutError("owned_postgres_readiness_timeout") from None
                 time.sleep(0.2)
+
+    def restart(self) -> None:
+        self.verify()
+        if _docker(self.endpoint, "restart", self.container_id) != self.container_id:
+            raise RuntimeError("owned_postgres_restart_unproven")
+        self.verify()
+        self.ready(fresh=False)
+
+
+def _metadata(value: Any) -> dict[str, Any]:
+    patterns = {
+        "container_id": "[a-f0-9]{64}", "name": "abp-analyst-test-[a-f0-9]{32}",
+        "owner": "[a-f0-9]{32}", "image_id": "sha256:[a-f0-9]{64}", "volume": "[a-f0-9]{64}",
+    }
+    if (not isinstance(value, dict) or set(value) != {*patterns, "endpoint", "port"}
+            or any(type(value[key]) is not str or re.fullmatch(pattern, value[key]) is None
+                   for key, pattern in patterns.items())
+            or type(value["port"]) is not int or not 1024 <= value["port"] <= 65535
+            or value["port"] in (55432, 55433, 55434) or type(value["endpoint"]) is not str):
+        raise ValueError("owned_postgres_invalid_metadata")
+    target = urlsplit(value["endpoint"])
+    if (target.scheme != "unix" or target.netloc or not target.path.startswith("/")
+            or target.query or target.fragment):
+        raise ValueError("owned_postgres_local_unix_endpoint_required")
+    return value
+
+
+@contextmanager
+def _private_parent(path: Path) -> Iterator[int]:
+    if not path.is_absolute() or ".." in path.parts or not path.name:
+        raise ValueError("owned_postgres_absolute_metadata_path_required")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open("/", flags)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        info = os.fstat(descriptor)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("owned_postgres_private_parent_required")
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def _private_file(descriptor: int) -> None:
+    info = os.fstat(descriptor)
+    if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 4096):
+        raise ValueError("owned_postgres_private_file_required")
+
+
+def write_owned_postgres(path: Path, target: OwnedPg) -> None:
+    """Create one private file; never overwrite a record or store connection credentials."""
+    payload = json.dumps(_metadata(asdict(target)), sort_keys=True).encode()
+    if len(payload) > 4096:
+        raise ValueError("owned_postgres_metadata_too_large")
+    target.verify()
+    with _private_parent(path) as parent:
+        descriptor = os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=parent)
+        with os.fdopen(descriptor, "wb") as output:
+            _private_file(output.fileno())
+            output.write(payload)
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("owned_postgres_duplicate_metadata_field")
+    return value
+
+
+def read_owned_metadata(path: Path) -> dict[str, Any]:
+    """Validate private metadata only; this does not establish live Docker ownership."""
+    with _private_parent(path) as parent:
+        descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(descriptor, "rb") as source:
+            _private_file(source.fileno())
+            payload = source.read(4097)
+            if len(payload) > 4096:
+                raise ValueError("owned_postgres_metadata_too_large")
+    return _metadata(json.loads(payload, object_pairs_hook=_unique_object))
+
+
+def load_owned_postgres(path: Path) -> OwnedPg:
+    target = OwnedPg(**read_owned_metadata(path))
+    target.verify()
+    return target
 
 
 @contextmanager
