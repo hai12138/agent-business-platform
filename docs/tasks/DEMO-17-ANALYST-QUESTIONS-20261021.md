@@ -157,3 +157,13 @@ Q 已合入 `67a4961`；新增一次性 PostgreSQL helper，固定本机 Unix Do
 未知创建/归属结果不扫描或猜测清理，已验证容器只按精确 ID 停止；不执行迁移或改旧 DSN 守卫。
 34 个完全模拟的单元测试、两路径 ruff/mypy 通过，覆盖误配、篡改、超时及失败清理。
 本卡没有启动容器、连接数据库或重启服务；实际 PostgreSQL、重启证据及原 gate 仍待后续执行。
+
+## DEMO-17B3
+
+B0 已合入 `767bf1a`；新模块仅接自有一次性 PostgreSQL，复用原 migration runner 与 Provider fixture。
+本地覆盖 database/lifecycle fixture，避免原 lifecycle 清理的全局 DSN；旧目标、SQL 和守卫均不变。
+真实 worker 对旧问题、自由输入和推荐题组三种合成输出完成提交，均通过完整 canonical/hash/回执校验。
+验证三轮 revision、两类 Outbox、原文 assistant、无 Draft/Business 历史或 Proposal 变化及单次调用。
+新 repository/application 实例读回一致，已有 Provider 历史继续阻止 operational down。
+三个实际 PG 场景零跳过通过；目标 ruff/mypy 通过，JUnit 保留本次容器/端口/匿名卷身份供私有审查。
+本卡无真实模型调用或服务部署；数据库守卫负例、实际进程/数据库重启与原 gate 留给后续步骤。
