@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Protocol, Self
 from uuid import UUID
 
-from pydantic import Field, TypeAdapter, ValidationError, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from agent_platform_api.business.domain import Blueprint, Definition
 from agent_platform_api.business.errors import ModelingError
@@ -12,6 +12,7 @@ from agent_platform_api.business.problems import ModelingProblem, validation_pro
 from agent_platform_api.business.proposals import Interview
 
 from .normalization import normalize_response_payload
+from .question_sets import QuestionSet, _omit_default
 
 
 class AnalystError(ModelingError):
@@ -63,6 +64,27 @@ class Questions(Definition):
     questions: tuple[QuestionText, ...] = Field(min_length=1, max_length=12)
 
 
+class ProviderQuestions(Questions):
+    """Retained provider reader only; the legacy generation type stays unchanged."""
+
+    question_set: QuestionSet | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra=_omit_default
+    )
+
+    @field_validator("question_set", mode="before", json_schema_input_type=QuestionSet)
+    @classmethod
+    def supplied_question_set(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("analyst_question_set_invalid")
+        return value
+
+    @model_validator(mode="after")
+    def exact_question_projection(self) -> Self:
+        if self.question_set is not None:
+            self.question_set.require_questions(self.questions)
+        return self
+
+
 class StructuredInterview(Definition):
     kind: Literal["interview"] = "interview"
     interview: Interview
@@ -81,6 +103,10 @@ class AnalystContentRejection(Definition):
 
 AnalystOutcome = Annotated[
     Questions | StructuredInterview | AnalystContentRejection, Field(discriminator="kind")
+]
+
+ProviderAnalystOutcome = Annotated[
+    ProviderQuestions | StructuredInterview | AnalystContentRejection, Field(discriminator="kind")
 ]
 
 
@@ -310,9 +336,16 @@ class ProviderAnalystResult(Definition):
     job_id: UUID
     turn_id: UUID
     context_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    response: AnalystOutcome
+    response: ProviderAnalystOutcome | Questions
     receipt: ProviderAnalystReceipt
     output_canonical: str = Field(min_length=1, max_length=327680)
+
+    @field_validator("response", mode="before")
+    @classmethod
+    def legacy_question_instance(cls, value: object) -> object:
+        if isinstance(value, Questions) and not isinstance(value, ProviderQuestions):
+            return value.model_dump(mode="json")
+        return value
 
     @model_validator(mode="after")
     def exact_output(self) -> Self:

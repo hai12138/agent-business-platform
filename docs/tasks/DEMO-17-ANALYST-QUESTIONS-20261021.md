@@ -80,3 +80,10 @@ PASS 可合入；NEEDS_DECISION 在已批准范围内由独立只读子审查核
 定义有界 QuestionOption/QuestionItem/QuestionSet 及题目投影一致性校验，附严格边界与负例测试。
 只定义类型，不接入 provider reader、生成 schema、指引或 legacy 路径；后续卡继续负责这些边界。
 目标检查、原 gate 和提交信息见本卡私有交接；本卡不宣称 UI、PG 或真实模型已通过。
+
+## DEMO-17A2
+
+Provider 结果新增新旧题组双读；旧输出字段及 canonical/hash 保持，新题组参与完整证据校验。
+原 AnalystResponse/AnalystOutcome、模型解析器、worker 和 provider 输出入口仍保留旧生成边界。
+以合成结果验证兼容和篡改拒绝；本卡不产生实际新模型输出或数据库写入。
+A1 已合入 `e7d9144`，原 gate 2932 通过且存量失败/ruff/mypy 无新增。
