@@ -167,3 +167,12 @@ B0 已合入 `767bf1a`；新模块仅接自有一次性 PostgreSQL，复用原 m
 新 repository/application 实例读回一致，已有 Provider 历史继续阻止 operational down。
 三个实际 PG 场景零跳过通过；目标 ruff/mypy 通过，JUnit 保留本次容器/端口/匿名卷身份供私有审查。
 本卡无真实模型调用或服务部署；数据库守卫负例、实际进程/数据库重启与原 gate 留给后续步骤。
+
+## DEMO-17B4
+
+B3 已合入 `b59908d`；复用自有 PG fixture 和真实 worker，仅回滚最后完成事务以保留实际 claim/receipt。
+选项 label/description 或移除题组即使重算完整 canonical/hash，原回执仍拒绝替换；另验外 canonical、hash 和问题投影。
+缺 revision、Outbox、assistant 或错误助手文本分别命中原 FK/事务守卫，完整前后状态一致、计费保留。
+同一路径完整 SQL 提交正例通过，原两条修订不变、仅追加第三条；无新增调用或 Business 事实变化。
+11 个实际一次性 PG 场景零跳过通过，目标 ruff/mypy、baseline 和保护检查通过；精确证据在私有交接。
+未改 SQL、迁移、旧 fixture 或守卫；实际进程/数据库重启、原 gate 和部署仍留后续步骤。
