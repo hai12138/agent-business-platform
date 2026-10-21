@@ -292,7 +292,7 @@ def prepare_database(
     write_owned_postgres(proof, target)
     descriptor = os.open(selected, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w") as output:
-        output.write(PG_PROFILE.replace("localhost:55432", f"127.0.0.1:{target.port}"))
+        output.write(PG_PROFILE.replace("localhost:55432", f"localhost:{target.port}"))
     return target.dsn, selected, {"ANALYST_CORE_OWNED_PROOF": str(proof)}
 
 

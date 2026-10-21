@@ -39,6 +39,7 @@ Web data/features 为 `apps/web/src/data/`、`apps/web/src/features/`。
 | DEMO-17B4 | PostgreSQL 守卫与篡改负例测试 | 现有 SQL 守卫、原子性、问题与哈希匹配；约 160–250 行 |
 | DEMO-17B5M1 | 上述 owned Postgres helper、单测及本记录 | 私有所有权元数据与精确重启；约 210–270 行 |
 | DEMO-17B5M2 | tools/analyst_core_supervisor.py、tools/analyst_core_offline.py、tools/test_analyst_owned_core.py 与本记录 | 显式自有目标的隔离运行接线；约 240–290 行 |
+| DEMO-17B5F | supervisor 单端口 sandbox 语法及精确期望 | 保留 localhost，仅替换已核验端口；插入 B5 验证前，约 12–25 行 |
 | DEMO-17B5 | analyst_core_offline.py 与 core PostgreSQL 重启测试 | 固定 DSH+合成传输+新进程/数据库重启逐轮读回；约 160–260 行 |
 | DEMO-17C1 | Web 新 analyst-question-answers.ts 及测试 | 源 Turn/题号/实际回答、8000 码点、旧题手填；约 220–270 行 |
 | DEMO-17C2 | Web 新 useAnalystQuestions.ts 及测试 | 父层内存、题目/汇总、接收事实与完成分离；约 240–300 行 |
@@ -194,3 +195,11 @@ M1 已合入 `36b286d`；离线 supervisor 新增显式自有目标，外层核�
 证明由子进程环境继承，不进入 DSH 环境；原四字段 session、网络禁用与三个调用槽均保持。
 90 个新旧模拟测试及三路径 ruff/strict mypy 通过，原断言保留；私有交接记录基线和保护检查。
 本卡未运行 Docker、数据库或 DSH；B5 将接入 core 测试并完成真实重启与逐轮完整读回证据。
+
+## DEMO-17B5F
+
+M2 已合入 `f30f366`；B5 实际启动发现 macOS sandbox 不接受数字主机加端口的 remote ip 表达。
+仅保留原 profile 支持的 localhost 主机并替换已核验随机端口；实际 DSN 的固定 host/hostaddr 不变。
+旧入口、DSH 网络禁用、三个调用槽及外部/三个旧数据库端口拒绝保持；不访问任何数据库。
+精确 mock 期望先复现失败，再验证 90 个模拟用例、目标静态检查及实际 sandbox 解析与四项拒绝。
+本修复插入 B5 验证之前，原 gate 与独立审查仍须通过；B5 完整合成链和重启读回尚未完成。

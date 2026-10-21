@@ -81,7 +81,7 @@ def test_owned_proof_profile_and_environment_are_exact(case: SimpleNamespace) ->
     before = dict(os.environ)
     dsn, profile, environment = prepare(case)
     assert case.verify.called and os.environ == before
-    assert profile.read_text() == supervisor.PG_PROFILE.replace("localhost:55432", "127.0.0.1:49199")
+    assert profile.read_text() == supervisor.PG_PROFILE.replace("localhost:55432", "localhost:49199")
     assert profile.stat().st_mode & 0o777 == 0o600
     assert environment == {PROOF: str(case.control / "owned-target.json")}
     assert pg.read_owned_metadata(Path(environment[PROOF])) == pg.read_owned_metadata(case.source)
