@@ -1,5 +1,12 @@
 # Frozen UI Rules
 
+CR-DEMO-17-ANALYST-QUESTIONS-001 (approved 2026-10-21) permits only the bounded B02 inline
+question/option/custom-answer card, previous/next, summary/revision and explicit all-answer submit.
+Retain the surrounding layout, free-text input and existing send/identity/unknown-write guards;
+no implicit selection, model call on navigation, Proposal confirmation or stale-set resubmission.
+Legacy questions remain usable without invented options. See the owning UI baseline and
+`contracts/business-analyst-questions.v1.md`; this exception does not edit Figma or claim acceptance.
+
 These rules are the canonical P0 UI guardrails consolidated from F9. The detailed evidence and
 per-board residuals remain in `docs/frontend/`.
 

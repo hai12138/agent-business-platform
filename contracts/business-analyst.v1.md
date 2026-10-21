@@ -1,5 +1,10 @@
 # Business Analyst Conversation — v1 (S5 TEST)
 
+Approved CR-DEMO-17-ANALYST-QUESTIONS-001 adds the optional provider-only
+[`question_set`](business-analyst-questions.v1.md) and bounded B02 question card. Original
+question strings, message submission and Human Proposal confirmation remain unchanged.
+Compatibility readers precede new generation; implementation/evidence remain separately tracked.
+
 Human-approved CR-S6-ANALYST-CORE-002 supplements this contract with independent
 maximum-reasoning Analyst execution, explicit uncertain-turn closure and readonly
 Draft recovery: see `business-analyst-core.v2.md`. Old unknown receipts are unchanged.

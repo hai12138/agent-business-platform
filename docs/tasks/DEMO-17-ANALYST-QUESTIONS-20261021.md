@@ -1,0 +1,67 @@
+# DEMO-17 — 结构化反问执行记录
+
+TASK: DEMO-17P；STATUS: PASS_WITH_LIMITATIONS（批准登记与拆卡；实现和原闸门待完成）。
+Human 2026-10-21 明确批准方案 A，精确边界见 [CR](CR-DEMO-17-ANALYST-QUESTIONS-001.md)
+及 [合同](../../contracts/business-analyst-questions.v1.md)。P 卡基点 `release/v1` @ `dfc7fb9`，
+任务分支 `codex/demo-question-contract-20261021`。不重复 DEMO-15R/16 已完成工作。
+
+## 来源、保护与本卡范围
+
+已读 AGENTS、canonical README、CONTEXT、PROJECT_STATUS、AUTOPILOT、交接 §4、DEV-PITFALLS，
+Product/Domain/Architecture/UI/Frozen UI/Execution/V1 DoD、ADR 0002、Analyst/DSH 合同及 B02 映射。
+遵守 P0 > P1 > P2 > P3 > P4 > P5。根 checkout 原未提交路径、其他 worktree、依赖链接、
+原 gate/demo、部署配置与历史证据受保护；本卡先冻结八条文档路径，不在旧根分支开发。
+
+P 只新增批准 CR、问题合同及本记录，为两个 owning Analyst 合同加指针，登记两份 UI 基线例外和队列。
+无产品实现、数据库、依赖、权限、真实模型调用或服务变更；文档批准不作为功能/视觉/集成证据。
+本卡检查、提交和原 gate 结果进入私有交接；NEEDS_DECISION 仍停止，不能自己 --confirm。
+
+## 按依赖执行的小卡
+
+下列是预算和路径规划，不代替各卡开始前的精确 allowed。每卡最多约 8 文件/300 行，含测试与记录；
+预算是初估，若复核超限，先新增拆卡记录再实施，禁止扩大已冻结清单。全部卡依序等待前卡合入。
+路径缩写：API 为 `apps/api/agent_platform_api/analyst/`，API tests 为 `apps/api/tests/`，
+Web data/features 为 `apps/web/src/data/`、`apps/web/src/features/`。
+
+| 卡 | 单一范围与预计主路径 | 验证与预计增量 |
+| --- | --- | --- |
+| DEMO-17P | 批准 CR、合同、两份 UI 基线及队列 | 八份文档、baseline、原 gate；约 240–280 行 |
+| DEMO-17A1 | API 新 question_sets.py 及 test_analyst_question_sets.py | 边界/唯一性/题目映射；仅定义结构，约 180–260 行 |
+| DEMO-17A2 | API domain.py 的 ProviderAnalystResult 双读及新兼容测试 | 缺省不序列化、旧 canonical/hash、新证据绑定；约 180–260 行 |
+| DEMO-17A3 | domain.py 的指引版本双读、生成边界测试 | 可读 /3 但当前仍写 /2，旧输出 schema 不扩展；约 180–260 行 |
+| DEMO-17F1 | Web analyst-contract/api、新 question-set decoder 及测试 | 闭集/证据/有限 Unicode 对齐，旧数据不变；约 260–300 行 |
+| DEMO-17AR | 私有精确兼容制品准备与验证 | API/worker/validator/Web 双读、旧生成；作为首次新写入前的回退下限 |
+| DEMO-17B1 | API provider outcome、provider_worker 及 provider_execution/service、测试 | 新输出显式接入、原 receipt/文本投影，legacy 不变；约 180–280 行 |
+| DEMO-17B2 | guidance.py、DSH validate_analyst.py 及相关测试 | /3 与 provider schema、固定 DSH 合成单次调用，无工具；约 180–280 行 |
+| DEMO-17B3 | 新 provider questions PostgreSQL 完整链测试 | 完成/历史/Outbox/回执/Draft 不变；约 180–260 行 |
+| DEMO-17B4 | PostgreSQL 守卫与篡改负例测试 | 现有 SQL 守卫、原子性、问题与哈希匹配；约 160–250 行 |
+| DEMO-17B5 | analyst_core_offline.py 与 core PostgreSQL 重启测试 | 固定 DSH+合成传输+新进程/数据库重启逐轮读回；约 160–260 行 |
+| DEMO-17C1 | Web 新 analyst-question-answers.ts 及测试 | 源 Turn/题号/实际回答、8000 码点、旧题手填；约 220–270 行 |
+| DEMO-17C2 | Web 新 useAnalystQuestions.ts 及测试 | 父层内存、题目/汇总、接收事实与完成分离；约 240–300 行 |
+| DEMO-17C3 | Web 新 AnalystQuestionCard.tsx、测试及局部样式 | 选择/其他/切题/汇总/焦点，按钮不隐式发送；约 250–300 行 |
+| DEMO-17C4 | BusinessWorkspace.tsx 与 BusinessInterview 测试 | 原 ui.run/sendBlocked 接线、普通输入不被清除；约 200–270 行 |
+| DEMO-17D1 | BusinessInterview.renewal 与 question/interview hook 测试 | accepted 后读失败、未知、续期/失效/晚回调/换号；约 230–300 行 |
+| DEMO-17D2 | 隔离题组夹具与专用 browser 工具启动/基础流程 | 真正 decoder/组件、合成证据、切题零请求；约 240–300 行 |
+| DEMO-17D3 | 专用 browser 工具交互/截图及整体验证记录 | 1448×1086/窄屏、键盘/长内容/单次提交；约 200–280 行 |
+| DEMO-17R | 原批准范围的最小本地部署与来源/回退核验 | 依赖全部证据及原闸门；无新增真实模型调用预算 |
+
+## 必须保留的实施门
+
+不能直接把旧 AnalystResponse/AnalystOutcome 的共享类型全局扩宽：DSH validator 自动由类型生成
+模型 schema，provider service/worker 由 outcome 类型接纳写入；双读阶段须继续拒绝新生成。
+在实际环境首次保存 /3 context 或 question_set 前，AR 的兼容回退制品必须准备并验证完毕。
+无需为了本登记卡重启服务。最终 R 的新写入只在 B3–B5 的真实一次性 PG 证据齐全后启用；
+gate 跳过 integration 或无测试库都不算通过，不擅改迁移或 SQL 守卫。
+
+Web 的 UTF-16 string.length 与后端码点计数有差异；F1/C1 仅对本功能涉及的 Analyst
+问题/答案路径对齐并测试，不借机重写全局文本规则。12×1000 字题干配短答案必须可发送。
+推荐 ID 用于选择，发送实际 label；自定义保持独立类型，防止与 provider ID 混淆。
+确认接收使旧题不可再发送；后续读取失败可保留答案供查看，不能把“仍有草稿”当作重试许可。
+原消息输入、真实身份隔离、未知锁、单次 invoke 和 Proposal 确认均不弱化。
+
+## 验证与下一步
+
+各实施卡运行相关单元/合同/集成检查和原 gate；最终完整 Web lint/typecheck/test/build、
+后端/DSH/PG 与浏览器证据不得因拆卡省略。严格区分实现、自动化、Human 视觉和真实模型表现。
+原有存量失败按精确 ID 比较，保留测试和断言；受保护文件及原脚本摘要核对保持。
+NEXT READY：P 卡原闸门与独立审查/合入后，按批准范围推进 A1；当前功能尚未实现或部署。
