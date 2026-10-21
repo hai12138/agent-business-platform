@@ -391,7 +391,7 @@ def test_existing_v1_modeling_guidance_remains_readable() -> None:
 def test_unknown_modeling_guidance_version_is_rejected() -> None:
     with pytest.raises(ValidationError, match="version"):
         ModelingGuidance.model_validate(
-            {"version": "analyst-modeling-guidance/3", "rules": list(ANALYST_GUIDANCE_RULES)}
+            {"version": "analyst-modeling-guidance/4", "rules": list(ANALYST_GUIDANCE_RULES)}
         )
 
 
