@@ -1,6 +1,6 @@
 """Offline Analyst core driver: explicit DSH artifact and disposable PostgreSQL only.
 
-Run under a host OS network sandbox that allows only 127.0.0.1:55432. The DSH
+Run under a host OS sandbox allowing only the verified disposable database port. The DSH
 child independently requires its existing deny-network sandbox. Restart is done
 by the outer test controller, never by this process or production application.
 """
@@ -16,13 +16,33 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 
-def boundary() -> None:
+def owned_database_dsn() -> str | None:
+    proof = os.environ.get("ANALYST_CORE_OWNED_PROOF")
+    if proof is None:
+        return None
+    from psycopg.conninfo import make_conninfo
+
+    from tools.analyst_owned_postgres import USER, read_owned_metadata
+
+    if any(key.upper().startswith("PG") for key in os.environ):
+        raise ValueError("owned target forbids database environment overrides")
+    metadata = read_owned_metadata(Path(proof))
+    dsn = make_conninfo(host="127.0.0.1", hostaddr="127.0.0.1", port=str(metadata["port"]),
+                       user=USER, dbname=USER, password="synthetic-test-only")
+    if os.environ.get("S1_TEST_DATABASE_URL") != dsn:
+        raise ValueError("owned database selection mismatch")
+    return dsn
+
+
+def boundary(owned: bool = False) -> None:
     if sys.platform != "darwin":
         raise ValueError("this offline driver is qualified only on Darwin")
     # Verify deny behavior for provider destinations AND adjacent local databases.
-    for target in (("192.0.2.1", 443), ("127.0.0.1", 55434)):
+    targets = [("192.0.2.1", 443), ("127.0.0.1", 55434)]
+    for target in targets + ([("127.0.0.1", 55432), ("127.0.0.1", 55433)] if owned else []):
         with socket.socket() as channel:
             channel.settimeout(0.1)
             if channel.connect_ex(target) != errno.EPERM:
@@ -69,7 +89,7 @@ def readback(expectation: Path) -> int:
     from test_access_postgres import validated_test_dsn
 
     expected = json.loads(expectation.read_text())
-    dsn = validated_test_dsn(os.environ["S1_TEST_DATABASE_URL"])
+    dsn = owned_database_dsn() or validated_test_dsn(os.environ["S1_TEST_DATABASE_URL"])
     access = AccessApplication(
         PostgresAccessRepository(dsn),
         PostgresPrincipalDirectory(dsn),
@@ -92,7 +112,7 @@ def readback(expectation: Path) -> int:
         expected[key] for key in ("conversation_id", "turn_id", "business_id")
     )
     base = f"/v1/analyst-conversations/{cid}"
-    results = {}
+    results: dict[str, Any] = {}
     for key, path in {
         "draft": f"/v1/businesses/{bid}/draft",
         "conversation": base,
@@ -113,14 +133,14 @@ def readback(expectation: Path) -> int:
     assert results["proposal"]["id"] == expected["confirmation"]["proposal_id"]
     assert len(results["messages"]) >= 4
     with psycopg.connect(dsn) as connection:
-        database_started_at = connection.execute(
+        database_started_at = cast(tuple[Any, ...], connection.execute(
             "SELECT pg_postmaster_start_time()::text"
-        ).fetchone()[0]
+        ).fetchone())[0]
         assert database_started_at != expected["database_started_at"]
         counts = {
-            name: connection.execute(
+            name: cast(tuple[Any, ...], connection.execute(
                 f"SELECT count(*) FROM platform_provider_execution.{name}"
-            ).fetchone()[0]
+            ).fetchone())[0]
             for name in ("admission", "claim", "completion")
         }
     assert counts == expected["ledger_counts"]
@@ -150,9 +170,10 @@ def main() -> int:
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--supervisor-control", type=Path)
     args = parser.parse_args()
-    boundary()
     root = args.root or Path(__file__).resolve().parents[1]
     sys.path[:0] = [str(root), str(root / "apps/api"), str(root / "apps/api/tests")]
+    owned_dsn = owned_database_dsn()
+    boundary(owned_dsn is not None)
     if args.readback:
         return readback(args.readback)
     assert all(
@@ -167,7 +188,7 @@ def main() -> int:
     import pytest
 
     class Configuration:
-        def pytest_configure(self, config):
+        def pytest_configure(self, config: Any) -> None:
             config.dsh_integration_tools = {
                 "node": args.node,
                 "bundle": args.bundle,
@@ -177,15 +198,17 @@ def main() -> int:
                 / "services/dsh-gateway/model-validation/integration-runner.mjs",
             }
             config.analyst_core_options = {"evidence": args.evidence, "root": root}
+            if owned_dsn is not None:
+                config.analyst_core_options["owned_dsn"] = owned_dsn
 
     original_popen = subprocess.Popen
     proxy = None
     extra_arguments: list[str] = []
     if args.supervisor_control:
-        from analyst_core_supervisor import ProxyFactory
+        from tools.analyst_core_supervisor import ProxyFactory
 
         proxy = ProxyFactory(args.supervisor_control, original_popen)
-        subprocess.Popen = proxy
+        cast(Any, subprocess).Popen = proxy
         extra_arguments = ["--basetemp", str(args.supervisor_control / "pytest")]
     try:
         return int(
@@ -206,7 +229,7 @@ def main() -> int:
             )
         )
     finally:
-        subprocess.Popen = original_popen
+        cast(Any, subprocess).Popen = original_popen
         if proxy is not None:
             proxy.close()
 

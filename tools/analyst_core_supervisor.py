@@ -273,17 +273,42 @@ def terminate_owned(child: subprocess.Popen[bytes]) -> None:
     child.wait(timeout=3)
 
 
+def prepare_database(
+    owned_target: Path | None, profile: Path | None, control: Path,
+) -> tuple[str, Path, dict[str, str]]:
+    if owned_target is None:
+        if profile is None or not profile.is_absolute() or profile.read_text() != PG_PROFILE:
+            raise ValueError("unexpected network sandbox profile")
+        dsn = os.environ.get("S1_TEST_DATABASE_URL", "")
+        if dsn != "postgresql://s1_identity_test@127.0.0.1:55432/s1_identity_test":
+            raise ValueError("explicit isolated test database required")
+        return dsn, profile, {}
+    if profile is not None or "S1_TEST_DATABASE_URL" in os.environ:
+        raise ValueError("owned target forbids external profile or database selection")
+    from tools.analyst_owned_postgres import load_owned_postgres, write_owned_postgres
+
+    target = load_owned_postgres(owned_target)
+    proof, selected = control / "owned-target.json", control / "postgres.sb"
+    write_owned_postgres(proof, target)
+    descriptor = os.open(selected, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w") as output:
+        output.write(PG_PROFILE.replace("localhost:55432", f"127.0.0.1:{target.port}"))
+    return target.dsn, selected, {"ANALYST_CORE_OWNED_PROOF": str(proof)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("root", "node", "bundle", "evidence", "profile", "python"):
+    for name in ("root", "node", "bundle", "evidence", "python"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--owned-target", type=Path)
     parser.add_argument("--bundle-sha256", required=True)
     args = parser.parse_args()
     if sys.platform != "darwin":
         raise ValueError("this supervisor requires Darwin")
     if not all(
         getattr(args, name).is_absolute()
-        for name in ("root", "node", "bundle", "evidence", "profile", "python")
+        for name in ("root", "node", "bundle", "evidence", "python")
     ):
         raise ValueError("explicit absolute test paths required")
     if (
@@ -293,19 +318,14 @@ def main() -> int:
     ):
         raise ValueError("canonical root and new evidence required")
     validation = args.root / "services/dsh-gateway/model-validation"
-    if (
-        args.profile.read_text() != PG_PROFILE
-        or (validation / "deny-network.sb").read_text() != DSH_PROFILE
-    ):
+    if (validation / "deny-network.sb").read_text() != DSH_PROFILE:
         raise ValueError("unexpected network sandbox profile")
     if hashlib.sha256(args.bundle.read_bytes()).hexdigest() != args.bundle_sha256:
         raise ValueError("DSH bundle pin mismatch")
-    # This exact synthetic DSN is supplied explicitly by the disposable test controller.
-    dsn = os.environ.get("S1_TEST_DATABASE_URL", "")
-    if dsn != "postgresql://s1_identity_test@127.0.0.1:55432/s1_identity_test":
-        raise ValueError("explicit isolated test database required")
     control = args.evidence.with_name(args.evidence.name + "-supervisor")
     control.mkdir(mode=0o700, parents=False, exist_ok=False)
+    sys.path.insert(0, str(args.root))
+    dsn, profile, database_environment = prepare_database(args.owned_target, args.profile, control)
     prefix = expected_prefix(
         args.root, args.node, args.bundle, args.bundle_sha256, args.python
     )
@@ -335,7 +355,7 @@ def main() -> int:
             [
                 "/usr/bin/sandbox-exec",
                 "-f",
-                str(args.profile),
+                str(profile),
                 str(args.python),
                 "-B",
                 str(args.root / "tools/analyst_core_offline.py"),
@@ -358,6 +378,7 @@ def main() -> int:
                 "PYTHONNOUSERSITE": "1",
                 "PYTHONDONTWRITEBYTECODE": "1",
                 "S1_TEST_DATABASE_URL": dsn,
+                **database_environment,
             },
             pass_fds=tuple(fd for pair in host_ends for fd in pair),
             start_new_session=True,
