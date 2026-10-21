@@ -101,3 +101,12 @@ Web Provider Questions 双读保留可选题组，逐层闭集验证、题干投
 消息请求、保留消息和题干的相关长度统一按 Unicode 码点计算；其他字段的全局规则不扩展。
 复用合成 Provider 夹具覆盖合法/非法结构、原文和证据边界，尚未接入题卡交互。
 A3 已合入 `ff60ed9`；原 gate 2962 通过，原有失败 ID、ruff、mypy 无新增。
+
+## DEMO-17B1
+
+AR 已完成同源 API/worker/validator/Web 兼容制品及独立复核，基点为 F1 合入 `9f8599c`。
+新增平台 Provider response/parser，worker 与执行服务显式接受题组 outcome；旧 parser/types 保留。
+合成文本经真实内存服务链验证题组/旧问题、完整回执和原题干文本，Draft 与历史不变、仅调用一次。
+非法题组产生有计费证据的结构失败；绕过解析器的非法传输仍保持 unknown，不降级或自动重试。
+166 个定向用例、四个 Python 路径 ruff/mypy 通过；完整原 gate 由父任务后续执行。
+本卡未切换 DSH schema 或 /2 指引、未部署或调用真实模型；PG/重启证据仍待后续卡。

@@ -65,7 +65,7 @@ class Questions(Definition):
 
 
 class ProviderQuestions(Questions):
-    """Retained provider reader only; the legacy generation type stays unchanged."""
+    """Provider question metadata; the legacy generation type stays unchanged."""
 
     question_set: QuestionSet | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra=_omit_default
@@ -91,6 +91,9 @@ class StructuredInterview(Definition):
 
 
 AnalystResponse = Annotated[Questions | StructuredInterview, Field(discriminator="kind")]
+ProviderAnalystResponse = Annotated[
+    ProviderQuestions | StructuredInterview, Field(discriminator="kind")
+]
 
 
 class AnalystContentRejection(Definition):
@@ -118,6 +121,20 @@ def parse_analyst_output(text: str) -> Questions | StructuredInterview | Analyst
         return AnalystContentRejection(code="invalid_json")
     try:
         return TypeAdapter(AnalystResponse).validate_python(normalize_response_payload(payload))
+    except ValidationError as error:
+        return AnalystContentRejection(code="schema", problems=validation_problems(error))
+
+
+def parse_provider_analyst_output(text: str) -> ProviderAnalystOutcome:
+    """Validate provider model text; only the platform can create a rejection verdict."""
+    try:
+        payload = json.loads(text)
+    except (json.JSONDecodeError, RecursionError):
+        return AnalystContentRejection(code="invalid_json")
+    try:
+        return TypeAdapter(ProviderAnalystResponse).validate_python(
+            normalize_response_payload(payload)
+        )
     except ValidationError as error:
         return AnalystContentRejection(code="schema", problems=validation_problems(error))
 

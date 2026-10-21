@@ -15,7 +15,7 @@ from agent_platform_api.provider_execution.service import ProviderExecutionServi
 
 from .domain import (
     AnalystError,
-    AnalystOutcome,
+    ProviderAnalystOutcome,
     ProviderAnalystReceipt,
     ProviderAnalystResult,
     ProviderAnalystTurn,
@@ -88,9 +88,9 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                     business_id=turn.business_id,
                     eligibility=eligible,
                 )
-                response: AnalystOutcome = TypeAdapter(AnalystOutcome).validate_python(
-                    outcome.output
-                )
+                response: ProviderAnalystOutcome = TypeAdapter(
+                    ProviderAnalystOutcome
+                ).validate_python(outcome.output)
                 if outcome.receipt.evidence_kind is None:
                     raise AnalystError("analyst_provider_receipt_conflict")
                 result = ProviderAnalystResult(
