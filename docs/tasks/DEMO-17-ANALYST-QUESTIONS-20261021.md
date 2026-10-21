@@ -33,8 +33,12 @@ Web data/features 为 `apps/web/src/data/`、`apps/web/src/features/`。
 | DEMO-17AR | 私有精确兼容制品准备与验证 | API/worker/validator/Web 双读、旧生成；作为首次新写入前的回退下限 |
 | DEMO-17B1 | API provider outcome、provider_worker 及 provider_execution/service、测试 | 新输出显式接入、原 receipt/文本投影，legacy 不变；约 180–280 行 |
 | DEMO-17B2 | guidance.py、DSH validate_analyst.py 及相关测试 | /3 与 provider schema、固定 DSH 合成单次调用，无工具；约 180–280 行 |
+| DEMO-17Q | 一次性 PG 验证支持的实施前预算细分 | 两份任务文档；不更改批准范围或验收 |
+| DEMO-17B0 | tools/analyst_owned_postgres.py、tools/test_analyst_owned_postgres.py 与本记录 | 固定镜像、新建自有容器、随机本地端口与匿名卷；约 260–300 行 |
 | DEMO-17B3 | 新 provider questions PostgreSQL 完整链测试 | 完成/历史/Outbox/回执/Draft 不变；约 180–260 行 |
 | DEMO-17B4 | PostgreSQL 守卫与篡改负例测试 | 现有 SQL 守卫、原子性、问题与哈希匹配；约 160–250 行 |
+| DEMO-17B5M1 | 上述 owned Postgres helper、单测及本记录 | 私有所有权元数据与精确重启；约 210–270 行 |
+| DEMO-17B5M2 | tools/analyst_core_supervisor.py、tools/analyst_core_offline.py、tools/test_analyst_owned_core.py 与本记录 | 显式自有目标的隔离运行接线；约 240–290 行 |
 | DEMO-17B5 | analyst_core_offline.py 与 core PostgreSQL 重启测试 | 固定 DSH+合成传输+新进程/数据库重启逐轮读回；约 160–260 行 |
 | DEMO-17C1 | Web 新 analyst-question-answers.ts 及测试 | 源 Turn/题号/实际回答、8000 码点、旧题手填；约 220–270 行 |
 | DEMO-17C2 | Web 新 useAnalystQuestions.ts 及测试 | 父层内存、题目/汇总、接收事实与完成分离；约 240–300 行 |
@@ -121,3 +125,27 @@ B1 已合入 `6efcbe1`，原 gate 2975 通过且存量失败一致；AR 兼容�
 同时验证两条指引进入 wire、schema 闭集和可选界限、单次调用/回执、原文投影及 Draft 不变。
 原 OS deny-network、固定 bundle 哈希和数据库入口阻断保持；精确命令、日志与 JUnit 在私有交接。
 未部署、未调用真实模型或数据库；完整原 gate、PG/守卫/重启证据继续由后续步骤完成。
+
+## DEMO-17Q — 一次性 PostgreSQL 证据支持细分
+
+B2 已合入 `46298bf`；原 gate 2985 通过，原有 63 个失败 ID、ruff 9、mypy 53 无新增。
+只读核对发现原测试端口已由旧容器占用，不能复用或停止它。固定 ARM64 PostgreSQL 镜像已缓存，
+沿用 `infra/images.arm64-dev.lock.json` 精确 pin，不拉取、升级或新增依赖。
+依序执行 B0 → B3 → B4 → B5M1 → B5M2 → B5；每卡仍先冻结精确 allowed，再实施、原 gate 合入。
+
+B0 仅提供新 UUID 名称和所有权 nonce 的一次性测试容器；Docker 分配唯一 loopback 随机端口，
+拒绝既有测试/开发/运行端口。使用新匿名数据卷保持重启数据，禁止复用现有卷或容器。
+固定镜像、平台、测试用户和数据库；封闭环境不承接真实数据库、模型或凭据配置。
+连接及清理前核对精确容器 ID、名称、标签、镜像、端口与卷；未知创建结果不得猜测清理。
+仅停止已证明属于本次的精确 ID，由容器原生清理回收其匿名卷；不扫描删除其他资源。
+
+B3/B4 的新测试模块使用该目标并复用原迁移 runner，实际运行事务与守卫负例，跳过不计通过。
+B5M1 将精确所有权投影保存为 owner-private 有界元数据；读回仍须 Docker 实况核对，
+重启只操作本次 ID，核对同一端口/卷及数据库启动时间变化。元数据不是独立所有权证明。
+B5M2 新增显式 owned-target 分支，原固定端口 DSN 校验路径保持；只向 OS 隔离进程放行
+验证后的单个本地端口，不接受任意 DSN/目标，不改变 DSH deny-network 或三次调用槽。
+B5 由外层自有容器控制器完成真实重启，内层保留原固定 DSH 和合成传输；新进程逐轮读回
+问题、选项、指引、canonical/hash、回执和历史，验证调用数不增加，之后清理本次测试容器。
+
+本拆分只增加测试证据支持，不授权 SQL、迁移、旧 DSN 守卫或产品运行路径修改。
+C1 及之后功能顺序、全部原验收和 R 部署前置门不变。
