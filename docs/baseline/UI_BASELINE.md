@@ -1,5 +1,14 @@
 # UI and Figma Baseline
 
+Approved [CR-DEMO-17-ANALYST-QUESTIONS-001](../tasks/CR-DEMO-17-ANALYST-QUESTIONS-001.md)
+permits an inline question card in B02's existing conversation column: provider suggestions,
+editable custom answer, previous/next, answer summary/revision and one explicit set submission.
+Preserve the three-column composition, ordinary composer, ownership and original submission locks.
+No answer is preselected; navigation never calls the model. Same-Human renewal retains local answers,
+identity changes clear them, and accepted old sets cannot be submitted again. Answering never confirms
+a Business Proposal. No route/menu/Figma-file change. Exact compatibility and input boundaries are
+in `contracts/business-analyst-questions.v1.md`; approval is not implementation or visual evidence.
+
 Approved [CR-DEMO-15-SILENT-RENEWAL-001](../tasks/CR-DEMO-15-SILENT-RENEWAL-001.md) keeps the current
 page, ordinary inputs, focus/selection and open forms during verified same-Human credential renewal.
 Natural expiry without usable renewal shows a bounded in-page Alert/Button notice instead of automatic

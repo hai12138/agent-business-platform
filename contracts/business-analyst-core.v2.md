@@ -1,5 +1,10 @@
 # Business Analyst core execution supplement
 
+Approved CR-DEMO-17-ANALYST-QUESTIONS-001 supplements provider questions and permits
+modeling-guidance /3 under the compatibility-first sequence in
+[`business-analyst-questions.v1.md`](business-analyst-questions.v1.md). Old /1 and /2 contexts
+and hashes remain valid; the /2 implementation described below is not silently enabled as /3.
+
 Authority: Human-approved CR-S6-ANALYST-CORE-002 (2026-10-14). Retain existing
 Conversation/Proposal/confirmation/Draft boundaries. This is not live activation.
 
