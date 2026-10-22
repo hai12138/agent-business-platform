@@ -1,0 +1,30 @@
+# DEMO-19 — Analyst 输出上限与截断结果分类执行记录
+
+TASK: DEMO-19；STATUS: 19P 登记中。依据 [CR-DEMO-19-ANALYST-OUTPUT-001](CR-DEMO-19-ANALYST-OUTPUT-001.md)
+（Human 2026-10-22 批准 A+C）。基点 `release/v1` @ `fc4ce9f`，任务分支 `codex/demo-analyst-output-20261022`。
+
+## 拆卡
+
+每卡最多约 8 文件/300 行，前卡合入后才开始后卡；敏感路径改动由原 gate 给出 NEEDS_DECISION 并停止审查。
+
+| 卡 | 范围 | 验证 |
+| --- | --- | --- |
+| DEMO-19P | 批准 CR、合同修订、本记录与队列 | baseline、原 gate（敏感路径，需 Human 审查） |
+| DEMO-19A | `provider_boundary.py`、`configured_model.py` 的 Analyst 上限与预留估算 65536；历史 32768 准入仍可读；对应测试改写并新增兼容测试 | 定向 pytest、ruff/mypy、原 gate |
+| DEMO-19D | DSH bridge maximum-reasoning 上限常量 65536，原脚本重建 bundle，私有制品哈希登记；host 回归 | DSH host 回归、固定 pin 合成链 |
+| DEMO-19C | `dsh_offline.py` 精确识别完整、已计量的 `max_tokens` 截断，返回平台 `content_rejected/truncated` 判定；`AnalystContentRejection.code` 增加 `truncated`；页面提示 | 先红后绿、全部负例保持 unknown、Web 检查 |
+| DEMO-19R | 最小 API 部署（含兼容回退制品验证） | 需 Human 另行批准；无代发真实调用 |
+
+## C 的实现位置
+
+DSH 对 `finish_reason≠stop` 不做内容校验，回执为 `content_state=invalid`、`error=invalid_content`。
+平台在 `dsh_offline.py` 已核对的完整回执上增加唯一的新分支：仅当回执满足 CR 列出的全部条件时，
+以平台判定 `{"kind":"content_rejected","code":"truncated","problems":[]}` 作为结果输出，按原用量计量，
+由既有 `provider_service` 结构化失败路径写入 `analyst_output_truncated`。该判定不含任何模型文本；
+其它情况完全沿用原映射。DSH bundle 仅为 A 修改上限常量。
+
+## 证据与边界
+
+触发证据：2026-10-22 同一会话三次调用均 `finish_reason=max_tokens`、`usage_state=reported`、
+`dispatch_count=1`、约 150–158 秒，回执 unknown，草稿 workflow 为空。仅读取私有封闭枚举诊断与计数。
+不迁移、不改既有回执；不发起真实调用；部署另批。
