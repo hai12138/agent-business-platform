@@ -364,7 +364,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         admission = runtime.repository.admission(result.job.provider_admission_id)
         assert admission.configuration.execution_profile == "business-analyst-max/1"
         assert admission.configuration.timeout_seconds == 600
-        assert admission.configuration.deepseek.max_tokens == 32768
+        assert admission.configuration.deepseek.max_tokens == 65536
         assert (plan.requests, current.sent, plan.tail_reads) == (1, 1, 0)
         assert plan.wire["thinking"] == {"type": "enabled"}
         assert plan.wire["reasoning_effort"] == "max"

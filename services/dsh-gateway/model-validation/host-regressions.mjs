@@ -167,7 +167,7 @@ async function runnerCase({ credential = true, extraStart = false, invalidReply 
   maxProfile = false, cancelPhase = null, chunkSize = 31, badSequence = false } = {}) {
   const input = request(maxProfile ? { purpose: 'analyst_generation',
     input: { kind: 'analyst_context', context: { synthetic: true } },
-    snapshot: { reasoning_effort: 'max', max_output_tokens: 32768 } } : {})
+    snapshot: { reasoning_effort: 'max', max_output_tokens: 65536 } } : {})
   const streamId = uuid(90)
   let remaining = Buffer.from(body(JSON.stringify({ kind: 'questions', questions: ['What needs inspection?'] })))
   let streamSequence = 0, cancelCount = 0
@@ -207,7 +207,7 @@ async function runnerCase({ credential = true, extraStart = false, invalidReply 
           const wire = JSON.parse(frame.payload.body)
           assert.deepEqual(wire.thinking, { type: 'enabled' })
           assert.equal(wire.reasoning_effort, 'max')
-          assert.equal(wire.max_tokens, 32768)
+          assert.equal(wire.max_tokens, 65536)
           assert.equal(frame.payload.body.includes('host-owned-credential'), false)
           if (cancelPhase === 'open') { child.stdin.write('{"type":"cancel"}\n'); continue }
           value = { status: 200, content_type: 'text/event-stream', stream_id: streamId }
@@ -295,7 +295,7 @@ await check('H13-stream-corrupted-sequence-refuses-no-resend', async () => {
 await check('H14-native-dsh-idle-timer-observes-stream-progress', async () => {
   const input = request({ purpose: 'analyst_generation', input: {
     kind: 'analyst_context', context: { synthetic: true },
-  }, snapshot: { reasoning_effort: 'max', max_output_tokens: 32768 } })
+  }, snapshot: { reasoning_effort: 'max', max_output_tokens: 65536 } })
   let sends = 0
   const output = { kind: 'questions', questions: ['Which devices?'] }
   const reasoning = 'fixture-private-reasoning-never-in-receipt'
@@ -323,7 +323,7 @@ await check('H14-native-dsh-idle-timer-observes-stream-progress', async () => {
 await check('H15-native-dsh-idle-timeout-closes-stream-with-finite-reason', async () => {
   const input = request({ purpose: 'analyst_generation', input: {
     kind: 'analyst_context', context: { synthetic: true },
-  }, snapshot: { reasoning_effort: 'max', max_output_tokens: 32768 } })
+  }, snapshot: { reasoning_effort: 'max', max_output_tokens: 65536 } })
   let sends = 0, cause = null, closed = false
   const receipt = await bridge.runHostModel(input, dependencies({ streamIdleTimeoutMs: 50 }), async (_wire, signal) => {
     sends++
@@ -351,6 +351,29 @@ await check('H16-wire-only-history-dedup-keeps-different-turn-same-text', async 
   })
   assert.equal(receipt.content_state, 'analyst_valid')
   assert.equal(JSON.stringify(context), before)
+})
+
+await check('H17-max-reasoning-output-bound-admits-history-and-refuses-beyond', async () => {
+  // CR-DEMO-19 A: new admissions use 65536; stored 32768 admissions still run; nothing above.
+  const refusal = error => error?.code === 'invalid_config' && error?.dispatch_count === 0
+  const analyst = tokens => request({ purpose: 'analyst_generation', input: {
+    kind: 'analyst_context', context: { synthetic: true },
+  }, snapshot: { reasoning_effort: 'max', timeout_ms: 600000, max_output_tokens: tokens } })
+  for (const tokens of [32768, 65536]) {
+    let sends = 0
+    const receipt = await bridge.runHostModel(analyst(tokens), dependencies(), async wire => {
+      sends++
+      assert.equal(JSON.parse(wire.body).max_tokens, tokens)
+      return response('{"kind":"questions","questions":["Which devices?"]}')
+    })
+    assert.equal(sends, 1)
+    assert.equal(receipt.content_state, 'analyst_valid')
+  }
+  let sends = 0
+  await assert.rejects(bridge.runHostModel(analyst(65537), dependencies(), async () => { sends++; return response() }), refusal)
+  // A non-maximum request keeps its own original bound.
+  await assert.rejects(bridge.runHostModel(request({ snapshot: { max_output_tokens: 393217 } }), dependencies(), async () => { sends++; return response() }), refusal)
+  assert.equal(sends, 0)
 })
 
 process.exit(cases.some(row => !row.pass) ? 1 : 0)

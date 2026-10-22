@@ -296,7 +296,7 @@ function validate(raw: Receipt, contract = 'platform-dsh-model-offline/0'): stri
   if (snapshot.provider !== 'deepseek-official' || typeof snapshot.model !== 'string' || snapshot.model.length < 1 || snapshot.model.length > 200) return 'invalid_config'
   if (snapshot.base_url !== 'https://api.deepseek.com' || snapshot.protocol !== 'chat-completions') return 'invalid_config'
   const analystMax = raw.purpose === 'analyst_generation' && snapshot.reasoning_effort === 'max'
-  if (!integer(snapshot.timeout_ms, analystMax ? 600000 : 120000) || !integer(snapshot.max_output_tokens, analystMax ? 32768 : 393216)) return 'invalid_config'
+  if (!integer(snapshot.timeout_ms, analystMax ? 600000 : 120000) || !integer(snapshot.max_output_tokens, analystMax ? 65536 : 393216)) return 'invalid_config'
   if (snapshot.retry_limit !== 0 || !['off', ...(analystMax ? ['max'] : [])].includes(snapshot.reasoning_effort as string) || snapshot.wire_stream !== true) return 'invalid_config'
   const input = raw.input as Receipt
   if (!input || typeof input !== 'object' || Array.isArray(input)) return 'invalid_config'

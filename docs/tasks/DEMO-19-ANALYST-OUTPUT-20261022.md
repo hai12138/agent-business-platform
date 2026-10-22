@@ -49,3 +49,17 @@ win32-x64 rolldown 绑定，本机不能重建，DSH 制品与启动配置的重
 （其它停止原因、传输/内容/错误/输出/用量/快照异常）仍为 unknown 并保留 generating Turn；
 零发送保持原 blocked 失败；非最高 profile 不适用。先红 1 项后全部通过，相关回归 232 项通过。
 Web 不解码 rejection 码，失败 Turn 沿用原提示和助手消息显示，无 Web 改动。
+
+## DEMO-19D
+
+19C 已合入 `890d239`。更正：仓库 `pnpm-lock.yaml` 已锁定 `rolldown@1.2.9` 及其 darwin-arm64 绑定；
+用原 `build.mjs` 与上游固定源码在本机重建原 bridge，得到与运行中 bundle `77feafa…` 逐字节相同的产物，
+因此无需新依赖或其它平台。`bridge.ts` 仅把 maximum-reasoning 上限 32768 改为 65536（上界校验，历史值仍可）。
+从任务 worktree 根重建的新 bundle 与原 bundle 只差该一行，sha256 `ca168984dc2d5ab76aa08c3c2a38f2f3bc0bee3ae4ced326c0d56b37b1c6b7d1`。
+
+host 回归：原 16 项在旧 bundle 全过；新路径改为 65536 并新增 H17（32768 与 65536 均单次发送且有效、
+65537 与非最高 393217 拒绝且零发送），旧 bundle 先红 6 项，新 bundle 17/17 通过。API DSH 测试主用例改 65536，
+原宿主集成测试 ID 不变改用 65536，另增 32768 历史准入用例；OS deny-network 固定驱动下 526 项通过，聚焦 3+5 项通过。
+原 gate 首次 FAIL 因参数化改名了两条仅驱动可跑的存量 ID，已恢复原 ID，未删除或放宽断言。
+第二次 FAIL 为新增历史用例仅驱动可跑；经 Human 选择按 DEMO-17B2 先例标为 integration，驱动下单独运行通过。
+新 bundle 未写入私有运行制品；替换与登记在部署卡执行。
