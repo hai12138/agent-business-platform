@@ -35,3 +35,17 @@ DSH 对 `finish_reason≠stop` 不做内容校验，回执为 `content_state=inv
 Analyst profile 只接受二者之一；`configured_model` 的新准入 `max_tokens` 与预留估算均使用 65536。
 原执行配置/预留断言改写为新值，新增两值均可读回、其它值（1、32767、32769、65535、65537、131072）拒绝的测试。
 DSH wire 与 PG 集成测试中显式构造的 32768 准入属于历史值，仍然有效；与固定 bundle 一起在 19D 同步。
+
+## DEMO-19C
+
+19A 已合入 `2937d6d`。19D 按 Human 选择的方案 1 推迟到部署卡：固定 bundle 的锁定构建工具仅含
+win32-x64 rolldown 绑定，本机不能重建，DSH 制品与启动配置的重建登记归入单独的 19R 部署批准。
+
+`dsh_offline` 在原回执身份、快照与派发核验之后识别唯一的截断情形：maximum-reasoning、单次发送、
+传输完整、`finish_reason=max_tokens`、内容无效且无输出、错误恰为 `content/invalid_content`、无输出哈希；
+随后仍由原用量证明计量。平台输出闭集判定 `content_rejected/truncated`（`AnalystContentRejection.code`
+新增 `truncated`），由原结构化失败路径写入 `analyst_output_truncated`，提示简化或分步描述，不含模型文本。
+新增 16 项测试：正例（回执 passed、真实用量计费、无提案、Draft 不变、无文本泄露）；14 项负例
+（其它停止原因、传输/内容/错误/输出/用量/快照异常）仍为 unknown 并保留 generating Turn；
+零发送保持原 blocked 失败；非最高 profile 不适用。先红 1 项后全部通过，相关回归 232 项通过。
+Web 不解码 rejection 码，失败 Turn 沿用原提示和助手消息显示，无 Web 改动。

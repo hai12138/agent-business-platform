@@ -100,7 +100,7 @@ class AnalystContentRejection(Definition):
     """Platform validator verdict on completed model text; carries no model content."""
 
     kind: Literal["content_rejected"] = "content_rejected"
-    code: Literal["invalid_json", "schema"]
+    code: Literal["invalid_json", "schema", "truncated"]
     problems: tuple[ModelingProblem, ...] = Field(default=(), max_length=20)
 
 

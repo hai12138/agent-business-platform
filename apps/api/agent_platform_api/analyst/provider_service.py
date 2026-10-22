@@ -311,6 +311,12 @@ _CODE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 
 def failure_text(failure: AnalystTurnFailure) -> str:
     """Human-visible and next-Turn feedback; platform paths and rule text only."""
+    if failure.code == "analyst_output_truncated":
+        # CR-DEMO-19 C: the output bound was reached; no model text is retained or shown.
+        return (
+            "本轮输出超过长度上限，未产生提案（analyst_output_truncated）。"
+            "请简化业务描述，或分步说明（例如先说明主流程和角色，再补充提醒、异常和字段），以开始新一轮。"
+        )
     lines = [f"本轮生成未通过平台校验（{failure.code}），未产生提案。需要修正的问题："]
     lines += [
         f"- {problem.path or '(root)'}: {problem.message} [{problem.type}]"

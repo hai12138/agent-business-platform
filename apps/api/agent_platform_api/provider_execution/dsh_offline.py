@@ -205,7 +205,20 @@ class _DshExecutionTransport:
         ):
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
         error = receipt.get("error")
-        if error is not None or receipt.get("transport_state") != "complete":
+        truncated = (
+            # CR-DEMO-19 C: a finished, metered call stopped by the output bound. Usage is
+            # still proved below; the verdict carries no model text.
+            analyst_max
+            and receipt["dispatch_count"] == 1
+            and receipt.get("transport_state") == "complete"
+            and receipt.get("finish_reason") == "max_tokens"
+            and receipt.get("content_state") == "invalid"
+            and receipt.get("output") is None
+            and error == {"stage": "content", "code": "invalid_content", "http_status": None}
+        )
+        if truncated:
+            output: JsonValue = {"kind": "content_rejected", "code": "truncated", "problems": []}
+        elif error is not None or receipt.get("transport_state") != "complete":
             code = error.get("code") if isinstance(error, dict) else None
             mapped = (
                 "provider_invalid_key"
@@ -217,13 +230,17 @@ class _DshExecutionTransport:
             )
             raise ProviderBoundaryError(mapped, outcome_unknown=receipt["dispatch_count"] == 1)
         expected = "probe_ok" if purpose == "connection_probe" else "analyst_valid"
-        if receipt.get("content_state") != expected or receipt.get("output") is None:
+        if truncated:
+            if receipt.get("output_hash") is not None:
+                raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+        elif receipt.get("content_state") != expected or receipt.get("output") is None:
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
-        output = receipt["output"]
-        if len(_encoded(output)) - 1 > config.max_output_bytes:
-            raise ProviderBoundaryError("provider_response_too_large", outcome_unknown=True)
-        if receipt.get("output_hash") != snapshot_hash({"output": output}):
-            raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+        else:
+            output = receipt["output"]
+            if len(_encoded(output)) - 1 > config.max_output_bytes:
+                raise ProviderBoundaryError("provider_response_too_large", outcome_unknown=True)
+            if receipt.get("output_hash") != snapshot_hash({"output": output}):
+                raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
         usage = receipt.get("usage")
         if receipt.get("usage_state") != "reported" or not isinstance(usage, dict):
             raise ProviderBoundaryError("provider_usage_unproven", outcome_unknown=True)
