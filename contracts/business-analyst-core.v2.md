@@ -29,9 +29,15 @@ estimated maximum technical use, not spendable user credit. Keep association/num
 representation invariants; do not fabricate missing usage/tariffs. Real dispatch still
 requires a valid separately approved activation and explicit Human action.
 
-Initial technical resource profile: total 600 seconds, idle 120 seconds, output 32768
-tokens, context 128 KiB, final content 256 KiB, SSE wire 16 MiB. These bound resource
-use, not spending. Do not silently reduce them by Agent policy or probe call settings.
+Technical resource profile: total 600 seconds, idle 120 seconds, output 65536 tokens,
+context 128 KiB, final content 256 KiB, SSE wire 16 MiB. These bound resource use, not
+spending. Do not silently reduce them by Agent policy or probe call settings.
+Approved [CR-DEMO-19-ANALYST-OUTPUT-001](../docs/tasks/CR-DEMO-19-ANALYST-OUTPUT-001.md)
+raised output from the initial 32768 for new admissions only; stored 32768 admissions
+stay readable and verifiable. A complete, metered DSH receipt with `finish_reason`
+`max_tokens`, reported in-bound usage, one dispatch and invalid content is a platform
+`content_rejected`/`truncated` verdict that fails the Turn as `analyst_output_truncated`
+without model text. Every other incomplete, unproven or unreported case stays unknown.
 Keep saved probe defaults unchanged. Optional qualification `analyst_execution_profile`
 reports the effective profile; old servers must not be advertised as maximum reasoning.
 

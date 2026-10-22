@@ -149,6 +149,11 @@ Human 的抽查方式：
 
 | 卡号 | 内容 | 类型 | 依据与说明 |
 | --- | --- | --- | --- |
+| DEMO-19P | Analyst 输出上限与截断分类：批准 CR、合同修订与拆卡 | 自动（A+C 已批准） | Human 2026-10-22 批准 [CR](CR-DEMO-19-ANALYST-OUTPUT-001.md)；[执行记录](DEMO-19-ANALYST-OUTPUT-20261022.md)，敏感路径原 gate 审查保留 |
+| DEMO-19A | Analyst 上限与预留估算 65536、历史准入兼容 | 自动 | 同上；依赖 19P 合入 |
+| DEMO-19D | DSH bridge 上限常量与 bundle 重建登记 | 自动 | 同上；不换 DSH/Node pin 或依赖 |
+| DEMO-19C | 完整计量的 max_tokens 截断改为明确失败与页面提示 | 自动 | 同上；其它情况保持 unknown |
+| DEMO-19R | 最小 API 部署与兼容回退核验 | 需你批准 | 同上；无代发真实调用 |
 | DEMO-18A | 角色泳道：由已保存 BPMN 与角色绑定生成泳道投影（纯函数） | 自动（方案 A 已批准） | Human 2026-10-22 批准并要求先于 DEMO-17 剩余卡实施；[任务记录](DEMO-18-ROLE-LANES-20261022.md)，仅前端只读投影 |
 | DEMO-18B | 角色泳道：接入真实/演示业务设计器并做隔离浏览器核对 | 自动 | 同上；依赖 18A 合入，不改合同、BPMN 内容或权限，Human 视觉确认独立 |
 | DEMO-17P | 结构化反问：批准契约与执行拆卡 | 自动（方案 A 已批准） | Human 2026-10-21 批准 [CR](CR-DEMO-17-ANALYST-QUESTIONS-001.md)；[执行记录](DEMO-17-ANALYST-QUESTIONS-20261021.md)，原敏感路径闸门保留 |
