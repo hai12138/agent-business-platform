@@ -28,7 +28,7 @@ from agent_platform_api.persistence.connection import (
     platform_connection,
     require_standalone_dispatch,
 )
-from agent_platform_api.provider_boundary import ANALYST_EXECUTION_PROFILE
+from agent_platform_api.provider_boundary import ANALYST_EXECUTION_PROFILE, ANALYST_MAX_TOKENS
 
 from .configuration_binding import ConfigurationBindings
 from .domain import CONNECTION_PROBE, ExecutionError, ProviderAdmission, ProviderCompletion
@@ -221,7 +221,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         # and the Analyst output bound; do not inherit probe/Agent monetary ceilings.
         estimate = (
             1048576 * options.input_minor_units_per_million
-            + 32768 * options.output_minor_units_per_million
+            + ANALYST_MAX_TOKENS * options.output_minor_units_per_million
             + 999999
         ) // 1000000
         if not 1 <= estimate <= 1000000:
@@ -233,7 +233,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 "max_input_bytes": 131072,
                 "max_output_bytes": 262144,
                 "max_cost_minor_units": estimate,
-                "deepseek": options.model_copy(update={"max_tokens": 32768}),
+                "deepseek": options.model_copy(update={"max_tokens": ANALYST_MAX_TOKENS}),
             }
         )
         return ProviderAdmission.model_validate(

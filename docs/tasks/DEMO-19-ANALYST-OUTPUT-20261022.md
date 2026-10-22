@@ -28,3 +28,10 @@ DSH 对 `finish_reason≠stop` 不做内容校验，回执为 `content_state=inv
 触发证据：2026-10-22 同一会话三次调用均 `finish_reason=max_tokens`、`usage_state=reported`、
 `dispatch_count=1`、约 150–158 秒，回执 unknown，草稿 workflow 为空。仅读取私有封闭枚举诊断与计数。
 不迁移、不改既有回执；不发起真实调用；部署另批。
+
+## DEMO-19A
+
+19P 已合入 `4ec0676`。`provider_boundary` 新增新准入上限 65536 与历史 32768 两个具名常量，
+Analyst profile 只接受二者之一；`configured_model` 的新准入 `max_tokens` 与预留估算均使用 65536。
+原执行配置/预留断言改写为新值，新增两值均可读回、其它值（1、32767、32769、65535、65537、131072）拒绝的测试。
+DSH wire 与 PG 集成测试中显式构造的 32768 准入属于历史值，仍然有效；与固定 bundle 一起在 19D 同步。
