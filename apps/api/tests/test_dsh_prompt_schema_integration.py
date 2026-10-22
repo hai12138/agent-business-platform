@@ -50,7 +50,7 @@ def _run_native_dsh_case(host_factory: HostFactory, kind: str) -> None:
         max_output_bytes=262144,
     )
     assert isinstance(raw["deepseek"], dict)
-    raw["deepseek"]["max_tokens"] = 32768
+    raw["deepseek"]["max_tokens"] = 65536
     admission = admission.model_copy(
         update={
             "configuration": ProviderOperatorConfiguration.model_validate(raw),
@@ -97,7 +97,7 @@ def _run_native_dsh_case(host_factory: HostFactory, kind: str) -> None:
         assert completed.questions == () and completed.proposal_id is None
     assert "tools" not in plan.wire
     assert plan.wire["thinking"] == {"type": "enabled"}
-    assert plan.wire["reasoning_effort"] == "max" and plan.wire["max_tokens"] == 32768
+    assert plan.wire["reasoning_effort"] == "max" and plan.wire["max_tokens"] == 65536
     systems = [item["content"] for item in plan.wire["messages"] if item["role"] == "system"]
     assert len(systems) == 1 and isinstance(systems[0], str)
     assert systems[0].count("Schema: ") == 1

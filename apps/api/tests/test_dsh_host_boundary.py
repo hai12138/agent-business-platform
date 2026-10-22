@@ -430,7 +430,7 @@ def analyst_stream(state: dict[str, Any]) -> host._HostStream:
         max_input_bytes=131072,
         max_output_bytes=262144,
     )
-    raw["deepseek"]["max_tokens"] = 32768
+    raw["deepseek"]["max_tokens"] = 65536
     state["admission"] = admission.model_copy(
         update={
             "configuration": ProviderOperatorConfiguration.model_validate(raw),
@@ -441,7 +441,7 @@ def analyst_stream(state: dict[str, Any]) -> host._HostStream:
     wire.update(
         thinking={"type": "enabled"},
         reasoning_effort="max",
-        max_tokens=32768,
+        max_tokens=65536,
         response_format={"type": "json_object"},
     )
     state["payload"]["body"] = json.dumps(wire)

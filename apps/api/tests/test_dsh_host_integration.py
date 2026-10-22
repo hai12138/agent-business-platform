@@ -577,10 +577,15 @@ def test_host_analyst_still_requires_schema_proposal_and_human_confirmation(
     assert plan.tail_reads == 0
 
 
+@pytest.mark.parametrize("max_tokens", [65536, 32768])
 @pytest.mark.parametrize("read_size", [1, 32768])
 def test_analyst_max_native_dsh_stream_reasoning_and_metering(
-    host_factory: HostFactory, read_size: int, record_property: Callable[[str, object], None]
+    host_factory: HostFactory,
+    read_size: int,
+    max_tokens: int,
+    record_property: Callable[[str, object], None],
 ) -> None:
+    # CR-DEMO-19: new admissions request 65536; stored 32768 admissions still run.
     case = IntegrationCase()
     conversation, turn = case.start_turn()
     service = ProviderAnalystService(case.analyst.service, case.ledger)
@@ -594,7 +599,7 @@ def test_analyst_max_native_dsh_stream_reasoning_and_metering(
         max_cost_minor_units=1,
     )
     assert isinstance(raw["deepseek"], dict)
-    raw["deepseek"]["max_tokens"] = 32768
+    raw["deepseek"]["max_tokens"] = max_tokens
     # A cost above the retained reservation field remains honest metering,
     # not a business Analyst rejection.
     raw["deepseek"]["output_minor_units_per_million"] = 1_000_000
@@ -625,7 +630,7 @@ def test_analyst_max_native_dsh_stream_reasoning_and_metering(
     assert completed.status == "questions", transport.diagnostic(plan)
     assert completed.questions == tuple(output["questions"])
     assert plan.wire["thinking"] == {"type": "enabled"}
-    assert plan.wire["reasoning_effort"] == "max" and plan.wire["max_tokens"] == 32768
+    assert plan.wire["reasoning_effort"] == "max" and plan.wire["max_tokens"] == max_tokens
     assert plan.requests == plan.closed == transport.sent == 1 and plan.tail_reads == 0
     assert plan.reads > 1 if read_size == 1 else plan.reads == 1
     observation = transport.last_observation
@@ -686,7 +691,7 @@ def test_max_context_escape_envelope_crosses_real_ipc_once(
         max_input_bytes=131072,
         max_output_bytes=262144,
     )
-    raw["deepseek"]["max_tokens"] = 32768
+    raw["deepseek"]["max_tokens"] = 65536
     admission = admission.model_copy(
         update={
             "configuration": ProviderOperatorConfiguration.model_validate(raw),
