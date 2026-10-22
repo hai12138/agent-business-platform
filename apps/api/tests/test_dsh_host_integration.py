@@ -584,6 +584,7 @@ def test_analyst_max_native_dsh_stream_reasoning_and_metering(
     analyst_max_native_stream(host_factory, read_size, 65536, record_property)
 
 
+@pytest.mark.integration
 def test_stored_32768_analyst_admission_still_streams_through_pinned_dsh(
     host_factory: HostFactory, record_property: Callable[[str, object], None]
 ) -> None:
