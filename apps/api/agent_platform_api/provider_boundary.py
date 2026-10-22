@@ -8,6 +8,9 @@ from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, model_va
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 ANALYST_EXECUTION_PROFILE = "business-analyst-max/1"
+# CR-DEMO-19-ANALYST-OUTPUT-001: new admissions use the raised bound; stored ones stay verifiable.
+ANALYST_MAX_TOKENS = 65536
+ANALYST_HISTORICAL_MAX_TOKENS = 32768
 # CR-S6-AGENT-INTENT-REAL-001: bounded TEST intent classification, never Business modeling.
 AGENT_INTENT_EXECUTION_PROFILE = "agent-intent-classification/1"
 AGENT_INTENT_TIMEOUT_SECONDS = 60
@@ -128,7 +131,7 @@ class ProviderOperatorConfiguration(Definition):
             or self.max_input_bytes != 131072
             or self.max_output_bytes != 262144
             or self.deepseek is None
-            or self.deepseek.max_tokens != 32768
+            or self.deepseek.max_tokens not in (ANALYST_MAX_TOKENS, ANALYST_HISTORICAL_MAX_TOKENS)
         ):
             raise ValueError("analyst_execution_profile_invalid")
         if self.protocol == "deepseek-chat/1":

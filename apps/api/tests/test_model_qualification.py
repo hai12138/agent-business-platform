@@ -429,7 +429,7 @@ def test_meter_only_business_has_fresh_exact_admission_and_one_send(runtime: Mem
     assert options is not None
     expected_reservation = (
         1048576 * options.input_minor_units_per_million
-        + 32768 * options.output_minor_units_per_million
+        + 65536 * options.output_minor_units_per_million
         + 999999
     ) // 1000000
     assert fresh[0].configuration.execution_profile == "business-analyst-max/1"

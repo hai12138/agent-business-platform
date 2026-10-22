@@ -1,7 +1,7 @@
 """Analyst development limits are technical bounds, not Agent budgets. No I/O."""
 
 from dataclasses import replace
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,7 +13,11 @@ from test_model_qualification import runtime as runtime
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_governance.domain import Limits, MetadataRecord, ModelCallSettings
-from agent_platform_api.provider_boundary import ProviderOperatorConfiguration
+from agent_platform_api.provider_boundary import (
+    ANALYST_HISTORICAL_MAX_TOKENS,
+    ANALYST_MAX_TOKENS,
+    ProviderOperatorConfiguration,
+)
 from agent_platform_api.provider_execution.configuration_binding import ConfigurationBindings
 from agent_platform_api.provider_execution.domain import ExecutionError
 
@@ -59,7 +63,8 @@ def test_analyst_profile_ignores_agent_settings_and_aggregate_money(
         configuration.max_input_bytes,
         configuration.max_output_bytes,
     ) == (600, 131072, 262144)
-    assert configuration.deepseek is not None and configuration.deepseek.max_tokens == 32768
+    assert configuration.deepseek is not None and configuration.deepseek.max_tokens == 65536
+    assert ANALYST_MAX_TOKENS == 65536 and ANALYST_HISTORICAL_MAX_TOKENS == 32768
     assert configuration.max_cost_minor_units == admission.total_minor_units > 0
     assert admission.attempt_limit == 1
     execution._current(admission, case.actor, uuid4(), "analyst_job", conversation.business_id)
@@ -157,7 +162,7 @@ def test_accounting_estimate_does_not_reuse_a_tiny_probe_budget(runtime: MemoryR
     assert options is not None
     expected = (
         1048576 * options.input_minor_units_per_million
-        + 32768 * options.output_minor_units_per_million
+        + 65536 * options.output_minor_units_per_million
         + 999999
     ) // 1000000
     assert candidate.total_minor_units == candidate.configuration.max_cost_minor_units == expected
@@ -184,3 +189,31 @@ def test_analyst_profile_keeps_security_and_egress(runtime: MemoryRuntime, mutat
     else:
         assert not observed.runtime_eligible
     assert runtime.wire.sent == 1
+
+
+def analyst_configuration(runtime: MemoryRuntime) -> dict[str, Any]:
+    case = runtime.case
+    policy = runtime.current_policy
+    offer = runtime._build_offer(
+        case.registry_id, case.actor, uuid4(), policy, connection_test=False
+    )
+    admission = runtime._business_candidate(policy, offer, case.actor, uuid4())
+    return admission.configuration.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("tokens", [32768, 65536])
+def test_stored_analyst_admissions_with_either_approved_output_bound_stay_readable(
+    runtime: MemoryRuntime, tokens: int
+) -> None:
+    # CR-DEMO-19: 32768 admissions recorded before the raise keep verifying unchanged.
+    raw = analyst_configuration(runtime)
+    raw["deepseek"]["max_tokens"] = tokens
+    assert ProviderOperatorConfiguration.model_validate(raw).model_dump(mode="json") == raw
+
+
+@pytest.mark.parametrize("tokens", [1, 32767, 32769, 65535, 65537, 131072])
+def test_analyst_output_bound_admits_no_other_value(runtime: MemoryRuntime, tokens: int) -> None:
+    raw = analyst_configuration(runtime)
+    raw["deepseek"]["max_tokens"] = tokens
+    with pytest.raises(ValidationError):
+        ProviderOperatorConfiguration.model_validate(raw)
