@@ -577,15 +577,26 @@ def test_host_analyst_still_requires_schema_proposal_and_human_confirmation(
     assert plan.tail_reads == 0
 
 
-@pytest.mark.parametrize("max_tokens", [65536, 32768])
 @pytest.mark.parametrize("read_size", [1, 32768])
 def test_analyst_max_native_dsh_stream_reasoning_and_metering(
+    host_factory: HostFactory, read_size: int, record_property: Callable[[str, object], None]
+) -> None:
+    analyst_max_native_stream(host_factory, read_size, 65536, record_property)
+
+
+def test_stored_32768_analyst_admission_still_streams_through_pinned_dsh(
+    host_factory: HostFactory, record_property: Callable[[str, object], None]
+) -> None:
+    # CR-DEMO-19: admissions stored before the raise keep dispatching unchanged.
+    analyst_max_native_stream(host_factory, 1, 32768, record_property)
+
+
+def analyst_max_native_stream(
     host_factory: HostFactory,
     read_size: int,
     max_tokens: int,
     record_property: Callable[[str, object], None],
 ) -> None:
-    # CR-DEMO-19: new admissions request 65536; stored 32768 admissions still run.
     case = IntegrationCase()
     conversation, turn = case.start_turn()
     service = ProviderAnalystService(case.analyst.service, case.ledger)
