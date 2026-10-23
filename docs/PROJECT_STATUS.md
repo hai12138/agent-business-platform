@@ -1,6 +1,20 @@
 # Project Status
 
-## K00 activation checkpoint — 2026-10-23
+## K01 first-batch activation checkpoint — 2026-10-23
+
+K01 Model/Egress catalogs and explicit binding in the existing Designer are `PASS_WITH_LIMITATIONS`.
+API/Web now run exact source `eed082e`; current reads remain subject to Business and resource permissions.
+Disposable PostgreSQL integration/restart and production-App isolated browser checks passed; Web lint,
+typecheck, all 3467 tests and build passed. Original gate has no added failures: 3146 pass, 63 known
+failure/error IDs, ruff 9 and mypy 53. Archived candidate/fallback passed 70/37 focused checks.
+Minimum local activation retained all 91 measured table counts/hashes and protected files, including
+old uncommitted D1/B5 work. K00 questions and 65536 compatibility remain; no supplier call was made.
+Business permission policy is a PROPOSED design only. Human visual approval, real-model performance,
+other catalog kinds and whole V1 acceptance remain separate. K02 has not started.
+See [K01 scope and evidence](tasks/K01-RESOURCE-CATALOG-20261023.md) and
+[permission design](tasks/K01-BUSINESS-PERMISSION-DESIGN-20261023.md).
+
+## K00 activation checkpoint — 2026-10-23 (historical)
 
 K00 is `PASS_WITH_LIMITATIONS`: card-based Analyst questions and the existing 65536-token
 creation-Business fix are enabled in the authorized local target, with API/Web source `806174c`.
@@ -11,7 +25,7 @@ profile/truncation checks, actual validator and history compatibility probes.
 Both live services passed source and health checks; 61 related table counts/hashes and all
 protected files were unchanged. Startup and this verification made no real supplier calls.
 Human visual approval and explicitly budgeted real-model performance remain separate; this
-is not V1 acceptance or standard full-platform composition. K01 has not started.
+is not V1 acceptance or standard full-platform composition. K01 had not started at that checkpoint.
 See [K00 scope and archive](tasks/RELEASE-V1-QUEUE-20261023.md) and the DEMO-17/19 records.
 The earlier dated scheduling and implementation statements below remain historical.
 
