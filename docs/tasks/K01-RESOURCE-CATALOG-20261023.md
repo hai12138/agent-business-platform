@@ -98,3 +98,9 @@ P由Human确认后合入281f099。ModelingApplication仅在当前Human业务授�
 生产create_app在同一数据库/身份下接入两类目录，保留Plugin/Channel外层及可选Capability组合。
 Enterprise目录对非本类精确版本继续委派，保留其他资源历史版本语义；构造不迁移、不授予权限、不启动provider。
 无数据库或无身份图仍关闭；本卡构造与委派测试不替代后续HTTP/真实PG和页面闭环。
+
+## K01-A4 — HTTP 与授权/事务回归
+
+实际HTTP、中间件、中央Casbin授权、两类目录与业务/Analyst应用已验证搜索→确认需求→绑定→就绪→冻结。
+测试覆盖显式资源allow/deny、撤权、过期草稿/资源版本、直接字段出域引用和会话owner/业务范围，失败不写绑定或修订；
+冻结历史/hash不因撤权改变。本卡仓储与外部身份是明确合成边界，真实PG/重启证据仍由C卡补齐。
