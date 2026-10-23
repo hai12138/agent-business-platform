@@ -73,3 +73,10 @@ Q只准备可审阅选项：首选Business-scoped稳定身份+不可变版本化
 
 K01-P仅文档，尚无目录/UI实现或启用结论。检查、提交、原gate及保护摘要进入私有同名交接。
 后续卡更新对应证据；未运行项明确标注，Human视觉与真实集成不由自动化代替。
+
+## K01-A0 — 可信业务上下文
+
+P由Human确认后合入281f099。ModelingApplication仅在当前Human业务授权通过后建立不可变请求局部上下文；
+现有Analyst入口已通过相同perform，复用其owner检查，不重复传客户端业务声明。嵌套/create/异常finally清理，
+目录读取还要求原EventContext当前Human匹配；无共享实例状态或跨请求授权缓存。定向测试覆盖两入口/拒绝/换身份/并发。
+本卡尚未接入Model/Egress目录；精确命令与原gate结果见私有同名交接。
