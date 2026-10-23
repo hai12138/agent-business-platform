@@ -1,6 +1,6 @@
 # Project Status
 
-A7 authorized after A6 independently reviewed/gated merge `3eddd9e`. Reuse A1/A5/A6 and original Outbox/Inbox/journal. A7Q splits R receipt values/storage, C current-authorized replay/readback, O explicitly registered local delivery, V owned-PG authorization/unknown/concurrency validation. Each retains original gate and independent review. No SQL or permission weakening, running DB, automatic subscription, external effect, A8+ or K02; complete A7 then stop. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A7 authorized after A6 independently reviewed/gated merge `3eddd9e`. Reuse A1/A5/A6 and original Outbox/Inbox/journal. A7Q merged at `44de472`; A7R adds closed request/receipt values and actor-bound storage reads. Remaining C/O/V retain C current-authorized replay/readback, O explicitly registered local delivery, V owned-PG authorization/unknown/concurrency validation. Each retains original gate and independent review. No SQL or permission weakening, running DB, automatic subscription, external effect, A8+ or K02; complete A7 then stop. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
