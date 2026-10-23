@@ -1,6 +1,6 @@
 # K01-BPP — 业务权限策略任务卡
 
-状态：**A–F已批准；P1–P4/A0–A9已合入；Human现仅授权B0目录适配器/精确解析与组合验证，独立审查后原门禁合入；不开始B1以后及K02**。原设计基点 `8f370f7`。
+状态：**A–F已批准；P1–P4/A0–A9/B0已合入；Human现仅授权B1显式capability提案/确认及回归，独立审查后原门禁合入；不开始B2以后及K02**。原设计基点 `8f370f7`。
 依据：[独立 CR](CR-K01-BPP-001-business-permission-policy-20261023.md)、
 [原设计](K01-BUSINESS-PERMISSION-DESIGN-20261023.md)、[执行协议](../baseline/EXECUTION_PROTOCOL.md)。
 P0仅补CR/拆卡/设计索引，已由原gate PASS合入 `4f03ec3`；该文档阶段已完成，最新执行范围见下。
@@ -8,7 +8,16 @@ K01 已完成的 Model/Egress、K00 卡片反问/回答上限及原绑定入口�
 
 A2历史执行：A1已合入`50f7637`；0075新增策略头/不可变版本/角色依赖，仅自有一次性PG验证后独立审查及原gate合入；不改运行库/旧SQL/账户，不开始A3+/K02，精确证据见交接。
 
-## B0执行 — 2026-10-24
+## B1执行 — 2026-10-24
+
+B0已由独立审查及原gate合入 `df1755b`。B1复用原提案/确认/绑定事务与B0当前目录，增加独立可选authoring守卫。
+v4/v5新增/删除/替换策略引用须显式set_capabilities且值匹配；直接create/save拒绝，确认重查当前权限、启用版和Role依赖及Query/Action。
+需求绑定只写metadata、不补capability；旧版须重选并确认，无自动升级、inline转换或grant。v1–v3及未启用组合保持原行为。
+取消选版（未POST）零写；已保存提案的reject保留原拒绝状态/audit/Outbox，但不改Draft/revision/policy/grant。
+独立守卫不装入正式factory或通用readiness resolver，继续默认关闭；冻结/传递依赖/消费位置由B2负责，不提前启用。
+仅一次性PG及原HTTP/Access验证；无运行库、SQL、权限、公共DTO、页面或部署改动。验证/独立审查/原gate终态见B1交接，完成即停。
+
+## B0历史执行 — 2026-10-24
 
 A9已由独立复审及原gate合入 `e24653b`；复用A1/A4/A8的当前授权、精确读取及历史接口。
 B0仅交付可组合目录：当前Human/TEST/同一认证数据库图、父业务管理read与业务read、角色read/有效精确版交集。
