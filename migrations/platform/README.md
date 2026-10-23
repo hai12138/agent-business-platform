@@ -2,6 +2,8 @@
 
 0075 (CR-K01-BPP-001/A2): owned policy heads/immutable definitions/exact Role dependencies; retained facts block down. Fresh owned PG only, no live activation/grants; A3 owns runner/manifest registration.
 
+0076 (CR-K01-BPP-001/A3S): actor/Business/key receipts and immutable audit/Outbox share command identity; deferred evidence checks reject incomplete mutations. Fresh owned PG only; A3R registers 0075/0076. No API, grants or delivery.
+
 ## 0074 Analyst failed-Turn feedback
 
 CR-S6-ANALYST-AUTONOMY-001 amendment A4-M widens two guards and nothing else.
