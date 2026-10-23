@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
+from uuid import UUID
 
 
 def owned_database_dsn() -> str | None:
@@ -47,6 +48,78 @@ def boundary(owned: bool = False) -> None:
             channel.settimeout(0.1)
             if channel.connect_ex(target) != errno.EPERM:
                 raise ValueError("required external/live-database denial is absent")
+
+
+def retained_snapshot(dsn: str, conversation_id: str, turn_ids: list[str]) -> dict[str, Any]:
+    """Read complete synthetic evidence, validating each retained turn and its accounting."""
+    import psycopg
+    from agent_platform_api.analyst.domain import (
+        ProviderAnalystTurn,
+        parse_analyst_turn,
+    )
+    from agent_platform_api.analyst.execution_status import execution_status
+    from agent_platform_api.business.version import snapshot_hash
+    from agent_platform_api.persistence.analyst_repository import (
+        PostgresAnalystRepository,
+    )
+    from agent_platform_api.provider_execution.repository import (
+        ProviderExecutionRepository,
+    )
+
+    repository, ledger = PostgresAnalystRepository(dsn), ProviderExecutionRepository(dsn)
+    turns, usage = {}, {}
+    for identity in turn_ids:
+        turn = repository.turn(UUID(conversation_id), UUID(identity))
+        assert isinstance(turn, ProviderAnalystTurn) and turn.provider_result is not None
+        result = turn.provider_result
+        guidance = turn.job.context.modeling_guidance
+        assert guidance is not None and guidance.version == "analyst-modeling-guidance/3"
+        admission = ledger.admission(turn.job.provider_admission_id)
+        claim, receipt = ledger.claim(turn.job.id), ledger.completion(turn.job.id)
+        assert admission is not None and claim is not None and receipt is not None
+        assert (claim.source, claim.source_id, claim.admission_id) == (
+            "analyst_job", turn.job.id, admission.id,
+        )
+        assert claim.owner_id == admission.owner_id == turn.owner_id
+        assert claim.business_id == admission.business_id == turn.business_id
+        assert claim.context_hash == admission.approved_context_hash == turn.job.context_hash
+        assert claim.evidence_hash == snapshot_hash(
+            admission.configuration.evidence.model_dump(mode="json")
+        )
+        assert receipt.claim_id == result.receipt.claim_id == result.job_id == turn.job.id
+        assert receipt.output_hash == hashlib.sha256(result.output_canonical.encode()).hexdigest()
+        # The actual host adapter retains its real_provider classification even
+        # with synthetic sockets. The isolated driver proves zero supplier I/O.
+        assert receipt.evidence_kind == result.receipt.evidence_kind == "real_provider"
+        assert receipt.status == "passed"
+        assert execution_status(turn, ledger).execution_state == "completed"
+        turns[identity] = turn.model_dump(mode="json")
+        usage[str(admission.id)] = list(ledger.usage(admission.id))
+        assert usage[str(admission.id)] == [1, receipt.cost_minor_units]
+    # The driver owns a fresh database: retain all rows, including canonical strings/digests.
+    tables = [
+        "platform_business." + name for name in (
+            "analyst_conversations", "analyst_turns", "analyst_turn_revisions",
+            "analyst_messages", "analyst_outbox", "analyst_confirmations", "revisions", "audit",
+        )
+    ] + ["platform_provider_execution." + name for name in (
+        "admission", "claim", "completion", "outbox",
+    )]
+    with psycopg.connect(dsn) as connection:
+        rows = {
+            table: [row[0] for row in connection.execute(
+                f"SELECT to_jsonb(r) FROM {table} r ORDER BY to_jsonb(r)::text"
+            ).fetchall()] for table in tables
+        }
+    revisions = rows["platform_business.analyst_turn_revisions"]
+    for identity in turn_ids:
+        history = sorted((row for row in revisions if row["turn_id"] == identity),
+                         key=lambda row: row["revision"])
+        assert [row["revision"] for row in history] == [1, 2, 3]
+        assert history[-1]["payload"] == turns[identity]
+        for row in history:
+            assert parse_analyst_turn(row["payload"]).model_dump(mode="json") == row["payload"]
+    return {"turns": turns, "rows": rows, "usage": usage}
 
 
 def readback(expectation: Path) -> int:
@@ -132,6 +205,16 @@ def readback(expectation: Path) -> int:
     assert results["proposal"]["status"] == "confirmed"
     assert results["proposal"]["id"] == expected["confirmation"]["proposal_id"]
     assert len(results["messages"]) >= 4
+    retained = retained_snapshot(dsn, cid, expected["turn_ids"])
+    assert retained == expected["retained"]
+    for identity, turn in retained["turns"].items():
+        status, value = access_request(
+            app, "GET", base + f"/turns/{identity}", None, bearer("reader-token")
+        )
+        assert status == 200 and value == turn
+    assert results["messages"] == expected["messages"]
+    assert results["conversation"] == expected["conversation"]
+    assert results["proposal"] == expected["proposal"]
     with psycopg.connect(dsn) as connection:
         database_started_at = cast(tuple[Any, ...], connection.execute(
             "SELECT pg_postmaster_start_time()::text"
@@ -154,6 +237,9 @@ def readback(expectation: Path) -> int:
                 "proposal_status": "confirmed",
                 "dispatch_increase": 0,
                 "database_start_time_changed": True,
+                "retained_turns": len(retained["turns"]),
+                "complete_history_and_accounting_equal": True,
+                "retained_hash": snapshot_hash(retained),
             }
         )
     )

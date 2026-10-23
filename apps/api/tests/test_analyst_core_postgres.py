@@ -1,7 +1,7 @@
 """Pinned DSH + synthetic SSE + actual isolated PG and fresh-process readback.
 
 Only tools/analyst_core_offline.py supplies this test's explicit artifact/runtime
-configuration. The database is newly created for this test and retained for audit.
+configuration. The database is newly created; private evidence survives owned cleanup.
 The model output is synthetic: this proves the execution/persistence contract, not
 the quality or availability of a real supplier. No real credential is used.
 """
@@ -16,6 +16,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
@@ -27,6 +28,7 @@ from test_access_postgres import validated_test_dsn
 from test_dsh_host_integration import HostFactory, SocketPlan
 from test_dsh_host_integration import host_factory as host_factory
 from test_manual_probe_postgres import command
+from tools.analyst_core_offline import retained_snapshot
 
 from agent_platform_api.analyst.domain import ProviderAnalystTurn
 from agent_platform_api.business.proposals import Interview
@@ -147,7 +149,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     options = getattr(request.config, "analyst_core_options", None)
     assert isinstance(options, dict), "explicit isolated core driver required"
     evidence = Path(options["evidence"])
-    dsn = validated_test_dsn(os.environ["S1_TEST_DATABASE_URL"])
+    dsn = options.get("owned_dsn") or validated_test_dsn(os.environ["S1_TEST_DATABASE_URL"])
     with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'platform_%'"
@@ -306,7 +308,9 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     secured.app.state.analyst_application = analyst
     secured.app.state.modeling_service = modeling
 
-    def http(method, path, payload=None, expected=200):
+    def http(
+        method: str, path: str, payload: dict[str, Any] | None = None, expected: int = 200,
+    ) -> Any:
         status, body = access_request(secured.app, method, path, payload, bearer("reader-token"))
         assert status == expected, (method, path, status, body)
         return body
@@ -341,7 +345,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     roles_before = secured.roles.list_roles()
     base_path = f"/v1/analyst-conversations/{cid}"
 
-    def send(text, key):
+    def send(text: str, key: str) -> UUID:
         payload = {
             "expected_conversation_revision": 1,
             "expected_business_revision": 1,
@@ -352,7 +356,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         assert http("POST", base_path + "/messages", payload, 202) == value
         return UUID(value["id"])
 
-    def generate(tid, response):
+    def generate(tid: UUID, response: dict[str, Any]) -> tuple[ProviderAnalystTurn, SocketPlan]:
         plan = SocketPlan(
             json.dumps(response, ensure_ascii=False), read_size=97, retain_http_tail=True
         )
@@ -362,6 +366,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         result = analyst.repository.turn(cid, tid)
         assert isinstance(result, ProviderAnalystTurn)
         admission = runtime.repository.admission(result.job.provider_admission_id)
+        assert admission is not None and admission.configuration.deepseek is not None
         assert admission.configuration.execution_profile == "business-analyst-max/1"
         assert admission.configuration.timeout_seconds == 600
         assert admission.configuration.deepseek.max_tokens == 65536
@@ -375,8 +380,28 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         "core-first",
     )
     questions = ["请确认业务名称与用途。", "是否需要设备编号、借用说明与借用天数表单？"]
-    first_result, first_plan = generate(first, {"kind": "questions", "questions": questions})
+    question_set = {
+        "schema_version": "analyst-question-set/1",
+        "items": [
+            {"id": "名称𠮷", "question": questions[0], "options": [
+                {"id": "equipment", "label": "设备借用（虚构）",
+                 "description": "登记演示设备借用𠮷（虚构）"},
+                {"id": "supplies", "label": "物资借用（虚构）"},
+            ]},
+            {"id": "fields", "question": questions[1], "options": []},
+        ],
+    }
+    first_result, first_plan = generate(first, {
+        "kind": "questions", "questions": questions, "question_set": question_set,
+    })
     assert first_result.status == "questions" and modeling.get(bid) == base
+    assert first_result.provider_result is not None
+    assert first_result.provider_result.response.model_dump(mode="json") == {
+        "kind": "questions", "questions": questions, "question_set": question_set,
+    }
+    assert first_result.questions == tuple(questions)
+    first_messages = http("GET", base_path + "/messages")
+    assert len(first_messages) == 2 and first_messages[-1]["text"] == "\n".join(questions)
     second = send("业务名称和用途确认；需要上述字段和表单，角色暂不创建。", "core-second")
     context = provider.context(analyst.repository.get(cid), second)
     assert any(message.text == "\n".join(questions) for message in context.conversation_history)
@@ -422,7 +447,16 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     assert set(human_tasks[0]["editable_field_ids"]) == {
         item["id"] for item in saved["blueprint"]["fields"]
     }
-    assert saved["blueprint"]["bindings"] == [] and len(saved["blueprint"]["requirements"]) == 1
+    assert saved["blueprint"]["bindings"] == []
+    requirements = saved["blueprint"]["requirements"]
+    assert len(requirements) == 2
+    assert {
+        (item["kind"], item["description"], item["source_node_id"]) for item in requirements
+    } == {
+        ("business_role", "设备借用登记人（待确认）", None),
+        ("business_role", "申请人（发起本业务的人）", "register"),
+    }
+    assert all(item["confirmed"] for item in requirements)
     assert secured.roles.list_roles() == roles_before and modeling.versions(bid) == ()
     assert [row.number for row in modeling.history(bid)] == [1, 2]
     assert probe.requests + first_plan.requests + second_plan.requests == 3
@@ -441,6 +475,14 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
             for name in ("admission", "claim", "completion")
         }
         assert counts == {"admission": 3, "claim": 3, "completion": 3}
+    turn_ids = [str(first), str(second)]
+    retained = retained_snapshot(dsn, str(cid), turn_ids)
+    assert retained["turns"] == {
+        str(first): first_result.model_dump(mode="json"),
+        str(second): result.model_dump(mode="json"),
+    }
+    messages = http("GET", base_path + "/messages")
+    assert messages[:2] == first_messages and len(messages) == 4
     expected = {
         "business_id": str(bid),
         "conversation_id": str(cid),
@@ -450,9 +492,16 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         "ledger_counts": counts,
         "parent_pid": os.getpid(),
         "database_started_at": database_started_at,
+        "turn_ids": turn_ids,
+        "retained": retained,
+        "messages": messages,
+        "conversation": http("GET", base_path),
+        "proposal": http("GET", base_path + f"/turns/{second}/proposal"),
     }
     expectation = evidence / "restart-ready.json"
-    expectation.write_text(json.dumps(expected, ensure_ascii=False))
+    temporary = expectation.with_suffix(".tmp")
+    temporary.write_text(json.dumps(expected, ensure_ascii=False))
+    temporary.rename(expectation)
     deadline = time.monotonic() + 180
     while not (evidence / "restart-ack.json").exists():
         assert time.monotonic() < deadline, "disposable database restart was not acknowledged"
@@ -473,6 +522,8 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     assert process.returncode == 0, process.stdout + process.stderr
     receipt = json.loads(process.stdout)
     assert receipt["process_id"] != os.getpid() and receipt["readback"] == "PASS"
+    assert receipt["retained_turns"] == 2 and receipt["complete_history_and_accounting_equal"]
+    assert receipt["retained_hash"] == snapshot_hash(retained)
     (evidence / "acceptance.json").write_text(
         json.dumps(
             {
