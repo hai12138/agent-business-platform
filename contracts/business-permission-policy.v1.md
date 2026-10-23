@@ -48,10 +48,10 @@ closed; permissions and current facts are server-owned, never accepted from requ
 | PolicyVersion | policy_id: UUID; business_id: UUID; version: positive integer; definition: PolicyDefinition; created_by: Human UUID; created_at: UTC timestamp |
 | PolicyDetail | head: PolicyHead; selected: PolicyVersion |
 | PolicyListItem | head: PolicyHead; name: current definition name |
-| PolicyPage | items: PolicyListItem array; limit: integer; offset: integer |
-| VersionPage | items: PolicyVersion array; limit: integer; offset: integer |
+| PolicyPage | items: PolicyListItem array; limit: integer; offset: integer; next_offset: integer or null |
+| VersionPage | items: PolicyVersion array; limit: integer; offset: integer; next_offset: integer or null |
 | PolicyImpactItem | business_version_id: UUID; policy_version: positive integer; release_state: frozen or published |
-| ImpactPage | head: PolicyHead; items: PolicyImpactItem array; limit: integer; offset: integer |
+| ImpactPage | head: PolicyHead; items: PolicyImpactItem array; limit: integer; offset: integer; next_offset: integer or null |
 | PolicyReceipt | idempotency_key: UUID; business_id: UUID; policy_id: UUID; operation: create/revise/enable/disable; definition_version: positive integer; head_etag: positive integer; enabled: bool; actor_id: Human UUID; applied_at: UTC timestamp |
 
 A receipt describes one committed management mutation, not the current state and not runtime success.
@@ -59,7 +59,13 @@ PolicyDetail's head is current at read time; selected is the requested immutable
 must belong to the same policy and Business. A disabled head does not erase authorized history reads.
 Collections are bounded offset pages: limit defaults to 20, allowed 1..100; offset defaults to 0,
 nonnegative. Stable ordering is policy UUID ascending, definition version descending, or impact
-Business Version UUID ascending respectively. Authorize before returning rows; sparse pages are valid.
+(Business Version UUID, policy version) ascending respectively. Authorize/filter before applying
+offset/limit: offsets count only currently authorized rows, never hidden raw-store rows. When another
+authorized row exists, next_offset is offset + len(items); otherwise it is null. A non-null next_offset
+must advance; a non-final page contains limit rows. An empty or short page is final with null next_offset.
+Clients follow next_offset until null, never probe hidden offsets. Concurrent data/permission changes
+may change later pages; each request reauthorizes, and a fresh browse starts at offset 0. This is not
+a retained multi-request snapshot or a promise to return rows whose access has since been revoked.
 No total, hidden resource count, hidden names, implicit fallback page or unbounded history response.
 List query is an optional trimmed string of at most 160 characters matching visible current names
 or exact IDs; it does not change authorization. Management lists include disabled policies.
