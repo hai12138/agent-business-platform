@@ -1,5 +1,7 @@
 # Project Status
 
+A2: after A1 `50f7637`, only new policy storage/disposable PG tests and reviewed gated merge are authorized; no live DB/activation/A3+/K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+
 ## K01-BPP A1 independent management authority — 2026-10-23
 
 A0 merged at `cf99b25`; Human authorizes only A1 and independent review before original gated merge.
