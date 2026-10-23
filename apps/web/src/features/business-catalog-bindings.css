@@ -1,0 +1,6 @@
+.business-catalog-binding { overflow-wrap:anywhere; }
+.business-catalog-requirement + .business-catalog-requirement { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+.business-catalog-requirement > p { margin:8px 0; }
+.business-catalog-options { margin:16px 0; padding:12px; border:1px solid var(--line); border-radius:8px; min-width:0; }
+.business-catalog-option + .business-catalog-option { margin-top:12px; }
+.business-catalog-option small { display:block; margin:4px 0 0 24px; }
