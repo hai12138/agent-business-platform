@@ -128,9 +128,9 @@ Flowable真实一次性TEST验收与合成Provider/browser证据分开；引擎�
 
 ## 8. 合同、存储、页面与交付影响
 
-建议新增 `contracts/business-permission-policy.v1.md`，定义闭合DTO、父业务、列表分页、精确版读取、etag/幂等回执。
-拟API置于 `/v1/businesses/{business_id}/permission-policies`：GET列表/详情/版本/命令回执，POST创建/修订/enable/disable。
-精确URL/DTO在文档合同卡固化后再实现；不接受actor/role/current事实字段，不暴露原始S1策略编辑或任意JSON授权。
+P2已固化[管理合同](../../contracts/business-permission-policy.v1.md)：闭合DTO、父业务、分页、精确版读回、etag/幂等回执。
+合同API位于 `/v1/businesses/{business_id}/permission-policies`，GET列表/详情/版本/影响/回执，POST创建/修订/enable/disable。
+合同尚未实现；不接受actor/role/current事实字段，不暴露原始S1策略编辑或任意JSON授权。
 存储归平台新owned schema `platform_business_policy`：头、不可变版本、角色依赖、命令回执、审计/Outbox；
 增加Business归属/版本唯一/引用完整性/禁止历史更新删除守卫。迁移编号按当时发布线分配，不改旧迁移或弱化原守卫。
 全链路包含创建/修订与audit/Outbox同事务、已批准Outbox投递去重，不新增自动订阅/外部通知。
@@ -151,4 +151,5 @@ ADR0004/5/6/7继续适用；无新依赖/引擎，无技术ADR伪造。若发现
 一旦有新策略/绑定落地，不可用当前K01旧包作运行回退：它不能执行新引用。须准备兼容reader/guard回退包，
 关闭新创作并暂停受影响的新执行，保留旧记录/审计/回执；不删除schema、不恢复旧库、不把引用改成v4要求。
 审批记录：Human已批准A–F，仅授权P1–P4文档、验证及原门禁合入；不授予NEEDS_DECISION自审/--confirm例外。
-P1已记录Domain/Access/Architecture边界，合入以原门禁为准；P2–P4仍须按依赖完成。后续实现/目标操作未开工，不开始K02。
+P1经独立审查及Human确认，原gate合入 `080ac7c`；Human授权继续P2–P4，验证且独立审查通过后按原gate合入。
+P2管理合同已记录，P3/P4仍按依赖推进；后续实现/目标操作未开工，不开始K02。
