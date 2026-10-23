@@ -16,7 +16,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from agent_platform_api.account_labels.http import ROOT as ACCOUNT_LABEL_ROOT
 from agent_platform_api.account_labels.http import is_account_label_path, read_account_body
 from agent_platform_api.authentication import AuthenticationError
-from agent_platform_api.business.policy_http import is_policy_read, policy_response_send
+from agent_platform_api.business.policy_http import (
+    is_policy_read,
+    is_policy_write,
+    policy_response_send,
+)
 from agent_platform_api.security_directory.http import is_directory_read
 from agent_platform_api.security_maintenance.http import is_maintenance_path as _maintenance_path
 
@@ -451,8 +455,8 @@ def _processing_control_path(path: str) -> bool:
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
-    if is_policy_read(method, path):
-        return _Route(None)  # Current parent/row authority belongs to BusinessPolicyReads.
+    if is_policy_read(method, path) or is_policy_write(method, path):
+        return _Route(None)  # Dedicated policy services enforce current parent/action authority.
     # Authenticate first; the dedicated service applies exact Human and target gates.
     if method == "GET" and path == ACCOUNT_LABEL_ROOT:
         return _Route(None)
