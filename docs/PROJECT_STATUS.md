@@ -1,6 +1,6 @@
 # Project Status
 
-A4: A3 independently reviewed and merged at `2ea7b28`; only parent-qualified head/exact-version/retained-Role reads and disposable PG validation are authorized, followed by independent review and original gated merge. No permission/SQL/live DB change, API/activation, A5+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A5: A4 independently reviewed and merged at `47bde2d`. Human authorizes create/revise storage transactions and disposable PG validation only, followed by independent review and original gated merge. A5Q records the A5W/A5V split before implementation. Existing guards/permissions and running databases stay unchanged; no A6+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
