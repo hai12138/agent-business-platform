@@ -7,6 +7,7 @@ import type {MetadataRecord, ModelConfiguration} from '../data/model-governance'
 import {initialModelConfiguration} from './model-provider-presets';
 import {analystDraftDefinition} from '../data/analyst-workspace';
 import {useAnalystInterview} from './useAnalystInterview';
+import {useAnalystQuestions} from './useAnalystQuestions';
 
 const h = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0, clock:0,
@@ -574,4 +575,42 @@ it.each(['start','send','confirm'] as const)('retains an old credential 401 as a
  if(action==='confirm')await state.decide(true);else await state.send('Synthetic','Original input');let current=render();expect(current.sendBlocked).toBe(true);
  await current.readAnalysis();current=render();expect(current.sendBlocked).toBe(true);const calls=h.analyst[action].mock.calls.length;
  if(action==='confirm')expect(await current.decide(true)).toBe(false);else expect(await current.send('Changed','Changed input')).toBe(false);expect(h.analyst[action]).toHaveBeenCalledTimes(calls);expect(writes()).toBe(0);
+});
+
+function questionPair(){const interview=render();return {interview,questions:useAnalystQuestions(interview.sessionKey,interview.turn)};}
+async function retainedQuestions(){
+ const base=await h.analyst.send();h.analyst.send.mockResolvedValue({...base,questions:['谁负责？'],revision:3});
+ await reopen('questions');h.analyst.send.mockClear();
+ let pair=questionPair();pair.questions.answer('1',{kind:'custom',text:'合成负责人'});pair=questionPair();return pair;
+}
+it('observes actual send acceptance before a failed history read and never replays the retired set',async()=>{
+ let pair=await retainedQuestions();const old=pair.questions.draft!.source.turnId;
+ h.analyst.send.mockResolvedValue({...pair.interview.turn,id:id(800),revision:1,status:'accepted',questions:[]});
+ h.analyst.messages.mockRejectedValueOnce(new DataError('network','Synthetic history unavailable'));
+ expect(await pair.interview.send('Synthetic',pair.questions.message!.ok?pair.questions.message!.text:'')).toBe(false);
+ pair=questionPair();expect(pair.interview.turn?.id).not.toBe(old);expect(pair.interview.readIssue).toBe(true);
+ expect(pair.questions.draft?.retired).toBe(true);expect(pair.questions.draft?.answers['1']).toEqual({kind:'custom',text:'合成负责人'});
+ expect(await pair.interview.send('Synthetic','must not replay')).toBe(false);
+ expect(h.analyst.send).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('keeps actual unknown send locked until exact idempotency readback retires its questions',async()=>{
+ let pair=await retainedQuestions();const original=pair.interview.turn!;
+ h.analyst.send.mockRejectedValueOnce(new DataError('network','Synthetic response loss'));
+ expect(await pair.interview.send('Synthetic','one bounded answer')).toBe(false);
+ pair=questionPair();expect(pair.interview.sendBlocked).toBe(true);expect(pair.questions.draft?.retired).toBe(false);
+ expect(await pair.interview.send('Synthetic','must not replay')).toBe(false);expect(h.analyst.send).toHaveBeenCalledOnce();
+ const key=h.analyst.send.mock.calls[0][3];
+ const retained={...original,id:id(801),revision:1,status:'accepted',questions:[],request:{...original.request,idempotency_key:key}};
+ h.analyst.messages.mockResolvedValue([{id:id(802),role:'user',turn_id:retained.id,text:'one bounded answer'}]);h.analyst.turn.mockResolvedValue(retained);
+ await pair.interview.readAnalysis();pair=questionPair();
+ expect(pair.interview.turn?.id).toBe(retained.id);expect(pair.interview.readIssue).toBe(false);
+ expect(pair.questions.draft?.retired).toBe(true);expect(pair.questions.draft?.answers['1']).toEqual({kind:'custom',text:'合成负责人'});
+ expect(h.analyst.send).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('dispatches one actual invocation for one serialized card message',async()=>{
+ const pair=await retainedQuestions();const message=pair.questions.message;if(!message?.ok)throw Error('fixture');
+ h.analyst.send.mockResolvedValue({...pair.interview.turn,id:id(803),revision:1,status:'accepted',questions:[]});
+ expect(await pair.interview.send('Synthetic',message.text)).toBe(true);
+ expect(h.analyst.send).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+ expect(questionPair().questions.draft?.retired).toBe(true);
 });
