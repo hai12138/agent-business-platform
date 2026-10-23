@@ -6,6 +6,7 @@ from agent_platform_api.authorization.domain import SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .domain import Business
+from .resource_context import modeling_resource_context
 from .service import ModelingService
 
 
@@ -25,7 +26,9 @@ class ModelingApplication:
         if subject.kind is not SubjectKind.HUMAN:
             raise AccessDeniedError(None)
         self.access.require(Operation(action, "business_definition", business_id))
-        return command(subject.id, uuid4())
+        trace = uuid4()
+        with modeling_resource_context(business_id, subject.id, trace):
+            return command(subject.id, trace)
 
     def list_businesses(self, limit: int, offset: int) -> tuple[Business, ...]:
         self.access.require_query(Operation("read", "business_definition"))
