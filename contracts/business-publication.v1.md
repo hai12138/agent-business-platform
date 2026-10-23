@@ -13,7 +13,8 @@ A candidate pins an exact platform Business ID, Frozen Business Version ID/hash,
 capability ID/declaration and explicit runtime mapping. The SHA-256 digest covers mapping,
 Business hash and declaration. Repeating the same preparation returns the same candidate.
 Current authoritative dependency validation is required. Unresolved legacy permission references
-cannot be interpreted as requirements or grants; this slice accepts explicit v4 requirements.
+cannot be interpreted as requirements or grants; the current implementation accepts explicit v4
+requirements. The approved, not-yet-implemented policy branch is specified below.
 
 Mappings are closed values: `instances`, `instance`, `task`, `start`, `task_action`. Only task
 mappings carry an exact modeled Human node; task Actions additionally select one declared S3
@@ -167,3 +168,35 @@ not a synthetic resource catalog. Exact-task integration fixtures use explicitly
 external Workflow Port observations; they do not claim real Flowable execution. Later slices
 must supply their own exact runtime evidence and
 recheck publication, identity, grants, dependencies and target facts immediately before dispatch.
+
+## Approved independent policy consumption — K01-BPP P3
+
+[CR-K01-BPP-001 A–F](../docs/tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
+authorizes an additional exact policy-reference branch; it is not implemented by this document.
+The branch uses [v4 modeling](business-modeling.v4.md) and [policy v1](business-permission-policy.v1.md),
+without changing the existing inline branch, candidate/evidence DTOs or old stored integrity hashes.
+
+Draft selection/readiness/freeze require current eligible definitions and authoring read authority.
+Once frozen, candidate preparation, TEST execution, evidence recording, publication and published
+runtime resolution use that exact frozen policy version and transitive Role dependencies; a newer
+head version alone neither migrates nor invalidates the old definition. Current enabled head and
+current eligible dependencies still apply. Original independent authoring/publication permissions
+remain required; runtime consumers do not acquire or require policy-management read. A trusted
+owning service resolves policy dependencies; absent compatible composition denies the new branch.
+The capability declaration and existing dependency snapshot feed Business hash/candidate digest;
+mutable head etag, enabled state and live permission versions never rewrite those retained hashes.
+
+Require same-Business ownership, exact action and workflow operation/node mapping. Scope is evaluated
+by the existing central evaluator with capability UUID as the permission resource, and stored target
+facts: instance applicant or unique current original task participant for self_owned. Collection
+queries cannot invent ownership/organization facts. Missing/ambiguous facts and current DENY reject.
+Policy constraints intersect exact Business/Version live grants and original S3/S4 checks. Binding,
+freezing or policy management is not execution authorization, passing evidence or publication.
+
+The first TEST path still needs actual candidate Query/Action execution, matching persisted receipts,
+explicit evidence recording and independently authorized publication before Agent consumption.
+Pending/failed/unknown effects cannot supply passing evidence. Receipt/evidence reads after task
+completion use retained original before-state plus current authority, not a requirement that the
+completed task remain actionable. Disable or revoked authority denies subsequent checks; retained
+facts are not rewritten. Unsupported top-level/node consumers and v5 qualification remain blocked.
+No automatic enable, new engine mapping, model/supplier call or PROD acceptance is implied.

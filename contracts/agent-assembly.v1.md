@@ -93,3 +93,18 @@ reference. It does not freeze, TEST, enable, deploy or grant. The returned Agent
 Builder's explicit Business chooser. Cancel/rejection preserves input. An uncertain create response
 is not automatically replayed: no create idempotency contract exists, so the UI blocks another POST
 and offers directory inspection without fabricating a recovered ID. Mock/Hybrid is unchanged.
+
+## Approved policy dependency consumption — K01-BPP P3
+
+[CR-K01-BPP-001 A–F](../docs/tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
+authorizes the [publication policy branch](business-publication.v1.md); this is documentation only.
+Agent selection/freeze still consumes exact published capabilities, never Draft/Frozen-only sources
+or a policy ID as a capability. The owning publication service checks fixed policy/Role dependencies
+and current head availability; missing compatible readers deny. Advancing a policy head does not
+replace the selected Business/policy version. Existing Agent/Business hashes remain immutable.
+
+Builder cannot create/edit policy definitions, substitute inline constraints or grant execution.
+Original Agent authoring authority remains; trusted dependency resolution does not grant builders
+management access or require employees to manage policies. Agent freeze, independent TEST evidence,
+entry/availability and current runtime authorization stay separate. Policy enable cannot enable
+an Agent, qualify v5 plugins or replay a command. No Agent DTO, new page or implementation is added.

@@ -105,3 +105,20 @@ Real PostgreSQL tests cover owner confirmation, source forgery, revocation befor
 idempotency, current receipts, orphan rejection and restrictive migrations. The standalone pinned
 Gateway test uses actual DSH/HTTP/PostgreSQL; its Workflow effect is an explicitly synthetic Port.
 It is not a real Flowable, whole Runtime Agent, browser or full-S5 acceptance claim.
+
+## Approved policy Action checks — K01-BPP P3
+
+The approved [publication policy branch](business-publication.v1.md) and
+[dispatch guard obligations](runtime-dispatch-admission.v1.md) apply to this existing TEST path.
+This document does not implement or activate them. Offer/projection, explicit confirmation,
+Gateway enqueue, pending claim and final effect guard resolve the fixed policy version/current head
+and current Human/entry/live grant/Role/scope/S3 facts. Policy enabled state is neither consent nor
+execution authority. Task ownership remains the unique current original participant; client facts
+or Conversation owner cannot substitute. Management read is not required of the runtime employee.
+
+Keep original intent/command/admission/execution/Outbox atomicity, HMAC and single-effect behavior.
+Revocation before final admission yields zero calls; already-admitted calls and unknown outcomes
+follow the documented guard ordering and observation-only recovery, never timeout/re-enable replay.
+Completed-task receipt reads use the retained before-state and current policy/authority checks;
+the task need not still be actionable, and completion never restores revoked access. New actions
+require fresh checks. No new DTO, copied My Work task, state rewrite or unrelated S3 behavior change.

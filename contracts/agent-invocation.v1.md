@@ -78,3 +78,16 @@ only these three new tables/functions, never CASCADE; unknown downstream referen
 entire rollback. Earlier Agent, Conversation, routing, Business and Runtime facts remain unchanged.
 Real Gateway/Platform integration evidence and further S5 execution slices are recorded separately
 in the active S5 task; this contract alone is not whole-Epic acceptance.
+
+## Approved policy Query checks — K01-BPP P3
+
+The approved [publication policy branch](business-publication.v1.md) adds a constraint source to
+existing Query checks, not a new Invocation API or transport trust boundary. No implementation is
+claimed here. Preparation, retry, execution/callback and receipt reads resolve the exact stored
+publication/Business/policy version plus current enabled head and authority through a trusted Port.
+Current owner, entry, Agent availability, identity, exact live grant, required Roles/assignments,
+fixed scope and every retained row's S3 visibility remain mandatory. Employees need no policy
+management read; managing a policy does not permit Query execution or access to someone else's data.
+A new head version never upgrades a retained Invocation. Disable/revocation can deny old result
+reads without rewriting their snapshots. No client policy/role facts, wire/HMAC/hash changes,
+model calls or automatic retries are introduced. Missing compatible policy composition fails closed.

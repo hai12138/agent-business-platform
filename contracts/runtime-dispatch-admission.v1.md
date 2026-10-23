@@ -33,3 +33,28 @@ never use a pre-enforcement binary or remove this table to process previously gu
 This infrastructure checkpoint alone does not create an S5 Action, validate a publication,
 implement Conversation confirmation or prove a Flowable/Gateway effect. Those owning services
 must supply current validation and atomically persist their own intent and binding.
+
+## Approved policy guard obligations — K01-BPP P3
+
+[CR-K01-BPP-001 A–F](../docs/tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
+extends the owning admission checks to frozen independent policy references, not the admission DTO.
+This is an implementation obligation, not evidence that a policy Port/worker is installed today.
+The Port reloads stored actor, exact Business/Version, policy version, capability/target and mapping;
+current head enabled state, identity, Role/assignment, live grant/DENY and original S3/S4 checks apply.
+No client facts, management grant or enqueue-time permission snapshot substitutes for these checks.
+
+Keep atomic intent/S3 command/admission/Outbox enqueue, then check pending-to-dispatching and final
+side-effect admission. Definition revisions/enable/disable and every relevant authority mutation
+participate in the same existing security lock ordering. If revocation commits first, final guard
+rejects with zero engine calls and the original denied receipt. If execution holds the critical
+section and passes first, that single call may finish; revocation waits until that section ends.
+Effective revocation time is its commit, not the user's click. Uncovered mutation paths or lock
+orders block activation until reviewed and concurrency-tested; do not weaken existing DB guards.
+
+Persist dispatching before sending; do not send in the enqueue transaction. Sent/timed-out/crashed
+commands retain dispatching/unknown correlation for observation, never automatic redispatch or a
+new idempotency key. Re-enable does not replay them. Observation of an already completed effect may
+reconcile history; a new local participant effect or later action still needs fresh admission.
+Audit exact policy version/head etag, authority version and command/trace without public body leaks.
+Workers lacking the compatible resolver/guard must reject the new reference, including on recovery.
+Old unrelated commands keep existing behavior; rollback preserves facts with compatible enforcement.
