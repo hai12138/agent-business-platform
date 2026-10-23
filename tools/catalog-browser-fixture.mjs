@@ -7,7 +7,7 @@ const exact=(value,keys)=>value&&typeof value==='object'&&Object.keys(value).sor
 export function createCatalogScenario(){
  const needs=['model','data_egress_policy'].map((kind,i)=>({id:id(i+1),kind,description:kind==='model'?'业务分析使用的模型（合成）':'业务数据出域约束（合成）',source_node_id:null,origin:'business_interview',mandatory:true,confirmed:true}));
  const candidate=(kind,identity,name,version)=>({id:identity,kind,name,version,usable:true,published:false,coverage:[],validity_verified:false,access_verified:false,evidence_origin:'authoritative'});
- const catalogs={model:[candidate('model',IDS.model,'业务分析模型（合成）','3'),candidate('model',id(9),'另一个模型（合成）','7')],data_egress_policy:[candidate('data_egress_policy',IDS.policy,'出域策略','4')]};
+ const catalogs={model:[candidate('model',IDS.model,'业务分析模型（合成）','3'),candidate('model',id(9),'另一个模型（合成）','7')],data_egress_policy:[candidate('data_egress_policy',IDS.policy,'出域策略 '+IDS.policy,'4')]};
  const paths=['/businesses','/analyst-conversations',base,...['proposals','revisions','versions','dependencies','readiness','bindings'].map(s=>base+'/'+s),...['model','data_egress_policy','data_source','knowledge_asset'].map(k=>base+'/resources/'+k)].map(p=>'/api/v1'+p);
  let row,attempts=0,writes=0,next='success';const reads={};
  function handle({method,apiPath,params,body,data}){
