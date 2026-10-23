@@ -1,5 +1,14 @@
 # Canonical Baseline
 
+CR-K01-BPP-001 A–F was explicitly approved on 2026-10-23. It defines an independent Business-owned
+policy registry, finite Business-targeted management permissions, immutable definitions intersected
+with current runtime authority, bounded B03 UI and revocation/compatibility guarantees. Its new
+management actions do not inherit installation-admin/menu/development automatic permission.
+The Human authorized P1–P4 documentation and gated integration only; later implementation, K02,
+target migrations and account grants have not started. See the [approved CR](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md),
+[cards](../tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md), Domain, Access and Architecture baselines.
+This entry records approval, not implemented behavior, release acceptance or deployment.
+
 CR-DEMO-14-ACCOUNT-LABEL-001 option A was explicitly approved on 2026-10-18: an independent
 read-only Human login-account label projection and a dedicated minimum-read Keycloak client.
 Stable Platform User IDs, original DTOs and profile permissions remain unchanged. The owning

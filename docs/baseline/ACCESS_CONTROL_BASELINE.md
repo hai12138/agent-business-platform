@@ -1,5 +1,40 @@
 # Access Control Baseline
 
+## Approved Business policy management boundary — 2026-10-23
+
+[CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) adds the
+finite Platform resource `business_policy_management` with `read/create/update/disable/enable`.
+Its resource ID is the existing parent Business UUID, representing that Business's policy-management
+collection; it is neither a not-yet-created policy UUID nor a fabricated Frozen version. First scope
+is TEST, current verified Human, and explicit grants with `explicit_resources` containing Business IDs.
+Resolve each policy's stored parent server-side and match URL Business/target; wrong parent, unknown
+facts, Service and mismatched domain/environment deny. S1 Business-domain exact Business/Version
+validation is unchanged. Management covers all policies of that Business, not per-policy delegation.
+
+List/detail/version/impact/receipt reads require independent management `read` and existing
+`business_definition/read`. Mutations additionally require their exact management action and existing
+`business_definition/update`; current DENY and identity/resource invariants still prevail. Reading
+Role dependencies uses existing Role authority; binding/proposal/confirmation retain their original
+independent gates. Authorized historical reads may inspect disabled records without enabling them.
+Hidden policies/Business references must not leak names, identities, counts or bodies through errors.
+
+For these five new actions only, explicit Business-targeted grants are mandatory even when the
+caller has `installation_admin/access`, menu grants or local development Platform access. This is
+the narrow approved exception to the 2026-10-11 broad installation-administration rule below and
+the 2026-10-13 [development exception](TEMPORARY_PLATFORM_ACCESS.md); other resources keep their rules.
+Do not add these actions to ADMIN_ACTIONS/bootstrap, menu aliases or development automatic permits.
+No existing account gains them. Existing authorized security administration may explicitly grant
+them; real-account grants are separate operations. Last-administrator preservation is unchanged.
+
+Runtime users need no management `read`; a trusted service reads the exact frozen definition and
+current enabled head. Permission remains the intersection of current identity, exact Business/
+Version/capability live grant, current required Role assignments, fixed definition scope and original
+S3/S4 authority, relationship, lifecycle, machine and egress checks. A policy administrator or Business
+creator is not thereby an approver. New live DENY, role/assignment/subject invalidation and policy
+disable affect subsequent checks, including already-enqueued commands before final effect admission.
+The shared-transaction ordering and unknown-effect boundary are in the Architecture baseline.
+P1–P4 record approved rules only: no action registration, grant, schema or runtime change is implemented.
+
 ## Approved volatile session renewal — 2026-10-19
 
 [CR-DEMO-15-SILENT-RENEWAL-001](../tasks/CR-DEMO-15-SILENT-RENEWAL-001.md) option A permits one

@@ -1,5 +1,42 @@
 # Architecture Baseline
 
+## Approved independent Business policy boundary — 2026-10-23
+
+[CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) assigns independent
+Business policy definitions to platform-owned `platform_business_policy` storage: stable heads,
+immutable versions, exact Role dependencies, actor-bound command receipts, audit and Outbox.
+Future migrations are additive with Business ownership, version uniqueness/reference integrity and
+historical update/delete guards; no existing migration, data, grants or snapshot is rewritten.
+Mutation, receipt, audit and Outbox commit atomically. Existing explicitly registered local consumers
+deduplicate delivery; no external subscription or notification is implied. No new dependency/engine.
+
+Reuse the central authorization and typed scope boundary. Never wrap live S1 grants as frozen
+definitions, convert references into inline requirements, or create a second authorization engine.
+Draft binding/readiness/freeze require the current eligible definition; frozen runtime reads exact
+historical definition/Role dependencies plus current head/identity/assignment/grant and S3/S4 facts.
+The new resolver must not make unsupported top-level/node policy consumers executable merely by
+resolving an ID. Publication/Agent consumers need explicit compatible readers and guards; missing
+components deny new references rather than silently falling back to an old authorization branch.
+
+Policy mutations and all relevant authority mutations use the existing shared security transaction
+and fixed lock order. Recheck entry and Query reads, confirmed atomic intent/S3 command/admission/
+Outbox enqueue, pending-to-dispatching, and the final effect guard using trusted stored context.
+Enqueue grants no later execution guarantee. Preserve durable dispatching before external effects;
+no remote request occurs in the enqueue transaction. If revocation commits first, final admission
+denies with zero calls. If execution holds the security critical section first, that one call may
+finish and revocation waits: effective time is actual commit, not the UI click. Audit this ordering.
+Already-sent, timed-out or crashed calls retain dispatching/unknown and correlation for observation/
+reconciliation, not automatic redispatch. Later actions always require fresh current authority.
+Any uncovered mutation path or unproven lock ordering blocks this guarantee and activation.
+
+Default new authoring/consumption remains off until compatible writer/reader/worker validation.
+Retain IDs, exact versions, head etags, authority versions and command/trace in audit without public
+policy-body leaks. Actual target migration, account grants and activation require scoped operation
+authority. After new references exist, rollback needs a compatible enforcing reader/guard: stop new
+authoring and affected admission, retain history/receipts, never restore an old database or downgrade
+references. The current K01 pre-policy build is not a compatible executor of these new references.
+Only P1–P4 documentation is authorized now; no migration/worker/implementation or deployment is done.
+
 CR-S6-ANALYST-AUTONOMY-001 (approved 2026-10-16) makes one platform executable rule set
 (`business.executable`) the shared gate for Analyst propose, readiness `test_ready` and
 TEST compile; deploy-time compile remains the authority and adds only plugin/process/engine

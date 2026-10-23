@@ -1,5 +1,13 @@
 # Temporary development access exception
 
+## Narrow later exception — 2026-10-23
+
+Approved [CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) excludes
+the new `business_policy_management/read/create/update/disable/enable` actions from automatic
+development permits. They always require the independent explicit Business-targeted authority in
+[Access Control](ACCESS_CONTROL_BASELINE.md), including current DENY checks. All other resources
+retain the rules below. This is a documented boundary; its implementation has not started.
+
 Approved by the Human on 2026-10-13: temporarily stop restricting platform pages and
 functions by allocated Platform permissions; finish the working platform before
 dividing those permissions. This is the explicit temporary P0 exception to the normal
