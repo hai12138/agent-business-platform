@@ -1,0 +1,14 @@
+.analyst-question-card { flex-shrink:0; min-width:0; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--surface); font-size:13px; line-height:22px; overflow-wrap:anywhere; }
+.analyst-question-card h3 { font-size:14px; line-height:22px; white-space:pre-wrap; margin:8px 0 12px; }
+.analyst-question-card h3:focus-visible { outline:2px solid var(--blue); outline-offset:4px; }
+.analyst-question-card fieldset { min-width:0; border:0; padding:0; margin:0 0 8px; }
+.analyst-question-option { display:flex; align-items:flex-start; gap:8px; padding:8px; border:1px solid var(--line); border-radius:6px; margin-top:6px; cursor:pointer; }
+.analyst-question-option input { margin-top:4px; flex-shrink:0; accent-color:var(--blue); }
+.analyst-question-option span { min-width:0; white-space:pre-wrap; }
+.analyst-question-option small { display:block; color:var(--muted); font-size:11px; line-height:18px; }
+.analyst-question-card textarea { width:100%; max-height:180px; resize:vertical; font-size:13px; line-height:22px; }
+.analyst-question-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:12px; }
+.analyst-question-summary { padding-left:20px; margin:10px 0; }
+.analyst-question-summary li { margin-bottom:14px; }
+.analyst-question-summary strong,.analyst-question-summary p { white-space:pre-wrap; }
+.analyst-question-summary .button { margin-top:4px; }
