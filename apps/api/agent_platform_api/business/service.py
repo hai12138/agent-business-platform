@@ -18,6 +18,7 @@ from .errors import ModelingError, RevisionConflict
 from .executable import DeploymentNotReady, draft_problem, require_executable
 from .normalization import next_artifact_revision, normalize_interview
 from .plugin_qualification import PluginQualificationPort
+from .policy_authoring import BusinessPolicyAuthoring
 from .problems import ModelingProblem, validation_problems
 from .proposals import DeterministicProposalProvider, Interview, Proposal, ProposalProvider, diff
 from .readiness import DependencyImpact, Readiness, evaluate, references
@@ -43,13 +44,19 @@ class ModelingService:
         *,
         catalog: ResourceCatalog | None = None,
         plugin_qualification: PluginQualificationPort | None = None,
+        policy_authoring: BusinessPolicyAuthoring | None = None,
     ) -> None:
+        self.policy_authoring = policy_authoring
+        if policy_authoring is not None:
+            policy_authoring.require_same_store(repository)
         self.repository = repository
         self.plugin_qualification = plugin_qualification
         self.provider = provider or DeterministicProposalProvider()
         self.resolver = ResourceResolver(catalog or UnavailableResourceCatalog())
 
     def create(self, blueprint: Blueprint, *, actor_id: UUID, trace_id: UUID) -> Business:
+        if self.policy_authoring is not None:
+            self.policy_authoring.direct(None, blueprint)
         if blueprint.plugin_runtime and blueprint.plugin_runtime.bindings:
             raise ModelingError("plugin_runtime_needs_confirmation")
         if any(isinstance(c, CapabilityDeclarationV4) for c in blueprint.capabilities):
@@ -174,6 +181,8 @@ class ModelingService:
                 candidate = next_artifact_revision(
                     candidate, tuple(r.blueprint for r in self.history(business_id))
                 )
+            if self.policy_authoring is not None:
+                self.policy_authoring.proposal(current.blueprint, candidate, interview)
             self._validate_artifact_revision(business_id, candidate)
             if any(binding not in current.blueprint.bindings for binding in candidate.bindings):
                 raise ModelingError("proposal_cannot_confirm_binding")
@@ -232,6 +241,10 @@ class ModelingService:
                 raise ModelingError("proposal_closed")
             if expected != proposal.base_revision:
                 raise RevisionConflict(expected, proposal.base_revision)
+            if self.policy_authoring is not None:
+                self.policy_authoring.proposal(
+                    self.get(business_id).blueprint, proposal.proposed, proposal.interview
+                )
             for capability in proposal.proposed.capabilities:
                 if isinstance(capability, CapabilityDeclarationV4):
                     for role in capability.authorization_requirement.any_of_roles:
@@ -266,6 +279,8 @@ class ModelingService:
     ) -> Business:
         with self.repository.transaction():
             current = self.get(business_id)
+            if self.policy_authoring is not None:
+                self.policy_authoring.direct(current.blueprint, blueprint)
             if blueprint.plugin_runtime != current.blueprint.plugin_runtime or (
                 (blueprint.schema_version == "5" or current.blueprint.schema_version == "5")
                 and blueprint.schema_version != current.blueprint.schema_version
@@ -333,7 +348,11 @@ class ModelingService:
             )
             if requirement is None or not requirement.confirmed:
                 raise ModelingError("requirement_needs_confirmation")
-            result = self.resolver.confirm(requirement.kind, resource_id, version)
+            resolver = (self.policy_authoring.resolver
+                        if self.policy_authoring is not None
+                        and requirement.kind == ResourceKind.POLICY
+                        else self.resolver)
+            result = resolver.confirm(requirement.kind, resource_id, version)
             if result.resource is None:
                 raise ModelingError("missing_dependency")
             binding = ResourceBinding(
