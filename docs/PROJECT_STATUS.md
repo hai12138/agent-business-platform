@@ -1,5 +1,14 @@
 # Project Status
 
+## Analyst priority update — 2026-10-23
+
+Human explicitly moved card-based Analyst questions (former H01) and activation verification of
+Business Analyst output-limit fixes into priority package K00, ahead of K01–K07.
+The 65536-token implementation is already merged; activation evidence and question-card UI remain open.
+K00 retains the original compatibility, PostgreSQL restart, browser, rollback and real-call gates;
+it does not wait for all of K05. Pure old-demo maintenance stays cancelled. This is scheduling only:
+no implementation, deployment or supplier call has started. See the current queue for internal dependencies.
+
 ## Task queue reconciliation — 2026-10-23
 
 Human requested documentation-only archiving, deduplication and prioritization at `release/v1 @ 39a765d`.
