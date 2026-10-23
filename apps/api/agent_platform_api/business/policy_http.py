@@ -23,7 +23,8 @@ def is_policy_read(method: str, path: str) -> bool:
 def policy_error(status: int) -> JSONResponse:
     status = status if status in _ERRORS else (503 if status >= 500 else 422)
     code, message = _ERRORS[status]
-    return JSONResponse({"detail": {"code": code, "message": message}}, status_code=status)
+    return JSONResponse({"detail": {"code": code, "message": message}}, status_code=status,
+                        headers={"WWW-Authenticate": "Bearer"} if status == 401 else None)
 
 
 def policy_response_send(path: str, send: Send) -> Send:

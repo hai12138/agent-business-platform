@@ -62,5 +62,7 @@ def test_errors_are_static_closed_private_and_not_original_decisions(secured_pol
     code, data, headers = response(app, path,
         token=None if status == 401 else "admin" if status == 403 else "writer")
     assert code == status and data == json.loads(policy_error(status).body)
+    if status == 401:
+        assert headers[b"www-authenticate"] == b"Bearer"
     assert headers[b"cache-control"] == b"no-store"
     assert facts(f) == before
