@@ -1,5 +1,14 @@
 # Figma Implementation Map — F9
 
+Approved K01 extension (CR-BC-B04 first batch, 2026-10-23): B03's existing Designer dependency
+area includes `BusinessCatalogBindings` for confirmed Model/Egress needs, current binding ID/revision,
+and an explicit search/radio/confirm existing-resource modal. Unconfirmed/readonly/error/empty/stale/
+unknown states remain explicit; no global create, Figma edit, new navigation or three-column change.
+The original Business resource/binding routes and server readiness remain authoritative. Backend
+metadata eligibility does not grant invocation/egress. B1–B4 unit/page checks are recorded in
+`../tasks/K01-RESOURCE-CATALOG-20261023.md`; fresh browser/visual evidence remains pending D1/D2,
+so the historical F9 visual verdicts below are not upgraded by these tests.
+
 Approved P0 extension: CR-S2-001 A1+A2 (2026-09-22) permits `冻结用于测试` and a Frozen
 result in the existing Business Designer version/readiness context. B12/B15 remain publication
 checks/results, not freeze success. No Figma file, page or navigation change is authorized.
