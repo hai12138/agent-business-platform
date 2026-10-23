@@ -58,3 +58,43 @@ def test_authentication_and_role_read_are_real_prerequisites(secured_policy):  #
     with pytest.raises(AccessDeniedError):
         f.service.command("writer", BUSINESS, "create", body)
     assert f.service.receipt("writer", BUSINESS, body.idempotency_key) is None
+
+
+def test_denied_command_and_receipt_retain_original_security_audit(secured_policy):  # noqa: F811
+    f, body = secured_policy, create_request(secured_policy)
+    f.service.command("writer", BUSINESS, "create", body)
+    replace_grants(f, [p for p in f.grants if p.action != "create"])
+    for call in (lambda: f.service.command("admin", BUSINESS, "create", body),
+                 lambda: f.service.receipt("writer", BUSINESS, body.idempotency_key)):
+        before = len(f.store.list_audits())
+        with psycopg.connect(f.pg.dsn) as c:
+            policies = snapshot(c)
+        with pytest.raises(AccessDeniedError):
+            call()
+        audits = f.store.list_audits()
+        assert len(audits) == before + 1 and audits[-1].decision.value == "deny"
+        with psycopg.connect(f.pg.dsn) as c:
+            assert snapshot(c) == policies
+
+
+def test_owner_commit_failure_records_denial_without_policy_success(secured_policy, monkeypatch):  # noqa: F811
+    f, body = secured_policy, create_request(secured_policy)
+    before, execute = len(f.store.list_audits()), psycopg.Connection.execute
+    with psycopg.connect(f.pg.dsn) as c:
+        policies = snapshot(c)
+
+    def omit_outbox(c, query, *args, **kwargs):
+        if isinstance(query, str) and query.startswith(
+            "INSERT INTO platform_business_policy.outbox"):
+            return execute(c, "SELECT 1")  # Original deferred FK must reject the owner commit.
+        return execute(c, query, *args, **kwargs)
+
+    from agent_platform_api.business.policy_write import PolicyWriteError
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Connection, "execute", omit_outbox)
+        with pytest.raises(PolicyWriteError, match="^policy_store_unavailable$"):
+            f.service.command("writer", BUSINESS, "create", body)
+    audits = f.store.list_audits()
+    assert len(audits) == before + 1 and audits[-1].decision.value == "deny"
+    with psycopg.connect(f.pg.dsn) as c:
+        assert snapshot(c) == policies

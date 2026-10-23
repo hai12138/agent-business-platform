@@ -10,10 +10,7 @@ from agent_platform_api.persistence.business_policy_repository import (
 )
 from agent_platform_api.persistence.business_policy_state import PostgresBusinessPolicyState
 from agent_platform_api.persistence.business_policy_writes import PostgresBusinessPolicyWrites
-from agent_platform_api.persistence.connection import (
-    platform_connection,
-    require_standalone_dispatch,
-)
+from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 from .policy_commands import (
     CreatePolicy,
@@ -47,7 +44,7 @@ class BusinessPolicyApplication:
             raise PolicyWriteError("policy_request_invalid")
         require_standalone_dispatch()
         try:
-            with platform_connection(self._dsn), self._access.authenticated(token):
+            with self._access.authenticated(token):
                 decision = self._access.require(Operation(
                     "update" if operation == "revise" else operation, KIND, business_id))
                 actor_id = self._access.current_subject().id
@@ -98,7 +95,7 @@ class BusinessPolicyApplication:
         """Read original result only. Absence is NOT proof that an unknown command failed."""
         require_standalone_dispatch()
         try:
-            with platform_connection(self._dsn), self._access.authenticated(token):
+            with self._access.authenticated(token):
                 self._access.require(Operation("read", KIND, business_id))
                 result = self._receipts.find(self._access.current_subject().id, business_id, key)
                 if result is not None:
