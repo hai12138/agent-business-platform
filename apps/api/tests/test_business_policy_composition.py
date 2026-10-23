@@ -17,19 +17,22 @@ pytestmark = pytest.mark.integration
 
 
 def formal_app(f, monkeypatch, *, factory="direct", enabled=True):
-    monkeypatch.setenv("PLATFORM_DATABASE_URL", f.pg.dsn)
-    monkeypatch.setattr(main, "read_bootstrap_configuration_from_environment", lambda: None)
-    if factory == "production":
-        monkeypatch.setattr(main, "build_access_application_from_environment", lambda: f.access)
-        return main.create_production_app(business_policy_management_enabled=enabled)
-    if factory == "development":
-        f.access.authorization = AuthorizationService(CasbinAuthorizationEngine(),
-            platform_access_mode=PlatformAccessMode.DEVELOPMENT)
-        monkeypatch.setattr(main, "build_development_access_application_from_environment",
-                            lambda: f.access)
-        return main.create_development_app(development_platform_access=True,
+    owned_dsn = f.pg.dsn
+    with monkeypatch.context() as environment:
+        environment.setenv("PLATFORM_DATABASE_URL", owned_dsn)
+        monkeypatch.setattr(main, "read_bootstrap_configuration_from_environment", lambda: None)
+        if factory == "production":
+            monkeypatch.setattr(main, "build_access_application_from_environment", lambda: f.access)
+            return main.create_production_app(business_policy_management_enabled=enabled)
+        if factory == "development":
+            f.access.authorization = AuthorizationService(CasbinAuthorizationEngine(),
+                platform_access_mode=PlatformAccessMode.DEVELOPMENT)
+            monkeypatch.setattr(main, "build_development_access_application_from_environment",
+                                lambda: f.access)
+            return main.create_development_app(development_platform_access=True,
+                business_policy_management_enabled=enabled)
+        return main.create_app(access_application=f.access,
             business_policy_management_enabled=enabled)
-    return main.create_app(access_application=f.access, business_policy_management_enabled=enabled)
 
 
 @pytest.mark.parametrize("factory", ["direct", "production", "development"])
@@ -76,19 +79,21 @@ def test_default_off_installs_no_management_or_mutation(secured_policy, monkeypa
 @pytest.mark.parametrize("bad", ["no-access", "no-dsn", "repository", "directory", "prod", "flag"])
 def test_mismatched_graph_rejected_before_composition(secured_policy, monkeypatch, bad):  # noqa: F811
     f = secured_policy
-    monkeypatch.setenv("PLATFORM_DATABASE_URL", f.pg.dsn)
-    before = facts(f)
-    access, flag = f.access, True
-    if bad == "no-access":
-        access = None
-    elif bad == "no-dsn":
-        monkeypatch.delenv("PLATFORM_DATABASE_URL")
-    elif bad in ("repository", "directory"):
-        monkeypatch.setattr(getattr(f.access, bad), "_dsn", "synthetic-mismatch-never-connected")
-    elif bad == "prod":
-        monkeypatch.setattr(f.access, "environment", "PROD")
-    else:
-        flag = "true"
-    with pytest.raises(ValueError, match="[Pp]olicy management"):
-        main.create_app(access_application=access, business_policy_management_enabled=flag)
+    before, owned_dsn = facts(f), f.pg.dsn
+    with monkeypatch.context() as environment:
+        environment.setenv("PLATFORM_DATABASE_URL", owned_dsn)
+        access, flag = f.access, True
+        if bad == "no-access":
+            access = None
+        elif bad == "no-dsn":
+            environment.delenv("PLATFORM_DATABASE_URL")
+        elif bad in ("repository", "directory"):
+            environment.setattr(getattr(f.access, bad), "_dsn",
+                                "synthetic-mismatch-never-connected")
+        elif bad == "prod":
+            environment.setattr(f.access, "environment", "PROD")
+        else:
+            flag = "true"
+        with pytest.raises(ValueError, match="[Pp]olicy management"):
+            main.create_app(access_application=access, business_policy_management_enabled=flag)
     assert facts(f) == before
