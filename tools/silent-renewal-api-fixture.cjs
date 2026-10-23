@@ -66,13 +66,17 @@ function fixtureData(at) {
 }
 
 /** Handles each request once. The harness samples frame Date.now after a before hold. */
-function createSilentRenewalFixture({expiresIn=300,includeIdToken=false}={}) {
+function createSilentRenewalFixture({expiresIn=300,includeIdToken=false,scenario}={}) {
   if(!Number.isSafeInteger(expiresIn)||expiresIn<2||expiresIn>3600||typeof includeIdToken!=='boolean')throw new Error('invalid fixture options');
   const codes=new Map(),access=new Map(),refreshes=new Map(),hints=new Map(),holds=[],faults=[],requests=[];
   const counts={requests:0,auth:0,tokens:0,refreshes:0,issued:0,sessions:0,decisions:0,reveals:0,reads:0,businessWrites:0,unknown:0,rejected:0};
   const known=new Set([...fixtureData(0).routes.keys()].map(p=>'/api/v1'+p));
   for(const p of ['/access/session','/access/decisions','/platform-user-account-labels','/model-registry/'+IDS.model+'/credential/reveal'])known.add('/api/v1'+p);
   for(const p of ['auth','token','logout'])known.add(oidc+p);
+  if(scenario){
+    if(typeof scenario.handle!=='function'||!Array.isArray(scenario.paths)||scenario.paths.some(p=>!/^\/api\/v1\/[a-z0-9/-]+$/.test(p)))throw new Error('invalid synthetic scenario');
+    for(const p of scenario.paths)known.add(p);
+  }
   let closed=false,loginSubject='human1',refreshOutcome='success';
   function selector(value) {
     if(!exact(value,['method','path'])||!['GET','POST'].includes(value.method)||!known.has(value.path))throw new Error('invalid fixture selector');
@@ -152,6 +156,8 @@ function createSilentRenewalFixture({expiresIn=300,includeIdToken=false}={}) {
       return json(200,{...subjects[actor.subject],...body,decision:'allow',decision_code:'policy_allow',reason:'合成测试许可（虚构）',trace_id:IDS.trace,timestamp:new Date(at).toISOString()});
     }
     const data=fixtureData(at);
+    // Only a synthetic scenario, after the same bearer/owner/JSON checks as the default fixture.
+    const response=scenario?.handle({method,apiPath,params,body,data});if(response)return response;
     if(reveal&&method==='POST'){
       if(params.size||!exact(body,['expected_revision','generation','confirmed'])||body.expected_revision!==1||body.generation!==IDS.credential||body.confirmed!==true)return fail();
       return json(200,data.revealed);

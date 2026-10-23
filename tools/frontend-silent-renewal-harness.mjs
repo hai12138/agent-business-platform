@@ -37,13 +37,13 @@ export async function buildSilentRenewalApp() {
 }
 
 /** Only synthetic transport controls are exposed; no bearer/body/header accessors. */
-export async function createSilentRenewalHarness(app,{expiresIn=300,includeIdToken=false}={}) {
+export async function createSilentRenewalHarness(app,{expiresIn=300,includeIdToken=false,scenario}={}) {
   const modulePath=process.env.PLAYWRIGHT_MODULE,executablePath=process.env.CHROME_EXECUTABLE;
   assert(modulePath&&path.isAbsolute(modulePath)&&executablePath&&path.isAbsolute(executablePath),'explicit installed runtimes required');
   fs.accessSync(executablePath,fs.constants.X_OK);
   const require=createRequire(import.meta.url),{chromium}=require(modulePath),version=require(path.join(modulePath,'package.json')).version;
   assert.equal(version,'1.62.1','verified Playwright source');
-  const fixture=createSilentRenewalFixture({expiresIn,includeIdToken});
+  const fixture=createSilentRenewalFixture({expiresIn,includeIdToken,scenario});
   const browser=await chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-domain-reliability','--no-first-run']});
   let context,closing=false;
   const blocked={external:0,unknown:0,websocket:0},errors={page:0,console:0,route:0,clock:0},samples=[],active=new Set();
