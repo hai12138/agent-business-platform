@@ -1,6 +1,9 @@
 # K01-Q — 业务权限策略目录设计
 
 状态：**PROPOSED，仅设计，未批准实施**。本卡交付结论 PASS_WITH_LIMITATIONS；不代表设计获批。
+2026-10-23：已补[独立CR待审稿](CR-K01-BPP-001-business-permission-policy-20261023.md)及
+[依赖任务卡](K01-BPP-IMPLEMENTATION-CARDS-20261023.md)，细化首批范围、管理动作、版本和撤权边界；
+均为PROPOSED，未批准实施。本稿下方为K01-Q原始设计记录，后续推荐细节以待审CR为准。
 来源：[Domain](../baseline/DOMAIN_MODEL.md)、[Access](../baseline/ACCESS_CONTROL_BASELINE.md)、
 [ADR 0004](../adr/0004-authorization.md)、[ADR 0005](../adr/0005-postgresql-ownership.md)、
 [ADR 0006](../adr/0006-versioning-and-dependency-snapshot.md)、
