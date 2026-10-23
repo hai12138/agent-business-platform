@@ -1,5 +1,20 @@
 # Project Status
 
+## K00 activation checkpoint — 2026-10-23
+
+K00 is `PASS_WITH_LIMITATIONS`: card-based Analyst questions and the existing 65536-token
+creation-Business fix are enabled in the authorized local target, with API/Web source `806174c`.
+The minimal Proposal fix preserves the original interview; database guards were not relaxed.
+The real disposable PostgreSQL restart chain passed. Production-App isolated browser checks
+and all 3418 Web tests passed; candidate and compatible rollback archives each passed 37
+profile/truncation checks, actual validator and history compatibility probes.
+Both live services passed source and health checks; 61 related table counts/hashes and all
+protected files were unchanged. Startup and this verification made no real supplier calls.
+Human visual approval and explicitly budgeted real-model performance remain separate; this
+is not V1 acceptance or standard full-platform composition. K01 has not started.
+See [K00 scope and archive](tasks/RELEASE-V1-QUEUE-20261023.md) and the DEMO-17/19 records.
+The earlier dated scheduling and implementation statements below remain historical.
+
 ## Analyst priority update — 2026-10-23
 
 Human explicitly moved card-based Analyst questions (former H01) and activation verification of
