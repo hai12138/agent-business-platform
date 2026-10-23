@@ -404,3 +404,31 @@ def test_provider_context_records_current_modeling_guidance_version() -> None:
     assert context.modeling_guidance is not None
     assert context.modeling_guidance.version == "analyst-modeling-guidance/3"
     assert context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
+
+
+@pytest.mark.parametrize("normalize", [False, True])
+def test_proposal_retains_source_interview_and_confirms_computed_blueprint(normalize: bool) -> None:
+    modeling = service()
+    business = draft(modeling)
+    source = interview_of(pool_interview(claim=False, condition=normalize))
+    canonical = source.model_dump_json()
+    original = modeling.get(business)
+    proposal = modeling.propose(
+        business, 1, source, actor_id=uuid4(), trace_id=uuid4(), normalize=normalize
+    )
+    assert proposal.interview.model_dump_json() == canonical
+    assert source.model_dump_json() == canonical
+    assert modeling.get(business) == original
+    assert modeling.get_proposal(business, proposal.id).interview == source
+    assert proposal.proposed.workflow is not None
+    review = next(node for node in proposal.proposed.workflow.nodes if node.id == "review")
+    assert review.role_need == ("由业务角色「值班审批人」处理" if normalize else None)
+    assert "conditionExpression" not in proposal.proposed.workflow.bpmn_xml
+    confirmed = modeling.confirm(
+        business, proposal.id, 1, actor_id=uuid4(), trace_id=uuid4()
+    )
+    assert confirmed.revision == 2
+    assert confirmed.blueprint.workflow == proposal.proposed.workflow
+    assert confirmed.blueprint.fields == proposal.proposed.fields
+    assert confirmed.blueprint.runtime_definition == proposal.proposed.runtime_definition
+    assert modeling.get_proposal(business, proposal.id).interview.model_dump_json() == canonical

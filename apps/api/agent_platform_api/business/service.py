@@ -158,9 +158,13 @@ class ModelingService:
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
             try:
-                if normalize:
-                    interview = normalize_interview(interview, current.blueprint, self._role_name)
-                candidate = self.provider.propose(current.blueprint, interview)
+                # Retain the source Interview for the provider receipt guard. Only the
+                # candidate computation consumes the deterministic Analyst rewrites.
+                candidate_input = (
+                    normalize_interview(interview, current.blueprint, self._role_name)
+                    if normalize else interview
+                )
+                candidate = self.provider.propose(current.blueprint, candidate_input)
                 candidate = Blueprint.model_validate(candidate.model_dump())
             except ValidationError as error:
                 raise ModelingError(
