@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import stat
 import subprocess
 import time
@@ -48,6 +49,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return SimpleNamespace(returncode=0, stdout=state.identifier if args[0] in ("stop", "restart")
                                else json.dumps(output))
 
+    monkeypatch.setattr(pg, "_random_loopback_port", lambda: 49199)
     state.connect = MagicMock()
     state.connect.return_value.__enter__.return_value.execute.return_value.fetchone.side_effect = (
         lambda: state.row
@@ -65,7 +67,7 @@ def test_fresh_pinned_loopback_anonymous_volume_and_exact_cleanup(fake: SimpleNa
         )
         assert owned.volume == "c" * 64 and len(owned.owner) == 32
     run = next(command for command, _ in fake.calls if "run" in command)
-    assert {"--rm", "--pull=never", "--platform=linux/arm64", "127.0.0.1::5432"} <= set(run)
+    assert {"--rm", "--pull=never", "--platform=linux/arm64", "127.0.0.1:49199:5432"} <= set(run)
     assert run[run.index("--mount") + 1] == "type=volume,destination=" + pg.DATA
     assert run[-1] == pg.IMAGE and fake.calls[-1][0][-2:] == ["stop", "a" * 64]
     assert all(command[1:3] == ["--host", fake.endpoint] for command, _ in fake.calls[1:])
@@ -295,3 +297,29 @@ def test_restart_refuses_changed_binding_and_unproven_reply(
             assert not fake.connect.called
             assert any("restart" in command for command, _ in fake.calls) == (stage != "before")
         fake.data["mounts"][0]["Name"] = "c" * 64
+
+
+@pytest.mark.parametrize("port", [49199, 1023, 65536, 55432, 55433, 55434])
+def test_random_port_is_loopback_only_and_excludes_existing_targets(
+    monkeypatch: pytest.MonkeyPatch, port: int,
+) -> None:
+    channel = MagicMock()
+    channel.__enter__.return_value = channel
+    channel.getsockname.return_value = ("127.0.0.1", port)
+    factory = MagicMock(return_value=channel)
+    monkeypatch.setattr(socket, "socket", factory)
+    if port == 49199:
+        assert pg._random_loopback_port() == port
+    else:
+        with pytest.raises(ValueError, match="port_not_allowed"):
+            pg._random_loopback_port()
+    factory.assert_called_once_with(socket.AF_INET, socket.SOCK_STREAM)
+    channel.bind.assert_called_once_with(("127.0.0.1", 0))
+    channel.__exit__.assert_called_once()
+
+
+def test_different_initial_port_is_rejected_before_connect_or_cleanup(fake: SimpleNamespace) -> None:
+    fake.data["ports"]["5432/tcp"][0]["HostPort"] = "49200"
+    with pytest.raises(ValueError, match="initial_port_changed"), pg.owned_postgres():
+        pass
+    assert not fake.connect.called and not any("stop" in c for c, _ in fake.calls)
