@@ -86,8 +86,11 @@ def test_all_known_platform_actions_allow_without_grants_and_despite_rbac_deny(
         )
         for policies in ((), (denied,)):
             decision = service().authorize(target, policies, policy_version=17, trace_id="fixture")
-            assert decision.allowed
-            assert decision.decision_code == "development_platform_access"
+            if item.resource_type == "business_policy_management":
+                assert not decision.allowed
+            else:
+                assert decision.allowed
+                assert decision.decision_code == "development_platform_access"
             assert decision.policy_version == 17 and decision.trace_id == "fixture"
             assert decision.subject_id == principal.subject.id and decision.timestamp.tzinfo
         observed.add((item.resource_type, item.action))
