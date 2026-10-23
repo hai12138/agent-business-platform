@@ -5,6 +5,7 @@ import {adaptBusiness,decodeBlueprint} from '../data/business-api';
 import type {AnalystProposal} from '../data/analyst-contract';
 import {Button,Input,Modal,Radio,Textarea} from '../ui/components';
 import {BusinessInterview} from './BusinessWorkspace';
+import {AnalystQuestionCard} from './AnalystQuestionCard';
 import {AnalystProposalReview} from './AnalystProposalReview';
 import {AnalystProposalRevision} from './AnalystProposalRevision';
 
@@ -163,4 +164,45 @@ it('checks ownership again after synchronous expiry recovery before dispatch',as
  const stop=accessToken.subscribe(()=>{if(!accessToken.isAvailable())recover();});
  try{h.clock=60000;oldSubmit({preventDefault:()=>{}});await flush();expect(h.send).not.toHaveBeenCalled();expect(composer().props.value).toBe('合成输入');}
  finally{stop();}
+});
+
+const questionCard=()=>find<Parameters<typeof AnalystQuestionCard>[0]>(page(),AnalystQuestionCard).props;
+async function questionPage(){
+ h.state.turn={id:id(400),revision:3,status:'questions',questions:['谁负责？','还需要什么？']};
+ h.state.modelQualification={runtime_eligible:true};await flush();
+}
+function answerQuestions(){
+ questionCard().onAnswer('1',{kind:'custom',text:'申请人'});
+ questionCard().onShow(1);questionCard().onAnswer('2',{kind:'custom',text:'保留记录'});questionCard().onShow(2);
+}
+it('submits one card message through the shared action lock and preserves ordinary input',async()=>{
+ await questionPage();type('普通输入尚未提交');answerQuestions();
+ expect(h.send).not.toHaveBeenCalled();expect(questionCard().draft.page).toBe(2);
+ const pending=deferred();h.send.mockReturnValueOnce(pending.promise);
+ const submitCard=questionCard().onSubmit;submitCard();submitCard();submit();
+ expect(h.send).toHaveBeenCalledExactlyOnceWith('',`回答问题（来源 ${id(400)}，修订 3）\n1. 申请人\n2. 保留记录`);
+ h.state.turn={id:id(401),revision:1,status:'accepted'};pending.resolve(true);await flush();
+ expect(composer().props.value).toBe('普通输入尚未提交');expect(questionCard().draft.retired).toBe(true);
+ questionCard().onSubmit();expect(h.send).toHaveBeenCalledOnce();
+});
+it('does not append card answers to ordinary text and retires the old set on free-text acceptance',async()=>{
+ await questionPage();answerQuestions();type('独立补充说明');submit();
+ expect(h.send).toHaveBeenCalledExactlyOnceWith('','独立补充说明');
+ h.state.turn={id:id(402),revision:1,status:'generating'};await flush();
+ expect(questionCard().draft.retired).toBe(true);expect(composer().props.value).toBe('');
+ expect(questionCard().draft.answers['1']).toEqual({kind:'custom',text:'申请人'});
+});
+it.each(['sendBlocked','modelLoading','archived','unqualified'])('honors the original %s gate on card submission',async gate=>{
+ await questionPage();answerQuestions();
+ if(gate==='archived')h.state.conversation={status:'archived'};
+ else if(gate==='unqualified')h.state.modelQualification={runtime_eligible:false,runtime_blocker:"not_tested"};
+ else h.state[gate]=true;
+ expect(questionCard().submitBlocked).toBe(true);questionCard().onSubmit();await flush();expect(h.send).not.toHaveBeenCalled();
+});
+it('does not send incomplete answers and retains parent answers while the child is hidden',async()=>{
+ await questionPage();questionCard().onAnswer('1',{kind:'custom',text:'未完成'});questionCard().onShow(2);
+ questionCard().onSubmit();expect(h.send).not.toHaveBeenCalled();
+ h.state.loading=true;expect(elements(page()).some(row=>row.type===AnalystQuestionCard)).toBe(false);
+ h.state.loading=false;expect(questionCard().draft.answers['1']).toEqual({kind:'custom',text:'未完成'});
+ expect(questionCard().draft.page).toBe(2);
 });
