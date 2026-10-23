@@ -146,6 +146,12 @@ class AccessApplication:
         kind, target = operation.resource_type, operation.resource_id
         if operation.target_resource_type is not None or operation.target_resource_id is not None:
             return self._selected_resource(operation)
+        if kind == "business_policy_management":
+            parent = self.directory.resource("business_definition", target, self.environment)
+            return replace(
+                parent, resource_type=kind,
+                facts_complete=parent.facts_complete and operation.child_id is None,
+            )
         if kind in ("platform_role_assignment", "business_role_assignment") and target is not None:
             domain = (
                 PermissionDomain.PLATFORM
@@ -264,7 +270,13 @@ class AccessApplication:
                 context, snapshot.policies, policy_version=snapshot.version, trace_id=trace_id
             )
             if decision.allowed:
-                for action, related in model_intersections(resource, operation.action):
+                checks = model_intersections(resource, operation.action)
+                if resource.resource_type == "business_policy_management":
+                    parent = replace(resource, resource_type="business_definition")
+                    checks += (("read", parent),)
+                    if operation.action != "read":
+                        checks += (("read", resource), ("update", parent))
+                for action, related in checks:
                     additional = self.authorization.authorize(
                         AuthorizationContext(principal, action, related),
                         snapshot.policies,
@@ -312,6 +324,8 @@ class AccessApplication:
     def _protects_installation_admin(
         self, operation: Operation, resource: ResourceFacts, snapshot: PolicySnapshot
     ) -> bool:
+        if operation.resource_type == "business_policy_management":
+            return False
         if operation.action in ("read", "access"):
             return False
         admin_roles = {
@@ -351,6 +365,9 @@ class AccessApplication:
 
     def require_query(self, operation: Operation) -> None:
         """Admit a scoped query only with a candidate grant; each returned row is still checked."""
+        if operation.resource_type == "business_policy_management":
+            self.require(operation)
+            return
         snapshot = self._snapshot()
         principal = self.directory.principal(self.current_subject())
         resource = self._resource(operation)

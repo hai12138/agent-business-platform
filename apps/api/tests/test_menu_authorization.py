@@ -127,12 +127,16 @@ def test_admin_all_known_platform_functions_preserve_finite_catalog():
     principal, admin = fixture("installation_admin")
     for action in ACTION_CATALOG:
         if action.domain is PermissionDomain.PLATFORM:
-            assert decide(
+            decision = decide(
                 principal,
                 (admin,),
                 ResourceFacts(action.resource_type, action.domain, environment="TEST"),
                 action.action,
-            ).allowed
+            )
+            if action.resource_type == "business_policy_management":
+                assert not decision.allowed
+            else:
+                assert decision.allowed
 
 
 def test_shared_role_and_legacy_rules_are_not_rewritten():

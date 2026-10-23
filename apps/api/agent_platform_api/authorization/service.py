@@ -51,8 +51,11 @@ class AuthorizationService:
         evaluated_at = self._clock()
         context = replace(context, evaluated_at=evaluated_at)
         denial = _invariant_denial(context, policy_version)
+        independent = context.resource.resource_type == "business_policy_management"
         development = (
-            development_verdict(context, self._platform_access_mode) if not denial else None
+            development_verdict(context, self._platform_access_mode)
+            if not denial and not independent
+            else None
         )
         if denial is None and development is None:
             try:
@@ -74,7 +77,7 @@ class AuthorizationService:
             if denial
             else development or self._engine.evaluate(context, policies)
         )
-        if denial is None and development is None:
+        if denial is None and development is None and not independent:
             verdict = menu_verdict(self._engine, context, policies, verdict)
         return AuthorizationDecision(
             subject_id=context.principal.subject.id,
@@ -105,6 +108,12 @@ def _invariant_denial(context: AuthorizationContext, policy_version: int) -> str
         return "invalid_context"
     if not is_known_action(resource.domain, resource.resource_type, context.action):
         return "unknown_action"
+    if resource.resource_type == "business_policy_management" and (
+        principal.subject.kind is not SubjectKind.HUMAN
+        or resource.environment != "TEST"
+        or not isinstance(resource.id, UUID)
+    ):
+        return "invalid_context"
     if resource.domain is PermissionDomain.PLATFORM:
         if resource.business_id is not None or resource.business_version_id is not None:
             return "invalid_context"
@@ -210,6 +219,10 @@ def validate_policy(policy: PermissionPolicy) -> None:
         or (policy.resource_type == MODEL_MENU and policy.environment != "TEST")
     ):
         raise ValueError("menu authority requires the installation/environment boundary")
+    if policy.resource_type == "business_policy_management" and (
+        policy.scope is not DataScope.EXPLICIT_RESOURCES or policy.environment != "TEST"
+    ):
+        raise ValueError("policy management requires explicit TEST Business targets")
     if policy.domain is PermissionDomain.PLATFORM:
         if policy.business_id is not None or policy.business_version_id is not None:
             raise ValueError("platform policy cannot carry business context")

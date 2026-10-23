@@ -1,5 +1,14 @@
 # Project Status
 
+## K01-BPP A1 independent management authority — 2026-10-23
+
+A0 merged at `cf99b25`; Human authorizes only A1 and independent review before original gated merge.
+Five finite management actions require current Human/TEST and explicit parent-Business grants plus
+existing Business read/update authority. No admin/menu/development inheritance for the new actions,
+bootstrap expansion or database change. Application/Casbin tests use synthetic trusted ports; this
+is not policy API/storage, PostgreSQL acceptance or target activation. Exact gate/review evidence
+remains required. Stop after A1; A2+ and K02 are excluded. See the [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+
 ## K01-BPP A0 domain values — 2026-10-23
 
 P1–P4 completed at `688e4e0`; Human now authorizes only A0 implementation/validation and independent
