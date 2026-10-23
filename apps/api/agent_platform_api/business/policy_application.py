@@ -1,4 +1,4 @@
-"""Internal authorized commands/readback; callers never receive provisional success."""
+"""Authorized commands/readback; only the internal context seam returns provisional results."""
 from uuid import UUID
 
 import psycopg
@@ -37,57 +37,75 @@ class BusinessPolicyApplication:
     def command(self, token: str, business_id: UUID, operation: PolicyOperation,
                 body: CreatePolicy | RevisePolicy | SetPolicyState,
                 policy_id: UUID | None = None) -> StoredPolicyReceipt:
+        require_standalone_dispatch()
+        try:
+            with self._access.authenticated(token):
+                return self.command_in_context(business_id, operation, body, policy_id)
+        except (psycopg.Error, PolicyReadUnavailable):
+            raise PolicyWriteError("policy_store_unavailable") from None
+
+    @property
+    def access(self) -> AccessApplication:
+        return self._access
+
+    def command_in_context(self, business_id: UUID, operation: PolicyOperation,
+                           body: CreatePolicy | RevisePolicy | SetPolicyState,
+                           policy_id: UUID | None = None) -> StoredPolicyReceipt:
+        """Internal provisional result: the authenticated owner MUST commit before sending it.
+
+        HTTP uses the original AccessMiddleware response buffer and transaction owner.
+        No authentication, commit, retry or fallback transaction is started here.
+        """
+        self._access.current_subject()  # Must be this exact application's active context.
         expected = {"create": CreatePolicy, "revise": RevisePolicy,
                     "enable": SetPolicyState, "disable": SetPolicyState}
         if (type(body) is not expected.get(operation)
             or (policy_id is None) != (operation == "create")):
             raise PolicyWriteError("policy_request_invalid")
-        require_standalone_dispatch()
         try:
-            with self._access.authenticated(token):
-                decision = self._access.require(Operation(
-                    "update" if operation == "revise" else operation, KIND, business_id))
-                actor_id = self._access.current_subject().id
-                attribution = dict(business_id=business_id, actor_id=actor_id,
-                    authority_version=decision.policy_version, trace_id=UUID(decision.trace_id))
-                values = {**body.model_dump(), **attribution}
-                if operation in ("create", "revise"):
-                    write = PolicyWrite.model_validate(values)
-                    digest = write.digest(operation, policy_id)
-                else:
-                    assert policy_id is not None
-                    state = PolicyStateWrite.model_validate(values)
-                    digest = state.digest(operation, policy_id)
-                old = self._receipts.find(actor_id, business_id, body.idempotency_key)
-                if old is not None:
-                    if (old.request_digest != digest or old.receipt.operation != operation
-                        or (policy_id is not None and old.receipt.policy_id != policy_id)):
-                        raise PolicyWriteError("policy_idempotency_conflict")
-                    return old  # The owning context commits before this return becomes observable.
-                definition = write.definition if operation in ("create", "revise") else None
-                if operation == "enable":
-                    assert policy_id is not None
-                    head = self._reader.head(business_id, policy_id)
-                    version = self._reader.version(business_id, policy_id, head.current_version
-                        ) if head is not None else None
-                    if version is None:
-                        raise PolicyWriteError("policy_not_found")
-                    definition = version.definition
-                if definition is not None:
-                    for role in definition.any_of_roles:
-                        self._access.require(Operation("read", "business_role", role.resource_id))
-                if operation == "create":
-                    self._writer.create(write)
-                elif operation == "revise":
-                    assert policy_id is not None
-                    self._writer.revise(policy_id, write)
-                else:
-                    assert policy_id is not None
-                    getattr(self._state, operation)(policy_id, state)
-                result = self._receipts.find(actor_id, business_id, body.idempotency_key)
-                if result is None:
-                    raise PolicyWriteError("policy_store_unavailable")
-                return result
+            decision = self._access.require(Operation(
+                "update" if operation == "revise" else operation, KIND, business_id))
+            actor_id = self._access.current_subject().id
+            attribution = dict(business_id=business_id, actor_id=actor_id,
+                authority_version=decision.policy_version, trace_id=UUID(decision.trace_id))
+            values = {**body.model_dump(), **attribution}
+            if operation in ("create", "revise"):
+                write = PolicyWrite.model_validate(values)
+                digest = write.digest(operation, policy_id)
+            else:
+                assert policy_id is not None
+                state = PolicyStateWrite.model_validate(values)
+                digest = state.digest(operation, policy_id)
+            old = self._receipts.find(actor_id, business_id, body.idempotency_key)
+            if old is not None:
+                if (old.request_digest != digest or old.receipt.operation != operation
+                    or (policy_id is not None and old.receipt.policy_id != policy_id)):
+                    raise PolicyWriteError("policy_idempotency_conflict")
+                return old
+            definition = write.definition if operation in ("create", "revise") else None
+            if operation == "enable":
+                assert policy_id is not None
+                head = self._reader.head(business_id, policy_id)
+                version = self._reader.version(business_id, policy_id, head.current_version
+                    ) if head is not None else None
+                if version is None:
+                    raise PolicyWriteError("policy_not_found")
+                definition = version.definition
+            if definition is not None:
+                for role in definition.any_of_roles:
+                    self._access.require(Operation("read", "business_role", role.resource_id))
+            if operation == "create":
+                self._writer.create(write)
+            elif operation == "revise":
+                assert policy_id is not None
+                self._writer.revise(policy_id, write)
+            else:
+                assert policy_id is not None
+                getattr(self._state, operation)(policy_id, state)
+            result = self._receipts.find(actor_id, business_id, body.idempotency_key)
+            if result is None:
+                raise PolicyWriteError("policy_store_unavailable")
+            return result
         except (psycopg.Error, PolicyReadUnavailable):
             raise PolicyWriteError("policy_store_unavailable") from None
 
