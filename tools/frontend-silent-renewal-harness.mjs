@@ -44,6 +44,8 @@ export async function createSilentRenewalHarness(app,{expiresIn=300,includeIdTok
   const require=createRequire(import.meta.url),{chromium}=require(modulePath),version=require(path.join(modulePath,'package.json')).version;
   assert.equal(version,'1.62.1','verified Playwright source');
   const fixture=createSilentRenewalFixture({expiresIn,includeIdToken,scenario});
+  const scenarioSpa=new Set(scenario?.spaPaths??[]);
+  assert([...scenarioSpa].every(p=>/^\/businesses\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/designer$/.test(p)),'explicit Designer scenario routes only');
   const browser=await chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-domain-reliability','--no-first-run']});
   let context,closing=false;
   const blocked={external:0,unknown:0,websocket:0},errors={page:0,console:0,route:0,clock:0},samples=[],active=new Set();
@@ -58,7 +60,7 @@ export async function createSilentRenewalHarness(app,{expiresIn=300,includeIdTok
         const asset=app.assets.get(url.pathname);
         if(method==='GET'&&!url.search&&asset){await route.fulfill({status:200,...asset});return;}
         if(method==='GET'&&url.pathname==='/favicon.ico'&&!url.search){await route.fulfill({status:204,body:''});return;}
-        if(method==='GET'&&spa.has(url.pathname)){await route.fulfill({status:200,...app.assets.get('/index.html')});return;}
+        if(method==='GET'&&(spa.has(url.pathname)||scenarioSpa.has(url.pathname))){await route.fulfill({status:200,...app.assets.get('/index.html')});return;}
         if(!url.pathname.startsWith('/api/v1/')&&!url.pathname.startsWith('/oidc/protocol/openid-connect/')){blocked.unknown++;await abort();return;}
         const input={method,url:request.url(),headers:request.headers(),body:request.postData()};
         await fixture.wait('before',input);
