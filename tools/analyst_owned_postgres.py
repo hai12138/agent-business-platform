@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import stat
 import subprocess
 import time
@@ -203,6 +204,17 @@ def load_owned_postgres(path: Path) -> OwnedPg:
     return target
 
 
+def _random_loopback_port() -> int:
+    # Docker may reallocate an empty HostPort on restart. Pick once, then pin it.
+    # A competitor may claim the released port; Docker must fail, never retry.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = int(listener.getsockname()[1])
+    if not 1024 <= port <= 65535 or port in (55432, 55433, 55434):
+        raise ValueError("owned_postgres_port_not_allowed")
+    return port
+
+
 @contextmanager
 def owned_postgres() -> Iterator[OwnedPg]:
     """A failed ownership proof never grants permission to stop or find another container."""
@@ -219,9 +231,10 @@ def owned_postgres() -> Iterator[OwnedPg]:
             or re.fullmatch("sha256:[a-f0-9]{64}", details[0]) is None):
         raise ValueError("owned_postgres_pinned_image_required")
     name, owner = "abp-analyst-test-" + uuid4().hex, uuid4().hex
+    selected_port = _random_loopback_port()
     identifier = _docker(
         endpoint, "run", "--detach", "--rm", "--pull=never", "--platform=linux/arm64",
-        "--name", name, "--label", LABEL + "=" + owner, "--publish", "127.0.0.1::5432",
+        "--name", name, "--label", LABEL + "=" + owner, "--publish", f"127.0.0.1:{selected_port}:5432",
         "--mount", "type=volume,destination=" + DATA, "--env", "POSTGRES_DB=" + USER,
         "--env", "POSTGRES_USER=" + USER, "--env", "POSTGRES_PASSWORD=synthetic-test-only", IMAGE,
     )
@@ -229,6 +242,8 @@ def owned_postgres() -> Iterator[OwnedPg]:
         raise RuntimeError("owned_postgres_creation_unknown_no_cleanup")
     # Until this first exact proof succeeds, no cleanup operation is authorized.
     port, volume = _binding(endpoint, identifier, name, owner, details[0])
+    if port != selected_port:
+        raise ValueError("owned_postgres_initial_port_changed:" + identifier)
     database = OwnedPg(endpoint, identifier, name, owner, details[0], port, volume)
     try:
         database.ready()
