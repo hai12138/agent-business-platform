@@ -143,3 +143,13 @@ revoked authority becomes rejected and cannot create candidates. Completed refer
 DiscoveryRun, not Test/Publish evidence. Repeated request IDs cannot change actor/binding; nonqueued
 jobs are never automatically reclaimed. A separate explicit request is needed after inspection.
 The installed journal can explicitly subscribe to discovery_jobs; no automatic historical replay.
+
+## Approved modeling Egress projection — K01
+
+CR-BC-B04 first batch permits existing Business resource routes to read current enabled TEST Egress
+metadata after current data_egress_policy/read and Business authorization. Only platform or exact
+current-Business scope qualifies; deployment/other-Business policies do not. Require exact canonical
+current revision; do not reconstruct historical policies from Outbox. Use the existing catalog name
+field as “出域策略 ” plus full ID, without adding a stored name or exposing policy payload.
+Allow/deny types may both be referenced; binding is not an egress decision. Mandatory current
+runtime policy intersections and all original management/secret/network gates remain unchanged.

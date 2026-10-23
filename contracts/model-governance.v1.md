@@ -153,3 +153,13 @@ Validation belongs to the task: real PG/TCP HTTP and API-process restart, browse
 transport doubles, human visual and external integration are distinct evidence.
 This contract does not claim S6 completion, model/SSO integration, Gate A/B, S7,
 channel E2E, physical storage restart/backup or V1 acceptance.
+
+## Approved modeling catalog reference — K01
+
+CR-BC-B04 first batch permits a read-only RegistryResource projection for Business modeling:
+current TEST registry revision only, selected_revision=current revision, not disabled, current
+model_registry/read permitted by the existing central authorization rules. Return only the existing
+catalog identity/name/version/metadata usability, never configuration, endpoint or credential reference.
+Historical metadata reads remain supported by their original API but are not new modeling candidates.
+This projection neither changes legacy non-executing flags nor certifies the separate current
+execution qualification. No provider/secret port, policy save or model selection is invoked.
