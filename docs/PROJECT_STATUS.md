@@ -1,5 +1,15 @@
 # Project Status
 
+## Task queue reconciliation — 2026-10-23
+
+Human requested documentation-only archiving, deduplication and prioritization at `release/v1 @ 39a765d`.
+The current queue is [core business closure / later work](tasks/RELEASE-V1-QUEUE-20261023.md);
+AUTOPILOT section 5A retains the historical rows. Completed scope is archived; no new implementation starts.
+Unfinished operations solely for the old local demo are cancelled. Product compatibility, real integration,
+release/rollback and Human acceptance gates remain. Earlier dated progress paragraphs below are historical,
+not the current queue. Account-label implementation and activation are recorded complete in DEMO-14R;
+its remaining Human visual confirmation is consolidated into H05. No V1 completion is claimed.
+
 Release line: `release/v1` (created 2026-10-16) is the single line for the final release. It
 is `codex/analyst-autonomy-20261016` merged with `codex/backend-closure-20261015`; see
 [`RELEASE-V1-BRANCH`](tasks/RELEASE-V1-BRANCH.md). It does not yet meet the release conditions.
