@@ -1,5 +1,15 @@
 # Project Status
 
+## K01 Business policy approval / P1 documentation — 2026-10-23
+
+Human approved [CR-K01-BPP-001 A–F](tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
+and authorized P1–P4 documentation with original gated integration only. P0 merged at `4f03ec3`.
+P1 records Domain/Access/Architecture and the narrow independent-management exception to broad
+installation-admin/development permits; its merge remains subject to the original gate/review.
+P2–P4 are authorized but await the predecessor gate. A0 onward and K02 have not started.
+No product code, database, account or running service changed. See the [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+The earlier first-batch/design-only checkpoint below is historical, not the current approval status.
+
 ## K01 first-batch activation checkpoint — 2026-10-23
 
 K01 Model/Egress catalogs and explicit binding in the existing Designer are `PASS_WITH_LIMITATIONS`.

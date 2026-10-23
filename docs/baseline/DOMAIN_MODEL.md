@@ -46,6 +46,31 @@ Business Permission Policy is Business-scoped authorization behavior that relate
 resources, actions, data scope and current authoritative conditions. It is versioned separately
 from Business Role and is never encoded in prompts.
 
+CR-K01-BPP-001 A–F (Human-approved 2026-10-23) fixes the first independent definition slice:
+one existing Business owns a stable policy UUID; each positive integer definition version is
+immutable. A version constrains one `business_capability/query` or `business_capability/action`,
+1..100 unique exact existing Business Role references and one existing V1 Data Scope/resource set.
+Action also names `start` or an already-approved typed S3 Human Task action. There is no user
+assignment, allow/deny grant, arbitrary expression, new Role or new operation in this definition.
+First consumers are the existing v4/v5 capability `authorization` reference branch, exclusive with
+the existing inline requirement. Requirement bindings alone are metadata, not capability authorization.
+Top-level and WorkflowNode policy references are not executable consumers in this slice; resolving
+their IDs cannot qualify them for test/publication. v1–v3 retain their original meaning and eligibility.
+
+The mutable head has current definition version, enabled state and independent concurrency etag.
+Create is disabled; explicit enable is separate. Revision creates a new immutable version and keeps
+enabled state. New selection, Draft readiness and freeze require the current enabled version and
+valid exact Role dependencies; an old Draft must explicitly reselect/confirm, never silently upgrade.
+Frozen snapshots pin policy and transitive Role versions/hash. Existing instances keep those fixed
+definitions while current identity, Role assignments, live grants and scope still govern execution.
+Disable applies to every definition version under that stable ID for subsequent admission. Enable
+may allow old frozen references to pass fresh checks again; show impact and confirm explicitly,
+without replaying failed/unknown commands. No hard delete or historical content/hash mutation.
+First runtime scope is TEST Human Query/Action with existing S3/S4 gates, not generic business rules,
+PROD, Service administration or K02. Definition management and binding never grant execution.
+See the [approved CR](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md).
+This approval currently authorizes P1–P4 documentation only; implementation and activation are pending.
+
 ### Runtime Permission and Business Rule
 
 CR-S5-002 A1+A2 defines an opt-in immutable Business Capability Authorization Requirement:
