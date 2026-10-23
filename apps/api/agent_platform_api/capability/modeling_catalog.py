@@ -5,7 +5,11 @@ from uuid import UUID
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import ResourceKind
-from agent_platform_api.business.resources import RegistryResource, ResourceCatalog
+from agent_platform_api.business.resources import (
+    RegistryResource,
+    ResourceCatalog,
+    VersionedResourceCatalog,
+)
 from agent_platform_api.events.context import current_event_context
 
 from .authorization import CapabilityAuthorization
@@ -48,6 +52,8 @@ class EnterpriseResourceCatalog:
         self, kind: ResourceKind, resource_id: UUID, version: str
     ) -> RegistryResource | None:
         if kind != ResourceKind.CAPABILITY:
+            if isinstance(self.base, VersionedResourceCatalog):
+                return self.base.get_version(kind, resource_id, version)
             resource = self.base.get(kind, resource_id)
             return resource if resource and resource.version == version else None
         context = current_event_context()

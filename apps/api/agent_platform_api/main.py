@@ -52,6 +52,7 @@ from .capability.api import router as capability_router
 from .capability.composition import build_capability_services
 from .capability.discovery import CapabilityDiscovery
 from .capability.egress_api import router as egress_router
+from .capability.egress_modeling_catalog import EgressModelingResourceCatalog
 from .capability.errors import CapabilityError
 from .capability.runtime_api import router as capability_runtime_router
 from .capability.service import CapabilityRegistry
@@ -87,6 +88,7 @@ from .model_credentials.service import ModelCredentialService
 from .model_governance.api import metadata_error
 from .model_governance.api import router as model_governance_router
 from .model_governance.domain import MetadataError
+from .model_governance.modeling_catalog import ModelModelingResourceCatalog
 from .model_governance.service import ModelGovernanceService
 from .notification_channels.api import channel_error
 from .notification_channels.api import router as channel_router
@@ -386,7 +388,14 @@ def create_app(
                 )
             application.state.modeling_service.resolver.catalog = PluginModelingResourceCatalog(
                 ChannelModelingResourceCatalog(
-                    application.state.modeling_service.resolver.catalog,
+                    EgressModelingResourceCatalog(
+                        ModelModelingResourceCatalog(
+                            application.state.modeling_service.resolver.catalog,
+                            application.state.model_governance,
+                        ),
+                        access_application,
+                        application.state.egress_repository,
+                    ),
                     application.state.channel_service,
                 ),
                 application.state.plugin_service,
