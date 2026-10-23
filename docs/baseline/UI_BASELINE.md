@@ -1,5 +1,56 @@
 # UI and Figma Baseline
 
+## Approved Business policy surface — K01-BPP P4, 2026-10-23
+
+[CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) extends only
+B03 Designer's existing dependency area with contextual policy management and capability selection.
+This separately approved exception extends the earlier Model/Egress-only chooser boundary below.
+Reuse the existing route, three-column layout, dialogs and controls; no global Policy Center,
+new navigation, Figma-file edit or Business permission editor in Agent Builder. This is approved
+scope, not implemented UI, a generated API client or visual acceptance. Exact data/command rules:
+[policy management v1](../../contracts/business-permission-policy.v1.md).
+
+| Surface / action | Required boundary and truthful result |
+| --- | --- |
+| Management list / detail / history | Current Human TEST management read plus Business read; stable ID, selected exact version, current head/version and enabled state distinguished; history read-only |
+| Create definition | Same read gates plus management create and Business update; closed form saves disabled v1, never auto-enables |
+| Revise definition | Same read gates plus management update and Business update; new immutable version, head etag checked, enabled state preserved; no edit-in-place history |
+| Enable / disable | Same read gates plus the exact management enable/disable and Business update; explicit impact confirmation, expected etag and confirmed=true; no implicit toggle on save |
+| Select for capability | Current enabled version of this Business, readable eligible Role dependencies, explicit unselected choice; original proposal/confirm permissions remain; no automatic binding/grant |
+
+Buttons reflect current availability, but every request still checks server authority. Business
+creation, installation-admin, menu or development access cannot imply any of the five new actions.
+Unauthorized rows/names/counts remain hidden. Lists/versions/impact follow the contract's visible-row
+pagination and next_offset/null termination; no hidden total or assumption that one page is complete.
+Impact lists only currently readable Frozen/Published references, and always warns that enable/disable
+affects all definition versions, including references not shown. Zero visible rows does not mean no
+impact. Show the exact definition version/current state and submit the read head etag on confirmation;
+a concurrent change rejects.
+
+The form uses a name, existing exact Business Role choices, Query/Action, an existing workflow
+operation for Action, one of the six V1 scopes and bounded explicit resource IDs only when required.
+No raw grant JSON, SQL, expressions, Role creation or user assignments. Separate labels/actions for
+saving a definition, enabling it, proposing capability binding and confirming that proposal. A saved
+policy or metadata requirement binding never displays “execution permission configured”. Policies
+are constraints; actual exact-version grants and S3 authority remain independently administered.
+
+The chooser presents exact policy/version and current eligibility, without default selection.
+Only v4/v5 capability authorization is in scope, exclusive with inline requirements; stale Draft
+selection requires explicit reselection/proposal/confirmation. Show any replacement of inline/ref
+in the proposal diff. Top-level/node policy consumption and v5 qualification remain blocked.
+Cancellation before submit writes nothing. Saving, binding and freezing must not be labelled TEST
+success, Published or Agent-enabled; subsequent runtime checks may still deny execution.
+
+Loading, empty, denied, readonly history, disabled, stale and unknown outcomes are distinct. Preserve
+ordinary inputs on same-Human renewal and 409; reread latest state before a new explicit decision,
+never auto-resubmit. Stable per-command keys, disabled duplicate submit and exact receipt readback
+handle double-click/uncertain replies. Unknown retains its original key and write lock: only receipt/
+current-state reads, never a new key or write retry. An absent receipt is not proof of failure;
+revoked readback stays unresolved. Identity/Business changes clear old state and ignore late replies.
+Keep input only in the existing transient page state, not persistent storage. Modal focus containment,
+restore-to-trigger, safe initial focus, keyboard operation and readable wrapped IDs on narrow screens
+need later production-App browser evidence; synthetic transport and Human visual approval stay separate.
+
 Approved [CR-DEMO-17-ANALYST-QUESTIONS-001](../tasks/CR-DEMO-17-ANALYST-QUESTIONS-001.md)
 permits an inline question card in B02's existing conversation column: provider suggestions,
 editable custom answer, previous/next, answer summary/revision and one explicit set submission.
