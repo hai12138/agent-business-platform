@@ -1,5 +1,7 @@
 # Platform identity migration
 
+0075 (CR-K01-BPP-001/A2): owned policy heads/immutable definitions/exact Role dependencies; retained facts block down. Fresh owned PG only, no live activation/grants; A3 owns runner/manifest registration.
+
 ## 0074 Analyst failed-Turn feedback
 
 CR-S6-ANALYST-AUTONOMY-001 amendment A4-M widens two guards and nothing else.
