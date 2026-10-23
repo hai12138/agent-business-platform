@@ -206,3 +206,43 @@ it('does not send incomplete answers and retains parent answers while the child 
  h.state.loading=false;expect(questionCard().draft.answers['1']).toEqual({kind:'custom',text:'未完成'});
  expect(questionCard().draft.page).toBe(2);
 });
+
+it('retires an accepted card even when later history reading returns false',async()=>{
+ await questionPage();answerQuestions();type('普通输入保留');
+ const pending=deferred();h.send.mockReturnValueOnce(pending.promise);questionCard().onSubmit();
+ h.state.turn={id:id(403),revision:1,status:'accepted'};h.state.readIssue=true;h.state.sendBlocked=true;
+ pending.resolve(false);await flush();
+ expect(questionCard().draft.retired).toBe(true);expect(composer().props.value).toBe('普通输入保留');
+ expect(questionCard().draft.answers['2']).toEqual({kind:'custom',text:'保留记录'});
+ questionCard().onSubmit();expect(h.send).toHaveBeenCalledOnce();
+});
+it('preserves unknown answers through recovery but uses the original write lock until readback',async()=>{
+ await questionPage();answerQuestions();h.send.mockResolvedValueOnce(false);questionCard().onSubmit();
+ h.state.readIssue=true;h.state.sendBlocked=true;await flush();
+ const answers=questionCard().draft.answers;lose();await flush();
+ expect(questionCard().readOnly).toBe(true);recover();await flush();
+ expect(questionCard().draft.answers).toBe(answers);expect(questionCard().draft.retired).toBe(false);
+ questionCard().onSubmit();expect(h.send).toHaveBeenCalledOnce();
+ h.state.turn={id:id(404),revision:1,status:'accepted'};await flush();
+ expect(questionCard().draft.retired).toBe(true);expect(questionCard().draft.answers).toBe(answers);
+});
+it('retains the same answers and page on healthy renewal without any send',async()=>{
+ await questionPage();answerQuestions();questionCard().onShow(0);const answers=questionCard().draft.answers;
+ expect(accessToken.rotate('synthetic-card-renewal',60,accessToken.credentialSnapshot())).toBe(true);await flush();
+ expect(questionCard().draft.answers).toBe(answers);expect(questionCard().draft.page).toBe(0);expect(h.send).not.toHaveBeenCalled();
+});
+it.each(['synthetic:other-conversation','synthetic:other-human'])('clears answers and isolates a late submit on %s',async scope=>{
+ await questionPage();answerQuestions();const old=questionCard(),pending=deferred();h.send.mockReturnValueOnce(pending.promise);old.onSubmit();
+ h.state.sessionKey=scope;await flush();expect(questionCard().draft.answers).toEqual({});
+ questionCard().onAnswer('1',{kind:'custom',text:'新的私有回答'});pending.resolve(true);await flush();
+ expect(questionCard().draft.answers).toEqual({'1':{kind:'custom',text:'新的私有回答'}});
+ old.onSubmit();old.onAnswer('1',{kind:'custom',text:'晚回调'});expect(h.send).toHaveBeenCalledOnce();
+ expect(questionCard().draft.answers['1']).toEqual({kind:'custom',text:'新的私有回答'});
+});
+it('cancels a waiting UI callback on auth loss without automatically resending after recovery',async()=>{
+ await questionPage();answerQuestions();const pending=deferred();h.send.mockReturnValueOnce(pending.promise);
+ questionCard().onSubmit();lose();h.state.sendBlocked=true;h.state.readIssue=true;await flush();recover();await flush();
+ pending.resolve(true);await flush();expect(questionCard().draft.retired).toBe(false);
+ expect(questionCard().draft.answers['1']).toEqual({kind:'custom',text:'申请人'});
+ questionCard().onSubmit();expect(h.send).toHaveBeenCalledOnce();
+});
