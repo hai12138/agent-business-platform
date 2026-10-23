@@ -2,8 +2,11 @@
 from collections.abc import Iterator
 from uuid import UUID
 
+from agent_platform_api.agent.authorization import AgentAuthorization
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.events.context import current_event_context
+from agent_platform_api.persistence.business_policy_impact import PostgresBusinessPolicyImpact
 from agent_platform_api.persistence.business_policy_receipts import PostgresBusinessPolicyReceipts
 from agent_platform_api.persistence.business_policy_repository import (
     PostgresBusinessPolicyRepository,
@@ -13,7 +16,9 @@ from agent_platform_api.persistence.business_policy_scan import PostgresBusiness
 from .policy_application import KIND
 from .policy_commands import PolicyReceipt
 from .policy_definition import PolicyHead, PolicyVersion
+from .policy_impact import PolicyImpactItem
 from .policy_pages import (
+    ImpactPage,
     PolicyDetail,
     PolicyListItem,
     PolicyPage,
@@ -31,6 +36,9 @@ class BusinessPolicyReads:
         self.reader = PostgresBusinessPolicyRepository(dsn)
         self.scan = PostgresBusinessPolicyScan(dsn)
         self.receipts = PostgresBusinessPolicyReceipts(dsn)
+        self.impact_reader = PostgresBusinessPolicyImpact(dsn)
+        self.publication = AgentAuthorization(
+            access.repository, access.directory, access.authorization)
 
     def require_parent(self, business_id: UUID) -> None:
         # A1 verifies current Human/TEST, actual stored parent and both read grants.
@@ -100,3 +108,26 @@ class BusinessPolicyReads:
         self.access.require(Operation(
             "update" if operation == "revise" else operation, KIND, business_id))
         return result.receipt
+
+    def impact(self, business_id: UUID, policy_id: UUID, window: Window) -> ImpactPage:
+        head = self.authorized_head(business_id, policy_id)
+        attribution = current_event_context()
+        if attribution is None:
+            raise AccessDeniedError()
+        subject = self.access.current_subject()
+
+        def visible() -> Iterator[PolicyImpactItem]:
+            # Original ModelingApplication version reads require Business/read (checked by A1).
+            # Publication state independently requires read on this actual stored version.
+            for identity in self.scan.snapshots(business_id):
+                try:
+                    self.publication.require_platform(subject, "business_publication", "read",
+                                                      identity, attribution.trace_id)
+                except AccessDeniedError:
+                    continue
+                items = self.impact_reader.for_version(business_id, policy_id, identity)
+                if items is None:
+                    raise PolicyReadUnavailable("policy_store_unavailable")
+                yield from items
+
+        return ImpactPage(head=head, **visible_page(visible(), window).model_dump())
