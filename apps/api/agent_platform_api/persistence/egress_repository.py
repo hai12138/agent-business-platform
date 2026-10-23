@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -13,6 +15,11 @@ from .connection import platform_connection
 class PostgresEgressRepository:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        with platform_connection(self._dsn):
+            yield
 
     def policies(self) -> tuple[EgressPolicy, ...]:
         with platform_connection(self._dsn) as connection:
