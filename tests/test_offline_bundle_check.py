@@ -244,15 +244,16 @@ def test_repository_inspection_is_static_and_retains_qualification_and_x64_gaps(
         and not report["arm_lock_production_consumption"]
     )
     assert report["dsh_linux_target"] == "linux-x64"
-    assert report["migrations"]["sql_count"] == 73
+    assert report["migrations"]["sql_count"] == 74
     assert not report["migrations"]["duplicate_entries"]
     assert report["migrations"]["not_registered"] == [
         "migrations/platform/0060_local_notification_runtime.up.sql",
         "migrations/platform/0068_agent_delivery.up.sql",
         "migrations/platform/0075_business_permission_policy.up.sql",
+        "migrations/platform/0076_business_policy_commands.up.sql",
     ]
     assert report["migrations"]["manifest_count"] == 70
-    assert report["migrations"]["latest_present"] == 75
+    assert report["migrations"]["latest_present"] == 76
     assert not report["migrations"]["manifest_mismatches"]
     assert set(report["source_projection_not_effective_compose"]["arm64_dev_core"]) == {
         "platform-db",
