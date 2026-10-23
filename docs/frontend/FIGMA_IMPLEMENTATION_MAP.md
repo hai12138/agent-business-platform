@@ -1,5 +1,26 @@
 # Figma Implementation Map — F9
 
+## K01-BPP P4 — approved B03 extension, implementation pending
+
+[Approved CR A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) and the
+[UI baseline](../baseline/UI_BASELINE.md) add only a contextual extension to B03 `9:10`, existing
+`/businesses/:id/designer` dependency area. The Model/Egress implementation/evidence below stays intact.
+No new Figma board/node, page/navigation, Policy Center or Agent Builder editor is claimed.
+
+| Planned surface | Contract / authority | Implementation and acceptance status |
+| --- | --- | --- |
+| Policy management list and exact history detail | policy management v1; current management read + Business read; visible pagination, selected/current versions and disabled history | Approved documentation only; component/client not implemented |
+| Create/revise form | Closed definition and Role choices; exact create/update + read + Business update; disabled create/versioned revise | No grants or API calls added; input/409/renewal/browser evidence required later |
+| Enable/disable impact dialog | Exact enable/disable authority, all-version warning, visible impact pages, expected_etag and explicit confirmation | No switch implementation; double-click/unknown/write-lock/readback/identity tests pending |
+| Capability chooser and proposal diff | Existing propose/confirm boundary, same Business current eligible version; inline/reference exclusive; metadata binding separate | No automatic upgrade/grant; cancel-zero-write and exact proposal confirmation pending |
+
+Later E/F cards must exercise the production App through real decoders and original submission paths:
+permission matrix and unavailable states; all impact pages without hidden counts; old/current/disabled
+versions; stale etag and input retention; same-Human renewal, identity/Business late replies; unknown
+receipt missing or readback denied; keyboard focus and narrow-screen full IDs. Do not inject component
+state as integration evidence. Mark synthetic transports, actual API/PG/engine evidence and Human
+visual approval separately. Existing F9 screenshots/verdicts do not cover these unimplemented surfaces.
+
 Approved K01 extension (CR-BC-B04 first batch, 2026-10-23): B03's existing Designer dependency
 area includes `BusinessCatalogBindings` for confirmed Model/Egress needs, current binding ID/revision,
 and an explicit search/radio/confirm existing-resource modal. Unconfirmed/readonly/error/empty/stale/

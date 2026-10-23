@@ -1,5 +1,27 @@
 # Frozen UI Rules
 
+## Approved independent Business policy exception — K01-BPP P4
+
+[CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) narrowly
+extends the Model/Egress-only B03 rule below: authorized contextual policy list/history/create/revise/
+enable-disable and explicit capability selection/proposal/confirmation are allowed in the existing
+dependency area. Follow the [UI baseline](UI_BASELINE.md) and [management contract](../../contracts/business-permission-policy.v1.md).
+No new route, global Policy Center, Agent permission editor, Figma write or unrelated resource editor.
+Definition save, enable, binding proposal, Human confirmation and actual execution grant are distinct.
+Never present a management permit or metadata binding as authority to run a Business action.
+
+History stays immutable; revise creates a version, create starts disabled and enable/disable require
+separate impact confirmation covering all versions, even hidden references. An impact list is not a
+complete public dependency inventory. Do not replace typed Business/Agent lifecycle states with this
+policy enabled flag. New selection requires current eligible exact refs; old Frozen hashes stay fixed.
+No preselection, auto-upgrade, raw authorization editor or generic policy expression is admitted.
+
+Current server checks prevail over button visibility. Preserve same-Human inputs and explicit 409
+recovery; isolate identity/Business changes and late replies. An uncertain write keeps its original
+key/lock and permits only authorized receipt/current-state reads, not automatic or manual resubmission
+of that unresolved command. Cancellation before submission writes nothing. Keyboard/modal/narrow-screen
+acceptance requires later evidence; P4 documents this exception only and does not upgrade F9 verdicts.
+
 CR-DEMO-17-ANALYST-QUESTIONS-001 (approved 2026-10-21) permits only the bounded B02 inline
 question/option/custom-answer card, previous/next, summary/revision and explicit all-answer submit.
 Retain the surrounding layout, free-text input and existing send/identity/unknown-write guards;

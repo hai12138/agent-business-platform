@@ -1,14 +1,18 @@
 # Project Status
 
-## K01 Business policy approval / P1 documentation — 2026-10-23
+## K01 Business policy P1–P4 documentation checkpoint — 2026-10-23
 
 Human approved [CR-K01-BPP-001 A–F](tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
-and authorized P1–P4 documentation with original gated integration only. P0 merged at `4f03ec3`.
-P1 records Domain/Access/Architecture and the narrow independent-management exception to broad
-installation-admin/development permits; its merge remains subject to the original gate/review.
-P2–P4 are authorized but await the predecessor gate. A0 onward and K02 have not started.
-No product code, database, account or running service changed. See the [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
-The earlier first-batch/design-only checkpoint below is historical, not the current approval status.
+and authorized documentation, validation and independent review before original gated integration.
+P0 merged at `4f03ec3`; independently reviewed P1/P2/P3 merged at `080ac7c` / `1df915b` / `7b642a0`.
+P1 fixes Domain/Access/Architecture and independent management permissions; P2 closes the management
+contract; P3 fixes exact-reference modeling/publication/Agent/revocation boundaries. P4 records the
+bounded B03 UI exception and documentation handoff. Its integration requires the original gate and
+independent approval on the exact commit; actual completion is the P4 merge record, not this text.
+All four are documentation only: no policy API, schema, permission action, page, account grant or
+running service has changed. Runtime remains the prior K01 checkpoint. A0 onward and K02 have not
+started; stop after P4. See the [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+New policy PG/concurrency/Flowable/browser acceptance and any target activation remain pending.
 
 ## K01 first-batch activation checkpoint — 2026-10-23
 
@@ -19,7 +23,8 @@ typecheck, all 3467 tests and build passed. Original gate has no added failures:
 failure/error IDs, ruff 9 and mypy 53. Archived candidate/fallback passed 70/37 focused checks.
 Minimum local activation retained all 91 measured table counts/hashes and protected files, including
 old uncommitted D1/B5 work. K00 questions and 65536 compatibility remain; no supplier call was made.
-Business permission policy is a PROPOSED design only. Human visual approval, real-model performance,
+At this earlier checkpoint Business permission policy was PROPOSED; the approved documentation above
+supersedes that design status, without implementing it. Human visual approval, real-model performance,
 other catalog kinds and whole V1 acceptance remain separate. K02 has not started.
 See [K01 scope and evidence](tasks/K01-RESOURCE-CATALOG-20261023.md) and
 [permission design](tasks/K01-BUSINESS-PERMISSION-DESIGN-20261023.md).
