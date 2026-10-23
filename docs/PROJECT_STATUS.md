@@ -1,6 +1,6 @@
 # Project Status
 
-A3: A2 independently reviewed and merged at `519d9c1`; Human authorizes only receipts/audit/Outbox storage, migration registration and disposable-PG validation, followed by independent review and original gated merge. Split A3Q → A3S → A3R before implementation; no live DB, activation, A4+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A4: A3 independently reviewed and merged at `2ea7b28`; only parent-qualified head/exact-version/retained-Role reads and disposable PG validation are authorized, followed by independent review and original gated merge. No permission/SQL/live DB change, API/activation, A5+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
