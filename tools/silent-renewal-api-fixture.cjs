@@ -74,7 +74,7 @@ function createSilentRenewalFixture({expiresIn=300,includeIdToken=false,scenario
   for(const p of ['/access/session','/access/decisions','/platform-user-account-labels','/model-registry/'+IDS.model+'/credential/reveal'])known.add('/api/v1'+p);
   for(const p of ['auth','token','logout'])known.add(oidc+p);
   if(scenario){
-    if(typeof scenario.handle!=='function'||!Array.isArray(scenario.paths)||scenario.paths.some(p=>!/^\/api\/v1\/[a-z0-9/-]+$/.test(p)))throw new Error('invalid synthetic scenario');
+    if(typeof scenario.handle!=='function'||!Array.isArray(scenario.paths)||scenario.paths.some(p=>!/^\/api\/v1\/[a-z0-9_/-]+$/.test(p)))throw new Error('invalid synthetic scenario');
     for(const p of scenario.paths)known.add(p);
   }
   let closed=false,loginSubject='human1',refreshOutcome='success';
