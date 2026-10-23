@@ -110,7 +110,8 @@ def test_closed_inputs_authentication_and_existing_route_behavior(secured_policy
     for method in ("POST", "PUT", "PATCH", "DELETE"):
         async def changed(scope, receive, send, method=method):
             await app({**scope, "method": method}, receive, send)
-        error(response(changed, ROOT, token="writer"), 403, "policy_access_denied")
+        error(response(changed, ROOT, token="writer"), 422 if method == "POST" else 403,
+              "policy_request_invalid" if method == "POST" else "policy_access_denied")
     async def mounted(scope, receive, send):
         await app({**scope, "root_path": "/mounted"}, receive, send)
     assert response(mounted, "/mounted" + ROOT, token="writer")[0] == 200

@@ -27,6 +27,11 @@ def is_policy_read(method: str, path: str) -> bool:
         r"(?:/(?:commands/[^/]+|[^/]+(?:/(?:versions(?:/[^/]+)?|impact))?))?", path) is not None
 
 
+def is_policy_write(method: str, path: str) -> bool:
+    return method == "POST" and re.fullmatch(
+        _ROOT + r"(?:/[^/]+/(?:revisions|enable|disable))?", path) is not None
+
+
 def policy_error(status: int, code: str | None = None) -> JSONResponse:
     if status == 409 and code in _CONFLICTS:
         return JSONResponse({"detail": {"code": code, "message": _CONFLICTS[code]}},
