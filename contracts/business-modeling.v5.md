@@ -43,3 +43,14 @@ Storage reuses existing Blueprint/revision/proposal/dependency JSON and security
 no schema migration, new grant, endpoint, dependency or global sidebar. Generated OpenAPI
 and typed client readers recognize v5; old readers reject it rather than drop fields.
 Rollback stops v5 authoring/admission and retains all draft/history/engine facts.
+
+## Approved policy authoring boundary — K01-BPP P3
+
+The approved [v4 policy reference extension](business-modeling.v4.md) also governs the existing
+v5 capability authorization branch: same-Business exact refs, explicit proposal/confirmation,
+current eligible selection, exclusive inline/reference representation and no automatic grants.
+This is documentation only; no new v5 field, migration or conversion of existing drafts is added.
+Resolving a policy does not qualify plugins: mandatory `plugin_runtime/qualification` missing
+facts, `test_ready_required` and unsupported-v5 compiler rejection above remain in force until
+separately qualified. Neither this CR nor a policy binding admits v5 execution or PROD. The first
+procurement acceptance path can use v4 without a plugin; it must not claim v5 runtime coverage.

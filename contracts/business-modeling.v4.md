@@ -55,6 +55,37 @@ The owning runtime must resolve stored publication/instance/task facts and subse
 current S3/S4 operation, lifecycle and machine/egress checks. This service does not by itself
 implement publication, dispatch, Conversation or Agent execution. Those remain S5 checkpoints.
 
+## Approved independent policy reference branch — K01-BPP P3
+
+[CR-K01-BPP-001 A–F](../docs/tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
+and [policy management v1](business-permission-policy.v1.md) authorize the following extension.
+This section specifies future consumption; no resolver, API/schema or runtime is implemented here.
+The original inline requirement branch and old v1–v3 payloads, hashes and eligibility are unchanged.
+
+Only the existing capability `authorization` branch may reference this Business-owned registry.
+Its exact UUID/canonical decimal version must belong to the same Business, match Query/Action and,
+for Action, the mapped existing workflow operation. It remains exclusive with the inline requirement;
+never copy a resolved definition into that requirement or reinterpret an unrelated legacy reference.
+New reference creation, removal or replacement requires an explicit `set_capabilities` proposal and
+current Human confirmation. Direct create/save cannot change this new binding. Requirement bindings
+are metadata dependencies only: they cannot fill capability authorization or confer execution.
+
+Selection, confirmation, Draft readiness and freeze require the current enabled definition version,
+current management read plus Business read and readable eligible exact Role dependencies, in addition
+to original propose/confirm/freeze authority. A stale Draft requires explicit reselection/confirmation;
+no automatic upgrade. Freeze pins the exact policy and its transitive Role dependencies using existing
+dependency edges/snapshot representation and hash rules. Mutable enabled/etag/authority facts are not
+frozen permission grants. No new Blueprint field/schema version or old snapshot rewrite is authorized.
+
+Runtime consumes the frozen exact definition, even after the head advances, and checks current head
+availability, enabled Human, exact Business/Version/capability live grant, current required Role facts
+and assignments, fixed scope and original S3/S4 constraints. Runtime users need no management read;
+the trusted service resolves the definition and denies unavailable/mismatched dependencies. Disable
+blocks every version; enable only permits fresh checks and never replays failed/unknown commands.
+Top-level `permission_policies` and `WorkflowNode.permission_policy` are not supported consumers:
+retain old data, reject new authoring in these positions, and block test readiness/publication for
+unsupported consumption even if an ID resolves. No generic rule language or new permission follows.
+
 ## Storage, rollout and rollback
 
 ### S5 dynamic interview runtime definition
