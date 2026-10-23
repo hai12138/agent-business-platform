@@ -1,6 +1,6 @@
 # Project Status
 
-A6: A5 independently reviewed and merged at `76faa32`. Human authorizes internal enable/disable transactions, shared security locking, impact readback and disposable PG validation, followed by independent review and original gated merge. A6Q records A6S/A6I/A6V before implementation; later current-authority/replay services and HTTP composition remain unstarted. No running DB, permission/SQL weakening, A7+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A6: A5 independently reviewed and merged at `76faa32`. Human authorizes internal enable/disable transactions, shared security locking, impact readback and disposable PG validation, followed by independent review and original gated merge. A6Q merged at `08c19da`; A6S adds internal confirmed state transactions and stored single-effect results; A6I/V impact and failure/concurrency qualification remain required; later current-authority/replay services and HTTP composition remain unstarted. No running DB, permission/SQL weakening, A7+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
