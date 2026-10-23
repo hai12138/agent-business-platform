@@ -1,5 +1,14 @@
 # Project Status
 
+## K01-BPP A0 domain values — 2026-10-23
+
+P1–P4 completed at `688e4e0`; Human now authorizes only A0 implementation/validation and independent
+review before original gated integration. Minimal immutable policy definition/reference/head/version
+values reuse existing constraints; contract tests cover finite actions/scopes, closed fields, bounds,
+strict revisions, UTC and immutability. This is structural validation, not Role/actor resolution,
+a permission grant, API, database or runtime activation. Exact gate/review/merge evidence remains
+required. A1 onward and K02 have not started. See [A0 record](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+
 ## K01 Business policy P1–P4 documentation checkpoint — 2026-10-23
 
 Human approved [CR-K01-BPP-001 A–F](tasks/CR-K01-BPP-001-business-permission-policy-20261023.md)
