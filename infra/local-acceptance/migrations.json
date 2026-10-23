@@ -281,6 +281,14 @@
     {
       "path": "migrations/platform/0074_analyst_failed_turn_feedback.up.sql",
       "sha256": "458e26cd2d1d5a271847b9821e65275ea36d244601763096f0fe924e18b9b06a"
+    },
+    {
+      "path": "migrations/platform/0075_business_permission_policy.up.sql",
+      "sha256": "2a91f3c333ce95d9e32d0fe749a684ae38b2e971c9c0d8eb1c3705fd8ce857a5"
+    },
+    {
+      "path": "migrations/platform/0076_business_policy_commands.up.sql",
+      "sha256": "4c4e47342f5b3f62be73a15998076caac1a8d385ebc99739b94c3ce3b2523d63"
     }
   ]
 }

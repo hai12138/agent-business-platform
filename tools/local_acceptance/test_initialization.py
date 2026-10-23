@@ -117,7 +117,7 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 70
+    assert len(plan) == 72
     assert [int(Path(name).name[:4]) for name, _ in plan] == [
         *range(1, 60),
         61,
@@ -131,10 +131,13 @@ def test_manifest_names_and_bytes_are_all_verified() -> None:
         72,
         73,
         74,
+        75,
+        76,
     ]
 
 
-@pytest.mark.parametrize("omitted", [("0073",), ("0074",), ("0073", "0074")])
+@pytest.mark.parametrize("omitted", [
+    ("0073",), ("0074",), ("0073", "0074"), ("0075",), ("0076",), ("0075", "0076")])
 def test_approved_followup_migrations_cannot_be_omitted(
     omitted: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,7 +154,8 @@ def test_approved_followup_migrations_cannot_be_omitted(
         migrate.migration_plan(manifest=path)
 
 
-@pytest.mark.parametrize("fault", ["missing", "extra", "0060", "0068", "hash"])
+@pytest.mark.parametrize("fault", [
+    "missing", "extra", "0060", "0068", "hash", "policy-hash", "order"])
 def test_invalid_migration_snapshot_fails_before_connect(
     fault: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,6 +168,10 @@ def test_invalid_migration_snapshot_fails_before_connect(
         value["migrations"][-2]["path"] = "migrations/platform/0060_unqualified.up.sql"
     elif fault == "0068":
         value["migrations"][-4]["path"] = "migrations/platform/0068_agent_delivery.up.sql"
+    elif fault == "order":
+        value["migrations"][-2:] = reversed(value["migrations"][-2:])
+    elif fault == "policy-hash":
+        value["migrations"][-1]["sha256"] = "0" * 64
     else:
         value["migrations"][0]["sha256"] = "0" * 64
     path = tmp_path / "manifest.json"

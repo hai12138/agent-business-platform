@@ -1,8 +1,10 @@
 # Platform identity migration
 
-0075 (CR-K01-BPP-001/A2): owned policy heads/immutable definitions/exact Role dependencies; retained facts block down. Fresh owned PG only, no live activation/grants; A3 owns runner/manifest registration.
+0075 (CR-K01-BPP-001/A2): owned policy heads/immutable definitions/exact Role dependencies; retained facts block down. Fresh owned PG only, no live activation/grants; A3R supplies explicit runner/manifest registration.
 
 0076 (CR-K01-BPP-001/A3S): actor/Business/key receipts and immutable audit/Outbox share command identity; deferred evidence checks reject incomplete mutations. Fresh owned PG only; A3R registers 0075/0076. No API, grants or delivery.
+
+A3R: `BusinessPolicyMigrationRunner` requires Identity/Business/Role prerequisites, applies 0075→0076 in one transaction and reverses them only for an empty owned test schema. The fresh initializer manifest pins both checksums/order; no startup migration or target operation is authorized. Evidence uses disposable PG, including interrupted up/down and full-plan rollback.
 
 ## 0074 Analyst failed-Turn feedback
 
