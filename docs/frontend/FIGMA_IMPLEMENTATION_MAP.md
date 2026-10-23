@@ -6,8 +6,11 @@ and an explicit search/radio/confirm existing-resource modal. Unconfirmed/readon
 unknown states remain explicit; no global create, Figma edit, new navigation or three-column change.
 The original Business resource/binding routes and server readiness remain authoritative. Backend
 metadata eligibility does not grant invocation/egress. B1–B4 unit/page checks are recorded in
-`../tasks/K01-RESOURCE-CATALOG-20261023.md`; fresh browser/visual evidence remains pending D1/D2,
-so the historical F9 visual verdicts below are not upgraded by these tests.
+`../tasks/K01-RESOURCE-CATALOG-20261023.md`. D1/D2 add closed production-App browser evidence:
+explicit exact bindings; keyboard/same-Human renewal; double-click; 409; uncertain receipt readback;
+late-response identity isolation. Fresh 1448×1086/390×844 screenshots cover selected, unknown and
+readback states with wrapped full IDs and no overflow. Agent visual inspection only; synthetic
+transport is not real supplier or Human visual approval, and does not upgrade historical F9 verdicts.
 
 Approved P0 extension: CR-S2-001 A1+A2 (2026-09-22) permits `冻结用于测试` and a Frozen
 result in the existing Business Designer version/readiness context. B12/B15 remain publication
