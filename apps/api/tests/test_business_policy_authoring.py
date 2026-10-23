@@ -141,7 +141,8 @@ def test_confirmation_rechecks_current_facts_without_half_write(authoring, chang
     assert f.model.get_proposal(f.business, pending["id"]).status == "pending"
 
 
-@pytest.mark.parametrize("bad", ["01", "2", "foreign", "kind", "implicit", "provider"])
+@pytest.mark.parametrize("bad", ["01", "2", "foreign", "kind", "implicit", "provider",
+                                 "ignored", "ignored_confirm"])
 def test_invalid_or_implicit_selection_is_never_persisted(authoring, bad):
     f = authoring
     if bad in ("01", "2"):
@@ -153,7 +154,20 @@ def test_invalid_or_implicit_selection_is_never_persisted(authoring, bad):
     candidate = Blueprint.model_validate({**f.model.get(f.business).blueprint.model_dump(),
                                           "capabilities": [f.cap]})
     before = unchanged(f)
-    if bad == "implicit":
+    if bad.startswith("ignored"):
+        omitted = Blueprint.model_validate({**before[0].blueprint.model_dump(), "metadata": {
+            **candidate.metadata.model_dump(), "name": "（虚构）遗漏引用"}})
+        f.model.provider = Mock(propose=Mock(return_value=omitted))
+        if bad == "ignored_confirm":
+            f.model.policy_authoring = None  # Seed an earlier invalid pending candidate.
+            pending = propose(f)
+            f.model.policy_authoring = f.guard
+            confirm(f, pending, 422)
+            assert unchanged(f) == before
+            assert f.model.get_proposal(f.business, pending["id"]).status == "pending"
+            return
+        propose(f, expected=422)
+    elif bad == "implicit":
         with pytest.raises(ModelingError, match="needs_confirmation"):
             f.model.create(candidate, actor_id=USER, trace_id=uuid4())
         call(f, "/draft", dict(expected_revision=before[0].revision,

@@ -28,9 +28,13 @@ class BusinessPolicyAuthoring:
             raise ModelingError("authorization_requirement_needs_confirmation")
 
     def proposal(self, before: Blueprint, after: Blueprint, interview: Interview) -> None:
+        if before.schema_version not in ("4", "5") and after.schema_version not in ("4", "5"):
+            return
         operations = [o for o in interview.operations if isinstance(o, SetCapabilities)]
         changed = bindings(before) != bindings(after)
-        if changed and (not operations or operations[-1].value != after.capabilities):
+        if (changed and not operations) or (
+            operations and operations[-1].value != after.capabilities
+        ):
             raise ModelingError("authorization_requirement_needs_confirmation")
         # Unrelated edits retain old unresolved references without reinterpreting them.
         if not changed and not operations:
