@@ -116,3 +116,11 @@ contract authoring through existing typed APIs where boards define no editor/act
 sidebar, secret value, arbitrary SQL, implicit grant or network permit. Preserve saved IDs/revisions
 and partial receipts; unknown writes are not automatically repeated. See the owning UI baseline
 and `docs/tasks/CR-S4-002-integration-configuration-ui.md`; this does not authorize Figma-file edits.
+
+## K01 bounded chooser exception
+
+CR-BC-B04 first batch (Human-approved 2026-10-23) permits only Model/Egress selection for confirmed
+requirements in the existing B03 dependency area. Reuse search/radio/explicit confirmation and original
+server gates; show exact source/revision with no preselection, resource creation or automatic binding.
+No route/menu/Figma change, adjacent policy editor or other resource expansion. Preserve unknown-write,
+identity, revision and renewal behavior; implementation/browser/Human evidence remain separately required.

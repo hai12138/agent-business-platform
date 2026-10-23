@@ -241,3 +241,15 @@ metadata with current read/disable checks. Explicit local Outbox delivery record
 observations only; there is no sender, destination, secret or automatic subscription.
 Calendar qualification and notification Runtime/occurrence/intent admission remain
 separate. No engine-private tables or existing snapshots/migrations are rewritten.
+
+## Approved modeling resource catalog — 2026-10-23
+
+Human approved [CR-BC-B04 first batch](../tasks/CR-BC-B04-modeling-resource-catalog-20261015.md):
+read-only current TEST Model Registry and enabled platform/current-Business Egress metadata through
+existing modeling search/bind/readiness/freeze seams. Trusted request-bound Business context and
+current target read authority apply at every use; no singleton actor/Business state or permission cache.
+Reuse central authorization, including separately approved modes; default enforced tests remain required.
+Catalog usability is metadata eligibility, never model/egress execution permission. Existing DTOs,
+immutable Frozen content, live authorization and runtime egress checks remain. No new table/migration,
+secret port, provider IO or dependency. Other resource kinds retain their separate gates; Business
+Permission Policy versioning is design-only and awaits separate implementation approval.

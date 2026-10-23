@@ -136,3 +136,13 @@ contracts.
 
 F9 anti-drift tests and the detailed board map remain supporting evidence. P0 consolidates their
 rules; it does not change frontend behavior or Figma.
+
+## Approved K01 resource binding — 2026-10-23
+
+[CR-BC-B04 first batch](../tasks/CR-BC-B04-modeling-resource-catalog-20261015.md) permits a bounded
+existing-resource chooser in B03 Designer's dependency area for confirmed Model/Egress requirements.
+Show current binding ID/revision and authorized candidates; search, unselected radio choices and an
+explicit confirm use existing resource/binding routes. No creation, default choice or automatic binding.
+Preserve layout, routes, navigation and other resource flows. Current authority/revision, denied/empty/
+stale states, unknown-write locks and identity/Business late-response isolation remain; same-Human
+renewal preserves local selection. This is an approved UI exception, not Figma edit or visual acceptance.

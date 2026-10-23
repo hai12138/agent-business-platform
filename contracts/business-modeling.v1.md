@@ -27,9 +27,11 @@ Frozen snapshot is upgraded in place. A version change is not runtime deployment
   Operations cover metadata, workflow, Data/UI schema, rules, status/transitions, operating
   configuration and detected resource needs. Rejection is a terminal audited outcome that
   leaves the Draft unchanged; closed proposals cannot be confirmed again.
-- Resource resolution reads an injected catalog. Production currently resolves existing Business
-  Roles and Service Identities from platform-owned tables; other registries remain unavailable.
-  Synthetic acceptance catalogs are separate adapters and their evidence is labelled synthetic.
+- Resource resolution reads injected authoritative catalogs. Role/Service and separately approved
+  Channel/Plugin/Capability adapters retain their own gates. Approved CR-BC-B04 first batch adds
+  read-authorized current TEST Model and enabled platform/current-Business Egress metadata.
+  Exact semantics and the bounded Designer chooser are in the approved CR below; implementation
+  evidence is separate. Unsupported registries stay unavailable. Synthetic catalogs remain separate.
 - Bindings pin an existing resource and exact version; a name match is not confirmation. Knowledge
   binding alone does not verify coverage, validity, access or publication.
 - Readiness produces fact states and Design/Test/Production gates, never a percentage. S2 cannot
@@ -102,3 +104,14 @@ offset pages filtered by current authorization; pages may be sparse and never ex
 History reads are currently unpaginated; production capacity testing is not S2 acceptance.
 Production rollback stops writes and retains history. Destructive down is for the guarded disposable
 test database only and fails atomically on unknown future references.
+
+## Approved K01 first batch — 2026-10-23
+
+[CR-BC-B04](../docs/tasks/CR-BC-B04-modeling-resource-catalog-20261015.md) approves only Model/Egress
+metadata resolution through existing routes and unchanged RegistryResource/Blueprint DTOs.
+Search, explicit binding, current readiness and freeze require current target read authority and
+canonical exact current revision. The trusted authorized Business/Conversation supplies Business scope;
+missing context fails closed. Egress deployment/other-Business/PROD/disabled records are unavailable.
+New references never silently move to a later revision. Historical Frozen content/hash stays unchanged;
+current revocation still governs later operations. Catalog usability grants no model execution or egress.
+No global-resource mutation, credential access, new permission action, schema migration or provider IO.
