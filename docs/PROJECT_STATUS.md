@@ -1,6 +1,6 @@
 # Project Status
 
-A5: A4 independently reviewed and merged at `47bde2d`. Human authorizes create/revise storage transactions and disposable PG validation only, followed by independent review and original gated merge. A5Q/A5W independently reviewed and merged at `d78ac6f`/`1e40391`; A5V qualifies internal creation/revision rollback, etag contention and retained history on disposable PG. Final A5 completion requires its exact independent review and original gated merge; HTTP/current authority composition, replay and enable/disable remain later work. Existing guards/permissions and running databases stay unchanged; no A6+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A6: A5 independently reviewed and merged at `76faa32`. Human authorizes internal enable/disable transactions, shared security locking, impact readback and disposable PG validation, followed by independent review and original gated merge. A6Q records A6S/A6I/A6V before implementation; later current-authority/replay services and HTTP composition remain unstarted. No running DB, permission/SQL weakening, A7+ or K02. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
