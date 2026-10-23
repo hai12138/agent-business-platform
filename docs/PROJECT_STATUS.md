@@ -1,6 +1,6 @@
 # Project Status
 
-A6 implementation/owned-PG qualification complete, pending exact A6V independent review and original gated merge recorded in handoff. A6S merged at `9b11fbf`, A6I at `1d3464f`: confirmed shared-head enable/disable, original security lock, atomic receipt/audit/Outbox, same-request single effect and retained single-version impact facts. A6V adds rollback/deferred commit/concurrency/real Role lock-order evidence with unchanged guards. Current authority/public HTTP/replay service and runtime admission remain later work; no running DB, grants, SQL weakening, deployment, A7+ or K02. Stop after reviewed A6 merge. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A7 authorized after A6 independently reviewed/gated merge `3eddd9e`. Reuse A1/A5/A6 and original Outbox/Inbox/journal. A7Q splits R receipt values/storage, C current-authorized replay/readback, O explicitly registered local delivery, V owned-PG authorization/unknown/concurrency validation. Each retains original gate and independent review. No SQL or permission weakening, running DB, automatic subscription, external effect, A8+ or K02; complete A7 then stop. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
