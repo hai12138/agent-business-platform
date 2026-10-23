@@ -58,6 +58,18 @@ _STREAMS: dict[Stream, tuple[str, str]] = {
         row_number() OVER (ORDER BY e.occurred_at,e.id) AS position
         FROM platform_business.outbox e JOIN platform_business.audit a ON a.id=e.id""",
     ),
+    "business_policies": (
+        "platform_business_policy.outbox",
+        """SELECT o.id, jsonb_build_object(
+            'command_id', r.command_id, 'actor_id', r.actor_id, 'business_id', r.business_id,
+            'policy_id', r.policy_id, 'operation', r.operation,
+            'definition_version', r.definition_version, 'head_etag', r.head_etag,
+            'enabled', r.enabled, 'applied_at', r.applied_at,
+            'authority_version', a.authority_version, 'trace_id', a.trace_id) AS payload,
+            o.sequence AS position FROM platform_business_policy.outbox o
+            JOIN platform_business_policy.audit a ON a.id=o.id
+            JOIN platform_business_policy.command_receipts r ON r.command_id=a.id""",
+    ),
     "workflow": (
         "platform_runtime.outbox",
         """SELECT a.id, to_jsonb(a) AS payload,

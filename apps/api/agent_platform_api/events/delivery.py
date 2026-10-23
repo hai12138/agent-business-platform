@@ -18,6 +18,7 @@ Stream = Literal[
     "roles",
     "access",
     "business",
+    "business_policies",
     "workflow",
     "capabilities",
     "integrations",

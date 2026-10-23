@@ -1,6 +1,6 @@
 # Project Status
 
-A7 authorized after A6 independently reviewed/gated merge `3eddd9e`. Reuse A1/A5/A6 and original Outbox/Inbox/journal. A7Q merged at `44de472`; A7R merged at `3aecc09`; A7C adds current-authorized commands/replay/readback and durable owner boundary. Remaining O/V cover explicitly registered local delivery and owned-PG authorization/unknown/concurrency validation. Each retains original gate and independent review. No SQL or permission weakening, running DB, automatic subscription, external effect, A8+ or K02; complete A7 then stop. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
+A7 authorized after A6 independently reviewed/gated merge `3eddd9e`. Reuse A1/A5/A6 and original Outbox/Inbox/journal. A7Q merged at `44de472`; A7R merged at `3aecc09`; A7C merged at `f9b274f` after denial-audit fix; A7O adds explicitly registered original local journal delivery for policy identity events. Remaining V covers owned-PG authorization/unknown/concurrency validation. Each retains original gate and independent review. No SQL or permission weakening, running DB, automatic subscription, external effect, A8+ or K02; complete A7 then stop. See [cards](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md).
 
 ## K01-BPP A1 independent management authority — 2026-10-23
 
