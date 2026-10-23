@@ -1,5 +1,6 @@
 import { DataError,type Module,type RecordInput,type RecordModel } from './contracts';
 import { platformId } from './access';
+import {catalogRevision, decodeCatalogCandidates, isCatalogKind} from './business-catalog';
 import { decodePluginRuntime } from './plugin-runtime-contract';
 import type { BusinessBlueprint,BusinessDto,BusinessVersion,Interview,Proposal,Readiness,RegistryResource,ResourceKind } from './business-modeling-contract';
 import type { Blueprint,BusinessReadiness } from './business-workspace';
@@ -180,15 +181,24 @@ export class BusinessModelingRepository {
   if(!realBlueprint(record).requirements.some(r=>r.id===requirementId&&r.confirmed))throw new DataError('conflict','先确认业务分析提案，再绑定已有资源');
   return adaptBusiness(await this.transport.request('/businesses/'+platformId(record.id)+'/bindings','POST',{expected_revision:record.revision,requirement_id:platformId(requirementId),resource_id:platformId(resourceId),version}));
  }
+ async bindCatalog(record:RecordModel,requirementId:string,candidate:RecordModel):Promise<RecordModel>{
+  const need=realBlueprint(record).requirements.find(r=>r.id===requirementId);
+  if(record.status!=='Draft'||!Number.isSafeInteger(record.revision)||record.revision<1||!need?.confirmed||!isCatalogKind(need.kind)||candidate.source!=='api'||candidate.fields.resource_kind!==need.kind||candidate.module!==(need.kind==='model'?'models':'policies')||candidate.status!=='enabled'||!catalogRevision(candidate.fields.version))throw new DataError('conflict','请从当前草稿已确认的需求中重新选择已有资源');
+  const saved=await this.bind(record,requirementId,candidate.id,candidate.fields.version);
+  const bindings=realBlueprint(saved).bindings.filter(b=>b.requirement_id===requirementId);
+  if(saved.id!==record.id||saved.revision!==record.revision+1||bindings.length!==1||bindings[0].reference.resource_id!==candidate.id||bindings[0].reference.version!==candidate.fields.version)throw new DataError('validation','绑定回执尚未确认，请读取当前业务；不要重复提交');
+  return saved;
+ }
  async resources(id:string,kind:ResourceKind,query=''):Promise<RecordModel[]>{
   const row=object(await this.transport.request('/businesses/'+platformId(id)+'/resources/'+kind+'?query='+encodeURIComponent(query)));
   if(!Array.isArray(row.candidates))throw new DataError('validation','资源解析响应无效');
   const modules:Record<ResourceKind,Module>={business_role:'business-roles',data_source:'data-sources',enterprise_capability:'capabilities',model:'models',credential:'assets',service_identity:'users',knowledge_asset:'knowledge',plugin:'plugins',channel:'channels',business_permission_policy:'policies',data_egress_policy:'policies'};
-  return row.candidates.map(value=>{
+  const candidates=isCatalogKind(kind)?decodeCatalogCandidates(row,kind):row.candidates;
+  return candidates.map(value=>{
    const item=object(value);platformId(String(item.id));
    if(item.kind!==kind||typeof item.name!=='string'||typeof item.version!=='string'||typeof item.usable!=='boolean')throw new DataError('validation','候选资源无效');
    const resource=item as unknown as RegistryResource;
-   return {id:resource.id,module:modules[kind],name:resource.name,description:'已有企业资源 · '+resource.version,status:resource.published?'Published':resource.usable?'enabled':'disabled',revision:1,updatedAt:'',source:'api',fields:{version:resource.version,scope:kind==='enterprise_capability'?'enterprise':'',evidence_origin:resource.evidence_origin},links:[]};
+   return {id:resource.id,module:modules[kind],name:resource.name,description:'已有企业资源 · '+resource.version,status:resource.published?'Published':resource.usable?'enabled':'disabled',revision:1,updatedAt:'',source:'api',fields:{version:resource.version,scope:kind==='enterprise_capability'?'enterprise':'',evidence_origin:resource.evidence_origin,...(isCatalogKind(kind)?{resource_kind:kind}:{})},links:[]};
   });
  }
  async history(id:string):Promise<RecordModel[]>{
