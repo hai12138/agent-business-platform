@@ -59,6 +59,18 @@ class PostgresModelGovernanceRepository:
             ).fetchall()
         return tuple(row[0] for row in rows)
 
+    def modeling_candidates(self, query: str) -> tuple[UUID, ...]:
+        with platform_connection(self.dsn) as connection:
+            rows = connection.execute(
+                "SELECT a.id FROM platform_model_governance.registry a "
+                "JOIN platform_model_governance.registry_revision r "
+                "ON r.aggregate_id=a.id AND r.revision=a.revision "
+                "WHERE a.environment='TEST' AND NOT a.disabled "
+                "AND strpos(lower(r.configuration->>'name'),lower(%s))>0 "
+                "ORDER BY a.id LIMIT 100", (query,),
+            ).fetchall()
+        return tuple(row[0] for row in rows)
+
     def history_ids(self, kind: Kind, identity: UUID, limit: int, offset: int) -> tuple[int, ...]:
         with platform_connection(self.dsn) as connection:
             rows = connection.execute(

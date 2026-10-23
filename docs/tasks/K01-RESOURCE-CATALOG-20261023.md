@@ -80,3 +80,9 @@ P由Human确认后合入281f099。ModelingApplication仅在当前Human业务授�
 现有Analyst入口已通过相同perform，复用其owner检查，不重复传客户端业务声明。嵌套/create/异常finally清理，
 目录读取还要求原EventContext当前Human匹配；无共享实例状态或跨请求授权缓存。定向测试覆盖两入口/拒绝/换身份/并发。
 本卡尚未接入Model/Egress目录；精确命令与原gate结果见私有同名交接。
+
+## K01-A1 — Model 只读适配器
+
+模型候选从当前治理修订按名称读取（最多100条），逐项复用中央read授权；缺可信上下文不读库。
+仅当前启用TEST修订可引用，历史/非规范版本拒绝；投影只含原RegistryResource字段，不带配置或凭据，
+不宣称调用能力。其他资源继续委派，基础设施异常不伪装成空目录；尚未接入main。
