@@ -1,15 +1,16 @@
 # CR-K01-BPP-001 — 独立业务权限策略最小闭环
 
-状态：**APPROVED A–F；P1–P4已合入；Human现仅授权A0最小领域模型及验证，独立审查后原gate合入**。
-A0不修改本合同/权限决定，只实现不可变定义/精确引用/头与版本值对象；权限接线、存储、API及启用待后续卡。
-下述P1–P4审批及停止表述保留为历史，当前实施范围以[任务卡A0记录](K01-BPP-IMPLEMENTATION-CARDS-20261023.md)为准；不开始A1/K02。
+状态：**APPROVED A–F；P1–P4/A0–A9/B0/B1已合入各自批准范围，最新检查点0dae46b；目标启用未完成**。
+产品/权限/版本/撤权决定保持原样；剩余工作按[已批准三批收敛CR](CR-K01-BPP-CONVERGE-001-20261024.md)组织。
+当前仅授权收敛文档及索引合入，不开始第一批或K02；最新进度统一见[任务索引](K01-BPP-IMPLEMENTATION-CARDS-20261023.md)。
+以下起草期代码缺口、P1–P4审批和停止文字均为历史，不覆盖当前进度或重新授权；A–F规则及验收门继续有效。
 原设计基点 release/v1 `8f370f7`；前置P0文档已由原gate PASS合入 `4f03ec3`。
 Human原文：“批准 CR-K01-BPP-001 的 A–F 推荐方案，先完成 P1–P4，固化合同、权限和页面边界，
 验证通过后按门禁合入 release/v1。保护已有未提交文件，先不开始后续实现卡和 K02。”
-下述推荐值已批准为规则；A0及后续实现、数据库/账户/服务操作尚未获准开工。
+下述推荐值已批准为规则；历史开工边界见上述说明，目标数据库/账户/服务操作不随代码批准获得授权。
 配套：[任务卡](K01-BPP-IMPLEMENTATION-CARDS-20261023.md)、[原设计](K01-BUSINESS-PERMISSION-DESIGN-20261023.md)。
 
-## 1. 当前规则与缺口
+## 1. 原CR起草时的规则与缺口
 
 权威依据：[Domain](../baseline/DOMAIN_MODEL.md)的 Business Permission Policy/Runtime Permission、
 [Access](../baseline/ACCESS_CONTROL_BASELINE.md)的当前事实/默认拒绝/数据范围、
