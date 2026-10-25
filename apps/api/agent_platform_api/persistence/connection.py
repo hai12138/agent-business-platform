@@ -22,6 +22,19 @@ _active_database_limit: ContextVar[tuple[float, int] | None] = ContextVar(
 )
 
 
+_policy_audit_rollback: ContextVar[list[tuple[str, Any]] | None] = ContextVar(
+    "policy_audit_rollback", default=None
+)
+
+
+def retain_policy_audit_on_rollback(dsn: str, record: Any) -> None:
+    pending = _policy_audit_rollback.get()
+    current = _active.get()
+    if pending is None or current is None or current[0] != dsn:
+        raise RuntimeError("policy_audit_requires_owned_transaction")
+    pending.append((dsn, record))
+
+
 def _remaining_milliseconds(expires: float) -> int:
     remaining = expires - time.monotonic()
     if remaining < 0.001:
@@ -61,8 +74,7 @@ def _apply_database_deadline(
     if previous is not None:
         milliseconds = min(milliseconds, previous[1])
     connection.execute(
-        "SELECT set_config('statement_timeout', %s, true), "
-        "set_config('lock_timeout', %s, true)",
+        "SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', %s, true)",
         (f"{milliseconds}ms", f"{milliseconds}ms"),
     )
     _remaining_milliseconds(expires)
@@ -117,6 +129,8 @@ def platform_connection(
         finally:
             connection.row_factory = previous
         return
+    audit_records: list[tuple[str, Any]] = []
+    audit_token = _policy_audit_rollback.set(audit_records)
     try:
         expires = _database_deadline.get()
         if expires is not None:
@@ -147,7 +161,20 @@ def platform_connection(
             finally:
                 _active.reset(token)
                 _active_database_limit.reset(limit_token)
-    except psycopg.DatabaseError as error:
-        if error.sqlstate == "P1002":
+    except Exception as error:
+        # The original owner has rolled back and released its latch. Retain the captured
+        # facts without rereading mutable authority or retrying any command/effect.
+        from .business_policy_runtime_audit import append_policy_audit
+
+        for audit_dsn, record in audit_records:
+            append_policy_audit(
+                audit_dsn,
+                record.model_copy(update={"transaction_rolled_back": True}),
+                retaining=True,
+            )
+        if isinstance(error, psycopg.DatabaseError) and error.sqlstate == "P1002":
             raise LastAdministratorError("last access administrator must be retained") from error
         raise
+
+    finally:
+        _policy_audit_rollback.reset(audit_token)

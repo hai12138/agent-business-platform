@@ -3,6 +3,7 @@ from uuid import UUID
 
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.business.policy_audit import policy_admission
 
 from .domain import CommandReceipt, WorkflowDeployment
 
@@ -25,7 +26,8 @@ def require_admission(
     if admission is not None:
         if port is None:
             raise AccessDeniedError()
-        port.require(admission, receipt)
+        with policy_admission(receipt.id, receipt.state):
+            port.require(admission, receipt)
 
 
 class PluginRuntimeAdmission(Protocol):

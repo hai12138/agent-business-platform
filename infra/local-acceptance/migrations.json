@@ -289,6 +289,10 @@
     {
       "path": "migrations/platform/0076_business_policy_commands.up.sql",
       "sha256": "4c4e47342f5b3f62be73a15998076caac1a8d385ebc99739b94c3ce3b2523d63"
+    },
+    {
+      "path": "migrations/platform/0077_business_policy_runtime_audit.up.sql",
+      "sha256": "4fda055776ddb330d484927f7a77721fafe991dd0f478f6bfbdb8df43723b03f"
     }
   ]
 }
