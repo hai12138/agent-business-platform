@@ -8,6 +8,9 @@ export interface PolicyRights {actor:string;create:boolean;revise:boolean;enable
 export interface PolicyState {busy:boolean;message:string;conflict:boolean;rights?:PolicyRights;items:PolicyItem[];detail?:PolicyDetail;history:PolicyVersion[];impact?:{head:PolicyDetail['head'];items:PolicyImpact[]};roles:RecordModel[];candidates:RecordModel[];pending?:PolicyCommand|'model';modelProposal?:RecordModel;business?:RecordModel}
 const initial=():PolicyState=>({busy:false,message:'',conflict:false,items:[],history:[],roles:[],candidates:[]});
 const knownFailure=(error:unknown)=>error instanceof HttpResponseError&&[400,401,403,404,409,422].includes(error.status);
+const revokedState=(error:unknown):Partial<PolicyState>=>
+ (error instanceof DataError&&error.code==='permission')||(error instanceof HttpResponseError&&[401,403].includes(error.status))
+ ?{rights:undefined,items:[],detail:undefined,history:[],impact:undefined,roles:[],candidates:[],business:undefined}:{};
 // A same-business read reload may remount its panel. Retain only an unresolved command,
 // never server lists, credentials or form drafts; a different identity/business drops it.
 let unresolved:{token:MemoryAccessToken;owner:string;pending:PolicyCommand|'model';proposal?:RecordModel}|undefined;
@@ -20,7 +23,11 @@ export class BusinessPolicyController {
  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
  private owns(){return !this.closed&&this.identity===this.token.sessionSnapshot();}
  private publish(update:Partial<PolicyState>){if(this.owns()){this.state={...this.state,...update};if(Object.hasOwn(update,'pending')){if(this.state.pending)unresolved={token:this.token,owner:this.owner,pending:this.state.pending,proposal:this.state.modelProposal};else if(unresolved?.token===this.token&&unresolved.owner===this.owner)unresolved=undefined;}this.listeners.forEach(f=>f());}}
- activate(){this.closed=false;}
+ activate(){
+  this.closed=false;
+  if(this.owns()&&unresolved?.token===this.token&&unresolved.owner===this.owner)
+   this.publish({pending:unresolved.pending,modelProposal:unresolved.proposal});
+ }
  dispose(){this.closed=true;this.generation++;this.listeners.clear();this.state=initial();}
  private async permissions():Promise<PolicyRights>{
   const business=this.repository.business;
@@ -35,7 +42,7 @@ export class BusinessPolicyController {
   if(!this.owns()||this.state.busy||!this.token.checkAvailability())return;
   const generation=++this.generation;this.publish({busy:true,message:''});
   try {const update=await job();if(generation===this.generation)this.publish(update);}
-  catch(error){if(generation===this.generation)this.publish({...((error instanceof DataError&&error.code==='permission')?{rights:undefined,items:[],detail:undefined,history:[],impact:undefined,roles:[],candidates:[]}:{}),message:error instanceof Error?error.message:'读取失败，请稍后重读'});}
+  catch(error){if(generation===this.generation)this.publish({...revokedState(error),message:error instanceof Error?error.message:'读取失败，请稍后重读'});}
   finally{if(generation===this.generation)this.publish({busy:false});}
  }
  open(query=''){return this.read(async()=>{const rights=await this.permissions();const items=await visiblePages(offset=>this.repository.list(query.trim(),offset));return {rights,items};});}
@@ -59,6 +66,7 @@ export class BusinessPolicyController {
    this.publish({pending:undefined,message:'操作已提交成功。',detail,items,history:[],impact:undefined});
   }catch(error){
    if(!this.owns())return;
+   this.publish(revokedState(error));
    if(committed)this.publish({message:'操作已提交，当前状态读取失败。请读取原请求回执，不要重复提交。'});
    else if(command&&this.state.pending&&!knownFailure(error))this.publish({message:'结果待核查，原请求编号已保留。请只读取回执，不要重复提交。'});
    else this.publish({pending:undefined,conflict:error instanceof HttpResponseError&&error.status===409,message:error instanceof Error?error.message:'操作失败'});
@@ -75,7 +83,7 @@ export class BusinessPolicyController {
   if(!this.owns()||this.state.busy||this.state.pending||!this.token.checkAvailability())return;
   this.publish({busy:true,message:''});let sent=false;
   try {const rights=await this.permissions();if(!this.owns())return;if(!rights[right])throw new DataError('permission','当前身份缺少建模操作权限');this.publish({rights,pending:'model',modelProposal:proposal});sent=true;const result=await job();if(!this.owns())return;this.publish({pending:undefined,modelProposal:undefined,message:'业务操作已完成。'});return result;}
-  catch(error){if(this.owns())this.publish({pending:sent&&!knownFailure(error)?'model':undefined,conflict:error instanceof HttpResponseError&&error.status===409,message:sent&&!knownFailure(error)?'业务操作结果待核查。仅可读取当前业务和已存提案，禁止再次提交。':error instanceof Error?error.message:'业务操作失败'});}
+  catch(error){if(this.owns())this.publish({...revokedState(error),pending:sent&&!knownFailure(error)?'model':undefined,conflict:error instanceof HttpResponseError&&error.status===409,message:sent&&!knownFailure(error)?'业务操作结果待核查。仅可读取当前业务和已存提案，禁止再次提交。':error instanceof Error?error.message:'业务操作失败'});}
   finally{this.publish({busy:false});}
  }
  readModel(){return this.read(async()=>{const records=await this.model.proposals(this.repository.business),current=await this.model.get(this.repository.business),known=this.state.modelProposal;const result=known&&records.find(p=>p.id===known.id);const resolved=result&&['Confirmed','Rejected'].includes(result.status);return {pending:resolved?undefined:this.state.pending,modelProposal:resolved?undefined:known,message:'已读取业务修订 '+current.revision+'；'+(resolved?'原提案已结束，可重新读取页面。':'未知操作仍保留写锁，请由获授权人员核查。')};});}

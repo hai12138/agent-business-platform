@@ -16,6 +16,30 @@ function setup(){
  return {controller,token,request,access,model,setMode:(s:string)=>{mode=s;},deny:()=>{denied=true;},service:()=>{service=true;},posts:()=>posts};
 }
 describe('business policy request ownership',()=>{
+ it('StrictMode effect replay restores the original unknown command without another POST',async()=>{
+  const f=setup();f.setMode('unknown');await f.controller.mutate({operation:'create',definition});const pending=f.controller.snapshot().pending;
+  f.controller.dispose();const restored=new BusinessPolicyController(f.controller.repository,f.model,f.access,f.token);
+  restored.activate();restored.dispose();restored.activate();expect(restored.snapshot().pending).toEqual(pending);
+  await restored.mutate({operation:'create',definition});expect(f.posts()).toBe(1);restored.dispose();
+ });
+ it('StrictMode effect replay preserves an unresolved modeling operation and known proposal',async()=>{
+  const f=setup(),write=vi.fn(async()=>{throw new Error('unknown');});
+  const proposal={id:policy,status:'Proposed'} as import('../data/contracts').RecordModel;
+  await f.controller.modeling('confirm',write,proposal);f.controller.dispose();
+  const restored=new BusinessPolicyController(f.controller.repository,f.model,f.access,f.token);
+  restored.activate();restored.dispose();restored.activate();expect(restored.snapshot().pending).toBe('model');expect(restored.snapshot().modelProposal).toEqual(proposal);
+  await restored.modeling('confirm',write,proposal);expect(write).toHaveBeenCalledTimes(1);restored.dispose();
+ });
+ it.each(['management','modeling'] as const)('current read revocation in %s preflight clears old server data and permissions',async(kind)=>{
+  const f=setup();await f.controller.open();await f.controller.select(policy);expect(f.controller.snapshot().rights?.create).toBe(true);f.deny();
+  const write=vi.fn(async()=>({revision:2} as import('../data/contracts').RecordModel));
+  if(kind==='management')await f.controller.mutate({operation:'create',definition});else await f.controller.modeling('propose',write);
+  expect(f.posts()).toBe(0);expect(write).not.toHaveBeenCalled();expect(f.controller.snapshot()).toMatchObject({rights:undefined,detail:undefined,items:[],history:[],roles:[],candidates:[]});
+ });
+ it('explicit denied receipt clears old details but preserves the original unknown key',async()=>{
+  const f=setup();await f.controller.open();await f.controller.select(policy);f.setMode('unknown');await f.controller.mutate({operation:'create',definition});const pending=f.controller.snapshot().pending;
+  f.setMode('revoked');await f.controller.readReceipt();expect(f.controller.snapshot().pending).toEqual(pending);expect(f.controller.snapshot().rights).toBeUndefined();expect(f.controller.snapshot().detail).toBeUndefined();expect(f.posts()).toBe(1);
+ });
  it('same-owner panel remount keeps the pending key; a different business clears it',async()=>{const f=setup();f.setMode('unknown');await f.controller.mutate({operation:'create',definition});const pending=f.controller.snapshot().pending;const restored=new BusinessPolicyController(f.controller.repository,f.model,f.access,f.token);f.controller.dispose();expect(restored.snapshot().pending).toEqual(pending);await restored.mutate({operation:'create',definition});expect(f.posts()).toBe(1);const other=new BusinessPolicyController(new BusinessPolicyRepository({request:f.request},policy),f.model,f.access,f.token);expect(other.snapshot().pending).toBeUndefined();other.dispose();restored.dispose();});
  it('a committed write with denied refresh remains locked until receipt readback',async()=>{const f=setup();f.setMode('read-denied');await f.controller.mutate({operation:'create',definition});expect(f.controller.snapshot().pending).toMatchObject({operation:'create'});await f.controller.mutate({operation:'create',definition});expect(f.posts()).toBe(1);f.setMode('success');await f.controller.readReceipt();expect(f.controller.snapshot().pending).toBeUndefined();expect(f.posts()).toBe(1);});
  it('a current read denial removes previous server-owned names and details',async()=>{const f=setup();await f.controller.select(policy);expect(f.controller.snapshot().detail?.head.id).toBe(policy);f.deny();await f.controller.open();expect(f.controller.snapshot().detail).toBeUndefined();expect(f.controller.snapshot().items).toEqual([]);expect(f.controller.snapshot().rights).toBeUndefined();});
