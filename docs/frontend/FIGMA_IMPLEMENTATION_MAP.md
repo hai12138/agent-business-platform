@@ -1,6 +1,6 @@
 # Figma Implementation Map — F9
 
-## K01-BPP P4 — approved B03 extension, implementation pending
+## K01-BPP CLOSE-2 — approved B03 extension, isolated acceptance
 
 [Approved CR A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) and the
 [UI baseline](../baseline/UI_BASELINE.md) add only a contextual extension to B03 `9:10`, existing
@@ -9,17 +9,17 @@ No new Figma board/node, page/navigation, Policy Center or Agent Builder editor 
 
 | Planned surface | Contract / authority | Implementation and acceptance status |
 | --- | --- | --- |
-| Policy management list and exact history detail | policy management v1; current management read + Business read; visible pagination, selected/current versions and disabled history | Approved documentation only; component/client not implemented |
-| Create/revise form | Closed definition and Role choices; exact create/update + read + Business update; disabled create/versioned revise | No grants or API calls added; input/409/renewal/browser evidence required later |
-| Enable/disable impact dialog | Exact enable/disable authority, all-version warning, visible impact pages, expected_etag and explicit confirmation | No switch implementation; double-click/unknown/write-lock/readback/identity tests pending |
-| Capability chooser and proposal diff | Existing propose/confirm boundary, same Business current eligible version; inline/reference exclusive; metadata binding separate | No automatic upgrade/grant; cancel-zero-write and exact proposal confirmation pending |
+| Policy management list and exact history detail | policy management v1; current management read + Business read; visible pagination, selected/current versions and disabled history | BusinessPolicyPanel and closed business-policy client; current/exact history and visible next_offset traversal |
+| Create/revise form | Closed definition and Role choices; exact create/update + read + Business update; disabled create/versioned revise | BusinessPolicyForm; existing Role references only; input/409/renewal validation in CLOSE-2 |
+| Enable/disable impact dialog | Exact enable/disable authority, all-version warning, visible impact pages, expected_etag and explicit confirmation | Separate all-version impact confirmation; synchronous lock and original actor-bound receipt readback |
+| Capability chooser and proposal diff | Existing propose/confirm boundary, same Business current eligible version; inline/reference exclusive; metadata binding separate | BusinessPolicySelection; metadata-only binding versus explicit set_capabilities proposal, reject and confirm |
 
-Later E/F cards must exercise the production App through real decoders and original submission paths:
+CLOSE-2 absorbs E/F. Its production App uses real decoders and original submission paths:
 permission matrix and unavailable states; all impact pages without hidden counts; old/current/disabled
 versions; stale etag and input retention; same-Human renewal, identity/Business late replies; unknown
 receipt missing or readback denied; keyboard focus and narrow-screen full IDs. Do not inject component
 state as integration evidence. Mark synthetic transports, actual API/PG/engine evidence and Human
-visual approval separately. Existing F9 screenshots/verdicts do not cover these unimplemented surfaces.
+visual approval separately. CLOSE-2 uses frontend-business-policy-browser for synthetic races and frontend-business-policy-live with business_policy_ui_fixture for the real owned PostgreSQL/formal API path. Final gate/review and private desktop/narrow screenshots are recorded in its handoff. Human visual approval remains pending; existing F9 verdicts do not cover these added surfaces.
 
 Approved K01 extension (CR-BC-B04 first batch, 2026-10-23): B03's existing Designer dependency
 area includes `BusinessCatalogBindings` for confirmed Model/Egress needs, current binding ID/revision,
