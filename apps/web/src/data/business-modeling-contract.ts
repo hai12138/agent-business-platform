@@ -54,6 +54,7 @@ export type BusinessBlueprint = BlueprintFields & (
 );
 export interface BusinessDto {id:string;draft_id:string;owner_id:string;revision:number;blueprint:BusinessBlueprint;created_at:string;updated_at:string}
 export type ModelingOperation =
+ | {kind:'set_capabilities';value:(CapabilityDeclaration|CapabilityDeclarationV4)[]}
  | {kind:'set_metadata';value:Metadata}
  | {kind:'set_workflow';value:Workflow}
  | {kind:'set_data_schema';fields:DataField[];ui_fields:UiField[]}

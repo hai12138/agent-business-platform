@@ -1,0 +1,7 @@
+import {renderToStaticMarkup} from 'react-dom/server';
+import {expect,it,vi} from 'vitest';
+import {BusinessPolicyForm} from './BusinessPolicyForm';
+import type {PolicyDefinition} from '../data/business-policy-contract';
+const id='11111111-1111-4111-8111-111111111111';
+it('renders bounded plain fields, no role preselection or raw policy editor',()=>{const submit=vi.fn(),html=renderToStaticMarkup(<BusinessPolicyForm roles={[{id,module:'business-roles',source:'api',name:'既有角色',description:'',status:'enabled',revision:1,updatedAt:'',links:[],fields:{version:'exact'}}]} blocked={false} onSubmit={submit}/>);expect(html).toContain('创建后默认为停用');expect(html).toContain('既有角色');expect(html).toContain(id);expect(html).not.toContain('checked=""');expect(html).not.toContain('<textarea');expect(submit).not.toHaveBeenCalled();});
+it('keeps old exact role references visible and demands explicit reselection',()=>{const definition:PolicyDefinition={name:'旧定义',resource_type:'business_capability',action:'query',scope:'self_owned',resource_ids:[],any_of_roles:[{resource_id:id,version:'old'}]};const html=renderToStaticMarkup(<BusinessPolicyForm initial={definition} roles={[]} blocked onSubmit={vi.fn()}/>);expect(html).toContain('原引用不可选');expect(html).toContain('old');expect(html).toContain('移除此原角色引用');expect(html).toMatch(/<fieldset disabled=""/);expect(html).toMatch(/<button[^>]*disabled=""[^>]*>保存新定义版本/);expect(definition.any_of_roles[0].version).toBe('old');});
