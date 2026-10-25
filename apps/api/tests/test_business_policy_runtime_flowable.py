@@ -132,6 +132,7 @@ def test_real_start_approve_query_publication_exact_snapshot(runtime_policy, req
             f.services.actions.enqueue_test(
                 f.candidates["approve"].id, approval, subject=f.applicant, trace_id=uuid4()
             )
+        ambiguous_task_owners(f, engine, task, approval, instance)
         approved = f.services.actions.enqueue_test(
             f.candidates["approve"].id, approval, subject=f.reviewer, trace_id=uuid4()
         )
@@ -161,7 +162,7 @@ def test_real_start_approve_query_publication_exact_snapshot(runtime_policy, req
         with pytest.raises(AccessDeniedError):
             queries.query(f.published["query"].id, query, subject=f.reviewer, trace_id=uuid4())
         agent_consumption(f, instance)
-        unknown_and_lock_orders(f, engine, deployment, fields)
+        unknown_and_lock_orders(f, engine, deployment, fields, target, (succeeded, result))
         f.pg.restart()
         assert f.model.version(f.business, f.version.id) == f.version
         assert f.runtime.receipt(start.command_id) == succeeded
@@ -274,7 +275,7 @@ def agent_consumption(f, instance):
         router.prepare(conversation.id, "读取他人申请", subject=f.outsider, trace_id=uuid4())
 
 
-def unknown_and_lock_orders(f, engine, deployment, fields):
+def unknown_and_lock_orders(f, engine, deployment, fields, target, completed):
     from concurrent.futures import ThreadPoolExecutor, TimeoutError
     from threading import Event
 
@@ -375,11 +376,185 @@ def unknown_and_lock_orders(f, engine, deployment, fields):
     assert receipt.state == "outcome_unknown" and observed.starts == 2
     state(False, 6)
     f.pg.restart()
-    assert worker().dispatch(unknown.command_id).state == "outcome_unknown"
-    restored = worker().reconcile(unknown.command_id)
+    recover_in_new_process(f, target, receipt, completed)
+    restored = f.runtime.receipt(unknown.command_id)
     assert restored.state == "succeeded" and observed.starts == 2
     state(True, 7)
     assert worker().dispatch(unknown.command_id) == restored and observed.starts == 2
     actual = f.runtime.instance(restored.target_id)
     result = engine.find_instances(actual.definition_id, str(actual.id), str(uuid4()))
     assert result.error is None and len(result.records) == 1
+
+
+def ambiguous_task_owners(f, engine, task, approval, instance):
+    """Real stored participant states, rolled back per case; no trigger bypass or fake auth."""
+    from agent_platform_api.persistence.connection import platform_connection
+
+    dsn = f.pg.dsn
+    before = engine.tasks(instance.process_instance_id, str(uuid4()))
+    assert before.error is None and len(before.records) == 1
+    for count in (0, 2):
+        key, trace = f"ambiguous-owner-{count}", uuid4()
+        with platform_connection(dsn) as connection, connection.transaction(force_rollback=True):
+            if count == 0:
+                connection.execute(
+                    "UPDATE platform_runtime.task_participants SET state='closed' WHERE task_id=%s",
+                    (task.id,),
+                )
+            else:
+                connection.execute(
+                    "INSERT INTO platform_runtime.task_participants "
+                    '(id,task_id,user_id,placement,state,"order") VALUES (%s,%s,%s,%s,%s,%s)',
+                    (uuid4(), task.id, f.applicant.id, "original", "active", 1),
+                )
+            current = f.services.actions.tasks.human.tasks.task(task.id)
+            assert (
+                sum(p.placement == "original" and p.state == "active" for p in current.participants)
+                == count
+            )
+            commands = connection.execute(
+                "SELECT count(*) FROM platform_runtime.commands"
+            ).fetchone()
+            with pytest.raises(AccessDeniedError) as denied:
+                f.services.actions.enqueue_test(
+                    f.candidates["approve"].id,
+                    approval.model_copy(update={"idempotency_key": key}),
+                    subject=f.reviewer,
+                    trace_id=trace,
+                )
+            assert denied.value.decision is not None
+            assert f.services.actions.repository.find(f.reviewer.id, key) is None
+            assert (
+                connection.execute("SELECT count(*) FROM platform_runtime.commands").fetchone()
+                == commands
+            )
+            assert connection.execute(
+                "SELECT decision,policy_id,definition_version "
+                "FROM platform_business_policy.runtime_audit "
+                "WHERE trace_id=%s",
+                (trace,),
+            ).fetchall() == [("deny", f.policy_ids["approve"], 1)]
+            assert f.services.actions.tasks.human.tasks.task(task.id) == current
+        assert f.services.actions.tasks.human.tasks.task(task.id) == task
+        after = engine.tasks(instance.process_instance_id, str(uuid4()))
+        assert after.error is None and after.records == before.records
+
+
+def recover_in_new_process(f, target, unknown, completed):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tools.analyst_owned_postgres import closed_environment
+
+    root = Path(__file__).resolve().parents[3]
+    environment = closed_environment()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        str(root / path)
+        for path in ("apps/api", "apps/api/tests", "services/workflow-adapter", ".")
+    )
+    # Owned metadata, not inherited target URLs; the child rechecks ownership before any DB IO.
+    payload = dict(
+        postgres=asdict(f.pg),
+        workflow=asdict(target),
+        version=f.version.model_dump(mode="json"),
+        receipts=[value.model_dump(mode="json") for value in (*completed, unknown)],
+        command_id=str(unknown.id),
+        parent_pid=os.getpid(),
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from test_business_policy_runtime_flowable import recovery_child; recovery_child()",
+        ],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        env=environment,
+        cwd=root,
+        timeout=45,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    recovered = json.loads(result.stdout)
+    assert recovered["pid"] != os.getpid()
+    assert recovered["reads"] == 1 and recovered["writes"] == 0
+    assert recovered["state"] == "succeeded"
+
+
+def recovery_child():
+    """Fresh interpreter/process: reload persisted state and the formal default-off graph."""
+    import os
+    import sys
+
+    from business_policy_fixtures import Verifier
+    from tools.analyst_owned_postgres import OwnedPg
+    from tools.business_policy_owned_workflow import OwnedWorkflow
+
+    from agent_platform_api import main
+    from agent_platform_api.authorization.application import AccessApplication
+    from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
+    from agent_platform_api.authorization.service import AuthorizationService
+    from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
+    from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+    from agent_platform_api.runtime.local_runtime import WorkflowRuntimeConfiguration
+
+    payload = json.load(sys.stdin)
+    assert os.getpid() != payload["parent_pid"]
+    pg = OwnedPg(**payload["postgres"])
+    workflow = dict(payload["workflow"])
+    workflow["database"] = OwnedPg(**workflow["database"])
+    target = OwnedWorkflow(**workflow)
+    dsn, engine = pg.dsn, target.adapter()
+
+    class ReadOnlyEngine:
+        reads = 0
+        writes = 0
+
+        def find_instances(self, *args):
+            self.reads += 1
+            return engine.find_instances(*args)
+
+        def __getattr__(self, name):
+            self.writes += 1
+            raise AssertionError("Recovery attempted an operation other than observation: " + name)
+
+    observer = ReadOnlyEngine()
+    access = AccessApplication(
+        PostgresAccessRepository(dsn),
+        PostgresPrincipalDirectory(dsn),
+        Verifier(),
+        AuthorizationService(CasbinAuthorizationEngine()),
+        "TEST",
+    )
+    os.environ["PLATFORM_DATABASE_URL"] = dsn
+    app = main.create_app(
+        access_application=access,
+        business_policy_management_enabled=True,
+        business_policy_runtime_enabled=True,
+        workflow_runtime=WorkflowRuntimeConfiguration(
+            dsn, observer, observer, observer, observer, observer
+        ),
+    )
+    model, runtime = app.state.modeling_service, app.state.runtime_service.repository
+    expected = payload["version"]
+    version = model.version(UUID(expected["business_id"]), UUID(expected["id"]))
+    assert version.model_dump(mode="json") == expected  # exact refs, transitive deps and hash
+    for value in payload["receipts"]:
+        assert runtime.receipt(UUID(value["id"])).model_dump(mode="json") == value
+    worker = app.state.workflow_runtime.dispatcher
+    command = UUID(payload["command_id"])
+    assert worker.dispatch(command).state == "outcome_unknown" and observer.reads == 0
+    restored = worker.reconcile(command)
+    assert restored.state == "succeeded"
+    assert worker.dispatch(command) == restored
+    assert observer.reads == 1 and observer.writes == 0
+    assert model.version(version.business_id, version.id) == version
+    print(
+        json.dumps(
+            dict(
+                pid=os.getpid(), reads=observer.reads, writes=observer.writes, state=restored.state
+            )
+        )
+    )
