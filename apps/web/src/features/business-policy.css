@@ -1,0 +1,9 @@
+.business-policy { min-width: 0; overflow-wrap: anywhere; }
+.business-policy nav { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
+.business-policy section, .business-policy fieldset { margin-block: 12px; padding: 12px; border: 1px solid var(--border, #dce0e7); border-radius: 8px; min-width: 0; }
+.business-policy dd { margin: 4px 0 12px; }
+.business-policy small { display: block; overflow-wrap: anywhere; }
+.business-policy .button { max-width: 100%; white-space: normal; margin: 4px; }
+.business-policy input, .business-policy select, .business-policy textarea { max-width: 100%; }
+.business-policy .choice { align-items: flex-start; }
+@media (max-width: 600px) { .business-policy nav { flex-direction: column; } .business-policy fieldset { padding: 8px; } }

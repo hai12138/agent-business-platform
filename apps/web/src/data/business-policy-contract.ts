@@ -23,11 +23,11 @@ export function closed(value:unknown,keys:readonly string[],optional:readonly st
 export function positive(value:unknown,zero=false):number {if(typeof value!=='number'||!Number.isSafeInteger(value)||value<(zero?0:1))return invalidPolicy();return value;}
 function bool(value:unknown):boolean {if(typeof value!=='boolean')return invalidPolicy();return value;}
 function text(value:unknown,max:number):string {if(typeof value!=='string'||!value.trim()||value!==value.trim()||value.length>max)return invalidPolicy();return value;}
-function utc(value:unknown):string {const s=text(value,40);if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/.test(s)||!Number.isFinite(Date.parse(s)))return invalidPolicy();return s;}
+function utc(value:unknown):string {const s=text(value,40);if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,19)!==s.slice(0,19))return invalidPolicy();return s;}
 export function policyReferenceVersion(value:unknown):string {const s=text(value,16);if(!/^[1-9][0-9]*$/.test(s)||!Number.isSafeInteger(Number(s)))return invalidPolicy();return s;}
 export function decodePolicyDefinition(value:unknown):PolicyDefinition{
  const r=closed(value,['name','resource_type','action','any_of_roles','scope','resource_ids'],['workflow_operation']);
- if(r.resource_type!=='business_capability'||!['query','action'].includes(String(r.action))||!policyScopes.includes(r.scope as DataScope)||!Array.isArray(r.any_of_roles)||!r.any_of_roles.length||r.any_of_roles.length>100||!Array.isArray(r.resource_ids)||r.resource_ids.length>200)return invalidPolicy();
+ if(r.resource_type!=='business_capability'||r.action!=='query'&&r.action!=='action'||!policyScopes.includes(r.scope as DataScope)||!Array.isArray(r.any_of_roles)||!r.any_of_roles.length||r.any_of_roles.length>100||!Array.isArray(r.resource_ids)||r.resource_ids.length>200)return invalidPolicy();
  const roles=r.any_of_roles.map(value=>{const ref=closed(value,['resource_id','version']);return {resource_id:platformId(ref.resource_id),version:text(ref.version,200)};});
  const ids=r.resource_ids.map(platformId);
  if(new Set(roles.map(r=>r.resource_id.toLowerCase())).size!==roles.length||new Set(ids.map(id=>id.toLowerCase())).size!==ids.length||(r.scope==='explicit_resources')!==(ids.length>0))return invalidPolicy();
@@ -59,6 +59,6 @@ export function decodePolicyPage<T>(r:Record<string,unknown>,offset:number,decod
 }
 export function decodePolicyReceipt(value:unknown,business:string,key:string):PolicyReceipt{
  const r=closed(value,['idempotency_key','business_id','policy_id','operation','definition_version','head_etag','enabled','actor_id','applied_at']);
- if(r.business_id!==business||r.idempotency_key!==key||!['create','revise','enable','disable'].includes(String(r.operation)))return invalidPolicy();
+ if(r.business_id!==business||r.idempotency_key!==key||typeof r.operation!=='string'||!['create','revise','enable','disable'].includes(r.operation))return invalidPolicy();
  return {idempotency_key:platformId(r.idempotency_key),business_id:business,policy_id:platformId(r.policy_id),operation:r.operation as PolicyOperation,definition_version:positive(r.definition_version),head_etag:positive(r.head_etag),enabled:bool(r.enabled),actor_id:platformId(r.actor_id),applied_at:utc(r.applied_at)};
 }
