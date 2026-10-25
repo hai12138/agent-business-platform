@@ -1,7 +1,7 @@
 """One disposable real PG/Flowable closure; no supplied DSN or synthetic execution evidence."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 from uuid import UUID, uuid4
 
 import psycopg
@@ -279,7 +279,6 @@ def unknown_and_lock_orders(f, engine, deployment, fields):
     from threading import Event
 
     from business_policy_fixtures import replace_grants
-    from workflow_adapter import EngineError, EngineResult
 
     from agent_platform_api.business.policy_commands import SetPolicyState
 
@@ -311,6 +310,11 @@ def unknown_and_lock_orders(f, engine, deployment, fields):
     entered, release = Event(), Event()
     dsn = f.pg.dsn
 
+    @dataclass(frozen=True)
+    class LostResponseError:
+        code: str = "synthetic_lost_response"
+        outcome_unknown: bool = True
+
     class ObservedEngine:
         starts = 0
         block = False
@@ -326,11 +330,7 @@ def unknown_and_lock_orders(f, engine, deployment, fields):
                 assert release.wait(15)
             result = engine.start(*args)
             assert result.error is None  # Real write succeeded; lose only the transport response.
-            return (
-                EngineResult(trace_id=args[-1], error=EngineError("synthetic_lost_response", True))
-                if self.lose
-                else result
-            )
+            return replace(result, error=LostResponseError(), records=()) if self.lose else result
 
     observed = ObservedEngine()
 
