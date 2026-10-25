@@ -14,7 +14,9 @@ from agent_platform_api.authorization.engine import scope_matches
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
 from agent_platform_api.authorization.service import AuthorizationService
-from agent_platform_api.business.domain import CapabilityDeclarationV4
+from agent_platform_api.business.domain import CapabilityDeclaration, CapabilityDeclarationV4
+from agent_platform_api.business.policy_resolution import BusinessPolicyResolution
+from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
 
 
 class AgentAuthorization:
@@ -66,13 +68,20 @@ class BusinessCapabilityAuthorization:
         repository: AccessRepository,
         directory: PrincipalDirectory,
         authorization: AuthorizationService,
+        policies: BusinessPolicyResolution | None = None,
     ) -> None:
         self.repository, self.directory, self.authorization = repository, directory, authorization
+        self.policies = policies
+        if policies is not None and (
+            getattr(repository, "_dsn", None) != policies._dsn
+            or getattr(directory, "_dsn", None) != policies._dsn
+        ):
+            raise ValueError("Policy runtime requires one authenticated database graph")
 
     def require(
         self,
         subject: Subject,
-        declaration: CapabilityDeclarationV4,
+        declaration: CapabilityDeclaration | CapabilityDeclarationV4,
         resource: ResourceFacts,
         trace: UUID,
     ) -> AuthorizationDecision:
@@ -88,7 +97,31 @@ class BusinessCapabilityAuthorization:
             snapshot = self.repository.policy_snapshot()
             if not snapshot.initialized:
                 raise AccessDeniedError()
-            requirement = declaration.authorization_requirement
+            version = None
+            if isinstance(declaration, CapabilityDeclaration):
+                if (
+                    self.policies is None
+                    or resource.business_id is None
+                    or resource.business_version_id is None
+                ):
+                    raise AccessDeniedError()
+                version = PostgresBusinessRepository(self.policies._dsn).version(
+                    resource.business_id, resource.business_version_id
+                )
+                try:
+                    requirement = self.policies.requirement(version, declaration)
+                except ValueError as error:
+                    self.policies.audit(
+                        version,
+                        declaration,
+                        actor_id=subject.id,
+                        trace_id=trace,
+                        allowed=False,
+                        code="policy_dependency_denied",
+                    )
+                    raise AccessDeniedError() from error
+            else:
+                requirement = declaration.authorization_requirement
             principal = self.directory.principal(subject)
             context = AuthorizationContext(principal, requirement.action, resource)
             decision = self.authorization.authorize(
@@ -110,6 +143,19 @@ class BusinessCapabilityAuthorization:
                         reason="Access denied.",
                     )
             self.repository.append_audit(decision)
+            if (
+                version is not None
+                and self.policies is not None
+                and isinstance(declaration, CapabilityDeclaration)
+            ):
+                self.policies.audit(
+                    version,
+                    declaration,
+                    actor_id=subject.id,
+                    trace_id=trace,
+                    allowed=decision.allowed,
+                    code=decision.decision_code,
+                )
         if not decision.allowed:
             raise AccessDeniedError(decision)
         return decision

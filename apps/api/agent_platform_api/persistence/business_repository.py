@@ -52,6 +52,20 @@ class PostgresBusinessRepository:
 
     def store_version(self, version: BusinessVersion) -> None:
         with platform_connection(self._dsn) as connection:
+            for dependency in version.dependencies:
+                connection.execute(
+                    "INSERT INTO platform_business.dependency_edges "
+                    "(business_id,revision,resource_kind,resource_id,resource_version,path) "
+                    "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                    (
+                        version.business_id,
+                        version.revision,
+                        dependency.kind,
+                        dependency.resource_id,
+                        dependency.version,
+                        dependency.path,
+                    ),
+                )
             connection.execute(
                 """INSERT INTO platform_business.versions
                    (id, business_id, revision, snapshot, hash)

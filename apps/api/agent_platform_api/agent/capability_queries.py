@@ -6,7 +6,6 @@ from agent_platform_api.authorization.domain import (
     Subject,
     SubjectKind,
 )
-from agent_platform_api.business.readiness import evaluate
 from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.queries import RuntimeQueries
 
@@ -57,12 +56,8 @@ class BusinessCapabilityQueries:
                 subject, "business_publication", "test", mapping.business_version_id, trace_id
             )
             version = service.modeling.version(mapping.business_id, mapping.business_version_id)
-            readiness = evaluate(version.blueprint, service.modeling.resolver)
-            if (
-                version.integrity_hash != candidate.business_hash
-                or not readiness.test_ready
-                or readiness.evidence_origin != "authoritative"
-            ):
+            service.require_frozen(version)
+            if version.integrity_hash != candidate.business_hash:
                 raise PublicationError("authoritative_dependencies_required")
             return self._execute(candidate, request, subject, trace_id)
 

@@ -43,6 +43,7 @@ def build_publication_services(
 ) -> PublicationServices:
     """Construction does not migrate, grant, test or publish anything."""
     catalog = modeling.resolver.catalog
+    policies = modeling.policy_authoring.policies if modeling.policy_authoring else None
     runtime_dependencies = runtime_dependencies or (
         RuntimeDependencyValidator(
             catalog.base,
@@ -53,6 +54,7 @@ def build_publication_services(
         if isinstance(catalog, EnterpriseResourceCatalog)
         else RuntimeDependencyValidator(catalog)
     )
+    runtime_dependencies.policies = policies
     publications = BusinessPublicationService(
         PostgresPublicationRepository(dsn),
         modeling,
@@ -75,7 +77,9 @@ def build_publication_services(
         PostgresActionIntentRepository(dsn),
         publications,
         queries.actions,
-        BusinessCapabilityAuthorization(access.repository, access.directory, access.authorization),
+        BusinessCapabilityAuthorization(
+            access.repository, access.directory, access.authorization, policies
+        ),
     )
     return PublicationServices(
         publications,
@@ -83,7 +87,7 @@ def build_publication_services(
             publications,
             queries,
             BusinessCapabilityAuthorization(
-                access.repository, access.directory, access.authorization
+                access.repository, access.directory, access.authorization, policies
             ),
         ),
         actions,
