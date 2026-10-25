@@ -8,7 +8,6 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.business.readiness import evaluate
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.admission import DispatchAdmission
@@ -163,12 +162,8 @@ class BusinessCapabilityActions:
             subject, "business_publication", "test", mapping.business_version_id, trace_id
         )
         version = service.modeling.version(mapping.business_id, mapping.business_version_id)
-        readiness = evaluate(version.blueprint, service.modeling.resolver)
-        if (
-            version.integrity_hash != candidate.business_hash
-            or not readiness.test_ready
-            or readiness.evidence_origin != "authoritative"
-        ):
+        service.require_frozen(version)
+        if version.integrity_hash != candidate.business_hash:
             raise PublicationError("authoritative_dependencies_required")
         if candidate.declaration.kind != "Action" or mapping.operation != request.kind:
             raise PublicationError("action_mapping_mismatch")

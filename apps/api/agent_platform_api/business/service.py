@@ -84,9 +84,14 @@ class ModelingService:
 
     def readiness(self, business_id: UUID) -> Readiness:
         with self.repository.transaction():
-            return evaluate(
-                self.get(business_id).blueprint, self.resolver, self.plugin_qualification
+            return self._readiness(self.get(business_id).blueprint)
+
+    def _readiness(self, blueprint: Blueprint) -> Readiness:
+        if self.policy_authoring is not None:
+            return self.policy_authoring.readiness(
+                blueprint, self.resolver, self.plugin_qualification
             )
+        return evaluate(blueprint, self.resolver, self.plugin_qualification)
 
     def executable_check(self, business_id: UUID) -> "ExecutableCheck":
         """Deploy-time TEST rules on the current Draft; no deployment or version row."""
@@ -114,7 +119,7 @@ class ModelingService:
             current = self.get(business_id)
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
-            readiness = evaluate(current.blueprint, self.resolver, self.plugin_qualification)
+            readiness = self._readiness(current.blueprint)
             if not readiness.test_ready:
                 raise ModelingError("test_ready_required")
             existing = next(
@@ -128,7 +133,12 @@ class ModelingService:
                 business_id=business_id,
                 revision=expected,
                 blueprint=current.blueprint,
-                dependencies=references(current.blueprint),
+                dependencies=(
+                    self.policy_authoring.dependencies(current.blueprint)
+                    if self.policy_authoring is not None
+                    and current.blueprint.schema_version in ("4", "5")
+                    else references(current.blueprint)
+                ),
                 readiness=readiness,
                 actor_id=actor_id,
                 trace_id=trace_id,
@@ -169,7 +179,8 @@ class ModelingService:
                 # candidate computation consumes the deterministic Analyst rewrites.
                 candidate_input = (
                     normalize_interview(interview, current.blueprint, self._role_name)
-                    if normalize else interview
+                    if normalize
+                    else interview
                 )
                 candidate = self.provider.propose(current.blueprint, candidate_input)
                 candidate = Blueprint.model_validate(candidate.model_dump())
@@ -348,10 +359,11 @@ class ModelingService:
             )
             if requirement is None or not requirement.confirmed:
                 raise ModelingError("requirement_needs_confirmation")
-            resolver = (self.policy_authoring.resolver
-                        if self.policy_authoring is not None
-                        and requirement.kind == ResourceKind.POLICY
-                        else self.resolver)
+            resolver = (
+                self.policy_authoring.resolver
+                if self.policy_authoring is not None and requirement.kind == ResourceKind.POLICY
+                else self.resolver
+            )
             result = resolver.confirm(requirement.kind, resource_id, version)
             if result.resource is None:
                 raise ModelingError("missing_dependency")

@@ -177,6 +177,7 @@ def create_app(
     agent_runtime_services: AgentRuntimeServices | None = None,
     agent_runtime_management_enabled: bool = False,
     business_policy_management_enabled: bool = False,
+    business_policy_runtime_enabled: bool = False,
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials: ModelCredentialService | None = None,
@@ -184,14 +185,21 @@ def create_app(
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
+    if type(business_policy_runtime_enabled) is not bool or (
+        business_policy_runtime_enabled and not business_policy_management_enabled
+    ):
+        raise ValueError("policy_runtime_requires_explicit_management_composition")
     if type(business_policy_management_enabled) is not bool:
         raise ValueError("policy management activation must be explicit boolean")
     if business_policy_management_enabled:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
-        if (access_application is None or access_application.environment != "TEST"
+        if (
+            access_application is None
+            or access_application.environment != "TEST"
             or not database_url
             or getattr(access_application.repository, "_dsn", None) != database_url
-            or getattr(access_application.directory, "_dsn", None) != database_url):
+            or getattr(access_application.directory, "_dsn", None) != database_url
+        ):
             raise ValueError("Policy management requires one authenticated TEST database graph")
     if agent_runtime_management_enabled:
         database_url = os.getenv("PLATFORM_DATABASE_URL")
@@ -214,9 +222,11 @@ def create_app(
     if business_policy_management_enabled:
         assert access_application is not None and database_url is not None
         application.state.business_policy_reads = BusinessPolicyReads(
-            database_url, access_application)
+            database_url, access_application
+        )
         application.state.business_policy_application = BusinessPolicyApplication(
-            database_url, access_application)
+            database_url, access_application
+        )
         application.include_router(business_policy_read_router)
         application.include_router(business_policy_write_router)
     if account_labels is not None:
@@ -313,14 +323,16 @@ def create_app(
     if access_application is not None:
         application.state.access_application = access_application
         if (
-            account_labels is None and database_url
+            account_labels is None
+            and database_url
             and getattr(access_application.repository, "_dsn", None) == database_url
             and getattr(access_application.directory, "_dsn", None) == database_url
         ):
             configuration = read_bootstrap_configuration_from_environment()
             issuer = (
                 configuration.trusted_issuer
-                if configuration is not None and configuration.dsn == database_url
+                if configuration is not None
+                and configuration.dsn == database_url
                 and configuration.environment == access_application.environment
                 and configuration.trusted_issuer
                 == getattr(access_application.verifier, "_issuer", None)
@@ -422,6 +434,21 @@ def create_app(
                 ),
                 application.state.plugin_service,
             )
+            if business_policy_runtime_enabled:
+                from .business.policy_authoring import BusinessPolicyAuthoring
+                from .business.policy_catalog import BusinessPolicyModelingCatalog
+
+                previous = application.state.modeling_service
+                catalog = BusinessPolicyModelingCatalog(
+                    previous.resolver.catalog, database_url, access_application
+                )
+                application.state.modeling_service = ModelingService(
+                    previous.repository,
+                    provider=previous.provider,
+                    catalog=catalog,
+                    plugin_qualification=previous.plugin_qualification,
+                    policy_authoring=BusinessPolicyAuthoring(catalog),
+                )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(
                     PostgresTaskRepository(database_url),
@@ -573,6 +600,7 @@ def create_production_app(
     model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     business_policy_management_enabled: bool = False,
+    business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
@@ -591,6 +619,7 @@ def create_production_app(
         model_credential_reveal_enabled=model_credential_reveal_enabled,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         business_policy_management_enabled=business_policy_management_enabled,
+        business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
     )
@@ -605,6 +634,7 @@ def create_development_app(
     model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     business_policy_management_enabled: bool = False,
+    business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
@@ -624,6 +654,7 @@ def create_development_app(
         model_credential_reveal_enabled=model_credential_reveal_enabled,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         business_policy_management_enabled=business_policy_management_enabled,
+        business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
         workflow_runtime=workflow_runtime,
     )
@@ -638,6 +669,7 @@ def _create_authenticated_app(
     model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     business_policy_management_enabled: bool = False,
+    business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
@@ -663,6 +695,7 @@ def _create_authenticated_app(
         workflow_runtime=workflow_runtime,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         business_policy_management_enabled=business_policy_management_enabled,
+        business_policy_runtime_enabled=business_policy_runtime_enabled,
     )
     if access is None:
         application.add_middleware(AccessMiddleware, access=None)

@@ -204,3 +204,16 @@ runner applies only 0070; no startup/manifest auto-migration or automatic grants
 refuses retained setup/activation history; operational rollback preserves history and
 a usable administrator. Actual single-Human promotion requires verified backup/restore
 and separate explicit approval. Shared roles and other users remain unchanged.
+
+## 0077 business policy runtime audit
+
+CR-K01-BPP-001 sections 6/8 authorize an additive immutable runtime observation table in
+`platform_business_policy`; management audit/receipt contracts and earlier migrations stay unchanged.
+Requires existing Identity/Business/Runtime tables and 0075–0076. Stores exact frozen capability/policy
+source, definition version, observed head etag, authority version, actor/command/trace and decision.
+Source and restrictive foreign keys reject mismatches; update/delete/truncate reject.
+Owning-transaction rollback retains the captured observation with an explicit rollback marker,
+without replaying authorization or an external effect. A storage failure cannot return authorization.
+The separate explicit runner and ordered checksum manifest register 0077; application startup does
+not migrate. Verification uses disposable databases only. Down refuses retained audit history;
+operational rollback preserves this table and compatible reader/guard, with new admission closed.

@@ -8,10 +8,12 @@ from pydantic import Field, model_validator
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import (
     Blueprint,
+    CapabilityDeclaration,
     CapabilityDeclarationV4,
     Definition,
     TaskActionName,
 )
+from agent_platform_api.business.policy_resolution import policy_references
 from agent_platform_api.business.readiness import evaluate
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import snapshot_hash
@@ -43,7 +45,7 @@ class CapabilityMapping(Definition):
 class PublicationCandidate(Definition):
     id: UUID
     mapping: CapabilityMapping
-    declaration: CapabilityDeclarationV4
+    declaration: CapabilityDeclaration | CapabilityDeclarationV4
     business_hash: str = Field(pattern="^[a-f0-9]{64}$")
     digest: str = Field(pattern="^[a-f0-9]{64}$")
     created_by: UUID
@@ -51,7 +53,9 @@ class PublicationCandidate(Definition):
 
 
 def validate_query_mapping(
-    mapping: CapabilityMapping, declaration: CapabilityDeclarationV4, blueprint: Blueprint
+    mapping: CapabilityMapping,
+    declaration: CapabilityDeclaration | CapabilityDeclarationV4,
+    blueprint: Blueprint,
 ) -> None:
     """Bound S3 projections only; never silently drop a declared input/output contract."""
     visible = {
@@ -151,6 +155,16 @@ class BusinessPublicationService:
             modeling.resolver.catalog
         )
 
+    def require_frozen(self, version) -> None:
+        # Preserve original inline/legacy eligibility. The approved reference branch
+        # always uses frozen trusted reads, not the current author's catalog view.
+        if policy_references(version.blueprint):
+            self.runtime_dependencies.require(version)
+        else:
+            readiness = evaluate(version.blueprint, self.modeling.resolver)
+            if not readiness.test_ready or readiness.evidence_origin != "authoritative":
+                raise PublicationError("authoritative_dependencies_required")
+
     def prepare(
         self, mapping: CapabilityMapping, *, subject: Subject, trace_id: UUID
     ) -> PublicationCandidate:
@@ -162,15 +176,19 @@ class BusinessPublicationService:
                 subject, "business_publication", "test", mapping.business_version_id, trace_id
             )
             version = self.modeling.version(mapping.business_id, mapping.business_version_id)
-            readiness = evaluate(version.blueprint, self.modeling.resolver)
-            if not readiness.test_ready or readiness.evidence_origin != "authoritative":
-                raise PublicationError("authoritative_dependencies_required")
+            self.require_frozen(version)
             declaration = next(
                 (c for c in version.blueprint.capabilities if c.id == mapping.capability_id), None
             )
-            if not isinstance(declaration, CapabilityDeclarationV4):
+            if isinstance(declaration, CapabilityDeclaration):
+                policies = self.runtime_dependencies.policies
+                if policies is None:
+                    raise PublicationError("resolved_capability_requirement_required")
+                requirement = policies.requirement(version, declaration)
+            elif isinstance(declaration, CapabilityDeclarationV4):
+                requirement = declaration.authorization_requirement
+            else:
                 raise PublicationError("resolved_capability_requirement_required")
-            requirement = declaration.authorization_requirement
             query = mapping.operation in ("instances", "instance", "task")
             if query != (declaration.kind == "Query"):
                 raise PublicationError("mapping_kind_mismatch")
@@ -230,12 +248,8 @@ class BusinessPublicationService:
             version = self.modeling.version(
                 candidate.mapping.business_id, candidate.mapping.business_version_id
             )
-            readiness = evaluate(version.blueprint, self.modeling.resolver)
-            if (
-                version.integrity_hash != candidate.business_hash
-                or not readiness.test_ready
-                or readiness.evidence_origin != "authoritative"
-            ):
+            self.require_frozen(version)
+            if version.integrity_hash != candidate.business_hash:
                 raise PublicationError("authoritative_dependencies_required")
             if candidate.declaration.kind == "Query":
                 validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)

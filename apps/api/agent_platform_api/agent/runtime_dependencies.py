@@ -8,7 +8,12 @@ Human Business, S3, machine-execution and egress authority remain independent ch
 from uuid import UUID
 
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.business.domain import ResourceKind
+from agent_platform_api.business.domain import CapabilityDeclaration, ResourceKind
+from agent_platform_api.business.policy_resolution import (
+    BusinessPolicyResolution,
+    FrozenPolicyCatalog,
+    policy_references,
+)
 from agent_platform_api.business.readiness import evaluate
 from agent_platform_api.business.resources import (
     RegistryResource,
@@ -21,6 +26,7 @@ from agent_platform_api.capability.errors import CapabilityError
 from agent_platform_api.capability.runtime import ProviderFactory
 from agent_platform_api.capability.service import CapabilityRegistry
 from agent_platform_api.capability.testing import ContractTestRepository
+from agent_platform_api.events.context import current_event_context
 
 from .errors import PublicationError
 
@@ -30,17 +36,41 @@ class RuntimeDependencyValidator:
         self,
         base: ResourceCatalog,
         *,
+        policies: BusinessPolicyResolution | None = None,
         registry: CapabilityRegistry | None = None,
         tests: ContractTestRepository | None = None,
         providers: ProviderFactory | None = None,
     ) -> None:
+        self.policies = policies
         self.resolver = ResourceResolver(_RuntimeCatalog(base, registry, tests, providers))
 
     def require(self, version: BusinessVersion) -> None:
         """Require current exact dependencies, never the publisher's identity or permissions."""
         if snapshot_hash(version.model_dump(mode="json")) != version.integrity_hash:
             raise PublicationError("authoritative_dependencies_required")
-        readiness = evaluate(version.blueprint, self.resolver)
+        resolver = self.resolver
+        if policy_references(version.blueprint):
+            if self.policies is None:
+                raise PublicationError("authoritative_dependencies_required")
+            try:
+                resolver = ResourceResolver(
+                    FrozenPolicyCatalog(resolver.catalog, self.policies, version)
+                )
+            except ValueError as error:
+                context = current_event_context()
+                if context is not None and context.actor_kind == "human":
+                    for capability in version.blueprint.capabilities:
+                        if isinstance(capability, CapabilityDeclaration):
+                            self.policies.audit(
+                                version,
+                                capability,
+                                actor_id=context.actor_id,
+                                trace_id=context.trace_id,
+                                allowed=False,
+                                code="policy_dependency_denied",
+                            )
+                raise PublicationError("authoritative_dependencies_required") from error
+        readiness = evaluate(version.blueprint, resolver)
         if not readiness.test_ready or readiness.evidence_origin != "authoritative":
             raise PublicationError("authoritative_dependencies_required")
 
