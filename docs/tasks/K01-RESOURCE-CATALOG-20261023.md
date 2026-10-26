@@ -5,6 +5,15 @@ Human 已批准 [CR-BC-B04 第一批](CR-BC-B04-modeling-resource-catalog-202610
 Model + Egress 权威目录、最小页面显式绑定与验证；业务权限策略另做设计，不开始 K02。
 基点 release/v1 `2c7f893`；K00 API/Web 最后启用来源为 `806174c`，不得退回其不兼容旧制品。
 
+## 2026-10-26 后续BPP交付检查点
+
+第一批Model/Egress完成结论保持；下面的设计/实施规划与停止点是当时记录。
+Human后来批准独立BPP及三批收敛，当前状态统一见[BPP任务卡](K01-BPP-IMPLEMENTATION-CARDS-20261023.md)。
+CLOSE-1/2及四文件消费修复已合入，实现检查点`d43c929`含`04de7e2`；原门禁、独审和隔离浏览器/worker证据保留。
+A两库备份、R隔离恢复已批准完成；S公开REST检查失败，两个副本已按授权关闭，62表328行及结构保留。
+S失败收尾不等于引擎检查通过。目标迁移、真实账号/grant、目标新功能启用及Human验收仍待完成，K01不结项、不开始K02。
+本次只同步已完成事项及剩余门；第一批完成、BPP最小闭环与全平台V1分别记录，不扩大验收范围。
+
 ## 开工、复用与保护
 
 按 AGENTS 与 canonical README，已核验 CONTEXT、PROJECT_STATUS、AUTOPILOT、remaining handoff、
