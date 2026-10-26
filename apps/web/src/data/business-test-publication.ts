@@ -1,6 +1,6 @@
 import { platformId } from './access';
 import { DataError, HttpResponseError } from './contracts';
-import type { BusinessVersion, CapabilityDeclarationV4 } from './business-modeling-contract';
+import type { BusinessVersion } from './business-modeling-contract';
 import type { RuntimeActionName, RuntimeField, RuntimeValue, TaskCommandInput } from './workflow-runtime-contract';
 import { decodeRuntimeField } from './workflow-runtime';
 
@@ -11,7 +11,7 @@ export interface PublicationMapping {
   node_id: string | null; task_action: RuntimeActionName | null;
 }
 export interface BusinessTestCandidate {
-  id: string; mapping: PublicationMapping; declaration: CapabilityDeclarationV4;
+  id: string; mapping: PublicationMapping; declaration: BusinessVersion['blueprint']['capabilities'][number];
   business_hash: string; digest: string; created_by: string; created_at: string;
 }
 export interface BusinessTestEvidence {
@@ -51,16 +51,29 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 function equal(a: unknown, b: unknown) { return canonical(a) === canonical(b); }
-function sourceDeclaration(version: BusinessVersion, capabilityId: string): CapabilityDeclarationV4 {
-  const declaration = version.blueprint.capabilities.find(item => item.id === capabilityId);
-  if (version.status !== 'Frozen' || !declaration?.authorization_requirement) throw new DataError('conflict', '需选择已冻结版本中具备明确授权要求的业务能力；旧授权引用不能自动转换。');
-  return declaration as CapabilityDeclarationV4;
+/** Structural frozen provenance only; current policy constraints remain server-owned. */
+export function publicationDeclaration(version: BusinessVersion, capabilityId: string) {
+  const declarations = version.blueprint.capabilities.filter(item => item.id === capabilityId), declaration = declarations[0];
+  const unavailable = () => new DataError('conflict', '需选择已冻结版本中具备明确授权要求或精确策略依赖的业务能力；旧授权引用不能自动转换。');
+  if (version.status !== 'Frozen' || declarations.length !== 1) throw unavailable();
+  if (declaration.authorization_requirement) {
+    if (declaration.authorization) throw unavailable();
+    return declaration;
+  }
+  const ref = declaration.authorization, path = 'capabilities/' + capabilityId + '/permission';
+  const dependencies = version.dependencies.filter(item => item.path === path);
+  if (!['4', '5'].includes(version.blueprint.schema_version) || !ref || !/^[1-9][0-9]*$/.test(ref.version)
+    || dependencies.length !== 1 || dependencies[0].kind !== 'business_permission_policy'
+    || dependencies[0].resource_id !== platformId(ref.resource_id) || dependencies[0].version !== ref.version) throw unavailable();
+  return declaration;
 }
-export function publicationMapping(version: BusinessVersion, capabilityId: string, operation: PublicationOperation, nodeId = ''): PublicationMapping {
-  const declaration = sourceDeclaration(version, capabilityId), query = ['instances', 'instance', 'task'].includes(operation);
+export function publicationMapping(version: BusinessVersion, capabilityId: string, operation: PublicationOperation, nodeId = '', taskAction: RuntimeActionName | '' = ''): PublicationMapping {
+  if (!['instances', 'instance', 'task', 'start', 'task_action'].includes(operation)) throw invalid();
+  const declaration = publicationDeclaration(version, capabilityId), query = ['instances', 'instance', 'task'].includes(operation);
   if (query !== (declaration.kind === 'Query')) throw invalid();
-  const action = declaration.authorization_requirement.workflow_operation;
-  if (!query && (operation === 'start' ? action !== 'start' : !action || action === 'start')) throw invalid();
+  const requirement = declaration.authorization_requirement, action = requirement ? requirement.workflow_operation : taskAction;
+  if (taskAction && (operation !== 'task_action' || requirement && taskAction !== action)) throw invalid();
+  if (!query && requirement && (operation === 'start' ? action !== 'start' : !action || action === 'start')) throw invalid();
   const task = operation === 'task' || operation === 'task_action';
   if (task && !version.blueprint.runtime_definition?.human_tasks.some(node => node.node_id === nodeId && (operation !== 'task_action' || node.actions.some(item => item.action === action)))) throw new DataError('validation', '请选择冻结版本中声明了该动作的人员任务节点。');
   if (query && (declaration.input_fields.length || operation === 'instances' && declaration.output_fields.length)) throw new DataError('conflict', '当前查询映射不支持该声明的字段；请通过业务修订确认兼容契约。');
@@ -69,9 +82,9 @@ export function publicationMapping(version: BusinessVersion, capabilityId: strin
 }
 function decodeCandidate(value: unknown, version: BusinessVersion, mapping?: PublicationMapping): BusinessTestCandidate {
   const row = object(value), received = object(row.mapping);
-  const expected = publicationMapping(version, platformId(received.capability_id), received.operation as PublicationOperation, typeof received.node_id === 'string' ? received.node_id : '');
-  const declaration = sourceDeclaration(version, expected.capability_id), actual = object(row.declaration);
-  const normalize = (value: Record<string, unknown>) => ({ ...value, authorization_requirement: { ...object(value.authorization_requirement), workflow_operation: object(value.authorization_requirement).workflow_operation ?? null } });
+  const expected = publicationMapping(version, platformId(received.capability_id), received.operation as PublicationOperation, typeof received.node_id === 'string' ? received.node_id : '', received.task_action as RuntimeActionName ?? '');
+  const declaration = publicationDeclaration(version, expected.capability_id), actual = object(row.declaration);
+  const normalize = (value: Record<string, unknown>) => value.authorization_requirement ? { ...value, authorization_requirement: { ...object(value.authorization_requirement), workflow_operation: object(value.authorization_requirement).workflow_operation ?? null } } : value;
   if (!['instances', 'instance', 'task', 'start', 'task_action'].includes(String(received.operation)) || !equal(received, expected) || mapping && !equal(mapping, expected) || !equal(normalize(actual), normalize(declaration as unknown as Record<string, unknown>)) || row.business_hash !== version.integrity_hash) throw invalid();
   return { id: platformId(row.id), mapping: expected, declaration, business_hash: hash(row.business_hash), digest: hash(row.digest), created_by: platformId(row.created_by), created_at: text(row.created_at) };
 }
@@ -122,7 +135,7 @@ function normalizeInput(value: BusinessActionInput): BusinessActionInput {
 export class BusinessTestPublicationClient {
   constructor(private readonly transport: PublicationTransport) {}
   async prepare(version: BusinessVersion, mapping: PublicationMapping) {
-    if (!equal(publicationMapping(version, mapping.capability_id, mapping.operation, mapping.node_id ?? ''), mapping)) throw invalid();
+    if (!equal(publicationMapping(version, mapping.capability_id, mapping.operation, mapping.node_id ?? '', mapping.task_action ?? ''), mapping)) throw invalid();
     return decodeCandidate(await this.transport.request(base + '/candidates', 'POST', mapping), version, mapping);
   }
   async candidate(id: string, version: BusinessVersion) {

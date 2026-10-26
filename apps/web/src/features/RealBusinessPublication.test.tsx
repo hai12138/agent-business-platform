@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BusinessVersion } from '../data/business-modeling-contract';
 import type { RuntimeField, TaskInteraction } from '../data/workflow-runtime-contract';
 import { RuntimeFields } from './RuntimeInteraction';
-import { BusinessActionTest, CandidateTest } from './RealBusinessPublication';
+import { BusinessActionTest, CandidateTest, VersionPublication } from './RealBusinessPublication';
 import { BusinessActionRecoveryStore, BusinessTestPublicationClient, type BusinessActionInput, type BusinessActionReceipt, type BusinessTestCandidate } from '../data/business-test-publication';
 import { accessToken } from '../data/access';
 import type { AccountLabel } from '../data/account-labels';
@@ -13,6 +13,7 @@ import { runtimeClient } from '../data/runtime-client';
 import { Alert, Button, Checkbox, Input, Select, Textarea } from '../ui/components';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => (() => void))[], labels: vi.fn<(ids: readonly string[], enabled?: boolean) => ReadonlyMap<string, AccountLabel>>() }));
+vi.mock('../ui/router', async original => ({ ...await original<typeof import('../ui/router')>(), navigate: vi.fn() }));
 vi.mock('../ui/use-account-labels', () => ({ useAccountLabels: h.labels }));
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useState: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = typeof initial === 'function' ? initial() : initial; return [h.slots[i], (value: unknown) => { h.slots[i] = value; }]; }, useRef: (initial: unknown) => { const i = h.cursor++; if (!(i in h.slots)) h.slots[i] = { current: initial }; return h.slots[i]; }, useEffect: (effect: () => () => void) => { h.effects.push(effect); }, useCallback: (callback: unknown) => callback }));
 vi.mock('./RuntimeInteraction', async original => ({ ...await original<typeof import('./RuntimeInteraction')>(), useRuntimeRead: () => ({ data: [], loading: false, reload: vi.fn() }) }));
@@ -49,7 +50,7 @@ async function ready(f: ReturnType<typeof actionFixture>) { const initial = f.vi
 async function transferFixture() {
   const f = actionFixture(), targets = [id(40), id(41)];
   f.current.mapping = { ...f.current.mapping, operation: 'task_action', node_id: 'review', task_action: 'transfer' };
-  f.current.declaration.authorization_requirement.workflow_operation = 'transfer';
+  f.current.declaration.authorization_requirement!.workflow_operation = 'transfer';
   f.source.version!.blueprint.runtime_definition!.human_tasks[0].actions[0].action = 'transfer';
   const interaction = { task: { id: id(30), revision: 4, node_id: 'review', pending_command_id: null }, summary: { business_id: id(1), version_id: id(2) }, fields: [], actions: [
     { action: 'transfer', enabled: true, requires_reason: false, eligible_target_ids: targets },
@@ -215,7 +216,7 @@ function enterFields(view: ReactNode, values: Record<string, string | null>, com
 async function lostTask(withField = true) {
   const f = actionFixture();
   f.current.mapping = { ...f.current.mapping, operation: 'task_action', node_id: 'review', task_action: 'approve' };
-  f.current.declaration.authorization_requirement.workflow_operation = 'approve';
+  f.current.declaration.authorization_requirement!.workflow_operation = 'approve';
   const field: RuntimeField = { id: id(20), label: '合成 Action 输入', section: '恢复字段', field_type: 'text', required: false, readonly: false, validation: { minimum: null, maximum: null, min_length: null, max_length: 100, choices: [] }, value: 'runtime value never prefilled' };
   if (withField) {
     f.current.declaration.input_fields = [field.id];
@@ -366,4 +367,60 @@ it.each([['passed', '已通过', 'green'], ['failed', '未通过', 'red']] as co
   expect(button(tree, '确认测试环境发布').props.disabled).toBe(true);
   confirm(tree); expect(button(view(), '确认测试环境发布').props.disabled).toBe(state !== 'passed');
   expect(publish).not.toHaveBeenCalled(); expect(query).toHaveBeenCalledOnce(); expect(evidence).toEqual(original);
+});
+
+function policyPreparation(kind: 'Query' | 'Action' = 'Action') {
+  const current = candidate(kind), { authorization_requirement: _requirement, ...fields } = current.declaration;
+  void _requirement;
+  current.declaration = { ...fields, authorization: { resource_id: id(50), version: '1' } };
+  const version = frozenVersion(current);
+  version.dependencies = [{ kind: 'business_permission_policy', resource_id: id(50), version: '1', path: 'capabilities/' + id(4) + '/permission' }];
+  const request = vi.fn().mockResolvedValue(current), client = new BusinessTestPublicationClient({ request });
+  const view = () => { h.cursor = 0; h.effects = []; return VersionPublication({ version, ownerId: owner, client, retainedCandidate: null }); };
+  const select = (index: number, value: string) => (elements(view()).filter(e => e.type === Select)[index].props.onChange as (event: unknown) => void)({ target: { value } });
+  view(); mount(); select(0, id(4));
+  return { current, version, request, view, select };
+}
+it.each(['instances', 'start', 'task_action'] as const)('prepares the policy %s mapping only after explicit selection and keeps exact server provenance', async operation => {
+  const f = policyPreparation(operation === 'instances' ? 'Query' : 'Action');
+  expect(button(f.view(), '准备测试候选').props.disabled).toBe(true);
+  expect(renderToStaticMarkup(f.view())).not.toContain('只有旧授权引用');
+  f.select(1, operation);
+  if (operation === 'task_action') {
+    expect(button(f.view(), '准备测试候选').props.disabled).toBe(true);
+    f.select(2, 'review'); expect(button(f.view(), '准备测试候选').props.disabled).toBe(true);
+    f.select(3, 'approve');
+  }
+  f.current.mapping = { ...f.current.mapping, operation, node_id: operation === 'task_action' ? 'review' : null, task_action: operation === 'task_action' ? 'approve' : null };
+  expect(button(f.view(), '准备测试候选').props.disabled).toBe(false);
+  click(f.view(), '准备测试候选'); await flush();
+  expect(f.request).toHaveBeenCalledExactlyOnceWith('/business-capability-publications/candidates', 'POST', f.current.mapping);
+  expect(renderToStaticMarkup(f.view())).toContain(f.current.digest);
+  expect(f.current.declaration.authorization_requirement).toBeUndefined();
+});
+it('clears node/action choices when changing the policy operation and blocks legacy references', () => {
+  const f = policyPreparation(); f.select(1, 'task_action'); f.select(2, 'review'); f.select(3, 'approve');
+  expect(button(f.view(), '准备测试候选').props.disabled).toBe(false);
+  f.select(1, 'start'); f.select(1, 'task_action');
+  expect(button(f.view(), '准备测试候选').props.disabled).toBe(true);
+  expect(elements(f.view()).filter(e => e.type === Select).slice(2).every(e => e.props.value === '')).toBe(true);
+  f.version.dependencies = [];
+  expect(button(f.view(), '准备测试候选').props.disabled).toBe(true);
+  expect(renderToStaticMarkup(f.view())).toContain('旧授权引用');
+  expect(f.request).not.toHaveBeenCalled();
+});
+it('retains unknown policy Action input and key on re-entry without automatically posting again', async () => {
+  const f = actionFixture(), { authorization_requirement: _requirement, ...fields } = f.current.declaration;
+  void _requirement;
+  f.current.declaration = { ...fields, authorization: { resource_id: id(50), version: '1' } };
+  f.source.version!.blueprint.capabilities = [f.current.declaration];
+  f.source.version!.dependencies = [{ kind: 'business_permission_policy', resource_id: id(50), version: '1', path: 'capabilities/' + id(4) + '/permission' }];
+  f.submit.mockRejectedValueOnce(new Error('lost'));
+  await ready(f); click(f.view(), '确认提交操作测试'); await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
+  const original = structuredClone(f.submit.mock.calls[0][2]);
+  resetHooks(); const restored = f.view(); mount(); await flush();
+  expect(f.submit).toHaveBeenCalledOnce(); expect(renderToStaticMarkup(restored)).toContain('同一请求标识');
+  confirm(restored); click(f.view(), '使用同一请求标识恢复操作');
+  await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
+  expect(f.submit.mock.calls[1][2]).toEqual(original); expect(f.read).toHaveBeenCalledOnce(); expect(f.evidence).not.toHaveBeenCalled();
 });
