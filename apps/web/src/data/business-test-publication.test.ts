@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessPublicationError, publicationMapping, type BusinessActionInput, type BusinessTestCandidate } from './business-test-publication';
+import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessPublicationError, businessActionRecoveryFields, publicationMapping, type BusinessActionInput, type BusinessTestCandidate } from './business-test-publication';
 import type { BusinessVersion, CapabilityDeclarationV4 } from './business-modeling-contract';
 import { DataError, HttpResponseError } from './contracts';
 
@@ -179,4 +179,66 @@ it('refuses unreadable or unavailable recovery storage before a write can be pre
   const broken = new BusinessActionRecoveryStore({ getItem: () => null, setItem: () => { throw new Error('storage unavailable'); }, removeItem: () => {} });
   await expect(broken.retain(f.candidate.id, owner, f.input)).rejects.toThrow('storage unavailable');
   expect(f.request).not.toHaveBeenCalled();
+});
+
+function policyFixture(kind: 'Query' | 'Action' = 'Query', operation: 'query' | 'start' | 'approve' = kind === 'Query' ? 'query' : 'start') {
+  const f = fixture(kind, operation), { authorization_requirement: _requirement, ...fields } = f.candidate.declaration;
+  void _requirement;
+  f.candidate.declaration = { ...fields, authorization: { resource_id: id(50), version: '2' } };
+  f.version.blueprint.capabilities = [f.candidate.declaration];
+  f.version.dependencies = [{ kind: 'business_permission_policy', resource_id: id(50), version: '2', path: 'capabilities/' + id(4) + '/permission' }];
+  return f;
+}
+it.each(['query', 'start', 'approve'] as const)('retains exact frozen policy %s candidates through prepare, read, list and recovery without policy reads', async operation => {
+  const f = policyFixture(operation === 'query' ? 'Query' : 'Action', operation);
+  expect(publicationMapping(f.version, id(4), f.candidate.mapping.operation, f.candidate.mapping.node_id ?? '', f.candidate.mapping.task_action ?? '')).toEqual(f.candidate.mapping);
+  expect(await f.client.prepare(f.version, f.candidate.mapping)).toEqual(f.candidate);
+  expect(await f.client.candidate(f.candidate.id, f.version)).toEqual(f.candidate);
+  expect((await f.client.list(f.version))[0].candidate).toEqual(f.candidate);
+  expect(f.calls.map(call => call.path).every(path => path.startsWith('/business-capability-publications'))).toBe(true);
+  expect(f.candidate.declaration.authorization_requirement).toBeUndefined();
+  if (operation !== 'query') expect(businessActionRecoveryFields(f.version, f.candidate)).toEqual([]);
+});
+it('rejects ambiguous, old, noncanonical or unpinned policy provenance before making any request', async () => {
+  const changes: ((f: ReturnType<typeof policyFixture>) => void)[] = [
+    f => { Object.assign(f.version.blueprint, { schema_version: '3' }); },
+    f => { f.version.dependencies = []; },
+    f => { f.version.dependencies[0].version = '3'; },
+    f => { f.version.dependencies[0].resource_id = id(99); },
+    f => { f.version.dependencies[0].path = 'permission_policies/0'; },
+    f => { f.version.dependencies[0].kind = 'business_role'; },
+    f => { f.version.dependencies.push({ ...f.version.dependencies[0] }); },
+    f => { f.version.blueprint.capabilities = [...f.version.blueprint.capabilities, f.candidate.declaration]; },
+    f => { f.candidate.declaration.authorization!.version = '02'; f.version.dependencies[0].version = '02'; },
+    f => { Object.assign(f.candidate.declaration, { authorization_requirement: fixture().candidate.declaration.authorization_requirement }); },
+  ];
+  for (const change of changes) {
+    const f = policyFixture(); change(f);
+    await expect(f.client.prepare(f.version, f.candidate.mapping)).rejects.toThrow();
+    expect(f.request).not.toHaveBeenCalled();
+  }
+});
+it('rejects replaced policy references, declaration, hash and mappings in server candidates', async () => {
+  const f = policyFixture();
+  for (const change of [
+    { declaration: { ...f.candidate.declaration, authorization: { resource_id: id(99), version: '2' } } },
+    { declaration: { ...f.candidate.declaration, authorization: { resource_id: id(50), version: '3' } } },
+    { declaration: { ...f.candidate.declaration, semantics: 'replacement' } },
+    { business_hash: 'c'.repeat(64) },
+    { mapping: { ...f.candidate.mapping, business_version_id: id(99) } },
+    { mapping: { ...f.candidate.mapping, operation: 'start' } },
+  ]) {
+    f.request.mockResolvedValueOnce({ ...f.candidate, ...change });
+    await expect(f.client.candidate(f.candidate.id, f.version)).rejects.toThrow();
+  }
+});
+it('requires a declared explicit task action without resolving or inventing policy constraints', () => {
+  const f = policyFixture('Action', 'approve');
+  expect(() => publicationMapping(f.version, id(4), 'task_action', 'review')).toThrow('人员任务');
+  expect(() => publicationMapping(f.version, id(4), 'task_action', 'missing', 'approve')).toThrow('人员任务');
+  expect(() => publicationMapping(f.version, id(4), 'task_action', 'review', 'reject')).toThrow('人员任务');
+  expect(() => publicationMapping(f.version, id(4), 'instances')).toThrow();
+  expect(() => publicationMapping(f.version, id(4), 'start', '', 'approve')).toThrow();
+  expect(() => publicationMapping(f.version, id(4), 'unknown' as 'start')).toThrow();
+  expect(publicationMapping(f.version, id(4), 'task_action', 'review', 'approve')).toEqual(f.candidate.mapping);
 });

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { access, accessToken } from '../data/access';
 import { accountName } from '../data/account-labels';
 import type { BusinessVersion } from '../data/business-modeling-contract';
-import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessActionRecoveryFields, businessPublicationError, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
+import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessActionRecoveryFields, businessPublicationError, publicationDeclaration, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { platform } from '../data/service';
 import { runtimeClient } from '../data/runtime-client';
-import type { RuntimeStart, RuntimeValue, TaskInteraction } from '../data/workflow-runtime-contract';
+import type { RuntimeActionName, RuntimeStart, RuntimeValue, TaskInteraction } from '../data/workflow-runtime-contract';
 import { Alert, Button, Card, Checkbox, Empty, Field, Input, Select, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
@@ -51,33 +51,37 @@ function useOperation() {
   }
   return { busy, error, run, current: () => active.current && session.current === accessToken.snapshot() };
 }
-function VersionPublication({ version, ownerId, client, retainedCandidate }: { version: BusinessVersion; ownerId: string; client: BusinessTestPublicationClient; retainedCandidate: string | null }) {
-  const [capabilityId, setCapabilityId] = useState(''), [operation, setOperation] = useState<PublicationOperation>('instances'), [nodeId, setNodeId] = useState('');
+export function VersionPublication({ version, ownerId, client, retainedCandidate }: { version: BusinessVersion; ownerId: string; client: BusinessTestPublicationClient; retainedCandidate: string | null }) {
+  const [capabilityId, setCapabilityId] = useState(''), [operation, setOperation] = useState<PublicationOperation | ''>('instances'), [nodeId, setNodeId] = useState(''), [taskAction, setTaskAction] = useState<RuntimeActionName | ''>('');
   const [prepared, setPrepared] = useState<BusinessTestCandidate>(), [offset, setOffset] = useState(0);
   const command = useOperation();
   const read = useCallback(() => client.list(version, offset), [client, version, offset]), publications = useRuntimeRead(read);
   const readCandidate = useCallback(() => retainedCandidate ? client.candidate(retainedCandidate, version) : Promise.resolve(null), [client, version, retainedCandidate]), recovered = useRuntimeRead(readCandidate);
   const candidate = retainedCandidate ? recovered.data ?? undefined : prepared;
   const declaration = version.blueprint.capabilities.find(item => item.id === capabilityId), requirement = declaration?.authorization_requirement;
-  const nodes = version.blueprint.runtime_definition?.human_tasks.filter(node => operation !== 'task_action' || node.actions.some(item => item.action === requirement?.workflow_operation)) ?? [];
+  let available = false;
+  try { available = !!publicationDeclaration(version, capabilityId); } catch { /* Keep unsupported declarations closed. */ }
+  const nodes = version.blueprint.runtime_definition?.human_tasks.filter(node => operation !== 'task_action' || !requirement || node.actions.some(item => item.action === requirement.workflow_operation)) ?? [];
+  const actions = nodes.find(node => node.node_id === nodeId)?.actions ?? [];
   const needsNode = operation === 'task' || operation === 'task_action';
-  const options: PublicationOperation[] = declaration?.kind === 'Query' ? ['instances', 'instance', 'task'] : requirement?.workflow_operation === 'start' ? ['start'] : ['task_action'];
+  const options: PublicationOperation[] = declaration?.kind === 'Query' ? ['instances', 'instance', 'task'] : !requirement ? ['start', 'task_action'] : requirement.workflow_operation === 'start' ? ['start'] : ['task_action'];
   const currentPublication = publications.data?.find(item => item.candidate.id === candidate?.id);
   function choose(id: string) {
     const item = version.blueprint.capabilities.find(entry => entry.id === id);
-    setCapabilityId(id); setNodeId(''); setOperation(item?.kind === 'Query' ? 'instances' : item?.authorization_requirement?.workflow_operation === 'start' ? 'start' : 'task_action');
+    setCapabilityId(id); setNodeId(''); setTaskAction(''); setOperation(!item?.authorization_requirement ? '' : item?.kind === 'Query' ? 'instances' : item?.authorization_requirement?.workflow_operation === 'start' ? 'start' : 'task_action');
   }
   return <><Card title="准备测试候选">
     {candidate ? <><p>{candidate.declaration.name} · {displayBusinessCapabilityKind(candidate.declaration.kind)} · {candidate.declaration.version}</p><p>候选 {candidate.id}</p><p>{operationLabels[candidate.mapping.operation]}{candidate.mapping.node_id && ' · ' + candidate.mapping.node_id}{candidate.mapping.task_action && ' · ' + actionLabels[candidate.mapping.task_action]}</p><p className="muted">摘要 {candidate.digest}</p><Button variant="secondary" onClick={() => { setPrepared(undefined); navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id); }}>选择其他能力</Button></> : <>
       {retainedCandidate && (recovered.loading ? <Skeleton /> : recovered.error ? <Alert tone="red">{recovered.error}</Alert> : null)}
       <Field label="冻结的业务能力"><Select value={capabilityId} disabled={command.busy || !!retainedCandidate} onChange={event => choose(event.target.value)}><option value="">请选择单项查询 / 操作</option>{version.blueprint.capabilities.map(item => <option key={item.id} value={item.id}>{item.name} · {displayBusinessCapabilityKind(item.kind)} · {item.version}</option>)}</Select></Field>
-      {declaration && <><p>{declaration.semantics}</p><Field label="执行映射"><Select value={operation} disabled={command.busy} onChange={event => { setOperation(event.target.value as PublicationOperation); setNodeId(''); }}>{options.map(item => <option key={item} value={item}>{operationLabels[item]}</option>)}</Select></Field>
-        {needsNode && <Field label="已声明的人员任务节点"><Select value={nodeId} disabled={command.busy} onChange={event => setNodeId(event.target.value)}><option value="">请选择精确节点</option>{nodes.map(item => <option key={item.node_id} value={item.node_id}>{version.blueprint.workflow?.nodes.find(node => node.id === item.node_id)?.name ?? item.node_id}</option>)}</Select></Field>}
-        {!requirement && <Alert tone="amber">此声明只有旧授权引用，不能自动推断可执行权限。请在业务修订中确认明确授权要求。</Alert>}
+      {declaration && <><p>{declaration.semantics}</p><Field label="执行映射"><Select value={operation} disabled={command.busy} onChange={event => { setOperation(event.target.value as PublicationOperation); setNodeId(''); setTaskAction(''); }}><option value="">请选择精确操作</option>{options.map(item => <option key={item} value={item}>{operationLabels[item]}</option>)}</Select></Field>
+        {needsNode && <Field label="已声明的人员任务节点"><Select value={nodeId} disabled={command.busy} onChange={event => { setNodeId(event.target.value); setTaskAction(''); }}><option value="">请选择精确节点</option>{nodes.map(item => <option key={item.node_id} value={item.node_id}>{version.blueprint.workflow?.nodes.find(node => node.id === item.node_id)?.name ?? item.node_id}</option>)}</Select></Field>}
+        {available && !requirement && operation === 'task_action' && <Field label="已声明的任务动作"><Select value={taskAction} disabled={command.busy || !nodeId} onChange={event => setTaskAction(event.target.value as RuntimeActionName)}><option value="">请选择精确动作</option>{actions.map(item => <option key={item.action} value={item.action}>{actionLabels[item.action]}</option>)}</Select></Field>}
+        {!available && <Alert tone="amber">此声明只有旧授权引用，不能自动推断可执行权限。请在业务修订中确认明确授权要求。</Alert>}
         {!!declaration.output_fields.length && declaration.kind === 'Action' && <Alert tone="amber">当前操作映射不支持声明的业务输出字段，请先通过业务修订确认兼容契约。</Alert>}
       </>}
       {!version.blueprint.capabilities.length && <Empty title="冻结版本尚未声明业务能力" description="请回到业务建模补充明确的查询 / 操作，再冻结新版本。" />}
-      <Button busy={command.busy} disabled={!requirement || needsNode && !nodeId || !!retainedCandidate} onClick={() => void command.run(() => client.prepare(version, publicationMapping(version, capabilityId, operation, nodeId)), value => { setPrepared(value); navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + value.id); })}>准备测试候选</Button>
+      <Button busy={command.busy} disabled={!available || !operation || needsNode && !nodeId || !requirement && operation === 'task_action' && !taskAction || !!retainedCandidate} onClick={() => void command.run(() => client.prepare(version, publicationMapping(version, capabilityId, operation as PublicationOperation, nodeId, taskAction)), value => { setPrepared(value); navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + value.id); })}>准备测试候选</Button>
     </>}{command.error && <Alert tone="red">{command.error}</Alert>}
   </Card>
     {candidate && <CandidateTest key={candidate.id} version={version} candidate={candidate} ownerId={ownerId} client={client} existing={currentPublication} onChanged={publications.reload} />}
