@@ -159,6 +159,10 @@ disposable test database and uses RESTRICT, never cross-schema CASCADE.
   explicitly disabled. Its stable instance ID is the engine correlation business key, not an engine ID.
 - `POST /v1/business-instances` returns 202 with the durable start receipt. Unknown fields, invalid
   typed/required values and client-supplied external authoritative fields return controlled 422.
+  A required field listed in any human task `editable_field_ids` may be absent at start.
+  `submit`, `approve` and `complete` require the required fields in that node's
+  `editable_field_ids`. `reject`, `return` and `claim` do not fail because those node fields
+  are empty. Supplied values still follow the existing type, bounds and source checks.
   File input requires an attachment capability not yet implemented; it is not silently accepted.
 - `GET /v1/business-instances/{id}` requires current exact Business/Version `business_resource / read`
   in TEST, using the stable instance ID as resource selector and the stored applicant as owner.

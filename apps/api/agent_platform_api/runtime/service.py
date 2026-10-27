@@ -19,7 +19,7 @@ from .domain import (
     RuntimeValidationError,
     WorkflowDeployment,
 )
-from .fields import validate_fields
+from .fields import start_required_ids, validate_fields
 from .repository import RuntimeRepository
 
 
@@ -153,7 +153,11 @@ class RuntimeService:
             initial = [status.id for status in version.blueprint.statuses if status.initial]
             if len(initial) != 1:
                 raise ValueError("initial_business_status_required")
-            validate_fields(version.blueprint.fields, request.fields)
+            validate_fields(
+                version.blueprint.fields,
+                request.fields,
+                required_ids=start_required_ids(version.blueprint),
+            )
             now = datetime.now(UTC)
             instance = BusinessInstance(
                 id=uuid4(),

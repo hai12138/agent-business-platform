@@ -3,20 +3,73 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime
 
-from agent_platform_api.business.domain import DataField
+from agent_platform_api.business.domain import Blueprint, DataField
 
 from .domain import FieldValue, RuntimeValidationError
 
+POSITIVE_COMPLETION = frozenset({"submit", "approve", "complete"})
+RELEASE_WITHOUT_NODE_FIELDS = frozenset({"reject", "return"})
 
-def validate_fields(definitions: tuple[DataField, ...], values: Mapping[str, FieldValue]) -> None:
+
+def edited_by_human_tasks(blueprint: Blueprint) -> frozenset[str]:
+    runtime = blueprint.runtime_definition
+    if runtime is None:
+        return frozenset()
+    return frozenset(
+        str(identifier)
+        for task in runtime.human_tasks
+        for identifier in task.editable_field_ids
+    )
+
+
+def start_required_ids(blueprint: Blueprint) -> frozenset[str]:
+    """Required fields no human task edits. Later-task fields may be absent at start."""
+    edited = edited_by_human_tasks(blueprint)
+    return frozenset(
+        str(field.id)
+        for field in blueprint.fields
+        if field.required and str(field.id) not in edited
+    )
+
+
+def phase_required_ids(
+    blueprint: Blueprint, editable_field_ids: tuple[object, ...], action: str
+) -> frozenset[str] | None:
+    """None keeps the historical rule: every required field. Claim checks no required field."""
+    editable = {str(identifier) for identifier in editable_field_ids}
+    node_required = frozenset(
+        str(field.id)
+        for field in blueprint.fields
+        if field.required and str(field.id) in editable
+    )
+    if action in POSITIVE_COMPLETION:
+        return node_required
+    if action == "claim":
+        return frozenset()
+    if action in RELEASE_WITHOUT_NODE_FIELDS:
+        return frozenset(
+            str(field.id)
+            for field in blueprint.fields
+            if field.required and str(field.id) not in node_required
+        )
+    return None
+
+
+def validate_fields(
+    definitions: tuple[DataField, ...],
+    values: Mapping[str, FieldValue],
+    *,
+    required_ids: frozenset[str] | None = None,
+) -> None:
     if not set(values) <= {str(field.id) for field in definitions}:
         raise RuntimeValidationError("unknown_business_field")
     for field in definitions:
         value = values.get(str(field.id))
         if str(field.id) in values and field.source.kind != "PlatformOwned":
             raise RuntimeValidationError("external_source_is_not_client_owned")
+        required = field.required if required_ids is None else str(field.id) in required_ids
         if value is None:
-            if field.required:
+            if required:
                 raise RuntimeValidationError("required_business_field")
             continue
         if field.field_type in ("integer", "decimal"):
@@ -43,7 +96,7 @@ def validate_fields(definitions: tuple[DataField, ...], values: Mapping[str, Fie
             if "\x00" in value:
                 raise RuntimeValidationError("invalid_text_encoding")
             bounds = field.validation
-            if field.required and not value.strip():
+            if required and not value.strip():
                 raise RuntimeValidationError("required_business_field")
             if len(value) > 100000 or (
                 bounds.max_length is not None and len(value) > bounds.max_length
