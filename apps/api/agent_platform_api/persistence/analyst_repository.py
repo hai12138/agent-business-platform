@@ -192,9 +192,11 @@ class PostgresAnalystRepository:
             ).fetchone()
         return bool(row and row[0])
 
-    def pending(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
+    def pending(
+        self, limit: int = 100, after: UUID | None = None
+    ) -> tuple[StoredAnalystTurn, ...]:
         """Trusted delivery input, not an owner-visible cross-conversation listing."""
-        return self._pending(limit, None)
+        return self._pending(limit, None, after)
 
     def pending_provider(
         self, identifiers: tuple[UUID, ...], limit: int = 100
@@ -206,10 +208,15 @@ class PostgresAnalystRepository:
         return self._pending(limit, identifiers)
 
     def _pending(
-        self, limit: int, identifiers: tuple[UUID, ...] | None
+        self, limit: int, identifiers: tuple[UUID, ...] | None, after: UUID | None = None
     ) -> tuple[StoredAnalystTurn, ...]:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise AnalystError("analyst_invalid_delivery_limit")
+        cursor = (
+            "AND (%s::uuid IS NULL OR e.sequence > ("
+            "SELECT cursor.sequence FROM platform_business.analyst_outbox cursor "
+            "WHERE cursor.turn_id=%s AND cursor.operation=%s)) "
+        )
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 "SELECT t.payload FROM platform_business.analyst_turns AS t "
@@ -219,10 +226,18 @@ class PostgresAnalystRepository:
                 "AND e.revision=t.revision AND e.operation=%s "
                 "WHERE t.status=%s AND c.status=%s "
                 + ("AND t.id=ANY(%s) " if identifiers is not None else "")
+                + cursor
                 + "ORDER BY e.sequence LIMIT %s",
-                ("analyst.accepted", "accepted", "active", list(identifiers), limit)
-                if identifiers is not None
-                else ("analyst.accepted", "accepted", "active", limit),
+                (
+                    "analyst.accepted",
+                    "accepted",
+                    "active",
+                    *( (list(identifiers),) if identifiers is not None else () ),
+                    after,
+                    after,
+                    "analyst.accepted",
+                    limit,
+                ),
             ).fetchall()
         return tuple(self._turn(row[0]) for row in rows)
 

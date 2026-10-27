@@ -9,12 +9,21 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
 from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.batch_isolation import IsolatedBatch, run_round
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 from .domain import AnalystConversation, AnalystError, StoredAnalystTurn
 from .model import AnalystModelPort, AnalystModelRunner
 from .service import AnalystService
+
+
+class _AnalystPersistenceError(AnalystError):
+    """Publicly bounded Analyst error that must still stop internal batch delivery."""
+
+
+class _AnalystBatchRejection(Exception):
+    """Internal marker for an isolatable domain rejection, without diagnostic content."""
 
 
 class AnalystWorkerAuthority:
@@ -78,11 +87,26 @@ class AnalystGenerationWorker(AnalystWorkerAuthority):
         self.directory, self.authorization = directory, authorization
         self.model, self.environment = model, environment
 
-    def run_once(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
+    def run_once(self, limit: int = 100) -> IsolatedBatch[StoredAnalystTurn]:
         """Poll committed requests outside HTTP/event-delivery transactions."""
         require_standalone_dispatch()
-        pending = self.service.repository.pending(limit)
-        return tuple(self.run(turn.conversation_id, turn.id) for turn in pending)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise AnalystError("analyst_invalid_delivery_limit")
+
+        def run_item(turn: StoredAnalystTurn) -> StoredAnalystTurn:
+            try:
+                return self.run(turn.conversation_id, turn.id)
+            except _AnalystPersistenceError:
+                raise
+            except (AnalystError, AccessDeniedError):
+                raise _AnalystBatchRejection() from None
+
+        return run_round(
+            self.service.repository.pending,
+            run_item,
+            (_AnalystBatchRejection,),
+            limit,
+        )
 
     def run(self, conversation_id: UUID, turn_id: UUID) -> StoredAnalystTurn:
         require_standalone_dispatch()
@@ -112,10 +136,12 @@ class AnalystGenerationWorker(AnalystWorkerAuthority):
                             trace_id=current_turn.trace_id,
                         ):
                             self.service.fail(current, turn_id, job, current_turn.trace_id)
+                except (AnalystError, AccessDeniedError):
+                    raise AnalystError("analyst_generation_failed") from None
                 except Exception:
                     # Persistence failure keeps the committed generating claim, not a retry.
                     # Neither the storage exception nor the provider exception chain is public.
-                    raise AnalystError("analyst_generation_failed") from None
+                    raise _AnalystPersistenceError("analyst_generation_failed") from None
                 raise AnalystError("analyst_generation_failed") from None
             with self.access_repository.transaction():
                 current = repository.get(conversation_id)

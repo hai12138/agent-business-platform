@@ -18,7 +18,6 @@ from test_business_postgres import modeling_database as modeling_database
 from agent_platform_api.analyst.application import AnalystApplication
 from agent_platform_api.analyst.domain import (
     AnalystConversation,
-    AnalystError,
     AnalystGenerationContext,
     AnalystTurn,
     Questions,
@@ -26,7 +25,6 @@ from agent_platform_api.analyst.domain import (
 from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.authorization.domain import PermissionDomain
-from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.application import ModelingApplication
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.persistence.analyst_repository import PostgresAnalystRepository
@@ -140,8 +138,9 @@ def test_delivery_rechecks_current_authority_and_never_requeues_a_failed_attempt
     assert repository.turn(conversation.id, turn.id) == turn
     assert repository.events(conversation.id) == events
     revoke(secured, "propose")
-    with pytest.raises(AccessDeniedError):
-        worker.run_once()
+    denied = worker.run_once()
+    assert denied == () and tuple(item.id for item in denied.rejected) == (turn.id,)
+    assert tuple(item.status for item in denied.rejected) == ("rejected",)
     assert repository.turn(conversation.id, turn.id) == turn
     assert repository.events(conversation.id) == events
     secured.store.replace_role_policies(
@@ -151,8 +150,8 @@ def test_delivery_rechecks_current_authority_and_never_requeues_a_failed_attempt
         expected_version=secured.store.policy_state()[0],
         actor_id=secured.admin_id,
     )
-    with pytest.raises(AnalystError, match="^analyst_generation_failed$"):
-        worker.run_once()
+    failed_batch = worker.run_once()
+    assert tuple(item.id for item in failed_batch.rejected) == (turn.id,)
     failed = repository.turn(conversation.id, turn.id)
     assert failed.status == "failed" and failed.job is not None
     failed_events = repository.events(conversation.id)

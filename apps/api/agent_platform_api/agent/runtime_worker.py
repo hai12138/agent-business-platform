@@ -3,6 +3,8 @@
 from uuid import UUID
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.batch_isolation import IsolatedBatch, run_round
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 from .action_projection import BusinessActionProjection
@@ -63,10 +65,16 @@ class ConversationRuntimeWorker:
         self.repository, self.turns = repository, turns
         self.queries, self.policies, self.actions = queries, policies, actions
 
-    def run_once(self, limit: int = 100) -> tuple[AssistantResponse, ...]:
+    def run_once(self, limit: int = 100) -> IsolatedBatch[AssistantResponse]:
         require_standalone_dispatch()
-        pending = self.turns.repository.pending_runtime(limit)
-        return tuple(self.run(turn.id) for turn in pending)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise AgentError("invalid_runtime_turn_batch")
+        return run_round(
+            self.turns.repository.pending_runtime,
+            lambda turn: self.run(turn.id),
+            (AgentError, AccessDeniedError),
+            limit,
+        )
 
     def run(self, turn_id: UUID) -> AssistantResponse:
         require_standalone_dispatch()

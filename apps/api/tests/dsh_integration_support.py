@@ -263,7 +263,9 @@ class MemoryAnalystRepository:
     def archive_record(self, conversation_id: UUID) -> AnalystConversation | None:
         raise NotImplementedError("outside integration fixture scope")
 
-    def pending(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
+    def pending(
+        self, limit: int = 100, after: UUID | None = None
+    ) -> tuple[StoredAnalystTurn, ...]:
         raise NotImplementedError("outside integration fixture scope")
 
     def pending_provider(

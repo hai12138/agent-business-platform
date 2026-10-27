@@ -147,8 +147,11 @@ claims. It derives the stored original Human, checks current evidence-backed ava
 resolves that Agent's exact TEST model policy before using the existing durable routing worker.
 It never resets failed/in-flight attempts, borrows tester grants, selects a default model or
 dispatches Business effects. Repeating a completed Turn rechecks admission without model replay.
-The bounded batch currently stops at its first rejected/failed item; operators can address an
-individual retained Turn, but this is not a resilient queue scheduler or automatic retry policy.
+A domain rejection (`AgentError` or `AccessDeniedError`) records that Turn by id and status and
+continues the same round after it. A database or connection error still stops the batch. The
+poll cursor follows creation order, so a rejected head is not visited twice in that round.
+This is not a persistent terminal state, a resilient scheduler, or an automatic retry. An
+already claimed failure stays retained and is not replayed.
 
 The interaction GET is owner-only and ordinary-runtime-only. It conservatively rechecks original
 response visibility and returns only selected capabilities plus their current authorized S3
