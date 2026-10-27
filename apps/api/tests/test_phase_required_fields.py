@@ -84,6 +84,7 @@ def test_positive_completion_requires_only_the_node_required_fields() -> None:
     blueprint = _blueprint(starter, later)
     editable = blueprint.runtime_definition.human_tasks[0].editable_field_ids  # type: ignore[union-attr]
     required = phase_required_ids(blueprint, editable, "approve")
+    assert required is not None
     assert required == {str(later.id)}
     validate_fields(
         blueprint.fields,
@@ -101,6 +102,7 @@ def test_reject_return_and_claim_do_not_require_the_node_field() -> None:
     blueprint = _blueprint(starter, later)
     editable = blueprint.runtime_definition.human_tasks[0].editable_field_ids  # type: ignore[union-attr]
     reject_ids = phase_required_ids(blueprint, editable, "reject")
+    assert reject_ids is not None
     assert reject_ids == {str(starter.id)}
     validate_fields(
         blueprint.fields,
@@ -120,3 +122,33 @@ def test_other_actions_keep_the_historical_required_rule() -> None:
     assert phase_required_ids(blueprint, editable, "transfer") is None
     with pytest.raises(RuntimeValidationError, match="required_business_field"):
         validate_fields(blueprint.fields, {str(starter.id): "borrow"})
+
+
+@pytest.mark.parametrize("action", ["reject", "return"])
+def test_early_release_does_not_require_a_later_nodes_uneditable_field(action: str) -> None:
+    starter, decision, future = (
+        _field("Reason", required=True),
+        _field("Decision", required=True),
+        _field("Fulfillment", required=True),
+    )
+    original = _blueprint(starter, decision)
+    assert original.workflow is not None and original.runtime_definition is not None
+    data = original.model_dump(mode="json")
+    data["fields"].append(future.model_dump(mode="json"))
+    data["workflow"]["bpmn_xml"] = data["workflow"]["bpmn_xml"].replace(
+        "</process>", '<userTask id="fulfill"/></process>'
+    )
+    data["workflow"]["nodes"].append(
+        {"id": "fulfill", "name": "Fulfill", "kind": "human_task"}
+    )
+    later_task = original.runtime_definition.human_tasks[0].model_copy(
+        update={"node_id": "fulfill", "editable_field_ids": (future.id,)}
+    )
+    data["runtime_definition"]["human_tasks"].append(later_task.model_dump(mode="json"))
+    blueprint = Blueprint.model_validate(data)
+    values = {str(starter.id): "borrow"}
+    validate_fields(blueprint.fields, values, required_ids=start_required_ids(blueprint))
+    required = phase_required_ids(blueprint, (decision.id,), action)
+    validate_fields(blueprint.fields, values, required_ids=required)
+    with pytest.raises(RuntimeValidationError, match="required_business_field"):
+        validate_fields(blueprint.fields, {}, required_ids=required)

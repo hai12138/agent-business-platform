@@ -47,11 +47,9 @@ def phase_required_ids(
     if action == "claim":
         return frozenset()
     if action in RELEASE_WITHOUT_NODE_FIELDS:
-        return frozenset(
-            str(field.id)
-            for field in blueprint.fields
-            if field.required and str(field.id) not in node_required
-        )
+        # A later task's input may legitimately be absent after a phase-aware start.
+        # Rejection must not require fields this node cannot edit.
+        return start_required_ids(blueprint)
     return None
 
 
