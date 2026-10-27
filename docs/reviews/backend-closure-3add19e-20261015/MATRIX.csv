@@ -11,7 +11,7 @@
 "B10","P1","S7 发布与 PROD 未实现","V1_DOD.md:50","docs/tasks/S7-release-channel-design-20261010.md; migrations/platform（0066/0067 预留）","MISSING","未处理","S7 设计评审"
 "B11","P1","无整套交付编排与单客户部署证据","V1_DOD.md:55","infra/compose.yaml","MISSING","未处理","Gate B 任务授权"
 "B12","P2","C01 未执行确认重试重新校验原 offer","contracts/conversation-action.v1.md","apps/api/agent_platform_api/agent/action_confirmations.py:121; :185","设计闭合","一次性 PG 全新安装 68 迁移；F1c 时序 12 项通过","无"
-"B13","P2","Worker 首错停批可致饥饿","contracts/conversation.v1.md; contracts/business-analyst.v1.md","apps/api/agent_platform_api/agent/runtime_worker.py; analyst/worker.py","方案 1 已批准","CR-BC-B13 方案 1；基础设施错误仍停批","无持久终态"
+"B13","P2","Worker 首错停批可致饥饿","contracts/conversation.v1.md; contracts/business-analyst.v1.md","apps/api/agent_platform_api/agent/runtime_worker.py; analyst/worker.py","方案 1 已实现并补齐两项 P2 回归","16项真实Worker回归；12项隔离PG回归含双Worker认领及SQL游标","无持久终态；跨轮饥饿仍可能发生；外部模型/IdP及运行时可用性为夹具"
 "B14","P2","全新安装迁移清单止于 0065","EXECUTION_PROTOCOL.md; V1_DOD.md:55","tools/local_acceptance/migrate.py; infra/local-acceptance/migrations.json","FIXED","补 0069-0072 与 0068 拒绝用例；一次性 PG 全新安装验证通过","无"
 "B15","P3","Key 明文查看工作暂停未验证但基线已声明","docs/tasks/S6-model-key-explicit-reveal-20261012.md","apps/api/agent_platform_api/main.py; model_credentials/*; docs/baseline/README.md","FIXED","经授权接管，补 nosniff 与 OpenAPI 断言，合成验证后提交 cc3a854（默认关闭）","实际启用另需决定"
 "B16","P3","PROJECT_STATUS 过时，多任务同时 ACTIVE","AGENTS.md Start gate","docs/PROJECT_STATUS.md; docs/tasks/*","FIXED","重写 PROJECT_STATUS","多任务 ACTIVE 状态由各任务所有者收口"

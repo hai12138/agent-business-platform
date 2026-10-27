@@ -77,7 +77,9 @@ TEST→PROD 同一不可变版本与回滚路由无法演示。
 剩余仅为 F1c 所列 PG 时序回归（预留后/完成后/撤权/改 hash-key）。
 
 **B13 Worker 首错停批。** 2026-10-27 批准 CR-BC-B13 方案 1：领域拒绝隔离该条并继续，
-基础设施错误仍停批。无持久终态，也不自动重试。
+基础设施错误仍停批。修复 Analyst 保存失败记录时吞掉基础设施故障的问题，补齐 16 项真实
+Worker 回归及 12 项隔离 PG 回归（含双 Worker 并发认领、SQL 游标和原两项 HTTP 测试正文）。
+无持久终态，也不自动重试；拒绝占满本轮限额时，跨轮饥饿仍可能发生。
 
 **B14 全新安装迁移清单不可复现。** `tools/local_acceptance/migrate.py` 固定 64 个文件止于 0065；
 目标库另经单独审批应用 0069/0070/0071/0072。**本轮已修复**（见第 4 节）。
@@ -113,7 +115,7 @@ Real Integration Pending 或 Human Visual Approval Pending。
 | F03 会话刷新恢复 | 已修复 | `RealOrdinaryConversation.tsx:127–171` |
 | F04 Builder 测试入口 | 已修复 | `App.tsx:72` → `RealAgentRuntimeTest` |
 | C01 确认重试 | 设计闭合，缺 PG 回归 | 见 B12 |
-| R01 Worker 饥饿 | 仍存在，契约明载 | 见 B13 |
+| R01 Worker 饥饿 | 方案 1 处理批内隔离；跨轮饥饿仍可能发生 | 见 B13 与 CR 的限额边界 |
 | F05 / Gate B | 仍存在 | 见 B01、B02、B11 |
 
 ## 4. 本轮修复
