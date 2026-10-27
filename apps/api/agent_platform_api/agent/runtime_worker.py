@@ -65,7 +65,7 @@ class ConversationRuntimeWorker:
         self.repository, self.turns = repository, turns
         self.queries, self.policies, self.actions = queries, policies, actions
 
-    def run_once(self, limit: int = 100) -> IsolatedBatch:
+    def run_once(self, limit: int = 100) -> IsolatedBatch[AssistantResponse]:
         require_standalone_dispatch()
         if type(limit) is not int or not 1 <= limit <= 100:
             raise AgentError("invalid_runtime_turn_batch")

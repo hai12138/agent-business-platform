@@ -79,7 +79,7 @@ class AnalystGenerationWorker(AnalystWorkerAuthority):
         self.directory, self.authorization = directory, authorization
         self.model, self.environment = model, environment
 
-    def run_once(self, limit: int = 100) -> IsolatedBatch:
+    def run_once(self, limit: int = 100) -> IsolatedBatch[StoredAnalystTurn]:
         """Poll committed requests outside HTTP/event-delivery transactions."""
         require_standalone_dispatch()
         if type(limit) is not int or not 1 <= limit <= 100:

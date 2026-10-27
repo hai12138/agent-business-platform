@@ -1,5 +1,6 @@
 """One bounded worker round. A domain rejection skips that item; it is not a retry."""
 
+from collections.abc import Callable, Iterator
 from uuid import UUID
 
 
@@ -13,23 +14,32 @@ class RejectedItem:
         self.status = "rejected"
 
 
-class IsolatedBatch(tuple):
+class IsolatedBatch[T]:
     """Successful results stay indexable. Rejections are a separate id/status list."""
 
-    rejected: tuple[RejectedItem, ...]
+    def __init__(
+        self, succeeded: tuple[T, ...], rejected: tuple[RejectedItem, ...]
+    ) -> None:
+        self._items = succeeded
+        self.rejected = rejected
 
-    def __new__(
-        cls, succeeded: tuple[object, ...], rejected: tuple[RejectedItem, ...]
-    ) -> "IsolatedBatch":
-        batch = super().__new__(cls, succeeded)
-        batch.rejected = rejected
-        return batch
+    def __iter__(self) -> Iterator[T]:
+        return iter(self._items)
+
+    def __getitem__(self, index: int) -> T:
+        return self._items[index]
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __eq__(self, other: object) -> bool:
+        return self._items == other
 
 
-def isolate_batch(
-    page, run, domain: tuple[type[BaseException], ...], *, limit: int
-) -> IsolatedBatch:
-    succeeded: list[object] = []
+def isolate_batch[T](
+    page, run: Callable[..., T], domain: tuple[type[BaseException], ...], *, limit: int
+) -> IsolatedBatch[T]:
+    succeeded: list[T] = []
     rejected: list[RejectedItem] = []
     seen: set[UUID] = set()
     for item in page:
@@ -45,9 +55,11 @@ def isolate_batch(
     return IsolatedBatch(tuple(succeeded), tuple(rejected))
 
 
-def run_round(fetch, run, domain: tuple[type[BaseException], ...], limit: int) -> IsolatedBatch:
+def run_round[T](
+    fetch, run: Callable[..., T], domain: tuple[type[BaseException], ...], limit: int
+) -> IsolatedBatch[T]:
     """Fetch by creation cursor. A domain rejection advances the cursor; other errors stop."""
-    succeeded: list[object] = []
+    succeeded: list[T] = []
     rejected: list[RejectedItem] = []
     seen: set[UUID] = set()
     after: UUID | None = None
