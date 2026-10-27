@@ -4,6 +4,7 @@ import argparse
 import os
 import time
 from collections.abc import Sequence
+from uuid import UUID
 
 from fastapi import FastAPI
 
@@ -12,11 +13,13 @@ from agent_platform_api.analyst.domain import (
     AnalystError,
     AnalystGenerationContext,
     AnalystResponse,
+    StoredAnalystTurn,
 )
 from agent_platform_api.analyst.model import AnalystModelPort
 from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.batch_isolation import IsolatedBatch
 from agent_platform_api.main import create_production_app
+from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 
 class _ClosedAnalystModel:
@@ -24,6 +27,15 @@ class _ClosedAnalystModel:
 
     def analyze(self, context: AnalystGenerationContext) -> AnalystResponse:
         del context
+        raise AnalystError("analyst_model_not_configured")
+
+
+class _UnconfiguredAnalystWorker(AnalystGenerationWorker):
+    """Keep pending requests intact while the platform has no admitted Analyst model."""
+
+    def run(self, conversation_id: UUID, turn_id: UUID) -> StoredAnalystTurn:
+        require_standalone_dispatch()
+        # Missing configuration is an admission rejection, never a claimed model failure.
         raise AnalystError("analyst_model_not_configured")
 
 
@@ -35,9 +47,7 @@ class PlatformWorker:
     ) -> None:
         self.conversation, self.analyst = conversation, analyst
 
-    def run_once(
-        self, limit: int = 100
-    ) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
+    def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
         conversation = self.conversation.run_once(limit)
         return conversation, self.analyst.run_once(limit)
 
@@ -61,7 +71,7 @@ def build_worker(application: FastAPI) -> PlatformWorker:
     model: AnalystModelPort = _ClosedAnalystModel()
     return PlatformWorker(
         state.agent_runtime_services.worker,
-        AnalystGenerationWorker(
+        _UnconfiguredAnalystWorker(
             state.analyst_application.service,
             access.repository,
             access.directory,
