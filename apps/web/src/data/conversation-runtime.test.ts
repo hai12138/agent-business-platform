@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { HttpRepository } from './http';
 import { completedActionReceipt, ConversationRuntimeClient, ConversationActionSubmission, type ActionPreparation, type OrdinaryInteraction } from './conversation-runtime';
-import type { RuntimeField } from './workflow-runtime-contract';
+import type { RuntimeField, RuntimeValue } from './workflow-runtime-contract';
 import { DataError } from './contracts';
 import type { ConversationInteractionChoice } from './conversation-interaction';
 
@@ -546,4 +546,127 @@ it('rejects mismatched query receipt sources with Chinese diagnostics', async ()
   const client = new ConversationRuntimeClient({ request: async path => { reads.push(path); return { result: {} }; } });
   await expect(client.queryReceipt({ id, executionId: id })).rejects.toMatchObject({ code: 'validation', message: '查询结果来源不匹配' });
   expect(reads).toEqual(['/agent-invocations/' + id + '/receipt']);
+});
+
+// Synthetic HTTP proves the ordinary client honors server phase projections, not real runtime E2E.
+function phaseProjectionClient(projection: unknown, loseOfferResponse = false) {
+  const calls: { path: string; method: string; body: unknown }[] = [];
+  const client = new ConversationRuntimeClient(new HttpRepository('/api', async (input, init) => {
+    const path = String(input).replace('/api/v1', '');
+    const method = init?.method ?? 'GET';
+    const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ path, method, body });
+    if (method === 'GET' && path.endsWith('/interaction')) return Response.json({
+      choices: [{ capability: { reference: { publication_id: id } }, projections: [projection] }],
+    });
+    if (method === 'POST' && path.endsWith('/action-offers')) {
+      if (loseOfferResponse) throw new Error('offer response lost after server commit');
+      return Response.json(offerResponse(body));
+    }
+    if (method === 'POST' && path.endsWith('/confirm')) return Response.json({ id });
+    throw new Error('unexpected request');
+  }));
+  return { client, calls };
+}
+
+it.each(['start', 'reject', 'return', 'claim'] as const)('uses the decoded %s phase projection to prepare empty deferred fields and confirm separately', async phase => {
+  const fields = [{ ...textField, required: false }];
+  const projection = phase === 'start' ? { deployment: { id }, fields } : {
+    task: { id, instance_id: id, revision: 4 }, fields,
+    actions: [{ ...taskView.action!, action: phase, requires_reason: phase !== 'claim' }],
+  };
+  const { client, calls } = phaseProjectionClient(projection);
+  const view = await client.interaction(id, id);
+  expect(view.fields).toEqual(fields);
+  const offer = await client.prepareOffer(id, id, view, {
+    expectedRevision: 2, idempotencyKey: 'phase-' + phase, fields: {}, comment: '请退回重新核对',
+  });
+  expect(offer.request.fields).toEqual({});
+  expect(offer.request.target).toEqual(phase === 'start'
+    ? { kind: 'start', deployment_id: id } : { kind: 'task_action', task_id: id });
+  if (phase !== 'start') expect(offer.request.expected_task_revision).toBe(4);
+  expect(calls.map(call => call.method)).toEqual(['GET', 'POST']);
+  expect(calls[1].body).toEqual(offer.request);
+  expect(calls.some(call => call.path.endsWith('/confirm'))).toBe(false);
+  await client.confirm(offer.id, {
+    offerHash: offer.integrityHash, expectedConversationRevision: offer.conversationRevision,
+    idempotencyKey: 'confirm-phase-' + phase,
+  });
+  expect(calls.map(call => call.path)).toEqual([
+    '/conversations/' + id + '/turns/' + id + '/interaction',
+    '/conversations/' + id + '/turns/' + id + '/action-offers',
+    '/conversation-action-offers/' + id + '/confirm',
+  ]);
+  expect(calls[2].body).toEqual({ offer_hash: offer.integrityHash, expected_conversation_revision: 2,
+    confirmed: true, idempotency_key: 'confirm-phase-' + phase });
+});
+
+it.each(['approve', 'submit', 'complete'] as const)('keeps decoded %s required fields mandatory before preparing an offer', async action => {
+  const { client, calls } = phaseProjectionClient({ task: { id, instance_id: id, revision: 4 },
+    fields: [textField], actions: [{ ...taskView.action!, action, requires_reason: false }] });
+  const view = await client.interaction(id, id);
+  expect(view.fields[0].required).toBe(true);
+  const missing: Record<string, RuntimeValue>[] = [{}, { [id]: null }, { [id]: ' \u001c\u3000 ' }];
+  for (const fields of missing) {
+    await expect(client.prepareOffer(id, id, view, {
+      expectedRevision: 2, idempotencyKey: 'required-' + action, fields,
+    })).rejects.toMatchObject({ code: 'validation' });
+  }
+  expect(calls.map(call => call.method)).toEqual(['GET']);
+  await client.prepareOffer(id, id, view, {
+    expectedRevision: 2, idempotencyKey: 'filled-' + action, fields: { [id]: '已核对' },
+  });
+  expect(calls.map(call => call.method)).toEqual(['GET', 'POST']);
+});
+
+it.each(['reject', 'return'] as const)('still requires the decoded %s reason and rejects an undeclared target with optional fields', async action => {
+  const { client, calls } = phaseProjectionClient({ task: { id, instance_id: id, revision: 4 },
+    fields: [{ ...textField, required: false }], actions: [{ ...taskView.action!, action }] });
+  const view = await client.interaction(id, id);
+  const request = { expectedRevision: 2, idempotencyKey: 'reason-' + action, fields: {} };
+  await expect(client.prepareOffer(id, id, view, request)).rejects.toThrow(/原因/);
+  await expect(client.prepareOffer(id, id, view, { ...request, comment: '原因', targetUserId: id })).rejects.toThrow(/处理人/);
+  expect(calls.map(call => call.method)).toEqual(['GET']);
+});
+
+it('keeps readonly, unknown, type and bounds checks for decoded optional phase fields', async () => {
+  const readonlyId = 'a1100000-0000-4000-8000-000000000002';
+  const fields: RuntimeField[] = [
+    { ...textField, required: false, field_type: 'integer', validation: { ...validation, minimum: 1, maximum: 8 } },
+    { ...textField, id: readonlyId, required: false, readonly: true, value: '保留事实' },
+  ];
+  const { client, calls } = phaseProjectionClient({ deployment: { id }, fields });
+  const view = await client.interaction(id, id);
+  expect(view.fields).toEqual(fields);
+  const invalidInputs: Record<string, RuntimeValue>[] = [{ [id]: '2' }, { [id]: 0 }, { [id]: 9 }, { [readonlyId]: '改写' }, { unknown: '改写' }];
+  for (const invalidFields of invalidInputs) {
+    await expect(client.prepareOffer(id, id, view, { expectedRevision: 2, idempotencyKey: 'invalid-phase', fields: invalidFields })).rejects.toMatchObject({ code: 'validation' });
+  }
+  expect(calls.map(call => call.method)).toEqual(['GET']);
+  const offer = await client.prepareOffer(id, id, view, {
+    expectedRevision: 2, idempotencyKey: 'valid-phase', fields: { [id]: 2 },
+  });
+  expect(offer.request.fields).toEqual({ [id]: 2 });
+  expect(calls).toHaveLength(2);
+});
+
+it('does not prepare a disabled phase action even when its projected fields are optional', async () => {
+  const { client, calls } = phaseProjectionClient({ task: { id, instance_id: id, revision: 4 },
+    fields: [{ ...textField, required: false }], actions: [{ ...taskView.action!, action: 'claim', enabled: false }] });
+  const view = await client.interaction(id, id);
+  await expect(client.prepareOffer(id, id, view, {
+    expectedRevision: 2, idempotencyKey: 'disabled-phase', fields: {},
+  })).rejects.toMatchObject({ code: 'permission' });
+  expect(calls.map(call => call.method)).toEqual(['GET']);
+});
+
+it('does not retry or confirm an unknown optional-field offer after synthetic HTTP response loss', async () => {
+  const { client, calls } = phaseProjectionClient({ deployment: { id }, fields: [{ ...textField, required: false }] }, true);
+  const view = await client.interaction(id, id);
+  await expect(client.prepareOffer(id, id, view, {
+    expectedRevision: 2, idempotencyKey: 'unknown-phase', fields: {},
+  })).rejects.toMatchObject({ code: 'network' });
+  expect(calls.map(call => call.method)).toEqual(['GET', 'POST']);
+  expect(calls[1].body).toMatchObject({ idempotency_key: 'unknown-phase', fields: {} });
+  expect(calls.some(call => call.path.endsWith('/confirm'))).toBe(false);
 });

@@ -8,6 +8,7 @@ from .diagnostics import RuntimeDiagnosticRepository
 from .domain import BusinessInstance, FieldValue, RuntimeConflict, WorkflowDeployment
 from .event_order import causal_order
 from .failures import classify_failure
+from .fields import start_required_ids
 from .query_models import (
     DeploymentOption,
     DeploymentPage,
@@ -134,7 +135,10 @@ class RuntimeQueries:
             return StartInteraction(
                 deployment=self.deployment_option(deployment),
                 fields=self.fields(
-                    blueprint, {}, editable_ids=frozenset(f.id for f in blueprint.fields)
+                    blueprint,
+                    {},
+                    editable_ids=frozenset(f.id for f in blueprint.fields),
+                    required_ids=start_required_ids(blueprint),
                 ),
             )
 
@@ -296,6 +300,7 @@ class RuntimeQueries:
         *,
         node_id: str | None = None,
         editable_ids: frozenset[UUID] = frozenset(),
+        required_ids: frozenset[str] | None = None,
     ) -> tuple[RuntimeField, ...]:
         by_id = {field.id: field for field in blueprint.fields}
         return tuple(
@@ -304,7 +309,9 @@ class RuntimeQueries:
                 label=ui.label,
                 section=ui.section,
                 field_type=by_id[ui.field_id].field_type,
-                required=by_id[ui.field_id].required,
+                required=by_id[ui.field_id].required
+                if required_ids is None
+                else str(ui.field_id) in required_ids,
                 readonly=not (
                     ui.editable
                     and ui.field_id in editable_ids

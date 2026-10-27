@@ -9,7 +9,11 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
-from agent_platform_api.runtime.fields import validate_fields
+from agent_platform_api.runtime.fields import (
+    phase_required_ids,
+    start_required_ids,
+    validate_fields,
+)
 from agent_platform_api.runtime.query_models import StartInteraction, TaskInteraction
 
 from .action_confirmation_domain import (
@@ -278,8 +282,28 @@ class ConversationActions:
             reference.business_id, reference.business_version_id
         )
         values = request.fields
+        required_ids: frozenset[str] | None = start_required_ids(version.blueprint)
         if isinstance(request, TaskActionPreparation) and isinstance(interaction, TaskInteraction):
             instance = self.projections.queries.human.runtime.instance(interaction.task.instance_id)
             values = {**instance.fields, **request.fields}
-        validate_fields(version.blueprint.fields, values)
+            runtime = version.blueprint.runtime_definition
+            required_ids = None
+            if runtime is not None and interaction.actions:
+                definition = next(
+                    (
+                        task for task in runtime.human_tasks
+                        if task.node_id == interaction.task.node_id
+                    ),
+                    None,
+                )
+                if definition is not None:
+                    required_ids = phase_required_ids(
+                        version.blueprint,
+                        definition.editable_field_ids,
+                        interaction.actions[0].action,
+                    )
+        if required_ids is None:
+            validate_fields(version.blueprint.fields, values)
+        else:
+            validate_fields(version.blueprint.fields, values, required_ids=required_ids)
         return conversation, response, reference, snapshot_hash(interaction.model_dump(mode="json"))

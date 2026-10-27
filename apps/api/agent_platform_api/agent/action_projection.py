@@ -15,6 +15,8 @@ from agent_platform_api.authorization.domain import (
 )
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.events.context import event_context
+from agent_platform_api.runtime.domain import RuntimeConflict
+from agent_platform_api.runtime.fields import phase_required_ids
 from agent_platform_api.runtime.queries import RuntimeQueries
 from agent_platform_api.runtime.query_models import StartInteraction, TaskInteraction
 
@@ -121,7 +123,35 @@ class BusinessActionProjection:
                 )
                 if action is None or not action.enabled:
                     raise PublicationError("action_not_available")
-                interaction = task_interaction.model_copy(update={"actions": (action,)})
+                blueprint = self.queries.human.versions.version(business_id, version_id).blueprint
+                definition = (
+                    next(
+                        (
+                            node
+                            for node in blueprint.runtime_definition.human_tasks
+                            if node.node_id == task_interaction.task.node_id
+                        ),
+                        None,
+                    )
+                    if blueprint.runtime_definition is not None
+                    else None
+                )
+                if definition is None:
+                    raise RuntimeConflict("task_node_not_configured")
+                required_ids = phase_required_ids(
+                    blueprint, definition.editable_field_ids, action.action
+                )
+                interaction = task_interaction.model_copy(
+                    update={
+                        "actions": (action,),
+                        "fields": tuple(
+                            field.model_copy(update={"required": str(field.id) in required_ids})
+                            if required_ids is not None
+                            else field
+                            for field in task_interaction.fields
+                        ),
+                    }
+                )
             fields = frozenset(candidate.declaration.input_fields)
             if candidate.declaration.output_fields or not fields <= {
                 field.id for field in interaction.fields

@@ -23,7 +23,7 @@ from .domain import (
     RuntimeConflict,
     RuntimeValidationError,
 )
-from .fields import validate_fields
+from .fields import phase_required_ids, validate_fields
 from .rules import evaluate_rule
 from .task_commands import TaskCommand, TaskCommandRepository
 from .task_lifecycle import OPEN, actor_relations, plan_action
@@ -275,7 +275,13 @@ class TaskActionService:
         }:
             raise RuntimeValidationError("field_not_editable_at_node")
         fields = {**instance.fields, **request.fields}
-        validate_fields(blueprint.fields, fields)
+        required_ids = phase_required_ids(
+            blueprint, definition.editable_field_ids, request.action
+        )
+        if required_ids is None:
+            validate_fields(blueprint.fields, fields)
+        else:
+            validate_fields(blueprint.fields, fields, required_ids=required_ids)
         node = next(n for n in blueprint.workflow.nodes if n.id == task.node_id)
         by_id = {rule.id: rule for rule in blueprint.rules}
         for rule_id, values in (
