@@ -161,8 +161,9 @@ disposable test database and uses RESTRICT, never cross-schema CASCADE.
   typed/required values and client-supplied external authoritative fields return controlled 422.
   A required field listed in any human task `editable_field_ids` may be absent at start.
   `submit`, `approve` and `complete` require the required fields in that node's
-  `editable_field_ids`. `reject`, `return` and `claim` do not fail because those node fields
-  are empty. Supplied values still follow the existing type, bounds and source checks.
+  `editable_field_ids`. `reject` and `return` require only the start-required fields, so missing
+  fields owned by any human task cannot block early rejection or return. `claim` requires no
+  field values. Supplied values still follow the existing type, bounds and source checks.
   File input requires an attachment capability not yet implemented; it is not silently accepted.
 - `GET /v1/business-instances/{id}` requires current exact Business/Version `business_resource / read`
   in TEST, using the stable instance ID as resource selector and the stored applicant as owner.
@@ -255,6 +256,11 @@ the node's declared field set and PlatformOwned source. Rules needing submitted 
 set `requires_input`; submission still validates all fields and rules. Target choices reuse current
 server eligibility and lifecycle checks. Projection creates no command, event, assignment or grant.
 Disabled choices carry safe classified reasons. No UI condition replaces final command validation.
+
+Start interaction `required` flags use the start-phase rule above. A published Business Action
+projection with one selected task action uses that action's phase-required set. General task/detail
+projections retain definition metadata. These contextual flags do not rewrite the pinned Blueprint,
+change readonly/source/authority checks, or replace the separate Human confirmation.
 
 Timeline queries reject more than 10,000 events explicitly rather than presenting a truncated
 history as complete. Recorded causal parents precede their effects, including identical timestamps
