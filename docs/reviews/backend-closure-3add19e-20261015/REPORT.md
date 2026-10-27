@@ -76,8 +76,8 @@ TEST→PROD 同一不可变版本与回滚路由无法演示。
 这是代码明示设计，符合 `contracts/conversation-action.v1.md` “重试先复核当前权限、失败即关闭”。
 剩余仅为 F1c 所列 PG 时序回归（预留后/完成后/撤权/改 hash-key）。
 
-**B13 Worker 首错停批。** `agent/runtime_worker.py:66`、`analyst/worker.py:81`。行为在
-`contracts/conversation.v1.md:148–149`、`contracts/business-analyst.v1.md:72–73` 明载；修改需契约 CR。
+**B13 Worker 首错停批。** 2026-10-27 批准 CR-BC-B13 方案 1：领域拒绝隔离该条并继续，
+基础设施错误仍停批。无持久终态，也不自动重试。
 
 **B14 全新安装迁移清单不可复现。** `tools/local_acceptance/migrate.py` 固定 64 个文件止于 0065；
 目标库另经单独审批应用 0069/0070/0071/0072。**本轮已修复**（见第 4 节）。
@@ -156,8 +156,8 @@ Real Integration Pending 或 Human Visual Approval Pending。
   A1+A2+A3 批准，实施未完成；完整工作日历受 CR-S6-C5-002 资格阻塞，非日历子集可按既有批准实施。
 - **B06：** 知识引擎准入（GATE-DEP-01）。
 - **B07/B08 剩余：** 带凭据外部源的密钥传递设计；事件投递订阅范围由操作者确认后启动。
-- **B13：** 提案 [CR-BC-B13](../../tasks/CR-BC-B13-worker-fairness-20261015.md)（PROPOSED）。实际风险是
-  占用前被拒绝的 Turn 停在队首，使后续请求被永久阻塞。
+- **B13：** [CR-BC-B13](../../tasks/CR-BC-B13-worker-fairness-20261015.md) 方案 1 已于 2026-10-27 批准。
+  占用前的领域拒绝不再停住同批后续请求；持久终态仍留待后续 CR。
 - **B15/B16：** 已经授权接管完成；Key 明文查看实际启用另需决定。
 - **B18/B19：** 型号预检语义与 node 测试环境；固定 TEST 管理员计划是否授予 3 个新增动作。
 - **B09–B11：** S7/渠道/交付编排为独立阶段。

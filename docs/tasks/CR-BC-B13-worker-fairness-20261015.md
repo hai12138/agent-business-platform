@@ -1,6 +1,6 @@
 # CR-BC-B13 — Worker 批处理公平性
 
-状态：**PROPOSED；未实施**。2026-10-15。来源：
+状态：**APPROVED 方案 1（2026-10-27）。方案 2 不在本次。** Human 原文：「批准 CR-BC-B13」。来源：
 [后端链路审核 B13](../reviews/backend-closure-3add19e-20261015/REPORT.md)。
 本文只是提案，不授权修改契约或代码。
 

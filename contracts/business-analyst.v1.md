@@ -122,7 +122,9 @@ propose authority before claiming and again before completing. HTTP accepts inpu
 202; it neither calls the model inside authentication middleware nor exposes a worker endpoint.
 
 Completed, cancelled, failed, generating and archived work is not automatically requeued.
-A failed batch stops at its first error; remaining durable requests are preserved. Trusted
+A domain rejection (`AnalystError` or `AccessDeniedError`) records that Turn by id and status
+and continues the same round after it. A database or connection error still stops the batch.
+Remaining durable requests are preserved. Trusted
 operator scheduling and explicit model wiring are separate from the public API. This polling
 seam does not provide automatic recovery for interrupted generating claims.
 

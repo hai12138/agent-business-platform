@@ -9,6 +9,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
 from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.batch_isolation import IsolatedBatch, run_round
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
@@ -78,11 +79,17 @@ class AnalystGenerationWorker(AnalystWorkerAuthority):
         self.directory, self.authorization = directory, authorization
         self.model, self.environment = model, environment
 
-    def run_once(self, limit: int = 100) -> tuple[StoredAnalystTurn, ...]:
+    def run_once(self, limit: int = 100) -> IsolatedBatch:
         """Poll committed requests outside HTTP/event-delivery transactions."""
         require_standalone_dispatch()
-        pending = self.service.repository.pending(limit)
-        return tuple(self.run(turn.conversation_id, turn.id) for turn in pending)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise AnalystError("analyst_invalid_delivery_limit")
+        return run_round(
+            self.service.repository.pending,
+            lambda turn: self.run(turn.conversation_id, turn.id),
+            (AnalystError, AccessDeniedError),
+            limit,
+        )
 
     def run(self, conversation_id: UUID, turn_id: UUID) -> StoredAnalystTurn:
         require_standalone_dispatch()
