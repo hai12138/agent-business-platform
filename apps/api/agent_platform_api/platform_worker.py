@@ -1,9 +1,10 @@
-"""Standard platform worker. Conversation and Analyst loops only; no Gateway or provider."""
+"""Standard platform worker. Registered local delivery runs only when explicitly enabled."""
 
 import argparse
 import os
 import time
 from collections.abc import Sequence
+from typing import Protocol
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from agent_platform_api.analyst.domain import (
 from agent_platform_api.analyst.model import AnalystModelPort
 from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.batch_isolation import IsolatedBatch
+from agent_platform_api.events.delivery import Delivery
 from agent_platform_api.main import create_production_app
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
@@ -39,17 +41,31 @@ class _UnconfiguredAnalystWorker(AnalystGenerationWorker):
         raise AnalystError("analyst_model_not_configured")
 
 
+class DeliveryLoop(Protocol):
+    """One explicit local-delivery round. No new consumer is registered here."""
+
+    def run_once(self, limit: int = 100) -> Sequence[Delivery]: ...
+
+
 class PlatformWorker:
     """One round of the accepted loops. An infrastructure error stops the round."""
 
     def __init__(
-        self, conversation: ConversationRuntimeWorker, analyst: AnalystGenerationWorker
+        self,
+        conversation: ConversationRuntimeWorker,
+        analyst: AnalystGenerationWorker,
+        delivery: DeliveryLoop | None = None,
     ) -> None:
-        self.conversation, self.analyst = conversation, analyst
+        self.conversation, self.analyst, self.delivery = conversation, analyst, delivery
+        self.deliveries: tuple[Delivery, ...] = ()
 
     def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
+        self.deliveries = ()
         conversation = self.conversation.run_once(limit)
-        return conversation, self.analyst.run_once(limit)
+        analyst = self.analyst.run_once(limit)
+        if self.delivery is not None:
+            self.deliveries = tuple(self.delivery.run_once(limit))
+        return conversation, analyst
 
 
 def create_worker_app() -> FastAPI:
@@ -63,7 +79,7 @@ def create_worker_app() -> FastAPI:
     )
 
 
-def build_worker(application: FastAPI) -> PlatformWorker:
+def build_worker(application: FastAPI, delivery: DeliveryLoop | None = None) -> PlatformWorker:
     state = application.state
     access = state.access_application
     if not isinstance(state.agent_runtime_services.worker, ConversationRuntimeWorker):
@@ -79,7 +95,26 @@ def build_worker(application: FastAPI) -> PlatformWorker:
             model,
             environment=access.environment,
         ),
+        delivery,
     )
+
+
+def event_subscriptions() -> tuple[UUID, ...]:
+    """Explicit subscription ids. Delivery stays off unless the operator enables it."""
+    parts = tuple(
+        piece.strip()
+        for piece in os.environ.get("PLATFORM_EVENT_SUBSCRIPTIONS", "").split(",")
+        if piece.strip()
+    )
+    if not 1 <= len(parts) <= 32:
+        raise ValueError("platform_worker_not_enabled")
+    try:
+        identifiers = tuple(UUID(piece) for piece in parts)
+    except ValueError:
+        raise ValueError("platform_worker_not_enabled") from None
+    if len(set(identifiers)) != len(identifiers):
+        raise ValueError("platform_worker_not_enabled")
+    return identifiers
 
 
 def _report(name: str, batch: IsolatedBatch[object]) -> None:
@@ -99,11 +134,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     try:
         application = create_worker_app()
-        worker = build_worker(application)
+        delivery = None
+        if os.environ.get("PLATFORM_EVENT_DELIVERY") == "enabled":
+            from agent_platform_api.events.worker import build_installed_delivery
+
+            delivery = build_installed_delivery(
+                os.environ["PLATFORM_DATABASE_URL"], event_subscriptions()
+            )
+        worker = build_worker(application, delivery)
         while True:
             conversation, analyst = worker.run_once(args.limit)
             _report("conversation", conversation)
             _report("analyst", analyst)
+            if delivery is not None:
+                completed = sum(item.state == "delivered" for item in worker.deliveries)
+                print(f"delivery completed={completed}", flush=True)
             if not args.poll:
                 return 0
             time.sleep(1)

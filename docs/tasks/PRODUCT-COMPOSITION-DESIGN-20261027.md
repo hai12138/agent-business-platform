@@ -62,7 +62,9 @@ macOS 上的 Gateway：
 2. Gateway 由产品配置启动，去掉对私有 launcher 的依赖。`PLATFORM_GATEWAY=enabled` 时，
    `platform_gateway.py` 使用操作者给出的 Node、已固定制品、绑定、回环回调和状态目录。
    子进程只拿到两条互不相同的密钥。本卡不把 Gateway 放进 API，也不改现场私有 launcher。
-3. 把已经登记的 Outbox 消费者放进同一工人进程。
+3. 把已经登记的 Outbox 消费者放进同一工人进程。只复用 `EventJournalConsumer` 和
+   `ModelMetadataConsumer`。`PLATFORM_EVENT_DELIVERY=enabled` 且给出不重复订阅时才跑；
+   未启用时平台工人不构造投递。未验收的后续投递仍不打开。
 4. 健康检查汇总。
 
 角色泳道仍是应用行为，不单开进程。不重复 K00 的题卡和输出上限验收。
@@ -106,3 +108,17 @@ SIGTERM/SIGINT、启动失败及异常退出均执行有界清理；首行读取
 本次 POSIX 进程/锁验证在 macOS 的既有合格路径执行，不宣称新增 Windows 或原生 macOS 制品验收。
 回调可使用明确标记的合成传输；独立一次性 Flowable/PG 观察和清理证据不得省略。
 不扩展业务执行、供应商、Outbox、健康汇总或现场切换；原门禁与精确提交独立审查通过后合入并停止。
+
+## T2.3 审查修复边界（2026-10-28）
+
+Human 要求修复完成数误报与真实装配证据缺口，再按原门禁及独立审查合入。
+平台工人的完成数仅统计本轮 `delivered`，`retry` / `dead` 及其他未完成状态不计成功；
+每轮结果独立，不改变既有失败记录、重试、顺序或去重语义。
+
+集成测试通过真实产品模块启动完整装配和 SQL 仓储，只使用既有
+`EventJournalConsumer` 与 `ModelMetadataConsumer`。一次性平台 PostgreSQL 验证默认关闭、
+显式选择消费、重启去重、未选订阅和不可变事实保留，以及真实失败状态与输出一致。
+Flowable 使用独立 PostgreSQL，仅通过公开健康接口观察版本和可用性；
+保存自有容器、卷、网络的身份和清理证明，不读取引擎私表，不写入工作流。
+该证据不扩展 `OUTBOX-follow-up.md` 的剩余消费者、回调和工作流续行验收。
+合并最新发布线后按精确提交重跑原门禁并独立审查，合入后停止；不部署现场或开始健康汇总。
