@@ -1,6 +1,6 @@
 # CR-S6-ANALYST-AUTONOMY-A5-UI — Frozen UI Rules extension for A5 (TEST)
 
-Status: **APPROVED U1+U2（2026-10-28）。** Human：「接下来请完成K03的全部需求」。U3 不采用。
+Status: **APPROVED U1+U2（2026-10-28）。** Human：「接下来请完成K03的全部需求」。2026-10-28 再次明确授权修复 K03 审查问题、补齐本 CR 交互和真实回归/浏览器测试，原门禁及独审通过后合入。U3 不采用。
 本批准只覆盖下面两个既有上下文入口，不新增页面、路由、侧栏或 Figma。
 它来自
 [`CR-S6-ANALYST-AUTONOMY-001`](CR-S6-ANALYST-AUTONOMY-001.md) 在
@@ -12,7 +12,7 @@ After A1–A4b a sound Draft can be frozen from the Analyst/Designer page, but t
 the TEST chain still need out-of-band API calls:
 
 1. **TEST workflow deployment.** `POST /v1/workflow-deployments` (`DeployRequest`
-   `{business_id, version_id, idempotency_key}`, 202 + `CommandView`; platform action
+   `{business_id, version_id, environment: "TEST", idempotency_key}`, 202 + `CommandView`; platform action
    `workflow_deployment:deploy`) exists. The Web reads deployments (`/workflow-deployments`
    list in `RealRuntimeTest`, `RealBusinessPublication`), but nothing creates one. The
    Release workspace's `创建 TEST 部署` (P17) deploys an **Agent Version**, a different object.
@@ -87,4 +87,4 @@ for the `FROZEN_UI_RULES.md` / `UI_BASELINE.md` addition.
 ## After approval
 
 Add the approved P0 paragraph to `docs/baseline/FROZEN_UI_RULES.md` (pattern of CR-S2-001)
-and the owning `UI_BASELINE.md` note, then implement on `codex/analyst-autonomy-20261016`.
+and the owning `UI_BASELINE.md` note, then implement in the authorized K03 task branch.

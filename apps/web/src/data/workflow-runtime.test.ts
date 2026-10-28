@@ -94,5 +94,5 @@ it('posts one TEST workflow deployment for the exact frozen version',async()=>{
   return Response.json({...receipt,kind:'deploy',business_id:instance,version_id:cursor,key:'deploy-once'});
  }));
  expect((await repository.deploy(instance,cursor,'deploy-once')).state).toBe('pending');
- expect(writes).toEqual([{business_id:instance,version_id:cursor,idempotency_key:'deploy-once'}]);
+ expect(writes).toEqual([{business_id:instance,version_id:cursor,environment:'TEST',idempotency_key:'deploy-once'}]);
 });

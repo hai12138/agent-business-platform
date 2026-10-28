@@ -9,6 +9,22 @@ const observation = (change: Partial<ProductObservation> = {}): ProductObservati
 });
 
 describe('frozen product observation contract', () => {
+  it('keeps K03 actions in their approved contexts and unresolved deployments read-only', () => {
+    const deploy = { role: 'button', name: '部署到测试环境', disabled: false };
+    for (const path of ['/businesses/biz1/designer', '/businesses/biz1/versions']) {
+      expect(auditProductObservation(observation({ path, text: 'Frozen 版本，可部署', controls: [deploy] }))).toEqual([]);
+      expect(auditProductObservation(observation({ path, text: '部署结果待核对', controls: [deploy] })).map(item => item.rule)).toContain('K03-UNKNOWN');
+      expect(auditProductObservation(observation({ path, text: '部署结果待核对', controls: [{ ...deploy, disabled: true }, { role: 'button', name: '读取部署状态', disabled: false }] }))).toEqual([]);
+    }
+    for (const path of ['/releases', '/agents/agent1/builder', '/businesses']) {
+      expect(auditProductObservation(observation({ path, controls: [deploy] })).map(item => item.rule)).toContain('K03-CONTEXT');
+    }
+    for (const name of ['编辑业务能力权限', '保存能力权限']) {
+      const controls = [{ role: 'button', name, disabled: false }];
+      expect(auditProductObservation(observation({ path: '/security/business-roles', controls }))).toEqual([]);
+      expect(auditProductObservation(observation({ path: '/security/platform-roles', controls })).map(item => item.rule)).toContain('K03-CONTEXT');
+    }
+  });
   it('rejects template and invented API-console actions, but permits independent Business derivation', () => {
     for (const name of ['从业务模板创建', '导入模板', '模板市场', '用户 API 控制台', '交互预览场景']) {
       expect(auditProductObservation(observation({ path: '/businesses', controls: [{ role: 'button', name, disabled: false }] })).length, name).toBeGreaterThan(0);

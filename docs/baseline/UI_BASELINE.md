@@ -197,3 +197,23 @@ explicit confirm use existing resource/binding routes. No creation, default choi
 Preserve layout, routes, navigation and other resource flows. Current authority/revision, denied/empty/
 stale states, unknown-write locks and identity/Business late-response isolation remain; same-Human
 renewal preserves local selection. This is an approved UI exception, not Figma edit or visual acceptance.
+
+## Approved K03 TEST authoring controls — 2026-10-28
+
+[CR-S6-ANALYST-AUTONOMY-A5-UI U1+U2](../tasks/CR-S6-ANALYST-AUTONOMY-A5-UI.md)
+permits the existing Frozen-result deployment action and Business Role policy section. The Human
+explicitly authorized completing these interactions and their regression/browser qualification.
+No new route, navigation, Figma board, permission action or public contract is introduced.
+
+The Frozen result binds the exact Business/version and displays the current executable check only
+when its Draft revision matches; otherwise deploy-time compilation of that Frozen version decides.
+One TEST request retains its intent; pending/dispatching/unknown states recover through authorized
+command/deployment reads, never automatic POST replay. Missing command identity stays unresolved,
+not presumed failed or safe to resend. The deployment hint uses the existing Business selector.
+
+Business Role detail lists current BUSINESS policies. The bounded query/action editor preserves
+other rules, binds the observed policy version, retains draft/base/latest on conflict and requires
+an explicit new baseline selection. Saved results are itemized. Unknown writes stay locked until
+read-only evidence verifies the exact next revision and submitted rules; later revisions do not
+prove the original outcome. Identity changes isolate results; same-Human renewal preserves intent.
+Browser, keyboard and screenshot evidence remains separate from Human visual approval.

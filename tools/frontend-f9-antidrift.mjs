@@ -229,13 +229,16 @@ function verify(view, { shell = true } = {}) {
 
 async function selfTest(page) {
   // Deliberately invalid synthetic HTML, not a DOM mutation in the application.
-  await page.call('Page.navigate', { url: 'data:text/html;charset=utf-8,' + encodeURIComponent('<h1>Guard negative fixture</h1><button>新增知识需求</button><button>从业务模板创建</button><p>完成度 82%</p><button>编辑 Workflow</button><button onclick="this.textContent=\'Clicked\'">Probe click</button>') });
+  await page.call('Page.navigate', { url: 'data:text/html;charset=utf-8,' + encodeURIComponent('<h1>Guard negative fixture</h1><button>新增知识需求</button><button>从业务模板创建</button><p>完成度 82%</p><button>编辑 Workflow</button><button>部署到测试环境</button><button>编辑业务能力权限</button><p>部署结果待核对</p><button onclick="this.textContent=\'Clicked\'">Probe click</button>') });
   await until(async () => (await page.observe()).heading === 'Guard negative fixture', 'negative fixture');
   const observation = await page.observe();
   const rules = auditProductObservation({ ...observation, path: '/resources/requirements' }).map(item => item.rule);
   assert(rules.includes('UI-01') && rules.includes('UI-02'), 'Visible invalid CTA must be rejected.');
   assert(auditProductObservation({ ...observation, path: '/dashboard' }).some(item => item.rule === 'UI-03'));
   assert(auditProductObservation({ ...observation, path: '/agents/agent1/builder' }).some(item => item.rule === 'UI-07'));
+  assert(auditProductObservation({ ...observation, path: '/releases' }).some(item => item.rule === 'K03-CONTEXT'));
+  assert(auditProductObservation({ ...observation, path: '/businesses/synthetic/designer' }).some(item => item.rule === 'K03-UNKNOWN'));
+  assert(auditProductObservation({ ...observation, path: '/security/platform-roles' }).some(item => item.rule === 'K03-CONTEXT'));
   await page.click('Probe click');
   assert((await page.observe()).controls.some(control => control.name === 'Clicked'), 'Native CDP click must change visible state.');
   await page.snapshot('negative-fixture-rejected');
