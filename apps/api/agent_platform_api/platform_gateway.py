@@ -4,12 +4,15 @@ import json
 import os
 import re
 import select
+import signal
 import stat
 import subprocess
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import FrameType
 from urllib.parse import urlsplit
 
 _KEY = re.compile(r"^[0-9a-f]{64}$")
@@ -23,13 +26,15 @@ class GatewayStart:
 
     def __init__(
         self, process: subprocess.Popen[str], port: int, resources: ExitStack | None = None,
+        *, process_group: bool = False,
     ) -> None:
         self.process, self.port = process, port
         self._resources = resources
+        self._process_group = process_group
 
     def close(self) -> None:
         # Never release STATE while the owned process may still be writing its journal.
-        _stop(self.process)
+        _stop(self.process, group=self._process_group)
         if self.process.stdout is not None:
             self.process.stdout.close()
         if self._resources is not None:
@@ -159,23 +164,61 @@ def _write_configuration(directory: Path, body: Mapping[str, object]) -> Path:
     return destination
 
 
-def _stop(process: subprocess.Popen[str]) -> None:
-    if process.poll() is None:
-        process.terminate()
+class _StopRequested(Exception):
+    """A wrapper signal requests normal shutdown without an asynchronous exception."""
+
+
+def _stop(process: subprocess.Popen[str], *, group: bool = False) -> None:
+    def send(value: signal.Signals) -> None:
         try:
-            process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=2)
+            if group:
+                os.killpg(process.pid, value)
+            elif process.poll() is None:
+                process.send_signal(value)
+        except ProcessLookupError:
+            pass
 
-
-def _read_port(process: subprocess.Popen[str], timeout: float) -> int:
-    stream = process.stdout
-    if stream is None or not select.select([stream], [], [], timeout)[0]:
-        raise ValueError("platform_gateway_unavailable")
+    send(signal.SIGTERM)
     try:
-        reported = json.loads(stream.readline())
-    except json.JSONDecodeError:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        send(signal.SIGKILL)
+        process.wait(timeout=2)
+    if group:
+        # The session was created by this launcher; reap any surviving owned workers too.
+        send(signal.SIGKILL)
+
+
+def _read_port(
+    process: subprocess.Popen[str], timeout: float, stopping: Callable[[], bool] | None = None,
+) -> int:
+    stream = process.stdout
+    if stream is None:
+        raise ValueError("platform_gateway_unavailable")
+    descriptor, deadline, data = stream.fileno(), time.monotonic() + timeout, b""
+    blocking = os.get_blocking(descriptor)
+    os.set_blocking(descriptor, False)
+    try:
+        while b"\n" not in data:
+            if stopping is not None and stopping():
+                raise _StopRequested
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("platform_gateway_unavailable")
+            if not select.select([descriptor], [], [], min(remaining, 0.1))[0]:
+                continue
+            try:
+                chunk = os.read(descriptor, 1025 - len(data))
+            except BlockingIOError:
+                continue
+            data += chunk
+            if not chunk or len(data) > 1024:
+                raise ValueError("platform_gateway_unavailable")
+    finally:
+        os.set_blocking(descriptor, blocking)
+    try:
+        reported = json.loads(data.split(b"\n", 1)[0])
+    except ValueError:
         raise ValueError("platform_gateway_unavailable") from None
     port = reported.get("port") if type(reported) is dict else None
     if type(port) is not int or not 1 <= port <= 65535 or set(reported) != {"port"}:
@@ -183,8 +226,10 @@ def _read_port(process: subprocess.Popen[str], timeout: float) -> int:
     return port
 
 
-def start_gateway() -> GatewayStart:
+def start_gateway(stopping: Callable[[], bool] | None = None) -> GatewayStart:
     """Spawn the operator's pinned artifact. The child receives only its two keys."""
+    if stopping is not None and stopping():
+        raise _StopRequested
     node, artifact = _file("PLATFORM_GATEWAY_NODE"), _file("PLATFORM_GATEWAY_ARTIFACT")
     state = _directory("PLATFORM_GATEWAY_STATE")
     bindings = _bindings(_file("PLATFORM_GATEWAY_BINDINGS"))
@@ -197,6 +242,8 @@ def start_gateway() -> GatewayStart:
         resources.callback(os.close, descriptor)
         run = Path(resources.enter_context(TemporaryDirectory(prefix=".launcher-", dir=state)))
         configuration = _write_configuration(run, _configuration(bindings, callback))
+        if stopping is not None and stopping():
+            raise _StopRequested
         process = subprocess.Popen(
             [str(node), str(artifact), "0", str(configuration), str(state)],
             cwd=run,
@@ -208,15 +255,15 @@ def start_gateway() -> GatewayStart:
             start_new_session=True,
             pass_fds=(descriptor,),
         )
-        port = _read_port(process, 5)
+        port = _read_port(process, 5, stopping)
     except BaseException:
         if process is not None:
-            _stop(process)
+            _stop(process, group=True)
             if process.stdout is not None:
                 process.stdout.close()
         resources.close()
         raise
-    return GatewayStart(process, port, resources)
+    return GatewayStart(process, port, resources, process_group=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -226,18 +273,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     if os.environ.get("PLATFORM_GATEWAY") != "enabled":
         print("FAIL: platform gateway not enabled", flush=True)
         return 1
+    stopping, outcome = False, 1
+    started = None
+    previous = {}
+
+    def stop_requested(_number: int, _frame: FrameType | None) -> None:
+        nonlocal stopping
+        stopping = True
+
     try:
-        started = start_gateway()
+        for number in (signal.SIGTERM, signal.SIGINT):
+            previous[number] = signal.signal(number, stop_requested)
+        started = start_gateway(lambda: stopping)
+        print(f"gateway port={started.port}", flush=True)
+        while not stopping:
+            try:
+                outcome = 0 if started.process.wait(timeout=0.1) == 0 else 1
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if stopping:
+            outcome = 0
+    except (_StopRequested, KeyboardInterrupt):
+        outcome = 0
     except Exception:
         print("FAIL: platform gateway unavailable", flush=True)
-        return 1
-    print(f"gateway port={started.port}", flush=True)
-    try:
-        return 0 if started.process.wait() == 0 else 1
-    except KeyboardInterrupt:
-        return 0
     finally:
-        started.close()
+        try:
+            if started is not None:
+                started.close()
+        except Exception:
+            outcome = 1
+            print("FAIL: platform gateway unavailable", flush=True)
+        finally:
+            for number, handler in previous.items():
+                signal.signal(number, handler)
+    return outcome
 
 
 if __name__ == "__main__":
