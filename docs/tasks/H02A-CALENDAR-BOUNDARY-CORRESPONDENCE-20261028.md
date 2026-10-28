@@ -17,8 +17,12 @@ contains `opening-hours/build.rs`. With `auto-country`, that script writes
 at `Compression::best()`. The constant is `include_bytes!` of
 `data/boundaries60x30.ser` in country-boundaries 1.2.0.
 
-The crate archive and the notice copy are the same file: 302,177 bytes, SHA-256
+The `data/boundaries60x30.ser` member in the crate archive and its notice copy are
+byte-identical: 302,177 bytes, SHA-256
 `aaab80c67007f7881bfa7f9758a83c3e28b1fde381f66f43f2d64fb3786f36a4`.
+The containing `country-boundaries-1.2.0.crate` archive is a separate artifact:
+761,644 bytes, SHA-256
+`8a949524fd9d83cd48e5046cd6212c1e533477d376b82570b6c0bcc4c6775625`.
 
 Both official wheels were checked without executing them:
 
