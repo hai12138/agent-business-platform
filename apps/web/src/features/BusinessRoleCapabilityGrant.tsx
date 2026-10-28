@@ -140,7 +140,7 @@ export function BusinessRoleCapabilityGrant({ role, onClose, onSaved }: { role: 
   return <Modal open title="业务能力权限" width={1000} dismissible={!busy} onClose={close} footer={<Button variant="secondary" disabled={busy} onClick={close}>关闭</Button>}>
     <div className="stack">
       <p>{role.name} · {role.id}</p>
-      <Alert>只追加一条精确业务版本的 TEST 查询或操作许可。其余完整规则保持原值；角色名称、成员关系和策略保存不等于业务执行获准。</Alert>
+      <Alert>只追加一条精确业务版本的测试环境查询或操作许可。其余完整规则保持原值；角色名称、成员关系和策略保存不等于业务执行获准。</Alert>
       {notice && <Alert tone={receipt ? 'green' : 'amber'}>{notice}</Alert>}
       {paused && <Alert tone="amber">会话暂不可用或身份已改变；保存已停止，普通输入保留在本页。</Alert>}
       {loading ? <Skeleton/> : review && <>

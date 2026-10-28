@@ -92,7 +92,7 @@ export class BusinessRolePolicyService {
   propose(review: BusinessPolicyReview, addition: PolicyInput): PolicyInput[] {
     const rule = businessCapabilityInput(addition.action, addition.business_id ?? '', addition.business_version_id ?? '',
       addition.resource_ids[0] ?? '', review.catalog);
-    if (ruleKey(rule) !== ruleKey(addition)) throw new DataError('validation', '新增规则必须是精确业务版本、精确能力的 TEST 许可。');
+    if (ruleKey(rule) !== ruleKey(addition)) throw new DataError('validation', '新增规则必须是精确业务版本、精确能力的测试环境许可。');
     const existing = businessPolicyInputs(review.snapshot);
     if (existing.some(item => ruleKey(item) === ruleKey(rule))) throw new DataError('validation', '此精确规则已存在，无需再次追加。');
     return freeze([...existing, rule]);

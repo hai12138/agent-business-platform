@@ -28,7 +28,7 @@ export function WorkflowDeploySession(target:WorkflowDeploymentTarget){
  const blocked=state.busy||!state.loaded||state.phase!=='idle'||!!state.intent;
  return <section className="stack spaced" aria-label="冻结版本测试部署">
   {check?<Alert tone={matching&&!check.executable?'amber':'blue'}>{matching?(check.executable?'当前修订可部署；实际部署仍需通过服务端编译与当前授权。':'当前修订不可部署：'+(check.problem??'可执行性未通过。')):'当前草稿与该冻结版本修订不同；以冻结版本部署时编译结果为准。'}</Alert>:state.checkError?<Alert tone="amber">{state.checkError}</Alert>:<p role="status">正在读取当前修订可执行性…</p>}
-  <p>固定版本：<span className="formal-code">{target.versionId}</span> · 修订 {target.revision} · TEST</p>
+  <p>固定版本：<span className="formal-code">{target.versionId}</span> · 修订 {target.revision} · 测试环境</p>
   <div className="actions"><Button variant="secondary" busy={state.busy&&state.phase==='submitting'} disabled={blocked} onClick={()=>void controller.submit()}>部署到测试环境</Button>
    {state.intent&&<Button variant="secondary" busy={state.busy&&state.phase!=='submitting'} disabled={state.busy} onClick={()=>void controller.refresh()}>读取部署结果</Button>}
    {state.phase==='blocked'&&!state.intent&&<Button variant="secondary" disabled={state.busy} onClick={()=>void controller.open()}>重新核验部署条件</Button>}
