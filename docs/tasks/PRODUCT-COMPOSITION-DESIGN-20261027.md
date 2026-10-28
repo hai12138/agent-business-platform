@@ -59,7 +59,9 @@ macOS 上的 Gateway：
 批准后按组件拆卡，每张只接一个组件，并带一次性 PostgreSQL 与本地 Flowable 的集成测试：
 
 1. 工人进程入口，接管已验收的会话和分析师循环。
-2. Gateway 由产品配置启动，去掉对私有 launcher 的依赖。
+2. Gateway 由产品配置启动，去掉对私有 launcher 的依赖。`PLATFORM_GATEWAY=enabled` 时，
+   `platform_gateway.py` 使用操作者给出的 Node、已固定制品、绑定、回环回调和状态目录。
+   子进程只拿到两条互不相同的密钥。本卡不把 Gateway 放进 API，也不改现场私有 launcher。
 3. 把已经登记的 Outbox 消费者放进同一工人进程。
 4. 健康检查汇总。
 

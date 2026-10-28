@@ -1,0 +1,145 @@
+"""Product Gateway startup uses operator paths and does not call Flowable."""
+
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from workflow_lifecycle_fixtures import LifecycleEngine
+
+from agent_platform_api import platform_gateway
+from agent_platform_api.platform_gateway import main
+
+CONTEXT = "a" * 64
+FORWARD = "b" * 64
+
+
+def _prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Path:
+    node = tmp_path / "node"
+    node.write_text(
+        "#!" + sys.executable + "\n"
+        "import json, os, pathlib, sys\n"
+        "pathlib.Path(sys.argv[0] + '.env').write_text('\\n'.join(sorted(os.environ)))\n"
+        "print(json.dumps({'port': 9}), flush=True)\n"
+    )
+    node.chmod(node.stat().st_mode | stat.S_IEXEC)
+    artifact = tmp_path / "gateway.mjs"
+    artifact.write_text("// pinned artifact stand-in\n")
+    bindings = tmp_path / "bindings.json"
+    bindings.write_text(json.dumps([
+        {
+            "capability_id": "11111111-1111-1111-1111-111111111111",
+            "capability_version": "1",
+            "mode": "query",
+            "tool": "platform_query",
+        }
+    ]))
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    values = {
+        "PLATFORM_GATEWAY": "enabled",
+        "PLATFORM_GATEWAY_NODE": str(node),
+        "PLATFORM_GATEWAY_ARTIFACT": str(artifact),
+        "PLATFORM_GATEWAY_BINDINGS": str(bindings),
+        "PLATFORM_GATEWAY_STATE": str(state),
+        "PLATFORM_GATEWAY_CALLBACK": "http://127.0.0.1:9/internal/agent-invocations/execute",
+        "DSH_GATEWAY_CONTEXT_KEY": CONTEXT,
+        "DSH_PLATFORM_FORWARD_KEY": FORWARD,
+    }
+    values.update(overrides)
+    for name in (
+        "PLATFORM_GATEWAY",
+        "PLATFORM_GATEWAY_NODE",
+        "PLATFORM_GATEWAY_ARTIFACT",
+        "PLATFORM_GATEWAY_BINDINGS",
+        "PLATFORM_GATEWAY_STATE",
+        "PLATFORM_GATEWAY_CALLBACK",
+        "DSH_GATEWAY_CONTEXT_KEY",
+        "DSH_PLATFORM_FORWARD_KEY",
+        "PLATFORM_DATABASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PLATFORM_DATABASE_URL", "postgresql://secret@127.0.0.1:1/secret")
+    return node
+
+
+def test_disabled_gateway_does_not_spawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _prepare(tmp_path, monkeypatch, PLATFORM_GATEWAY="off")
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("spawn")
+
+    monkeypatch.setattr(platform_gateway.subprocess, "Popen", boom)
+    assert main([]) == 1
+
+
+def test_bad_callback_and_reused_key_do_not_spawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("spawn")
+
+    monkeypatch.setattr(platform_gateway.subprocess, "Popen", boom)
+    _prepare(tmp_path, monkeypatch, PLATFORM_GATEWAY_CALLBACK="http://example.test/callback")
+    assert main([]) == 1
+    _prepare(tmp_path, monkeypatch, DSH_PLATFORM_FORWARD_KEY=CONTEXT)
+    assert main([]) == 1
+
+
+def test_child_environment_is_closed_and_flowable_stays_idle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    node = _prepare(tmp_path, monkeypatch)
+    engine = LifecycleEngine()
+    assert main([]) == 0
+    assert engine.health_calls == 0
+    captured = capsys.readouterr()
+    assert captured.out == "gateway port=9\n"
+    assert CONTEXT not in captured.out + captured.err
+    assert "secret" not in captured.out + captured.err
+    names = set((node.with_name("node.env")).read_text().splitlines())
+    assert {"DSH_GATEWAY_CONTEXT_KEY", "DSH_PLATFORM_FORWARD_KEY"} <= names
+    assert "PLATFORM_DATABASE_URL" not in names
+    assert "PATH" not in names and "HOME" not in names
+    source = Path(platform_gateway.__file__).read_text().lower()
+    assert ".local" not in source and "flowable" not in source and "psycopg" not in source
+    configuration = next(Path(tmp_path / "state").glob("run-*/gateway.json"))
+    body = json.loads(configuration.read_text())
+    assert body["callback_timeout_ms"] == 5000
+    assert body["bindings"][0]["tool"] == "platform_query"
+    assert stat.S_IMODE(configuration.stat().st_mode) == 0o600
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    os.environ.get("T22_OWNED_INTEGRATION") != "1",
+    reason="T22 owned Flowable opt-in required",
+)
+def test_owned_flowable_is_unchanged_by_gateway_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tools.business_policy_owned_workflow import owned_workflow
+
+    with owned_workflow() as flowable:
+        flowable.verify()
+        engine = flowable.adapter()
+        before = engine.health(str(uuid4()))
+        assert before.error is None
+        _prepare(tmp_path, monkeypatch)
+        assert main([]) == 0
+        after = engine.health(str(uuid4()))
+        assert after.error is None and after.engine_version == before.engine_version
+        for name in list(os.environ):
+            if name.startswith((
+                "PG", "PLATFORM_", "S1_TEST_", "DSH_", "MODEL_", "PROVIDER_", "DOCKER_"
+            )) or name in {"DATABASE_URL", "SSLKEYLOGFILE"}:
+                monkeypatch.delenv(name, raising=False)
+        flowable.verify()
+        assert capsys.readouterr().out == "gateway port=9\n"
