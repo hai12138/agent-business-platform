@@ -19,6 +19,7 @@ from agent_platform_api.analyst.domain import (
 from agent_platform_api.analyst.model import AnalystModelPort
 from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.batch_isolation import IsolatedBatch
+from agent_platform_api.events.delivery import Delivery
 from agent_platform_api.main import create_production_app
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
@@ -43,7 +44,7 @@ class _UnconfiguredAnalystWorker(AnalystGenerationWorker):
 class DeliveryLoop(Protocol):
     """One explicit local-delivery round. No new consumer is registered here."""
 
-    def run_once(self, limit: int = 100) -> Sequence[object]: ...
+    def run_once(self, limit: int = 100) -> Sequence[Delivery]: ...
 
 
 class PlatformWorker:
@@ -56,9 +57,10 @@ class PlatformWorker:
         delivery: DeliveryLoop | None = None,
     ) -> None:
         self.conversation, self.analyst, self.delivery = conversation, analyst, delivery
-        self.deliveries: tuple[object, ...] = ()
+        self.deliveries: tuple[Delivery, ...] = ()
 
     def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
+        self.deliveries = ()
         conversation = self.conversation.run_once(limit)
         analyst = self.analyst.run_once(limit)
         if self.delivery is not None:
@@ -84,23 +86,24 @@ def build_worker(application: FastAPI, delivery: DeliveryLoop | None = None) -> 
         raise ValueError("platform_worker_not_enabled")
     model: AnalystModelPort = _ClosedAnalystModel()
     return PlatformWorker(
-            state.agent_runtime_services.worker,
-            _UnconfiguredAnalystWorker(
-                state.analyst_application.service,
-                access.repository,
-                access.directory,
-                access.authorization,
-                model,
-                environment=access.environment,
-            ),
-            delivery,
-        )
+        state.agent_runtime_services.worker,
+        _UnconfiguredAnalystWorker(
+            state.analyst_application.service,
+            access.repository,
+            access.directory,
+            access.authorization,
+            model,
+            environment=access.environment,
+        ),
+        delivery,
+    )
 
 
 def event_subscriptions() -> tuple[UUID, ...]:
     """Explicit subscription ids. Delivery stays off unless the operator enables it."""
     parts = tuple(
-        piece.strip() for piece in os.environ.get("PLATFORM_EVENT_SUBSCRIPTIONS", "").split(",")
+        piece.strip()
+        for piece in os.environ.get("PLATFORM_EVENT_SUBSCRIPTIONS", "").split(",")
         if piece.strip()
     )
     if not 1 <= len(parts) <= 32:
@@ -144,7 +147,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _report("conversation", conversation)
             _report("analyst", analyst)
             if delivery is not None:
-                print(f"delivery completed={len(worker.deliveries)}", flush=True)
+                completed = sum(item.state == "delivered" for item in worker.deliveries)
+                print(f"delivery completed={completed}", flush=True)
             if not args.poll:
                 return 0
             time.sleep(1)
