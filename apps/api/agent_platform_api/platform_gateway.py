@@ -31,10 +31,13 @@ class GatewayStart:
         self.process, self.port = process, port
         self._resources = resources
         self._process_group = process_group
+        self._stopped = False
 
     def close(self) -> None:
         # Never release STATE while the owned process may still be writing its journal.
-        _stop(self.process, group=self._process_group)
+        if not self._stopped:
+            _stop(self.process, group=self._process_group)
+            self._stopped = True
         if self.process.stdout is not None:
             self.process.stdout.close()
         if self._resources is not None:

@@ -4,10 +4,17 @@ import json
 import os
 import stat
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
+from platform_gateway_owned_fixtures import GatewayFactory, assert_flowable_unchanged
+from platform_gateway_owned_fixtures import gateway_factory as gateway_factory
+from platform_gateway_owned_fixtures import owned_gateway_flowable as owned_gateway_flowable
+from platform_gateway_owned_fixtures import pinned_gateway as pinned_gateway
+from tools.business_policy_owned_workflow import OwnedWorkflow
 from workflow_lifecycle_fixtures import LifecycleEngine
 
 from agent_platform_api import platform_gateway
@@ -126,23 +133,18 @@ def test_child_environment_is_closed_and_flowable_stays_idle(
     reason="T22 owned Flowable opt-in required",
 )
 def test_owned_flowable_is_unchanged_by_gateway_start(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    gateway_factory: GatewayFactory, owned_gateway_flowable: OwnedWorkflow,
 ) -> None:
-    from tools.business_policy_owned_workflow import owned_workflow
-
-    with owned_workflow() as flowable:
-        flowable.verify()
-        engine = flowable.adapter()
-        before = engine.health(str(uuid4()))
-        assert before.error is None
-        _prepare(tmp_path, monkeypatch)
-        assert main([]) == 0
-        after = engine.health(str(uuid4()))
-        assert after.error is None and after.engine_version == before.engine_version
-        for name in list(os.environ):
-            if name.startswith((
-                "PG", "PLATFORM_", "S1_TEST_", "DSH_", "MODEL_", "PROVIDER_", "DOCKER_"
-            )) or name in {"DATABASE_URL", "SSLKEYLOGFILE"}:
-                monkeypatch.delenv(name, raising=False)
-        flowable.verify()
-        assert capsys.readouterr().out == "gateway port=9\n"
+    flowable = owned_gateway_flowable
+    flowable.verify()
+    adapter_factory: Callable[[], Any] = flowable.adapter
+    engine = adapter_factory()
+    before = engine.health(str(uuid4()))
+    assert before.error is None
+    observed = assert_flowable_unchanged(gateway_factory, flowable)
+    assert observed["status"] == "ok" and observed["runtime"] == "v24.13.0"
+    assert observed["payload_sha256"] == gateway_factory.pinned.payload_sha
+    assert observed["dsh_commit"] == gateway_factory.pinned.source_commit
+    after = engine.health(str(uuid4()))
+    assert after.error is None and after.engine_version == before.engine_version
+    flowable.verify()

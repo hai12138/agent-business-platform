@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from threading import Timer
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from test_platform_gateway import _prepare
@@ -282,3 +282,78 @@ def test_child_holds_state_lock_after_wrapper_crash(
                 os.kill(child, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+def test_signal_before_spawn_stops_cleanly_and_restores_handlers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare(tmp_path, monkeypatch)
+    previous = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    install = signal.signal
+
+    def interrupted(number: int, handler: Any) -> Any:
+        old = install(number, handler)
+        if number == signal.SIGTERM and handler is not previous[signal.Signals(number)]:
+            handler(number, None)
+        return old
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("signal received before child creation must prevent spawn")
+
+    monkeypatch.setattr(signal, "signal", interrupted)
+    monkeypatch.setattr("agent_platform_api.platform_gateway.subprocess.Popen", forbidden)
+    assert gateway.main([]) == 0
+    assert {number: signal.getsignal(number) for number in previous} == previous
+    assert not list((tmp_path / "state").iterdir())
+
+
+def test_wait_exception_is_sanitized_and_finally_reaps_the_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    state = prepare_lingering(tmp_path, monkeypatch)
+    started = gateway.start_gateway()
+    original_wait, pending = started.process.wait, True
+    previous = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+
+    def interrupted_wait(timeout: float | None = None) -> int:
+        nonlocal pending
+        if pending:
+            pending = False
+            raise OSError("sensitive operator path")
+        return original_wait(timeout=timeout)
+
+    monkeypatch.setattr(started.process, "wait", interrupted_wait)
+    monkeypatch.setattr(gateway, "start_gateway", lambda *_args: started)
+    try:
+        assert gateway.main([]) == 1
+        captured = capsys.readouterr()
+        assert captured.out == "gateway port=9\nFAIL: platform gateway unavailable\n"
+        assert "sensitive" not in captured.out + captured.err
+        assert started.process.poll() is not None
+        assert {number: signal.getsignal(number) for number in previous} == previous
+        descriptor = gateway._state_lock(state)
+        os.close(descriptor)
+    finally:
+        cleanup(started)
+
+
+def test_stop_cleans_owned_worker_that_ignores_term(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    node = _prepare(tmp_path, monkeypatch)
+    worker = ("import json, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+              "print(json.dumps(dict(port=9)), flush=True); time.sleep(30)")
+    node.write_text("#!" + sys.executable + "\nimport subprocess, sys, time\n"
+                    + f"subprocess.Popen([sys.executable, '-c', {worker!r}])\n"
+                    + "time.sleep(30)\n")
+    started = gateway.start_gateway()
+    assert started.process.stdout is not None
+    witness = os.dup(started.process.stdout.fileno())
+    try:
+        cleanup(started)
+        assert started.process.poll() is not None
+        assert select.select([witness], [], [], 2)[0]
+        assert os.read(witness, 1) == b""  # Both owned writers have exited.
+    finally:
+        os.close(witness)
+        cleanup(started)
