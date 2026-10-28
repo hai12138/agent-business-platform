@@ -122,6 +122,8 @@ def process_alive(pid: int) -> bool:
 class GatewayProcess:
     def __init__(self, environment: dict[str, str], pinned: PinnedGateway) -> None:
         self.pinned, self.node_pid, self.port = pinned, 0, 0
+        self.state = environment["PLATFORM_GATEWAY_STATE"]
+        self.node_command, self.node_observation = "", "not_observed"
         self.process = subprocess.Popen(
             [sys.executable, "-B", "-m", "agent_platform_api.platform_gateway"],
             cwd=ROOT, env=environment, stdin=subprocess.DEVNULL,
@@ -133,7 +135,48 @@ class GatewayProcess:
         assert self.port
         return f"http://127.0.0.1:{self.port}"
 
+    def node_identity(self, pid: int) -> tuple[int, int, str] | None:
+        ps = shutil.which("ps")
+        assert ps is not None
+        observed = subprocess.run(
+            [ps, "-p", str(pid), "-o", "ppid=,pgid=,command="],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        if observed.returncode == 1 and not observed.stdout.strip():
+            return None
+        assert observed.returncode == 0
+        parent, group, command = observed.stdout.strip().split(maxsplit=2)
+        return int(parent), int(group), command
+
+    def snapshot_node(self) -> None:
+        if self.process.poll() is not None:
+            return  # A missing ownership observation is unknown, never proof of child exit.
+        pgrep = shutil.which("pgrep")
+        assert pgrep is not None
+        observed = subprocess.run(
+            [pgrep, "-P", str(self.process.pid)],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        assert observed.returncode in (0, 1)
+        children = observed.stdout.split()
+        if not children:
+            return
+        self.node_observation = "ownership_unproven"
+        assert len(children) == 1
+        pid = int(children[0])
+        identity = self.node_identity(pid)
+        if identity is None:
+            return
+        parent, group, command = identity
+        prefix = f"{self.pinned.node} {self.pinned.artifact} 0 {self.state}/.launcher-"
+        if (parent != self.process.pid or group != pid or not command.startswith(prefix)
+                or not command.endswith(f"/gateway.json {self.state}")):
+            return  # Pre-exec/transient or unrecognized child; never signal it by assumption.
+        assert self.node_pid in (0, pid)
+        self.node_pid, self.node_command, self.node_observation = pid, command, "owned"
+
     def ready(self) -> None:
+        self.snapshot_node()
         assert self.process.stdout is not None
         data, deadline = b"", time.monotonic() + 10
         while not data.endswith(b"\n"):
@@ -145,20 +188,8 @@ class GatewayProcess:
             assert len(data) < 1024
         assert data.startswith(b"gateway port=") and data.count(b"\n") == 1
         self.port = int(data.removeprefix(b"gateway port=").strip())
-        pgrep = shutil.which("pgrep")
-        assert pgrep is not None
-        children = subprocess.run(
-            [pgrep, "-P", str(self.process.pid)], capture_output=True, text=True, check=True,
-        ).stdout.split()
-        assert len(children) == 1
-        self.node_pid = int(children[0])
-        ps = shutil.which("ps")
-        assert ps is not None
-        command = subprocess.run(
-            [ps, "-p", str(self.node_pid), "-o", "command="],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
-        assert command.startswith(f"{self.pinned.node} {self.pinned.artifact} ")
+        self.snapshot_node()
+        assert self.node_pid and self.node_observation == "owned"
         observed = health(self.endpoint)
         assert observed["contract"] == CONTRACT
         assert observed["dsh_version"] == self.pinned.dsh_version
@@ -187,6 +218,11 @@ class GatewayProcess:
         wait_until(self.port_closed)
 
     def close(self) -> None:
+        observation_error = None
+        try:
+            self.snapshot_node()  # Preserve exact owned identity before ending the wrapper.
+        except Exception as error:
+            observation_error = error
         if self.process.poll() is None:
             self.process.terminate()
             try:
@@ -195,11 +231,16 @@ class GatewayProcess:
                 self.process.kill()
                 self.process.wait(timeout=2)
         if self.node_pid and process_alive(self.node_pid):
-            os.kill(self.node_pid, signal.SIGKILL)
+            identity = self.node_identity(self.node_pid)
+            if identity is not None:
+                assert identity[1:] == (self.node_pid, self.node_command)
+                os.kill(self.node_pid, signal.SIGKILL)
             wait_until(lambda: not process_alive(self.node_pid))
         out, err = self.process.communicate(timeout=2)
         assert CONTEXT_KEY.encode() not in out + err and FORWARD_KEY.encode() not in out + err
         assert err == b""
+        if observation_error is not None:
+            raise observation_error
 
 
 class GatewayFactory:
@@ -225,7 +266,11 @@ class GatewayFactory:
     def start(self) -> GatewayProcess:
         target = GatewayProcess(self.environment, self.pinned)
         self.processes.append(target)
-        target.ready()
+        try:
+            target.ready()
+        except BaseException:
+            target.close()  # Cleanup also handles failure before stdout/health is ready.
+            raise
         return target
 
     def reject_concurrent(self) -> None:
@@ -257,7 +302,10 @@ def gateway_factory(
                 request.node.user_properties.append(("t22_owned_processes", json.dumps([
                     {"wrapper": item.process.pid, "node": item.node_pid, "port": item.port,
                      "exit": item.process.poll(),
-                     "node_stopped": not item.node_pid or not process_alive(item.node_pid)}
+                     "node_observation": item.node_observation,
+                     "node_stopped": (not process_alive(item.node_pid)
+                                      if item.node_pid and item.node_observation == "owned"
+                                      else None)}
                     for item in factory.processes
                 ])))
             assert failures == [], "owned Gateway process cleanup failed"
