@@ -132,6 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if os.environ.get("PLATFORM_WORKER") != "enabled":
         print("FAIL: platform worker not enabled", flush=True)
         return 1
+    last_success_at = None
     try:
         application = create_worker_app()
         delivery = None
@@ -153,22 +154,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             if status:
                 from agent_platform_api.platform_health import write_worker_status
 
-                write_worker_status(status, pid=os.getpid())
+                last_success_at = time.time()
+                write_worker_status(status, pid=os.getpid(), last_success_at=last_success_at)
             if not args.poll:
                 return 0
             time.sleep(1)
     except KeyboardInterrupt:
         return 0
     except Exception as error:
-        if os.environ.get("PLATFORM_WORKER_STATUS"):
-            from agent_platform_api.platform_health import error_class, write_worker_status
+        try:
+            if os.environ.get("PLATFORM_WORKER_STATUS"):
+                from agent_platform_api.platform_health import error_class, write_worker_status
 
-            write_worker_status(
-                os.environ["PLATFORM_WORKER_STATUS"],
-                pid=os.getpid(),
-                alive=False,
-                error_class_name=error_class(error),
-            )
+                write_worker_status(
+                    os.environ["PLATFORM_WORKER_STATUS"],
+                    pid=os.getpid(),
+                    alive=False,
+                    error_class_name=error_class(error),
+                    last_success_at=last_success_at,
+                )
+        except Exception:
+            # Reporting failure must not expose the original exception through a traceback.
+            pass
         print("FAIL: platform worker unavailable; durable work retained", flush=True)
         return 1
 

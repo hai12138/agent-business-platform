@@ -1,22 +1,30 @@
 """Readiness of the separate platform processes. This does not change authorization."""
 
 import json
+import math
 import os
 import re
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
+from email.message import Message
 from pathlib import Path
+from typing import IO, Any
 from urllib.error import URLError
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 _CLASS = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,80}$")
+WORKER_HEARTBEAT_MAX_AGE_SECONDS = 30.0
 
 
 class Component:
     """One process. The error class is a type name, never a message."""
 
-    def __init__(self, name: str, up: bool, error_class: str = "") -> None:
+    def __init__(
+        self, name: str, up: bool, error_class: str = "", last_success_at: float | None = None
+    ) -> None:
         self.name, self.up, self.error_class = name, up, error_class
+        self.last_success_at = last_success_at
 
 
 def error_class(error: BaseException) -> str:
@@ -42,9 +50,24 @@ def write_status(path: str, payload: dict[str, object]) -> None:
 
 
 def write_worker_status(
-    path: str, *, pid: int, alive: bool = True, error_class_name: str = ""
+    path: str,
+    *,
+    pid: int,
+    alive: bool = True,
+    error_class_name: str = "",
+    last_success_at: float | None = None,
 ) -> None:
-    write_status(path, {"pid": pid, "alive": alive, "error_class": error_class_name})
+    if alive and last_success_at is None:
+        last_success_at = time.time()
+    write_status(
+        path,
+        {
+            "pid": pid,
+            "alive": alive,
+            "error_class": error_class_name,
+            "last_success_at": last_success_at,
+        },
+    )
 
 
 def write_gateway_status(path: str, pid: int) -> None:
@@ -56,7 +79,7 @@ def _pid_alive(pid: object) -> bool:
         return False
     try:
         os.kill(pid, 0)
-    except OSError:
+    except (OSError, OverflowError):
         return False
     return True
 
@@ -73,28 +96,53 @@ def worker_status(path: str) -> Component:
     body = _read(path)
     name = body.get("error_class")
     kind = name if type(name) is str and _CLASS.fullmatch(name) else ""
-    up = body.get("alive") is True and _pid_alive(body.get("pid"))
-    return Component("worker", up, kind)
+    last_success_at = _timestamp(body.get("last_success_at"))
+    fresh = (
+        last_success_at is not None
+        and 0 <= time.time() - last_success_at <= WORKER_HEARTBEAT_MAX_AGE_SECONDS
+    )
+    up = body.get("alive") is True and fresh and _pid_alive(body.get("pid"))
+    return Component("worker", up, kind, last_success_at)
+
+
+def _timestamp(value: object) -> float | None:
+    if not isinstance(value, (int, float)) or type(value) is bool:
+        return None
+    try:
+        timestamp = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return timestamp if math.isfinite(timestamp) else None
 
 
 def gateway_status(path: str) -> Component:
     return Component("gateway", _pid_alive(_read(path).get("pid")))
 
 
-def api_status(url: str, opener=urlopen) -> Component:
-    parts = urlsplit(url)
-    if (
-        parts.scheme != "https"
-        or parts.hostname not in {"localhost", "127.0.0.1"}
-        or parts.port is None
-        or parts.path != "/health"
-        or parts.username
-        or parts.password
-        or parts.query
-        or parts.fragment
-    ):
-        return Component("api", False)
+class _RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Request, fp: IO[bytes], code: int, msg: str, headers: Message, newurl: str
+    ) -> None:
+        return None
+
+
+def api_status(url: str, opener: Callable[..., Any] | None = None) -> Component:
     try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme != "https"
+            or parts.hostname not in {"localhost", "127.0.0.1"}
+            or parts.port is None
+            or parts.port == 0
+            or parts.path != "/health"
+            or parts.username
+            or parts.password
+            or parts.query
+            or parts.fragment
+        ):
+            return Component("api", False)
+        if opener is None:
+            opener = build_opener(ProxyHandler({}), _RejectRedirects()).open
         with opener(url, timeout=2) as response:
             body = json.loads(response.read(256))
     except (OSError, URLError, ValueError, TimeoutError):
@@ -110,6 +158,7 @@ def report(components: Sequence[Component]) -> str:
     lines = [
         f"{item.name} {'up' if item.up else 'down'}"
         + (f" error_class={item.error_class}" if item.error_class else "")
+        + (f" last_success_at={item.last_success_at}" if item.last_success_at is not None else "")
         for item in components
     ]
     lines.append("ready yes" if readiness(components) else "ready no")
