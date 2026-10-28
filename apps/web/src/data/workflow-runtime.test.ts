@@ -86,3 +86,13 @@ it('starts only a confirmed ready exact deployment without external actor fields
  expect((await service.prepareStart(view,{},true,'start-intent').submit()).target_id).toBe(instance);
  expect(writes).toEqual([{deployment_id:cursor,source:'admin_test',idempotency_key:'start-intent',fields:{}}]);
 });
+
+it('posts one TEST workflow deployment for the exact frozen version',async()=>{
+ const writes:unknown[]=[];
+ const repository=new RuntimeRepository(new HttpRepository('/api',async(_input,init)=>{
+  writes.push(JSON.parse(String(init?.body)));
+  return Response.json({...receipt,kind:'deploy',business_id:instance,version_id:cursor,key:'deploy-once'});
+ }));
+ expect((await repository.deploy(instance,cursor,'deploy-once')).state).toBe('pending');
+ expect(writes).toEqual([{business_id:instance,version_id:cursor,idempotency_key:'deploy-once'}]);
+});

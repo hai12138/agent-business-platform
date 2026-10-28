@@ -132,6 +132,14 @@ components. This is a P0 extension, not an existing Figma action. It adds no pag
 does not modify Figma. Preserve B12/B15 publication meanings and Mock publication behavior;
 real freezing cannot display publication success or create Published Business Capabilities.
 
+CR-S6-ANALYST-AUTONOMY-A5-UI U1+U2 (approved 2026-10-28 by the request to complete K03)
+permits two existing-context TEST actions and no new page, route, sidebar or Figma edit.
+Beside the Frozen result, `部署到 TEST` posts one workflow deployment for that exact Frozen
+version and shows the command state; unknown results stay pending and are not posted again.
+Inside the existing Business Role detail, `编辑业务能力权限` adds one `business_capability`
+query or action rule and resubmits the role's saved policy set. Neither control grants
+authority by being visible, and neither uses the words 发布 or Production Ready.
+
 CR-S4-002 A1+A2 (approved 2026-09-23) allows only the existing I02/I04/I07 dialogs to collect
 explicit mandatory reviewed Binding inputs using their current Save/Cancel flow. Keep detailed
 contract authoring through existing typed APIs where boards define no editor/action. No new route,

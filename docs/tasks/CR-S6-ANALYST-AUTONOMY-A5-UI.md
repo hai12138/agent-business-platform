@@ -1,12 +1,10 @@
 # CR-S6-ANALYST-AUTONOMY-A5-UI — Frozen UI Rules extension for A5 (TEST)
 
-Status: **PROPOSED; not approved; not implemented.** Drafted 2026-10-16 at the Human
-owner's request, after A5 of
-[`CR-S6-ANALYST-AUTONOMY-001`](CR-S6-ANALYST-AUTONOMY-001.md) stopped on
-`docs/baseline/FROZEN_UI_RULES.md` "Formal action discipline": every primary CTA needs a
-formal board/spec or P0 rule, and no board defines the two A5 actions. This CR asks only
-for that P0 rule extension. It does not edit Figma and does not authorize code until
-approved.
+Status: **APPROVED U1+U2（2026-10-28）。** Human：「接下来请完成K03的全部需求」。U3 不采用。
+本批准只覆盖下面两个既有上下文入口，不新增页面、路由、侧栏或 Figma。
+它来自
+[`CR-S6-ANALYST-AUTONOMY-001`](CR-S6-ANALYST-AUTONOMY-001.md) 在
+`docs/baseline/FROZEN_UI_RULES.md` 正式动作纪律处停下的两项缺口。不改 Figma。
 
 ## Problem
 
