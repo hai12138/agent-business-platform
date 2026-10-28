@@ -354,7 +354,7 @@ def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent(
 
 def test_current_modeling_guidance_version_is_v2() -> None:
     """Keep the historical test ID while checking the explicitly selected current writer."""
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/3"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/4"
 
 
 def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
@@ -362,10 +362,25 @@ def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
         "Define the Business statuses: at least one, exactly one initial. "
         "TEST readiness requires a status model."
     ) in ANALYST_GUIDANCE_RULES
-    assert (
-        "required: true means the person starting the Business must supply the field at start. "
-        "A field first filled by a later task stays required: false."
-    ) in ANALYST_GUIDANCE_RULES
+    # Keep the historical test ID; F10B now requires fields at their responsible phase.
+    phase = ANALYST_GUIDANCE_RULES[15]
+    for clause in (
+        "When a field must be supplied by a later human task, set required: true",
+        "include its ID in that task's editable_field_ids",
+        "At start, require only required fields that no human task lists in editable_field_ids",
+        "fields editable by any human task may be absent at start",
+        "After merging stored and submitted values, submit, approve and complete require only",
+        "the current task's required editable fields",
+        "reject and return require only the start-required fields",
+        "exempting fields assigned to any human task",
+        "claim imposes no required-field check",
+        "Other actions retain their existing required-field behavior",
+        "Optional fields remain optional",
+        "type, range, source and node-editability checks still apply",
+    ):
+        assert clause in phase
+    assert all("A field first filled by a later task stays required: false." not in rule
+               for rule in ANALYST_GUIDANCE_RULES)
     assert all("If statuses exist" not in rule for rule in ANALYST_GUIDANCE_RULES)
     assert len(ANALYST_GUIDANCE_RULES) == 19
 
@@ -392,7 +407,7 @@ def test_existing_v1_modeling_guidance_remains_readable() -> None:
 def test_unknown_modeling_guidance_version_is_rejected() -> None:
     with pytest.raises(ValidationError, match="version"):
         ModelingGuidance.model_validate(
-            {"version": "analyst-modeling-guidance/4", "rules": list(ANALYST_GUIDANCE_RULES)}
+            {"version": "analyst-modeling-guidance/5", "rules": list(ANALYST_GUIDANCE_RULES)}
         )
 
 
@@ -402,7 +417,7 @@ def test_provider_context_records_current_modeling_guidance_version() -> None:
     provider = ProviderAnalystService(case.analyst.service, case.ledger)
     context = provider.context(conversation, turn.id)
     assert context.modeling_guidance is not None
-    assert context.modeling_guidance.version == "analyst-modeling-guidance/3"
+    assert context.modeling_guidance.version == "analyst-modeling-guidance/4"
     assert context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
 
 
