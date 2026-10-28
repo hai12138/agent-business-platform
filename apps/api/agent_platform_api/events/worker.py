@@ -37,6 +37,26 @@ class EventDeliveryWorker:
         return tuple(results)
 
 
+def build_installed_delivery(dsn: str, subscriptions: tuple[UUID, ...]) -> EventDeliveryWorker:
+    """The consumers already registered for local delivery. This adds no new consumer."""
+    from agent_platform_api.model_governance.events import ModelMetadataConsumer
+    from agent_platform_api.persistence.delivery_repository import PostgresDeliveryRepository
+    from agent_platform_api.persistence.journal_repository import PostgresEventJournalRepository
+
+    from .journal import EventJournalConsumer
+
+    return EventDeliveryWorker(
+        EventDispatcher(
+            PostgresDeliveryRepository(dsn),
+            (
+                EventJournalConsumer(PostgresEventJournalRepository(dsn)),
+                ModelMetadataConsumer(PostgresEventJournalRepository(dsn)),
+            ),
+        ),
+        subscriptions,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--subscription", type=UUID, action="append", required=True)
@@ -44,23 +64,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--poll", action="store_true")
     args = parser.parse_args(argv)
     try:
-        from agent_platform_api.model_governance.events import ModelMetadataConsumer
-        from agent_platform_api.persistence.delivery_repository import PostgresDeliveryRepository
-        from agent_platform_api.persistence.journal_repository import PostgresEventJournalRepository
-
-        from .journal import EventJournalConsumer
-
         if os.environ.get("PLATFORM_EVENT_DELIVERY") != "enabled":
             raise ValueError("event_delivery_not_enabled")
-        dsn = os.environ["PLATFORM_DATABASE_URL"]
-        dispatcher = EventDispatcher(
-            PostgresDeliveryRepository(dsn),
-            (
-                EventJournalConsumer(PostgresEventJournalRepository(dsn)),
-                ModelMetadataConsumer(PostgresEventJournalRepository(dsn)),
-            ),
+        worker = build_installed_delivery(
+            os.environ["PLATFORM_DATABASE_URL"], tuple(args.subscription)
         )
-        worker = EventDeliveryWorker(dispatcher, tuple(args.subscription))
         while True:
             for delivery in worker.run_once(args.limit):
                 print(f"{delivery.id} {delivery.state}", flush=True)

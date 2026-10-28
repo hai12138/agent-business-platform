@@ -62,7 +62,9 @@ macOS 上的 Gateway：
 2. Gateway 由产品配置启动，去掉对私有 launcher 的依赖。`PLATFORM_GATEWAY=enabled` 时，
    `platform_gateway.py` 使用操作者给出的 Node、已固定制品、绑定、回环回调和状态目录。
    子进程只拿到两条互不相同的密钥。本卡不把 Gateway 放进 API，也不改现场私有 launcher。
-3. 把已经登记的 Outbox 消费者放进同一工人进程。
+3. 把已经登记的 Outbox 消费者放进同一工人进程。只复用 `EventJournalConsumer` 和
+   `ModelMetadataConsumer`。`PLATFORM_EVENT_DELIVERY=enabled` 且给出不重复订阅时才跑；
+   未启用时平台工人不构造投递。未验收的后续投递仍不打开。
 4. 健康检查汇总。
 
 角色泳道仍是应用行为，不单开进程。不重复 K00 的题卡和输出上限验收。
