@@ -132,6 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if os.environ.get("PLATFORM_WORKER") != "enabled":
         print("FAIL: platform worker not enabled", flush=True)
         return 1
+    last_success_at = None
     try:
         application = create_worker_app()
         delivery = None
@@ -142,6 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 os.environ["PLATFORM_DATABASE_URL"], event_subscriptions()
             )
         worker = build_worker(application, delivery)
+        status = os.environ.get("PLATFORM_WORKER_STATUS", "")
         while True:
             conversation, analyst = worker.run_once(args.limit)
             _report("conversation", conversation)
@@ -149,12 +151,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             if delivery is not None:
                 completed = sum(item.state == "delivered" for item in worker.deliveries)
                 print(f"delivery completed={completed}", flush=True)
+            if status:
+                from agent_platform_api.platform_health import write_worker_status
+
+                last_success_at = time.time()
+                write_worker_status(status, pid=os.getpid(), last_success_at=last_success_at)
             if not args.poll:
                 return 0
             time.sleep(1)
     except KeyboardInterrupt:
         return 0
-    except Exception:
+    except Exception as error:
+        try:
+            if os.environ.get("PLATFORM_WORKER_STATUS"):
+                from agent_platform_api.platform_health import error_class, write_worker_status
+
+                write_worker_status(
+                    os.environ["PLATFORM_WORKER_STATUS"],
+                    pid=os.getpid(),
+                    alive=False,
+                    error_class_name=error_class(error),
+                    last_success_at=last_success_at,
+                )
+        except Exception:
+            # Reporting failure must not expose the original exception through a traceback.
+            pass
         print("FAIL: platform worker unavailable; durable work retained", flush=True)
         return 1
 
