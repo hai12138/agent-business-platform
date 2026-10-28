@@ -65,7 +65,8 @@ macOS 上的 Gateway：
 3. 把已经登记的 Outbox 消费者放进同一工人进程。只复用 `EventJournalConsumer` 和
    `ModelMetadataConsumer`。`PLATFORM_EVENT_DELIVERY=enabled` 且给出不重复订阅时才跑；
    未启用时平台工人不构造投递。未验收的后续投递仍不打开。
-4. 健康检查汇总。
+4. 健康检查汇总。`platform_health.py` 读取 API 现有 `/health`、工人状态文件和 Gateway 进程。
+   输出只有是否存活和错误类别。任一必需进程不就绪则汇总为否，不改鉴权开关。
 
 角色泳道仍是应用行为，不单开进程。不重复 K00 的题卡和输出上限验收。
 

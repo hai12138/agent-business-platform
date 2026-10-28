@@ -289,6 +289,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             previous[number] = signal.signal(number, stop_requested)
         started = start_gateway(lambda: stopping)
         print(f"gateway port={started.port}", flush=True)
+        status = os.environ.get("PLATFORM_GATEWAY_STATUS", "")
+        if status:
+            from agent_platform_api.platform_health import write_gateway_status
+
+            write_gateway_status(status, started.process.pid)
         while not stopping:
             try:
                 outcome = 0 if started.process.wait(timeout=0.1) == 0 else 1
