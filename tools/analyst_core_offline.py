@@ -73,7 +73,11 @@ def retained_snapshot(dsn: str, conversation_id: str, turn_ids: list[str]) -> di
         assert isinstance(turn, ProviderAnalystTurn) and turn.provider_result is not None
         result = turn.provider_result
         guidance = turn.job.context.modeling_guidance
-        assert guidance is not None and guidance.version == "analyst-modeling-guidance/3"
+        # Read retained evidence at its original version; never require the current writer.
+        assert guidance is None or guidance.version in {
+            "analyst-modeling-guidance/1", "analyst-modeling-guidance/2",
+            "analyst-modeling-guidance/3", "analyst-modeling-guidance/4",
+        }
         admission = ledger.admission(turn.job.provider_admission_id)
         claim, receipt = ledger.claim(turn.job.id), ledger.completion(turn.job.id)
         assert admission is not None and claim is not None and receipt is not None

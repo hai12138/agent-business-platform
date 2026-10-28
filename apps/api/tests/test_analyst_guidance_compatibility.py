@@ -13,7 +13,6 @@ from agent_platform_api.analyst.domain import ModelingGuidance, ProviderAnalystT
 from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES, ANALYST_GUIDANCE_VERSION
 from agent_platform_api.business.version import snapshot_hash
 
-
 LEGACY_REQUIRED_RULE = (
     "required: true means the person starting the Business must supply the field at start. "
     "A field first filled by a later task stays required: false."
@@ -79,8 +78,11 @@ def test_supported_context_versions_preserve_canonical_bytes_and_hashes(
             assert sha256(canonical(rules).encode()).hexdigest() == LEGACY_RULE_HASHES[version]
 
 
-def test_new_context_and_question_metadata_read_together_without_new_generation() -> None:
-    raw = with_guidance("analyst-modeling-guidance/4", rich=True)
+@pytest.mark.parametrize("version", ["3", "4"])
+def test_new_context_and_question_metadata_read_together_without_new_generation(
+    version: str,
+) -> None:
+    raw = with_guidance(f"analyst-modeling-guidance/{version}", rich=True)
     restored = ProviderAnalystTurn.model_validate(raw)
     assert restored.model_dump(mode="json") == raw
     assert restored.provider_result is not None
@@ -95,9 +97,10 @@ def test_unknown_context_version_fails_even_with_consistent_hashes(version: str)
         ProviderAnalystTurn.model_validate(with_guidance(version))
 
 
+@pytest.mark.parametrize("version", ["3", "4"])
 @pytest.mark.parametrize("fault", ["context_hash", "context_canonical", "result_context"])
-def test_new_version_does_not_relax_context_evidence(fault: str) -> None:
-    raw = with_guidance("analyst-modeling-guidance/4")
+def test_new_version_does_not_relax_context_evidence(fault: str, version: str) -> None:
+    raw = with_guidance(f"analyst-modeling-guidance/{version}")
     if fault == "result_context":
         raw["provider_result"]["context_hash"] = "a" * 64
         seal(raw)
@@ -109,7 +112,7 @@ def test_new_version_does_not_relax_context_evidence(fault: str) -> None:
 
 def test_default_and_current_writer_versions_remain_selected_explicitly() -> None:
     assert ModelingGuidance(rules=ANALYST_GUIDANCE_RULES).version == "analyst-modeling-guidance/1"
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/3"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/4"
     _, raw = retained(rich=False)
     assert raw["job"]["context"]["modeling_guidance"] == {
         "version": ANALYST_GUIDANCE_VERSION, "rules": list(ANALYST_GUIDANCE_RULES),

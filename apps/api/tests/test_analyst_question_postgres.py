@@ -30,6 +30,7 @@ from agent_platform_api.analyst.domain import (
     parse_provider_analyst_output,
 )
 from agent_platform_api.analyst.execution_status import execution_status
+from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES
 from agent_platform_api.business.application import ModelingApplication
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import snapshot_hash
@@ -137,7 +138,8 @@ def test_owned_postgres_questions_commit_full_evidence_without_draft_changes(
     assert retained.response.model_dump(mode="json") == response
     assert result.questions == tuple(response["questions"]) and result.proposal_id is None
     assert result.job.context.modeling_guidance is not None
-    assert result.job.context.modeling_guidance.version == "analyst-modeling-guidance/3"
+    assert result.job.context.modeling_guidance.version == "analyst-modeling-guidance/4"
+    assert result.job.context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
     assert json.loads(result.job.context_canonical) == result.job.context.model_dump(mode="json")
     assert result.job.context_hash == snapshot_hash(result.job.context.model_dump(mode="json"))
     assert result.job.context_hash == v.admission.approved_context_hash
