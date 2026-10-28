@@ -212,6 +212,18 @@ def test_worker_status_write_errors_do_not_escape_or_disclose_original_errors(
         "https://outside.invalid:8443/health",
         "https://user:private@localhost:8443/health",
         "https://localhost:8443/health?private=detail",
+        pytest.param(" https://localhost:8443/health", id="leading-space"),
+        pytest.param("\x01https://localhost:8443/health", id="leading-control"),
+        pytest.param("https://local\rhost:8443/health", id="hostname-cr"),
+        pytest.param("https://local\nhost:8443/health", id="hostname-lf"),
+        pytest.param("https://local\thost:8443/health", id="hostname-tab"),
+        pytest.param("https://local\x00host:8443/health", id="hostname-nul"),
+        pytest.param("https://local\x7fhost:8443/health", id="hostname-del"),
+        pytest.param("https://localhost:8443/hea\rlth", id="path-cr"),
+        pytest.param("https://localhost:8443/hea\nlth", id="path-lf"),
+        pytest.param("https://localhost:8443/hea\tlth", id="path-tab"),
+        pytest.param("https://localhost:8443/hea\x00lth", id="path-nul"),
+        pytest.param("https://localhost:8443/hea\x7flth", id="path-del"),
     ],
 )
 def test_invalid_api_configuration_is_reported_down(
@@ -221,7 +233,8 @@ def test_invalid_api_configuration_is_reported_down(
 
     forbidden = Mock(side_effect=AssertionError("must not connect"))
     monkeypatch.setattr(platform_health, "build_opener", forbidden)
-    monkeypatch.setenv("PLATFORM_HEALTH_API", url)
+    # A plain environment mapping also covers NUL, which the OS itself cannot store.
+    monkeypatch.setattr(os, "environ", {"PLATFORM_HEALTH_API": url})
     monkeypatch.delenv("PLATFORM_WORKER_STATUS", raising=False)
     monkeypatch.delenv("PLATFORM_GATEWAY", raising=False)
     assert platform_health.main([]) == 1

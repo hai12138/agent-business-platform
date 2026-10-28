@@ -128,6 +128,9 @@ class _RejectRedirects(HTTPRedirectHandler):
 
 def api_status(url: str, opener: Callable[..., Any] | None = None) -> Component:
     try:
+        # Validate the original configuration before urlsplit can discard whitespace.
+        if any(ord(character) <= 32 or ord(character) == 127 for character in url):
+            return Component("api", False)
         parts = urlsplit(url)
         if (
             parts.scheme != "https"
