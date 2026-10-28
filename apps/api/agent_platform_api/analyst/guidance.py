@@ -6,7 +6,7 @@ it carries no Business fact, Role, user or prompt-only product logic. Version ev
 
 from typing import Final
 
-ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/3"
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/4"
 
 ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Operations replace whole sections. When the workflow or its handling changes, send both "
@@ -49,8 +49,16 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Fields use stable UUIDs; ui_fields reference existing field ids.",
     "Define the Business statuses: at least one, exactly one initial. "
     "TEST readiness requires a status model.",
-    "required: true means the person starting the Business must supply the field at start. "
-    "A field first filled by a later task stays required: false.",
+    "When a field must be supplied by a later human task, set required: true and include "
+    "its ID in that task's editable_field_ids. required: true is enforced by phase. "
+    "At start, require only required fields that no "
+    "human task lists in editable_field_ids; required fields editable by any human task "
+    "may be absent at start. After merging stored and submitted values, submit, approve "
+    "and complete require only the current task's required editable fields. reject and "
+    "return require only the start-required fields, exempting fields assigned to any human "
+    "task. claim imposes no required-field check. Other actions retain their existing "
+    "required-field behavior. Optional fields remain optional; existing type, range, source "
+    "and node-editability checks still apply.",
     "A prior assistant message may report platform problems with paths. Fix exactly those "
     "problems in the next proposal and keep everything else unchanged.",
     "For kind questions, provide question_set with schema_version analyst-question-set/1. "
