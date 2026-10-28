@@ -23,7 +23,7 @@ export function TestWorkflowDeploy({ businessId, versionId }: { businessId: stri
     try {
       const receipt = await runtime.deploy(businessId, versionId, key);
       setPending(receipt.state === 'pending' || receipt.state === 'outcome_unknown');
-      setNotice('TEST 部署命令 ' + receipt.id + ' · ' + receipt.state + '。这不是发布，也不代表生产环境就绪。');
+      setNotice('测试环境部署命令 ' + receipt.id + ' · ' + receipt.state + '。这不是发布，也不代表生产环境就绪。');
     } catch (error) {
       if (error instanceof DataError && error.code === 'network') {
         setPending(true);
@@ -31,5 +31,5 @@ export function TestWorkflowDeploy({ businessId, versionId }: { businessId: stri
       } else setNotice(error instanceof Error ? error.message : '部署未完成，请重新读取。');
     } finally { setBusy(false); }
   }
-  return <div className="stack spaced"><Button variant="secondary" busy={busy} disabled={pending} onClick={() => void deploy()}>部署到 TEST</Button>{notice && <Alert>{notice}</Alert>}</div>;
+  return <div className="stack spaced"><Button variant="secondary" busy={busy} disabled={pending} onClick={() => void deploy()}>部署到测试环境</Button>{notice && <Alert>{notice}</Alert>}</div>;
 }

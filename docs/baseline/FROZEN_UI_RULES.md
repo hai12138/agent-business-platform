@@ -134,7 +134,7 @@ real freezing cannot display publication success or create Published Business Ca
 
 CR-S6-ANALYST-AUTONOMY-A5-UI U1+U2 (approved 2026-10-28 by the request to complete K03)
 permits two existing-context TEST actions and no new page, route, sidebar or Figma edit.
-Beside the Frozen result, `部署到 TEST` posts one workflow deployment for that exact Frozen
+Beside the Frozen result, `部署到测试环境` posts one workflow deployment for that exact Frozen
 version and shows the command state; unknown results stay pending and are not posted again.
 Inside the existing Business Role detail, `编辑业务能力权限` adds one `business_capability`
 query or action rule and resubmits the role's saved policy set. Neither control grants

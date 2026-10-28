@@ -1,6 +1,6 @@
 import {displayBusinessVersion,displayBusinessFact,displayBusinessFieldType,displayBusinessState} from './business-display';
 import {accessToken} from '../data/access';
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useState, useSyncExternalStore } from 'react';
 import { workflowXml } from '../data/business';
 import { useBusinessRecords,useBusinessVersions,useRecords } from '../data/hooks';
 import type { BusinessVersion } from '../data/business-modeling-contract';
@@ -33,7 +33,6 @@ function BusinessDetailContext({id,view}:{id:string;view:string}) {
   const row=businesses.rows.find(item=>item.id===id);
   const providers=useBusinessRecords('data-sources',id,row?.revision),roles=useBusinessRecords('business-roles',id,row?.revision),caps=useBusinessRecords('capabilities',id,row?.revision),knowledge=useBusinessRecords('knowledge',id,row?.revision),proposals=useBusinessRecords('proposals',id,row?.revision),revisions=useBusinessRecords('revisions',id,row?.revision),versions=useBusinessVersions(id,row?.revision);
   const [published,setPublished]=useState(false),[frozen,setFrozen]=useState<BusinessVersion>();
-  useEffect(()=>{setFrozen(undefined);},[view]);
   const [projection,setProjection]=useState('roles'),[selectedNode,setSelectedNode]=useState(''),[nodeEdit,setNodeEdit]=useState<BusinessNode>(),[dialog,setDialog]=useState<Dialog>(''),[choice,setChoice]=useState(''),[query,setQuery]=useState(''),[field,setField]=useState<BusinessField>(),[description,setDescription]=useState(''),[hours,setHours]=useState(24),[proposalId,setProposalId]=useState(''),[selectedCap,setSelectedCap]=useState('');
   const refresh=()=>{businesses.reload();caps.reload();proposals.reload();revisions.reload();roles.reload();versions.reload();};
   const command=useWorkspaceCommand(refresh),readiness=useBusinessReadiness(row);
@@ -67,5 +66,5 @@ function BusinessDetailContext({id,view}:{id:string;view:string}) {
   {dialog==='cap-version'&&<BusinessCapabilityEditor business={row} current={currentCap} capabilities={caps.rows} onClose={()=>setDialog('')} onSaved={cap=>{setDialog('');setSelectedCap(cap.id);refresh();if(cap.fields.business!==row.id)navigate('/businesses/'+String(cap.fields.business)+'/capabilities');}}/>}
   <Modal open={dialog==='cap-permission'} title="业务权限（只读）" onClose={()=>setDialog('')}><Alert>{blueprint.permission||'业务权限条件待确认'}</Alert><p className="spaced">资源 / 操作 / 范围 / 条件由本业务管理；当前查看不是运行时授权决定。</p></Modal>
   <Modal open={dialog==='form-errors'} title="业务字段校验" onClose={()=>setDialog('')}><Alert tone="red">输入未通过时保留原值，不提交业务操作。敏感值默认脱敏。</Alert>{blueprint.fields.filter(item=>item.required).map(item=><Field key={item.id} label={item.name} error={item.validation||'此字段必填'}><Input value="" readOnly/></Field>)}</Modal>
-  <Modal open={published} title="业务版本已发布" onClose={()=>setPublished(false)} footer={<><Button variant="secondary" onClick={()=>{setPublished(false);navigate('/businesses/'+row.id+'/capabilities');}}>查看已发布业务能力</Button><Button onClick={()=>navigate('/agents')}>前往智能体装配</Button></>}><Alert tone="green" title={row.name+' / '+displayBusinessVersion(row)}>业务 ID：{row.id} · 修订 {row.revision}</Alert><p className="spaced">已形成 {owned.length} 项带发布来源的业务能力。智能体需显式选择该业务版本；旧引用与历史实例保持不变。</p></Modal><FrozenResult version={frozen} onClose={()=>setFrozen(undefined)}/><BusinessResourceGap record={row} open={dialog==='gap'} onClose={()=>setDialog('')}/></div>;
+  <Modal open={published} title="业务版本已发布" onClose={()=>setPublished(false)} footer={<><Button variant="secondary" onClick={()=>{setPublished(false);navigate('/businesses/'+row.id+'/capabilities');}}>查看已发布业务能力</Button><Button onClick={()=>navigate('/agents')}>前往智能体装配</Button></>}><Alert tone="green" title={row.name+' / '+displayBusinessVersion(row)}>业务 ID：{row.id} · 修订 {row.revision}</Alert><p className="spaced">已形成 {owned.length} 项带发布来源的业务能力。智能体需显式选择该业务版本；旧引用与历史实例保持不变。</p></Modal>{(view==='designer'||view==='versions')&&<FrozenResult version={frozen} onClose={()=>setFrozen(undefined)}/>}<BusinessResourceGap record={row} open={dialog==='gap'} onClose={()=>setDialog('')}/></div>;
 }
