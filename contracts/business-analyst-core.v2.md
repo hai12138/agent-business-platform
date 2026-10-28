@@ -5,6 +5,12 @@ modeling-guidance /3 under the compatibility-first sequence in
 [`business-analyst-questions.v1.md`](business-analyst-questions.v1.md). Old /1 and /2 contexts
 and hashes remain valid; the /2 implementation described below is not silently enabled as /3.
 
+The separately approved F10B guidance follow-up adds `analyst-modeling-guidance/4` readers
+before selecting its writer. It restates the already implemented phase-required rules; no
+new runtime semantics, question schema, SQL guard or execution authority is introduced.
+Absent guidance and /1, /2, /3 contexts retain their original rule text, canonical bytes,
+hashes, claims and receipts. Unknown versions and tampered evidence remain rejected.
+
 Authority: Human-approved CR-S6-ANALYST-CORE-002 (2026-10-14). Retain existing
 Conversation/Proposal/confirmation/Draft boundaries. This is not live activation.
 

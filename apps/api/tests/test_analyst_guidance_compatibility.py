@@ -1,5 +1,6 @@
 import io
 import json
+from hashlib import sha256
 from typing import Any
 
 import pytest
@@ -13,13 +14,39 @@ from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES, ANALYST_
 from agent_platform_api.business.version import snapshot_hash
 
 
+LEGACY_REQUIRED_RULE = (
+    "required: true means the person starting the Business must supply the field at start. "
+    "A field first filled by a later task stays required: false."
+)
+# Exact historical rule-list hashes from 75cdb7c (/1), 824bbe9 (/2) and 27c57f4 (/3).
+LEGACY_RULE_HASHES = {
+    "1": "fd350faec25a928963b1206cdf62e65a27063c2389d175dcb7cf343d280da401",
+    "2": "27551a4057b8bb053a946dd52c33ce54c2c579d69545b3eac256e48a8bc0b408",
+    "3": "71cc3d28c9d9a0a13de83b2ce3c1563dc675034dbb131f689c0ee7dbbe4a4fc6",
+}
+
+
+def retained_rules(version: str) -> tuple[str, ...]:
+    if version == "analyst-modeling-guidance/1":
+        return (*ANALYST_GUIDANCE_RULES[:13],
+                "Fields use stable UUIDs; ui_fields reference existing field ids. "
+                "If statuses exist, exactly one is initial.", ANALYST_GUIDANCE_RULES[16])
+    if version in {"analyst-modeling-guidance/2", "analyst-modeling-guidance/3"}:
+        rules = (*ANALYST_GUIDANCE_RULES[:15], LEGACY_REQUIRED_RULE,
+                 *ANALYST_GUIDANCE_RULES[16:])
+        return rules[:17] if version.endswith("/2") else rules
+    return ANALYST_GUIDANCE_RULES
+
+
 def with_guidance(version: str | None, *, rich: bool = False) -> dict[str, Any]:
     _, raw = retained(rich=rich)
     job = raw["job"]
     if version is None:
         del job["context"]["modeling_guidance"]
     else:
-        job["context"]["modeling_guidance"]["version"] = version
+        job["context"]["modeling_guidance"] = {
+            "version": version, "rules": list(retained_rules(version)),
+        }
     job["context_canonical"] = canonical(job["context"])
     job["context_hash"] = snapshot_hash(job["context"])
     raw["provider_result"]["context_hash"] = job["context_hash"]
@@ -27,7 +54,7 @@ def with_guidance(version: str | None, *, rich: bool = False) -> dict[str, Any]:
     return raw
 
 
-@pytest.mark.parametrize("version", [None, "1", "2", "3"])
+@pytest.mark.parametrize("version", [None, "1", "2", "3", "4"])
 def test_supported_context_versions_preserve_canonical_bytes_and_hashes(
     version: str | None,
 ) -> None:
@@ -44,10 +71,16 @@ def test_supported_context_versions_preserve_canonical_bytes_and_hashes(
     else:
         assert restored.job.context.modeling_guidance is not None
         assert restored.job.context.modeling_guidance.version.endswith(f"/{version}")
+        assert restored.job.context.modeling_guidance.rules == retained_rules(
+            f"analyst-modeling-guidance/{version}"
+        )
+        if version in LEGACY_RULE_HASHES:
+            rules = raw["job"]["context"]["modeling_guidance"]["rules"]
+            assert sha256(canonical(rules).encode()).hexdigest() == LEGACY_RULE_HASHES[version]
 
 
 def test_new_context_and_question_metadata_read_together_without_new_generation() -> None:
-    raw = with_guidance("analyst-modeling-guidance/3", rich=True)
+    raw = with_guidance("analyst-modeling-guidance/4", rich=True)
     restored = ProviderAnalystTurn.model_validate(raw)
     assert restored.model_dump(mode="json") == raw
     assert restored.provider_result is not None
@@ -55,7 +88,7 @@ def test_new_context_and_question_metadata_read_together_without_new_generation(
 
 
 @pytest.mark.parametrize(
-    "version", ["analyst-modeling-guidance/0", "analyst-modeling-guidance/4", ""]
+    "version", ["analyst-modeling-guidance/0", "analyst-modeling-guidance/5", ""]
 )
 def test_unknown_context_version_fails_even_with_consistent_hashes(version: str) -> None:
     with pytest.raises(ValidationError, match="version"):
@@ -64,7 +97,7 @@ def test_unknown_context_version_fails_even_with_consistent_hashes(version: str)
 
 @pytest.mark.parametrize("fault", ["context_hash", "context_canonical", "result_context"])
 def test_new_version_does_not_relax_context_evidence(fault: str) -> None:
-    raw = with_guidance("analyst-modeling-guidance/3")
+    raw = with_guidance("analyst-modeling-guidance/4")
     if fault == "result_context":
         raw["provider_result"]["context_hash"] = "a" * 64
         seal(raw)

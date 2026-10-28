@@ -60,6 +60,21 @@ Outbox and fresh-process/database-restart readback must pass against disposable 
 A skipped integration test is not evidence. If any migration or guard change is necessary, stop;
 this approval includes none. No live database migration or real model request is implied.
 
+## F10B guidance follow-up
+
+The approved F10B follow-up first adds /4 context readers, then separately selects the
+`analyst-modeling-guidance/4` writer. The /3 generation description above records the
+preceding question-set rollout; `analyst-question-set/1` and its output schema are unchanged.
+Only one rule changes: required fields editable by any human task may be absent at start;
+start requires the other required fields. After merging stored and submitted values,
+submit/approve/complete require this task's required editable fields; reject/return retain
+only start-required fields, and claim imposes no required-field check. Optional fields and
+existing type, range, source and node-editability validation remain unchanged.
+These are projections of the runtime rules, never model-granted authority. Readers preserve
+absent guidance and original /1–/3 bodies, canonical evidence, claims and receipts without
+rewriting history. A rollback must retain /4 read support while disabling /4 generation;
+the same disposable PostgreSQL and fixed-DSH validation gates above still apply.
+
 ## B02 question interaction and answer message
 
 The existing conversation column shows one question at a time, its number/total and answered count.
