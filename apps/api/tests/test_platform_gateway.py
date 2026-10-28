@@ -21,7 +21,10 @@ def _prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **overrides: str) 
     node = tmp_path / "node"
     node.write_text(
         "#!" + sys.executable + "\n"
-        "import json, os, pathlib, sys\n"
+        "import json, os, pathlib, stat, sys\n"
+        "config = pathlib.Path(sys.argv[3])\n"
+        "pathlib.Path(sys.argv[0] + '.config').write_text(config.read_text())\n"
+        "pathlib.Path(sys.argv[0] + '.mode').write_text(str(stat.S_IMODE(config.stat().st_mode)))\n"
         "pathlib.Path(sys.argv[0] + '.env').write_text('\\n'.join(sorted(os.environ)))\n"
         "print(json.dumps({'port': 9}), flush=True)\n"
     )
@@ -38,7 +41,7 @@ def _prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **overrides: str) 
         }
     ]))
     state = tmp_path / "state"
-    state.mkdir(exist_ok=True)
+    state.mkdir(mode=0o700, exist_ok=True)
     values = {
         "PLATFORM_GATEWAY": "enabled",
         "PLATFORM_GATEWAY_NODE": str(node),
@@ -76,7 +79,7 @@ def test_disabled_gateway_does_not_spawn(
     def boom(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("spawn")
 
-    monkeypatch.setattr(platform_gateway.subprocess, "Popen", boom)
+    monkeypatch.setattr("agent_platform_api.platform_gateway.subprocess.Popen", boom)
     assert main([]) == 1
 
 
@@ -86,7 +89,7 @@ def test_bad_callback_and_reused_key_do_not_spawn(
     def boom(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("spawn")
 
-    monkeypatch.setattr(platform_gateway.subprocess, "Popen", boom)
+    monkeypatch.setattr("agent_platform_api.platform_gateway.subprocess.Popen", boom)
     _prepare(tmp_path, monkeypatch, PLATFORM_GATEWAY_CALLBACK="http://example.test/callback")
     assert main([]) == 1
     _prepare(tmp_path, monkeypatch, DSH_PLATFORM_FORWARD_KEY=CONTEXT)
@@ -110,11 +113,11 @@ def test_child_environment_is_closed_and_flowable_stays_idle(
     assert "PATH" not in names and "HOME" not in names
     source = Path(platform_gateway.__file__).read_text().lower()
     assert ".local" not in source and "flowable" not in source and "psycopg" not in source
-    configuration = next(Path(tmp_path / "state").glob("run-*/gateway.json"))
+    configuration = node.with_name("node.config")
     body = json.loads(configuration.read_text())
     assert body["callback_timeout_ms"] == 5000
     assert body["bindings"][0]["tool"] == "platform_query"
-    assert stat.S_IMODE(configuration.stat().st_mode) == 0o600
+    assert int(node.with_name("node.mode").read_text()) == 0o600
 
 
 @pytest.mark.integration

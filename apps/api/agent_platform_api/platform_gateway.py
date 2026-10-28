@@ -4,11 +4,13 @@ import json
 import os
 import re
 import select
+import stat
 import subprocess
 from collections.abc import Mapping, Sequence
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 _KEY = re.compile(r"^[0-9a-f]{64}$")
 _CAPABILITY_ID = re.compile(r"^[\w.:-]{1,200}$")
@@ -19,8 +21,20 @@ _FIELDS = ("capability_id", "capability_version", "mode", "tool")
 class GatewayStart:
     """One launched process and the loopback port it reported. No key material."""
 
-    def __init__(self, process: subprocess.Popen[str], port: int) -> None:
+    def __init__(
+        self, process: subprocess.Popen[str], port: int, resources: ExitStack | None = None,
+    ) -> None:
         self.process, self.port = process, port
+        self._resources = resources
+
+    def close(self) -> None:
+        # Never release STATE while the owned process may still be writing its journal.
+        _stop(self.process)
+        if self.process.stdout is not None:
+            self.process.stdout.close()
+        if self._resources is not None:
+            self._resources.close()
+            self._resources = None
 
 
 def _required(name: str) -> str:
@@ -42,6 +56,35 @@ def _directory(name: str) -> Path:
     if not path.is_absolute() or not path.is_dir():
         raise ValueError("platform_gateway_unavailable")
     return path
+
+
+def _state_lock(state: Path) -> int:
+    if os.name != "posix":
+        raise ValueError("platform_gateway_unavailable")
+    import fcntl
+
+    metadata = state.stat(follow_symlinks=False)
+    if (
+        not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.geteuid()
+        or metadata.st_mode & 0o077
+    ):
+        raise ValueError("platform_gateway_unavailable")
+    descriptor = os.open(
+        state / ".platform-gateway.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600,
+    )
+    try:
+        lock = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(lock.st_mode) or lock.st_uid != os.geteuid()
+            or lock.st_mode & 0o077 or lock.st_nlink != 1
+        ):
+            raise ValueError("platform_gateway_unavailable")
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    # Do not unlink or explicitly unlock: the child shares this open file description.
+    return descriptor
 
 
 def _callback(value: str) -> str:
@@ -147,24 +190,33 @@ def start_gateway() -> GatewayStart:
     bindings = _bindings(_file("PLATFORM_GATEWAY_BINDINGS"))
     callback = _callback(_required("PLATFORM_GATEWAY_CALLBACK"))
     context, forward = _keys()
-    run = state / f"run-{uuid4().hex[:8]}"
-    run.mkdir(mode=0o700)
-    configuration = _write_configuration(run, _configuration(bindings, callback))
-    process = subprocess.Popen(
-        [str(node), str(artifact), "0", str(configuration), str(run)],
-        cwd=run,
-        env={"DSH_GATEWAY_CONTEXT_KEY": context, "DSH_PLATFORM_FORWARD_KEY": forward},
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
+    resources = ExitStack()
+    process = None
     try:
+        descriptor = _state_lock(state)
+        resources.callback(os.close, descriptor)
+        run = Path(resources.enter_context(TemporaryDirectory(prefix=".launcher-", dir=state)))
+        configuration = _write_configuration(run, _configuration(bindings, callback))
+        process = subprocess.Popen(
+            [str(node), str(artifact), "0", str(configuration), str(state)],
+            cwd=run,
+            env={"DSH_GATEWAY_CONTEXT_KEY": context, "DSH_PLATFORM_FORWARD_KEY": forward},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+            pass_fds=(descriptor,),
+        )
         port = _read_port(process, 5)
-    except Exception:
-        _stop(process)
+    except BaseException:
+        if process is not None:
+            _stop(process)
+            if process.stdout is not None:
+                process.stdout.close()
+        resources.close()
         raise
-    return GatewayStart(process, port)
+    return GatewayStart(process, port, resources)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -183,8 +235,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return 0 if started.process.wait() == 0 else 1
     except KeyboardInterrupt:
-        _stop(started.process)
         return 0
+    finally:
+        started.close()
 
 
 if __name__ == "__main__":
