@@ -31,6 +31,9 @@ _BUSINESS_TYPES = frozenset(
 _RESOURCE_QUERIES = {
     "business_definition": """SELECT id, owner_id AS platform_user_id
         FROM platform_business.businesses WHERE id = %s""",
+    # S3 deploy selectors are stored Business IDs, not deployment IDs. Match
+    # RuntimeAuthorization's ownerless facts: Business ownership grants no deploy action.
+    "workflow_deployment": "SELECT id FROM platform_business.businesses WHERE id = %s",
     "platform_user": "SELECT id, status FROM platform_identity.platform_users WHERE id = %s",
     # Profile ownership is the existing typed Human, including before a profile exists.
     "platform_user_profile": """SELECT id, id AS platform_user_id
@@ -222,6 +225,8 @@ class PostgresPrincipalDirectory:
             administrative_lifecycle=administrative,
             facts_complete=False,
         )
+        if resource_type == "workflow_deployment" and environment != "TEST":
+            return missing
         if resource_type in ("model_registry", "model_policy", "model_credential"):
             return self._model_resource(resource_type, resource_id, environment, missing)
         if resource_type not in _PLATFORM_TYPES:
