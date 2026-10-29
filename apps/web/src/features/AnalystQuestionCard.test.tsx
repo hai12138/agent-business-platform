@@ -11,6 +11,12 @@ function render(value=draft,extra={}){
  const html=renderToStaticMarkup(<AnalystQuestionCard draft={value} readOnly={false} submitBlocked={false} busy={false} onAnswer={vi.fn()} onShow={vi.fn()} onSubmit={onSubmit} {...extra}/>);
  expect(onSubmit).not.toHaveBeenCalled();return html;
 }
+it('adds every catalog role that the five suggestions left out',()=>{
+ const names=['申请员工（虚构）','资料审核员（虚构）','财务（虚构）','行政专员（虚构）','申请人（虚构）','设备管理员（虚构）'];
+ const html=render({...draft,source:{...draft.source,items:[{id:'q1',question:'请选择用于调度员的已有角色。',options:[{id:'a',label:names[0]},{id:'b',label:names[1]}]},draft.source.items[1]]}},{catalogRoles:names});
+ for(const name of names)expect(html).toContain(name);
+ expect(html).toContain('其他（自行填写）');
+});
 it('shows one question, no preselection, and custom input after the suggestions',()=>{
  const html=render();expect(html).toContain('第 1 / 2 题');expect(html).toContain('已答 0 / 2');
  expect(html).toContain('谁可以申请？');expect(html).not.toContain('长问题');

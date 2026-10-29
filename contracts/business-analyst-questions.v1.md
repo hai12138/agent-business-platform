@@ -63,7 +63,9 @@ this approval includes none. No live database migration or real model request is
 ## F10B guidance follow-up
 
 The approved F10B follow-up first adds /4 context readers, then separately selects the
-`analyst-modeling-guidance/4` writer. The /3 generation description above records the
+`analyst-modeling-guidance/4` writer. The work-order modeling repair then adds /5 readers
+and selects the /5 writer for the action-versus-route and role-pool statements. The /3
+generation description above records the
 preceding question-set rollout; `analyst-question-set/1` and its output schema are unchanged.
 Only one rule changes: required fields editable by any human task may be absent at start;
 start requires the other required fields. After merging stored and submitted values,

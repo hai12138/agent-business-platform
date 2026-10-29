@@ -84,7 +84,7 @@ def _run_native_dsh_case(host_factory: HostFactory, kind: str) -> None:
     assert case.modeling.get(conversation.business_id) == original
     assert isinstance(completed, ProviderAnalystTurn)
     assert completed.job.context.modeling_guidance is not None
-    assert completed.job.context.modeling_guidance.version == "analyst-modeling-guidance/4"
+    assert completed.job.context.modeling_guidance.version == "analyst-modeling-guidance/5"
     if kind in {"options", "free"}:
         result = completed.provider_result
         assert result is not None and result.response.model_dump(mode="json") == output
@@ -129,7 +129,7 @@ def _run_native_dsh_case(host_factory: HostFactory, kind: str) -> None:
     } <= tagged
     assert len(tagged) >= 12
     wire_text = json.dumps(plan.wire["messages"], ensure_ascii=False)
-    assert "analyst-modeling-guidance/4" in wire_text
+    assert "analyst-modeling-guidance/5" in wire_text
     assert all(rule in wire_text for rule in ANALYST_GUIDANCE_RULES[-2:])
     assert ANALYST_GUIDANCE_RULES[15] in wire_text
     assert "A field first filled by a later task stays required: false." not in wire_text

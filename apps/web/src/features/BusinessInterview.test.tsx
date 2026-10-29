@@ -27,6 +27,13 @@ it('renders retained speaker labels and natural paragraphs without inferring con
  expect(html).toContain('<strong>你</strong>');expect(html).toContain('第一段\n\n第二段');expect(html).toContain('还有哪些例外？\n请补充说明。');
  expect(html).toContain('前面的对话继续分析');expect(html).not.toContain('变更已确认');
 });
+it('shows a failed analysis reason without the in-progress spinner',()=>{
+ Object.assign(h.state,{turn:{status:'failed'},messages:[{id:id(8),role:'assistant',text:'proposal_not_executable'}]});
+ const html=renderToStaticMarkup(<BusinessInterview/>);
+ expect(html).not.toContain('业务分析助手正在分析');
+ expect(html).toContain('本次分析未完成');
+ expect(html).toContain('proposal_not_executable');
+});
 it('shows a read-only recovery action after polling fails',()=>{
  Object.assign(h.state,{readIssue:true,error:'读取失败',sendBlocked:true});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('读取分析状态');expect(html).not.toContain('继续本轮分析');

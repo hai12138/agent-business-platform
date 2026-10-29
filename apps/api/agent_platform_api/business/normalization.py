@@ -4,12 +4,13 @@ from collections.abc import Callable
 from uuid import UUID
 from xml.etree import ElementTree as ET
 
-from .domain import Blueprint, HumanTaskDefinition, RuntimeDefinition, Workflow
+from .domain import Blueprint, HumanTaskDefinition, Workflow
 from .executable import NS
 from .proposals import Interview, SetRuntimeDefinition, SetWorkflow
 
 _OWNED_CHILDREN = {NS + "incoming", NS + "outgoing", NS + "timerEventDefinition"}
 _OWNED_ATTRIBUTES = {"id", "name", "sourceRef", "targetRef"}
+_COMPLETION = ("complete", "submit", "approve", "reject", "return")
 
 
 def owned_bpmn(xml: str, timers: dict[str, int] | None = None) -> str:
@@ -84,6 +85,110 @@ def owned_bpmn(xml: str, timers: dict[str, int] | None = None) -> str:
     return ET.tostring(root, encoding="unicode") if changed else xml
 
 
+def _flows(root: ET.Element) -> list[tuple[str, str, str]]:
+    return [
+        (element.get("id") or "", element.get("sourceRef") or "", element.get("targetRef") or "")
+        for process in root.findall(NS + "process")
+        for element in process
+        if element.tag == NS + "sequenceFlow"
+    ]
+
+
+def _outgoing(flows: list[tuple[str, str, str]], source: str) -> list[tuple[str, str]]:
+    return [(flow_id, target) for flow_id, src, target in flows if src == source]
+
+
+def drop_unmapped_routes(
+    workflow: Workflow, tasks: dict[str, HumanTaskDefinition]
+) -> tuple[Workflow, dict[str, HumanTaskDefinition]]:
+    """Remove completion exits the actions do not select, and nodes that then have no path.
+
+    Transfer, withdraw and cancel stay on the task. No sequence flow is added.
+    """
+    try:
+        root = ET.fromstring(workflow.bpmn_xml)
+    except ET.ParseError:
+        return workflow, tasks
+    kinds = {node.id: node.kind for node in workflow.nodes}
+    flows = _flows(root)
+    original = {flow_id for flow_id, _, _ in flows if flow_id}
+    drop: set[str] = set()
+    for node_id, task in tasks.items():
+        direct = _outgoing(flows, node_id)
+        routed = direct
+        if len(direct) == 1 and kinds.get(direct[0][1]) == "gateway":
+            routed = _outgoing(flows, direct[0][1])
+        if len(routed) <= 1:
+            continue
+        targets = {target for _, target in routed}
+        mapped = {
+            action.target_node_id
+            for action in task.actions
+            if action.action in _COMPLETION and action.target_node_id in targets
+        }
+        if not mapped or mapped == targets:
+            continue
+        drop.update(flow_id for flow_id, target in routed if target not in mapped)
+    if not drop:
+        return workflow, tasks
+    flows = [item for item in flows if item[0] not in drop]
+    start = next((node.id for node in workflow.nodes if node.kind == "start"), None)
+    if start is None:
+        return workflow, tasks
+    forward = {start}
+    growing = True
+    while growing:
+        growing = False
+        for _, source, target in flows:
+            if source in forward and target not in forward:
+                forward.add(target)
+                growing = True
+    ends = {node.id for node in workflow.nodes if node.kind == "end" and node.id in forward}
+    if not ends:
+        return workflow, tasks
+    backward = set(ends)
+    growing = True
+    while growing:
+        growing = False
+        for _, source, target in flows:
+            if target in backward and source not in backward:
+                backward.add(source)
+                growing = True
+    keep = forward & backward
+    if start not in keep:
+        return workflow, tasks
+    drop.update(
+        flow_id
+        for flow_id, source, target in flows
+        if source not in keep or target not in keep
+    )
+    for process in root.findall(NS + "process"):
+        for element in list(process):
+            identifier = element.get("id")
+            if element.tag == NS + "sequenceFlow" and identifier in drop:
+                process.remove(element)
+                continue
+            if element.tag != NS + "sequenceFlow" and identifier and identifier not in keep:
+                process.remove(element)
+                continue
+            for child in list(element):
+                reference = (child.text or "").strip()
+                if child.tag in (NS + "incoming", NS + "outgoing") and reference in drop:
+                    element.remove(child)
+    xml = ET.tostring(root, encoding="unicode")
+    try:
+        retained = {flow_id for flow_id, _, _ in _flows(ET.fromstring(xml))}
+    except ET.ParseError:
+        return workflow, tasks
+    if not retained <= original:
+        return workflow, tasks
+    nodes = tuple(node for node in workflow.nodes if node.id in keep)
+    if {node.id for node in nodes} != keep:
+        return workflow, tasks
+    kept_tasks = {node_id: task for node_id, task in tasks.items() if node_id in keep}
+    return workflow.model_copy(update={"bpmn_xml": xml, "nodes": nodes}), kept_tasks
+
+
 def _role_need(task: HumanTaskDefinition, role_name: Callable[[UUID], str | None]) -> str | None:
     assignment = task.assignment
     if assignment.applicant:
@@ -113,7 +218,14 @@ def normalize_interview(
         and not any(isinstance(op, SetRuntimeDefinition) for op in operations)
     ):
         return interview
-    tasks = {t.node_id: t for t in (runtime or RuntimeDefinition()).human_tasks}
+    original_tasks = runtime.human_tasks if runtime is not None else ()
+    source_xml, source_nodes = workflow.bpmn_xml, workflow.nodes
+    tasks = {t.node_id: t for t in original_tasks}
+    workflow, tasks = drop_unmapped_routes(workflow, tasks)
+    if runtime is not None:
+        runtime = runtime.model_copy(
+            update={"human_tasks": tuple(task for task in original_tasks if task.node_id in tasks)}
+        )
     nodes = []
     for node in workflow.nodes:
         need = None
@@ -128,7 +240,8 @@ def normalize_interview(
             if n.kind == "timer" and n.timer_duration_seconds is not None
         },
     )
-    if xml == workflow.bpmn_xml and nodes == list(workflow.nodes):
+    task_changed = runtime is not None and runtime.human_tasks != original_tasks
+    if xml == source_xml and nodes == list(source_nodes) and not task_changed:
         return interview
     value = Workflow.model_validate(
         workflow.model_dump() | {"bpmn_xml": xml, "nodes": [n.model_dump() for n in nodes]}
@@ -137,6 +250,15 @@ def normalize_interview(
         operations.append(SetWorkflow(value=value))
     else:
         operations[workflow_index] = SetWorkflow(value=value)
+    if task_changed and runtime is not None:
+        replacement = SetRuntimeDefinition(value=runtime)
+        runtime_index = next(
+            (i for i, op in enumerate(operations) if isinstance(op, SetRuntimeDefinition)), None
+        )
+        if runtime_index is None:
+            operations.append(replacement)
+        else:
+            operations[runtime_index] = replacement
     return interview.model_copy(update={"operations": tuple(operations)})
 
 

@@ -6,7 +6,7 @@ it carries no Business fact, Role, user or prompt-only product logic. Version ev
 
 from typing import Final
 
-ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/4"
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/5"
 
 ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Operations replace whole sections. When the workflow or its handling changes, send both "
@@ -68,4 +68,14 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "option IDs and labels. Use options: [] when honest suggestions are unavailable; never "
     "invent Business facts or resources. The platform supplies editable custom input, so do "
     "not add an Other option, select an answer or imply Human approval or authorization.",
+    "Transfer, delegate, withdraw and cancel are actions on the current human task. They do "
+    "not add a userTask, endEvent or sequenceFlow. Only complete, submit, approve, reject "
+    "and return select the next node, and every outgoing target must be one of those "
+    "target_node_id values.",
+    "A task handled by members of a role, with no named Human, uses pool mode, empty "
+    "user_ids and scope.role_ids, plus a claim action. Do not use multi_person or any_one "
+    "when user_ids is empty.",
+    "When asking the Human to choose an existing role, do not name a role in the question "
+    "unless that exact name is an option label. If more than five roles could apply, use "
+    "options: [] and let the Human type the name.",
 )

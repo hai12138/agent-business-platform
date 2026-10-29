@@ -1,6 +1,7 @@
 """CR-S6-ANALYST-AUTONOMY-001: shared executable rules, normalization and failure feedback."""
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -154,6 +155,82 @@ def test_role_designation_without_user_becomes_claimable_pool_with_named_outcome
     ]
     assert normalize_response_payload(normalized) == normalized
     assert str(ROLE) in json.dumps(normalized) and 'user_ids": ["' not in json.dumps(normalized)
+
+
+@pytest.mark.parametrize("mode", ["any_one", "multi_person"])
+def test_role_scoped_group_without_humans_becomes_claimable_pool(mode: str) -> None:
+    payload = pool_interview()
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["assignment"]["mode"] = mode
+    normalized = normalize_response_payload(payload)
+    result = normalized["interview"]["operations"][2]["value"]["human_tasks"][0]
+    assert result["assignment"]["mode"] == "pool"
+    assert result["assignment"]["scope"] == {"role_ids": [str(ROLE)]}
+    assert result["actions"][0] == {"action": "claim", "actor": "candidate"}
+    assert normalize_response_payload(normalized) == normalized
+    modeling = service()
+    proposal = modeling.propose(
+        draft(modeling),
+        1,
+        interview_of(payload),
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        normalize=True,
+    )
+    assert draft_problem(proposal.proposed) is None
+
+
+def test_group_assignment_without_people_or_role_is_not_invented() -> None:
+    payload = pool_interview()
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["assignment"] = {"mode": "any_one", "user_ids": []}
+    rejected = parse_analyst_output(json.dumps(payload))
+    assert isinstance(rejected, AnalystContentRejection) and rejected.code == "schema"
+    assert "explicit Humans" in rejected.problems[0].message
+
+
+def test_unmapped_transfer_exit_is_removed_without_adding_a_route() -> None:
+    payload = pool_interview()
+    workflow = payload["interview"]["operations"][1]["value"]
+    before = set(re.findall(r'id="(f\d+)"', workflow["bpmn_xml"]))
+    workflow["bpmn_xml"] = workflow["bpmn_xml"].replace(
+        "</process>",
+        '<userTask id="transfer" name="Transfer"/><endEvent id="cancelled" name="Cancelled"/>'
+        '<sequenceFlow id="f3" sourceRef="review" targetRef="transfer"/>'
+        '<sequenceFlow id="f4" sourceRef="transfer" targetRef="cancelled"/></process>',
+    )
+    workflow["nodes"].extend(
+        [
+            {"id": "transfer", "name": "Transfer", "kind": "human_task"},
+            {"id": "cancelled", "name": "Cancelled", "kind": "end"},
+        ]
+    )
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["actions"][1]["target_node_id"] = "end"
+    task["actions"].append(
+        {
+            "action": "transfer",
+            "actor": "assignee",
+            "target_scope": {"role_ids": [str(ROLE)]},
+        }
+    )
+    modeling = service()
+    proposal = modeling.propose(
+        draft(modeling),
+        1,
+        interview_of(payload),
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        normalize=True,
+    )
+    candidate = proposal.proposed
+    assert candidate.workflow is not None
+    assert {node.id for node in candidate.workflow.nodes} == {"start", "review", "end"}
+    assert "f3" not in candidate.workflow.bpmn_xml and "transfer" not in candidate.workflow.bpmn_xml
+    after = set(re.findall(r'id="(f\d+)"', candidate.workflow.bpmn_xml))
+    assert after <= before | {"f1", "f2"}
+    assert "f3" not in after and "f4" not in after
+    assert draft_problem(candidate) is None
 
 
 def test_unresolvable_assignment_is_never_invented() -> None:
@@ -354,7 +431,7 @@ def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent(
 
 def test_current_modeling_guidance_version_is_v2() -> None:
     """Keep the historical test ID while checking the explicitly selected current writer."""
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/4"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/5"
 
 
 def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
@@ -382,7 +459,10 @@ def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
     assert all("A field first filled by a later task stays required: false." not in rule
                for rule in ANALYST_GUIDANCE_RULES)
     assert all("If statuses exist" not in rule for rule in ANALYST_GUIDANCE_RULES)
-    assert len(ANALYST_GUIDANCE_RULES) == 19
+    assert len(ANALYST_GUIDANCE_RULES) == 22
+    assert "Transfer, delegate, withdraw and cancel are actions" in ANALYST_GUIDANCE_RULES[-3]
+    assert "uses pool mode" in ANALYST_GUIDANCE_RULES[-2]
+    assert "do not name a role in the question" in ANALYST_GUIDANCE_RULES[-1]
 
 
 def test_current_modeling_guidance_round_trips() -> None:
@@ -407,7 +487,7 @@ def test_existing_v1_modeling_guidance_remains_readable() -> None:
 def test_unknown_modeling_guidance_version_is_rejected() -> None:
     with pytest.raises(ValidationError, match="version"):
         ModelingGuidance.model_validate(
-            {"version": "analyst-modeling-guidance/5", "rules": list(ANALYST_GUIDANCE_RULES)}
+            {"version": "analyst-modeling-guidance/6", "rules": list(ANALYST_GUIDANCE_RULES)}
         )
 
 
@@ -417,7 +497,7 @@ def test_provider_context_records_current_modeling_guidance_version() -> None:
     provider = ProviderAnalystService(case.analyst.service, case.ledger)
     context = provider.context(conversation, turn.id)
     assert context.modeling_guidance is not None
-    assert context.modeling_guidance.version == "analyst-modeling-guidance/4"
+    assert context.modeling_guidance.version == "analyst-modeling-guidance/5"
     assert context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
 
 
