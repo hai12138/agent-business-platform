@@ -8,6 +8,7 @@ import * as resources from '../data/resources';
 import {Button,Field,Input,Select,Textarea} from '../ui/components';
 import {Knowledge,KnowledgeDetail,NewKnowledge,Retrieval} from './KnowledgeWorkspace';
 import {KnowledgeSources} from './KnowledgeSources';
+import {ContentLiveActions} from './ContentLiveActions';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[],rows:{} as Partial<Record<Module,RecordModel[]>>}));
 vi.mock('react',async original=>{
@@ -70,9 +71,9 @@ it.each([['file.create','上传文件'],['file.disable','停用文件'],['knowle
 });
 it('keeps authorized drafts readable when capabilities return 403 and keeps unadmitted processing controls disabled',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
- for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','解析、向量化、检索与发布均未启用','常见问题的完整处理仍待准入验证'])expect(html).toContain(text);
- for(const label of ['上传文档','添加网页 / 常见问题','检索测试','解析并建立索引','发布草稿版本','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
- expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(Retrieval())).toContain('当前不执行检索、向量化或模型调用');
+ for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','检索与发布需满足当前知识库的独立权限和准入条件','常见问题的完整处理仍待准入验证'])expect(html).toContain(text);
+ for(const label of ['上传文档','添加网页 / 常见问题','解析并建立索引','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
+ expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain('检索不会自动发布知识');expect(find(node,ContentLiveActions).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
 });
 it('retains the exact TEST command payload when creating an API draft',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');expect(button(view(),'创建知识库').props.disabled).toBe(false);await submit(view());await flush();
@@ -87,6 +88,6 @@ it('adds a Chinese explanation to an unknown recovery code while retaining the p
 it('does not issue engine reads or writes when the authoritative capabilities remain unadmitted',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const command=vi.spyOn(ContentClient.prototype,'command');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);click(view(),'解析并建立索引');await flush();expect(button(view(),'解析并建立索引').props.disabled).toBe(true);expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
 });
-it('keeps retrieval closed before admission even when the submit handler is invoked directly',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);fill(view(),'验证问题','测试问题');expect(button(view(),'运行检索').props.disabled).toBe(true);await submit(view());expect(request).not.toHaveBeenCalled();
+it('uses the independently guarded live component and never calls legacy engine retrieval on selection',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);expect(find(view(),ContentLiveActions).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
 });
