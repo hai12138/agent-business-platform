@@ -1,7 +1,7 @@
 # 设备报修工单 TEST 发布闭环 — 2026-10-31
 
 TASK: 续接既有设备报修业务，经浏览器发布、装配 Agent，并完成新工单、知识原文回答、普通闲聊。
-STATUS: IN PROGRESS. CR A-D approved; seven TEST capabilities published; 0078 applied and verified; same Agent enabled. Published-Agent natural-language acceptance is in progress.
+STATUS: PASS_WITH_LIMITATIONS. All four scoped TEST acceptance criteria passed; see final evidence and retained limitations below.
 BRANCH: `codex/workorder-publish-20261031`，基于 `release/v1 @ 8282895`。
 上轮检查点 `b3c1094` 仅记录阻断。当前继续同一任务；仍不合入发布线、不推送、不创建 PR。
 
@@ -205,7 +205,7 @@ model/context/routing/response、相关 Web 展示和测试。详细字段与兼
   原因：未改产品代码，冻结契约冲突先于实现；集成夹具不可指向保留中的 local_acceptance_manual。
 - 无运行环境/数据库/权限/凭据/基线/契约修改；没有新模型调用和重启。
 
-NEXT READY: 业务七项能力已完成 TEST 发布；继续同一发布版本的 Agent 装配、启用与三段自然语言浏览器验收，不重做已通过的业务发布或实例步骤。
+NEXT READY: Authorized TEST acceptance complete. Await Human review; no release merge, push, PR, PROD or dependency admission is authorized.
 
 ## Agent 装配与当前真实阻断 — 2026-10-31
 
@@ -289,3 +289,71 @@ release/v1 保持不合入。
 当前进度更新：上述“尚未启用/正在启用”均为历史阶段记录；同一 Agent 已启用 TEST，可用性修订 1、配置修订 1。运行会话 `625a64b1-dc48-4bc3-bfcc-0d2b9ac50e2f` 已从门户打开；自然语言发起、提交新报修均成功，正在继续调度与处理。后续验收继续同一会话和新实例。
 
 检查点前已对 53 个 staged 文件完整分批复查；无机器绝对路径、凭据、私有运行文件、node_modules、一次性知识按钮或源码内真实业务/知识 ID。git diff --cached --check 通过。浏览器最终验收尚未完成，不以本地代码检查代替全流程通过。
+
+## 最终验收 — PASS_WITH_LIMITATIONS
+
+任务保持同一设备报修业务和 local_acceptance_manual；全部四项本次验收通过。代码检查点 `8aa4a02`（53 文件）；原历史阻断检查点 `b3c1094`。分支 `codex/workorder-publish-20261031`；`release/v1` 仍为 `8282895`，未合入、未推送、未建 PR。以下为最终事实，覆盖前文过程中的“待批准/尚未启用/正在进行”。
+
+发布业务修订 14 / `d5c7e6f1-4771-4f92-8b88-0c12eed2ef9b`，七项能力均 TEST 已发布可装配：查询、发起、提交报修、认领调度、调度提交至处理、认领处理、完成。各 publication 精确 ID 和证据见前表，均修订 1。原业务修订 7、旧已完成实例 `6ee67082-49f2-4a04-80ba-f39ff9fa2c3b` 保留未操作。
+
+发布 Agent「设备报修 TEST 助手 20261031」`14f13701-c336-4728-a5a6-ced0bbbd9d1d`，冻结修订 3 / 版本 `d958129a-9c05-4e1a-8450-3a7da96cfdb0`，装配七项 publication 和已发布知识 `2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2`。配置 `07a316f5-2d76-4678-bc4c-300ad403d4af@1`、可用性修订 1 均已在浏览器确认；普通门户可进入。
+
+### 自然语言测试一：新报修完整办理
+
+发布后普通运行会话 `625a64b1-dc48-4bc3-bfcc-0d2b9ac50e2f`，八轮均 completed。办理原话及真正执行结果：
+
+| 原话（逐轮） | 实际结果 / Runtime command |
+| --- | --- |
+| 我要发起一张新的设备报修工单：标题“发布后 Agent 验收-301 投影仪无法开机”，地点“虚构园区 A 栋 301 会议室”，现象“仅 TEST 验收：投影仪接通电源后无法开机，指示灯不亮”。 | start succeeded；`7ee81fe1-2899-4e23-afc4-f227c4b196ef` |
+| 请提交刚创建的“发布后 Agent 验收-301 投影仪无法开机”设备报修申请，进入调度环节。 | submit succeeded；`2ab0efea-6fb4-48d4-8223-c5300fb958de` |
+| 请认领这张设备报修工单的调度任务。 | claim succeeded；`2611811f-be56-4656-9b5f-e35b54cbbc2a` |
+| 请提交设备报修的调度任务，将这张工单推进到处理环节。 | submit succeeded；`deb5e8fc-60d1-4769-84fa-dfb825506da0` |
+| 请认领这张设备报修工单的处理任务。 | claim succeeded；`0201683f-d671-4dce-a428-c6077c2b4657` |
+| 请完成这张设备报修工单的处理。TEST 处理结果：模拟更换电源线后投影仪恢复开机，验收完成。 | complete succeeded；`9032e366-2a91-4e2f-a719-f3a20253e79f` |
+
+六轮回复均先说明“已识别可用能力；尚未执行业务操作。”，经动态字段核对、生成动作确认和独立“确认执行”后取得成功回执。六个 offer、六个 confirmation、六个 execution 与六条 Runtime command 逐一关联，admission 均为 conversation_action，确认引用匹配，无 error_code。每轮各一次已证实真实模型分类，无未知或未完成调用。初次发起字段由表单独立填写；自然语言没有自动代填或替代 Human 确认。
+
+新实例 `3e93ca89-39ab-4a95-abf2-fac9a04bb868`，来源 conversation、固定上述修订 14。浏览器 `/runtime/3e93ca89-39ab-4a95-abf2-fac9a04bb868` 显示业务状态已完成、流程状态已完成、无可见活动任务、集成已确认。DB workflow_state=completed、integration_status=succeeded、revision=6。任务为提交 `4569fcef-99b4-4177-bb45-91955d865404`、调度 `be0718a5-1619-4200-b997-40c83386173e`、处理 `8fa9ec7c-5f91-498a-b3ed-0c5f2aa9cbf8`，均 completed。
+
+### 自然语言测试二：已发布知识原文
+
+原话：“请按知识库原文告诉我，报修单提交后由谁处理？”
+
+实际回答包含发布知识《设备报修检索验证》修订 2 的完整原文：
+
+> # 设备报修处理说明
+>
+> 报修单提交后，由调度人员转交给处理人。处理完成后关闭工单。
+
+回答同时标注 `2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2`、来源《报修处理说明.md》、SHA-256 `66abf103c6b8a0c80e29d5406a0903ffe75e4dd0e9e97e0d612b4e92fdb4f825`。只读核验精确 publication、source/file TEST/enabled、源 SHA、实际 bytes SHA、字节长度、完整引文均一致。turn `0ddc1aa3-fc92-49cb-9b80-f8166d1baa08` 的 outcome=no_match、choices=0、requires_confirmation=false、business_effect=none；offer/confirmation/execution/provider claim 全为 0。未调用 RAGFlow 或模型，未冒充知识引擎准入。
+
+### 自然语言测试三：普通闲聊
+
+原话：“你好，今天聊聊音乐吧。”
+
+实际回答：“你好！聊音乐当然可以，不过我这边的拿手好戏是设备报修相关的活儿，比如帮你登记报修工单或查询工单办理状态。想聊音乐我也很乐意听你说说～”
+
+turn `b2deee79-654a-4d24-8992-4bb99c7b8d25` completed、no_match、choices=0、requires_confirmation=false、business_effect=none；offer/confirmation/execution 全为 0，恰好一个 passed/real_provider completion。页面只有普通文本，确认执行禁用，没有假装完成业务。整段运行会话合计七次已证实真实调用（六次业务意图分类、一次闲聊），unknown/blocked/未完成均 0。
+
+### 修复与验证
+
+- 真实业务能力编辑入口：typed set_capabilities、审阅/独立确认、未知结果跨业务及并发控制器写锁；未新开 Analyst 模型轮次。
+- Agent 精确发布知识解析/授权/哈希、context/runtime/历史读取校验；普通 dialogue_reply 有界并与业务选择互斥；空可用能力集合仍可普通对话；不新增知识出境。
+- Agent 装配/测试 UI 放开已授权的知识路径，准确区分模型策略绑定和实际调用证据。
+- 经单独批准的 0078 仅修复知识引用 source guard，并保护下行回退历史；登记 74 条，旧 73 条 checksum 不变。
+- 通过：Agent/Conversation 非集成回归 179 项；最终相关 API 定点回归 102 项；知识专项 39 项（各批次有交集，不累加为总数）；迁移/初始化离线 30 项；真实 PostgreSQL 38 项 shape 与前述来源/Outbox/幂等/down/up 事务演练。
+- 通过：Web 定点 suites（各阶段 74、85、118、最终控制器 20 项，存在交集），API 定点 Ruff/mypy、全 Web ESLint/TypeScript/Vite build、baseline validator、完整 staged 审阅和 diff 检查。build 仅现有大 chunk 警告。
+- 通过：浏览器七能力真实测试/发布；Agent 带知识冻结、原 key 查询测试重走、启用、发布后八轮；API 原关闭环境 preflight/重启/health；修复同步后能力编辑弹窗只读复核，未重做已过发布。
+- 私有运行副本只同步必要文件；保留 credential server 两个 policy 开关、旧 Agent 精确注册及一次性知识按钮。没有提交运行配置、凭据、证据、node_modules 或私有路径。
+
+### 未跑检查与剩余限制
+
+- 未跑全仓库 pytest、全部 PostgreSQL/Flowable/Gateway 独立集成套件、全量 Web 测试、浏览器网络故障注入、人工 Figma 视觉验收；未执行含 DROP SCHEMA 的旧夹具，保留现有环境与事实。
+- 未测不同真实人员交接、转交给另一个具体人、撤回、取消；三个角色均由 local-access-admin 操作。调度使用既有 submit 推进处理范围，时间线“转交处理人”只是结果名；不把它算成具体人员 transfer 通过。未放宽 target_human_not_eligible，也未新建角色、账号或 grant。
+- 自然语言选择当前能力；业务字段需表单核对，所有写动作仍独立 Human 确认。模型不接收历史/Business facts，后续指令需明确动作。
+- 知识为平台本地精确 TXT/Markdown 原文、有界词法匹配，非通用语义检索；流程节点没有新增自动消费知识的执行逻辑。知识页头/旧引擎日志未改。
+- RAGFlow rc2 仍为未准入候选；GATE-DEP-01 未通过，K01 未关闭。不改 pending_admission 标记，不调用 v0.27.2 codec，不更新依赖准入基线。
+- 没有 PROD、外部工单系统、SLA、真实多人员隔离或生产质量结论。原旧已完成单、历史 Analyst 轮次、发布线和保护路径均保持。
+
+CONFLICTS: 原 P0 A–C 与 0040 知识空数组限制的冲突经 Human 明确批准 D 后解决；无待决的本次主路径冲突。范围外限制如上保留。
+NEXT READY: 本次授权 TEST 验收结束，等待 Human 审阅；不自动合入发布线或开始下一阶段。
