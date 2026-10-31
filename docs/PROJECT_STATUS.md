@@ -464,3 +464,23 @@ mapping/provider/publication checks also passed with exact source manifests; the
 record owns their scoped counts. No G/H code or proposal SQL has been loaded into retained TEST,
 and no actual engine/model call is evidenced by these synthetic checks. K01 and GATE-DEP-01 remain
 open; original passed Agent/Business and withdrawal/cancellation evidence remains preserved.
+
+
+### 2026-11-01 captured snapshot and supplemental recovery
+
+The approved platform backup/owned restore now passes its bounded comparison: all 17 canonical
+categories across the actual 184 tables match the captured source, with only three standard
+PostgreSQL initdb grantor labels normalized. The successful restore-only retry reused the opaque
+archives and did not contact retained TEST; the exact clone was removed. Earlier comparator and
+cleanup-classification failures remain recorded. This does not install the four proposal SQL
+files, prove password/external-key recovery or authorize retained activation.
+
+A separate LiteLLM ARM64 container-deletion/recreation case passes explicit synthetic journal
+export/import: old command replays made zero upstream requests and one new command made one.
+Both exact containers were removed. Original 48-case architecture runs were not repeated.
+No real provider, formal accounting composition or dependency admission follows.
+
+Original-admin and business login remain unverified after the reported spinning attempts; no
+three-account K01 identity/grant has been created. Concrete F4 isolated-engine and bounded manual
+binding-UI proposals are pending. The active extended task owns evidence hashes and limitations;
+K01, actual rc2 integration and aggregate GATE-DEP-01 remain open.

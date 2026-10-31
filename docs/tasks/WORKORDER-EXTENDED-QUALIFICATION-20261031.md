@@ -676,3 +676,129 @@ identity binding use the existing identity repository rather than these separate
 Human profile metadata reads use the missing table separately. This source observation is not
 live account acceptance and does not authorize installing 0065. The archive/restore preparation
 must preserve the actual current schema, not silently add migrations to match the source manifest.
+
+
+## LiteLLM container-recreation journal recovery — 2026-11-01
+
+A single supplemental owned ARM64 recovery case passed under the existing bounded LiteLLM
+qualification approval. It reused the exact `v1.106.6` source
+`61c6ab78393ef45683dd7d963d2a315bd845e20b` and image manifest
+`sha256:50aeda8cac702cf971c6631939578f023842854e08c8b46204593700996a583e`.
+The five original adapter/config/bootstrap/audit helper files remained byte-identical to the
+previous 48-case inputs; those already-passing architecture suites were not rerun.
+
+Container A retained three synthetic journal facts: a passed completion, an unknown result
+following one accepted slow upstream request, and a committed reservation whose child process
+exited before HTTP. A made exactly two upstream requests. After draining the gateway/handlers,
+a consistent SQLite backup passed integrity and row checks. A was stopped and its exact full
+container ID removed before B was created. B's new tmpfs initially contained no journal; an
+exclusive import restored the same archive hash. All three old keys, including each same-key
+changed-input replay, were rejected without upstream traffic or original-row changes. One
+unrelated fresh key succeeded with exact usage and one upstream request. Thus A/B totals were
+**2/1**, restored replay effects **0**, and the original three-row hash remained equal.
+
+Both exact newly owned containers were removed; cleanup was confirmed, with no unknown resource
+outcome. IPv4/IPv6 isolation, gateway namespace, Python audit and final input hashes passed.
+Gateway boot observations were 11.042s and 11.041s, not a performance acceptance claim.
+**37 pure preparation tests**, Ruff and formatting checks passed. No product source, formal
+migration, retained TEST service/data, actual credential/provider or dependency pin changed.
+
+The private result is `journal-recreate-20261101/observation-2106a859437e4cb5aa5d53310036452e`
+under the existing LiteLLM qualification evidence. `outcome.json` SHA-256 is
+`cf9befdd9fff9b2379171d6ec4f4962fd017b0a4eecdfc2a4c5baa664c55e459`;
+`cleanup.json` is `3d951fbc4df9989ec7ec70496a38f783d633ebf9c191869330700c7789169d60`.
+The reviewed input manifest is
+`4ebbb824d4f634167ba2d30516f40846961d848b2b7ef28577a1a1f57415a4e4`;
+wrapper source is `703ac0be42fc269320914725453972dd6b2be126607ba0af3ab77454e6597e4d`,
+case source `e22e588b9769313f36c250077b5190960a629200978d43217ee83c531848e438`,
+and pure test source `9840e70f03c9ffc7d5d9d46d67db4255a3596b541f693f03547f1f601c423848`.
+
+Result is **PASS_WITH_LIMITATIONS for this supplemental recovery case**: explicit synthetic
+SQLite export/import across actual ARM64 container deletion, not automatic production storage
+recovery or a formal platform ledger. The new case did not test AMD64 recreation, current
+platform Human/model/credential/egress/budget/cost composition, or a live supplier. The finite
+10-second settle/Python audit remains narrower than universal native tracing. Existing license,
+provenance/security and live-composition findings remain separately recorded; this result does
+not close K01, admit RAGFlow/LiteLLM, or close aggregate GATE-DEP-01.
+
+
+## Retained platform snapshot backup and owned restore — 2026-11-01
+
+The already approved K01 backup/isolated-restore scope was executed without retained DDL/DML,
+service stop, handwritten grants, or credential disclosure. The actual source has 184 ordinary
+platform tables and the two previously attributed 0071 views; the missing 0065 objects were not
+silently installed. A custom full database archive and roles-only/no-password archive were
+streamed to private files without rendering their contents. Complete 17-category source hashes
+before and after the backup matched. ACCESS SHARE/NOWAIT locks protect against DDL replacement;
+they do not establish maintenance quiescence or block ordinary writers.
+
+The private harness's earlier failures remain preserved. V1 incorrectly included PostgreSQL's
+own pg_settings rules in a user-rule rejection; a finite catalog observation and fixed upstream
+source resolved that distinction. V2 reached a snapshot SQL error: its zero-dimensional empty
+column-ACL array was invalid for aclexplode. The bounded replacement uses PostgreSQL's empty
+column default without changing any privilege. V3 created the valid archives and restored the
+new clone successfully; 16 categories matched, with membership alone different. Its cleanup
+classifier reported UNKNOWN because Docker returned a lowercase exact absence message and an
+empty JSON array. A later exact-ID read confirmed the clone absent; the original UNKNOWN result
+was not rewritten.
+
+The membership mismatch was another comparator defect. PostgreSQL 16.15 initdb creates exactly
+three predefined memberships into pg_monitor; pg_dumpall deliberately omits predefined-to-
+predefined memberships. The fresh clone's bootstrap grantor therefore differed, and the old
+comparison wrongly excluded those whole rows. Official fixed system_functions.sql, pg_authid.dat,
+user.c and pg_dumpall.c support the attribution. Offline reconstruction of the exact three public
+rows matched the captured source membership digest. V4 normalizes only these exact pairs with
+initial-superuser OID 10 and false/true/true option flags to the original initdb-owner name.
+Every other row, grantor and option remains compared. All 17 categories and the exact table/view
+guard remain; no permission was changed to obtain equality.
+
+V4 passed **47 focused pure tests**, Ruff, format, compile and independent full-diff review. Its
+one actual restore-only run reused the same opaque archive hashes/inodes, with no new dump or
+source connection. A new same-image network-none/tmpfs PostgreSQL clone restored the generated
+roles SQL and full custom archive. **All 17 categories matched across 184 tables**: data,
+database/settings, roles/membership, schemas, relations, columns, constraints, indexes, functions,
+triggers, defaults, types, comments/role comments and sequences. Only the documented three engine-
+owned initdb grantor labels were normalized. The exact new clone was stopped and removed.
+
+Private evidence: `restore-only-919c1dc97dda4ce2a805c967/outcome.json`, SHA-256
+`9dd4d27760d6b3ff9febc23a31f4eb26fc2678adb50b307e90575e73142844c0`;
+cleanup SHA `524f51f51d4e416f634764b2d7115c5b2669e04fe0359eb6f83fc499195e3b18`.
+The frozen V4 manifest SHA is
+`d2d30282c3fa8142cc25ae128ab90dd913bd57da860963002351da65d65f662c`.
+Database archive SHA is `241d66d286e76d5b4bcdb0b2441b7678a8d8167e290c203b5bac84abf3557459`;
+roles archive SHA is `f5802a2e8137c6306e423849e12e28c8d042cd90376fe60de185d9c4122cb7c2`.
+No archive bytes or private absolute paths are part of this checkpoint.
+
+This result is PASS_WITH_LIMITATIONS for restoration of that captured snapshot. It does not
+prove current-source equality after capture, password authentication, server configuration,
+external master keys/engine storage, every possible PostgreSQL catalog attribute, operational
+rollback after new facts, retained restoration or target activation. The four-proposal fresh
+synthetic rehearsal already passed and is not rerun. Its separate retained-snapshot transaction
+rehearsal is being prepared with server-side original-object hashes; no proposal ran on retained
+TEST or in this V4 restore-only attempt.
+
+## Remaining concrete decisions and login state — 2026-11-01
+
+The Human reported spinning login attempts for both accounts. Public Web/API/realm discovery
+and admin entry checks returned healthy responses; a fresh native management login form was
+reachable. The old business form later displayed its generic invalid/locked-account message,
+which does not distinguish a wrong password from lockout. No authenticated original-admin or
+business session has subsequently been verified. Credentials were not read, filled or guessed;
+the successful one-attempt identity recovery was not replayed. Fresh management login remains
+with Human. No ordinary test account, binding or grant has been created.
+
+Two narrow proposals now make the next affected steps reviewable:
+
+- [F4 fixed-candidate isolated execution](CR-RAGFLOW-RC2-G2-ISOLATED-EXECUTION-F4-20261101.md):
+  a fully prepared six-pin synthetic public-API workload; 16 preparation methods, lint and syntax
+  checks pass, but candidate execution remains unrun. Existing 68 High/Critical findings remain
+  OPEN. This is one bounded requested exception to F item 4, not a new scan or admission claim.
+- [K01 manual identity-binding entry](CR-K01-MANUAL-BINDING-UI-20261101.md): the normal public
+  POST/permissions already exist, but real UI is read-only. The proposed bounded operator-review
+  form is explicitly distinct from O11's unimplemented machine-verified candidate feed. The
+  approved account CR excludes new product code, so no implementation has started before this
+  exact UI decision. No unsupported API console or simulated administrator bearer is used.
+
+Both proposals are pending, not silently approved by broad terminal authorization or elapsed time.
+The original same-Business/Agent eight-turn acceptance, later withdraw/cancel and Human visual
+passes remain unchanged; they are not repeated or promoted to multi-Human K01 or real rc2 evidence.
