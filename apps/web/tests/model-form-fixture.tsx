@@ -10,6 +10,7 @@ import '../src/ui/motion.css';
 import '../src/ui/workspaces.css';
 const id=(n:number)=>'a8820000-0000-4000-8000-'+String(n).padStart(12,'0');
 const stamp=new Date().toISOString();
+const fault=new URLSearchParams(location.search).get('fault')==='lost-confirm'?'lost-confirm':null;
 const row:MetadataRecord<ModelConfiguration>={id:id(1),revision:1,selected_revision:1,disabled:false,configuration:{...initialModelConfiguration(),name:'Fixture model'},verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id(90),trace_id:id(91),reason:'Synthetic fixture',created_at:stamp,updated_at:stamp};
 const fixture={rows:[] as typeof row[],calls:[] as {path:string;method:string;hasSecret:boolean}[],hasKey:false,savedKey:'',passed:false,confirms:0,pollReads:0,revealReads:0,revealDelayMs:0,statusDelayMs:0,statusMode:'stored' as 'stored'|'rejected'|'403'|'404'|'featureoff'|'nonowner',mode:'pass',persistent:true,runtimeReady:true,revoked:false,replaceSession:()=>accessToken.accept('synthetic-replacement-session',600)};
 declare global{interface Window{modelFormFixture:typeof fixture}}
@@ -47,7 +48,7 @@ window.fetch=async(input,init)=>{
  if(path.endsWith('/credential'))return Response.json(credential);
  if(path.endsWith('/qualification')){if(fixture.passed)fixture.pollReads++;const latest={...test,status:fixture.pollReads>=2?fixture.mode==='pass'?'passed':'unknown':fixture.pollReads?'unknown':'accepted',attempt_count:fixture.pollReads?1:0,completed_at:fixture.pollReads>=2?stamp:null,code:fixture.pollReads>=2&&fixture.mode==='unknown'?'connection_test_unknown':null,evidence_kind:fixture.pollReads>=2&&fixture.mode==='pass'?'synthetic_transport':null,...(fixture.pollReads>=2&&fixture.mode==='pass'?{provider_completion_id:testId}:{})};return Response.json({registry_id:row.id,registry_revision:row.revision,credential,test:fixture.passed?latest:null,runtime_eligible:fixture.passed&&fixture.pollReads>=2&&fixture.mode==='pass',evidence_kind:fixture.passed?latest.evidence_kind:null,diagnostic_code:fixture.passed&&fixture.pollReads>=2&&fixture.mode!=='pass'?'unknown':null});}
  if(path.endsWith('/offer'))return Response.json({offer_hash:'a'.repeat(64),offer:{registry_id:row.id,registry_revision:row.revision,credential_generation:generation,policy_id:id(70),policy_revision:1,operator_policy_hash:'b'.repeat(64),protocol:'deepseek-chat/1',endpoint:row.configuration.endpoint,model_id:row.configuration.model_id,currency:'USD',max_cost_minor_units:5,attempts:1,expires_at:new Date(Date.now()+60000).toISOString(),probe:'Synthetic connection check'}});
- if(path.endsWith('/confirm')){fixture.confirms++;fixture.passed=true;fixture.pollReads=0;return Response.json({...test,id:id(60+fixture.confirms),status:'accepted',attempt_count:0,completed_at:null,evidence_kind:null,code:null},{status:202});}
+ if(path.endsWith('/confirm')){fixture.confirms++;fixture.passed=true;fixture.pollReads=0;if(fault==='lost-confirm')throw new TypeError('synthetic lost confirmation receipt');return Response.json({...test,id:id(60+fixture.confirms),status:'accepted',attempt_count:0,completed_at:null,evidence_kind:null,code:null},{status:202});}
  return Response.json({code:'fixture_route_not_found'},{status:404});
 };
 accessToken.accept('synthetic-form-only',600);
