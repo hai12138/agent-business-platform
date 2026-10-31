@@ -131,7 +131,8 @@ work-order examples are fixtures and acceptance evidence, not branching architec
 - `AuthorizationService` owns platform policy inputs and decisions; Casbin is an adapter, not the
   domain model or source of role/business truth.
 - LiteLLM and RAGFlow remain candidate adapters until their integration, version and dependency
-  gates pass.
+  gates pass. The selected RAGFlow qualification snapshot is v1.0.0-rc2; selection is not
+  consumption.
 
 Adapters translate external behavior to versioned platform contracts. They must not leak provider
 credentials, private DTOs, engine persistence types, policy text or prompts across the domain seam.

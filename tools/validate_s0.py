@@ -146,7 +146,7 @@ def validate() -> int:
         manifest.count("status: candidate_pin") == 2
         and "name: LiteLLM" in manifest
         and "name: RAGFlow" in manifest,
-        "LiteLLM and RAGFlow remain unpinned candidates",
+        "LiteLLM and RAGFlow remain unconsumed candidates",
     )
 
     code_roots = [ROOT / "apps", ROOT / "services", ROOT / "modules"]
@@ -168,7 +168,9 @@ def validate() -> int:
     )
 
     report.limitation("organization mirror targets are pending")
-    report.limitation("LiteLLM and RAGFlow have no approved exact pins")
+    report.limitation(
+        "LiteLLM has no selected pin; RAGFlow v1.0.0-rc2 is selected and remains unconsumed pending GATE-DEP-01"
+    )
     gateway_pin_path = ROOT / "services" / "dsh-gateway" / "artifact.lock.json"
     gateway_pin = json.loads(gateway_pin_path.read_text(encoding="utf-8"))
     report.check(

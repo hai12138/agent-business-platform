@@ -29,9 +29,13 @@ their full resolved dependency trees.
 
 ## Candidate dependencies
 
-LiteLLM and RAGFlow remain `candidate_pin`. Their version, commit, artifact hash and final license
-conclusion are intentionally unset. Production code, release images and formal integration work
-cannot consume them until `GATE-DEP-01` passes and the manifest is updated with verified evidence.
+LiteLLM remains `candidate_pin` with its version, commit, artifact hash and license conclusion
+unset. RAGFlow remains `candidate_pin`. Its selected qualification target is official `v1.0.0-rc2`,
+commit `ac29b4b29928ca65d3efca19b6cfae3f86069b81`, tag index digest
+`sha256:2fc19b4c8bbb589e6ea2debd641e1e83a92ad5f9b398c121d46c9f56f296ba6e`, recorded in
+`THIRD_PARTY_MANIFEST.yaml`. The source LICENSE file at that commit is Apache-2.0. Transitive
+license, security, adapter and operations evidence are not closed. Production code, release images
+and formal integration work cannot consume either candidate until `GATE-DEP-01` passes.
 
 ## Promotion gates
 
