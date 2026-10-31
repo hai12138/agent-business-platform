@@ -14,7 +14,12 @@ from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_credentials.domain import CredentialBinding, CredentialError
 from agent_platform_api.model_governance.domain import MetadataRecord, ModelConfiguration
-from agent_platform_api.provider_boundary import DeepSeekChatOptions
+from agent_platform_api.provider_boundary import (
+    DashScopeEmbeddingOptions,
+    DeepSeekChatOptions,
+    dashscope_compatible_endpoint,
+    dashscope_operation_endpoint,
+)
 
 from .domain import CONNECTION_PROBE, Digest, ProviderAdmission
 
@@ -28,8 +33,8 @@ class ConnectionProbePolicy(Definition):
     environment: Literal["TEST"] = "TEST"
     action: Literal["allow_confirmed_connection_probe"] = "allow_confirmed_connection_probe"
     provider_name: str = Field(default="DeepSeek", min_length=1, max_length=80)
-    protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
-    endpoint: Literal["https://api.deepseek.com/chat/completions"]
+    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1"] = "deepseek-chat/1"
+    endpoint: str = Field(min_length=1, max_length=2048)
     provider: ResourceReference
     destination: ResourceReference
     budget: ResourceReference
@@ -37,7 +42,10 @@ class ConnectionProbePolicy(Definition):
     max_cost_minor_units: int = Field(strict=True, gt=0, le=1_000_000)
     total_minor_units: int = Field(strict=True, gt=0, le=1_000_000_000)
     attempt_limit: int = Field(strict=True, gt=0, le=100)
-    deepseek: DeepSeekChatOptions
+    deepseek: DeepSeekChatOptions | None = None
+    embedding: DashScopeEmbeddingOptions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     allowed_addresses: tuple[str, ...] = Field(min_length=1, max_length=16)
     expires_at: AwareDatetime
     approved_by: str = Field(min_length=1, max_length=200)
@@ -63,17 +71,51 @@ class ConnectionProbePolicy(Definition):
                 part in reference.version for part in ("*", "?")
             ):
                 raise ValueError("connection_probe_exact_reference_required")
+        if self.protocol == "deepseek-chat/1":
+            if (
+                self.deepseek is None
+                or self.embedding is not None
+                or self.endpoint != "https://api.deepseek.com/chat/completions"
+            ):
+                raise ValueError("connection_probe_policy_invalid")
+        elif (
+            self.embedding is None
+            or self.deepseek is not None
+            or self.provider_name != "阿里百炼"
+            or not dashscope_compatible_endpoint(self.endpoint)
+        ):
+            raise ValueError("connection_probe_policy_invalid")
         return self
+
+    def price_valid_until(self):
+        options = self.deepseek if self.deepseek is not None else self.embedding
+        assert options is not None
+        return options.price_valid_until
+
+    def qualified_model(self) -> str:
+        assert self.deepseek is not None
+        return self.deepseek.model
 
     def supports(self, record: MetadataRecord) -> bool:
         config = record.configuration
-        return (
+        common = (
             isinstance(config, ModelConfiguration)
             and not record.disabled
             and config.environment == "TEST"
-            and config.type == "Chat"
             and config.location == "cloud"
             and config.provider == self.provider_name
+            and bool(config.model_id.strip())
+        )
+        if not common:
+            return False
+        if self.protocol == "dashscope-compatible/1":
+            return (
+                config.type in ("Chat", "Embedding", "Vision", "Reranker")
+                and dashscope_compatible_endpoint(config.endpoint)
+            )
+        assert self.deepseek is not None
+        return (
+            config.type == "Chat"
             and config.endpoint == self.endpoint
             and config.model_id == self.deepseek.model
         )
@@ -101,8 +143,8 @@ class ConnectionProbeOffer(Definition):
     policy_id: UUID
     policy_revision: int
     operator_policy_hash: Digest
-    protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
-    endpoint: Literal["https://api.deepseek.com/chat/completions"]
+    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1"] = "deepseek-chat/1"
+    endpoint: str = Field(min_length=1, max_length=2048)
     model_id: str = Field(min_length=1, max_length=200)
     currency: str
     max_cost_minor_units: int
@@ -130,7 +172,7 @@ def make_offer(
         or binding.revoked
         or min(
             policy.expires_at,
-            policy.deepseek.price_valid_until,
+            policy.price_valid_until(),
             binding.expires_at or policy.expires_at,
         )
         <= now
@@ -143,13 +185,22 @@ def make_offer(
         policy_id=model_policy.id,
         policy_revision=model_policy.revision,
         operator_policy_hash=snapshot_hash(policy.model_dump(mode="json")),
-        endpoint=policy.endpoint,
-        model_id=policy.deepseek.model,
+        protocol=policy.protocol,
+        endpoint=(
+            dashscope_operation_endpoint(record.configuration.endpoint, record.configuration.type)
+            if policy.protocol == "dashscope-compatible/1"
+            else policy.endpoint
+        ),
+        model_id=(
+            record.configuration.model_id
+            if policy.protocol == "dashscope-compatible/1"
+            else policy.qualified_model()
+        ),
         currency=policy.currency,
         max_cost_minor_units=policy.max_cost_minor_units,
         expires_at=min(
             policy.expires_at,
-            policy.deepseek.price_valid_until,
+            policy.price_valid_until(),
             binding.expires_at or policy.expires_at,
         ),
     )
@@ -215,7 +266,13 @@ def confirmed_admission(
             ),
             protocol=policy.protocol,
             deepseek=policy.deepseek,
+            embedding=policy.embedding,
             endpoint=policy.endpoint,
+            allowed_context=(
+                "embedding-probe/1"
+                if policy.protocol == "dashscope-compatible/1"
+                else "analyst-context/1"
+            ),
             # A durable per-click allocation, with the parent's budget ID retained for
             # aggregate ceilings. The operator parent version is stored above.
             budget_reference=ref(resource_id=policy.budget.resource_id, version=str(identity)),
@@ -224,7 +281,6 @@ def confirmed_admission(
             max_input_bytes=4096,
             max_output_bytes=8192,
             timeout_seconds=30,
-            allowed_context="analyst-context/1",
         ),
     )
 

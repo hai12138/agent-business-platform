@@ -248,6 +248,10 @@ class DshExecutionTransport(_DshExecutionTransport):
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
+        if admission.configuration.protocol == "dashscope-compatible/1":
+            from .transport import AdmittedHTTPStransport
+
+            return AdmittedHTTPStransport().run(admission, context, resolve, cancelled)
         require_standalone_dispatch()
         end = time.monotonic() + admission.configuration.timeout_seconds
         callback_lock = threading.Lock()

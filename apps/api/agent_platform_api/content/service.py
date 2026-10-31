@@ -51,6 +51,21 @@ class ContentService:
         self.repository, self.access = repository, access
         self.settings = settings or ContentSettings()
 
+    def _admitted_model(self, selection, model_type: str, environment: Environment):
+        if selection is None:
+            return None
+        if not self.repository.knowledge_model_admitted(
+            selection.id, selection.revision, model_type, environment
+        ):
+            raise ContentError("knowledge_model_not_admitted")
+        return selection.id, selection.revision
+
+    @staticmethod
+    def _kept_model(selection):
+        if selection is None:
+            return None
+        return selection.id, selection.revision
+
     def human(self, subject: Subject) -> None:
         principal = self.access.directory.principal(subject)
         if (
@@ -230,6 +245,8 @@ class ContentService:
                 trace,
                 event,
                 (),
+                embedding=self._admitted_model(body.embedding_model, "Embedding", body.environment),
+                reranker=self._admitted_model(body.reranker_model, "Reranker", body.environment),
             )
             return self.repository.accept(
                 actor.id,
@@ -287,6 +304,8 @@ class ContentService:
                 trace,
                 event,
                 tuple(sources),
+                embedding=self._kept_model(record.embedding_model),
+                reranker=self._kept_model(record.reranker_model),
             )
             return self.repository.accept(
                 actor.id,

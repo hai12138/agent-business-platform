@@ -26,6 +26,7 @@ from .connection import platform_connection
 class PostgresContentRepository:
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
+        self._model_pins: bool | None = None
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -180,21 +181,97 @@ class PostgresContentRepository:
             ).fetchall()
         return tuple(SourceRecord.model_validate(row) for row in rows)
 
+    def model_pins_available(self) -> bool:
+        if self._model_pins is None:
+            with platform_connection(self.dsn) as connection:
+                self._model_pins = (
+                    connection.execute(
+                        "SELECT 1 FROM information_schema.columns "
+                        "WHERE table_schema='platform_content' AND table_name='asset_revision' "
+                        "AND column_name='embedding_registry_id'"
+                    ).fetchone()
+                    is not None
+                )
+        return self._model_pins
+
+    def knowledge_model_admitted(
+        self, identity: UUID, revision: int, model_type: str, environment: str
+    ) -> bool:
+        """A knowledge draft may name only the current, connection-tested model revision."""
+        with platform_connection(self.dsn) as connection:
+            row = connection.execute(
+                "SELECT r.disabled,r.environment,r.revision,v.configuration->>'type' "
+                "FROM platform_model_governance.registry r "
+                "JOIN platform_model_governance.registry_revision v "
+                "ON v.aggregate_id=r.id AND v.revision=r.revision WHERE r.id=%s",
+                (identity,),
+            ).fetchone()
+            if (
+                row is None
+                or row[0]
+                or row[1] != environment
+                or int(row[2]) != revision
+                or row[3] != model_type
+            ):
+                return False
+            tested = connection.execute(
+                "SELECT t.status,t.evidence_kind "
+                "FROM platform_model_credentials.binding_revision b "
+                "JOIN platform_model_credentials.connection_test t "
+                "ON t.registry_id=b.registry_id AND t.registry_revision=b.registry_revision "
+                "AND t.generation=b.generation "
+                "WHERE b.registry_id=%s AND b.registry_revision=%s AND NOT b.revoked "
+                "ORDER BY t.created_at DESC LIMIT 1",
+                (identity, revision),
+            ).fetchone()
+        return tested is not None and tested[0] == "passed" and tested[1] == "real_provider"
+
     def asset(self, identity: UUID, revision: int | None = None) -> AssetRecord:
+        pins = self.model_pins_available()
         with platform_connection(self.dsn, row_factory=dict_row) as connection:
             row = connection.execute(
                 "SELECT a.id,a.environment,a.owner_id,a.revision,a.disabled,a.created_at,"
                 "r.revision AS selected_revision,r.name,r.description,"
-                "r.actor_id,r.trace_id,r.reason "
-                "FROM platform_content.asset a JOIN platform_content.asset_revision r "
+                "r.actor_id,r.trace_id,r.reason"
+                + (
+                    ",r.embedding_registry_id,r.embedding_revision,"
+                    "r.reranker_registry_id,r.reranker_revision"
+                    if pins
+                    else ""
+                )
+                + " FROM platform_content.asset a JOIN platform_content.asset_revision r "
                 "ON r.asset_id=a.id AND r.revision=COALESCE(%s,a.revision) WHERE a.id=%s",
                 (revision, identity),
             ).fetchone()
         if row is None:
             raise ContentError("knowledge_asset_not_found", 404)
-        return AssetRecord.model_validate(
-            {**row, "sources": self.sources(identity, row["selected_revision"])}
-        )
+        selected = row["selected_revision"]
+        payload = {
+            "id": row["id"],
+            "environment": row["environment"],
+            "owner_id": row["owner_id"],
+            "revision": row["revision"],
+            "disabled": row["disabled"],
+            "created_at": row["created_at"],
+            "selected_revision": selected,
+            "name": row["name"],
+            "description": row["description"],
+            "actor_id": row["actor_id"],
+            "trace_id": row["trace_id"],
+            "reason": row["reason"],
+            "sources": self.sources(identity, selected),
+        }
+        if pins and row["embedding_registry_id"] is not None:
+            payload["embedding_model"] = {
+                "id": row["embedding_registry_id"],
+                "revision": row["embedding_revision"],
+            }
+        if pins and row["reranker_registry_id"] is not None:
+            payload["reranker_model"] = {
+                "id": row["reranker_registry_id"],
+                "revision": row["reranker_revision"],
+            }
+        return AssetRecord.model_validate(payload)
 
     def ids(self, limit: int, offset: int) -> tuple[UUID, ...]:
         with platform_connection(self.dsn) as connection:
@@ -216,6 +293,9 @@ class PostgresContentRepository:
         trace: UUID,
         event: UUID,
         sources: tuple[SourceRecord, ...],
+        *,
+        embedding: tuple[UUID, int] | None = None,
+        reranker: tuple[UUID, int] | None = None,
     ) -> AssetRecord:
         with platform_connection(self.dsn) as connection:
             if revision == 1:
@@ -232,13 +312,50 @@ class PostgresContentRepository:
                 )
                 if result.rowcount != 1:
                     raise ContentError("content_revision_conflict")
-            connection.execute(
-                "INSERT INTO platform_content.asset_revision "
-                "(asset_id,revision,name,description,actor_id,trace_id,reason,"
-                "event_id,source_count) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                (identity, revision, name, description, actor, trace, reason, event, len(sources)),
-            )
+            if embedding is not None or reranker is not None:
+                if not self.model_pins_available():
+                    raise ContentError("knowledge_model_not_admitted")
+            if self.model_pins_available():
+                connection.execute(
+                    "INSERT INTO platform_content.asset_revision "
+                    "(asset_id,revision,name,description,actor_id,trace_id,reason,"
+                    "event_id,source_count,embedding_registry_id,embedding_revision,"
+                    "reranker_registry_id,reranker_revision) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (
+                        identity,
+                        revision,
+                        name,
+                        description,
+                        actor,
+                        trace,
+                        reason,
+                        event,
+                        len(sources),
+                        None if embedding is None else embedding[0],
+                        None if embedding is None else embedding[1],
+                        None if reranker is None else reranker[0],
+                        None if reranker is None else reranker[1],
+                    ),
+                )
+            else:
+                connection.execute(
+                    "INSERT INTO platform_content.asset_revision "
+                    "(asset_id,revision,name,description,actor_id,trace_id,reason,"
+                    "event_id,source_count) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (
+                        identity,
+                        revision,
+                        name,
+                        description,
+                        actor,
+                        trace,
+                        reason,
+                        event,
+                        len(sources),
+                    ),
+                )
             for source in sources:
                 connection.execute(
                     "INSERT INTO platform_content.source"

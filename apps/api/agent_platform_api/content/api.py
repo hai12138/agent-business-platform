@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
@@ -27,6 +28,7 @@ from .domain import (
     UpdateAsset,
     Upload,
 )
+from .ragflow_index import RagflowIndexService
 from .service import ContentService
 
 
@@ -79,7 +81,28 @@ def get_subject(request: Request) -> Subject:
     return get_access(request).current_subject()
 
 
+def get_index(request: Request) -> RagflowIndexService:
+    get_access(request)
+    service = getattr(request.app.state, "ragflow_index", None)
+    if not isinstance(service, RagflowIndexService):
+        raise HTTPException(503, "knowledge engine is not configured")
+    return service
+
+
+class EngineRetrieval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class PublishKnowledge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=1)
+    coverage: list[str] = Field(min_length=1, max_length=8)
+
+
 Service = Annotated[ContentService, Depends(get_service)]
+Index = Annotated[RagflowIndexService, Depends(get_index)]
 Actor = Annotated[Subject, Depends(get_subject)]
 
 
@@ -161,6 +184,30 @@ def revision(
 @router.get("/v1/knowledge-assets/{identity}/ingestions", response_model=IntentPage)
 def intents(identity: UUID, service: Service, actor: Actor) -> IntentPage:
     return service.intents(identity, actor, uuid4())
+
+
+@router.get("/v1/knowledge-assets/{identity}/engine-index")
+def engine_index(identity: UUID, service: Index, actor: Actor) -> dict[str, object]:
+    return service.status(identity, actor, uuid4())
+
+
+@router.post("/v1/knowledge-assets/{identity}/engine-index")
+def build_engine_index(identity: UUID, service: Index, actor: Actor) -> dict[str, object]:
+    return service.build(identity, actor, uuid4())
+
+
+@router.post("/v1/knowledge-assets/{identity}/publications")
+def publish_knowledge(
+    identity: UUID, body: PublishKnowledge, service: Index, actor: Actor
+) -> dict[str, object]:
+    return service.publish(identity, body.expected_revision, body.coverage, actor, uuid4())
+
+
+@router.post("/v1/knowledge-assets/{identity}/engine-retrieval")
+def engine_retrieval(
+    identity: UUID, body: EngineRetrieval, service: Index, actor: Actor
+) -> dict[str, object]:
+    return service.retrieve(identity, body.query, body.limit, actor, uuid4())
 
 
 @router.post(

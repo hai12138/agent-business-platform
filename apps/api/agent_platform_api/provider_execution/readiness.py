@@ -18,6 +18,7 @@ from agent_platform_api.model_governance.domain import (
     ModelConfiguration,
     PolicyConfiguration,
 )
+from agent_platform_api.provider_boundary import dashscope_compatible_endpoint
 
 from .manual_probe import ManualConnectionProbe
 
@@ -76,8 +77,8 @@ class ProbeSetupPreview(Definition):
     registry_id: UUID
     registry_revision: int
     credential_generation: UUID | None
-    endpoint: Literal["https://api.deepseek.com/chat/completions"]
-    protocol: Literal["deepseek-chat/1"] = "deepseek-chat/1"
+    endpoint: str = Field(min_length=1, max_length=2048)
+    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1"] = "deepseek-chat/1"
     model_id: str = Field(min_length=1, max_length=200)
     proposed: ProbeSetupInput
     required_operator_inputs: tuple[str, ...] = (
@@ -95,14 +96,19 @@ class ProbeSetupPreview(Definition):
 
 def supported(record: MetadataRecord) -> bool:
     c = record.configuration
-    return (
+    if not (
         isinstance(c, ModelConfiguration)
         and not record.disabled
         and c.environment == "TEST"
-        and c.type == "Chat"
         and c.location == "cloud"
-        and c.provider == "DeepSeek"
         and bool(c.model_id.strip())
+    ):
+        return False
+    if c.provider == "阿里百炼" and dashscope_compatible_endpoint(c.endpoint):
+        return c.type in ("Chat", "Embedding", "Vision", "Reranker")
+    return (
+        c.type == "Chat"
+        and c.provider == "DeepSeek"
         and c.endpoint == "https://api.deepseek.com/chat/completions"
     )
 
@@ -177,9 +183,13 @@ class ProbeDiagnostics:
             policy = probe.policy() if probe and not probe.closed else None
             if policy and (
                 policy.expires_at <= datetime.now(UTC)
-                or policy.deepseek.price_valid_until <= datetime.now(UTC)
+                or policy.price_valid_until() <= datetime.now(UTC)
             ):
                 policy = None
+            from .configured_model import ConfiguredModelRuntime, connection_policy_for
+
+            if policy is not None:
+                policy = connection_policy_for(policy, record)
             profile_ready = policy is not None and policy.supports(record)
             add(
                 "profile",
@@ -190,8 +200,6 @@ class ProbeDiagnostics:
                 if policy
                 else "probe_profile_missing_or_expired",
             )
-            from .configured_model import ConfiguredModelRuntime
-
             if isinstance(probe, ConfiguredModelRuntime):
                 # Exact private binding is created on confirmation, never via shared policy edits.
                 add("binding", "ready", "binding_created_on_confirmation")
@@ -280,11 +288,13 @@ class ProbeDiagnostics:
                 raise CredentialError("connection_test_unconfigured")
             assert isinstance(record.configuration, ModelConfiguration)
             # No authorization, snapshot, policy, reservation, DNS or transport is created.
+            bailian = record.configuration.provider == "阿里百炼"
             return ProbeSetupPreview(
                 registry_id=identity,
                 registry_revision=record.revision,
                 credential_generation=binding.generation if binding else None,
-                endpoint="https://api.deepseek.com/chat/completions",
+                endpoint=record.configuration.endpoint,
+                protocol="dashscope-compatible/1" if bailian else "deepseek-chat/1",
                 model_id=record.configuration.model_id,
                 proposed=command,
             )

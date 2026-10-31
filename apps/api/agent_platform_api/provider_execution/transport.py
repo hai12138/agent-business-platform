@@ -1,9 +1,12 @@
+import json
 from collections.abc import Callable
 from typing import Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from pydantic import JsonValue, SecretStr
 
 from agent_platform_api.business.domain import ResourceReference
+from agent_platform_api.provider_boundary import dashscope_compatible_endpoint
 from agent_platform_api.provider_http import ProviderHttpClient, ProviderUsageResult
 
 from .deadline import NetworkDeadline
@@ -58,6 +61,8 @@ class AdmittedHTTPStransport:
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
+        if admission.configuration.protocol == "dashscope-compatible/1":
+            return self._probe_dashscope(admission, resolve, cancelled)
         if admission.configuration.protocol != "deepseek-chat/1":
             raise ExecutionError("provider_protocol_unqualified")
         deadline = NetworkDeadline(admission.configuration.timeout_seconds)
@@ -90,3 +95,107 @@ class AdmittedHTTPStransport:
             raise
         finally:
             deadline.close()
+
+    def _probe_dashscope(
+        self,
+        admission: ProviderAdmission,
+        resolve: Callable[[], SecretStr],
+        cancelled: Callable[[], bool],
+    ) -> ProviderUsageResult:
+        """One short compatible-mode call. Vectors and completions are not stored."""
+        options = admission.configuration.embedding
+        endpoint = admission.configuration.endpoint
+        if options is None or not dashscope_compatible_endpoint(endpoint):
+            raise ExecutionError("provider_protocol_unqualified")
+        deadline = NetworkDeadline(admission.configuration.timeout_seconds)
+        connection: PinnedHTTPSConnection | None = None
+        try:
+            if cancelled():
+                raise ExecutionError("provider_cancelled")
+            host, port, address = resolve_destination(admission, deadline)
+            connection = PinnedHTTPSConnection(host, port, address, deadline)
+            connection.connect()
+            secret = resolve().get_secret_value()
+            printable = bool(secret) and len(secret) <= 8192
+            printable = printable and all(33 <= ord(char) <= 126 for char in secret)
+            if not printable:
+                raise ExecutionError("provider_credential_unavailable")
+            path = urlsplit(endpoint).path.rstrip("/")
+            model = admission.model_name
+            rerank = path.endswith("/reranks")
+            if path.endswith("/embeddings"):
+                request_body: dict[str, object] = {"model": model, "input": "ping"}
+                if options.dimensions is not None:
+                    request_body["dimensions"] = options.dimensions
+            elif rerank:
+                # China Bailian text rerank is not the OpenAI-compatible embeddings path.
+                path = "/api/v1/services/rerank/text-rerank/text-rerank"
+                request_body = {
+                    "model": model,
+                    "input": {"query": "ping", "documents": ["pong"]},
+                    "parameters": {"top_n": 1, "return_documents": False},
+                }
+            else:
+                request_body = {
+                    "model": model,
+                    "messages": [{"role": "user", "content": "ping"}],
+                    "max_tokens": 1,
+                    "stream": False,
+                }
+            body = json.dumps(request_body, separators=(",", ":")).encode()
+            connection.request(
+                "POST",
+                path,
+                body=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + secret,
+                },
+            )
+            del secret
+            response = connection.getresponse()
+            payload = response.read(65537)
+            if response.status != 200 or len(payload) > 65536:
+                raise ExecutionError("provider_rejected")
+            parsed = json.loads(payload)
+            if not isinstance(parsed, dict) or "error" in parsed:
+                raise ExecutionError("provider_rejected")
+            if path.endswith("/embeddings"):
+                rows = parsed.get("data")
+                vector = (
+                    rows[0].get("embedding")
+                    if isinstance(rows, list) and rows and isinstance(rows[0], dict)
+                    else None
+                )
+                if not isinstance(vector, list) or not vector:
+                    raise ExecutionError("provider_rejected")
+                if options.dimensions is not None and len(vector) != options.dimensions:
+                    raise ExecutionError("provider_rejected")
+                if any(type(item) not in (int, float) or item != item for item in vector):
+                    raise ExecutionError("provider_rejected")
+            elif rerank:
+                output = parsed.get("output")
+                results = parsed.get("results")
+                if results is None and isinstance(output, dict):
+                    results = output.get("results")
+                if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+                    raise ExecutionError("provider_rejected")
+                score = results[0].get("relevance_score")
+                if not isinstance(score, (int, float)) or score != score:
+                    raise ExecutionError("provider_rejected")
+            elif not isinstance(parsed.get("choices"), list) or not parsed["choices"]:
+                raise ExecutionError("provider_rejected")
+            usage = parsed.get("usage") if isinstance(parsed, dict) else None
+            tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+            return ProviderUsageResult(
+                output="ok",
+                cost_minor_units=1,
+                input_tokens=tokens if isinstance(tokens, int) and tokens > 0 else 1,
+                output_tokens=0,
+                content_kind="connection_probe",
+            )
+        finally:
+            deadline.close()
+            if connection is not None:
+                connection.close()

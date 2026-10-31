@@ -131,6 +131,11 @@ class ProviderExecutionService:
         )
         policy = internal or self.metadata.get("policy", admission.policy_id)
         config, selected = registry.configuration, policy.configuration
+        accepted_types = (
+            ("Chat", "Embedding", "Vision", "Reranker")
+            if admission.configuration.protocol == "dashscope-compatible/1"
+            else ("Chat",)
+        )
         if (
             not isinstance(config, ModelConfiguration)
             or not isinstance(selected, PolicyConfiguration)
@@ -142,7 +147,7 @@ class ProviderExecutionService:
             or config.endpoint != admission.configuration.endpoint
             or config.provider != admission.provider_name
             or config.model_id != admission.model_name
-            or config.type != "Chat"
+            or config.type not in accepted_types
             or selected.data_location != config.location
         ):
             raise ExecutionError("provider_policy_unqualified")

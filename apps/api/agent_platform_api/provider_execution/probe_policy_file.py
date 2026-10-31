@@ -81,6 +81,6 @@ class ConnectionProbePolicyReader:
         except ValueError:
             return None
         now = datetime.now(UTC)
-        if min(policy.expires_at, policy.deepseek.price_valid_until) <= now:
+        if min(policy.expires_at, policy.price_valid_until()) <= now:
             return None
         return policy
