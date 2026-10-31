@@ -230,3 +230,126 @@ def test_configured_execution_is_limited_to_one_registry():
     assert not scoped.supports(other)
     with pytest.raises(CredentialError, match="unconfigured"):
         make_offer(scoped, other, other_binding, model_policy)
+
+
+def test_bailian_embedding_probe_matches_only_text_embedding_v4():
+    from agent_platform_api.provider_boundary import DashScopeEmbeddingOptions
+
+    policy, record, binding, model_policy, _, _ = fixture()
+    now = datetime.now(UTC)
+    embedding = ConnectionProbePolicy.model_validate(
+        policy.model_dump(exclude={"deepseek"})
+        | {
+            "provider_name": "阿里百炼",
+            "protocol": "dashscope-compatible/1",
+            "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "embedding": DashScopeEmbeddingOptions(
+                dimensions=1024,
+                input_minor_units_per_million=policy.deepseek.input_minor_units_per_million,
+                price_reference=policy.deepseek.price_reference,
+                price_valid_until=now + timedelta(minutes=10),
+            ).model_dump(mode="json"),
+        }
+    )
+    vector = record.model_copy(
+        update={
+            "configuration": record.configuration.model_copy(
+                update={
+                    "provider": "阿里百炼",
+                    "type": "Embedding",
+                    "model_id": "text-embedding-v4",
+                    "endpoint": embedding.endpoint,
+                    "embedding_dimensions": 1024,
+                }
+            )
+        }
+    )
+    vector_binding = replace(
+        binding,
+        provider="阿里百炼",
+        model_id="text-embedding-v4",
+        endpoint=embedding.endpoint,
+    )
+    chat = vector.model_copy(
+        update={
+            "id": uuid4(),
+            "configuration": vector.configuration.model_copy(
+                update={"type": "Chat", "model_id": "qwen-plus", "embedding_dimensions": None}
+            ),
+        }
+    )
+    assert embedding.supports(vector)
+    assert embedding.supports(chat)
+    assert not embedding.supports(record)
+    offer = make_offer(embedding, vector, vector_binding, model_policy)
+    assert offer.protocol == "dashscope-compatible/1"
+    assert offer.model_id == "text-embedding-v4"
+    assert offer.endpoint.endswith("/embeddings")
+    chat_binding = replace(vector_binding, registry_id=chat.id, model_id="qwen-plus")
+    chat_offer = make_offer(embedding, chat, chat_binding, model_policy)
+    assert chat_offer.model_id == "qwen-plus"
+    assert chat_offer.endpoint.endswith("/chat/completions")
+    command = ConfirmConnectionProbe(
+        expected_revision=vector.revision,
+        credential_generation=vector_binding.generation,
+        idempotency_key=uuid4(),
+        confirmed=True,
+        offer_hash=snapshot_hash(offer.model_dump(mode="json")),
+    )
+    admission = confirmed_admission(
+        embedding,
+        offer,
+        command,
+        identity=uuid4(),
+        owner=vector_binding.owner_id,
+        trace=uuid4(),
+    )
+    assert admission.model_name == "text-embedding-v4"
+    assert admission.configuration.protocol == "dashscope-compatible/1"
+    assert admission.configuration.allowed_context == "embedding-probe/1"
+    dumped = admission.configuration.model_dump(mode="json")
+    assert dumped.get("deepseek") is None
+    assert dumped.get("execution_profile") is None
+    assert dumped["allowed_context"] == "embedding-probe/1"
+    assert dumped["embedding"]["dimensions"] == 1024
+
+
+def test_existing_deepseek_policy_allows_a_saved_bailian_model(monkeypatch):
+    from agent_platform_api.provider_execution.configured_model import (
+        ModelExecutionPolicy,
+        connection_policy_for,
+    )
+
+    monkeypatch.setattr(
+        "agent_platform_api.provider_execution.configured_model.current_global_addresses",
+        lambda host: ("1.1.1.1",),
+    )
+    policy, record, *_ = fixture()
+    scoped = ModelExecutionPolicy.model_validate(
+        policy.model_dump()
+        | {
+            "purpose": "configured_model_execution",
+            "registry_id": record.id,
+            "execution_approval_reference": "synthetic registry",
+            "allow_analyst": True,
+        }
+    )
+    bailian = record.model_copy(
+        update={
+            "id": uuid4(),
+            "configuration": record.configuration.model_copy(
+                update={
+                    "provider": "阿里百炼",
+                    "type": "Chat",
+                    "model_id": "qwen-plus",
+                    "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                }
+            ),
+        }
+    )
+    assert scoped.supports(record)
+    assert not scoped.supports(bailian)
+    adapted = connection_policy_for(scoped, bailian)
+    assert adapted is not None and adapted.supports(bailian)
+    assert adapted.allow_analyst is False
+    assert scoped.supports(record)

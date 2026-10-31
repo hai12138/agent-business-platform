@@ -1,7 +1,10 @@
 """Explicit form tests and exact selected Analyst turns. No queue discovery or retries."""
 
+import socket
 from datetime import UTC, datetime
+from ipaddress import ip_address
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import Field, field_validator
@@ -28,7 +31,12 @@ from agent_platform_api.persistence.connection import (
     platform_connection,
     require_standalone_dispatch,
 )
-from agent_platform_api.provider_boundary import ANALYST_EXECUTION_PROFILE, ANALYST_MAX_TOKENS
+from agent_platform_api.provider_boundary import (
+    ANALYST_EXECUTION_PROFILE,
+    ANALYST_MAX_TOKENS,
+    DashScopeEmbeddingOptions,
+    dashscope_compatible_endpoint,
+)
 
 from .configuration_binding import ConfigurationBindings
 from .domain import CONNECTION_PROBE, ExecutionError, ProviderAdmission, ProviderCompletion
@@ -52,6 +60,8 @@ class ModelExecutionPolicy(ConnectionProbePolicy):
     analyst_budget_mode: Literal["enforced", "meter_only"] = "enforced"
 
     def supports(self, record: MetadataRecord) -> bool:
+        if self.protocol == "dashscope-compatible/1":
+            return super().supports(record)
         return record.id == self.registry_id and super().supports(record)
 
     @field_validator("execution_approval_reference")
@@ -60,6 +70,60 @@ class ModelExecutionPolicy(ConnectionProbePolicy):
         if not value.strip():
             raise ValueError("model_execution_approval_required")
         return value
+
+
+def current_global_addresses(host: str) -> tuple[str, ...]:
+    try:
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return ()
+    found = {
+        str(ip_address(row[4][0]))
+        for row in answers
+        if ip_address(row[4][0]).is_global and not ip_address(row[4][0]).is_multicast
+    }
+    return tuple(sorted(found))
+
+
+def connection_policy_for(
+    policy: ConnectionProbePolicy | None, record: MetadataRecord
+) -> ConnectionProbePolicy | None:
+    """Connection tests follow the saved model. Analyst keeps the original policy."""
+    if not isinstance(policy, ModelExecutionPolicy) or policy.supports(record):
+        return policy
+    config = record.configuration
+    options = policy.deepseek
+    host = urlsplit(config.endpoint).hostname if isinstance(config, ModelConfiguration) else None
+    if (
+        options is None
+        or not isinstance(config, ModelConfiguration)
+        or config.provider != "阿里百炼"
+        or host is None
+        or not dashscope_compatible_endpoint(config.endpoint)
+    ):
+        return policy
+    addresses = current_global_addresses(host)
+    if not addresses:
+        return policy
+    return policy.model_copy(
+        update={
+            "id": uuid5(NAMESPACE_URL, f"bailian-connection-probe:{policy.id}"),
+            "provider_name": "阿里百炼",
+            "protocol": "dashscope-compatible/1",
+            "endpoint": config.endpoint,
+            "registry_id": record.id,
+            "allow_analyst": False,
+            "deepseek": None,
+            "embedding": DashScopeEmbeddingOptions(
+                dimensions=config.embedding_dimensions,
+                input_minor_units_per_million=options.input_minor_units_per_million,
+                price_reference=options.price_reference,
+                price_valid_until=options.price_valid_until,
+            ),
+            "allowed_addresses": addresses,
+            "execution_approval_reference": "connection test follows the saved Bailian model",
+        }
+    )
 
 
 RuntimeBlocker = Literal[
@@ -109,8 +173,19 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         config = record.configuration
         assert isinstance(config, ModelConfiguration)
         settings = config.call_settings
-        if settings is None:
-            return admission
+        if settings is None or admission.configuration.protocol == "dashscope-compatible/1":
+            if settings is None:
+                return admission
+            operator = admission.configuration.model_copy(
+                update={
+                    "timeout_seconds": min(
+                        settings.timeout_seconds, admission.configuration.timeout_seconds
+                    )
+                }
+            )
+            return ProviderAdmission.model_validate(
+                admission.model_dump() | {"configuration": operator}
+            )
         options = admission.configuration.deepseek
         assert options is not None
         operator = admission.configuration.model_copy(
@@ -154,6 +229,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 trace,
                 operation="test" if connection_test else "use",
             )
+            policy = connection_policy_for(policy, record)
             if self.closed or not isinstance(policy, ModelExecutionPolicy) or binding is None:
                 raise CredentialError("connection_test_unconfigured")
             self.credentials.use_binding(
@@ -340,7 +416,8 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                     connection_test=True,
                 )
                 ConfigurationBindings(self.dsn).ensure(binding, trace)
-                policy = self.policy()
+                current_record, _current_binding = self.credentials._current(registry)
+                policy = connection_policy_for(self.policy(), current_record)
                 if not isinstance(policy, ModelExecutionPolicy):
                     raise CredentialError("connection_test_unconfigured")
                 admission = self._admission(
@@ -399,7 +476,11 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             if not policy.allow_analyst:
                 return result.model_copy(update={"runtime_blocker": "business_disabled"})
             try:
-                if not policy.supports(self.metadata.get("registry", registry)):
+                current = self.metadata.get("registry", registry)
+                if not policy.supports(current):
+                    saved = current.configuration
+                    if isinstance(saved, ModelConfiguration) and saved.provider == "阿里百炼":
+                        return result.model_copy(update={"runtime_blocker": "business_disabled"})
                     return result.model_copy(update={"runtime_blocker": "configuration_changed"})
                 offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
                 candidate = self._business_candidate(policy, offer, actor, trace)

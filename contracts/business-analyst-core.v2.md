@@ -11,6 +11,12 @@ new runtime semantics, question schema, SQL guard or execution authority is intr
 Absent guidance and /1, /2, /3 contexts retain their original rule text, canonical bytes,
 hashes, claims and receipts. Unknown versions and tampered evidence remain rejected.
 
+The work-order modeling repair adds `analyst-modeling-guidance/5` readers and selects it
+as the writer. /5 adds three statements already enforced by proposal normalization:
+transfer, delegate, withdraw and cancel stay actions on the current human task; a role
+handler with no named Human is a claimable pool; a role question does not name a role
+that is not an option. /1–/4 bodies, hashes and receipts stay unchanged.
+
 Authority: Human-approved CR-S6-ANALYST-CORE-002 (2026-10-14). Retain existing
 Conversation/Proposal/confirmation/Draft boundaries. This is not live activation.
 

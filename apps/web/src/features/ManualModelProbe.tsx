@@ -11,9 +11,25 @@ export function supportsManualProbe(config:ModelConfiguration){
     &&config.provider==='DeepSeek'&&/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id)
     &&config.endpoint==='https://api.deepseek.com/chat/completions';
 }
+const bailianPaths=['/compatible-mode/v1','/compatible-mode/v1/chat/completions','/compatible-mode/v1/embeddings','/compatible-mode/v1/reranks'];
+export function bailianConfigured(config:ModelConfiguration){
+  if(config.environment!=='TEST'||config.location!=='cloud'||config.provider!=='阿里百炼')return false;
+  if(!['Chat','Embedding','Vision','Reranker'].includes(config.type))return false;
+  if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id))return false;
+  try{
+    const url=new URL(config.endpoint);
+    return url.protocol==='https:'&&url.hostname==='dashscope.aliyuncs.com'&&url.port===''&&url.username===''&&url.search===''&&url.hash===''&&bailianPaths.includes(url.pathname.replace(/\/$/,''));
+  }catch{return false;}
+}
+export function bailianOperation(config:ModelConfiguration){
+  const path=new URL(config.endpoint).pathname.replace(/\/$/,'');
+  if(path!=='/compatible-mode/v1')return 'https://dashscope.aliyuncs.com'+path;
+  const suffix=config.type==='Embedding'?'/embeddings':config.type==='Reranker'?'/reranks':'/chat/completions';
+  return 'https://dashscope.aliyuncs.com/compatible-mode/v1'+suffix;
+}
 export interface ProbeQuote {
   offer_hash:string;
-  offer:{registry_id:string;registry_revision:number;credential_generation:string;policy_id:string;policy_revision:number;operator_policy_hash:string;protocol:'deepseek-chat/1';endpoint:string;model_id:string;currency:string;max_cost_minor_units:number;attempts:1;expires_at:string;probe:'Synthetic connection check'};
+  offer:{registry_id:string;registry_revision:number;credential_generation:string;policy_id:string;policy_revision:number;operator_policy_hash:string;protocol:'deepseek-chat/1'|'dashscope-compatible/1';endpoint:string;model_id:string;currency:string;max_cost_minor_units:number;attempts:1;expires_at:string;probe:'Synthetic connection check'};
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=/^[0-9a-f]{64}$/;
@@ -23,11 +39,13 @@ export function readProbeQuote(value:unknown,row:MetadataRecord<ModelConfigurati
   if(Object.keys(envelope).sort().join(',')!=='offer,offer_hash'||typeof envelope.offer_hash!=='string'||!digest.test(envelope.offer_hash)||!envelope.offer||typeof envelope.offer!=='object'||Array.isArray(envelope.offer))throw new Error('invalid probe quote');
   const o=envelope.offer as Record<string,unknown>;
   const keys=['registry_id','registry_revision','credential_generation','policy_id','policy_revision','operator_policy_hash','protocol','endpoint','model_id','currency','max_cost_minor_units','attempts','expires_at','probe'];
-  if(Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k))||!supportsManualProbe(row.configuration)
+  const deepseek=o.protocol==='deepseek-chat/1'&&supportsManualProbe(row.configuration)&&o.endpoint===row.configuration.endpoint;
+  const bailian=o.protocol==='dashscope-compatible/1'&&bailianConfigured(row.configuration)&&o.endpoint===bailianOperation(row.configuration);
+  if(Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k))||!(deepseek||bailian)
     ||o.registry_id!==row.id||o.registry_revision!==row.revision||o.credential_generation!==state.generation
     ||typeof o.policy_id!=='string'||!uuid.test(o.policy_id)||!Number.isSafeInteger(o.policy_revision)||Number(o.policy_revision)<1
-    ||typeof o.operator_policy_hash!=='string'||!digest.test(o.operator_policy_hash)||o.protocol!=='deepseek-chat/1'
-    ||o.endpoint!==row.configuration.endpoint||o.model_id!==row.configuration.model_id||o.attempts!==1||o.probe!=='Synthetic connection check'
+    ||typeof o.operator_policy_hash!=='string'||!digest.test(o.operator_policy_hash)
+    ||o.model_id!==row.configuration.model_id||o.attempts!==1||o.probe!=='Synthetic connection check'
     ||typeof o.currency!=='string'||!/^[A-Z]{3}$/.test(o.currency)||!Number.isSafeInteger(o.max_cost_minor_units)||Number(o.max_cost_minor_units)<1||Number(o.max_cost_minor_units)>1000000
     ||typeof o.expires_at!=='string'||!Number.isFinite(Date.parse(o.expires_at))||Date.parse(o.expires_at)<=Date.now())throw new Error('invalid probe quote');
   return value as ProbeQuote;

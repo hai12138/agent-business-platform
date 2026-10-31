@@ -165,6 +165,21 @@ class HealthResponse(TypedDict):
     phase: Literal["S0"]
 
 
+def _local_ragflow_token() -> str | None:
+    """Find a gitignored local RAGFlow token without embedding a machine path."""
+    current = os.path.abspath(os.getcwd())
+    while True:
+        candidate = os.path.join(
+            current, ".local", "ragflow-v1.0.0-rc2", "docker", ".local-api-token"
+        )
+        if os.path.isfile(candidate):
+            return candidate
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+
+
 def create_app(
     identity_service: IdentityService | None = None,
     organization_service: OrganizationService | None = None,
@@ -360,6 +375,16 @@ def create_app(
                 access_application,
                 content_settings,
             )
+            token_file = _local_ragflow_token()
+            if token_file is not None and model_credentials is not None:
+                from .content.ragflow_index import RagflowIndexService
+
+                application.state.ragflow_index = RagflowIndexService(
+                    application.state.content_service,
+                    model_credentials,
+                    token_file,
+                    "http://127.0.0.1:19380",
+                )
             application.state.content_processing_service = ContentProcessingService(
                 application.state.content_service, PostgresProcessingRepository(database_url)
             )

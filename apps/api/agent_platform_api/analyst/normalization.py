@@ -38,13 +38,26 @@ def _task(task: dict[str, Any]) -> None:
     if assignment.get("applicant") is False:
         del assignment["applicant"]
     applicant = assignment.get("applicant") is True
+    scope = assignment.get("scope")
+    role_scope = (
+        isinstance(scope, dict)
+        and isinstance(scope.get("role_ids"), list)
+        and bool(scope.get("role_ids"))
+    )
     if (
         assignment.get("mode") == "designated"
         and not applicant
         and assignment["user_ids"] == []
-        and isinstance(assignment.get("scope"), dict)
+        and role_scope
     ):
         # A designation to a Role scope rather than one Human is a claimable pool.
+        assignment["mode"] = "pool"
+    if (
+        assignment.get("mode") in ("multi_person", "any_one")
+        and assignment["user_ids"] == []
+        and role_scope
+    ):
+        # Several people were named as a mode, but the only declared selector is a Role.
         assignment["mode"] = "pool"
     mode = assignment.get("mode")
     actor = (

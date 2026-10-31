@@ -158,6 +158,9 @@ class ManualConnectionProbe:
                 self.credentials._require(
                     actor, registry, binding.owner_id if binding else None, trace, operation="test"
                 )
+                from .configured_model import connection_policy_for
+
+                selected_policy = connection_policy_for(self.policy(), record)
                 previous = self.credentials.repository.command(actor.id, command.idempotency_key)
                 if previous:
                     if (
@@ -170,7 +173,7 @@ class ManualConnectionProbe:
                         raise CredentialError("credential_idempotency_conflict")
                     return self.credentials.get_test(registry, previous.test_id, actor, trace)
                 offer = self.offer(registry, actor, trace)
-                policy = self.policy()
+                policy = selected_policy
                 if policy is None:
                     raise CredentialError("connection_test_unconfigured")
                 admission = self._admission(
@@ -181,7 +184,7 @@ class ManualConnectionProbe:
                 expected_policy = offer.operator_policy_hash
 
                 def eligible(_registry: UUID, _admission: UUID) -> bool:
-                    current = self.policy()
+                    current = connection_policy_for(self.policy(), record)
                     return (
                         not self.closed
                         and current is not None

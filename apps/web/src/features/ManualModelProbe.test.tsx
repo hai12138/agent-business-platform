@@ -6,7 +6,7 @@ import type {CredentialState} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {Button} from '../ui/components';
-import {ManualModelProbe,readProbeQuote,supportsManualProbe,type ProbeQuote} from './ManualModelProbe';
+import {ManualModelProbe,readProbeQuote,supportsManualProbe,type ProbeQuote,bailianOperation} from './ManualModelProbe';
 import {initialModelConfiguration} from './model-provider-presets';
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useEffect:()=>{}}));
@@ -29,6 +29,13 @@ it('rejects unsupported protocols, addresses and non-Chat configurations while l
 it('rejects forged, stale, excessive or mismatched quote fields',()=>{
   expect(readProbeQuote(quote(),row,state).offer.attempts).toBe(1);
   for(const patch of [{attempts:2},{max_cost_minor_units:0},{max_cost_minor_units:1000001},{credential_generation:id},{registry_revision:1},{endpoint:'http://127.0.0.1'},{expires_at:'2020-01-01T00:00:00Z'},{extra:'untrusted'}]){const q=quote();expect(()=>readProbeQuote({...q,offer:{...q.offer,...patch}},row,state)).toThrow();}
+});
+it('accepts a Bailian quote for any saved compatible model',()=>{
+  const configuration={...row.configuration,provider:'阿里百炼',type:'Chat' as const,model_id:'qwen-plus',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1'};
+  const bailian={...row,configuration};
+  const offered=quote();
+  offered.offer={...offered.offer,protocol:'dashscope-compatible/1',endpoint:bailianOperation(configuration),model_id:'qwen-plus'};
+  expect(readProbeQuote(offered,bailian,state).offer.endpoint).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions');
 });
 it('does no automatic request, requires explicit confirmation, and locks duplicate submits',async()=>{
   const request=vi.spyOn(platform.http,'request').mockResolvedValueOnce(quote());

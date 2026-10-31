@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp} from './model-provider-presets';
+import {applyModelProviderPreset,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -27,6 +27,13 @@ describe('model connection form validation',()=>{
     expect(modelConnectionIssues({...config,provider:'Existing enterprise gateway'})).toEqual([]);
     expect(modelProviderHelp('Existing enterprise gateway').hint).toContain('不代表平台已支持其协议');
     expect(modelProviderChoice('DeepSeek')).toBe('DeepSeek');
+    expect(modelProviderChoice('阿里百炼')).toBe('阿里百炼');
+  });
+  it('fills the Bailian embedding preset without storing a key or claiming a live call',()=>{
+    const next=applyModelProviderPreset(config,'阿里百炼');
+    expect(next).toMatchObject({provider:'阿里百炼',model_id:'text-embedding-v4',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1',type:'Chat',credential_reference:null});
+    expect(modelProviderHelp('阿里百炼').hint).toContain('对话、向量、视觉和重排模型都可以');
+    expect(modelConnectionIssues(next)).toEqual([]);
   });
   it('localizes provider and address feedback without changing validation or exposing supplied secrets',()=>{
     expect(modelConnectionIssues({...config,provider:''})).toEqual(['供应商 / 兼容协议须填写 1–80 个字符']);

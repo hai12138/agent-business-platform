@@ -68,11 +68,32 @@ class Source(Definition):
     label: str = Field(min_length=1, max_length=160)
 
 
+class KnowledgeModelSelection(Definition):
+    """Exact tested model revision chosen for a knowledge draft. Not an engine admission."""
+
+    id: UUID
+    revision: int = Field(ge=1, strict=True)
+
+
 class CreateAsset(Command):
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=4000)
     environment: Environment
     reason: str = Field(min_length=1, max_length=2000)
+    embedding_model: KnowledgeModelSelection | None = None
+    reranker_model: KnowledgeModelSelection | None = None
+
+    @model_validator(mode="after")
+    def tested_model_pair(self) -> Self:
+        if self.reranker_model is not None and self.embedding_model is None:
+            raise ValueError("reranker_requires_embedding")
+        if (
+            self.embedding_model is not None
+            and self.reranker_model is not None
+            and self.embedding_model.id == self.reranker_model.id
+        ):
+            raise ValueError("distinct_knowledge_models")
+        return self
 
 
 class UpdateAsset(Command):
@@ -133,6 +154,12 @@ class AssetRecord(Definition):
     actor_id: UUID
     trace_id: UUID
     reason: str
+    embedding_model: KnowledgeModelSelection | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    reranker_model: KnowledgeModelSelection | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     published: Literal[False] = False
     runtime_eligible: Literal[False] = False
 

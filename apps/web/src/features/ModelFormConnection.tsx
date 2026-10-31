@@ -185,7 +185,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       const value=await platform.http.request(path+'/confirm','POST',{expected_revision:row.revision,credential_generation:generationId,idempotency_key:idempotencyKey,offer_hash:quote.offer_hash,confirmed:true});
       let accepted:ConnectionTest;
       try{accepted=readConnectionTest(value,row.id,row.revision,generationId);}
-      catch{settleAttempt(record.scope,idempotencyKey,{phase:'unverified'});if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');onChanged?.('unknown');}return;}
+      catch{settleAttempt(record.scope,idempotencyKey,{phase:'unverified',error:'确认结果无法核对。请刷新页面；如果没有新的测试结果，可以再试一次。'});if(current(run)&&follow.current===stamp){follow.current=undefined;setError('确认结果无法核对。请刷新页面；如果没有新的测试结果，可以再试一次。');onChanged?.('unknown');}return;}
       settleAttempt(record.scope,idempotencyKey,{phase:'result',test:accepted});
       if(!current(run)||follow.current!==stamp)return;
       onChanged?.('pending');
@@ -196,7 +196,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     }catch(failure){
       const explicit=!dispatched||sameAuth()&&confirmationOutcome(failure)==='explicit';
       settleAttempt(record.scope,idempotencyKey,{phase:explicit?'rejected':'unverified',error:credentialError(failure).message});
-      if(current(run)&&follow.current===stamp){follow.current=undefined;setError('');onChanged?.(explicit?undefined:'unknown');if(explicit)scheduleRead(run);}
+      if(current(run)&&follow.current===stamp){follow.current=undefined;setError(explicit?'':credentialError(failure).message);onChanged?.(explicit?undefined:'unknown');if(explicit)scheduleRead(run);}
     }finally{lock.current=false;if(current(run))setBusy(false);}
   }
   async function revoke(){
@@ -222,7 +222,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):runtimeMessage||'连接测试已通过；业务调用条件尚未就绪，请查看具体原因'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API 密钥。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
     {!dirty&&polling&&<p className="muted">正在只读核对本次测试；不会重新发送模型请求。</p>}
     {!dirty&&currentState&&diagnostic&&<Alert tone="amber">{diagnostic}</Alert>}
-    {heldOpen&&<Alert tone="amber">本次确认结果待核实。旧测试结果不能代替本次确认，不会自动重发，也不能再次发送。</Alert>}
+    {heldOpen&&<Alert tone="amber">{held?.error??'本次确认结果待核实。旧测试结果不能代替本次确认，不会自动重发，也不能再次发送。'} 请刷新页面后再查看；如果没有新的测试结果，可以再试一次。</Alert>}
     {held?.phase==='rejected'&&<Alert tone="amber">{held.error}。不会自动重发。</Alert>}
     {error&&<Alert tone="amber">{error}</Alert>}
     {currentState?.generation&&currentState.status!=='revoked'&&<details><summary>撤销并删除 API 密钥</summary><p>停止使用当前密钥并删除服务端存储材料，历史元信息保留；不会撤销供应商账户中的原始密钥。数据库历史备份仍可能保留密文。</p><label><input type="checkbox" checked={revokeConfirm} onChange={e=>setRevokeConfirm(e.target.checked)}/>确认撤销当前密钥</label><Button variant="secondary" disabled={unavailable||busy||saving||dirty||!revokeConfirm} onClick={()=>void revoke()}>确认撤销并删除</Button></details>}

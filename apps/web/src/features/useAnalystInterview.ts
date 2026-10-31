@@ -225,7 +225,11 @@ export function useAnalystInterview() {
         if(!valid())return;
         const evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
         if(!valid())return;
-        if(stopsPolling(evidence)){setTurn(retained);setExecutionStatus(evidence);pause();return;}
+        if(stopsPolling(evidence)){
+          const history=!pendingTurn(retained)?await analyst.messages(conversation):undefined;
+          if(!valid())return;
+          setTurn(retained);setExecutionStatus(evidence);if(history)setMessages(history);pause();return;
+        }
         const history=!pendingTurn(retained)?await analyst.messages(conversation):undefined;
         if(!valid())return;
         if(draft)reconcileWrite(conversation,retained,draft,undefined,evidence);

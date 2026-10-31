@@ -62,6 +62,57 @@ class RealProviderEvidence(Definition):
         return self
 
 
+DASHSCOPE_COMPATIBLE_ROOT = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+DASHSCOPE_COMPATIBLE_PATHS = (
+    "/compatible-mode/v1",
+    "/compatible-mode/v1/chat/completions",
+    "/compatible-mode/v1/embeddings",
+    "/compatible-mode/v1/reranks",
+)
+
+
+def dashscope_compatible_endpoint(value: str) -> bool:
+    target = urlsplit(value)
+    return (
+        target.scheme == "https"
+        and target.hostname == "dashscope.aliyuncs.com"
+        and target.port is None
+        and target.username is None
+        and target.password is None
+        and not target.query
+        and not target.fragment
+        and target.path.rstrip("/") in DASHSCOPE_COMPATIBLE_PATHS
+    )
+
+
+def dashscope_operation_endpoint(saved: str, model_type: str) -> str:
+    path = urlsplit(saved).path.rstrip("/")
+    if path != "/compatible-mode/v1":
+        return "https://dashscope.aliyuncs.com" + path
+    suffix = {"Embedding": "/embeddings", "Reranker": "/reranks"}.get(
+        model_type, "/chat/completions"
+    )
+    return DASHSCOPE_COMPATIBLE_ROOT + suffix
+
+
+class DashScopeEmbeddingOptions(Definition):
+    """Price ceiling for any Bailian compatible-mode model. The registry supplies the model id."""
+
+    dimensions: int | None = Field(
+        default=None, ge=1, le=65536, strict=True, exclude_if=lambda value: value is None
+    )
+    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    price_reference: ResourceReference
+    price_valid_until: AwareDatetime
+
+    @model_validator(mode="after")
+    def exact_price(self) -> Self:
+        version = self.price_reference.version
+        if version.lower() in ("latest", "current") or any(mark in version for mark in ("*", "?")):
+            raise ValueError("exact_provider_price_reference_required")
+        return self
+
+
 class DeepSeekChatOptions(Definition):
     """Explicit operator ceilings; no tariff, budget or credential defaults."""
 
@@ -90,8 +141,11 @@ class ProviderOperatorConfiguration(Definition):
     model_config = ConfigDict(str_strip_whitespace=False)
 
     evidence: RealProviderEvidence
-    protocol: Literal["s5-structured-json/1", "deepseek-chat/1"]
+    protocol: Literal["s5-structured-json/1", "deepseek-chat/1", "dashscope-compatible/1"]
     deepseek: DeepSeekChatOptions | None = None
+    embedding: DashScopeEmbeddingOptions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     execution_profile: Literal["business-analyst-max/1", "agent-intent-classification/1"] | None = (
         Field(default=None, exclude_if=lambda value: value is None)
     )
@@ -102,7 +156,7 @@ class ProviderOperatorConfiguration(Definition):
     max_input_bytes: int = Field(gt=0, le=1048576, strict=True)
     max_output_bytes: int = Field(gt=0, le=1048576, strict=True)
     timeout_seconds: int = Field(gt=0, le=600, strict=True)
-    allowed_context: Literal["agent-context/1", "analyst-context/1"]
+    allowed_context: Literal["agent-context/1", "analyst-context/1", "embedding-probe/1"]
 
     @model_validator(mode="after")
     def closed_destination(self) -> Self:
@@ -137,10 +191,20 @@ class ProviderOperatorConfiguration(Definition):
         if self.protocol == "deepseek-chat/1":
             if (
                 self.deepseek is None
+                or self.embedding is not None
                 or self.endpoint != "https://api.deepseek.com/chat/completions"
             ):
                 raise ValueError("deepseek_configuration_invalid")
-        elif self.deepseek is not None:
+        elif self.protocol == "dashscope-compatible/1":
+            if (
+                self.embedding is None
+                or self.deepseek is not None
+                or self.execution_profile is not None
+                or self.allowed_context != "embedding-probe/1"
+                or not dashscope_compatible_endpoint(self.endpoint)
+            ):
+                raise ValueError("dashscope_embedding_configuration_invalid")
+        elif self.deepseek is not None or self.embedding is not None:
             raise ValueError("deepseek_configuration_invalid")
         try:
             target = urlsplit(self.endpoint)
@@ -158,9 +222,12 @@ class ProviderOperatorConfiguration(Definition):
             or (port is not None and not 1 <= port <= 65535)
         ):
             raise ValueError("provider_destination_invalid")
-        expected = (
-            "agent-context/1" if self.evidence.pool == "agent_runtime" else "analyst-context/1"
-        )
+        if self.protocol == "dashscope-compatible/1":
+            expected = "embedding-probe/1"
+        elif self.evidence.pool == "agent_runtime":
+            expected = "agent-context/1"
+        else:
+            expected = "analyst-context/1"
         if self.allowed_context != expected:
             raise ValueError("provider_egress_scope_mismatch")
         if self.budget_reference.version.lower() in ("latest", "current") or any(
