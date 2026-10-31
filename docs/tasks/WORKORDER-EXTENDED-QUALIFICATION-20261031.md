@@ -564,3 +564,115 @@ creates enabled users and has no initial-disabled control. Human approved the do
 sequence adjustment: create each same username without credentials or personal details, immediately
 disable it and verify before continuing. No account or platform grant has yet been created.
 Actual original-admin login, temporary cleanup and K01 three-principal acceptance remain open.
+
+
+## H checkpoint and whole-proposal transaction rehearsal — 2026-11-01
+
+H is now local checkpoint **10a1cab**. Its recorded implementation, scoped PG/pure checks,
+Web checks and Human visual approvals above remain bounded to isolated/synthetic evidence.
+No retained TEST activation, formal migration registration, real provider spend or dependency
+admission follows from this checkpoint.
+
+A new owned-PG rehearsal filled a separate operational coverage gap without repeating H's
+52 passing provider/G3 PG cases. The checksum-pinned **74 formal migrations** committed once
+in a fresh disposable database. Two legacy tables then received explicitly synthetic preserved
+records. All four reviewed proposal up files ran in **one transaction**, followed by
+`SET CONSTRAINTS ALL IMMEDIATE` and COMMIT. A new connection confirmed exactly **35 new empty
+tables**, while all **186 original tables** (including the two legacy tables) and **7605
+catalogue/data snapshot entries** retained their original values. The snapshot includes schema,
+functions, constraints, indexes, triggers, owner/ACL metadata, table data digests and sequence
+state; it is not a comparison of table counts alone.
+
+The four down files then ran in reverse dependency order in one transaction with the same
+immediate-constraint and COMMIT checks. Independent-connection readback matched the complete
+original snapshot. **87 input hashes** stayed unchanged; all eight proposal SQL files matched
+10a1cab and the reviewed checksum inventory. Only the exact newly owned tmpfs PostgreSQL
+container was stopped and removed. The private evidence is
+`four-proposal-atomic-owned-v2-outcome.json` with its source-hash, snapshot, ownership and cleanup
+companions. No product code, proposal SQL, registered manifest, permission grant or protected
+work was changed.
+
+The first rehearsal remains **FAIL**: after the 74 formal migrations committed, the private
+snapshot query hit PostgreSQL's ambiguous internal-`char` concatenation. None of the four
+proposal up files had run. The new container was precisely cleaned up, and the first script
+and result were retained. The only repair was an explicit `default_acl` key `::text` cast plus
+bounded diagnostic attribution in the private harness; comparison fields and assertions were
+not removed. A fresh owned run produced the passing v2 result. This proves fresh synthetic
+installation and empty-only rollback, not retained-snapshot restore, target ACL equivalence,
+maintenance quiescence, operational rollback after new facts, or actual TEST activation.
+
+
+## Broad-run node evidence reconciliation — 2026-11-01
+
+A read-only reconciliation examined the earlier failed broad API invocation's **169 unique
+bad nodes**: 102 failure-bearing nodes and 67 error-bearing nodes, with 24 additional teardown
+error events. **139** have individual PASS witnesses in completed green independent runs
+(106 API offline and 33 dedicated DSH driver). The remaining **30** have individual PASS
+witnesses in the older mixed S1 run. That mixed run's aggregate remains **1236 passed / 14
+failed / 32 error events / 64 skipped**; neither it nor the failed broad invocation is relabeled
+PASS. No testcase was rerun for this evidence audit.
+
+The five testcase files containing those 30 S1 nodes are byte-identical to c700a41 and c8c1e25.
+The contemporaneous full S1 source/dependency manifest was not located, so this comparison does
+not prove unchanged transitive dependencies or a current whole-repository pass. Missing isolated
+DSN, sandbox socket denial and missing explicit DSH driver injection remain recorded execution
+causes. The paused localhost-conflicting suites stay paused. Exact node IDs, witness XML hashes,
+timestamps and source hashes are retained in the private
+`api-g-offline-node-reconciliation-20261101.json` evidence.
+
+
+## Outstanding target preflight and identity boundary — 2026-11-01
+
+At this preparation checkpoint, the new retained-platform read-only SQL preflight had not
+been executed; the later observation below supersedes that execution status. Its private runner
+was still being completed to establish the table-lock boundary for a stable read-only inspection;
+this preparation does not authorize retained DDL, a backup restore or activation. The earlier
+Keycloak recovery and its own completed preflight are separate historical operations and must
+not be repeated.
+
+No K01 test account or platform grant has been created. Independent original-admin login remains
+blocked at a fresh login page and needs renewed Human verification there; the agent has not
+read credentials or inferred a working session from the prior login report. Temporary-account
+cleanup and the approved three-principal acceptance remain open. Retained SQL installation,
+real engine/provider qualification, actual model spend and RAGFlow/GATE-DEP-01 admission remain
+unperformed or incomplete; the new evidence above does not close them.
+
+
+## Retained metadata observation — 2026-11-01
+
+After the preceding preparation, the parent ran the independently reviewed metadata-only SQL
+once against the exact existing manual platform database. The fixed PostgreSQL 16.15 container
+identity/start time stayed unchanged; the read-only transaction committed. Twenty-two fixed
+ordinary local tables were protected by ACCESS SHARE/NOWAIT locks before their anonymous
+counts, with no RLS expression or inheritance traversal. These locks prevent concurrent DDL
+replacement, not ordinary writers; the observation does not claim a maintenance window.
+
+The validated report retained only whitelisted names, hashes, flags and counts. All 35 proposal
+tables and the provider schema were absent. The two old knowledge tables were present with one
+binding and one publication; no disabled catalog trigger, other open transaction, waiting lock,
+prepared transaction, foreign server, subscription or additional tablespace was observed.
+The report returned review-required status because **two relations were outside the static
+inventory**; `platform_identity.human_profiles` and
+`platform_security_maintenance.revision_history` were absent from the target despite appearing
+in the historical CREATE-name inventory. No unlisted function was found. Source-only attribution is the next step; no DDL,
+backfill or fresh installer is justified by this difference. Full 74-schema equivalence,
+backup/restore, source-data preservation and target activation remain unproved.
+
+The retained private report is `observation-36d94a2d867d4c0e97b2bd29/report.json` in the manual
+preflight evidence. Runner/SQL inventory and pure review tests were checksum-pinned; 32 pure
+checks, Ruff and compile passed before this one read-only observation. No retained write,
+service restart, engine request, model fee, credential read or permission mutation occurred.
+
+
+A separate 5-second catalog-only read resolved the two unlisted relations as existing 0071
+views `platform_provider_execution.current_policy` and
+`platform_provider_execution.policy_revision`, both kind `v`. Active and running-candidate 0071
+sources declare them; the original inventory extracted CREATE TABLE names but its extra-object
+check also counted views. The initial review-required report remains unchanged, with this
+attribution retained separately in `unlisted-report.json`. No whole preflight was rerun.
+
+The 0065 schema, two tables and five functions remain absent. Core Platform User creation and
+identity binding use the existing identity repository rather than these separate profile tables;
+Human profile metadata reads use the missing table separately. This source observation is not
+live account acceptance and does not authorize installing 0065. The archive/restore preparation
+must preserve the actual current schema, not silently add migrations to match the source manifest.

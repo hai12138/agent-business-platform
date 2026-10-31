@@ -206,3 +206,21 @@ reset with Temporary Off; the password dialog closed and the existing credential
 new creation time. No password or credential details were read. The agent signed out the temporary
 session and prepared a fresh original-admin login; Human independent login verification remains
 pending. Temporary-account deletion has not occurred. No bootstrap command was repeated.
+
+
+## Login-spinner observation — 2026-11-01
+
+Human reported both login pages spinning after submission. Public TLS-verified Web HTML,
+API health, both realm discoveries and the master console returned HTTP 200 with bounded low
+latency; the original Keycloak and database containers were running without observed OOM or
+restart. This proves endpoint availability, not authentication success. The business theme
+showed its combined invalid-credentials/account-lockout message; it cannot distinguish an
+incorrect password from a temporary or permanent lockout. The master page showed a fresh empty
+challenge. No credentials, cookie, token, login POST body or private identity-table row was read.
+
+Old browser pages timed out in full DOM snapshot capture, while the visible body-text read and
+a newly opened master challenge responded. This is not proof of a server root cause. One fresh
+original-admin page was prepared for Human password entry; the separate manual-realm business
+account was not retried automatically. No service restart, password reset, bootstrap replay,
+account creation or temporary-admin deletion followed this observation. Independent original
+administrator and normal business login remain pending.

@@ -14,8 +14,9 @@ The original same-path Business/Agent acceptance is retained at c700a41. Repaire
 withdraw/cancel, uncertain model confirmation and independent knowledge drafts have browser
 and Human visual evidence. Current isolated API and Web extensions are checkpointed locally,
 including 9e54a4f for rc2/D1/provider accounting, 1a85f1e for source processing/report UI,
-and c8c1e25 for governed workloads and confirmed publication. Exact scoped test counts and
-the failed broad fixture grouping are retained in the active execution record.
+c8c1e25 for governed workloads and confirmed publication, and 10a1cab for bounded Markdown
+mapping with complete original quotes. Exact scoped test counts, the failed broad fixture
+grouping and its node-level reconciliation are retained in the active execution record.
 Proposal migrations remain unregistered; these extensions have not been activated in manual
 TEST. Existing knowledge publication, completed instances, profiles and dependency facts remain.
 
@@ -26,7 +27,13 @@ was explicitly approved on 2026-11-01; v2 completed once with backup/isolated re
 rc2 A–E/D1/F passed their recorded isolated checks. The Human also approved
 [workload/coverage G1–G3](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md)
 implementation and owned isolated validation on 2026-11-01. Actual issuer/network/engine and
-retained activation evidence are pending. H bounded Markdown mapping was also approved for implementation and isolated validation; actual qualification remains pending. K01 and aggregate GATE-DEP-01 remain incomplete.
+retained activation evidence are pending. H bounded Markdown mapping passed implementation and
+isolated validation; actual qualification remains pending. A whole-proposal fresh-PG transaction/
+reverse-down rehearsal passed; it does not prove retained restore or activation. A read-only manual metadata observation completed and exposed two unlisted
+relations and two absent historical inventory names. The former are confirmed existing 0071
+views omitted by the table-only inventory; 0065 schema/objects remain absent. No 0065 installation
+was performed in this continuation.
+K01 and aggregate GATE-DEP-01 remain incomplete.
 
 The Human allowed the bounded exact-candidate LiteLLM synthetic experiment without the proposed
 static-before-execution gate. Both architecture runs passed the defined synthetic checks; the
