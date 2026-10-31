@@ -139,3 +139,15 @@ existing Business readiness rule still requires an exact declared requirement in
 coverage; the new release therefore cannot satisfy that binding rule merely by existing.
 Original-source Agent reads and catalog visibility do not prove Business readiness. Existing
 legacy knowledge revision references and their recorded coverage remain unchanged.
+
+## Additive G implementation boundary
+
+Approved G1–G3 retains the v1 behavior above and adds `content-live/2` report preparation and
+explicit source-quote confirmation. `LiveExactTextValidator` now measures bounded public rc2
+readback against the original authorized bytes, reads actual content-provider completion facts,
+and persists immutable measured receipts. It cannot issue semantic coverage or satisfy the old
+v1 publication confirmation by itself. The versioned G3 service binds current readable Business
+requirements to a durable report and atomically persists exact Human acceptance and publication.
+Only those accepted reports project nonempty formal coverage; v1 releases without them retain
+empty coverage. See `content-live-http.v2.md`. The new unregistered `content_publication_g`
+proposal is isolated validation only. No default live composition or dependency promotion exists.

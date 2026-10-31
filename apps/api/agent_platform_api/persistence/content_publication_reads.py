@@ -16,7 +16,8 @@ def publication_relation(connection: psycopg.Connection[Any]) -> str | None:
     with connection.cursor(row_factory=tuple_row) as cursor:
         cursor.execute(
             "SELECT to_regclass('platform_content.publication'), "
-            "to_regclass('platform_content.live_publication')"
+            "to_regclass('platform_content.live_publication'), "
+            "to_regclass('platform_content.live_coverage_acceptance')"
         )
         tables = cursor.fetchone()
     assert tables is not None
@@ -27,10 +28,23 @@ def publication_relation(connection: psycopg.Connection[Any]) -> str | None:
             "FROM platform_content.publication"
         )
     if tables[1] is not None:
-        sources.append(
-            "SELECT asset_id,source_revision AS revision,'[]'::jsonb AS coverage,"
-            "'live_rc2'::text AS origin FROM platform_content.live_publication"
-        )
+        if tables[2] is not None:
+            sources.append(
+                "SELECT p.asset_id,p.source_revision AS revision,"
+                "coalesce(a.coverage,'[]'::jsonb) AS coverage,"
+                "CASE WHEN a.id IS NULL THEN 'live_rc2' ELSE 'live_rc2_confirmed' END AS origin "
+                "FROM platform_content.live_publication p LEFT JOIN "
+                "platform_content.live_coverage_acceptance a ON a.publication_id=p.id "
+                "AND a.report_id::text=p.payload#>>'{validation,coverage,id}' "
+                "AND a.report_digest=p.payload#>>'{validation,coverage,sha256}' "
+                "AND a.id::text=p.payload#>>'{validation,human_acceptance,id}' "
+                "AND a.digest=p.payload#>>'{validation,human_acceptance,sha256}'"
+            )
+        else:
+            sources.append(
+                "SELECT asset_id,source_revision AS revision,'[]'::jsonb AS coverage,"
+                "'live_rc2'::text AS origin FROM platform_content.live_publication"
+            )
     if not sources:
         return None
     return (

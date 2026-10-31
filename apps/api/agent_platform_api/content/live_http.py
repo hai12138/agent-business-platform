@@ -62,3 +62,9 @@ def command(
 @router.get(BASE + "/live-command-receipts/{key}", response_model=LiveCommandReceipt)
 def receipt(asset_id: UUID, key: UUID, service: LiveService, actor: Actor) -> LiveCommandReceipt:
     return service.receipt(asset_id, key, actor, uuid4())
+
+
+# Versioned additive protocol; the default application still has no live issuer.
+from .live_v2_http import router as live_v2_router  # noqa: E402
+
+router.include_router(live_v2_router)

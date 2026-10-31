@@ -1,0 +1,47 @@
+# Content provider workload /2 — approved G1–G2
+
+Status: additive implementation under the approved `CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md`. This contract does not admit the selected engine or issue a real spending approval. The original `/1`, provider profiles, platform credential owner rules, and F accounting records remain in force.
+
+## Authority and identity
+
+A deployment operator imports a finite list of explicitly reviewed **exact fact digests** through `ReviewedOperatorImport`. There is no public route, environment discovery, implicit default, model probe conversion, or startup DDL. Qualification imports must also hash the exact supplied nonsecret artifact bytes. An empty review list rejects every import and provisioning operation. Actual measured evidence and operator review are external prerequisites: source-derived candidates and synthetic test receipts cannot be installed as actual qualification.
+
+The retained `WorkloadIncarnation` has one opaque random 256-bit transport credential, a fixed engine identity, artifact, network and engine qualification references, and a bounded lifetime. Only its digest is stored. It identifies the engine, never a Human or budget. The provider secret remains in the original `ModelCredentialService` and is resolved by the platform only after a durable F dispatch claim. No supplier key is sent to the engine.
+
+`QualifiedBinding` separates the provider instance, dataset tenant-model reference, fixed wire model, upstream provider model, original registry revision and credential generation. Current reviewed public readback and transform receipts are mandatory. Network qualification binds the exact engine incarnation and broker endpoint; transform qualification also binds the exact incarnation, processing configuration, wire and tenant-model mapping, model and dimensions.
+
+## Finite setup
+
+The public provisioning adapter allows only an explicit fresh instance with one embedding model and its selected public readback endpoints. It durably claims the exact incarnation/plan once before POST; uncertain outcomes can only be read back after that exact attempt, never repeated. Detail response credentials are compared only to the new workload token in memory and discarded. The detail body is never logged, stored, hashed, or returned. Tenant model lookup is `GET /api/v1/models?type=embedding`; selected upstream code can repair historical model metadata on this GET, so setup is restricted to the independently owned new incarnation.
+
+`LocalWorkloadProvisioningTransport` is a concrete separate allowlist. It uses exact localhost HTTPS with ordinary hostname verification, no proxy, redirects, retries, or secret logging; finite deadlines and response sizes; and a current check after TLS immediately before send. Original rc2 transport routes are unchanged. A reviewed exact target/plan digest and the same current qualification are required.
+
+## Budget and command consent
+
+A retained operator ceiling is scoped to the acting Human, asset/generation, purpose, classification, binding, tariff, and finite request/byte/token/money/deadline bounds. The public offer displays the exact model name, registry/revision, credential generation, source names/hashes, query where applicable, classification, engine/provider destinations, currency and conservative rate, remaining upper bounds, and canonical offer digest.
+
+An authenticated Human confirmation can only tighten this exact offer. Confirmation retains one immutable `OwnerConsent` and one stable original F `BudgetPolicy`; the policy approval refers to the independent operator ceiling, with no self-referential hash. The ceiling row serializes all consent allocations. Full allocated limits remain held; cancellation or unknown completion cannot reset or increase the ceiling. A repeated command key must preserve the request and exact confirmation. Creating a new policy UUID is not a budget reset.
+
+Query consent binds the existing `live_command` actor, asset, generation, idempotency key, exact query and request digest. The command is saved before admission and must be claimed before dispatch. Document consent binds the committed, claimed `/2 process` command with its explicit key and request digest; the original processing journal then supplies the exact target, claim revision, attempt, fence and lease. No new workflow state machine or capture-key shortcut is introduced.
+
+## Source envelopes and permanent ownership
+
+Only the platform reads current authorized File bytes and derives envelopes. `rc2_manifest` supports an explicit bounded TXT/Markdown grammar derived from the selected source and retains the untouched original bytes alongside predicted transformations. Every candidate needs current measured transform and conservative token-bound receipts before admission. An observed engine request cannot create an envelope or qualification. Unknown grammar, changed/truncated inputs, cache omissions, undeclared title/body batches, dimensions, ordering, or limits fail closed.
+
+The permanent match key covers incarnation, fixed wire model, dimensions and exact canonical ordered input digest. It belongs to one admission/consent/internal lease for the entire retained history. Zero matches, ambiguity, a different command, and any attempted rebinding fail. Successful, unknown, cancelled, revoked and expired ownership is retained forever. Same-text commands in one incarnation therefore conflict; waiting or draining cannot establish a new origin. Fixed `source.txt`/`source.md` title inputs similarly restrict later ingestion of the same media type. A new incarnation requires independent provisioning and proof that the previous engine cannot use its identity.
+
+The original F admission stores a unique internal accounting alias `gslot-<admission UUID>` and an internal lease. Neither is an engine credential or dataset model. The `/2 matcher` changes only this model field at the internal F codec boundary, preserving exact inputs/dimensions. The upstream uses the approved actual model; the engine response uses its fixed wire model. The dataset uses the separately verified tenant-model reference. External `/1 tokens` cannot select `/2 admissions`.
+
+## Current checks, effects and history
+
+Before reserve, dispatch, after TLS and before accepting or returning a response, the concrete issuer re-reads current Human actions, File bytes, asset/source/configuration, registry and credential owner/generation, both egress policies, operator ceiling, consent, reviewed qualifications, incarnation/binding, manifest and immutable parent. Producer ownership concerns credentials and command budget, not asset creation ownership. Independent publication checks its own current read/publish/File permissions and also rechecks the retained producer's current execution authority without creating a new spend.
+
+F remains the sole reservation, dispatch, usage, completion and reconciliation ledger. One child claim permits at most one possible send. Unknown is not retryable. Late usage is retained without exposing rejected text. Completion requires the exact expected envelope set, one successful completion each. Current revoked or expired facts block cached replies, including empty retrieval results. Stable qualification, admission and child-lease deadlines also take the minimum of all exact required engine/network/model/transform/readback/tariff/source receipt expiries; repeated reads cannot extend them. SQL rejects an admission beyond any of those references. The existing conservative F deadline restriction remains: expired admission/parent windows do not become new historical dispatch authority.
+
+Qualification material is stable across reads: issuance time comes from immutable consent, not current time. `GQualifiedEvidence` requires an explicitly selected consent for first issue and exact retained material for later reads. `GExecutionGuard` returns only the verified tenant-model reference after matching actual F admission/current proof and, where required, complete usage facts.
+
+## Persistence and validation
+
+`content_provider_workload_g.up/down.sql` is an **unregistered** proposal following the original F and content-live proposals. It introduces ten G fact tables, immutable facts/tombstones, unique identities, exact side links, serialized ceiling allocations, and deferred admission coverage. It only extends the original F admission profile predicate to `/2`; all original parent/source/budget/lease/dispatch/usage guards remain. Down takes exclusive locks, refuses retained G facts, and restores the exact original F function; no historical deletion or registered migration change is authorized by this file.
+
+Isolated tests must cover real SQL compilation and rollback, direct illegal writes, exact canonical hashes, cumulative allocations, repeated/conflicting keys, immutable ownership, one dispatch/restart/unknown behavior, current authority revocation, actual platform readers with synthetic provider transport, and the finite public setup transport. These tests do not establish selected-engine runtime qualification, network topology, source fidelity, live credentials, real spend, retained TEST deployment or Human acceptance.

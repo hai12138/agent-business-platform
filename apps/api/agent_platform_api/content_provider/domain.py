@@ -3,6 +3,7 @@
 import hashlib
 import ipaddress
 import json
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
@@ -127,7 +128,9 @@ class BudgetPolicy(Value):
 
 class Admission(Value):
     id: UUID
-    profile: Literal["content-embedding-broker/1"] = "content-embedding-broker/1"
+    profile: Literal["content-embedding-broker/1", "content-embedding-broker/2"] = (
+        "content-embedding-broker/1"
+    )
     context: WorkloadContext
     policy: BudgetPolicy
     model: Reference
@@ -274,6 +277,13 @@ class Completion(Value):
     response: bytes | None = Field(default=None, max_length=4194304, repr=False)
     trace_id: UUID
 
+    def reference(self) -> Reference:
+        return Reference(
+            id=self.reservation_id,
+            revision=1,
+            sha256=sha(canonical(self.model_dump(mode="json", exclude={"response"}))),
+        )
+
     @model_validator(mode="after")
     def result_shape(self) -> Self:
         if self.disposition in ("succeeded", "rejected") and (
@@ -288,3 +298,10 @@ class Completion(Value):
         if self.disposition in ("unknown", "cancelled") and (self.usage or self.response_digest):
             raise ValueError("unknown_cannot_fabricate_usage")
         return self
+
+
+@dataclass(frozen=True)
+class InternalWorkloadLease:
+    """Trusted /2 matcher result; never an HTTP credential or caller-supplied identity."""
+
+    lease: Lease

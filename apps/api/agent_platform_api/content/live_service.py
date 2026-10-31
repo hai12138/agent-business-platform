@@ -167,6 +167,12 @@ class LiveRc2Service:
             raise
         except Exception:
             raise ContentError("invalid_trusted_live_qualification") from None
+        return self._validate_material(generation, material)
+
+    def _validate_material(
+        self, generation: ConfiguredGeneration, material: LiveQualificationMaterial
+    ) -> LiveQualificationMaterial:
+        material = LiveQualificationMaterial.model_validate(material.model_dump())
         now = self.repository.clock()
         if not material.issued_at <= now < material.expires_at:
             raise ContentError("live_qualification_expired_or_future")
@@ -220,9 +226,14 @@ class LiveRc2Service:
         self, record: ConfiguredGeneration, identity: UUID, actor: Subject, trace: UUID
     ) -> LiveQualification:
         qualification = self.repository.qualification(identity)
-        if qualification.actor_id != actor.id or qualification.material != self._material(
-            record, actor, trace
-        ):
+        exact_reader = getattr(self.evidence, "read_qualified", None)
+        if exact_reader is None:
+            current = self._material(record, actor, trace)
+        else:
+            current = self._validate_material(
+                record, exact_reader(record, actor, trace, qualification.material)
+            )
+        if qualification.actor_id != actor.id or qualification.material != current:
             raise ContentError("live_qualification_changed")
         return qualification
 

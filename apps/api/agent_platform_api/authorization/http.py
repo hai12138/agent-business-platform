@@ -118,6 +118,7 @@ class AccessMiddleware:
         if (
             private or account_private or _processing_control_path(path)
             or re.fullmatch(r"/v1/knowledge-assets/[^/]+/live-[^/]+(?:/[^/]+)?", path) is not None
+            or re.fullmatch(r"/v1/knowledge-assets/[^/]+/live-v2(?:/[^/]+){1,2}", path) is not None
             or is_directory_read(scope.get("method", ""), path)
             or _maintenance_path(path)
         ):
@@ -452,8 +453,23 @@ def _content_live_route(method: str, path: str) -> bool:
     return (
         method == "GET" and re.fullmatch(root + r"/live-capabilities", path) is not None
         or method == "POST" and re.fullmatch(root + r"/live-commands", path) is not None
-        or (method == "GET"
-            and re.fullmatch(root + r"/live-command-receipts/[^/]+", path) is not None)
+        or (
+            method == "GET"
+            and re.fullmatch(root + r"/live-command-receipts/[^/]+", path) is not None
+        )
+        or (
+            method == "GET"
+            and re.fullmatch(
+                root + r"/live-v2/(?:capabilities|publication-requirements|command-receipts/[^/]+)",
+                path,
+            ) is not None
+        )
+        or (
+            method == "POST"
+            and re.fullmatch(
+                root + r"/live-v2/(?:commands|budget-offer|process-budget-offer)", path
+            ) is not None
+        )
     )
 
 

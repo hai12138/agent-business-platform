@@ -9,6 +9,7 @@ from pydantic import TypeAdapter
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.content_provider.domain import BrokerError
 from agent_platform_api.events.context import event_context
 from agent_platform_api.knowledge_engine.domain import (
     EngineRequest,
@@ -103,8 +104,13 @@ class LiveCommandService:
     def _qualified_complete(
         self, record: ConfiguredGeneration, actor: Subject, trace: UUID
     ) -> None:
-        self.repository.completion(record.id)
-        self.live._material(record, actor, trace)
+        completion = self.repository.completion(record.id)
+        reader = getattr(self.live.evidence, "read_qualified", None)
+        if reader is None:
+            self.live._material(record, actor, trace)
+        else:
+            original = self.repository.qualification(completion.material.qualification.id)
+            self.live._validate_material(record, reader(record, actor, trace, original.material))
 
     def capabilities(self, asset: UUID, actor: Subject, trace: UUID) -> LiveCapabilities:
         with self.content.repository.transaction():
@@ -155,6 +161,8 @@ class LiveCommandService:
                             publish_allowed = publication is None
                     except AccessDeniedError:
                         blockers.append("live_permission_denied")
+                    except BrokerError:
+                        blockers.append("live_qualification_unavailable")
                     except ContentError as error:
                         blockers.append(
                             "live_completion_unavailable"
@@ -237,6 +245,8 @@ class LiveCommandService:
                 if old.request_digest != request_digest:
                     raise ContentError("live_command_idempotency_conflict")
                 return self.receipt(asset, body.idempotency_key, actor, trace)
+            self.repository.require_no_publication_key(asset, actor.id, body.idempotency_key)
+            self.repository.require_no_pending(asset, actor.id)
             qualification = None
             if isinstance(body, RetrieveLive):
                 record, allowed = self._retrieval_scope(asset, body.generation_id, actor, trace)

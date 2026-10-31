@@ -31,6 +31,20 @@ class PostgresLiveCommandRepository(PostgresLiveContentRepository):
             ).fetchone()
         return LiveCommandRecord.model_validate(row[0]) if row else None
 
+    def require_no_publication_key(self, asset: UUID, actor: UUID, key: UUID) -> None:
+        """Keep one actor/asset/key meaning across protocols; /1 works without G tables."""
+        with platform_connection(self.dsn) as c:
+            if c.execute(
+                "SELECT to_regclass('platform_content.live_publication_command')"
+            ).fetchone() == (None,):
+                return
+            if c.execute(
+                "SELECT 1 FROM platform_content.live_publication_command WHERE asset_id=%s "
+                "AND actor_id=%s AND command_key=%s",
+                (asset, actor, key),
+            ).fetchone() is not None:
+                raise ContentError("live_command_idempotency_conflict")
+
     def save_command(self, value: LiveCommandRecord) -> None:
         with platform_connection(self.dsn) as c:
             event = self.content.event(
@@ -137,3 +151,25 @@ class PostgresLiveCommandRepository(PostgresLiveContentRepository):
                 (asset, revision),
             ).fetchall()
         return tuple(row[0] for row in rows)
+
+    def require_no_pending(self, asset: UUID, actor: UUID) -> None:
+        """One unknown write locks both protocol versions, with the security latch held."""
+        with platform_connection(self.dsn) as c:
+            for command, result in (
+                ("live_command", "live_command_result"),
+                ("live_publication_command", "live_publication_result"),
+            ):
+                exists = c.execute(
+                    "SELECT to_regclass(%s)", ("platform_content." + command,)
+                ).fetchone()
+                if exists == (None,):
+                    continue
+                row = c.execute(
+                    "SELECT 1 FROM platform_content." + command
+                    + " c LEFT JOIN platform_content." + result
+                    + " r ON r.command_id=c.id WHERE c.asset_id=%s AND c.actor_id=%s AND "
+                    "(r.command_id IS NULL OR r.payload->>'status'='pending_verification') LIMIT 1",
+                    (asset, actor),
+                ).fetchone()
+                if row is not None:
+                    raise ContentError("live_pending_command")

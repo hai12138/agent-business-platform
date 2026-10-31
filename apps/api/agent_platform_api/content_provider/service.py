@@ -15,6 +15,7 @@ from .domain import (
     Admission,
     BrokerError,
     Completion,
+    InternalWorkloadLease,
     IssuedLease,
     Lease,
     Reservation,
@@ -88,6 +89,8 @@ class ContentProviderBroker:
             raise BrokerError("content_provider_invalid_request")
         with self.repository.transaction():
             admission = self.repository.admission(admission_id)
+            if admission.profile != "content-embedding-broker/1":
+                raise BrokerError("content_provider_denied")
             self._require(admission, actor, trace_id, "admit")
             now = self.repository.now()
             token = secrets.token_urlsafe(32)
@@ -102,16 +105,24 @@ class ContentProviderBroker:
             return IssuedLease(lease=lease, credential=SecretStr(token))
 
     def _scope(
-        self, token: SecretStr, engine: UUID, trace: UUID, phase: Phase
+        self, token: SecretStr | InternalWorkloadLease, engine: UUID, trace: UUID, phase: Phase
     ) -> tuple[Lease, Admission, Subject]:
-        value = token.get_secret_value()
-        if len(value) != 43 or any(
-            c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-            for c in value
-        ):
-            raise BrokerError("content_provider_denied")
-        lease = self.repository.lease(sha(value.encode()))
+        internal = isinstance(token, InternalWorkloadLease)
+        if isinstance(token, InternalWorkloadLease):
+            lease = self.repository.lease(token.lease.token_digest)
+            if lease != token.lease:
+                raise BrokerError("content_provider_denied")
+        else:
+            value = token.get_secret_value()
+            if len(value) != 43 or any(
+                c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                for c in value
+            ):
+                raise BrokerError("content_provider_denied")
+            lease = self.repository.lease(sha(value.encode()))
         admission = self.repository.admission(lease.admission_id)
+        if internal != (admission.profile == "content-embedding-broker/2"):
+            raise BrokerError("content_provider_denied")
         actor = Subject(admission.context.actor_id, SubjectKind.HUMAN)
         self._require(admission, actor, trace, phase)
         if (
@@ -122,7 +133,9 @@ class ContentProviderBroker:
             raise BrokerError("content_provider_denied")
         return lease, admission, actor
 
-    def reserve(self, token: SecretStr, engine: UUID, raw: bytes, trace_id: UUID) -> Reservation:
+    def reserve(
+        self, token: SecretStr | InternalWorkloadLease, engine: UUID, raw: bytes, trace_id: UUID
+    ) -> Reservation:
         with self.repository.transaction():
             lease, admission, _ = self._scope(token, engine, trace_id, "reserve")
             parsed = codec.request(raw, admission)
@@ -169,7 +182,9 @@ class ContentProviderBroker:
             self.repository.save_reservation(result)
             return result
 
-    def cancel(self, token: SecretStr, engine: UUID, trace_id: UUID) -> None:
+    def cancel(
+        self, token: SecretStr | InternalWorkloadLease, engine: UUID, trace_id: UUID
+    ) -> None:
         with self.repository.transaction():
             lease, admission, _ = self._scope(token, engine, trace_id, "read")
             self.repository.revoke(lease.id, trace_id)
@@ -185,7 +200,9 @@ class ContentProviderBroker:
                     )
                 )
 
-    def execute(self, token: SecretStr, engine: UUID, raw: bytes, trace_id: UUID) -> bytes:
+    def execute(
+        self, token: SecretStr | InternalWorkloadLease, engine: UUID, raw: bytes, trace_id: UUID
+    ) -> bytes:
         require_standalone_dispatch()
         # A missing dependency must fail before creating a request/claim or resolving a secret.
         if self.credentials is None or self.transport is None or self.authority is None:
