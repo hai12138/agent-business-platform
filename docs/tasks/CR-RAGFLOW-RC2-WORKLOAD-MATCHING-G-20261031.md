@@ -1,14 +1,15 @@
 # CR-RAGFLOW-RC2 G — workload matching and real publication evidence
 
-STATUS: PROPOSED; this record approves no implementation, contract/schema change, grant,
-budget, dependency admission or live call.
+STATUS: APPROVED G1–G3 on 2026-11-01: “批准 G1–G3，先实现和隔离验证”.
+Code/contracts, unregistered proposal SQL and owned isolated validation are authorized.
+Retained TEST SQL, issued budgets, real provider spend and dependency admission remain separate.
 BRANCH: `codex/workorder-publish-20261031`.
 OWNER: [extended qualification](WORKORDER-EXTENDED-QUALIFICATION-20261031.md).
 SCOPE: only the following extension to [F1–F3](CR-RAGFLOW-RC2-PROVIDER-BROKER-F-20261031.md)
 and [A–E/D1](CR-RAGFLOW-RC2-ADMISSION-20261031.md). Keep rc2 source
 `ac29b4b29928ca65d3efca19b6cfae3f86069b81`, image pins and candidate status unchanged.
 
-## Decision requested — G1–G3 implementation and owned isolated validation
+## Approved decision — G1–G3 implementation and owned isolated validation
 
 **Conflict.** F requires a separate model handle/lease per query. rc2 retrieval instead resolves
 its embedding model from the dataset and has no public per-query handle. The concrete adapter
@@ -102,7 +103,7 @@ implementation/qualification deliverables, not passed checks or new placeholder 
 | `content_publication_reads.py`; `content_repository.py`; readiness consumers | Project accepted immutable requirement descriptions as existing coverage, after origin/source validation. Do not edit old coverage or bypass readiness. |
 | New unregistered `migrations/proposals/` draft | Immutable incarnation/binding, approval, envelope ownership and report/acceptance facts, exact-context foreign keys, unique match ownership, payload-column guards and parent/fence checks. Reuse 0053/F/D1 journals, not a new processing state machine. Formal 74-entry inventory unchanged pending separate registration/TEST SQL review. |
 
-No contract/schema/baseline is changed by this proposal. After approval update listed contracts
+This approval authorizes the described additive contract/schema proposals and baseline facts. Update listed contracts
 and relevant Architecture/Domain facts together. Protected unrelated changes stay untouched.
 Keeping F unavailable is safe but cannot meet the engine path; patching upstream or rotating a
 shared query credential exceeds scope. G is a candidate minimal option subject to the stated
@@ -128,6 +129,6 @@ public-API qualification and same-envelope limitation.
   ownership tombstones, reports and publications. Never remove unknown facts or reuse keys.
   A proposed down script must atomically refuse nonempty durable facts.
 
-Approval requested: G1–G3 code/contracts and owned isolated validation only. Actual TEST SQL,
+Approved scope: G1–G3 code/contracts and owned isolated validation only. Actual TEST SQL,
 issued finite budgets, live provider spend and newly discovered unsupported transforms or
-network/authority changes remain separate concrete decisions. STATUS remains PROPOSED.
+network/authority changes remain separate concrete decisions. Approval is not implementation or acceptance evidence.

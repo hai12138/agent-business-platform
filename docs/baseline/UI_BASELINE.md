@@ -217,3 +217,16 @@ an explicit new baseline selection. Saved results are itemized. Unknown writes s
 read-only evidence verifies the exact next revision and submitted rules; later revisions do not
 prove the original outcome. Identity changes isolate results; same-Human renewal preserves intent.
 Browser, keyboard and screenshot evidence remains separate from Human visual approval.
+
+
+## Approved knowledge report confirmation — 2026-11-01
+
+[CR-RAGFLOW-RC2 G1–G3](../tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md) extends
+the existing knowledge panel with exact preapproved budget terms and one owner command
+consent, a validation report summary and individual Business requirement/source-quote
+confirmations. No new navigation, Figma edit, automatic confirmation or browser-issued
+validation. Preserve current identity/revision boundaries, original receipt recovery and
+unknown write locks. Show source quotes literally with hashes/byte ranges; distinguish
+automated source fidelity from the Human’s coverage decision. Publication must name the
+reviewed report ID/digest and confirmed quote references. Later activation, browser checks
+and Human visual approval remain separately observed evidence.

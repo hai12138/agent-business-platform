@@ -268,3 +268,19 @@ is not zero cost or permission to retry. Current enabled Human credential owners
 access remain required for every use/read, including zero-hit and cached retrieval. The
 [approved CR](../tasks/CR-RAGFLOW-RC2-PROVIDER-BROKER-F-20261031.md) covers isolated implementation
 only, with a separate unregistered schema proposal and default-unavailable live composition.
+
+
+## Approved workload ownership and knowledge coverage — 2026-11-01
+
+[Approved G1–G3](../tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md) distinguishes
+engine incarnation identity from Human authority and provider spend. Each exact embedding
+envelope has immutable command ownership within its incarnation; a later identical command
+cannot consume an earlier request or an unknown effect. The operator budget ceiling and
+current owner’s exact-command tightening consent are distinct immutable facts.
+
+A knowledge Validation Report proves source fidelity and actual processing evidence, not
+semantic requirement coverage. Coverage Acceptance records the current Human’s explicit
+per-requirement confirmation of exact source quotations against one report digest and
+Business revision. Only accepted immutable coverage projects into Business readiness. Old
+knowledge releases, bindings and completed instances remain unchanged. These are approved
+isolated implementation boundaries; no actual budget, release or engine admission is implied.

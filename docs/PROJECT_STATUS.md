@@ -20,9 +20,10 @@ TEST. Existing knowledge publication, completed instances, profiles and dependen
 K01 A–D and the exact three-account/role supplement are approved; new accounts and test grants
 are to be retained for retesting. None has been created: the Human has no usable master admin
 password. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
-is prepared but not approved/executed. rc2 A–E/D1/F passed their recorded isolated checks;
-[workload/coverage G](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md) is proposed because
-the public rc2 query cannot satisfy F's per-query handle. Actual issuer/network/engine and
+was explicitly approved on 2026-11-01; the reviewed Human-TTY operation is ready, not yet executed.
+rc2 A–E/D1/F passed their recorded isolated checks. The Human also approved
+[workload/coverage G1–G3](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md)
+implementation and owned isolated validation on 2026-11-01. Actual issuer/network/engine and
 retained activation evidence are pending. K01 and aggregate GATE-DEP-01 remain incomplete.
 
 The Human allowed the bounded exact-candidate LiteLLM synthetic experiment without the proposed

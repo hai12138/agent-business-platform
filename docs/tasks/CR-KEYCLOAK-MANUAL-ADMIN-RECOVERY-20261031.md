@@ -1,11 +1,12 @@
 # CR — recover retained manual Keycloak administration
 
-STATUS: PROPOSED operator recovery; preparation only, no retained operation executed.
+STATUS: APPROVED on 2026-11-01: “批准恢复，保留现有数据”.
+The described retained recovery is authorized; execution evidence is recorded separately.
 BRANCH: `codex/workorder-publish-20261031`.
 The Human reports that the `local-bootstrap` password is unavailable; ordinary Business
 accounts still work. This record prepares recovery of the existing manual identity server,
-not a new realm, platform bootstrap or permission bypass. The parent task will obtain approval
-for the concrete interruption and temporary-admin creation before execution.
+not a new realm, platform bootstrap or permission bypass. The Human has approved the concrete interruption and temporary-admin creation.
+Password entry remains exclusively in the Human’s private local terminal.
 
 ## Verified scope and source
 
@@ -38,7 +39,7 @@ The new help container exited and was removed by its verified full ID. No comman
 inside the original server, no retained DB connection occurred, and no original node stopped.
 This checks CLI availability, not a real or synthetic recovery transaction.
 
-## Proposed operation and interruption
+## Approved operation and interruption
 
 1. **Human terminal and ownership preflight.** Use an external local Human TTY with no transcript,
    session recording, `set -x`, `tee`, agent terminal capture or password argument/environment.

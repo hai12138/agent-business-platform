@@ -339,3 +339,19 @@ The active task worktree retains its protected node_modules link and paused DSH/
 changes. This documentation-only checkpoint uses exactly the nine reviewed status/qualification/
 proposal files; no implementation, private runner, generated evidence, migration registration,
 runtime load, merge, push or PR is included.
+
+
+## Explicit continuation approvals — 2026-11-01
+
+The Human approved G1–G3 with “批准 G1–G3，先实现和隔离验证” and the retained
+Keycloak recovery with “批准恢复，保留现有数据”. These decisions supersede the pending
+proposal status above. G code/contracts and unregistered proposal SQL may now be implemented
+and verified in owned isolation; retained TEST SQL, actual finite budget issuance and real
+provider spend remain separately reviewable activation. No actual dependency admission follows.
+
+The exact reviewed recovery runner and five companion files were rehashed and unchanged.
+The Human must execute the approved command in a private external local terminal and enter
+the password at its prompt. Agent tools will observe only safe phase/exit evidence, never
+passwords, opaque runtime secrets or backup contents. Retained recovery has not yet run at
+this approval checkpoint. The same Business/Agent, protected instances, existing releases,
+20 paused dirty paths and untracked node_modules remain preserved.

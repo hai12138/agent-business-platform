@@ -319,3 +319,25 @@ send; unknown retains allocation and cannot retry. Original provider profiles/so
 content processing journal remain unchanged. Preliminary budget-policy eligibility is not spend
 or completion. Target SQL, real credentials, engine configuration and provider spend require the
 separate concrete activation plan. See `../../contracts/content-provider-broker.v1.md`.
+
+
+## Approved rc2 workload and publication evidence — 2026-11-01
+
+[CR-RAGFLOW-RC2 G1–G3](../tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md)
+authorizes isolated implementation of additive `content-embedding-broker/2` and
+`content-live/2`. A qualified engine incarnation has a fixed workload identity and distinct
+tenant-model reference, provider instance and wire model. Complete exact source-derived
+embedding envelopes must be persisted against the claimed Human command before engine I/O.
+A match belongs permanently to that command even after success, unknown, cancellation or
+expiry; ambiguous/unmatched requests deny. Reuse F current authority, budget, reservation,
+one-dispatch and accounting invariants. No shared-handle credential rotation is approved.
+
+Concrete source/model/credential/egress readers and a stable, finite approved operator ceiling
+precede one exact owner-Human command consent that can only tighten it. Source transforms,
+public provisioning/readback, network and logging behavior require selected-engine evidence.
+Durable validation reports bind exact source bytes, processing fence/completion, current
+Business requirements and source quotes; Human per-requirement acceptance and publication
+commit together after current rechecks. Existing Agent answers continue reading published
+local source; independent engine retrieval is separate evidence. Old protocols/publications
+remain readable. Proposal SQL is unregistered; retained activation and real spend remain
+separately reviewable. This decision is not dependency admission or validation evidence.
