@@ -144,16 +144,19 @@ class TaskEngine:
         return Result((replace(self.record, id="process"),))
 
 
+@pytest.mark.parametrize("mapped_termination", [False, True])
 @pytest.mark.parametrize("lost_response", [False, True])
 @pytest.mark.parametrize("termination", ["cancel", "withdraw"])
 def test_pool_claim_release_transfer_and_delegate_return_preserve_current_facts(
     runtime_database: str,
     lost_response: bool,
     termination: TaskActionName,
+    mapped_termination: bool,
 ) -> None:
     identities = IdentityService(PostgresIdentityRepository(runtime_database))
     applicant = identities.create_platform_user()
     humans = [identities.create_platform_user() for _ in range(3)]
+    terminal_statuses = {"withdraw": uuid4(), "cancel": uuid4()}
 
     def configure(data: dict[str, Any], role: UUID) -> None:
         node = data["runtime_definition"]["human_tasks"][0]
@@ -173,6 +176,19 @@ def test_pool_claim_release_transfer_and_delegate_return_preserve_current_facts(
                 "outcome": "accepted",
             },
         ]
+        if mapped_termination:
+            for operation, status_id in terminal_statuses.items():
+                outcome = f"explicit {operation} conclusion"
+                action = next(item for item in node["actions"] if item["action"] == operation)
+                action["outcome"] = outcome
+                data["statuses"].append({
+                    "id": str(status_id), "code": operation, "label": outcome, "terminal": True,
+                })
+                data["runtime_definition"]["status_mappings"].append({
+                    "event": "task.action_executed", "from_id": data["statuses"][0]["id"],
+                    "to_id": str(status_id), "workflow_node_id": node["node_id"],
+                    "outcome": outcome,
+                })
 
     version, role_id = freeze_human_workflow(
         runtime_database, applicant.id, humans[0].id, configure=configure
@@ -356,7 +372,16 @@ def test_pool_claim_release_transfer_and_delegate_return_preserve_current_facts(
     assert repository.task(sibling.id).state == "cancelled"
     assert repository.task(historical.id) == historical
     assert runtime.instance(start.target_id).workflow_state == "cancelled"
-    assert runtime.instance(start.target_id).business_status_id == version.blueprint.statuses[0].id
-    assert any(
-        event.event_type == "instance.cancelled" for event in runtime.events(start.target_id)
-    )
+    events = runtime.events(start.target_id)
+    final_status = runtime.instance(start.target_id).business_status_id
+    if mapped_termination:
+        assert final_status == terminal_statuses[termination]
+        action = next(event for event in events if event.event_type == "task.action_executed"
+                      and event.outcome == f"explicit {termination} conclusion")
+        changed = next(event for event in events if event.event_type == "business.status_changed")
+        assert changed.cause_event_id == action.id
+        assert changed.to_status_id == terminal_statuses[termination]
+    else:
+        assert final_status == version.blueprint.statuses[0].id
+        assert not any(event.event_type == "business.status_changed" for event in events)
+    assert any(event.event_type == "instance.cancelled" for event in events)

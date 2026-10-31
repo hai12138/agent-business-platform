@@ -209,6 +209,26 @@ def test_withdraw_is_applicant_only_and_cancel_does_not_erase_completed_particip
     assert cancelled.engine_action == "cancel" and cancelled.task.state == "cancelled"
 
 
+@pytest.mark.parametrize(
+    "termination,outcome", [("withdraw", "request withdrawn"), ("cancel", "work cancelled")]
+)
+def test_termination_retains_the_pinned_outcome(termination: str, outcome: str) -> None:
+    owner, applicant = uuid4(), uuid4()
+    original = definition("designated", (owner,))
+    node = original.model_copy(update={"actions": tuple(
+        action.model_copy(update={"outcome": outcome}) if action.action == termination else action
+        for action in original.actions
+    )})
+    result = plan_action(
+        task((owner,)), node, command(termination),
+        applicant if termination == "withdraw" else owner, applicant,
+    )
+    assert result.engine_action == "cancel"
+    assert result.event_type == "task.cancelled"
+    assert result.outcome == outcome
+    assert original.actions[-2].outcome is None and original.actions[-1].outcome is None
+
+
 def test_target_must_be_explicitly_eligible_and_return_keeps_the_pinned_instance() -> None:
     owner, applicant = uuid4(), uuid4()
     node, current = definition("designated", (owner,)), task((owner,))

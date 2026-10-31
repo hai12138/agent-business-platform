@@ -117,7 +117,7 @@ def plan_action(
             work.model_copy(update={"state": "closed"}) if work.state in OPEN else work
             for work in participants
         ]
-        return transition("cancelled", "cancel", "task.cancelled")
+        return transition("cancelled", "cancel", "task.cancelled", action.outcome)
     if action.action == "claim":
         if task.state != "unclaimed" or definition.assignment.mode != "pool":
             raise RuntimeConflict("task_not_claimable")
