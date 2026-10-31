@@ -432,3 +432,22 @@ the default launch configuration the main product chain does not run end to end:
 - Single-customer delivery orchestration, backup/restore and upgrade/rollback evidence
 
 This status file intentionally excludes computer names, personal filesystem paths, private email addresses, internal network details, credentials, and internal design material.
+
+
+### 2026-11-01 retained identity recovery and G UI verification
+
+The approved data-preserving Keycloak recovery now executed successfully through the Human's
+private terminal: backup, isolated restore, one bootstrap and same-node restart all passed.
+Web/API/realm discovery returned 200 and the localhost issuer matched. The first runner's
+preflight-only failure remains recorded; the corrected runner passed independent 22-case
+synthetic review before execution. Temporary-admin login, original-admin recovery/cleanup
+and the three ordinary TEST accounts remain pending Human password steps.
+
+The final G v2 source-processing/report UI passed 221 Web files / 3734 tests, strict typecheck,
+zero-warning ESLint and build. Browser synthetic tests passed processing → verification →
+retrieval → per-requirement coverage → publication, plus 390px lost-response/404 receipt recovery
+without repeat processing. New Human visual approval is pending. G API/owned PostgreSQL
+validation continues; no G code or proposal SQL has been loaded into retained TEST. The same
+Markdown source exposes an exact-byte/parser conflict, documented in the proposed H format
+policy. It has not been silently normalized. K01 and GATE-DEP-01 remain open; original passed
+Agent/Business and withdrawal/cancellation evidence remains preserved.

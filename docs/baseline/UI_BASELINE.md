@@ -230,3 +230,10 @@ unknown write locks. Show source quotes literally with hashes/byte ranges; disti
 automated source fidelity from the Human’s coverage decision. Publication must name the
 reviewed report ID/digest and confirmed quote references. Later activation, browser checks
 and Human visual approval remain separately observed evidence.
+
+The same panel exposes the original processing lifecycle: read exact source-processing
+budget terms, explicitly confirm one `process` command, then explicitly `verify_process`.
+A known parse acknowledgement is pending verification, not completed indexing. An unknown
+write permits only its original receipt reads; explicit verification is offered only after
+a known processing acknowledgement and current server capability. No new processing state
+machine or implicit model call is introduced.

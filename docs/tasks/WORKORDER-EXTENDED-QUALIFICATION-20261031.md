@@ -355,3 +355,102 @@ the password at its prompt. Agent tools will observe only safe phase/exit eviden
 passwords, opaque runtime secrets or backup contents. Retained recovery has not yet run at
 this approval checkpoint. The same Business/Agent, protected instances, existing releases,
 20 paused dirty paths and untracked node_modules remain preserved.
+
+
+## Recovery preflight correction — 2026-11-01
+
+The Human ran the first reviewed runner. It stopped at `compose_available` with return 125,
+before any retained stop, backup, restore or bootstrap. Its original failure artifacts remain.
+The clean Docker CLI config could not discover the installed Compose plugin. The v2 runner
+links only the exact verified installed plugin into its private empty config; its SHA-256 is
+`86fb969e772ef5082195224d143cdbd3cf36e7d6fc95f0c2db47be0f9d64fe04` (Compose 5.5.1).
+It reads no user Docker configuration or credentials. A second read-only check exposed an
+optional `HostConfig.Tmpfs` lookup failure; safe `index` lookup now admits null only on the
+original node. The newly owned restore clone still requires its exact tmpfs configuration.
+
+The v2 runner SHA-256 is
+`f478bb0c50509274c303f2fdbc5dbc7597a66e897d0a8b761585b39ddb86b3a7`.
+Independent review and **22 pure synthetic tests** pass. The parent executed the entire
+read-only preflight in a separate fresh directory: exact container metadata, Compose,
+terminal masking availability, network/project membership and owned-resource absence all pass.
+No target operation or global bootstrap attempt occurred. Web/API/realm discovery returned
+HTTP 200 with the exact localhost issuer. This is readiness, not successful recovery.
+
+The Human has broadly authorized terminal execution. Computer Use nevertheless rejected
+opening macOS Terminal; no alternative tool was used to bypass that restriction. The corrected
+v2 command was handed to the Human's private terminal under the already approved password
+entry boundary. Actual backup, restore, recovery and resumed management login remain pending.
+
+
+## Actual retained recovery evidence — 2026-11-01
+
+The Human completed v2 in the private terminal. Safe phase evidence records successful
+original graceful stop, opaque backup, isolated clone restore, clone removal, exactly one
+bootstrap with verified completion, temporary keeper removal, original full-ID restart and
+public health; final return code is 0. The first clone readiness poll returned 2 and its
+bounded readiness check then returned 0; restore followed readiness. The durable bootstrap
+attempt marker now exists and must not be removed or retried. The retained backup stays private.
+Parent TLS checks returned Web 200, API health 200, realm discovery 200 and exact localhost
+issuer. No retained DB/realm/volume reset or ordinary-account password change occurred.
+
+Browser reached a fresh master login after one transient third-party-iframe timeout and
+visible Try again. The exact temporary username is prepared and password entry handed to
+the Human. Temporary management login, original-admin password recovery/login verification,
+temporary-account deletion and normal Business login are not yet verified. The three ordinary
+test accounts and platform grants have not yet been created.
+
+
+## G source processing/report UI — 2026-11-01
+
+The existing knowledge panel now consumes the approved closed v2 protocol. Source processing
+has a separate read-only budget offer and explicit owner confirmation; a known parse ACK is
+shown as pending verification. Explicit verification reuses the original processing journal.
+Only then may retrieval, actual source-validation reporting, per-requirement original-quote
+confirmation and publication proceed. No automatic coverage decision or alternate Business
+is introduced. Actor/revision changes, old/v2 unknown commands and original receipt recovery
+retain their locks; browser storage contains lookup metadata, not source/query/credentials.
+
+At this source snapshot the full Web suite is **221 files / 3732 PASS**; focused affected
+coverage is **105 PASS** and overlaps the full count. TypeScript, ESLint zero warnings, Vite
+build, baseline validation and diff whitespace checks pass. Build output is private and keeps
+the existing large-chunk warning. No new source has been loaded into retained TEST.
+
+Browser synthetic evidence now covers the complete process → known parse ACK → explicit
+verification → retrieval → report → Human coverage → publication sequence: **5 command POSTs,
+5 receipt GETs, 2 read-only budget offers**. The verification question is
+“报修单提交后由谁处理”; the literal synthetic source is
+“报修单提交后，由调度人员转交给处理人。处理完成后关闭工单。”
+Selection of a quote alone did not enable publication; explicit coverage and the final
+publication confirmation were both required. These observations are synthetic, not actual
+rc2 execution, provider spend, requirement acceptance or Agent reassembly.
+
+A separate actual 390px iframe viewport showed readable controls and a scrollable budget
+modal with reachable footer. Cancelling its first offer sent zero commands. A second offer
+then sent exactly one process command with a lost response. Full reload kept the lock; an
+original receipt GET returning 404 did not unlock processing/verification. After the synthetic
+service recovered, a second GET recovered the known parse ACK, with POST count still **1**.
+Real platform/engine/provider requests and spend were **zero**. The iframe width was observed
+as 390px; no claim is made about measured inner scrollWidth, which the browser DOM scope
+did not expose. New screenshots were handed to the Human; visual approval is pending.
+
+
+Independent review then identified a same-resource stale-handler gap when `disabled` or
+`historical` changed without an identity/revision change. The execution epoch now includes both
+flags and budget preparation checks the current epoch before any request. Two regression cases
+capture old handlers, change each eligibility flag and assert zero prepare/publish/verify and
+budget calls. The focused affected set is **61 PASS**; final full Web evidence supersedes the
+earlier snapshot with **221 files / 3734 PASS, 0 failures, 0 errors**. Final typecheck, lint and
+build also pass. Independent focused re-review confirmed the repair.
+
+Browser retest filled an ordinary draft, disabled the asset, switched to historical view, then
+returned to current view. All write controls stayed unavailable while ineligible; the ordinary
+draft returned without automatic execution. Command POSTs stayed at 5 and budget offers at 2;
+only original report GETs increased. The earlier full process/publication path was not rerun
+unnecessarily. This closes the reviewed UI bug, not actual engine qualification or Human visuals.
+
+
+The complete reviewed Web group is local checkpoint **1a85f1e**, exactly 11 files. The
+independent reviewer inspected the complete staged diff; all staged Git blobs matched the
+tested source bytes. Staged whitespace passed and the index returned empty. No API/G SQL,
+protected paths, node_modules, credentials or generated artifacts entered that checkpoint.
+No merge, push, PR or retained runtime load occurred.

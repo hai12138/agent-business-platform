@@ -153,3 +153,46 @@ and isolated restore, one temporary admin using Human local TTY, original-node r
 recovery of the original administrator and deletion of the exact temporary account afterward.
 It does not authorize a DB/realm/volume reset, ordinary account password change, broad grant,
 platform bootstrap, dependency upgrade or unrelated service restart.
+
+
+## Recovery preflight correction — 2026-11-01
+
+The Human ran the first reviewed runner. It stopped at `compose_available` with return 125,
+before any retained stop, backup, restore or bootstrap. Its original failure artifacts remain.
+The clean Docker CLI config could not discover the installed Compose plugin. The v2 runner
+links only the exact verified installed plugin into its private empty config; its SHA-256 is
+`86fb969e772ef5082195224d143cdbd3cf36e7d6fc95f0c2db47be0f9d64fe04` (Compose 5.5.1).
+It reads no user Docker configuration or credentials. A second read-only check exposed an
+optional `HostConfig.Tmpfs` lookup failure; safe `index` lookup now admits null only on the
+original node. The newly owned restore clone still requires its exact tmpfs configuration.
+
+The v2 runner SHA-256 is
+`f478bb0c50509274c303f2fdbc5dbc7597a66e897d0a8b761585b39ddb86b3a7`.
+Independent review and **22 pure synthetic tests** pass. The parent executed the entire
+read-only preflight in a separate fresh directory: exact container metadata, Compose,
+terminal masking availability, network/project membership and owned-resource absence all pass.
+No target operation or global bootstrap attempt occurred. Web/API/realm discovery returned
+HTTP 200 with the exact localhost issuer. This is readiness, not successful recovery.
+
+The Human has broadly authorized terminal execution. Computer Use nevertheless rejected
+opening macOS Terminal; no alternative tool was used to bypass that restriction. The corrected
+v2 command was handed to the Human's private terminal under the already approved password
+entry boundary. Actual backup, restore, recovery and resumed management login remain pending.
+
+
+## Actual retained recovery evidence — 2026-11-01
+
+The Human completed v2 in the private terminal. Safe phase evidence records successful
+original graceful stop, opaque backup, isolated clone restore, clone removal, exactly one
+bootstrap with verified completion, temporary keeper removal, original full-ID restart and
+public health; final return code is 0. The first clone readiness poll returned 2 and its
+bounded readiness check then returned 0; restore followed readiness. The durable bootstrap
+attempt marker now exists and must not be removed or retried. The retained backup stays private.
+Parent TLS checks returned Web 200, API health 200, realm discovery 200 and exact localhost
+issuer. No retained DB/realm/volume reset or ordinary-account password change occurred.
+
+Browser reached a fresh master login after one transient third-party-iframe timeout and
+visible Try again. The exact temporary username is prepared and password entry handed to
+the Human. Temporary management login, original-admin password recovery/login verification,
+temporary-account deletion and normal Business login are not yet verified. The three ordinary
+test accounts and platform grants have not yet been created.
