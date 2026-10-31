@@ -237,3 +237,12 @@ A known parse acknowledgement is pending verification, not completed indexing. A
 write permits only its original receipt reads; explicit verification is offered only after
 a known processing acknowledgement and current server capability. No new processing state
 machine or implicit model call is introduced.
+
+
+[Approved H](../tasks/CR-RAGFLOW-RC2-MARKDOWN-SOURCE-MAPPING-H-20261101.md) adds a per-source
+label to the same report: “原字节验证” for unchanged exact extraction, “映射验证” for the named
+bounded Markdown mapping. Mapped sources show original/extracted byte counts and explain that
+only verified structural line breaks were omitted. Original quotes retain their own byte positions;
+no global exactness claim covers a mixed-source report. The mapping digest is available with
+source evidence. Requirement coverage still requires a separate explicit Human decision.
+This does not create a new route, navigation, automatic confirmation or live qualification claim.

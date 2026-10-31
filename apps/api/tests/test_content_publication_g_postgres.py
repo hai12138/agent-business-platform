@@ -485,6 +485,12 @@ def test_publication_and_acceptance_rollback_together(publication, monkeypatch):
         "provider_missing",
         "provider_duplicate",
         "provider_foreign",
+        "fidelity_missing",
+        "fidelity_duplicate",
+        "fidelity_foreign",
+        "fidelity_unknown",
+        "fidelity_exact_extra",
+        "declaration_without_mapped_fidelity",
     ],
 )
 def test_direct_sql_rejects_forged_source_or_provider_evidence(publication, mutation):
@@ -508,8 +514,20 @@ def test_direct_sql_rejects_forged_source_or_provider_evidence(publication, muta
         value["provider_completions"] = []
     elif mutation == "provider_duplicate":
         value["provider_completions"].append(value["provider_completions"][0])
-    else:
+    elif mutation == "provider_foreign":
         value["provider_completions"][0]["id"] = str(uuid4())
+    elif mutation == "fidelity_missing":
+        del value["fidelity"]
+    elif mutation == "fidelity_duplicate":
+        value["fidelity"].append(value["fidelity"][0])
+    elif mutation == "fidelity_foreign":
+        value["fidelity"][0]["source_id"] = str(uuid4())
+    elif mutation == "fidelity_unknown":
+        value["fidelity"][0]["kind"] = "approximate"
+    elif mutation == "fidelity_exact_extra":
+        value["fidelity"][0]["policy"] = "rc2-md-heading-paragraph-map/1"
+    else:
+        value["mapped_sources"] = [{"source_id": value["fidelity"][0]["source_id"]}]
     with pytest.raises(psycopg.Error) as captured:
         with psycopg.connect(f.service.repository.dsn) as c:
             c.execute(

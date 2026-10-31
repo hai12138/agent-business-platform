@@ -56,6 +56,7 @@ from agent_platform_api.content_provider.domain import (
     sha,
 )
 from agent_platform_api.content_provider.g_domain import (
+    MAPPED_TRANSFORM_CHECKS,
     OperatorCeiling,
     OwnerBudgetConfirmation,
     OwnerConsent,
@@ -132,6 +133,10 @@ class Prepared:
 @pytest.fixture
 def prepared(live: LiveFixture, request: pytest.FixtureRequest) -> Iterator[Prepared]:
     base = live.base.base
+    options = request.param if isinstance(getattr(request, "param", None), dict) else {}
+    source = options.get("source", b"synthetic query")
+    media_type = options.get("media_type", "text/plain")
+    assert isinstance(source, bytes) and media_type in ("text/plain", "text/markdown")
     dsn = base.scenario.dsn
     migration = ModelCredentialMigrationRunner(dsn)
     migration.up()
@@ -238,10 +243,10 @@ def prepared(live: LiveFixture, request: pytest.FixtureRequest) -> Iterator[Prep
         )
         uploaded = base.content.upload(
             Upload(
-                name="fixture.txt",
-                media_type="text/plain",
+                name="fixture.md" if media_type == "text/markdown" else "fixture.txt",
+                media_type=media_type,
                 environment="TEST",
-                content_base64=base64.b64encode(b"synthetic query").decode(),
+                content_base64=base64.b64encode(source).decode(),
                 idempotency_key=uuid4(),
             ),
             live.actor,
@@ -269,6 +274,19 @@ def prepared(live: LiveFixture, request: pytest.FixtureRequest) -> Iterator[Prep
             uuid4(),
         )
         original = material()
+        if options:
+            # Synthetic H review explicitly approves a finite ceiling for title+Chinese body.
+            original = original.model_copy(
+                update={
+                    "policy": original.policy.model_copy(
+                        update={
+                            "max_tokens": 2048,
+                            "max_cost_minor": 2048,
+                            "request_max_tokens": 1024,
+                        }
+                    )
+                }
+            )
         context = query_context(generation, uuid4(), live.actor)
         original = Admission.model_validate(
             {
@@ -294,8 +312,15 @@ def prepared(live: LiveFixture, request: pytest.FixtureRequest) -> Iterator[Prep
         )
         f = seed(original)
         q = {v.kind: v for v in f.repository.facts.values() if isinstance(v, QualificationReceipt)}
+        if options.get("mapped", False):
+            q["transform"] = QualificationReceipt.model_validate(
+                {
+                    **q["transform"].model_dump(),
+                    "checks": (*q["transform"].checks, *sorted(MAPPED_TRANSFORM_CHECKS)),
+                }
+            )
         review_kind = getattr(request, "param", None)
-        if review_kind is not None:
+        if isinstance(review_kind, str):
             assert review_kind in q
             q[review_kind] = q[review_kind].model_copy(
                 update={"expires_at": original.issued_at + timedelta(seconds=45)}

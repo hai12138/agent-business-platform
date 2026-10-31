@@ -133,6 +133,7 @@ class LivePublicationService:
             report.measurements,
             report.provider_completions,
             report.mapping_digest,
+            info.fidelity,
             report.business_digest,
             info.requirements,
         ) != (
@@ -144,6 +145,7 @@ class LivePublicationService:
             measured.measurements,
             measured.provider_completions,
             measured.mapping_digest,
+            measured.fidelity,
             business_digest,
             requirements.requirements,
         ):
@@ -244,6 +246,7 @@ class LivePublicationService:
             source_digest=record.source_digest,
             **requirements.model_dump(),
             quotes=measured.quotes,
+            fidelity=measured.fidelity,
             created_at=self.repository.clock(),
         )
         # Construct once solely to calculate the digest; validated value is the only stored form.

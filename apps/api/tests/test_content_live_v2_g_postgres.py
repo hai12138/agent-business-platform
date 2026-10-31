@@ -72,6 +72,11 @@ class BrowserFixture:
     broker: GWorkloadBroker
     requests: list = field(default_factory=list)
     lose_parse: bool = False
+    source: bytes = b"synthetic query"
+    filename: str = "source.txt"
+    extraction: str = "synthetic query"
+    readback_override: str | None = None
+    mapped: bool = False
 
     @property
     def actor(self):
@@ -174,13 +179,24 @@ class BrowserFixture:
         self.requests.append(request)
         binding = self.prepared.binding
         if request.path.endswith("/documents"):
-            assert b"synthetic query" in request.body
+            assert self.source in request.body
             return response([{"id": "document", "dataset_id": "dataset"}])
         if request.path == "/api/v1/datasets":
             assert json.loads(request.body)["embedding_model"] == binding.dataset_tenant_model_ref
             return response({"id": "dataset"})
         if request.path.endswith("/chunks"):
-            for text in ("source.txt", "synthetic query"):
+            if self.mapped:
+                with psycopg.connect(self.service.repository.dsn) as c:
+                    manifest = c.execute(
+                        "SELECT payload FROM platform_content_provider.g_manifest "
+                        "WHERE payload->>'generation_id'=%s "
+                        "AND payload->>'purpose'='document_embedding'",
+                        (str(self.generation.id),),
+                    ).fetchone()[0]
+                assert manifest["profile"] == "rc2-source-manifest/2"
+                assert len(manifest["mapped_sources"]) == 1
+                assert manifest["mapped_sources"][0]["mapping"]["source_bytes"] == len(self.source)
+            for text in (self.filename, self.extraction):
                 self.broker.execute(
                     self.prepared.token,
                     self.broker.workloads.exact(
@@ -199,7 +215,7 @@ class BrowserFixture:
                     "chunks": [
                         {
                             "chunk_id": "chunk",
-                            "content_with_weight": "synthetic query",
+                            "content_with_weight": self.readback_override or self.extraction,
                             "available": True,
                         }
                     ],
@@ -229,7 +245,7 @@ class BrowserFixture:
                         "id": "chunk",
                         "dataset_id": "dataset",
                         "document_id": "document",
-                        "content": "synthetic query",
+                        "content": self.extraction,
                     }
                 ]
             }
@@ -478,3 +494,252 @@ def test_process_budget_http_offer_is_readonly_and_confirmation_is_exact(browser
         access_request(app, "POST", path + "/commands", invalid, bearer("reader-token"))[0] == 409
     )
     assert f.provider.calls == 0 and f.requests == []
+
+
+H_SOURCE = "# 报修知识\n\n提交后由设备管理员处理。\n".encode()
+H_EXTRACTED = "# 报修知识\n提交后由设备管理员处理。"
+H_PREPARED = {"source": H_SOURCE, "media_type": "text/markdown", "mapped": True}
+
+
+def use_mapped_source(f: BrowserFixture, *, qualified: bool = True) -> None:
+    f.source, f.filename, f.extraction, f.mapped = H_SOURCE, "source.md", H_EXTRACTED, qualified
+
+
+@pytest.mark.parametrize("prepared", [H_PREPARED], indirect=True)
+def test_h_mapped_original_report_and_human_publication_follow_predispatch_manifest(browser):
+    f = browser
+    use_mapped_source(f)
+    assert f.execute(f.process()).status == "completed"
+    assert f.execute(f.verify()).status == "completed"
+    original = f.service.repository.source_validation(
+        f.generation.id,
+        f.service.repository.completion(f.generation.id).material.attempt_id,
+        f.service.repository.completion(f.generation.id).material.fence,
+    )
+    assert len(original.fidelity) == len(original.mapped_sources) == 1
+    assert original.fidelity[0].kind == "mapped_markdown"
+    assert original.fidelity[0].original_bytes == len(H_SOURCE)
+    assert original.fidelity[0].extracted_bytes == len(H_SOURCE) - 2
+    assert original.quotes[0].text.encode() == H_SOURCE
+    assert original.fidelity[0].mapping_digest == original.mapped_sources[0].mapping.digest()
+    requirement = uuid4()
+    business = PostgresBusinessRepository(f.service.repository.dsn).create(
+        Blueprint(
+            metadata=Metadata(name="Mapped original", purpose="Synthetic H"),
+            requirements=(
+                Requirement(
+                    id=requirement,
+                    kind=ResourceKind.KNOWLEDGE,
+                    description="Original mapped coverage",
+                    confirmed=True,
+                ),
+            ),
+        ),
+        f.actor.id,
+        uuid4(),
+    )
+    prepared = f.execute(
+        PreparePublication(
+            operation="prepare_publication",
+            generation_id=f.generation.id,
+            expected_revision=2,
+            business_id=business.id,
+            business_revision=1,
+            requirement_ids=(requirement,),
+            idempotency_key=uuid4(),
+        )
+    )
+    assert prepared.status == "completed"
+    report = prepared.result.report
+    assert report.fidelity == original.fidelity
+    assert report.quotes[0].text.encode() == H_SOURCE
+    published = f.execute(
+        PublishReport(
+            operation="publish",
+            generation_id=f.generation.id,
+            expected_revision=2,
+            report_id=report.id,
+            report_digest=report.digest,
+            confirmations=(
+                QuoteConfirmation(
+                    requirement_id=requirement, quote_ids=(report.quotes[0].id,), confirmed=True
+                ),
+            ),
+            idempotency_key=uuid4(),
+        )
+    )
+    assert published.status == "completed" and f.provider.calls == 2
+    assert f.service.content.repository.published_coverage(f.generation.asset_id, 2) == (
+        "Original mapped coverage",
+    )
+
+
+@pytest.mark.parametrize("prepared", [H_PREPARED | {"mapped": False}], indirect=True)
+def test_h_markdown_media_without_specific_qualification_stays_exact_and_rejects(browser):
+    f = browser
+    use_mapped_source(f, qualified=False)
+    assert f.execute(f.process()).status == "completed"
+    result = f.execute(f.verify())
+    assert result.status == "blocked" and f.provider.calls == 2
+    assert f.service.repository.current_publication(f.generation.asset_id, 2) is None
+    with pytest.raises(ContentError, match="live_completion_unavailable"):
+        f.service.repository.completion(f.generation.id)
+
+
+@pytest.mark.parametrize("prepared", [H_PREPARED], indirect=True)
+def test_h_unexpected_readback_rejects_then_explicit_same_path_verify_has_no_new_spend(browser):
+    f = browser
+    use_mapped_source(f)
+    assert f.execute(f.process()).status == "completed"
+    f.readback_override = H_EXTRACTED + "额外内容"
+    rejected = f.execute(f.verify())
+    assert rejected.status == "blocked" and f.provider.calls == 2
+    assert f.service.repository.current_publication(f.generation.asset_id, 2) is None
+    f.readback_override = None
+    accepted = f.execute(f.verify())
+    assert accepted.status == "completed" and f.provider.calls == 2
+    assert accepted.result.processing.processing_state == "complete"
+
+
+@pytest.mark.parametrize("prepared", [H_PREPARED], indirect=True)
+def test_h_sql_cannot_downgrade_or_forge_retained_mapping_validation(browser):
+    import copy
+
+    from psycopg.types.json import Jsonb
+
+    f = browser
+    use_mapped_source(f)
+    assert f.execute(f.process()).status == "completed"
+    assert f.execute(f.verify()).status == "completed"
+    with psycopg.connect(f.service.repository.dsn) as c:
+        original = c.execute(
+            "SELECT payload FROM platform_content.live_source_validation"
+        ).fetchone()[0]
+    for mutation, error in (
+        ("exact", "mapped manifest cannot become exact fidelity"),
+        ("digest", "mapped digest mismatch"),
+        ("transform", "mapped declaration was not retained before dispatch"),
+    ):
+        value = copy.deepcopy(original)
+        identity = uuid4()
+        value["id"] = str(identity)
+        if mutation == "exact":
+            value["fidelity"] = [
+                {"source_id": value["fidelity"][0]["source_id"], "kind": "exact_bytes"}
+            ]
+            value["mapped_sources"] = []
+        elif mutation == "digest":
+            value["fidelity"][0]["mapping_digest"] = "0" * 64
+        else:
+            value["mapped_sources"][0]["mapping"]["transform"]["id"] = str(uuid4())
+        # Deliberately bypass Pydantic. Each rejection must come from its precise DB guard,
+        # before duplicate immutable parent/event constraints could mask a missing check.
+        with pytest.raises(psycopg.errors.RaiseException, match=error):
+            with psycopg.connect(f.service.repository.dsn) as c:
+                c.execute(
+                    "INSERT INTO platform_content.live_source_validation "
+                    "(id,generation_id,actor_id,attempt_id,fence,digest,payload,event_id) "
+                    "SELECT %s,generation_id,actor_id,attempt_id,fence,digest,%s,event_id "
+                    "FROM platform_content.live_source_validation LIMIT 1",
+                    (identity, Jsonb(value)),
+                )
+    with psycopg.connect(f.service.repository.dsn) as c:
+        assert c.execute(
+            "SELECT count(*) FROM platform_content.live_source_validation"
+        ).fetchone() == (1,)
+    assert f.provider.calls == 2
+
+
+@pytest.mark.parametrize("prepared", [H_PREPARED], indirect=True)
+def test_h_concrete_reader_preserves_producer_and_independent_publisher_authority(browser):
+    from dataclasses import replace
+
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.authorization.errors import AccessDeniedError
+
+    f = browser
+    use_mapped_source(f)
+    assert f.execute(f.process()).status == "completed"
+    assert f.execute(f.verify()).status == "completed"
+    producer = f.actor
+    scenario = f.prepared.live.base.base.scenario
+    secured = scenario.secured
+    user = secured.identities.create_platform_user()
+    role = secured.roles.create_role(code="h-publisher", name="Independent mapped publisher")
+    secured.roles.assign_user(role.id, user.id)
+    rules = tuple(
+        replace(rule, id=uuid4(), role_id=role.id)
+        for rule in scenario.rules
+        if rule.action == "read"
+        or (rule.resource_type == "knowledge_asset" and rule.action == "publish")
+    )
+    assert not any(rule.action in ("ingest", "use", "retrieve") for rule in rules)
+    secured.store.replace_role_policies(
+        PermissionDomain.PLATFORM,
+        role.id,
+        rules,
+        expected_version=secured.store.policy_snapshot().version,
+        actor_id=secured.admin_id,
+    )
+    publisher = Subject(id=user.id, kind=SubjectKind.HUMAN)
+    with pytest.raises(AccessDeniedError):
+        f.service.live._authorize(f.generation.asset_id, f.generation.id, publisher, uuid4())
+    requirement = uuid4()
+    business = PostgresBusinessRepository(f.service.repository.dsn).create(
+        Blueprint(
+            metadata=Metadata(name="Independent H", purpose="Original producer proof"),
+            requirements=(
+                Requirement(
+                    id=requirement,
+                    kind=ResourceKind.KNOWLEDGE,
+                    description="Independent original coverage",
+                    confirmed=True,
+                ),
+            ),
+        ),
+        producer.id,
+        uuid4(),
+    )
+    body = PreparePublication(
+        operation="prepare_publication",
+        generation_id=f.generation.id,
+        expected_revision=2,
+        business_id=business.id,
+        business_revision=1,
+        requirement_ids=(requirement,),
+        idempotency_key=uuid4(),
+    )
+    accepted = f.service.accept(f.generation.asset_id, body, publisher, uuid4())
+    f.service.execute(accepted.id)
+    completed = f.service.receipt(f.generation.asset_id, body.idempotency_key, publisher, uuid4())
+    assert completed.status == "completed"
+    report = completed.result.report
+    assert (
+        report.fidelity[0].kind == "mapped_markdown" and report.quotes[0].text.encode() == H_SOURCE
+    )
+    publish = PublishReport(
+        operation="publish",
+        generation_id=f.generation.id,
+        expected_revision=2,
+        report_id=report.id,
+        report_digest=report.digest,
+        confirmations=(
+            QuoteConfirmation(
+                requirement_id=requirement, quote_ids=(report.quotes[0].id,), confirmed=True
+            ),
+        ),
+        idempotency_key=uuid4(),
+    )
+    accepted = f.service.accept(f.generation.asset_id, publish, publisher, uuid4())
+    f.service.execute(accepted.id)
+    released = f.service.receipt(f.generation.asset_id, publish.idempotency_key, publisher, uuid4())
+    assert released.status == "completed" and f.provider.calls == 2
+    completion = f.service.repository.completion(f.generation.id)
+    measured = f.service.repository.source_validation(
+        f.generation.id, completion.material.attempt_id, completion.material.fence
+    )
+    assert measured.actor_id == completion.actor_id == producer.id
+    assert (
+        f.service.repository.current_publication(f.generation.asset_id, 2).actor_id == publisher.id
+    )
+    assert report.fidelity == measured.fidelity

@@ -64,7 +64,8 @@ CREATE TABLE platform_content_provider.g_manifest (
  id uuid PRIMARY KEY, payload jsonb NOT NULL,
  event_id uuid NOT NULL UNIQUE REFERENCES platform_content.outbox(id) ON DELETE RESTRICT,
  CHECK(jsonb_typeof(payload)='object' AND payload ?& ARRAY['id','revision','profile','generation_id','source_digest','configuration_digest','purpose','transform','sources','envelopes','query_digest']
- AND payload - ARRAY['id','revision','profile','generation_id','source_digest','configuration_digest','purpose','transform','sources','envelopes','query_digest']='{}'::jsonb
+ AND ((payload->>'profile'='rc2-exact-text-manifest/1' AND payload - ARRAY['id','revision','profile','generation_id','source_digest','configuration_digest','purpose','transform','sources','envelopes','query_digest']='{}'::jsonb)
+ OR (payload->>'profile'='rc2-source-manifest/2' AND payload ? 'mapped_sources' AND payload - ARRAY['id','revision','profile','generation_id','source_digest','configuration_digest','purpose','transform','sources','envelopes','query_digest','mapped_sources']='{}'::jsonb))
  AND (payload->>'id')::uuid IS NOT DISTINCT FROM id
  AND jsonb_typeof(payload->'revision')='number' AND payload->>'revision' ~ '^[1-9][0-9]*$')
 );
@@ -111,6 +112,9 @@ DECLARE p jsonb; BEGIN
 END $$;
 CREATE FUNCTION platform_content_provider.g_guard_fact() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE p jsonb:=NEW.payload; parent jsonb; b jsonb; k text; n numeric; s numeric; e jsonb;
+ g platform_content.configured_generation; f platform_content.file; src platform_content.source;
+ blocks text[]; extracted bytea; segment_list jsonb; expected_mapping jsonb;
+ first_end integer; body_start integer; body_end integer; mapped jsonb;
 BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_each(p) x WHERE x.value='null'::jsonb
    AND NOT (TG_TABLE_NAME='g_qualification' AND x.key IN ('tokens_per_byte','tokens_per_item'))
@@ -191,12 +195,56 @@ BEGIN
    END IF;
   END LOOP;
  ELSIF TG_TABLE_NAME='g_manifest' THEN
-  PERFORM platform_content_provider.g_exact('g_qualification',p->'transform');
-  IF p->>'profile' IS DISTINCT FROM 'rc2-exact-text-manifest/1'
+  parent:=platform_content_provider.g_exact('g_qualification',p->'transform');
+  IF p->>'profile' NOT IN ('rc2-exact-text-manifest/1','rc2-source-manifest/2')
    OR p->>'purpose' NOT IN ('document_embedding','query_embedding')
    OR jsonb_typeof(p->'envelopes') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'envelopes') NOT BETWEEN 1 AND 100
    OR (SELECT count(DISTINCT v->>'digest') FROM jsonb_array_elements(p->'envelopes') v)<>jsonb_array_length(p->'envelopes')
   THEN RAISE EXCEPTION 'G manifest'; END IF;
+  IF p->>'profile'='rc2-source-manifest/2' THEN
+   IF p->>'purpose' IS DISTINCT FROM 'document_embedding' OR parent->>'kind' IS DISTINCT FROM 'transform'
+    OR NOT (parent->'checks' @> '["exact_source_batches","no_trimming","no_cache_omission","fixed_parser_configuration","policy:rc2-md-heading-paragraph-map/1","cl100k_asset_and_byte_bpe_verified","general_512_zero_overlap_children_context_fixed","mapped_readback_and_embedding_envelopes_measured"]'::jsonb)
+    OR jsonb_array_length(parent->'checks')<>8
+    OR jsonb_typeof(p->'mapped_sources') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'mapped_sources') NOT BETWEEN 1 AND 20
+    OR (SELECT count(DISTINCT item.value->>'source_id') FROM jsonb_array_elements(p->'mapped_sources') AS item(value))<>jsonb_array_length(p->'mapped_sources')
+    OR (SELECT count(DISTINCT item.value->>'file_id') FROM jsonb_array_elements(p->'mapped_sources') AS item(value))<>jsonb_array_length(p->'mapped_sources')
+   THEN RAISE EXCEPTION 'H qualified mapping required'; END IF;
+   SELECT * INTO STRICT g FROM platform_content.configured_generation WHERE id=(p->>'generation_id')::uuid;
+   IF p->>'source_digest' IS DISTINCT FROM g.source_digest OR p->>'configuration_digest' IS DISTINCT FROM g.configuration_digest
+   THEN RAISE EXCEPTION 'H generation mismatch'; END IF;
+   FOR mapped IN SELECT value FROM jsonb_array_elements(p->'mapped_sources') LOOP
+    IF jsonb_typeof(mapped) IS DISTINCT FROM 'object' OR NOT (mapped ?& ARRAY['source_id','file_id','mapping'])
+      OR mapped - ARRAY['source_id','file_id','mapping']<>'{}'::jsonb THEN RAISE EXCEPTION 'H declaration shape'; END IF;
+    SELECT * INTO STRICT src FROM platform_content.source WHERE id=(mapped->>'source_id')::uuid
+      AND asset_id=g.asset_id AND revision=g.source_revision;
+    SELECT * INTO STRICT f FROM platform_content.file WHERE id=src.file_id;
+    IF mapped->>'file_id' IS DISTINCT FROM f.id::text OR f.media_type<>'text/markdown' OR f.disabled
+      OR f.environment<>'TEST' OR f.byte_length NOT BETWEEN 1 AND 512
+      OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'sources') AS source(value)
+       WHERE source.value->>'id'=f.id::text AND source.value->>'sha256'=f.sha256)
+    THEN RAISE EXCEPTION 'H source mismatch'; END IF;
+    blocks:=regexp_match(convert_from(f.content,'UTF8'), E'^(#{1,6} [A-Za-z0-9㐀-䶿一-鿿][A-Za-z0-9㐀-䶿一-鿿 ，。、；：！？,;!?]*)\n\n([A-Za-z0-9㐀-䶿一-鿿][A-Za-z0-9㐀-䶿一-鿿 ，。、；：！？,;!?]*)(\n?)$');
+    IF blocks IS NULL OR right(blocks[1],1)=' ' OR right(blocks[2],1)=' '
+      OR position('  ' in blocks[1])>0 OR position('  ' in blocks[2])>0
+      OR convert_to(blocks[1]||E'\n\n'||blocks[2]||blocks[3],'UTF8') IS DISTINCT FROM f.content
+    THEN RAISE EXCEPTION 'H source grammar'; END IF;
+    extracted:=convert_to(blocks[1]||E'\n'||blocks[2],'UTF8');
+    first_end:=octet_length(convert_to(blocks[1],'UTF8'))+1; body_start:=first_end+1;
+    body_end:=body_start+octet_length(convert_to(blocks[2],'UTF8'));
+    segment_list:=jsonb_build_array(
+      jsonb_build_object('kind','copy','source_start',0,'source_end',first_end,'extracted_start',0,'extracted_end',first_end),
+      jsonb_build_object('kind','omit_separator','source_start',first_end,'source_end',body_start,'extracted_start',first_end,'extracted_end',first_end),
+      jsonb_build_object('kind','copy','source_start',body_start,'source_end',body_end,'extracted_start',first_end,'extracted_end',octet_length(extracted)));
+    IF blocks[3]=E'\n' THEN segment_list:=segment_list||jsonb_build_array(jsonb_build_object('kind','omit_separator','source_start',body_end,'source_end',body_end+1,'extracted_start',octet_length(extracted),'extracted_end',octet_length(extracted))); END IF;
+    expected_mapping:=jsonb_build_object('policy','rc2-md-heading-paragraph-map/1','source_sha256',f.sha256,'source_bytes',f.byte_length,
+      'extracted_sha256',encode(sha256(extracted),'hex'),'extracted_bytes',octet_length(extracted),'segments',segment_list,'transform',p->'transform');
+    IF mapped->'mapping' IS DISTINCT FROM expected_mapping
+      OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'envelopes') AS envelope(value)
+        WHERE envelope.value->>'digest'=platform_content_provider.g_digest(jsonb_build_array(convert_from(extracted,'UTF8')))
+        AND envelope.value->>'items'='1' AND envelope.value->>'input_bytes'=octet_length(extracted)::text)
+    THEN RAISE EXCEPTION 'H predispatch mapping mismatch'; END IF;
+   END LOOP;
+  END IF;
  END IF;
  RETURN NEW;
 END $$;

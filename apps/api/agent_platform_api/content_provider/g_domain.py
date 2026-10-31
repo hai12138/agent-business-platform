@@ -1,12 +1,23 @@
 """Approved G1/G2 values. Public confirmations only tighten retained operator ceilings."""
 
 from datetime import timedelta
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, SecretStr, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    SecretStr,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from agent_platform_api.content.configuration import ExactConfigurationReference as Reference
+from agent_platform_api.knowledge_engine.rc2_source_mapping import (
+    MAPPING_POLICY,
+    MarkdownSourceMapping,
+)
 
 from .domain import (
     BudgetPolicy,
@@ -218,8 +229,27 @@ class OwnerConsent(Referenced):
         return self
 
 
+# H is an explicit measured transform review, not inferred from a Markdown media type.
+MAPPED_TRANSFORM_CHECKS = frozenset(
+    {
+        "policy:" + MAPPING_POLICY,
+        "cl100k_asset_and_byte_bpe_verified",
+        "general_512_zero_overlap_children_context_fixed",
+        "mapped_readback_and_embedding_envelopes_measured",
+    }
+)
+
+
+class MappedSourceDeclaration(Value):
+    source_id: UUID
+    file_id: UUID
+    mapping: MarkdownSourceMapping
+
+
 class SourceManifest(Referenced):
-    profile: Literal["rc2-exact-text-manifest/1"] = "rc2-exact-text-manifest/1"
+    profile: Literal["rc2-exact-text-manifest/1", "rc2-source-manifest/2"] = (
+        "rc2-exact-text-manifest/1"
+    )
     generation_id: UUID
     source_digest: Hash
     configuration_digest: Hash
@@ -228,6 +258,35 @@ class SourceManifest(Referenced):
     sources: tuple[SourceFile, ...] = Field(min_length=1, max_length=20)
     envelopes: tuple[Envelope, ...] = Field(min_length=1, max_length=100)
     query_digest: Hash | None = None
+    mapped_sources: tuple[MappedSourceDeclaration, ...] = Field(default=(), max_length=20)
+
+    @model_validator(mode="after")
+    def declared_mapping(self) -> Self:
+        if self.profile == "rc2-exact-text-manifest/1":
+            if self.mapped_sources:
+                raise ValueError("exact_manifest_cannot_claim_mapping")
+            return self
+        if self.purpose != "document_embedding" or not self.mapped_sources:
+            raise ValueError("mapped_document_declaration_required")
+        sources = {s.id: s.sha256 for s in self.sources}
+        if len({d.source_id for d in self.mapped_sources}) != len(self.mapped_sources) or len(
+            {d.file_id for d in self.mapped_sources}
+        ) != len(self.mapped_sources):
+            raise ValueError("duplicate_mapped_source")
+        for declaration in self.mapped_sources:
+            if (
+                sources.get(declaration.file_id) != declaration.mapping.source_sha256
+                or declaration.mapping.transform != self.transform
+            ):
+                raise ValueError("mapped_source_scope_mismatch")
+        return self
+
+    @model_serializer(mode="wrap")
+    def unchanged_exact_shape(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.profile == "rc2-exact-text-manifest/1":
+            data.pop("mapped_sources", None)
+        return data
 
 
 class EnvelopeOwnership(Value):
@@ -318,8 +377,15 @@ class QualificationReceipt(Referenced):
             self.tokens_per_byte is not None or self.tokens_per_item is not None
         ):
             raise ValueError("unexpected_token_bound")
-        if set(self.checks) != required[self.kind] or len(set(self.checks)) != len(self.checks):
+        expected = required[self.kind]
+        if self.kind == "transform" and "policy:" + MAPPING_POLICY in self.checks:
+            expected = expected | MAPPED_TRANSFORM_CHECKS
+        if set(self.checks) != expected or len(set(self.checks)) != len(self.checks):
             raise ValueError("incomplete_qualification_review")
         if not timedelta(0) < self.expires_at - self.issued_at <= timedelta(hours=24):
             raise ValueError("bounded_qualification_required")
         return self
+
+    @property
+    def mapped_markdown_qualified(self) -> bool:
+        return self.kind == "transform" and MAPPED_TRANSFORM_CHECKS.issubset(self.checks)

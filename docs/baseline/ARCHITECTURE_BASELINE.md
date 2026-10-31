@@ -341,3 +341,17 @@ commit together after current rechecks. Existing Agent answers continue reading 
 local source; independent engine retrieval is separate evidence. Old protocols/publications
 remain readable. Proposal SQL is unregistered; retained activation and real spend remain
 separately reviewable. This decision is not dependency admission or validation evidence.
+
+
+## Approved source mapping extension — 2026-11-01
+
+[H](../tasks/CR-RAGFLOW-RC2-MARKDOWN-SOURCE-MAPPING-H-20261101.md) adds only the bounded
+`rc2-md-heading-paragraph-map/1` format alongside the unchanged exact comparator. Before
+engine I/O, derive a complete ordered copy/omit-separator partition and expected single chunk
+from the unchanged original under the exact reviewed transform. Public readback must equal
+that declaration; no observed request can authorize a new transform. Full original/expected
+hashes, byte ranges, policy and exact qualification bind the mapping digest and completion
+proof. Reports carry one strict fidelity value per configured/measured source, included in the
+report digest. H may revise only the unactivated v2 DTO and unregistered proposal SQL. Old
+v1 histories, registered migrations, current Agent original-source answers and actual dependency
+admission are unchanged. Retained activation and real model spend still need their concrete plan.

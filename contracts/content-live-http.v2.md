@@ -31,13 +31,32 @@ current ledger completions, current originals and current Business requirements.
 semantic coverage. The completed receipt has `result:{report:ValidationReport}`.
 
 Public report fields are `id`, `digest`, `asset_id`, `generation_id`, `source_revision`,
-`source_digest`, `business_id`, `business_name`, `business_revision`, `requirements`, `quotes`,
+`source_digest`, `business_id`, `business_name`, `business_revision`, `requirements`, `quotes`, `fidelity`,
 `created_at` (aware ISO timestamp). Requirements have `id` and `description`; 1–400 quotes form
 an exact original-source catalogue. Each quote has `id` (canonical SHA256), `source_id`, `file_id`,
 `sha256`, `start_byte` (inclusive), `end_byte` (exclusive), `text` (1–16000 characters).
 Ranges refer to UTF-8 source bytes, not character offsets. Text is never stripped or normalized.
 The immutable internal report also binds measured readback, actual provider completion receipts,
 configuration/mapping/Business digests, issuer and command; these details do not leak engine IDs.
+
+H requires 1–20 unique per-source `fidelity` entries, exactly matching configured sources,
+measurements and original quote source IDs. Each source ID has one File ID/hash and a complete
+ordered original-byte quote partition. The strict discriminated variants are:
+
+- `{source_id,kind:"exact_bytes"}` for the unchanged original byte comparator.
+- `{source_id,kind:"mapped_markdown",policy:"rc2-md-heading-paragraph-map/1",mapping_digest,
+  original_bytes,extracted_bytes}` for the explicitly qualified H mapping. Counts are strict
+  integers, original 1–512, extracted 1–511, with exactly one or two omitted structural LF bytes.
+
+Unknown fields/kinds/policies, missing/duplicate/foreign sources and inconsistent File identities
+reject. The entire typed fidelity collection is included in the report digest. Mapped extraction
+is never labelled exact. Its immutable internal proof retains the same per-source declaration
+saved in the original producer's manifest before dispatch; source and current qualification are
+rechecked, and public readback must match that declaration. A media type, observation or client
+body cannot enable a mapping. Original quotes retain every source byte, including separately
+accounted structural separators, and explicit Human coverage remains a separate decision.
+Published `/1` remains unchanged. This revision of the undeployed `/2` proposal applies only to
+owned isolated fixtures; it does not rewrite historical reports or establish engine qualification.
 
 The exact publish body is `operation:"publish"`, `generation_id`, `expected_revision`,
 `report_id`, `report_digest`, `confirmations` and `idempotency_key`. Each confirmation contains

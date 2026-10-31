@@ -5,7 +5,7 @@ import {ContentLiveV2Client,type ReceiptV2} from '../data/content-live-v2';
 import {accessToken} from '../data/access';
 import {Button,Checkbox,Input,Select} from '../ui/components';
 import {ContentPublicationReview} from './ContentPublicationReview';
-import {asset,generation,key,id,caps,report,receipt,pending,budgetOffer,processBudgetOffer,prepare} from '../../tests/fixtures/content-v2';
+import {asset,generation,key,id,caps,report,mappedReport,receipt,pending,budgetOffer,processBudgetOffer,prepare} from '../../tests/fixtures/content-v2';
 const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[]}));
 vi.mock('react',async original=>{const actual=await original<typeof import('react')>();return {...actual,
  useState:(initial:unknown)=>{if(!h.capture)return actual.useState(initial);const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},
@@ -87,4 +87,37 @@ it.each([{disabled:true},{historical:true}])('invalidates captured write and bud
  change(view(),Input,0,'尚未提交的问题');change(view(),Select,0,report.business_id);change(view(),Checkbox,0,true);change(view(),Select,1,report.quotes[0].id);change(view(),Checkbox,1,true);const old=view();
  expect(button(old,'验证原文并生成报告').props.disabled).toBe(false);expect(button(old,'确认发布到测试环境').props.disabled).toBe(false);view(extra);
  click(old,'验证原文并生成报告');click(old,'确认发布到测试环境');click(old,'验证来源处理结果');click(old,'查看来源处理条件');formSubmit(old);await flush();expect(submit).not.toHaveBeenCalled();expect(offer).not.toHaveBeenCalled();expect(query).not.toHaveBeenCalled();
+});
+
+
+it('labels mapped extraction separately and still requires explicit original-source coverage',async()=>{
+ vi.mocked(service.restoreReport).mockResolvedValue(mappedReport);const post=vi.spyOn(service,'submit');await mount();
+ expect(text(view())).toContain('映射验证');expect(text(view())).toContain('结构换行');
+ expect(text(view())).toContain('116');expect(text(view())).toContain('114');
+ expect(text(view())).not.toContain('解析片段与原文逐字节一致');
+ expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);
+ change(view(),Select,1,mappedReport.quotes[0].id);expect(text(view())).toContain(mappedReport.quotes[0].text);
+ expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);expect(post).not.toHaveBeenCalled();
+});
+it('shows exact-byte fidelity on its own source instead of a global mapped label',async()=>{
+ const quote={...report.quotes[0],id:'6'.repeat(64),source_id:id(61),file_id:id(62)};
+ vi.mocked(service.restoreReport).mockResolvedValue({...mappedReport,quotes:[...mappedReport.quotes,quote],fidelity:[...mappedReport.fidelity,{source_id:quote.source_id,kind:'exact_bytes'}]});await mount();
+ expect(text(view())).toContain('映射验证');expect(text(view())).toContain('原字节验证');
+ expect(text(view())).toContain('解析片段与原文逐字节一致');
+});
+
+
+it('connects mixed-source fidelity labels to each option and selected original quotation',async()=>{
+ const quote={...report.quotes[0],id:'6'.repeat(64),source_id:id(61),file_id:id(62)};
+ const mixed={...mappedReport,quotes:[...mappedReport.quotes,quote],fidelity:[...mappedReport.fidelity,{source_id:quote.source_id,kind:'exact_bytes' as const}]};
+ vi.mocked(service.restoreReport).mockResolvedValue(mixed);const post=vi.spyOn(service,'submit');await mount();
+ const options=elements(view()).filter(row=>row.type==='option');
+ expect(text(options.find(row=>row.props.value===quote.id))).toContain('来源 2 · 原字节验证');
+ expect(text(options.find(row=>row.props.value===mappedReport.quotes[0].id))).toContain('来源 1 · 映射验证');
+ change(view(),Select,1,quote.id);change(view(),Select,1,mappedReport.quotes[0].id);
+ const selected=elements(view()).filter(row=>row.type==='div'&&Children.toArray(row.props.children as ReactNode).some(child=>isValidElement(child)&&child.type==='blockquote'));
+ expect(selected).toHaveLength(2);
+ expect(text(selected[0])).toContain('来源 2 · 原字节验证');expect(text(selected[0])).toContain(quote.text);
+ expect(text(selected[1])).toContain('来源 1 · 映射验证');expect(text(selected[1])).toContain(mappedReport.quotes[0].text);
+ expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);expect(post).not.toHaveBeenCalled();
 });

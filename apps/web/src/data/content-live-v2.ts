@@ -5,9 +5,10 @@ import {ContentLiveClient, readLiveCapabilities, readLiveReceipt, type LiveCapab
 export interface CoverageRequirement {id:string;description:string}
 export interface CoverageBusiness {business_id:string;business_name:string;business_revision:number;requirements:CoverageRequirement[]}
 export interface CoverageQuote {id:string;source_id:string;file_id:string;sha256:string;start_byte:number;end_byte:number;text:string}
+export type SourceFidelity = {source_id:string;kind:'exact_bytes'} | {source_id:string;kind:'mapped_markdown';policy:'rc2-md-heading-paragraph-map/1';mapping_digest:string;original_bytes:number;extracted_bytes:number};
 export interface CoverageReport {
   id:string;digest:string;asset_id:string;generation_id:string;source_revision:number;source_digest:string;
-  business_id:string;business_name:string;business_revision:number;requirements:CoverageRequirement[];quotes:CoverageQuote[];created_at:string;
+  business_id:string;business_name:string;business_revision:number;requirements:CoverageRequirement[];quotes:CoverageQuote[];fidelity:SourceFidelity[];created_at:string;
 }
 export interface CoverageConfirmation {requirement_id:string;quote_ids:string[];confirmed:true}
 export interface PublicationV2 extends LivePublication {report_id:string|null;report_digest:string|null}
@@ -92,18 +93,32 @@ export function validateTightening(value:SpendBounds,maximum:SpendBounds):void {
   if(Date.parse(value.expires_at)>Date.parse(maximum.expires_at)||Date.parse(value.expires_at)<=Date.now())throw new DataError('validation','预算已过期或超出本次上限，请重新读取条件');
 }
 export function readCoverageReport(value:unknown,asset:string,generation:string):CoverageReport {
-  const row=closedV2(value,['id','digest','asset_id','generation_id','source_revision','source_digest','business_id','business_name','business_revision','requirements','quotes','created_at']);
+  const row=closedV2(value,['id','digest','asset_id','generation_id','source_revision','source_digest','business_id','business_name','business_revision','requirements','quotes','fidelity','created_at']);
   platformId(row.id);hash(row.digest);integer(row.source_revision);hash(row.source_digest);platformId(row.business_id);text(row.business_name,240);integer(row.business_revision);
   if(row.asset_id!==asset||row.generation_id!==generation)throw invalid();requirements(row.requirements);
   if(typeof row.created_at!=='string'||!/^\d{4}-\d{2}-\d{2}T.*(?:Z|\+00:00)$/.test(row.created_at)||!Number.isFinite(Date.parse(row.created_at)))throw invalid();
   if(!Array.isArray(row.quotes)||!row.quotes.length||row.quotes.length>400)throw invalid();
-  const seen=new Set<string>();
+  const seen=new Set<string>(),identities=new Map<string,{file:string;sha:string;end:number}>();
   for(const item of row.quotes){
     const quote=closedV2(item,['id','source_id','file_id','sha256','start_byte','end_byte','text']);
-    const id=hash(quote.id);platformId(quote.source_id);platformId(quote.file_id);hash(quote.sha256);
+    const id=hash(quote.id),source=platformId(quote.source_id),file=platformId(quote.file_id),sha=hash(quote.sha256);
+    const identity=identities.get(source);if(identity&&(identity.file!==file||identity.sha!==sha))throw invalid();
     const start=integer(quote.start_byte,0),end=integer(quote.end_byte),literal=text(quote.text,16000);
-    if(end<=start||new TextEncoder().encode(literal).byteLength!==end-start||seen.has(id))throw invalid();seen.add(id);
+    if(start!==(identity?.end??0)||end<=start||new TextEncoder().encode(literal).byteLength!==end-start||seen.has(id))throw invalid();seen.add(id);identities.set(source,{file,sha,end});
   }
+  if(!Array.isArray(row.fidelity)||!row.fidelity.length||row.fidelity.length>20)throw invalid();
+  const sources=new Set((row.quotes as CoverageQuote[]).map(quote=>quote.source_id)),measured=new Set<string>();
+  for(const item of row.fidelity){
+    if(!item||typeof item!=='object'||Array.isArray(item))throw invalid();
+    const kind=(item as Record<string,unknown>).kind;
+    const proof=closedV2(item,kind==='exact_bytes'?['source_id','kind']:['source_id','kind','policy','mapping_digest','original_bytes','extracted_bytes']);
+    const source=platformId(proof.source_id);if(!sources.has(source)||measured.has(source))throw invalid();measured.add(source);
+    if(kind==='exact_bytes')continue;
+    if(kind!=='mapped_markdown'||proof.policy!=='rc2-md-heading-paragraph-map/1')throw invalid();hash(proof.mapping_digest);
+    const original=integer(proof.original_bytes),extracted=integer(proof.extracted_bytes);
+    if(original>512||![1,2].includes(original-extracted)||identities.get(source)?.end!==original)throw invalid();
+  }
+  if(measured.size!==sources.size)throw invalid();
   return row as unknown as CoverageReport;
 }
 export function readCapabilitiesV2(value:unknown,asset:string):LiveCapabilitiesV2 {

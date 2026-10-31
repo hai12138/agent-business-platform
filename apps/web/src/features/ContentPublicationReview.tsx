@@ -21,6 +21,10 @@ const explain=(error:unknown)=>error instanceof DataError?error.message:'操作�
 interface Choice {quotes:string[];confirmed:boolean}
 const processingLabels:Record<string,string>={blocked:'处理条件未满足',queued:'等待处理',dispatching:'正在提交处理',pending_verification:'处理结果待验证',complete:'处理已完成',failed:'处理失败',cancelled:'处理已取消'};
 const boundsLabels={max_requests:'最多调用次数',max_input_bytes:'最多输入字节',max_tokens:'最多输入词元',max_cost_minor:'最高费用（最小货币单位）',request_max_tokens:'单次最多词元'};
+function sourceLabel(report:CoverageReport,sourceId:string){
+  const index=report.fidelity.findIndex(proof=>proof.source_id===sourceId);
+  return index<0?'来源未核实':`来源 ${index+1} · ${report.fidelity[index].kind==='exact_bytes'?'原字节验证':'映射验证'}`;
+}
 
 export function ContentPublicationReview({assetId,revision,disabled=false,historical=false,service=defaultClient}:{assetId:string;revision:number;disabled?:boolean;historical?:boolean;service?:ContentLiveV2Client}) {
   const session=useSyncExternalStore(accessToken.subscribe,snapshot,snapshot),target=assetId+':'+revision+':'+session+':'+disabled+':'+historical,draftTarget=assetId+':'+revision+':'+accessToken.sessionSnapshot();
@@ -116,12 +120,16 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
       </div>
       {report&&exactReport&&<section className="stack" aria-label="发布报告">
         <h3>原文验证报告</h3><p>{report.business_name} · 业务修订 {report.business_revision} · 知识修订 {report.source_revision}</p>
-        <Alert>原文一致性已由服务端核验。请逐条判断下列原文是否覆盖业务需求，再明确确认。</Alert>
+        <Alert>服务端已核验来源与解析结果的对应关系。请逐条判断下列原文是否覆盖业务需求，再明确确认。</Alert>
+        <div className="stack" aria-label="逐来源验证方式">{report.fidelity.map(proof=><div className="resource-note" key={proof.source_id}>
+          <strong>{sourceLabel(report,proof.source_id)}</strong>
+          {proof.kind==='exact_bytes'?<p>解析片段与原文逐字节一致。</p>:<><p>解析仅省略已核验的结构换行；下方引用仍来自原始文件。原文 {proof.original_bytes} 字节，解析结果 {proof.extracted_bytes} 字节。</p><details><summary>映射凭据</summary><p style={{overflowWrap:'anywhere'}}>格式规则 {proof.policy}<br/>映射摘要 {proof.mapping_digest}</p></details></>}
+        </div>)}</div>
         <details><summary>报告摘要与来源凭据</summary><p style={{overflowWrap:'anywhere'}}>报告 {report.id}<br/>报告摘要 {report.digest}<br/>来源摘要 {report.source_digest}</p></details>
         {report.requirements.map(requirement=>{const choice=choices[requirement.id]??{quotes:[],confirmed:false};return <div className="resource-note stack" key={requirement.id}>
           <h4>{requirement.description}</h4>
-          <Field label={'选择支持原文：'+requirement.description}><Select value="" disabled={baseLocked||choice.quotes.length>=20} onChange={event=>{if(event.target.value&&!choice.quotes.includes(event.target.value))changeChoice(requirement.id,{quotes:[...choice.quotes,event.target.value],confirmed:false});}}><option value="">请选择原文片段</option>{report.quotes.filter(quote=>!choice.quotes.includes(quote.id)).map((quote,index)=><option value={quote.id} key={quote.id}>片段 {index+1} · {Array.from(quote.text).slice(0,100).join('')}</option>)}</Select></Field>
-          {choice.quotes.map(id=>{const quote=report.quotes.find(item=>item.id===id);return quote&&<div key={id}><blockquote style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{quote.text}</blockquote><details><summary>原文位置与摘要</summary><p style={{overflowWrap:'anywhere'}}>文件 {quote.file_id}<br/>UTF-8 字节范围 [{quote.start_byte}, {quote.end_byte})<br/>摘要 {quote.sha256}</p></details><Button variant="ghost" disabled={baseLocked} onClick={()=>changeChoice(requirement.id,{quotes:choice.quotes.filter(key=>key!==id),confirmed:false})}>移除此片段</Button></div>;})}
+          <Field label={'选择支持原文：'+requirement.description}><Select value="" disabled={baseLocked||choice.quotes.length>=20} onChange={event=>{if(event.target.value&&!choice.quotes.includes(event.target.value))changeChoice(requirement.id,{quotes:[...choice.quotes,event.target.value],confirmed:false});}}><option value="">请选择原文片段</option>{report.quotes.filter(quote=>!choice.quotes.includes(quote.id)).map((quote,index)=><option value={quote.id} key={quote.id}>{sourceLabel(report,quote.source_id)} · 片段 {index+1} · {Array.from(quote.text).slice(0,100).join('')}</option>)}</Select></Field>
+          {choice.quotes.map(id=>{const quote=report.quotes.find(item=>item.id===id);return quote&&<div key={id}><p className="muted">{sourceLabel(report,quote.source_id)}</p><blockquote style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{quote.text}</blockquote><details><summary>原文位置与摘要</summary><p style={{overflowWrap:'anywhere'}}>文件 {quote.file_id}<br/>UTF-8 字节范围 [{quote.start_byte}, {quote.end_byte})<br/>摘要 {quote.sha256}</p></details><Button variant="ghost" disabled={baseLocked} onClick={()=>changeChoice(requirement.id,{quotes:choice.quotes.filter(key=>key!==id),confirmed:false})}>移除此片段</Button></div>;})}
           <Checkbox label={'我已核对所选原文覆盖：'+requirement.description} checked={choice.confirmed} disabled={baseLocked||!choice.quotes.length} onChange={event=>changeChoice(requirement.id,{confirmed:event.target.checked})}/>
         </div>;})}
         <Button disabled={baseLocked||!caps?.publish_allowed||!allConfirmed} onClick={()=>setState(value=>({...value,publishOpen:true}))}>发布已确认的知识版本</Button>

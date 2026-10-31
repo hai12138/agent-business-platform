@@ -7,7 +7,10 @@ from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_va
 
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.capability.models import ContractModel
-from agent_platform_api.content_provider.g_domain import OwnerBudgetConfirmation
+from agent_platform_api.content_provider.g_domain import (
+    MappedSourceDeclaration,
+    OwnerBudgetConfirmation,
+)
 from agent_platform_api.knowledge_engine.domain import RetrievalObservation
 
 from .configuration import ExactConfigurationReference
@@ -61,6 +64,34 @@ class SourceQuote(ContractModel):
         return self
 
 
+class ExactSourceFidelity(ContractModel):
+    source_id: UUID
+    kind: Literal["exact_bytes"] = "exact_bytes"
+
+
+class MappedSourceFidelity(ContractModel):
+    source_id: UUID
+    kind: Literal["mapped_markdown"] = "mapped_markdown"
+    policy: Literal["rc2-md-heading-paragraph-map/1"]
+    mapping_digest: Sha256
+    original_bytes: int = Field(ge=1, le=512, strict=True)
+    extracted_bytes: int = Field(ge=1, le=511, strict=True)
+
+    @model_validator(mode="after")
+    def only_structural_separators(self) -> Self:
+        if self.original_bytes - self.extracted_bytes not in (1, 2):
+            raise ValueError("invalid_mapped_separator_count")
+        return self
+
+
+SourceFidelity = Annotated[ExactSourceFidelity | MappedSourceFidelity, Field(discriminator="kind")]
+
+
+def require_fidelity_sources(values: tuple[SourceFidelity, ...], sources: set[UUID]) -> None:
+    if len(values) != len(sources) or {value.source_id for value in values} != sources:
+        raise ValueError("source_fidelity_set_mismatch")
+
+
 class ValidationReport(ContractModel):
     id: UUID
     digest: Sha256
@@ -73,6 +104,7 @@ class ValidationReport(ContractModel):
     business_revision: int = Field(ge=1, strict=True)
     requirements: tuple[RequirementChoice, ...] = Field(min_length=1, max_length=300)
     quotes: tuple[SourceQuote, ...] = Field(min_length=1, max_length=400)
+    fidelity: tuple[SourceFidelity, ...] = Field(min_length=1, max_length=20)
     created_at: AwareDatetime
 
     @model_validator(mode="after")
@@ -81,6 +113,18 @@ class ValidationReport(ContractModel):
             raise ValueError("duplicate_publication_requirement")
         if len({q.id for q in self.quotes}) != len(self.quotes):
             raise ValueError("duplicate_publication_quote")
+        require_fidelity_sources(self.fidelity, {q.source_id for q in self.quotes})
+        for source in self.fidelity:
+            quotes = tuple(q for q in self.quotes if q.source_id == source.source_id)
+            if len({(q.file_id, q.sha256) for q in quotes}) != 1:
+                raise ValueError("publication_source_identity_mismatch")
+            offset = 0
+            for quote in quotes:
+                if quote.start_byte != offset:
+                    raise ValueError("invalid_publication_source_partition")
+                offset = quote.end_byte
+            if isinstance(source, MappedSourceFidelity) and source.original_bytes != offset:
+                raise ValueError("mapped_publication_byte_count_mismatch")
         return self
 
 
@@ -120,6 +164,14 @@ class ReportRecord(Definition):
             raise ValueError("invalid_validation_report_digest")
         if len({s.source_id for s in self.measurements}) != len(self.measurements):
             raise ValueError("duplicate_source_measurement")
+        require_fidelity_sources(self.report.fidelity, {s.source_id for s in self.measurements})
+        for source in self.measurements:
+            if any(
+                (q.file_id, q.sha256) != (source.file_id, source.sha256)
+                for q in self.report.quotes
+                if q.source_id == source.source_id
+            ):
+                raise ValueError("report_measured_source_mismatch")
         if len({c.id for c in self.provider_completions}) != len(self.provider_completions):
             raise ValueError("duplicate_provider_completion")
         return self
@@ -346,6 +398,8 @@ class SourceValidation(Definition):
     qualification: ExactConfigurationReference
     measurements: tuple[SourceMeasurement, ...] = Field(min_length=1, max_length=20)
     quotes: tuple[SourceQuote, ...] = Field(min_length=1, max_length=400)
+    fidelity: tuple[SourceFidelity, ...] = Field(min_length=1, max_length=20)
+    mapped_sources: tuple[MappedSourceDeclaration, ...] = Field(max_length=20)
     provider_completions: tuple[ExactConfigurationReference, ...] = Field(
         min_length=1, max_length=100
     )
@@ -375,8 +429,36 @@ class SourceValidation(Definition):
             raise ValueError("duplicate_provider_completion")
         if len({q.id for q in self.quotes}) != len(self.quotes):
             raise ValueError("duplicate_source_quote")
-        if {q.source_id for q in self.quotes} != {s.source_id for s in self.measurements}:
+        sources = {s.source_id for s in self.measurements}
+        if {q.source_id for q in self.quotes} != sources:
             raise ValueError("source_quote_set_mismatch")
+        require_fidelity_sources(self.fidelity, sources)
+        mapped = {f.source_id: f for f in self.fidelity if isinstance(f, MappedSourceFidelity)}
+        if len(self.mapped_sources) != len(mapped) or {
+            s.source_id for s in self.mapped_sources
+        } != set(mapped):
+            raise ValueError("mapped_declaration_set_mismatch")
+        for declared in self.mapped_sources:
+            value = mapped[declared.source_id]
+            measured = next(s for s in self.measurements if s.source_id == declared.source_id)
+            if (
+                value.mapping_digest,
+                value.original_bytes,
+                value.extracted_bytes,
+                measured.file_id,
+                measured.sha256,
+                measured.media_type,
+                measured.chunk_count,
+            ) != (
+                declared.mapping.digest(),
+                declared.mapping.source_bytes,
+                declared.mapping.extracted_bytes,
+                declared.file_id,
+                declared.mapping.source_sha256,
+                "text/markdown",
+                1,
+            ):
+                raise ValueError("mapped_fidelity_mismatch")
         for source in self.measurements:
             quotes = [q for q in self.quotes if q.source_id == source.source_id]
             if len(quotes) != source.chunk_count:

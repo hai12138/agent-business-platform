@@ -5,9 +5,19 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.content_provider.g_domain import MappedSourceDeclaration
 from agent_platform_api.content_provider.service import ContentProviderBroker
 from agent_platform_api.events.context import event_context
-from agent_platform_api.knowledge_engine.rc2_readback import Rc2ReadbackCodec, validate_exact_text
+from agent_platform_api.knowledge_engine.rc2_readback import (
+    ExactTextFidelity,
+    Rc2ReadbackCodec,
+    validate_exact_text,
+)
+from agent_platform_api.knowledge_engine.rc2_source_mapping import (
+    MappedMarkdownFidelity,
+    link_original_quote,
+    validate_mapped_markdown,
+)
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.persistence.content_live_publication_repository import (
     PostgresPublicationRepository,
@@ -23,7 +33,14 @@ from .live_domain import (
     PublicationValidation,
 )
 from .live_provider import document_context
-from .live_publication_domain import SourceMeasurement, SourceQuote, SourceValidation
+from .live_publication_domain import (
+    ExactSourceFidelity,
+    MappedSourceFidelity,
+    SourceFidelity,
+    SourceMeasurement,
+    SourceQuote,
+    SourceValidation,
+)
 from .live_service import LiveRc2Service
 from .processing import ProcessingState
 
@@ -84,6 +101,38 @@ class LiveExactTextValidator:
             )
         return result
 
+    def _declarations(
+        self,
+        generation: ConfiguredGeneration,
+        qualification: LiveQualification,
+        actor: Subject,
+        trace: UUID,
+        attempt: UUID,
+    ) -> tuple[MappedSourceDeclaration, ...]:
+        reader = getattr(self.live.evidence, "fidelity", None)
+        if reader is None:
+            return ()
+        parse = self.live.repository.operation(
+            self.live.repository.target(generation.id), attempt, "parse_documents", None
+        )
+        if parse is None:
+            raise ContentError("parse_acknowledgement_unavailable")
+        # This concrete G reader loads the original immutable pre-dispatch manifest.
+        # It never derives a policy from media type or authorizes an observed response.
+        values = reader(
+            generation, qualification, actor, trace, document_context(generation, parse, actor)
+        )
+        result = tuple(MappedSourceDeclaration.model_validate(v.model_dump()) for v in values)
+        sources = {source.id: source for source in generation.sources}
+        if len({v.source_id for v in result}) != len(result) or any(
+            v.source_id not in sources
+            or v.file_id != sources[v.source_id].file_id
+            or v.mapping.source_sha256 != sources[v.source_id].sha256
+            for v in result
+        ):
+            raise ContentError("live_validation_changed")
+        return result
+
     def current(
         self,
         generation: ConfiguredGeneration,
@@ -115,6 +164,11 @@ class LiveExactTextValidator:
             != value.provider_completions
         ):
             raise ContentError("live_provider_completion_changed")
+        if (
+            self._declarations(current, producer_qualification, producer, trace, value.attempt_id)
+            != value.mapped_sources
+        ):
+            raise ContentError("live_validation_changed")
         sources = self._sources(current, actor, trace)
         if set(sources) != {s.source_id for s in value.measurements}:
             raise ContentError("live_validation_changed")
@@ -126,6 +180,12 @@ class LiveExactTextValidator:
                 or b"".join(q.text.encode("utf-8") for q in quotes) != data
             ):
                 raise ContentError("live_validation_changed")
+            declaration = next((v for v in value.mapped_sources if v.source_id == source_id), None)
+            if declaration is not None:
+                for quote in quotes:
+                    link_original_quote(
+                        data, declaration.mapping, quote.start_byte, quote.end_byte, quote.text
+                    )
 
     def complete(
         self,
@@ -150,6 +210,9 @@ class LiveExactTextValidator:
                 raise ContentError("live_validation_changed")
             providers = self.provider_facts(current, qualification, actor, trace, state.attempt_id)
             sources = self._sources(current, actor, trace)
+            declarations = self._declarations(
+                current, qualification, actor, trace, state.attempt_id
+            )
             try:
                 retained = self.repository.source_validation(
                     current.id, state.attempt_id, state.fence
@@ -162,6 +225,7 @@ class LiveExactTextValidator:
                 return self._proof(retained)
         measurements = []
         quotes = []
+        source_fidelity: list[SourceFidelity] = []
         for mapping in mappings:
             with self.live.content.repository.transaction():
                 self.live._authorize(generation.asset_id, generation.id, actor, trace)
@@ -174,7 +238,30 @@ class LiveExactTextValidator:
             data, media_type = sources[mapping.source_id]
             if media_type not in ("text/plain", "text/markdown"):
                 raise ContentError("live_source_unavailable")
-            fidelity = validate_exact_text(data, media_type, readback)
+            declaration = next((v for v in declarations if v.source_id == mapping.source_id), None)
+            fidelity: ExactTextFidelity | MappedMarkdownFidelity
+            if declaration is None:
+                fidelity = validate_exact_text(data, media_type, readback)
+                source_fidelity.append(ExactSourceFidelity(source_id=mapping.source_id))
+                quote_texts = readback.chunks
+            else:
+                if media_type != "text/markdown":
+                    raise ContentError("live_validation_changed")
+                mapped = validate_mapped_markdown(data, declaration.mapping, readback)
+                fidelity = mapped
+                source_fidelity.append(
+                    MappedSourceFidelity(
+                        source_id=mapping.source_id,
+                        policy=mapped.policy,
+                        mapping_digest=mapped.mapping_digest,
+                        original_bytes=mapped.source_bytes,
+                        extracted_bytes=mapped.extracted_bytes,
+                    )
+                )
+                # Quotes keep every original byte, including accounted structural separators.
+                original = data.decode("utf-8", errors="strict")
+                link_original_quote(data, declaration.mapping, 0, len(data), original)
+                quote_texts = (original,)
             measurements.append(
                 SourceMeasurement(
                     source_id=mapping.source_id,
@@ -187,7 +274,7 @@ class LiveExactTextValidator:
                 )
             )
             offset = 0
-            for text in readback.chunks:
+            for text in quote_texts:
                 payload = {
                     "source_id": mapping.source_id,
                     "file_id": mapping.file_id,
@@ -213,6 +300,8 @@ class LiveExactTextValidator:
             qualification=qualification.reference(),
             measurements=tuple(measurements),
             quotes=tuple(quotes),
+            fidelity=tuple(source_fidelity),
+            mapped_sources=declarations,
             provider_completions=providers,
             created_at=self.repository.clock(),
         )

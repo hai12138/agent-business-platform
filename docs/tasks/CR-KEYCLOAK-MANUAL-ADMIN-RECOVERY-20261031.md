@@ -196,3 +196,13 @@ visible Try again. The exact temporary username is prepared and password entry h
 the Human. Temporary management login, original-admin password recovery/login verification,
 temporary-account deletion and normal Business login are not yet verified. The three ordinary
 test accounts and platform grants have not yet been created.
+
+
+## Browser recovery continuation — 2026-11-01
+
+The controlled browser now shows the temporary administrator and working Users/Realms navigation.
+The existing master `local-bootstrap` ID was read from the normal UI. Human completed its password
+reset with Temporary Off; the password dialog closed and the existing credential row showed the
+new creation time. No password or credential details were read. The agent signed out the temporary
+session and prepared a fresh original-admin login; Human independent login verification remains
+pending. Temporary-account deletion has not occurred. No bootstrap command was repeated.

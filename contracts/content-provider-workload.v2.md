@@ -28,6 +28,24 @@ Query consent binds the existing `live_command` actor, asset, generation, idempo
 
 Only the platform reads current authorized File bytes and derives envelopes. `rc2_manifest` supports an explicit bounded TXT/Markdown grammar derived from the selected source and retains the untouched original bytes alongside predicted transformations. Every candidate needs current measured transform and conservative token-bound receipts before admission. An observed engine request cannot create an envelope or qualification. Unknown grammar, changed/truncated inputs, cache omissions, undeclared title/body batches, dimensions, ordering, or limits fail closed.
 
+Approved H adds one explicitly reviewed transform variant: the original four transform checks plus exactly
+`policy:rc2-md-heading-paragraph-map/1`, `cl100k_asset_and_byte_bpe_verified`,
+`general_512_zero_overlap_children_context_fixed`, and
+`mapped_readback_and_embedding_envelopes_measured`. These checks require actual artifacts reviewed for
+this exact incarnation, parser/model mapping and tokenizer state. Markdown media type and source-derived
+predictions never activate the policy. The original transform receipt and exact comparator retain their
+meaning.
+
+Before dispatch, the trusted issuer derives each permitted mapping from current original File bytes,
+compares its extraction and ordered model inputs with the qualified candidate, and retains it in the
+immutable `SourceManifest` private `rc2-source-manifest/2` as `mapped_sources` entries containing
+`source_id`, `file_id` and the complete `MarkdownSourceMapping`. The existing private exact `/1`
+manifest serializes without that field and keeps its original hash shape. SQL checks the explicit H
+receipt, original generation/File identity and bytes, complete permitted LF partition, extracted hash
+and matching model envelope. `GQualifiedEvidence.fidelity` reads the exact original admission manifest
+after all current producer checks; it never creates a declaration during readback or publication.
+Revoked/stale/foreign transform refs, missing declarations and changed envelopes fail closed.
+
 The permanent match key covers incarnation, fixed wire model, dimensions and exact canonical ordered input digest. It belongs to one admission/consent/internal lease for the entire retained history. Zero matches, ambiguity, a different command, and any attempted rebinding fail. Successful, unknown, cancelled, revoked and expired ownership is retained forever. Same-text commands in one incarnation therefore conflict; waiting or draining cannot establish a new origin. Fixed `source.txt`/`source.md` title inputs similarly restrict later ingestion of the same media type. A new incarnation requires independent provisioning and proof that the previous engine cannot use its identity.
 
 The original F admission stores a unique internal accounting alias `gslot-<admission UUID>` and an internal lease. Neither is an engine credential or dataset model. The `/2 matcher` changes only this model field at the internal F codec boundary, preserving exact inputs/dimensions. The upstream uses the approved actual model; the engine response uses its fixed wire model. The dataset uses the separately verified tenant-model reference. External `/1 tokens` cannot select `/2 admissions`.

@@ -90,3 +90,29 @@ requests. Retrieval allocates its immutable command identity before creating its
 query-purpose admission in the same transaction. Source/embedding completion proofs must
 read F's accepted immutable completion for that exact workload, not infer it from policy,
 engine status or a connection probe. Existing provider source enums/profiles stay unchanged.
+
+
+## Approved H bounded Markdown mapping
+
+H adds `rc2-md-heading-paragraph-map/1`; the exact comparison above and `ExactTextFidelity`
+remain unchanged. This policy accepts only the exact UTF-8/LF, one canonical ATX heading plus
+one ordinary single-line paragraph grammar and 512-byte ceiling stated in the approved H CR.
+The selected General configuration and fixed cl100k tokenizer behavior require measured
+qualification, as do actual model counting/trimming and title/body envelopes. No generic
+Markdown parser, normalization fallback, source edit or new dependency is introduced.
+
+Before dispatch, derive ordered `copy` and `omit_separator` ranges covering every original
+byte exactly once. Only the second inter-block LF and an optional terminal LF may be omitted.
+Bind original/extracted hashes and sizes, policy, ranges and exact transform qualification to a
+canonical mapping digest. Readback uses the existing strict document/mapping/status/availability
+checks and must contain exactly the one declared chunk, equal to the predicted extraction.
+The result is mapped fidelity, never exact-byte fidelity or live qualification by itself.
+
+Quotes resolve to original bytes/hash/ranges and link textual spans to copied ranges. The
+unpublished `content-live/2` report requires `fidelity` in one-to-one correspondence with
+configured/measured sources. Each closed value is either `{source_id,kind:exact_bytes}` or
+`{source_id,kind:mapped_markdown,policy:rc2-md-heading-paragraph-map/1,mapping_digest,
+original_bytes,extracted_bytes}`. The entire value participates in the immutable report digest.
+Unknown kinds/policies/fields and missing/duplicate/foreign source identities reject. Old v1
+reports remain unchanged; no retained v2 facts may be rewritten. H authorizes isolated
+implementation/verification only, not retained TEST SQL, real supplier spend or dependency admission.

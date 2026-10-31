@@ -1,6 +1,8 @@
 # CR-RAGFLOW-RC2 H — bounded Markdown source mapping
 
-STATUS: PROPOSED; no implementation, contract change, qualification or activation is authorized by this document.
+STATUS: APPROVED H on 2026-11-01: “批准 H，先实现隔离验证”.
+The bounded policy, unpublished v2 DTO/proposal SQL and owned isolated validation below are authorized.
+Retained TEST SQL, actual provider spend, selected-engine qualification and dependency admission remain separate.
 BRANCH: `codex/workorder-publish-20261031`.
 OWNER: [extended qualification](WORKORDER-EXTENDED-QUALIFICATION-20261031.md).
 RELATED: [approved G1–G3](CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md).
@@ -34,7 +36,7 @@ to TXT, overriding runtime inputs or introducing a custom pipeline would be a di
 wire/parser path; none is applied as a workaround. Exact public blobs and SHA-256 records are retained
 as private evidence. Source inspection and local predictions do not prove image provenance or runtime behavior.
 
-## Requested decision
+## Approved decision
 
 Approve only an additive format policy, `rc2-md-heading-paragraph-map/1`, for a bounded Markdown
 heading followed by one ordinary paragraph. Keep the original exact format and comparator unchanged.
@@ -141,5 +143,6 @@ Approval would not resolve F item 4, security findings, real model spend or GATE
 - Rollback disables only this new format; retain mappings, commands, unknowns, completions and
   reports. Exact-only profiles continue unchanged. No normalization fallback or automatic resend.
 
-Stop before implementation until this precise format policy is approved. This document changes no
-frozen contract and reports no qualification, dependency admission or same-path acceptance PASS.
+The Human has approved this precise format policy for implementation and owned isolated verification.
+Update the listed contract/baseline facts within that scope. Approval is not implementation evidence,
+selected-engine qualification, dependency admission or same-path acceptance PASS.

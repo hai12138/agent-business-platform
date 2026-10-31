@@ -27,6 +27,10 @@ from agent_platform_api.knowledge_engine.rc2_manifest import (
     derive_query_manifest,
     derive_source_manifest,
 )
+from agent_platform_api.knowledge_engine.rc2_source_mapping import (
+    derive_markdown_mapping,
+    mapped_extraction,
+)
 from agent_platform_api.model_credentials.domain import CredentialBinding
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.model_governance.domain import ModelConfiguration
@@ -52,6 +56,7 @@ from .g_domain import (
     BudgetOffer,
     BudgetSourceSummary,
     EnvelopeOwnership,
+    MappedSourceDeclaration,
     OperatorCeiling,
     OwnerBudgetConfirmation,
     OwnerConsent,
@@ -685,9 +690,10 @@ class TrustedWorkloadIssuer:
     ) -> SourceManifest:
         # Candidates never acquire authority from observed engine requests. Current measured
         # transform + token-bound receipts, scoped to the exact incarnation, are prerequisite.
-        self._review(
+        transform = self._review(
             binding.transform_qualification, "transform", transform_subject(binding, incarnation)
         )
+        mapped_sources: tuple[MappedSourceDeclaration, ...] = ()
         model = self._review(binding.model_qualification, "model", model_subject(binding))
         assert model.tokens_per_byte is not None and model.tokens_per_item is not None
         if consent.offer.purpose == "query_embedding":
@@ -700,11 +706,29 @@ class TrustedWorkloadIssuer:
             f, raw = files[0]
             if f.media_type not in ("text/plain", "text/markdown"):
                 raise BrokerError("content_provider_invalid_request")
-            candidates = (
-                derive_source_manifest(
-                    raw, "text/plain" if f.media_type == "text/plain" else "text/markdown", f.sha256
-                ),
+            candidate = derive_source_manifest(
+                raw, "text/plain" if f.media_type == "text/plain" else "text/markdown", f.sha256
             )
+            candidates = (candidate,)
+            if (
+                f.media_type == "text/markdown"
+                and transform.mapped_markdown_qualified
+                and not candidate.predicted_original_fidelity
+            ):
+                declaration = derive_markdown_mapping(raw, f.sha256, transform.reference())
+                extracted = mapped_extraction(raw, declaration)
+                if candidate.predicted_readback != (
+                    extracted.decode("utf-8"),
+                ) or candidate.inputs != ((candidate.filename,), (extracted.decode("utf-8"),)):
+                    raise BrokerError("content_provider_denied")
+                source = next(s for s in generation.sources if s.file_id == f.id)
+                mapped_sources = (
+                    MappedSourceDeclaration(
+                        source_id=source.id,
+                        file_id=f.id,
+                        mapping=declaration,
+                    ),
+                )
         envelopes = []
         for candidate in candidates:
             for inputs in candidate.inputs:
@@ -730,6 +754,8 @@ class TrustedWorkloadIssuer:
         ):
             raise BrokerError("content_provider_budget_exhausted")
         return SourceManifest(
+            profile="rc2-source-manifest/2" if mapped_sources else "rc2-exact-text-manifest/1",
+            mapped_sources=mapped_sources,
             id=identity or uuid4(),
             generation_id=generation.id,
             source_digest=generation.source_digest,
@@ -902,6 +928,35 @@ class GQualifiedEvidence:
             if current != material:
                 raise BrokerError("content_provider_denied")
             return current
+
+    def fidelity(
+        self,
+        generation: ConfiguredGeneration,
+        qualification: LiveQualification,
+        actor: Subject,
+        trace: UUID,
+        context: WorkloadContext,
+    ) -> tuple[MappedSourceDeclaration, ...]:
+        """Read the exact pre-dispatch declaration, never infer permission from readback."""
+        with self.issuer.repository.transaction():
+            self.read_qualified(generation, actor, trace, qualification.material)
+            if (
+                context.purpose != "document_embedding"
+                or context.actor_id != actor.id
+                or qualification.actor_id != actor.id
+            ):
+                raise BrokerError("content_provider_denied")
+            admission = self.issuer.repository.current_admission(context)
+            self.issuer.require(admission, actor, trace, phase="read")
+            consent, binding, manifest, _ = self.issuer.repository.link(admission.id)
+            if (
+                consent.reference() != qualification.material.issuer
+                or admission.context != context
+                or manifest.reference() != admission.source_manifest
+                or manifest.transform != binding.transform_qualification
+            ):
+                raise BrokerError("content_provider_denied")
+            return manifest.mapped_sources
 
 
 class GExecutionGuard:

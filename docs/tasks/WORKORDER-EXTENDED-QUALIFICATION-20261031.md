@@ -454,3 +454,113 @@ independent reviewer inspected the complete staged diff; all staged Git blobs ma
 tested source bytes. Staged whitespace passed and the index returned empty. No API/G SQL,
 protected paths, node_modules, credentials or generated artifacts entered that checkpoint.
 No merge, push, PR or retained runtime load occurred.
+
+
+## H and new page visual decisions — 2026-11-01
+
+The Human explicitly approved H with “批准 H，先实现隔离验证”. Only the named bounded
+Markdown mapping, unpublished v2 per-source fidelity DTO, proposal SQL and owned isolated
+validation are authorized. Original bytes/quotes, the existing exact comparator and old releases
+remain unchanged. This does not resolve F4 or authorize retained TEST SQL or actual provider spend.
+
+The Human approved the five new G page screenshots: processing budget, known parse ACK,
+process-to-publication, actual 390px budget footer and receipt-404 lock. These are Human visual
+results for synthetic pages, not actual engine qualification. Earlier visual approvals remain.
+
+The Human reported temporary admin login. The controlled Chrome tab nevertheless still displayed
+a master login form; one direct navigation to the known console again redirected to login. No
+management session was observed. The username was prepared again and the exact tab handed back
+for login or browser identification. No recovery replay, credential read or account mutation occurred.
+
+
+## G API checkpoint and isolated evidence — 2026-11-01
+
+Local checkpoint **c8c1e25** contains exactly 41 reviewed G API, contract and unregistered
+proposal-SQL files. Parent and independent reviewers inspected the complete staged changes;
+all staged bytes matched the tested/reviewed SHA-256 inventory. The index returned empty.
+H work, paused DSH/lifecycle paths, node_modules, private evidence and credentials were excluded.
+No retained TEST load, registered migration, release merge, push or PR occurred.
+
+Owned PostgreSQL workload/issuer/operator verification passed **34 tests**. Qualification,
+material, admission and lease expiry bound every receipt; earlier receipt expiry prevents
+new reservation/send. Old F pure checks remain **79 PASS**, G workload/transport **36 PASS**,
+and source manifest/provisioning **60 PASS**. These overlapping scoped counts are not one
+whole-repository run. Actual external engine/provider execution was synthetic.
+
+G3 passed **25 owned PostgreSQL tests**, including three production-composition/HTTP flows:
+process acknowledgement, explicit verification, report creation, original-quote confirmation,
+publication and separately budgeted retrieval. Review then found a cross-protocol command-key
+collision: a completed legacy query could share its key with a new prepare/publish command.
+Both directions now reject the conflicting command while preserving the correct original
+receipt. **Five affected integration checks passed after that repair**; the earlier 25 are
+not represented as having run against the final repaired source. Exact owned containers were
+cleaned up, retained resources were untouched, and measured source hashes stayed stable.
+
+Final G Ruff and the CI mypy selection of 933 files passed; the key-conflict repair's four
+files also passed targeted type checking. The complete G Web result remains 221 files /
+3734 PASS with lint, nonincremental typecheck and build passing. Its five new synthetic page
+screenshots have explicit Human visual approval. An attempted broader non-CI check remains
+separate from this CI result.
+
+The broad `pytest apps/api/tests tests -m "not integration"` invocation was **not a pass**:
+its terminal summary is 3452 passed, 102 failed, 91 errors, 26 skipped and 1835 deselected.
+The sandbox denied socket binds; some unmarked fixtures lacked an explicit isolated DSN,
+and DSH fixtures required their dedicated deny-network driver. Existing localhost-conflicting
+suites remain paused as instructed, without changing their assertions or admission guards.
+Original logs/XML are retained. The earlier independently driven suites are separate evidence;
+no failed, skipped or paused case is relabeled as passed by the scoped G results.
+
+
+## H mapping implementation and affected retest — 2026-11-01
+
+The approved bounded H policy now derives an immutable original-to-extraction partition before
+engine dispatch and compares exactly one public chunk against it. The old exact comparator and
+private exact-manifest canonical bytes/hashes remain unchanged (two frozen-class comparisons pass).
+Only the unpublished v2 report and unregistered proposal SQL were extended. Each source has one
+closed exact/mapped fidelity value and one File/hash identity; report digests include fidelity.
+Original quotes keep every original byte and ordered UTF-8 range. Current original producer
+accounting and current independent publisher permissions remain separate.
+
+H helper tests pass **87**; the combined helper/old exact/manifest pure run passes **145**.
+Provider/manifest pure tests pass **48**, owned PG **13**. G3 pure/legacy reader checks pass
+**48**. The complete owned G3 run passes **37**; two subsequent fresh runs each add one passing
+case for direct-SQL false-proof rejection and a distinct read/publish-only Human. These are
+**39 different G3 PG cases across 37 + 1 + 1**, not a claimed single final-source 39-test run.
+Production source was unchanged after the 37-test run; the last two changes only added tests.
+Every measured run retained stable source hashes and removed only its exact owned resources.
+No retained TEST data, real engine/provider network, credential or spend was involved.
+
+Review repaired two Web gaps: different File/hash identities under one source, and an incomplete
+original-byte quote catalogue. The initial mapped fixture had split the original while omitting
+structural LF; it did not match the real API's complete original quote. That fixture and parser
+were corrected, with missing/reordered/truncated/overlapping/nonzero-start partitions rejected.
+Malformed receipts keep the original command key and refuse another POST. Initial screenshots
+and tests remain historical; final evidence uses the unchanged complete 116-byte original.
+
+Final full Web validation is **221 files / 3773 PASS**, with lint, nonincremental typecheck and
+build PASS. The existing large-chunk build warning remains. The focused 86 tests overlap that
+full count. Final API CI Ruff and mypy **937 source files** pass; targeted core strict checks
+also pass. Parent and independent complete-diff review found no remaining blocker in H.
+
+Affected browser retest generated one report, selected the complete original, explicitly confirmed
+coverage, then confirmed publication: **2 POSTs / 2 receipt GETs / 0 budget offers**. Selection
+alone did not enable publishing. Original range `[0,116)`, title, blank separator and final LF
+were retained; mapping explains the predicted 114-byte extraction. A fresh 390px fixture performed
+one report POST/GET and displayed the same original with wrapping, reachable confirmation and
+publish controls. No retained work order or previously accepted live business path was rerun.
+The Human explicitly approved the corrected desktop and 390px screenshots. This is Human visual
+approval of synthetic pages, not actual selected-engine qualification or formal TEST publication.
+
+## Identity recovery and account preparation — 2026-11-01
+
+Temporary-admin management login was visibly verified. Human saved the original `local-bootstrap`
+password through the normal dialog; its existing credential row showed the new date. The agent
+signed out the temporary account and prepared an independent original-admin login, now pending
+Human verification. No credential value was read and the one-attempt recovery was not repeated.
+
+Normal UI reads showed no default administrative roles (including inherited roles), no default
+groups and no collision for the three approved test usernames. The exact 26.7.4 console always
+creates enabled users and has no initial-disabled control. Human approved the documented narrow
+sequence adjustment: create each same username without credentials or personal details, immediately
+disable it and verify before continuing. No account or platform grant has yet been created.
+Actual original-admin login, temporary cleanup and K01 three-principal acceptance remain open.

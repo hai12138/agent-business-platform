@@ -121,7 +121,8 @@ CREATE TABLE platform_content.live_publication_result (
 );
 CREATE FUNCTION platform_content.guard_g_source_validation() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE g platform_content.configured_generation; j jsonb; q jsonb; f platform_content.file;
- s platform_content.source; item jsonb; proof jsonb; a jsonb; total integer; expected integer;
+ s platform_content.source; item jsonb; proof jsonb; a jsonb; fid jsonb; declared jsonb; manifest jsonb;
+ total integer; expected integer; mapping_sha text;
 BEGIN
  SELECT * INTO STRICT g FROM platform_content.configured_generation WHERE id=NEW.generation_id;
  SELECT state INTO STRICT j FROM platform_content.processing_journal
@@ -134,6 +135,8 @@ BEGIN
    OR jsonb_typeof(NEW.payload->'quotes') IS DISTINCT FROM 'array'
    OR jsonb_array_length(NEW.payload->'quotes') NOT BETWEEN 1 AND 400
    OR jsonb_typeof(NEW.payload->'measurements') IS DISTINCT FROM 'array'
+   OR jsonb_typeof(NEW.payload->'fidelity') IS DISTINCT FROM 'array'
+   OR jsonb_typeof(NEW.payload->'mapped_sources') IS DISTINCT FROM 'array'
    OR jsonb_typeof(NEW.payload->'provider_completions') IS DISTINCT FROM 'array'
    OR jsonb_array_length(NEW.payload->'provider_completions') NOT BETWEEN 1 AND 100 THEN
    RAISE EXCEPTION 'invalid source validation parent'; END IF;
@@ -146,7 +149,12 @@ BEGIN
       <>jsonb_array_length(NEW.payload->'provider_completions') THEN
    RAISE EXCEPTION 'duplicate or foreign source evidence'; END IF;
  SELECT count(*) INTO expected FROM platform_content.source WHERE asset_id=g.asset_id AND revision=g.source_revision;
- IF jsonb_array_length(NEW.payload->'measurements')<>expected THEN RAISE EXCEPTION 'incomplete measured sources'; END IF;
+ IF jsonb_array_length(NEW.payload->'measurements')<>expected
+   OR jsonb_array_length(NEW.payload->'fidelity')<>expected
+   OR (SELECT count(DISTINCT value->>'source_id') FROM jsonb_array_elements(NEW.payload->'fidelity'))<>expected
+   OR jsonb_array_length(NEW.payload->'mapped_sources')<>(SELECT count(*) FROM jsonb_array_elements(NEW.payload->'fidelity') WHERE value->>'kind'='mapped_markdown')
+   OR (SELECT count(DISTINCT value->>'source_id') FROM jsonb_array_elements(NEW.payload->'mapped_sources'))<>jsonb_array_length(NEW.payload->'mapped_sources') THEN
+   RAISE EXCEPTION 'incomplete measured source fidelity'; END IF;
  FOR s IN SELECT * FROM platform_content.source WHERE asset_id=g.asset_id AND revision=g.source_revision LOOP
    SELECT * INTO STRICT f FROM platform_content.file WHERE id=s.file_id;
    SELECT value INTO STRICT item FROM jsonb_array_elements(NEW.payload->'measurements') WHERE value->>'source_id'=s.id::text;
@@ -155,6 +163,29 @@ BEGIN
      OR item->>'readback_digest' IS NULL OR item->>'readback_digest' !~ '^[0-9a-f]{64}$'
      OR item->>'comparison_digest' IS NULL OR item->>'comparison_digest' !~ '^[0-9a-f]{64}$' THEN
       RAISE EXCEPTION 'invalid measured source'; END IF;
+   SELECT value INTO STRICT fid FROM jsonb_array_elements(NEW.payload->'fidelity') WHERE value->>'source_id'=s.id::text;
+   IF fid->>'kind'='exact_bytes' THEN
+     IF fid - ARRAY['source_id','kind']<>'{}'::jsonb THEN RAISE EXCEPTION 'invalid exact fidelity'; END IF;
+   ELSIF fid->>'kind'='mapped_markdown' THEN
+     IF fid - ARRAY['source_id','kind','policy','mapping_digest','original_bytes','extracted_bytes']<>'{}'::jsonb
+       OR fid->>'policy' IS DISTINCT FROM 'rc2-md-heading-paragraph-map/1'
+       OR fid->>'mapping_digest' IS NULL OR fid->>'mapping_digest' !~ '^[0-9a-f]{64}$'
+       OR jsonb_typeof(fid->'original_bytes') IS DISTINCT FROM 'number'
+       OR jsonb_typeof(fid->'extracted_bytes') IS DISTINCT FROM 'number'
+       OR (fid->>'original_bytes')::integer IS DISTINCT FROM f.byte_length
+       OR f.byte_length NOT BETWEEN 1 AND 512 OR f.media_type<>'text/markdown'
+       OR (fid->>'extracted_bytes')::integer NOT BETWEEN 1 AND 511
+       OR f.byte_length-(fid->>'extracted_bytes')::integer NOT IN (1,2)
+       OR item->>'chunk_count' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'invalid mapped fidelity'; END IF;
+     SELECT value INTO STRICT declared FROM jsonb_array_elements(NEW.payload->'mapped_sources') WHERE value->>'source_id'=s.id::text;
+     IF declared - ARRAY['source_id','file_id','mapping']<>'{}'::jsonb
+       OR declared->>'file_id' IS DISTINCT FROM f.id::text
+       OR declared#>>'{mapping,source_sha256}' IS DISTINCT FROM f.sha256
+       OR declared#>'{mapping,source_bytes}' IS DISTINCT FROM fid->'original_bytes'
+       OR declared#>'{mapping,extracted_bytes}' IS DISTINCT FROM fid->'extracted_bytes'
+       OR declared#>>'{mapping,policy}' IS DISTINCT FROM fid->>'policy' THEN
+       RAISE EXCEPTION 'mapped source declaration mismatch'; END IF;
+   ELSE RAISE EXCEPTION 'unsupported source fidelity'; END IF;
    total:=0; expected:=0;
    FOR q IN SELECT value FROM jsonb_array_elements(NEW.payload->'quotes') WHERE value->>'source_id'=s.id::text LOOP
      IF q->>'file_id' IS DISTINCT FROM f.id::text OR q->>'sha256' IS DISTINCT FROM f.sha256
@@ -174,6 +205,24 @@ BEGIN
      AND ad.payload#>>'{context,attempt_id}'=NEW.attempt_id::text
      AND ad.payload#>>'{context,fence}'=NEW.fence::text
      AND ad.payload#>>'{context,purpose}'='document_embedding';
+ IF jsonb_array_length(NEW.payload->'mapped_sources')>0 THEN
+   IF to_regclass('platform_content_provider.g_manifest') IS NULL THEN RAISE EXCEPTION 'mapped manifest unavailable'; END IF;
+   EXECUTE 'SELECT payload FROM platform_content_provider.g_manifest WHERE platform_content_provider.g_ref(payload)=$1'
+     INTO STRICT manifest USING a->'source_manifest';
+   IF manifest->>'profile' IS DISTINCT FROM 'rc2-source-manifest/2'
+     OR manifest->'mapped_sources' IS DISTINCT FROM NEW.payload->'mapped_sources' THEN
+     RAISE EXCEPTION 'mapped declaration was not retained before dispatch'; END IF;
+   FOR fid IN SELECT value FROM jsonb_array_elements(NEW.payload->'fidelity') WHERE value->>'kind'='mapped_markdown' LOOP
+     SELECT value INTO STRICT declared FROM jsonb_array_elements(NEW.payload->'mapped_sources') WHERE value->>'source_id'=fid->>'source_id';
+     EXECUTE 'SELECT platform_content_provider.g_digest($1)' INTO mapping_sha USING declared->'mapping';
+     IF mapping_sha IS DISTINCT FROM fid->>'mapping_digest' THEN RAISE EXCEPTION 'mapped digest mismatch'; END IF;
+   END LOOP;
+ ELSIF to_regclass('platform_content_provider.g_manifest') IS NOT NULL THEN
+   EXECUTE 'SELECT payload FROM platform_content_provider.g_manifest WHERE platform_content_provider.g_ref(payload)=$1'
+     INTO manifest USING a->'source_manifest';
+   IF manifest->>'profile'='rc2-source-manifest/2' AND jsonb_array_length(manifest->'mapped_sources')>0 THEN
+     RAISE EXCEPTION 'mapped manifest cannot become exact fidelity'; END IF;
+ END IF;
  IF jsonb_array_length(a->'envelopes')<>jsonb_array_length(NEW.payload->'provider_completions')
    OR EXISTS(SELECT 1 FROM platform_content_provider.reservation r
      LEFT JOIN platform_content_provider.completion pc ON pc.reservation_id=r.id
@@ -214,6 +263,7 @@ BEGIN
   OR NEW.payload#>>'{report,source_digest}' IS DISTINCT FROM g.source_digest
   OR NEW.payload->>'configuration_digest' IS DISTINCT FROM g.configuration_digest
   OR NEW.payload#>'{report,quotes}' IS DISTINCT FROM v.payload->'quotes'
+  OR NEW.payload#>'{report,fidelity}' IS DISTINCT FROM v.payload->'fidelity'
   OR NEW.payload->'measurements' IS DISTINCT FROM v.payload->'measurements'
   OR NEW.payload->'provider_completions' IS DISTINCT FROM v.payload->'provider_completions'
   OR NEW.payload->>'mapping_digest' IS DISTINCT FROM v.payload->>'mapping_digest'

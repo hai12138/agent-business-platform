@@ -284,3 +284,14 @@ per-requirement confirmation of exact source quotations against one report diges
 Business revision. Only accepted immutable coverage projects into Business readiness. Old
 knowledge releases, bindings and completed instances remain unchanged. These are approved
 isolated implementation boundaries; no actual budget, release or engine admission is implied.
+
+
+## Approved bounded Markdown fidelity — 2026-11-01
+
+[Approved H](../tasks/CR-RAGFLOW-RC2-MARKDOWN-SOURCE-MAPPING-H-20261101.md) distinguishes
+unchanged exact-byte fidelity from the explicitly named bounded Markdown mapping. Both refer
+to the original immutable File. Mapped fidelity accounts for the only permitted structural
+LF omissions and never claims extraction bytes equal the original. Every source has its own
+closed fidelity value in the unpublished v2 report; one source's mapping cannot qualify another.
+Quotes retain original hashes and UTF-8 byte ranges. Fidelity and Human requirement coverage
+remain independent, and source-derived predictions do not constitute measured engine qualification.

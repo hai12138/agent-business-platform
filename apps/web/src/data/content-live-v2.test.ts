@@ -2,7 +2,7 @@ import {describe,it,expect,vi} from 'vitest';
 import {MemoryAccessToken} from './access';
 import {ContentLiveClient} from './content-live';
 import {ContentLiveV2Client,LIVE_V2_PENDING_KEY,readCapabilitiesV2,readCoverageReport,readReceiptV2,readBudgetOffer,validateTightening,type PendingV2} from './content-live-v2';
-import {actor,asset,generation,key,id,report,caps,pending,receipt,prepare,budgetOffer,processBudgetOffer} from '../../tests/fixtures/content-v2';
+import {actor,asset,generation,key,id,report,mappedReport,mappedHeading,mappedSource,caps,pending,receipt,prepare,budgetOffer,processBudgetOffer} from '../../tests/fixtures/content-v2';
 function storage(initial:Record<string,string>={}){const values=new Map(Object.entries(initial));return {getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);},values};}
 function deferred(){let resolve!:(value:unknown)=>void;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};}
 const human={subject_id:actor,subject_type:'human'};
@@ -103,5 +103,108 @@ describe('explicit source processing and verification',()=>{
   await expect(client.submit(asset,generation,{operation:'verify_process',expected_revision:3},id(51))).rejects.toThrow('待核实');
   await expect(new ContentLiveClient({request},new MemoryAccessToken(),saved).submit(asset,generation,{operation:'retrieve',query:'query',limit:1},id(52))).rejects.toThrow('待核实');
   request.mockResolvedValueOnce(human).mockResolvedValueOnce(receipt(p,'completed',{processing:{generation_id:generation,processing_state:'pending_verification',completion_id:null}}));await client.recover();expect(client.pending()).toBe(null);expect(request.mock.calls.some(call=>call[1]==='POST')).toBe(false);
+ });
+});
+
+
+describe('per-source exact and mapped fidelity',()=>{
+ it('keeps mapped original quotations literal and distinguishes the named mapping policy',()=>{
+  const value=readCoverageReport(mappedReport,asset,generation);
+  expect(value).toEqual(mappedReport);expect(value.fidelity[0].kind).toBe('mapped_markdown');
+  expect(value.quotes).toHaveLength(1);expect(value.quotes[0].text).toBe(mappedSource);
+  expect(value.quotes[0].start_byte).toBe(0);expect(value.quotes[0].end_byte).toBe(116);
+  expect(new TextEncoder().encode(value.quotes[0].text)).toHaveLength(116);
+ });
+ it('accepts a mixed-source report only when each quoted source has its own fidelity entry',()=>{
+  const second={...report.quotes[0],id:'6'.repeat(64),source_id:id(61),file_id:id(62)};
+  const value={...mappedReport,quotes:[...mappedReport.quotes,second],fidelity:[...mappedReport.fidelity,{source_id:second.source_id,kind:'exact_bytes'}]};
+  expect(readCoverageReport(value,asset,generation).fidelity).toHaveLength(2);
+  expect(()=>readCoverageReport({...value,fidelity:mappedReport.fidelity},asset,generation)).toThrow();
+ });
+ it.each([
+  undefined,[],[report.fidelity[0],report.fidelity[0]],
+  [{source_id:id(99),kind:'exact_bytes'}],[{...report.fidelity[0],policy:'rc2-md-heading-paragraph-map/1'}],
+  [{...report.fidelity[0],kind:['exact_bytes']}],[{...report.fidelity[0],kind:'normalized'}],
+  [{...mappedReport.fidelity[0],policy:'other'}],[{...mappedReport.fidelity[0],mapping_digest:'broken'}],
+  [{...mappedReport.fidelity[0],original_bytes:514,extracted_bytes:512}],
+  [{...mappedReport.fidelity[0],original_bytes:116,extracted_bytes:116}],
+  [{...mappedReport.fidelity[0],original_bytes:116,extracted_bytes:112}],
+  [{...mappedReport.fidelity[0],original_bytes:1,extracted_bytes:0}],
+  [{...mappedReport.fidelity[0],original_bytes:NaN}],
+  [{...mappedReport.fidelity[0],original_bytes:115.5}],
+  [{...mappedReport.fidelity[0],extra:true}],
+ ])('rejects absent, ambiguous or malformed fidelity %#',fidelity=>expect(()=>readCoverageReport({...mappedReport,fidelity},asset,generation)).toThrow());
+ it('rejects an original quote extending beyond the mapped original byte count',()=>{
+  expect(()=>readCoverageReport({...mappedReport,fidelity:[{...mappedReport.fidelity[0],original_bytes:10,extracted_bytes:8}]},asset,generation)).toThrow();
+ });
+ it('retains the pending receipt lock when a report omits one source fidelity',async()=>{
+  const saved=storage({[LIVE_V2_PENDING_KEY]:JSON.stringify([pending])});
+  const request=vi.fn().mockResolvedValueOnce(human).mockResolvedValueOnce(receipt(pending,'completed',{report:{...report,fidelity:[]}}));
+  const client=new ContentLiveV2Client({request},new MemoryAccessToken(),saved);
+  await expect(client.recover()).rejects.toThrow();expect(client.pending()).toEqual(pending);
+  expect(request.mock.calls.some(call=>call[1]==='POST')).toBe(false);
+ });
+});
+
+
+describe('source identity stays exact across multiple quotations',()=>{
+ it.each([{file_id:id(65)},{sha256:'5'.repeat(64)}])('rejects inconsistent identity in one source %#',change=>{
+  const valid=partitionedMappedReport();expect(readCoverageReport(valid,asset,generation)).toEqual(valid);
+  const quotes=[valid.quotes[0],{...valid.quotes[1],...change}];
+  expect(()=>readCoverageReport({...valid,quotes},asset,generation)).toThrow();
+ });
+ it.each([{file_id:id(65)},{sha256:'5'.repeat(64)}])('keeps the original pending command locked on inconsistent source identity %#',async change=>{
+  const saved=storage({[LIVE_V2_PENDING_KEY]:JSON.stringify([pending])});
+  const valid=partitionedMappedReport();expect(readCoverageReport(valid,asset,generation)).toEqual(valid);
+  const malformed={...valid,quotes:[valid.quotes[0],{...valid.quotes[1],...change}]};
+  const request=vi.fn().mockResolvedValueOnce(human).mockResolvedValueOnce(receipt(pending,'completed',{report:malformed}));
+  const client=new ContentLiveV2Client({request},new MemoryAccessToken(),saved);
+  await expect(client.recover()).rejects.toThrow();expect(client.pending()).toEqual(pending);
+  expect(request.mock.calls.some(call=>call[1]==='POST')).toBe(false);
+ });
+});
+
+
+function partitionedMappedReport(){
+ const heading=mappedHeading+'\n\n',boundary=new TextEncoder().encode(heading).byteLength;
+ return {...mappedReport,quotes:[
+  {...mappedReport.quotes[0],text:heading,end_byte:boundary},
+  {...mappedReport.quotes[0],id:'6'.repeat(64),text:mappedSource.slice(heading.length),start_byte:boundary},
+ ]};
+}
+const partitionDefects=['gap','reordered','truncated','overlap','nonzero_start'] as const;
+function malformedPartition(change:typeof partitionDefects[number]){
+ const value=partitionedMappedReport(),[heading,paragraph]=value.quotes;
+ if(change==='gap'){heading.text=heading.text.slice(0,-1);heading.end_byte-=1;}
+ else if(change==='reordered')value.quotes.reverse();
+ else if(change==='truncated'){paragraph.text=paragraph.text.slice(0,-1);paragraph.end_byte-=1;}
+ else if(change==='overlap'){paragraph.start_byte-=1;paragraph.end_byte-=1;}
+ else{heading.start_byte+=1;heading.end_byte+=1;}
+ return value;
+}
+describe('complete ordered original-byte quote partitions',()=>{
+ it('accepts a complete multibyte partition without dropping structural separators',()=>{
+  const value=partitionedMappedReport();expect(readCoverageReport(value,asset,generation)).toEqual(value);
+  expect(value.quotes.map(quote=>quote.text).join('')).toBe(mappedSource);
+  expect(value.quotes[0].end_byte).toBe(value.quotes[1].start_byte);expect(value.quotes[1].end_byte).toBe(116);
+ });
+ it('tracks offsets independently when valid quotes from distinct sources are interleaved',()=>{
+  const value=partitionedMappedReport(),second={...report.quotes[0],id:'5'.repeat(64),source_id:id(61),file_id:id(62)};
+  const mixed={...value,quotes:[value.quotes[0],second,value.quotes[1]],fidelity:[...value.fidelity,{source_id:second.source_id,kind:'exact_bytes' as const}]};
+  expect(readCoverageReport(mixed,asset,generation)).toEqual(mixed);
+ });
+ it.each(partitionDefects)('rejects a %s original-byte partition',change=>{
+  const valid=partitionedMappedReport();expect(readCoverageReport(valid,asset,generation)).toEqual(valid);
+  const value=malformedPartition(change);expect(()=>readCoverageReport(value,asset,generation)).toThrow();
+  if(change!=='truncated')expect(()=>readCoverageReport({...value,fidelity:[{source_id:value.quotes[0].source_id,kind:'exact_bytes'}]},asset,generation)).toThrow();
+ });
+ it.each(partitionDefects)('keeps the original pending command locked after a %s report receipt',async change=>{
+  const saved=storage({[LIVE_V2_PENDING_KEY]:JSON.stringify([pending])});
+  const request=vi.fn().mockResolvedValueOnce(human).mockResolvedValueOnce(receipt(pending,'completed',{report:malformedPartition(change)}));
+  const client=new ContentLiveV2Client({request},new MemoryAccessToken(),saved);
+  await expect(client.recover()).rejects.toThrow();expect(client.pending()).toEqual(pending);
+  expect(JSON.parse(saved.getItem(LIVE_V2_PENDING_KEY)!)).toEqual([pending]);
+  request.mockResolvedValue(human);await expect(client.submit(asset,generation,prepare,id(79))).rejects.toThrow();
+  expect(client.pending()).toEqual(pending);expect(request.mock.calls.some(call=>call[1]==='POST')).toBe(false);
  });
 });

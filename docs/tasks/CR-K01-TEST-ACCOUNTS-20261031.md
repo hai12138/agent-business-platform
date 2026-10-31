@@ -132,3 +132,28 @@ Human 在正常 Keycloak 页面接管设置和登录；不再索取现成账号�
 本 CR 不批准数据库/realm 重建、任何真实密钥读取、模拟身份、跨用户模型授权、DSH 地址例外、
 新产品代码、PROD 或旧 S 重试。本补充已批准，但当前 master 管理登录尚待恢复；任何未知回执、主体歧义、授权超出清单、
 安全配置差异均停止相应动作，不以创建成功声称多人员闭环完成。
+
+
+## Console creation sequencing supplement — 2026-11-01 (APPROVED)
+
+The current normal Admin Console has no enabled/disabled input when creating a user.
+The exact official 26.7.4 [CreateUser source](https://raw.githubusercontent.com/keycloak/keycloak/26.7.4/js/apps/admin-ui/src/user/CreateUser.tsx)
+sets `enabled: true` in the create request. The approved initial-disabled order therefore
+cannot be performed through this visible form. No account has been created by this discovery.
+The manual realm default roles, including inherited roles, were read normally: only the default
+composite, offline_access, uma_authorization and account self-management/profile roles were
+present; no realm-management/client administrator role. The default-group list is empty.
+The full current user list and a `test-workorder-` prefix search show no proposed-name collision.
+
+Human approved this exact adjustment with “批准这个顺序调整”. After verifying the recovered original administrator,
+create each of the same three exact usernames through the normal console with no credentials,
+required actions, email, personal names or groups; immediately disable that exact returned user
+through its Details switch and verify disabled before creating the next. Stop on an unknown
+create/disable outcome and read the exact username/ID rather than resend. No password, identity
+binding, platform assignment or login is performed during the enabled-without-credential interval.
+Then continue the already-approved disabled binding and Human password/login sequence unchanged.
+No default role, realm policy, authentication flow or existing account changes are proposed.
+
+The explicit sequencing decision supersedes only the initial-disabled ordering. The alternative
+remains a Human-operated public Admin REST create with `enabled:false`;
+agent tools will not extract the administrator's bearer token or credentials to do it.

@@ -13,18 +13,20 @@ their earlier scopes. The historical failed S remains failed and must not be ret
 The original same-path Business/Agent acceptance is retained at c700a41. Repaired Runtime
 withdraw/cancel, uncertain model confirmation and independent knowledge drafts have browser
 and Human visual evidence. Current isolated API and Web extensions are checkpointed locally,
-including 9e54a4f for rc2/D1/provider accounting and df3826f for the recoverable knowledge UI.
+including 9e54a4f for rc2/D1/provider accounting, 1a85f1e for source processing/report UI,
+and c8c1e25 for governed workloads and confirmed publication. Exact scoped test counts and
+the failed broad fixture grouping are retained in the active execution record.
 Proposal migrations remain unregistered; these extensions have not been activated in manual
 TEST. Existing knowledge publication, completed instances, profiles and dependency facts remain.
 
 K01 A–D and the exact three-account/role supplement are approved; new accounts and test grants
-are to be retained for retesting. None has been created: the Human has no usable master admin
-password. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
-was explicitly approved on 2026-11-01; the reviewed Human-TTY operation is ready, not yet executed.
+are to be retained for retesting. None has been created; original-admin independent login is
+pending after password recovery. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
+was explicitly approved on 2026-11-01; v2 completed once with backup/isolated restore, verified bootstrap and retained-node health. Temporary management login is now verified and Human saved the original admin password; its independent login and temporary-account removal remain pending. The recovery must not be repeated.
 rc2 A–E/D1/F passed their recorded isolated checks. The Human also approved
 [workload/coverage G1–G3](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md)
 implementation and owned isolated validation on 2026-11-01. Actual issuer/network/engine and
-retained activation evidence are pending. K01 and aggregate GATE-DEP-01 remain incomplete.
+retained activation evidence are pending. H bounded Markdown mapping was also approved for implementation and isolated validation; actual qualification remains pending. K01 and aggregate GATE-DEP-01 remain incomplete.
 
 The Human allowed the bounded exact-candidate LiteLLM synthetic experiment without the proposed
 static-before-execution gate. Both architecture runs passed the defined synthetic checks; the
@@ -434,20 +436,24 @@ the default launch configuration the main product chain does not run end to end:
 This status file intentionally excludes computer names, personal filesystem paths, private email addresses, internal network details, credentials, and internal design material.
 
 
-### 2026-11-01 retained identity recovery and G UI verification
+### 2026-11-01 retained identity recovery and G/H verification
 
-The approved data-preserving Keycloak recovery now executed successfully through the Human's
-private terminal: backup, isolated restore, one bootstrap and same-node restart all passed.
-Web/API/realm discovery returned 200 and the localhost issuer matched. The first runner's
-preflight-only failure remains recorded; the corrected runner passed independent 22-case
-synthetic review before execution. Temporary-admin login, original-admin recovery/cleanup
-and the three ordinary TEST accounts remain pending Human password steps.
+The approved data-preserving Keycloak recovery executed through the Human's private terminal:
+backup, isolated restore, one bootstrap and same-node restart passed. Web/API/realm discovery
+returned 200 and the localhost issuer matched. The first runner's preflight-only failure remains
+recorded; v2 passed independent 22-case synthetic review before execution. Temporary-admin login
+is verified and Human saved the original administrator password. The temporary session was signed
+out; independent original-admin login, temporary-account removal and the three ordinary TEST
+accounts remain pending. The Human approved immediate post-create disable for each credential-free
+test user because the fixed console creates users enabled; no account has yet been created.
 
-The final G v2 source-processing/report UI passed 221 Web files / 3734 tests, strict typecheck,
-zero-warning ESLint and build. Browser synthetic tests passed processing → verification →
-retrieval → per-requirement coverage → publication, plus 390px lost-response/404 receipt recovery
-without repeat processing. New Human visual approval is pending. G API/owned PostgreSQL
-validation continues; no G code or proposal SQL has been loaded into retained TEST. The same
-Markdown source exposes an exact-byte/parser conflict, documented in the proposed H format
-policy. It has not been silently normalized. K01 and GATE-DEP-01 remain open; original passed
-Agent/Business and withdrawal/cancellation evidence remains preserved.
+G v2 source-processing/report UI passed 221 Web files / 3734 tests and its Human visual review.
+G API and owned PostgreSQL validation are checkpointed at c8c1e25; exact split-run counts and the
+failed broad fixture grouping remain in the active execution record. Approved H adds an explicit
+bounded Markdown mapping while retaining original File quotes and unchanged exact-byte validation.
+The final H Web snapshot passed 221 files / 3773 tests, typecheck, lint and build. Its full-original
+desktop and 390px synthetic reports passed browser checks and Human visual review. H isolated
+mapping/provider/publication checks also passed with exact source manifests; the active execution
+record owns their scoped counts. No G/H code or proposal SQL has been loaded into retained TEST,
+and no actual engine/model call is evidenced by these synthetic checks. K01 and GATE-DEP-01 remain
+open; original passed Agent/Business and withdrawal/cancellation evidence remains preserved.

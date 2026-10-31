@@ -199,3 +199,141 @@ def test_process_budget_digest_binds_semantic_command_and_excludes_tightening_on
     )
     with pytest.raises(ValidationError):
         ProcessLive.model_validate(payload | {"qualification": "forged"})
+
+
+def fidelity_report(fidelity=None):
+    from datetime import UTC, datetime
+
+    from agent_platform_api.content.live_publication_domain import ValidationReport
+
+    original = quote("# Original\n\nParagraph\n")
+    original["start_byte"] = 0
+    original["end_byte"] = len(original["text"].encode())
+    original["id"] = digest({k: v for k, v in original.items() if k != "id"})
+    return ValidationReport(
+        id=uuid4(),
+        digest="a" * 64,
+        asset_id=uuid4(),
+        generation_id=uuid4(),
+        source_revision=1,
+        source_digest="b" * 64,
+        business_id=uuid4(),
+        business_name="Synthetic",
+        business_revision=1,
+        requirements=({"id": uuid4(), "description": "Original coverage"},),
+        quotes=(original,),
+        fidelity=({"source_id": original["source_id"], "kind": "exact_bytes"},)
+        if fidelity is None
+        else fidelity,
+        created_at=datetime.now(UTC),
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"kind": "approximate"},
+        {"policy": "unqualified"},
+        {"extra": True},
+        {"original_bytes": True},
+        {"extracted_bytes": "19"},
+        {"original_bytes": 513},
+        {"extracted_bytes": 0},
+        {"extracted_bytes": 18},
+    ],
+)
+def test_mapped_fidelity_is_closed_and_only_omits_declared_separators(change):
+    from agent_platform_api.content.live_publication_domain import MappedSourceFidelity
+
+    value = {
+        "source_id": uuid4(),
+        "kind": "mapped_markdown",
+        "policy": "rc2-md-heading-paragraph-map/1",
+        "mapping_digest": "c" * 64,
+        "original_bytes": 21,
+        "extracted_bytes": 19,
+    }
+    assert MappedSourceFidelity.model_validate(value).original_bytes == 21
+    with pytest.raises(ValidationError):
+        MappedSourceFidelity.model_validate(value | change)
+
+
+@pytest.mark.parametrize("change", ["missing", "empty", "duplicate", "foreign", "exact_extra"])
+def test_report_requires_unique_fidelity_for_each_original_source(change):
+    from agent_platform_api.content.live_publication_domain import ValidationReport
+
+    value = fidelity_report().model_dump(mode="json")
+    if change == "missing":
+        del value["fidelity"]
+    elif change == "empty":
+        value["fidelity"] = []
+    elif change == "duplicate":
+        value["fidelity"] *= 2
+    elif change == "foreign":
+        value["fidelity"][0]["source_id"] = str(uuid4())
+    else:
+        value["fidelity"][0]["policy"] = "rc2-md-heading-paragraph-map/1"
+    with pytest.raises(ValidationError):
+        ValidationReport.model_validate(value)
+
+
+def test_report_digest_includes_fidelity_discriminator_and_mapping():
+    from agent_platform_api.content.configuration import ExactConfigurationReference
+    from agent_platform_api.content.live_publication_domain import ReportRecord, SourceMeasurement
+
+    report = fidelity_report()
+    ref = ExactConfigurationReference(id=uuid4(), revision=1, sha256="d" * 64)
+    original = report.quotes[0]
+    body = {
+        "report": report,
+        "command_id": uuid4(),
+        "actor_id": uuid4(),
+        "trace_id": uuid4(),
+        "configuration_digest": "c" * 64,
+        "mapping_digest": "d" * 64,
+        "business_digest": "e" * 64,
+        "completion": ref,
+        "qualification": ref,
+        "measurements": (
+            {
+                "source_id": original.source_id,
+                "file_id": original.file_id,
+                "sha256": original.sha256,
+                "media_type": "text/markdown",
+                "readback_digest": "f" * 64,
+                "comparison_digest": "0" * 64,
+                "chunk_count": 1,
+            },
+        ),
+        "provider_completions": (ref,),
+    }
+    body["measurements"] = tuple(SourceMeasurement.model_validate(v) for v in body["measurements"])
+    unsigned = ReportRecord.model_construct(**body)
+    body["report"] = report.model_copy(update={"digest": unsigned.calculated_digest()})
+    signed = ReportRecord.model_validate(body)
+    value = signed.model_dump(mode="json")
+    value["report"]["fidelity"][0] = {
+        "source_id": str(original.source_id),
+        "kind": "mapped_markdown",
+        "policy": "rc2-md-heading-paragraph-map/1",
+        "mapping_digest": "2" * 64,
+        "original_bytes": 22,
+        "extracted_bytes": 20,
+    }
+    with pytest.raises(ValidationError, match="invalid_validation_report_digest"):
+        ReportRecord.model_validate(value)
+
+
+@pytest.mark.parametrize("field", ["file_id", "sha256"])
+def test_report_cannot_share_one_fidelity_for_conflicting_file_identity(field):
+    from agent_platform_api.content.live_publication_domain import ValidationReport
+
+    value = fidelity_report().model_dump(mode="json")
+    second = value["quotes"][0].copy()
+    second["start_byte"] = second["end_byte"]
+    second["end_byte"] += len(second["text"].encode())
+    second[field] = str(uuid4()) if field == "file_id" else "9" * 64
+    second["id"] = digest({k: v for k, v in second.items() if k != "id"})
+    value["quotes"].append(second)
+    with pytest.raises(ValidationError, match="publication_source_identity_mismatch"):
+        ValidationReport.model_validate(value)
