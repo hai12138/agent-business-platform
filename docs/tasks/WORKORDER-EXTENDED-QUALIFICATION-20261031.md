@@ -837,3 +837,36 @@ external-key recovery, retained SQL installation/activation, actual engine/provi
 K01 or GATE-DEP-01 completion. Any retained installation still needs its exact separately reviewed
 operation and current-state checks; after new facts exist, compatibility shutdown preserves them
 and never runs an empty-only down migration or restores an older database to erase history.
+
+
+## Fixed-candidate resource preparation v4 — 2026-11-01
+
+The proposed F4 execution package was tightened after a read-only capacity observation showed
+that v3 could not fit: Docker VM 7934.10 MiB, reported existing aggregate 4360.82 MiB, versus
+a proposed 7680 MiB peak. No candidate was started, existing service stopped or VM resized.
+The separate v4 package retains all six image pins and byte-identical protocol, broker and
+network-observation scripts, source bytes, three embedding envelopes and unknown/no-retry rules.
+
+The new maximum is 2560 MiB across at most nine simultaneous roles, eleven sequential roles.
+Existing source-supported MySQL buffer, Elasticsearch heap and Kvrocks cache/buffer parameters
+were reduced. Only new RAG roles use CPU 0 affinity, with exact inspect and pre-native-exec kernel
+mask checks; original tokenizer initialization remains. The selected Go runtime source supports
+affinity-based CPU counts, but actual RSS/startup/source-to-binary correspondence remain unproven.
+
+Before first create, current aggregate Docker statistics must show at least 1024 MiB nominal
+headroom after the proposed peak. Empty statistics and insufficient headroom refuse with zero
+creates. Historical arithmetic leaves **1013.28 MiB**, below that threshold; it is not rounded up
+or presented as a runnable observation. Reported working-set arithmetic excludes VM/kernel/cache
+overhead and future growth. No old-service stop, resize or lower threshold is implied.
+
+Preparation passes **21 pure methods**, Ruff/format, six Python syntax checks and ten generated
+startup scripts plus one affinity shell check. Independent review found and fixed an empty-stats
+case that could otherwise count missing observations as zero usage; the prior review package is
+retained. A second independent review confirmed the final hashes and bounded resource changes.
+No actual candidate startup, parsing, retrieval, engine/model call or target write occurred.
+
+Final `prepared-v4/reviewed-inputs.json` SHA-256:
+`f92e3ab2e78ad350684010c7719f41cb86b8f8edc45b38927d6b3877f0e05722`.
+The existing [F4 proposal](CR-RAGFLOW-RC2-G2-ISOLATED-EXECUTION-F4-20261101.md) now points to this
+package, under the same still-pending decision; it is not a new approval item. All 68 applicable
+High/Critical findings remain OPEN. K01 and aggregate GATE-DEP-01 remain incomplete.
