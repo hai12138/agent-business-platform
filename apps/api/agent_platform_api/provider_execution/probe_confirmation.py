@@ -87,7 +87,7 @@ class ConnectionProbePolicy(Definition):
             raise ValueError("connection_probe_policy_invalid")
         return self
 
-    def price_valid_until(self):
+    def price_valid_until(self) -> datetime:
         options = self.deepseek if self.deepseek is not None else self.embedding
         assert options is not None
         return options.price_valid_until
@@ -98,9 +98,10 @@ class ConnectionProbePolicy(Definition):
 
     def supports(self, record: MetadataRecord) -> bool:
         config = record.configuration
+        if not isinstance(config, ModelConfiguration):
+            return False
         common = (
-            isinstance(config, ModelConfiguration)
-            and not record.disabled
+            not record.disabled
             and config.environment == "TEST"
             and config.location == "cloud"
             and config.provider == self.provider_name
@@ -165,8 +166,10 @@ def make_offer(
     model_policy: MetadataRecord,
 ) -> ConnectionProbeOffer:
     now = datetime.now(UTC)
+    config = record.configuration
     if (
-        not policy.supports(record)
+        not isinstance(config, ModelConfiguration)
+        or not policy.supports(record)
         or record.id != binding.registry_id
         or record.revision != binding.registry_revision
         or binding.revoked
@@ -187,12 +190,12 @@ def make_offer(
         operator_policy_hash=snapshot_hash(policy.model_dump(mode="json")),
         protocol=policy.protocol,
         endpoint=(
-            dashscope_operation_endpoint(record.configuration.endpoint, record.configuration.type)
+            dashscope_operation_endpoint(config.endpoint, config.type)
             if policy.protocol == "dashscope-compatible/1"
             else policy.endpoint
         ),
         model_id=(
-            record.configuration.model_id
+            config.model_id
             if policy.protocol == "dashscope-compatible/1"
             else policy.qualified_model()
         ),
