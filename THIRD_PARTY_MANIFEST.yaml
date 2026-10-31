@@ -138,10 +138,14 @@ components:
 
   - name: RAGFlow
     status: candidate_pin
-    version: null
-    commit: null
-    artifact_hash: null
-    license: unverified_in_s0
-    evidence: none
+    version: v1.0.0-rc2
+    commit: ac29b4b29928ca65d3efca19b6cfae3f86069b81
+    artifact_hash: sha256:2fc19b4c8bbb589e6ea2debd641e1e83a92ad5f9b398c121d46c9f56f296ba6e
+    license: Apache-2.0 source file only; transitive closure unverified
+    evidence: docs/tasks/RAGFLOW-V1-RC2-SELECTION-20261029.md
     constraints:
-      - Not approved for consumption until an exact pin and validation evidence exist.
+      - Qualification target selected 2026-10-29. Not approved for consumption until GATE-DEP-01 passes.
+      - artifact_hash is the official tag index. linux/arm64 manifest sha256:f76da80539ff47ec999b03a5f45e131c93d2c77dea875df6e6a277a48d7572f5. linux/amd64 manifest sha256:141670c7d25b4421f6378152e583a0fe7e5280ed750c42f7507759192d0dad82.
+      - Source LICENSE at this commit is Apache-2.0, SHA-256 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4. That file is not a whole-stack license conclusion.
+      - The existing platform codec remains the v0.27.2 public wire and is not an rc2 client.
+      - Do not install this image into the current TEST stack from this selection record.

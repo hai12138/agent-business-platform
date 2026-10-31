@@ -18,7 +18,7 @@ digests are authoritative in `THIRD_PARTY_MANIFEST.yaml`, lockfiles and `infra/i
 | Workflow | Flowable + bpmn-js | `WorkflowEngineAdapter`; public interfaces only; visible bpmn.io attribution |
 | Agent runtime | DSH behind DSH Gateway | Structured platform wire contract; no DSH Core modification/private type leakage |
 | Model gateway | LiteLLM candidate | Non-consumable until exact pin and integration validation |
-| Knowledge/RAG | RAGFlow candidate | Non-consumable until exact pin and integration validation |
+| Knowledge/RAG | RAGFlow v1.0.0-rc2 candidate | Selected qualification target; non-consumable until GATE-DEP-01 |
 | Authentication/federation | Keycloak | OIDC/Admin interfaces; Platform User remains platform-owned |
 | Authorization | Casbin/PyCasbin | Behind platform `AuthorizationService`; policy is not domain ownership |
 

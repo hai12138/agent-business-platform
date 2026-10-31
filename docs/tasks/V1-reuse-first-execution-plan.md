@@ -76,9 +76,16 @@ NOT_PASSED and Gate B NOT_STARTED. No S6 content acceptance exists.
 
 ## Knowledge route correction and preserved C0 work
 
-**Decision:** use **RAGFlow v0.27.2** as the first release qualification target for the
-existing RAGFlow direction, not `latest` or the 1.0 release candidate. This is an owner
-selection for validation, not a promoted image. Reuse parsing/chunking/index/retrieval through supported public
+**Decision (superseded 2026-10-29):** the earlier qualification target was RAGFlow v0.27.2,
+not `latest` and not the 1.0 release candidate.
+
+**Decision:** the qualification target is now official **RAGFlow v1.0.0-rc2**, commit
+`ac29b4b29928ca65d3efca19b6cfae3f86069b81`, tag index digest
+`sha256:2fc19b4c8bbb589e6ea2debd641e1e83a92ad5f9b398c121d46c9f56f296ba6e`. The linux/arm64
+child is `sha256:f76da80539ff47ec999b03a5f45e131c93d2c77dea875df6e6a277a48d7572f5`. This is
+an owner selection for validation, not a promoted image. The existing v0.27.2 public codec
+is not the rc2 adapter. See
+[the selection record](RAGFLOW-V1-RC2-SELECTION-20261029.md). Reuse parsing/chunking/index/retrieval through supported public
 interfaces once an exact snapshot passes GATE-DEP-01. Platform code owns File/Attachment/
 Knowledge identities, current Human and Business permissions, exact version mappings,
 publication, binding, receipts, audit and UI. Engine-private schemas/DTOs never become
@@ -130,7 +137,7 @@ documentation does not prove behavior of a pinned release.
 
 | ID / remaining area | Selected reuse direction; version/status | Official source and license facts / outstanding check |
 | --- | --- | --- |
-| R01 Knowledge parsing/chunk/index/retrieval, C1/C2 | **Direction: RAGFlow v0.27.2 qualification target**, existing `candidate_pin`; full commit/image digest and consumption pending. Tika is fallback research only for a demonstrated parser gap. | [Pinned README](https://github.com/infiniflow/ragflow/blob/v0.27.2/README.md) and [pinned LICENSE](https://raw.githubusercontent.com/infiniflow/ragflow/v0.27.2/LICENSE) read: Apache-2.0 source; full artifact/transitive closure unverified. [Tika](https://tika.apache.org/) read; exact release/license/transitives not qualified. |
+| R01 Knowledge parsing/chunk/index/retrieval, C1/C2 | **Direction: RAGFlow v1.0.0-rc2 qualification target**, existing `candidate_pin`; commit and image digests recorded 2026-10-29; consumption pending. The v0.27.2 direction is superseded. Tika is fallback research only for a demonstrated parser gap. | Official tag `v1.0.0-rc2` commit `ac29b4b29928ca65d3efca19b6cfae3f86069b81`. Tag index `sha256:2fc19b4c8bbb589e6ea2debd641e1e83a92ad5f9b398c121d46c9f56f296ba6e`; linux/arm64 `sha256:f76da80539ff47ec999b03a5f45e131c93d2c77dea875df6e6a277a48d7572f5`. Source LICENSE at that commit is Apache-2.0; transitive closure unverified. |
 | R02 Embedding/reranker/OCR/model artifacts | **Research: models supported by the selected RAGFlow snapshot and approved gateway/provider**, exact model/version/license pending. No invented BGE/DeepSeek compatibility. | R01 official model configuration is capability evidence only. Provider endpoint terms, model weight license, hashes, quality, CPU/GPU/RAM and outbound data need actual selection; no calls/downloads approved by this plan. |
 | R03 File/Attachment, Knowledge publication/bindings, retention | **Direction: existing PostgreSQL/Psycopg platform storage plus R01 engine-owned derived storage**, PG 16.15-alpine3.24 / Psycopg 3.3.6 frozen. No new blob store selected. | [PG 16](https://www.postgresql.org/docs/16/) and repository image/driver locks; PostgreSQL / LGPL-3.0-only respectively per inventory. Larger file retention/streaming profile and engine storage ownership pending; do not assume PG is final unlimited blob storage. |
 | R04 Model gateway/protocol/usage, C6 | **Direction: LiteLLM OSS gateway**, existing `candidate_pin`, consumable version/commit/image pending. Preserve paused provider drafts. | [Official docs](https://docs.litellm.ai/docs/) describe unified calls, routing and cost tracking. [License](https://github.com/BerriAI/litellm/blob/main/LICENSE) distinguishes MIT content from `enterprise/`; needed features and exact bundle must be checked. No blanket all-MIT claim. |
@@ -151,15 +158,19 @@ documentation does not prove behavior of a pinned release.
 | R19 Integration/browser/security/performance/accessibility acceptance | **Direction: existing pytest/Vitest/browser harness and official browser automation**, frozen test locks; existing isolated Playwright source evidence must be qualified for delivery tooling. New load/a11y tools only on measured gap. | pytest 9.1.1 / Vitest 5.0.1 per inventory, MIT; browser/tool licenses and exact binary from retained harness evidence, not guessed. Reuse assertions/scenarios; transport doubles cannot satisfy real integration. |
 | R20 Three-business/final human handoff | **Direction: existing dynamic platform and R19 test tools**, no new engine/component/version. | V1 DoD and frozen UI/Figma. Independent owner supplies the third unknown Business only after Core freeze; human visual/security/operations owners sign actual evidence. No invented blind-test template. |
 
-R01 qualification update: source commit and public image digest are now measured;
-see the executed checkpoint for exact values. Upstream Compose actually uses Valkey
-and PGSTY Silo under its `redis`/`minio` service names. Dependency/license/source-image
-provenance/security/capacity gates remain open; the register's direction is unchanged.
+R01 qualification update: the earlier v0.27.2 source commit and public image digest were
+measured; see the executed checkpoint for those historical values. Upstream Compose at that
+snapshot uses Valkey and PGSTY Silo under its `redis`/`minio` service names.
+Dependency/license/source-image provenance/security/capacity gates remain open. The current
+qualification target is v1.0.0-rc2, recorded above; that selection does not close these gates.
 
 Upstream sources establish research facts, not approved manifests. RAGFlow's
 [1.0.0-rc1 release notes](https://github.com/infiniflow/ragflow/releases/tag/v1.0.0-rc1)
 describe an irreversible 0.27.2 data upgrade and missing Team/Me permission support.
-Do not use that RC or mix its Go architecture with 0.27.2 public API assumptions.
+The 2026-10-29 selection replaces that exclusion for **v1.0.0-rc2 only**. Its release notes
+say rc1 data can be upgraded directly, Team/Me sharing is added, and an arm64 image exists.
+Those notes do not prove public-API compatibility with the v0.27.2 codec. Do not mix the
+two wires.
 LiteLLM's latest-release API reports v1.104.0, but recency is not
 selection evidence. Neither observed upstream release has been installed or promoted.
 Sources: [RAGFlow releases](https://github.com/infiniflow/ragflow/releases),
