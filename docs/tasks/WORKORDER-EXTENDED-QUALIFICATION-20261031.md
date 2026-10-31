@@ -802,3 +802,38 @@ Two narrow proposals now make the next affected steps reviewable:
 Both proposals are pending, not silently approved by broad terminal authorization or elapsed time.
 The original same-Business/Agent eight-turn acceptance, later withdraw/cancel and Human visual
 passes remain unchanged; they are not repeated or promoted to multi-Human K01 or real rc2 evidence.
+
+
+## Captured retained-snapshot four-proposal rehearsal — 2026-11-01
+
+The next owned rehearsal passed on one new PostgreSQL 16.15 clone, reusing the verified opaque
+archives. It did not connect to retained TEST, create a new dump or run the 74-entry fresh
+installer. The eight proposal SQL files remained exactly the reviewed H `10a1cab` bytes.
+
+Four up files committed in one transaction with immediate constraints. A separate connection
+observed exactly **219 tables**, including **35 empty additions**, while preserving all
+**4,713 original canonical entries** and their multiplicities across the 17 categories. The
+four down files then committed in reverse dependency order in one transaction. All 17 original
+fingerprints, server version, table count and role count matched the captured source again.
+The exact new clone was removed; the original archives and prepared inputs remained unchanged.
+Independent read-only review confirmed these comparisons without opening archive contents.
+
+Preparation passed 37 focused pure tests, Ruff, format, compile and complete independent review.
+An initial shell invocation named an absent interpreter in the source worktree and exited 127
+before starting the script. The actual single SQL rehearsal used the existing workspace Python
+3.12.7 environment; no SQL attempt was retried. No product code or SQL was changed in this step.
+
+Private result: `proposal-rehearsal-90e8ce5aca074e268e46b129/outcome.json`, SHA-256
+`3221da0b85a9c0e99d25378e033ced35adfd6f79a3e6ba5dbcc576a3b1af1d32`;
+cleanup SHA `08690264af3fc16e33d3a91ee4faa90443a630a251e9a3759e822b92071b78d1`;
+after-down fingerprint SHA
+`6a7ada43c34d87d85411a7ca717976cebbd13d800828af47221f9b8f22b6bae8`.
+The prepared manifest is
+`48801856be33cb8adfa9b79dc59e038c1ba569bd3587555262d0e93fa9930ef6`.
+
+This is **PASS_WITH_LIMITATIONS for empty-proposal installation/removal against that captured
+snapshot**. It does not prove nonempty-history rollback, current-source quiescence, password or
+external-key recovery, retained SQL installation/activation, actual engine/provider behavior,
+K01 or GATE-DEP-01 completion. Any retained installation still needs its exact separately reviewed
+operation and current-state checks; after new facts exist, compatibility shutdown preserves them
+and never runs an empty-only down migration or restores an older database to erase history.

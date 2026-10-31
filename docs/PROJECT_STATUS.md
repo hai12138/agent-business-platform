@@ -484,3 +484,14 @@ Original-admin and business login remain unverified after the reported spinning 
 three-account K01 identity/grant has been created. Concrete F4 isolated-engine and bounded manual
 binding-UI proposals are pending. The active extended task owns evidence hashes and limitations;
 K01, actual rc2 integration and aggregate GATE-DEP-01 remain open.
+
+
+### 2026-11-01 captured-snapshot proposal upgrade and rollback
+
+A separate owned clone now passes the four-proposal transaction rehearsal against the captured
+actual platform snapshot: 184 original tables become 219, all 35 additions are empty, and all
+4,713 original canonical projection entries remain. Reverse-order down commits restore all
+17 original fingerprints. The exact clone was removed; no retained source connection, new dump,
+fresh installer, retained DDL or activation occurred. This closes the bounded empty-proposal
+rehearsal evidence, not nonempty-history rollback or current TEST deployment. The active task
+records the exact inputs, result hashes and preserved limitations.
