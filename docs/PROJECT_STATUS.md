@@ -1,8 +1,39 @@
 # Project Status
 
-Current stop checkpoint (2026-10-27): Human requested that the current situation be merged into the task cards and work end. The separately approved additional S run remains `FAIL`, with zero public GETs. The corrected read-only diagnostic identified the Flowable empty port-list representation. The authorized failure close then stopped Flowable and PG once each, retained both containers/network/volume, and independently verified all 62 tables/328 rows, schema and other SQL against the original backup; target/R checks were unchanged at that checkpoint. Closeout is `PASS_WITH_LIMITATIONS` for failure handling only. Original failures, source artifacts, gates and acceptance criteria remain intact. Finish this documentation-only gated merge, then stop: no further implementation, diagnostics, runtime operations, S retries or K02. Target migration, real-account/grant changes, feature activation and Human acceptance remain outstanding; K01 is not complete. See the [latest task-card stop record](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). All checkpoints below are historical.
+## Active local TEST continuation — 2026-10-31
 
-Current checkpoint (2026-10-26): K01-BPP-CLOSE-1 and CLOSE-2 are merged at `f360c58` and `2ec6f59`; the reviewed four-file consumer repair `04de7e2` is merged at implementation checkpoint `d43c929`. The original gate, exact failure baseline, independent review and isolated production-App/API/Flowable/worker/retention evidence remain valid within their recorded limits. Human-approved A database backups and R retained-environment recovery are complete; the two isolated environments remain reserved for Human acceptance. S engine-clone REST inspection is `FAIL`: the final continuation started only the clone PG and sent zero GETs, then completed the separately verified authorized failure close. Both clone containers are stopped, their data is retained, and the original target/R state is unchanged at that checkpoint. Target migration, real-account/grant changes and feature activation remain unauthorized and unperformed; Human acceptance and K01 closure are pending. No K02 or whole-platform V1 completion is implied. See the [current acceptance and authorization checklist](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). This update consolidates completed work only; it does not authorize another S attempt or target operations.
+The Human resumed the same work-order Business and Agent through creation, TEST publication,
+assembly and natural-language acceptance, then requested repository/independent suites, fault
+injection, withdrawal/cancellation, Human visual checks, K01 and selected rc2 qualification.
+The [active execution record](tasks/WORKORDER-EXTENDED-QUALIFICATION-20261031.md) owns exact
+scope, checkpoints, evidence and outstanding decisions. This is local task-branch work; no new
+merge into release/v1, push or PR is authorized. All stop records below are historical within
+their earlier scopes. The historical failed S remains failed and must not be retried.
+
+The original same-path Business/Agent acceptance is retained at c700a41. Repaired Runtime
+withdraw/cancel, uncertain model confirmation and independent knowledge drafts have browser
+and Human visual evidence. Current isolated API and Web extensions are checkpointed locally,
+including 9e54a4f for rc2/D1/provider accounting and df3826f for the recoverable knowledge UI.
+Proposal migrations remain unregistered; these extensions have not been activated in manual
+TEST. Existing knowledge publication, completed instances, profiles and dependency facts remain.
+
+K01 A–D and the exact three-account/role supplement are approved; new accounts and test grants
+are to be retained for retesting. None has been created: the Human has no usable master admin
+password. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
+is prepared but not approved/executed. rc2 A–E/D1/F passed their recorded isolated checks;
+[workload/coverage G](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md) is proposed because
+the public rc2 query cannot satisfy F's per-query handle. Actual issuer/network/engine and
+retained activation evidence are pending. K01 and aggregate GATE-DEP-01 remain incomplete.
+
+The Human allowed the bounded exact-candidate LiteLLM synthetic experiment without the proposed
+static-before-execution gate. Both architecture runs passed the defined synthetic checks; the
+[qualification record](tasks/CR-LITELLM-QUALIFICATION-20261031.md) preserves unresolved findings
+and unrun live/operations checks. The Human separately required localhost and paused affected
+DSH suites. No old failure, skipped suite or candidate status is relabeled as admitted or passed.
+
+Historical stop checkpoint (2026-10-27): Human requested that the current situation be merged into the task cards and work end. The separately approved additional S run remains `FAIL`, with zero public GETs. The corrected read-only diagnostic identified the Flowable empty port-list representation. The authorized failure close then stopped Flowable and PG once each, retained both containers/network/volume, and independently verified all 62 tables/328 rows, schema and other SQL against the original backup; target/R checks were unchanged at that checkpoint. Closeout is `PASS_WITH_LIMITATIONS` for failure handling only. Original failures, source artifacts, gates and acceptance criteria remain intact. Finish this documentation-only gated merge, then stop: no further implementation, diagnostics, runtime operations, S retries or K02. Target migration, real-account/grant changes, feature activation and Human acceptance remain outstanding; K01 is not complete. See the [latest task-card stop record](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). All checkpoints below are historical.
+
+Historical checkpoint (2026-10-26): K01-BPP-CLOSE-1 and CLOSE-2 are merged at `f360c58` and `2ec6f59`; the reviewed four-file consumer repair `04de7e2` is merged at implementation checkpoint `d43c929`. The original gate, exact failure baseline, independent review and isolated production-App/API/Flowable/worker/retention evidence remain valid within their recorded limits. Human-approved A database backups and R retained-environment recovery are complete; the two isolated environments remain reserved for Human acceptance. S engine-clone REST inspection is `FAIL`: the final continuation started only the clone PG and sent zero GETs, then completed the separately verified authorized failure close. Both clone containers are stopped, their data is retained, and the original target/R state is unchanged at that checkpoint. Target migration, real-account/grant changes and feature activation remain unauthorized and unperformed; Human acceptance and K01 closure are pending. No K02 or whole-platform V1 completion is implied. See the [current acceptance and authorization checklist](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). This update consolidates completed work only; it does not authorize another S attempt or target operations.
 
 Historical checkpoint (2026-10-25): K01-BPP-CLOSE-1 merged at `f360c58` after independent re-review, the original gate and Human confirmation of exact task head `41d19bd`. Its real owned PostgreSQL/Flowable freeze, publication, execution, revocation and observe-only recovery evidence is retained. Human then authorized CLOSE-2, the existing B03 policy management and explicit capability-selection surface. The isolated task adds a closed typed client, immutable history, default-disabled creation, revisions, all-version impact confirmation, metadata-only requirement binding and separate proposal/confirmation. It preserves current server authority, unknown request identity, input across same-Human renewal, and existing dirty work. Isolated UI/API validation is complete; the exact-head original gate, independent review and merge outcome are recorded in the task handoff and Git; see the [task index](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). No running DB, migration, real-account grant, deployment, CLOSE-3 or K02. Merge is not activation; stop after this batch.
 

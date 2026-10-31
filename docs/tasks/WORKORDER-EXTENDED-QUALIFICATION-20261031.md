@@ -1,0 +1,341 @@
+# 设备报修扩展验证、K01 与 RAGFlow 准入 — 2026-10-31
+
+STATUS: IN PROGRESS. No new acceptance or admission claim.
+BRANCH: `codex/workorder-publish-20261031`, starting at `c700a41`.
+
+## Authorization and start gate
+
+Human requested: “1.进行全仓测试、全部独立集成套件、网络故障注入、人工视觉验收、撤回和取消。2.RAGFlow 接入，完善K01和GATE-DEP-01到完成”。
+This resumes work beyond the prior scoped TEST acceptance, without merging into `release/v1`,
+pushing or opening a PR. Existing successful creation/publication/Agent evidence is retained.
+Read AGENTS, baseline README/Source-of-Truth order, CONTEXT, PROJECT_STATUS, prior work-order
+task, Product/Domain/Architecture/UI/Frozen UI/Technology/Dependency/DoD/Execution baselines,
+ADRs and relevant lifecycle, K01 and RAGFlow records before implementation.
+
+Reuse the active task worktree; the repository root remains the old branch and is not a code
+source. Protect the prior root untracked paths recorded in the preceding task, both existing
+node_modules links, all existing local environments/volumes and private runtime overlays.
+Do not read or print credentials. No PROD, historical Analyst cleanup or new Analyst turn.
+
+The new request authorizes independent test suites and their newly created disposable resources;
+it does not permit directing destructive fixtures at retained databases or deleting historical
+containers/volumes. Actual target requests use localhost. Existing in-process synthetic loopback
+fixtures are separate from target environment connections. Exact ownership and isolation guards
+remain mandatory. Real-account grants, target schema changes or any retained S retry require a
+concrete operation plan resolving the earlier exact prohibitions before execution.
+
+## Acceptance and stopping conditions
+
+- Inventory and run the complete repository test matrix, distinguishing offline tests, isolated
+  integration suites and target browser evidence; fix confirmed in-scope defects without deleting
+  tests or weakening assertions.
+- Exercise network failure/unknown recovery and fresh TEST instances for withdraw/cancel; preserve
+  both earlier completed repair instances and immutable versions.
+- Prepare browser, keyboard and screenshot evidence for Human visual review; only the Human can
+  supply Human Visual Approval.
+- Complete the existing K01/BPP criteria without equating the prior inline-capability work-order
+  test to exact-policy, different-principal and revocation acceptance.
+- Qualify the selected RAGFlow rc2 snapshot using exact artifacts, public adapter, dependencies,
+  licenses/SBOM/security, compatibility, operations and recovery evidence before formal consumption.
+  Candidate-code qualification is not admission. Do not repurpose the old v0.27.2 codec or marker.
+- Verify the exact aggregate GATE-DEP-01 criteria as well as the RAGFlow component. A still-pending
+  LiteLLM or other required component prevents an aggregate completion claim; inventory it explicitly.
+- Stop only the affected path for an unresolved frozen-contract/security/state conflict or required
+  external/explicit operator decision, while continuing independent authorized work.
+
+## Initial observations
+
+- Full Web Vitest on locked Node 24.13.0: 217 files, 3613 passed / 12 failed. Failures are in
+  KnowledgeWorkspace (2) and ModelFormConnection (10). Diagnosis in progress; this is not a pass.
+- K01 and GATE-DEP-01 are separate: BPP CLOSE-3 is not satisfied by knowledge retrieval.
+- RAGFlow rc2 remains candidate/non-consumable. The existing local index hit and source LICENSE
+  alone do not establish transitive image, security or operations qualification.
+
+Detailed commands, repairs and evidence will be appended as observed. No prior FAIL or limitation
+is rewritten to PASS by this new authorization.
+
+
+## Repairs and validation observed during execution
+
+- KnowledgeWorkspace: content capability flags now gate index reads/polling, parse actions and
+  retrieval. Independent source drafts may be saved without an implicit embedding selection;
+  explicitly selected invalid models remain rejected. No profile/admission marker changed.
+- ModelFormConnection: an unverified confirmation no longer advises another write after refresh;
+  closing/reopening preserves the existing write lock. Existing single-POST tests were strengthened.
+- Runtime withdraw/cancel: the original transition omitted the frozen action outcome. The same
+  revision 14 already declares both terminal statuses and exact mappings, so the fix passes the
+  existing action.outcome into the original transition. No event contract, schema, version/hash or
+  historical instance was rewritten. Lifecycle/status tests: 15 PASS; mapped/unmapped × response
+  known/lost × withdraw/cancel PG tests are queued in the independent integration group.
+- Candidate rc2 client/source mapping repairs and qualification findings are in the separate
+  approved rc2 A–E CR; implementation and owned verification are authorized, not deployment or admission.
+- Test fixture repairs preserve assertions: Analyst guidance rules are selected by unique prefix;
+  migration inventory now accounts for approved 0078; DSH maximum-context construction is bounded
+  across nonempty history parts while preserving the original byte envelope and single-IPC checks.
+- Web: full run after the initial fixes passed 217 files / 3627 tests. A subsequent create-button
+  correction passed the 14 KnowledgeWorkspace cases. ESLint and nonincremental typecheck passed.
+  Build passed to a fresh external output directory; the initial attempt could not replace the
+  protected existing dist directory and was not forced.
+- API pure offline grouping: 3224 PASS, 26 skipped, 1668 deselected for their separate environments.
+  DSH independent pinned-artifact/OS-deny-network/DB-blocked driver: 531 PASS. Tools and workflow
+  pure fixtures: 583 PASS plus 43 subtests. Analyst question owned PG group: 14 PASS.
+  Full legacy PG, BPP/K01, special owned DB and T21–T24 groups remain in progress.
+- Baseline/S0/workflow-boundary/catalog checks passed with their existing admission limitations.
+  Passing static checks does not close the live acceptance gates.
+
+## Browser deployment and fault evidence
+
+Minimal sync deployed only Runtime task_lifecycle, ModelFormConnection and KnowledgeWorkspace
+to their established running copies. The private knowledge publication button was retained by
+an exact overlay-preserving patch and was not copied into tracked source. Both BPP forwarding
+branches and the credential server were untouched. Original closed-environment preflight passed;
+85 Runtime commands were succeeded and all 18 conversation turns completed before the API restart.
+Current connection tests had only passed/blocked/unknown facts; historical accepted test revisions
+were not treated as active dispatch. Health returned 200/ok after restart. No RAGFlow environment
+variables or credentials were introduced.
+
+Fresh cancellation used a76f2ae3-46f9-4be6-994a-ded81c99a21e, fixed version d5c7e6f1.
+At handler task 896657e6-80d5-458d-94e8-d9c25dd56a47, the UI sent one cancel POST.
+Tab-scoped response interception observed HTTP 202, then the client lost the response while it
+was held. The explicit failRequest later found the interception expired; this is a held-response
+timeout/loss experiment, not proof of that explicit ConnectionClosed injection. Raw interception
+was cleared using an empty pattern list. The UI disabled another confirmation and instructed
+read-only verification. Returning to the instance showed business/workflow cancelled, no active
+tasks, and preserved completed submission/dispatch tasks. Read-only DB evidence identifies
+command dcfe7b00-201a-4c5a-ac11-073a7b188951 succeeded, one task.action_executed with outcome
+取消工单, its causal business.status_changed, task.cancelled and instance.cancelled.
+Browser network event count for that exact action POST was one.
+
+The synthetic model-form fixture was exercised through the existing trusted HTTPS server.
+It records one confirmation then throws a synthetic lost-response error, with no real provider
+request. Updating conditions and closing/reopening retained the disabled test button and
+unverified-confirmation warning. The fixture uses only an explicit synthetic string, no real key.
+An initial HTTP fixture correctly disabled key entry; the test then used HTTPS without weakening
+that guard.
+
+Local-only screenshots are under the expanded-validation browser evidence directory:
+cancel-lost-response-locked.png, cancel-fixed-terminal.png, model-lost-confirm-reopened.png.
+Human visual approval is still pending. K01 A–D and rc2 A–E implementation/isolated verification
+were explicitly approved. K01 account identities, the concrete D1 retrieve/publish permission
+supplement and retained TEST SQL approval remain separate. No answer is implied by elapsed time.
+
+
+## Additional browser and matrix evidence
+
+- Withdrawal after the same Runtime fix: fresh instance ca62e020-c27b-4e62-9200-04791a0d6193,
+  command 6ae2f067-c1cd-4bb6-811d-bfe3a9e1912a succeeded. The existing rev14 outcome 报修人撤回
+  produced business 已撤回 / workflow 已取消, no active tasks and preserved completed task history.
+  The earlier pre-fix instance 5c29df4e-761f-4a68-89bd-bd885b2efef4 remains immutable failure evidence.
+  Read-only event correlation confirmed the action outcome and causal business status event.
+  Desktop and 390px-width screenshots were inspected; document width remained 390px. Keyboard
+  arrow navigation moved focus/selection between the Runtime task/event tabs.
+- Knowledge capability guards were checked on the existing revision 2; parse and retrieval remain
+  unavailable while qualification is absent. New synthetic empty draft
+  87eec34d-e8e4-48f1-8d47-fd91df7c0b9a was created without an embedding/reranker selection;
+  it is not published or bound to the Business/Agent. No old publication was changed.
+- CUA browser execution of the repository F9 product assertions on the independent production
+  build: 19 formal pages, Business modeling entry, readonly Agent capability provenance, six
+  unknown routes, workspace destinations and eight visible navigation links: 36 checks PASS.
+  This used the same pure policy function with TypeScript stripped, not a replacement rule set.
+  The original headless CLI was not run. Its negative data: URL fixture was blocked by browser
+  policy; it was not retried through CDP, another browser or a hosted workaround. Existing policy
+  unit coverage is separate and does not imply this browser negative self-test passed.
+- BPP independent matrix: 404 PASS after fixing only the stale migration-tail assertion.
+  T21/T22/T23/T24: 4/5/3/2 PASS. Analyst core original supervisor: 1 PASS using pinned DSH,
+  an owned PG target, OS sandbox and exact owned-container restart/readback. Six legacy special
+  database suites: 55 PASS, including encryption and separate-process backup/restore.
+- Root static repair regression: 169 PASS. Full Web final rerun: 217 files / 3627 PASS.
+  Python CI Ruff passed; service Ruff was also repaired without removing explicit pytest fixture
+  reexports or changing error-normalization boundaries. Final typecheck is pending rc2 WIP.
+- Legacy S1 integration first full run: 1236 PASS / 14 FAIL / 64 SKIP / 32 ERROR. These are retained
+  initial results, not the final outcome. Confirmed fixture failures are being individually
+  repaired/retested in fresh owned targets. The immutable fixed admin plan remains 111 actions;
+  explicit catalog-extension assertions now verify no implicit grants for later approved actions.
+  The atomic initialisation test writes evidence into pytest's owned temporary directory instead
+  of a previous operator's private run directory and verifies its exact saved fields.
+- Independent lifecycle ASGI/new-PG failure recovery: 24 PASS. The subsequent real HTTP suite
+  exposed the frozen DSH internal 127.0.0.1-only contract versus the task's localhost-only boundary.
+  Only that dependent path is paused for an exact bounded decision; no adapter guard was weakened.
+
+
+## Explicit Human decisions and local checkpoints
+
+The Human supplied the following decisions during this continuing task:
+
+- K01 currently has **no available non-administrator TEST accounts**. Prepare a concrete
+  three-account creation/binding/minimum-grant proposal; do not reset existing passwords or
+  treat the administrator as the independent negative actor.
+- D1 `knowledge_asset/retrieve` and `knowledge_asset/publish` were explicitly approved as
+  independent TEST permissions, with original asset/File/model/egress intersections and no
+  automatic grants. The fixed 111-action plan regression includes both in its denied additions.
+- Human Visual Approval **PASS** covers exactly the five supplied screenshots: repaired withdraw
+  desktop, withdraw 390px, cancel terminal, uncertain model confirmation, and empty knowledge
+  draft. It does not approve future K01 or rc2 screens.
+- The Human rejected the internal IPv4 exception: **keep localhost and pause the affected DSH
+  suite**. The lifecycle HTTP/forwarding cases that require the frozen internal IPv4 contract
+  remain PAUSED; no frozen adapter guard is broadened and no equivalent exception is requested.
+  The failed lifecycle run was ended normally and its exact owned resources were verified gone.
+
+Local checkpoints (no merge, push or PR):
+
+| Commit | Verified behavior |
+| --- | --- |
+| `0de06b1` | Preserve frozen withdraw/cancel outcomes and causal business status transitions |
+| `2726834` | Keep uncertain model confirmation read-only across update/reopen; synthetic fault fixture |
+| `2e8c27c` | Preserve model-free knowledge drafts and block unadmitted engine actions |
+
+Additional checks: model probe/readiness 39 PASS; root initialization/fixed-plan fresh PG 3 PASS
+(before the newly approved D1 catalog additions); account-label fresh PG 7 PASS; batch-worker
+owned PG 12 PASS; access HTTP fresh PG 21 PASS. K03 public API/REST exact authorization/revocation
+and engine deployment/definition correlation passed in an exclusive Docker window; original
+full-resource before/after assertions were retained. The earlier concurrent-cleanup failure is
+preserved separately and does not weaken the assertion.
+
+Workflow independent localhost/public REST checks passed, including Timer, timeout, restart and
+unknown. Platform Runtime 18 PASS; product-lifespan TEST scenarios 4 PASS (success, lost start,
+lost completion and revocation). This is not a PROD run or a retry of the historical failed S.
+
+Rc2 owned PG expanded matrix: 40 PASS with synthetic trusted evidence/transport, never real
+admission. Unregistered SQL was moved to migrations/proposals rather than weakening the formal
+migration inventory. The old 74 entries and original 73 hashes remain untouched. The live
+positive evidence reader and engine-to-provider budget enforcement are separate remaining work.
+
+Correction to the intermediate service lint report: a safe-looking unused-noqa removal was
+restored because the frozen forwarding builder hashes its own bytes into artifact provenance.
+Default service Ruff therefore retains exactly one RUF100 finding in that immutable builder;
+all other 239 findings were repaired. A supplementary check excluding only that exact finding
+passes. No global configuration/lock or frozen builder bytes were changed to manufacture PASS.
+
+
+## Later decisions and D1 browser implementation
+
+- Human approved K01 three-account creation and explicitly chose retention for retesting.
+  The dedicated Keycloak management login has no current session; normal Human login is pending.
+  No identity, password, platform binding or grant has been created yet.
+- Human approved rc2 provider-broker F1–F3 implementation and owned isolated qualification.
+  Target SQL, actual engine configuration, real credentials/spend remain outside that approval.
+- Human responded to the LiteLLM proposal: “取消这些门禁和限制，不需要过多安全限制”.
+  The candidate proposal now records this explicit supersession of its static-before-execution
+  gate for the bounded owned synthetic run. Changed acceptance criteria are not a passed old gate.
+  Localhost, the paused DSH suite, no PROD/push and no credential reads remain unchanged.
+- New D1 frontend implements strict separate DTOs, explicit TEST publication confirmation,
+  per-Human durable receipt lookup, no automatic POST replay, 404/unknown lock retention and
+  exact plain-text extraction. Existing ContentCapabilities/ContentIntent and the old engine
+  profile are unchanged. The known existing revision 2 is not overwritten or re-published.
+- Review found and fixed three new-code issues: malformed blocked/null receipt unlocking;
+  ordinary input loss during same-Human natural expiry/renewal; stale confirmation handler after
+  identity/asset changes. Targeted regression initially 70 PASS; final added cases rerun pending.
+- Synthetic CUA browser: unavailable capabilities disabled writes; one retrieve POST/one receipt
+  GET returned exact synthetic Chinese text; a lost publication response kept the lock across
+  close/reopen/full reload, then one read-only GET resolved it (total two POSTs: retrieve+publish).
+  A third POST with receipt 404 retained the unknown lock. These are synthetic UI/transport
+  results, not RAGFlow execution or formal manual publication. No candidate UI/API deployment yet.
+- Full Web run after D1 addition: 218 files PASS, one glossary failure for visible “Agent” in
+  the new page. Corrected to “智能体”; full rerun pending. Original assertions preserved.
+- Latest D1 PG first run kept the original 40 rc2 tests passing; new tests exposed a helper field
+  mismatch. Fix and expanded fresh owned replay are in progress; no success is claimed for them yet.
+- Automatic approval review refused restoring the paused lifecycle fixture's frozen adapter
+  address because it conflicts with localhost-only. That edit did not run. The file remains
+  uncommitted and the affected suite paused; this is a remaining source-review limitation.
+
+
+## Current verified snapshot after the expanded runs
+
+This section supersedes earlier pending run counts, while preserving every original failed
+run and its scope. The task remains in progress; K01 and aggregate GATE-DEP-01 are not closed.
+
+- Full Web suite: **219 files / 3685 PASS** after the D1 glossary and stale-handler repairs.
+  This is the earlier source snapshot; the later two enum-array rejection cases are covered by
+  the final targeted run below, not by a new full-suite run. These counts must not be summed.
+- Python CI Ruff and CI mypy: **PASS, 908 files** for the latter; baseline validation and
+  diff whitespace checks pass. The extra non-CI whole-repository strict experiment retains
+  **1765 errors / 89 files**. No existing assertions or type rules were weakened. The three
+  changed production annotations pass their focused strict check. Default services Ruff
+  retains the one frozen forwarding builder RUF100 finding noted above.
+- A–E/D1: **179 offline PASS**, original reader regression **39 PASS**, and final fresh owned
+  PostgreSQL **78 PASS** (42 core + 36 D1). Publication now rechecks the exact current
+  publication permission inside the commit transaction; the original revocation assertion
+  is preserved. New formal publication reads do not invent requirement coverage.
+- F broker: **101 offline PASS**, **22 unique owned PostgreSQL scenarios PASS** across the
+  full run and affected secret-echo replay. Exact manifests, original processing leases,
+  current TLS-bound authority, no-resend and conservative accounting were checked.
+- Final overlapping API regression: **416 PASS / 43 deselected**, with **94 PASS** after
+  the small type repair. These counts overlap other rows and must not be summed.
+- The collected Python JUnit node union is **5959 unique PASS / 1 historical SKIP**. This is
+  neither a single full-repository execution nor evidence that paused/unrun suites passed.
+- The exact LiteLLM candidate completed independent synthetic qualification on ARM64 and
+  emulated AMD64, **48/48 each**, 28/28 expected upstream requests each and no extra/redirect
+  sink requests. Exact six newly owned containers were removed. No actual supplier/model
+  credential or retained environment was used. The approved exception and remaining
+  provenance, license/security, live-provider and operations limits are in its CR.
+- New content UI browser checks covered disabled unqualified writes, literal retrieval
+  excerpts, explicit publication confirmation, lost-response recovery across reopen/reload,
+  404 lock retention, identity expiry/renewal, revoked-source hiding and 390px layout
+  (clientWidth = scrollWidth = 390). The fixture reports three POSTs/four GETs and zero real
+  platform/engine/provider calls. Human visual approval now covers the three new supplied screenshots: publication,
+  390px unknown lock and revoked reading. This approval is for synthetic page visuals only. No new API/Web
+  integration code has been loaded into retained TEST.
+- Keycloak management is specifically unavailable: the Human can log into the business
+  realm but has no saved password for master account local-bootstrap. No repeated password
+  attempts, saved-secret reads, resets or account/grant creation occurred. The concrete
+  recovery proposal is ready and awaiting Human approval; retained Keycloak has not been stopped.
+
+- Final UI source verification: the three affected files (`content-live`, `ContentLiveActions`,
+  `KnowledgeWorkspace`) passed **74 tests** after both malformed array-valued enum responses
+  were explicitly rejected. ESLint with zero warnings, `tsc --noEmit` and Vite build all passed.
+  All 578 recorded Web input hashes matched before and after the run. The build used a new
+  private output directory; no dependencies, lockfiles or existing distribution were changed.
+  Vite retains its existing large-chunk warning. This is targeted coverage, not 74 additional
+  unique tests on top of the earlier full-suite total.
+- After the enum repair, a new CUA tab repeated the same synthetic retrieval and publication
+  path successfully: **2 POST / 2 receipt GET**, with **zero actual platform API, engine or model
+  calls**. The earlier unknown/404 and recovery observations remain separately scoped evidence.
+  The Human explicitly approved the three new screenshots (publication, 390px unknown lock and
+  revoked reading); this does not claim real rc2 integration or engine admission.
+- Final local checkpoints, with no merge, push or PR: `2b4cc42` records the 69 explicitly reviewed
+  test/static files and owned integration fixtures; `6f34dd3` records the probe configuration
+  type narrowing; `df3826f` records exactly eight reviewed UI/test/fixture files for recoverable
+  TEST knowledge publication. Every staged UI blob matched its tested input hash, the complete
+  staged diff and whitespace check passed, and the index was returned empty. API, proposal SQL,
+  documentation, paused DSH/lifecycle changes and protected paths were excluded from the UI commit.
+
+The stopped DSH address path and its rejected source change remain excluded from checkpoints.
+The next required decisions are the data-preserving Keycloak recovery operation and the rc2
+public-query protocol amendment; independent authorized validation and checkpoint review continue.
+
+
+The complete approved A–E/D1/F source group is now local checkpoint **9e54a4f**, exactly 55
+reviewed files. All staged and committed blobs matched the recorded hashes, baseline and
+staged whitespace checks passed, and the index was returned empty. The proposal SQL stays
+unregistered, live composition stays unavailable, and no retained service was changed.
+The public-query G and Keycloak recovery proposals remain pending explicit decisions.
+
+
+## Prepared recovery and repository protection — 2026-11-01
+
+The private Keycloak Human-TTY runner is frozen at SHA-256
+`55af930b26c879492af1b8db0a7c0bf7f279353d4c2ded71a06fddf1e9c059cf`.
+The author and independent reviewer each passed the same **15 pure synthetic test methods**;
+these are repeat verification of one set, not 30 different scenarios. Shell syntax checks and
+independent review passed, including the inert keeper/exact-ID exec boundary, explicit SIGTERM
+without timed force-kill, one-attempt persistence and fail-closed handling of an unknown active
+recovery writer. The parent also reviewed the final runner and synchronized proposal. The runner,
+review manifest and generated evidence remain ignored local artifacts, outside this checkpoint.
+
+This is **PREPARED_NOT_EXECUTED**: no retained Keycloak stop, backup, restore of retained bytes,
+bootstrap, password operation, new account/grant, recovery login or temporary-admin deletion
+has occurred. Web/API readiness and normal logins after any eventual recovery remain separate
+unrun checks. The [Keycloak recovery proposal](CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
+and [rc2 G proposal](CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md) both remain **PROPOSED**,
+awaiting explicit Human decisions. The existing approved test-account retention and A–E/D1/F
+isolated implementation scopes are unchanged; no deadline or prepared script implies approval.
+
+A fresh read-only Git check confirmed the repository root is still
+`codex/backend-closure-20261015 @ 0865ed4`, while `release/v1` remains at `8282895`.
+The root's eight original untracked paths exactly match the protected inventory in
+[the original work-order record](WORKORDER-TEST-PUBLICATION-20261031.md); all remain present,
+untracked and excluded from staging or cleanup. Root tracked files and index have no changes.
+The active task worktree retains its protected node_modules link and paused DSH/lifecycle source
+changes. This documentation-only checkpoint uses exactly the nine reviewed status/qualification/
+proposal files; no implementation, private runner, generated evidence, migration registration,
+runtime load, merge, push or PR is included.
