@@ -117,3 +117,36 @@ class PostgresModelingResourceCatalog:
                     usable=row["usable"],
                 )
             )
+
+    def get_version(
+        self, kind: ResourceKind, resource_id: UUID, version: str
+    ) -> RegistryResource | None:
+        if kind != ResourceKind.KNOWLEDGE:
+            value = self.get(kind, resource_id)
+            return value if value is not None and value.version == version else None
+        if (
+            not version.isascii() or not version.isdecimal() or len(version) > 9
+            or int(version) < 1 or str(int(version)) != version
+        ):
+            return None
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            table = connection.execute(
+                "SELECT to_regclass(%s) AS name", ("platform_content.publication",)
+            ).fetchone()
+            if table is None or table["name"] is None:
+                return None
+            row = connection.execute(
+                "SELECT a.id, r.name, r.revision, p.coverage, "
+                "(NOT a.disabled AND a.environment='TEST' "
+                "AND EXISTS (SELECT 1 FROM platform_content.source s "
+                "WHERE s.asset_id=a.id AND s.revision=r.revision) "
+                "AND NOT EXISTS (SELECT 1 FROM platform_content.source s "
+                "LEFT JOIN platform_content.file f ON f.id=s.file_id "
+                "WHERE s.asset_id=a.id AND s.revision=r.revision "
+                "AND (f.id IS NULL OR f.disabled OR f.environment<>'TEST' OR f.sha256<>s.sha256))) "
+                "AS usable FROM platform_content.asset a "
+                "JOIN platform_content.asset_revision r ON r.asset_id=a.id AND r.revision=%s "
+                "JOIN platform_content.publication p ON p.asset_id=a.id AND p.revision=r.revision "
+                "WHERE a.id=%s", (int(version), resource_id),
+            ).fetchone()
+        return None if row is None else _knowledge(row)

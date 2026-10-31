@@ -112,6 +112,29 @@ class PostgresContentRepository:
         assert result is not None
         return result
 
+    def published_coverage(self, identity: UUID, revision: int) -> tuple[str, ...] | None:
+        """Read existing publication evidence only; never create its local bridge table."""
+        with platform_connection(self.dsn) as connection:
+            table = connection.execute(
+                "SELECT to_regclass(%s)", ("platform_content.publication",)
+            ).fetchone()
+            if table is None or table[0] is None:
+                return None
+            row = connection.execute(
+                "SELECT coverage FROM platform_content.publication "
+                "WHERE asset_id=%s AND revision=%s",
+                (identity, revision),
+            ).fetchone()
+        if row is None:
+            return None
+        coverage = row[0]
+        if (
+            not isinstance(coverage, list) or not coverage
+            or any(not isinstance(value, str) or not value.strip() for value in coverage)
+        ):
+            raise ContentError("knowledge_publication_invalid")
+        return tuple(coverage)
+
     def file(self, identity: UUID) -> FileRecord:
         with platform_connection(self.dsn, row_factory=dict_row) as connection:
             row = connection.execute(

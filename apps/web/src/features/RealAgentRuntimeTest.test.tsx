@@ -69,9 +69,15 @@ it.each(states)('renders state %s while retaining exact claim/result facts and e
  h.slots=[];expect(button(capture(()=>AvailabilityPanel(availabilityElement.props)),'确认启用测试环境').props.disabled).toBe(state!=='passed');
  expect(read).toHaveBeenCalledExactlyOnceWith(evidence.claim.id,configuration,id);expect(request).not.toHaveBeenCalled();expect(deploy).not.toHaveBeenCalled();expect(result).toEqual(before);
 });
-it.each([['real_provider','真实模型单次意图分类（测试环境）；不代表模型质量评估。'],['constructor','constructor']])('renders model evidence %s without changing the readback',async(raw,label)=>{
+it.each([['real_provider','真实模型策略绑定（测试环境）；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。'],['constructor','constructor']])('renders model evidence %s without changing the readback',async(raw,label)=>{
  const result={...evidence,claim:{...evidence.claim,modelEvidence:raw}} as AgentTestReadback;const before=structuredClone(result);vi.spyOn(client,'read').mockResolvedValue(result);
  form(evidence.claim.id);startEffects();await flush();expect(renderToStaticMarkup(form(evidence.claim.id))).toContain('模型证据：'+label);expect(result).toEqual(before);
+});
+it('does not describe a knowledge reply under a real model binding as a provider call',async()=>{
+ const result:AgentTestReadback={...evidence,state:'routing_completed',resultId:undefined,resultHash:undefined,coverage:undefined,claim:{...evidence.claim,modelEvidence:'real_provider'}};
+ const before=structuredClone(result);vi.spyOn(client,'read').mockResolvedValue(result);form(evidence.claim.id);startEffects();await flush();
+ const tree=form(evidence.claim.id),html=renderToStaticMarkup(tree);expect(html).toContain('真实模型策略绑定（测试环境）');expect(html).toContain('不证明本轮已调用模型');expect(html).toContain('知识原文答复不调用模型');expect(html).not.toContain('真实模型单次意图分类');
+ h.slots=[];expect(button(panel(result),'确认启用测试环境').props.disabled).toBe(true);expect(result).toEqual(before);
 });
 it('renders an unknown state safely and never enables it',async()=>{
  const result={...evidence,state:'constructor'} as unknown as AgentTestReadback;vi.spyOn(client,'read').mockResolvedValue(result);form(evidence.claim.id);startEffects();await flush();
@@ -204,4 +210,34 @@ it.each([true, false])('labels the verified Human owner without changing its req
  expect(h.labels).toHaveBeenLastCalledWith([id], true);
  expect(markup).toContain(available ? '合成当前账号' : '账号不可用 · ' + id.slice(0, 8));
  expect(markup).toContain(id);
+});
+
+
+it('submits pinned knowledge for server admission and retains a definite source denial',async()=>{
+ const pinnedVersion={...version,configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}};
+ const pinned={...configuration,version:pinnedVersion};
+ const render=()=>capture(()=>TestForm({configuration:pinned,draft:{...draft,configuration:pinnedVersion.configuration},ownerId:id,client,retainedId:null}));
+ vi.spyOn(AgentTestPendingStore.prototype,'prepare').mockResolvedValue(pending);
+ const request=vi.spyOn(client,'request').mockRejectedValue(new HttpResponseError(409,'conflict','agent_knowledge_policy_unresolved'));
+ render();startEffects();change(render(),'测试输入',evidence.claim.input);
+ expect(button(render(),'确认提交智能体测试').props.disabled).toBe(false);
+ click(render(),'确认提交智能体测试');await flush();
+ expect(request).toHaveBeenCalledExactlyOnceWith(pinned,id,'h5',evidence.claim.input,pending.key);
+ expect(renderToStaticMarkup(render())).toContain('agent_knowledge_policy_unresolved');
+ expect(field(render(),'测试输入').props.value).toBe(evidence.claim.input);
+ expect(pinned.version.configuration.extra_knowledge).toEqual([{resource_id:uuid(80),version:'2'}]);
+});
+
+it('still requires matching evidence for a knowledge Agent and preserves server deployment denial',async()=>{
+ const pinned={...configuration,version:{...version,configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}}};
+ const render=(result:AgentTestReadback|undefined)=>capture(()=>AvailabilityPanel({configuration:pinned,result,client}));
+ expect(button(render(undefined),'确认启用测试环境').props.disabled).toBe(true);
+ expect(button(render({...evidence,matches:false}),'确认启用测试环境').props.disabled).toBe(true);
+ const deploy=vi.spyOn(client,'deploy').mockRejectedValue(new HttpResponseError(409,'conflict','agent_knowledge_policy_unresolved'));
+ startEffects();expect(button(render(evidence),'确认启用测试环境').props.disabled).toBe(false);
+ click(render(evidence),'确认启用测试环境');await flush();
+ expect(deploy).toHaveBeenCalledExactlyOnceWith(pinned,null,evidence);
+ const html=renderToStaticMarkup(render(evidence));
+ expect(html).toContain('agent_knowledge_policy_unresolved');
+ expect(html).not.toContain('已保存：测试环境启用');
 });

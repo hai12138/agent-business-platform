@@ -10,12 +10,6 @@ from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import JsonValue, SecretStr, ValidationError
-from test_agent_context import frozen_agent
-from test_model_qualification import MemoryRuntime
-from test_model_qualification import offline as offline
-from test_model_qualification import runtime as runtime
-
 from agent_platform_api.agent.context import (
     CapabilityContext,
     ContextBuilder,
@@ -50,6 +44,11 @@ from agent_platform_api.provider_execution.domain import (
     ProviderClaim,
 )
 from agent_platform_api.provider_http import ProviderUsageResult
+from pydantic import JsonValue, SecretStr, ValidationError
+from test_agent_context import frozen_agent
+from test_model_qualification import MemoryRuntime
+from test_model_qualification import offline as offline
+from test_model_qualification import runtime as runtime
 
 
 class IntentWire:
@@ -57,6 +56,7 @@ class IntentWire:
 
     def __init__(self, selected: tuple[UUID, ...]) -> None:
         self.selected, self.contexts = selected, list[JsonValue]()
+        self.dialogue_reply: str | None = None
 
     def run_claim(
         self,
@@ -73,6 +73,8 @@ class IntentWire:
             "matching_publication_ids": [str(item) for item in self.selected],
             "clarification": None,
         }
+        if self.dialogue_reply is not None:
+            output["dialogue_reply"] = self.dialogue_reply
         return ProviderUsageResult(output, 1, 5, 2, "agent_intent")
 
     def run(
@@ -448,3 +450,24 @@ def test_operator_file_is_private_exact_and_expiring(case: Case, tmp_path: Path)
         assert reader.read() is None
     with pytest.raises(ValueError):
         AgentIntentOperatorReader(Path("relative.json"))
+
+
+def test_bounded_dialogue_reply_uses_same_single_accounted_call(case: Case) -> None:
+    case.wire.selected = ()
+    case.wire.dialogue_reply = "你好！我们可以聊聊你今天的计划。"
+    reply = case.classify()
+    assert reply.matching_publication_ids == () and reply.clarification is None
+    assert reply.dialogue_reply == case.wire.dialogue_reply
+    completion = case.runtime.case.ledger.completion(case.claim.id)
+    assert completion is not None
+    assert len(admissions(case)) == len(case.wire.contexts) == 1
+    with pytest.raises(ExecutionError):
+        case.classify()
+    assert len(case.wire.contexts) == 1
+
+
+def test_provider_rejects_reply_combined_with_business_selection(case: Case) -> None:
+    case.wire.dialogue_reply = "I completed it."
+    with pytest.raises((ExecutionError, ValidationError)):
+        case.classify()
+    assert len(case.wire.contexts) == 1

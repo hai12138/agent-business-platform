@@ -1,0 +1,96 @@
+"""Exact, authorized platform source text; no engine, embedding or model operation."""
+
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Protocol
+from uuid import UUID
+
+from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.business.domain import ResourceReference
+
+from .domain import ContentError
+from .service import ContentService
+
+MAX_ORIGINAL_CHARACTERS = 12000
+
+
+@dataclass(frozen=True)
+class PublishedSource:
+    file_id: UUID
+    name: str
+    label: str
+    sha256: str
+    text: str
+
+
+@dataclass(frozen=True)
+class PublishedKnowledge:
+    reference: ResourceReference
+    name: str
+    coverage: tuple[str, ...]
+    sources: tuple[PublishedSource, ...]
+
+
+class PublishedKnowledgeReader(Protocol):
+    def transaction(self) -> AbstractContextManager[None]: ...
+
+    def read(
+        self, reference: ResourceReference, *, subject: Subject, trace_id: UUID
+    ) -> PublishedKnowledge: ...
+
+
+class PlatformPublishedKnowledge:
+    """Every read takes the shared platform latch and the current Human's source grants."""
+
+    def __init__(self, content: ContentService) -> None:
+        self.content = content
+
+    def transaction(self) -> AbstractContextManager[None]:
+        return self.content.repository.transaction()
+
+    def read(
+        self, reference: ResourceReference, *, subject: Subject, trace_id: UUID
+    ) -> PublishedKnowledge:
+        version = reference.version
+        if not version.isascii() or not version.isdecimal() or not 1 <= len(version) <= 9:
+            raise ContentError("knowledge_exact_publication_required")
+        revision = int(version)
+        if revision < 1 or str(revision) != version:
+            raise ContentError("knowledge_exact_publication_required")
+        with self.transaction():
+            asset = self.content.asset(reference.resource_id, subject, trace_id, revision)
+            if (
+                asset.id != reference.resource_id
+                or asset.selected_revision != revision
+                or asset.environment != "TEST"
+                or asset.disabled
+                or not asset.sources
+            ):
+                raise ContentError("knowledge_published_source_unavailable")
+            coverage = self.content.repository.published_coverage(asset.id, revision)
+            if coverage is None:
+                raise ContentError("knowledge_exact_publication_required")
+            sources: list[PublishedSource] = []
+            for source in asset.sources:
+                file, raw = self.content.download(source.file_id, subject, trace_id)
+                if (
+                    file.id != source.file_id
+                    or file.environment != "TEST"
+                    or file.disabled
+                    or file.sha256 != source.sha256
+                    or sha256(raw).hexdigest() != source.sha256
+                    or file.byte_length != len(raw)
+                    or file.media_type not in ("text/plain", "text/markdown")
+                ):
+                    raise ContentError("knowledge_published_source_unavailable")
+                try:
+                    text = raw.decode("utf-8", errors="strict")
+                except UnicodeError as error:
+                    raise ContentError("knowledge_original_text_unavailable") from error
+                if not text.strip() or len(text) > MAX_ORIGINAL_CHARACTERS:
+                    raise ContentError("knowledge_original_text_unavailable")
+                sources.append(
+                    PublishedSource(file.id, file.name, source.label, source.sha256, text)
+                )
+            return PublishedKnowledge(reference, asset.name, coverage, tuple(sources))

@@ -10,6 +10,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 from .action_projection import BusinessActionProjection
 from .capability_queries import BusinessCapabilityQueries
 from .errors import AgentError
+from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .router import AgentRouter
 from .routing import ConversationRouting
@@ -27,6 +28,7 @@ def _runtime_routing(
     subject: Subject,
     trace_id: UUID,
     actions: BusinessActionProjection | None,
+    knowledge: AgentKnowledge | None = None,
 ) -> ConversationRouting:
     """Internal composition shared by the worker and owner-bound read projection."""
     turn = turns.get(conversation_id, turn_id, subject=subject, trace_id=trace_id)
@@ -45,7 +47,7 @@ def _runtime_routing(
     return ConversationRouting(
         repository,
         turns,
-        AgentRouter(turns.conversations, queries, model, actions=actions),
+        AgentRouter(turns.conversations, queries, model, actions=actions, knowledge=knowledge),
         model_evidence=model.evidence.evidence_kind,
     )
 
@@ -61,9 +63,15 @@ class ConversationRuntimeWorker:
         policies: AgentTestModelPolicies,
         *,
         actions: BusinessActionProjection | None = None,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.repository, self.turns = repository, turns
-        self.queries, self.policies, self.actions = queries, policies, actions
+        self.queries, self.policies, self.actions = (
+            queries,
+            policies.with_knowledge(knowledge),
+            actions,
+        )
+        self.knowledge = knowledge
 
     def run_once(self, limit: int = 100) -> IsolatedBatch[AssistantResponse]:
         require_standalone_dispatch()
@@ -90,6 +98,7 @@ class ConversationRuntimeWorker:
                 Subject(turn.owner_id, SubjectKind.HUMAN),
                 turn.trace_id,
                 self.actions,
+                self.knowledge,
             )
         # Routing commits its unique claim before any potentially billed model latency.
         # Failed/routing attempts remain retained; this worker never resets or retries them.

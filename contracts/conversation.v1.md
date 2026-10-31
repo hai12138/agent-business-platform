@@ -173,3 +173,19 @@ in `agent-invocation.v1.md` and `conversation-action.v1.md`; evidence/explicit a
 `agent-runtime-test.v1.md`. Ordinary polling/interaction tests use real PostgreSQL and actual pinned
 Gateway prerequisite evidence, with explicit model/OIDC/Workflow test substitutes. They do not
 prove a real Flowable end-to-end run, production activation or model quality.
+
+## Approved TEST ordinary and published-knowledge replies — 2026-10-31
+
+CR-WORKORDER-AGENT-REPLY-001 A–C extends the response path without adding routing
+outcomes or rewriting historical rows/hashes. `no_match` means no Business capability
+was selected. Its assistant text may be a bounded ordinary reply from the approved
+provider result, or a platform-local quotation from exact assembled published knowledge.
+Neither response offers, confirms, dispatches or claims a Business action.
+
+The explicit provider reply is transient classification output, distinct from
+clarification and from retained Business results. The stored assistant text uses the
+existing response field. Current owner/entry and knowledge source access are checked
+at test/availability, each turn and history reads. Unresolved knowledge denies;
+resolved knowledge never enters the provider prompt. Knowledge provenance and limits
+are defined in `agent-published-knowledge.v1.md`. Existing capability routing, separate
+Human confirmation, revocation, idempotency, metering and unknown/no-retry rules remain.

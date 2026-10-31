@@ -1,9 +1,9 @@
 # 设备报修工单 TEST 发布闭环 — 2026-10-31
 
 TASK: 续接既有设备报修业务，经浏览器发布、装配 Agent，并完成新工单、知识原文回答、普通闲聊。
-STATUS: FAIL — 验收尚未完成；发现冻结契约阻断，停止于待批准 Change Request。
+STATUS: IN PROGRESS. CR A-D approved; seven TEST capabilities published; 0078 applied and verified; same Agent enabled. Published-Agent natural-language acceptance is in progress.
 BRANCH: `codex/workorder-publish-20261031`，基于 `release/v1 @ 8282895`。
-本任务只形成此文档检查点；未修改产品代码，未合入发布线，未推送或创建 PR。
+上轮检查点 `b3c1094` 仅记录阻断。当前继续同一任务；仍不合入发布线、不推送、不创建 PR。
 
 ## Start gate 与保护
 
@@ -31,7 +31,7 @@ PROJECT_STATUS 中历史 K01 停止记录不是本轮操作授权；本轮以 Hu
 发布线的未跟踪 `apps/web/node_modules`、运行副本的知识一次性按钮、私有启动/凭据文件同样保护。
 运行 API 的 `local_credential_server.py` 两个 Business policy 开关转发已只读确认，不用工作树覆盖。
 
-## 当前业务与浏览器证据
+## 上轮业务与浏览器证据（历史检查点 b3c1094）
 
 Human 交接身份：Business `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e`；修订 7 Frozen version
 `92fca371-b0b3-49a6-b53c-6cbfbc91fb95`；TEST deployment
@@ -45,31 +45,93 @@ Human 交接身份：Business `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e`；修订 7 
 “冻结版本尚未声明业务能力”；“准备测试候选”禁用；此版本可见发布列表为空。
 空列表不是所有权限范围内不存在发布的证明。未点任何变更/发布/Analyst 操作。
 
-本次没有新 Business Version、能力 publication、Agent 或自然语言实际测试记录。
-三段自然语言测试均未发送；不能把计划话术、代码行为或单元测试记作实际回答。
+上轮检查点尚未产生新 Business Version、能力 publication、Agent 或自然语言实际测试记录。
+以下进展已更新 Business 发布事实；三段自然语言测试仍未发送，不能把能力测试、计划话术、
+代码行为或单元测试记作发布后 Agent 的实际回答。
 
-## 已确认、无需 Analyst 的能力修复入口
+## 本轮进展证据 — Business 七项能力已发布
+
+在同一 Business `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e` 的浏览器路径中，已补全明确能力、
+确认提案并冻结修订 14；未发起新的 Analyst 模型轮次。新 Frozen version 为
+`d5c7e6f1-4771-4f92-8b88-0c12eed2ef9b`，snapshot hash 为
+`6678d7d8332715ec9df04a8d892bc65ce0b76655d0eed58d2c288fb73376c387`。
+
+TEST deployment `5bff184f-7695-44ac-bcc7-fb5672f68bd3` 已就绪。浏览器仅提交一次部署命令
+`285d139a-c882-41c5-ae60-aeaeae0c4ea9`；只读回查为 `succeeded`、revision 3。
+现有 API lifespan 的 Workflow worker 在提交后约 0.9 秒自动完成派发；未手动重发或修改队列。
+新版本与原修订 7 均为 Blueprint schema 4，属于该 worker 的既有支持范围。
+
+下列七项能力均已在浏览器确认 TEST 发布，publication revision 均为 1，
+各自有匹配该冻结版本与能力的 passed test。它们可供后续 Agent 精确装配。
+
+| 能力 | Publication ID |
+| --- | --- |
+| 查询工单 | `f5e1bd21-c338-42c4-8a74-8cbb9fbf7bfb` |
+| 发起报修 | `945e7134-0048-4273-a5dc-632cc9ea3437` |
+| 提交报修 | `122c1929-564b-4d9f-8c3f-af98587fbf2d` |
+| 调度认领 | `fea003d7-0cbc-4a12-bd6b-89bee2f611c7` |
+| 调度提交 | `d4ebdef3-b99a-4405-b7bf-52c29ec2e8ff` |
+| 处理认领 | `d9451a72-ece8-4635-a823-c7881e55c70c` |
+| 完成处理 | `ee4408cb-e7bd-4d3e-a5c5-ed8ae35b8e12` |
+
+新能力验收实例 `2d15dfbc-80a3-4174-81c8-ce8f16a5b6b3` 已完成提交报修、
+调度认领后提交、处理认领后完成。此记录属于能力测试，不是发布 Agent 的自然语言验收。
+原实例 `6ee67082-49f2-4a04-80ba-f39ff9fa2c3b` 未触碰。
+
+### 权限审计纠正
+
+只读回查原已完成实例的 Business Runtime 与 Human Task 授权审计，相关成功操作均为
+`policy_version=11`、`decision_code=allowed`。全历史 live Business policy revisions
+仅见旧借用业务，没有本报修 Business 的 grant；这不是 environment 或有效窗口过滤遗漏。
+当前 Human 已有有效的 `TEST/all installation_admin/access`，其策略从版本 5 起有效。
+既有中央 `menu_verdict` 对有限已知动作应用该权限；
+[Access Control baseline](../baseline/ACCESS_CONTROL_BASELINE.md) 和
+[access-control.v1](../../contracts/access-control.v1.md) 已批准这一安装管理员规则。
+因此此前“没有本业务 live grant 必然阻断”的推断已撤回；历史成功也不是临时开发放行的证据。
+
+这不把普通平台角色解释为业务授权，也没有新增或扩展 grant。新能力仍须满足冻结声明的
+当前 Business Role、scope、精确 policy dependency，以及原 S3 候选人、任务关系、生命周期
+和明确 DENY 检查。当前能力测试通过不能替代后续发布 Agent 的当前权限校验。
+现有权限 API 支持 `business_resource` 与 `human_task`；
+`/security/business-roles` 的“编辑业务能力权限”界面只支持 `business_capability/query,action`。
+本轮未通过 API 或 SQL 修改这些授权。
+
+### 本地装载与尚待验证
+
+已将经验证的最小源码差异同步到原运行副本，保留 `main.py` 的本地配置和
+`local_credential_server.py` 对 `business_policy_management_enabled`、
+`business_policy_runtime_enabled` 的转发。关闭环境沿用原 `SSL_CERT_FILE` bundle；
+preflight PASS，启动阶段没有模型调用。确认没有在途工作后，按原路径重启 API，
+该次 PID 为 45953，健康检查 HTTP 200。未新增 RAGFlow 环境变量，未改凭据、数据库迁移或依赖准入。
+
+Agent 装配、启用及三段自然语言测试尚未执行；不得从上述业务 publication 或能力测试
+推断 Agent 闭环已通过。知识仍使用交接中的已发布 `2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2`，
+RAGFlow rc2 仍是未准入候选，GATE-DEP-01 未通过。转交具体他人、多人分角色、撤回与取消
+也未因本轮能力发布获得验收证据。
+
+## 无需 Analyst 的能力修复入口（上轮调查与本轮采用路径）
 
 `contracts/business-modeling.v4.md:30–39` 已允许 `set_capabilities` structured proposal。
 `business/proposals.py:71–74,130–144` 与 `business/service.py` 默认 DeterministicProposalProvider
 不调用模型；提案确认才产生新 Draft 修订。必须保留旧 Frozen snapshot。
 
-真实 API 页面只有 `RealBusinessPublication`，没有接上正式 C02 能力编辑窗；
-`apps/web/src/data/business-workspace.ts:58–59,80–81` 仍报“业务能力声明尚无 API 契约”，
+上轮调查时，真实 API 页面只有 `RealBusinessPublication`，没有接上正式 C02 能力编辑窗；
+`apps/web/src/data/business-workspace.ts:58–59,80–81` 当时报“业务能力声明尚无 API 契约”，
 而 `business-api.ts:142–151` 已有提案/确认客户端，`BusinessPolicySelection.tsx:14–17`
 已复用 `set_capabilities`。正式 C02 `172:1110` 与仓库 Figma 映射支持现有能力草稿表单，
 不支持任意 JSON、自动授权或新导航。本次只读核对了正式 Figma 上下文和截图，无 Figma 写入。
 
-后续最小实施：复用该窗、typed proposal、独立确认；声明集合 Query 与 start/每个已有节点
+本轮采用的最小实施路径：复用该窗、typed proposal、独立确认；声明集合 Query 与 start/每个已有节点
 的适用 task action，重新冻结同一业务。pool 的 claim 和推进动作分别有精确映射。
 集合 Query 输入/输出为空；Action 输出为空，输入仅用已有可写字段。
 角色引用、scope、能力资源 ID 明确审阅；声明不是 live grant。当前精确版本权限若不足，
 报告阻点，不手写 grant、不把平台管理员当作业务授权。
 
-## CONFLICT REPORT — Agent 知识回答与普通对话
+## CONFLICT REPORT — Agent 知识回答与普通对话（批准前历史）
 
 冻结规则：`docs/baseline/EXECUTION_PROTOCOL.md` 要求修改 public Backend Contract、
-产品规则、架构或硬门禁前准备 CR 并停止。当前目标的第 2/3 条超出现有 Agent 契约：
+产品规则、架构或硬门禁前准备 CR 并停止。上轮目标的第 2/3 条超出当时的 Agent 契约；
+下列阻断已由后文批准的 CR 纳入实现范围，保留为批准前依据：
 
 1. `contracts/agent-runtime-test.v2.md:18–29`（批准 CR-S6-AGENT-INTENT-REAL-001 A2）
    仅允许能力意图分类；知识/历史/Business facts 不向模型发送；结果仅为
@@ -87,14 +149,14 @@ Human 交接身份：Business `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e`；修订 7 
 clarification、将 draft 检索冒充 published 检索，都会绕过既有边界。RAGFlow rc2 仍未准入，
 不使用旧 codec、不更改 `ragflow0272.pending_admission.v1`、不宣称 GATE-DEP-01 通过。
 
-额外待验证问题：`agent/runtime_dependencies.py` 运行 catalog 目前仅解析 Role/Service；
-已有知识绑定可能在发布能力 runtime availability 被拒绝。当前 launcher 也只注册旧 Agent
+上轮另有待验证问题：`agent/runtime_dependencies.py` 运行 catalog 当时仅解析 Role/Service；
+已有知识绑定可能在发布能力 runtime availability 被拒绝。当时 launcher 也只注册旧 Agent
 版本与两项旧能力；新 Agent 需要私有精确注册及原关闭环境重启，不能通配放开。
 这些为源码/启动配置检查，未冒充新业务实际请求的失败结果。
 
-## CR-WORKORDER-AGENT-REPLY-001 — PROPOSED，尚未批准
+## CR-WORKORDER-AGENT-REPLY-001 — APPROVED 2026-10-31
 
-推荐批准以下有界产品/契约扩展，再继续同一业务原路径；本文件不构成批准。
+Human 在本任务明确回复“批准”，并要求遇测试卡点解决推进，直到同一创建到 Agent 装配发布闭环通过。批准范围为以下 A–C 与原任务必要实现、验证和本地部署；未批准的迁移、权限扩展、PROD、依赖准入及 Git 限制保留。
 
 A. TEST Agent 按已装配的精确已发布 Knowledge Asset revision 读取平台原文并给出处。
 复用现有 content source/file 权限、发布记录、源哈希及精确 revision；知识正文留在平台，
@@ -132,7 +194,7 @@ model/context/routing/response、相关 Web 展示和测试。详细字段与兼
 按原关闭环境重启 API，不额外传 RAGFLOW 环境变量。回退暂停新增 admission/恢复兼容源码，
 保留全部实例、发布、消息、回执及知识事实，不回滚数据库或重发未知操作。
 
-## 本次验证与停止点
+## 历史检查点 b3c1094 的验证与停止点
 
 - PASS：现有内存 tests/test_agent_intent_provider.py、test_agent_model_policy.py、
   test_agent_context.py，共 71 passed。pytest 缓存因工作树写权限产生 1 条警告，不影响用例。
@@ -143,4 +205,87 @@ model/context/routing/response、相关 Web 展示和测试。详细字段与兼
   原因：未改产品代码，冻结契约冲突先于实现；集成夹具不可指向保留中的 local_acceptance_manual。
 - 无运行环境/数据库/权限/凭据/基线/契约修改；没有新模型调用和重启。
 
-NEXT READY: Human 审阅 CR-WORKORDER-AGENT-REPLY-001 A–C；批准后续接同一业务，不重做已通过步骤。
+NEXT READY: 业务七项能力已完成 TEST 发布；继续同一发布版本的 Agent 装配、启用与三段自然语言浏览器验收，不重做已通过的业务发布或实例步骤。
+
+## Agent 装配与当前真实阻断 — 2026-10-31
+
+浏览器创建并冻结「设备报修 TEST 助手 20261031」：Agent
+`14f13701-c336-4728-a5a6-ced0bbbd9d1d`；冻结修订 3 / 版本
+`d958129a-9c05-4e1a-8450-3a7da96cfdb0`。装配上述七项发布能力、
+`2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2` 与已存在模型策略
+`cfe59a44-1f48-489f-af63-39562a673dbb@1`。网页入口配置
+`07a316f5-2d76-4678-bc4c-300ad403d4af@1` 仅当前测试 Human；尚未启用。
+
+精确新增 Agent/七项 publication 已加入私有网关注册，同时保留旧 Agent/两项注册。
+原关闭环境 preflight 通过；确认 69 个 Runtime 命令均成功、5 个历史对话均完成，
+Agent 测试/查询/操作无在途请求后重启；健康检查 200。未改凭据、权限或 schema。
+
+浏览器原话「查询本版本的设备报修工单办理状态。」提交到新 Agent 测试入口，
+返回 HTTP 503；原请求标识 `agent-test-85cde03c-f95a-4971-ae79-ef2db692d5e6`
+已由页面保留。只读确认本版本没有 runtime_test_claim；没有因此发出模型请求。
+独立只读应用诊断 entry、knowledge、model resolution、全部 publication 均 PASS；
+它不是执行测试，也没有创建 claim。
+
+根因：当前 DB `platform_agent.runtime_test_claim_source_guard()` 与
+`migrations/platform/0040_agent_runtime_evidence.up.sql:146` 一致：
+`version->'configuration'->'extra_knowledge' IS DISTINCT FROM '[]'::jsonb`
+拒绝全部非空知识引用，SQLSTATE 23514，事务回滚后中间件统一显示 503。
+只读扫描当前平台全部函数/触发器/CHECK 及仓库全部迁移，只有此 source guard
+含知识空数组限制。旧 0073 仅允许真实模型证据，未修改此函数。
+
+三段发布后自然语言验收尚未发送；当前查询只是启用前测试申请且未通过。
+不能删掉知识引用、改旧迁移或手改数据库绕过限制。
+
+## CR-WORKORDER-AGENT-REPLY-001 D — APPROVED 2026-10-31
+
+Human 对本节精确迁移及现有 TEST 回滚事务验证回复：
+“批准 CR D，继续同一 Agent 全流程验收”。批准仅限下述单一 source guard 修复。
+
+请求对本任务 schema/迁移禁区作一次精确例外。A–C 已批准但明确未包含 schema；
+此处不是缺表，而是正式数据库触发器与已批准的新知识语义冲突。
+依据 Execution Protocol “schema/migration … prepare a Change Request and stop for approval”，
+批准前未实施 DDL、未新增登记迁移、未清理数据。现按明确批准执行下述例外。
+
+建议新增一条独立 up/down 迁移（当前文件最高 0077；拟 0078），仅替换
+`platform_agent.runtime_test_claim_source_guard()` 的知识空数组条款：允许合法的
+精确知识引用数组（至多 100 项、每项恰好 resource_id/version、规范 UUID、
+1–9 位正整数修订、无重复引用）；保留空数组旧路径。当前配置修订/digest/payload、
+Agent id/version/hash、channel、model_policy 非空及精确匹配、capability 完整集合与顺序
+等原有条款逐字保留。数据库许可不是读取或发布授权；已发布精确版本、TEST、停用状态、
+当前 Human、源文件、SHA 检查仍在现有应用安全事务内执行。
+
+附带只做必要迁移登记（当前正式清单 73 条变 74 条）、计数断言及专项测试；
+不改旧迁移/checksum，不增表/列/枚举，不依赖未正式迁移的 publication/engine_binding，
+不授予权限，不改角色/账号或 RAGFlow 准入，无 PROD，无历史 hash 改写。
+release/v1 保持不合入。
+
+验证：offline 对比原 guard 其余条件及旧 73 条 checksum；正/负例覆盖空与非空精确知识、
+非法形状/重复/修订、配置/哈希/模型/能力/渠道篡改拒绝、原子 Outbox、原 key 幂等。
+数据库演练仅在现有 local_acceptance_manual 的回滚事务中执行；不运行会 DROP SCHEMA
+的旧集成夹具，不新增环境、不重建卷。迁移前保存旧函数定义及前置事实数量，单独显式
+执行迁移，启动不自动迁移；对比所有既有实例、版本、发布仍保留。
+
+回退：没有含知识 claim 时 down 可恢复原函数；已有含知识 claim 时 down 必须拒绝，
+保留历史并停止新增入口，不能删除事实换取回退。up/down/up 与拒绝 down 在回滚事务演练。
+之后仍用浏览器原输入和原请求标识核对，不重发未知模型调用；通过后启用同 Agent，
+完成新报修、原文回答、普通闲聊三段自然语言测试。
+
+备选：维持迁移禁区；保留已通过的业务发布和 Agent 冻结，全流程结论仍为 FAIL。
+这不是可用 PASS_WITH_LIMITATIONS 替代的验收缺口。
+
+
+## 最终复查进展
+
+能力声明控制器补齐按业务保留 unknown 写锁及同业务并发控制器共享锁；两项回归及相关 20 项测试、lint/typecheck 通过。运行 Web 同步后，浏览器只读打开修订 14 的现有查询声明，核对原角色/范围并取消，七项发布保持不变。基线验证及 diff 检查通过。
+
+## CR D 真实验证与部署
+
+首次回滚演练的 38 项知识引用 CASE 校验通过，但 CREATE FUNCTION 暴露 PL/pgSQL IF 中 CASE 缺括号的编译问题，整笔事务回滚。补括号后重跑同一路径：38 项正负例、旧空知识 claim、配置修订/digest/Agent ID/version/hash/channel/能力顺序/model policy 篡改拒绝、无 Outbox 拒绝、错误 Outbox 拒绝、原 key 唯一性、带知识记录拒绝 down，以及 up/down/up 全部通过。所有测试行/DDL 回滚；Outbox 使用显式临时 sequence，未消耗正式序列。
+
+0078 up SHA-256 `9f5672eaae17ffb95284b624030375aebbe850c61ac8e3f843e7e078e2dd6f93`；down `3ee6d317eb586d6f41d669991ebb560b91f482a04c96abefac1d40652eebcbee`。仅此 up 在现有 TEST 显式事务中应用，安装函数体与源码逐字一致。迁移前后 16 张事实表的行数与完整行摘要均一致（含 13 个实例、69 个命令、11 个发布、3 个 Agent 版本、2 个历史测试 claim、5 个对话轮次）。未改旧 73 条迁移或 checksum；离线迁移/初始化 30 项测试通过。
+
+空可用能力集合普通回复缺口已修复；四项回归先失败后通过，相关 102 项测试、Ruff/mypy 通过。最小同步后原关闭环境 preflight 通过；无在途命令/对话/测试后 API 重启，健康 200。浏览器继续原测试输入与原 key，测试申请 `808ffbe3-5014-442f-b354-2efc442a4639` 的所选查询通过，结果 `dad79b0e-2c05-47ea-b522-f91bbbe8b6a1`，证据摘要 `e0bea28557d1aff142920d28d1128bd6571562d511af9a08b0b859c730d1c159`；正在启用同一 Agent。
+
+当前进度更新：上述“尚未启用/正在启用”均为历史阶段记录；同一 Agent 已启用 TEST，可用性修订 1、配置修订 1。运行会话 `625a64b1-dc48-4bc3-bfcc-0d2b9ac50e2f` 已从门户打开；自然语言发起、提交新报修均成功，正在继续调度与处理。后续验收继续同一会话和新实例。
+
+检查点前已对 53 个 staged 文件完整分批复查；无机器绝对路径、凭据、私有运行文件、node_modules、一次性知识按钮或源码内真实业务/知识 ID。git diff --cached --check 通过。浏览器最终验收尚未完成，不以本地代码检查代替全流程通过。

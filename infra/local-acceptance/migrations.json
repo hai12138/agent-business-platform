@@ -293,6 +293,10 @@
     {
       "path": "migrations/platform/0077_business_policy_runtime_audit.up.sql",
       "sha256": "4fda055776ddb330d484927f7a77721fafe991dd0f478f6bfbdb8df43723b03f"
+    },
+    {
+      "path": "migrations/platform/0078_agent_published_knowledge_guard.up.sql",
+      "sha256": "9f5672eaae17ffb95284b624030375aebbe850c61ac8e3f843e7e078e2dd6f93"
     }
   ]
 }

@@ -20,8 +20,13 @@ One committed `real_provider` routing claim admits at most one provider claim
 receives only the Agent instruction, the presented capability publication IDs with their
 public name, kind and description, and the user input. History, runtime projections,
 Business facts, knowledge, references and secrets do not leave the platform; unresolved
-knowledge or external content denies before any call. The response must be closed JSON
-`{matching_publication_ids ⊆ presented, clarification?}`. The exact Agent policy, its
+knowledge or external content denies before any call. Approved CR-WORKORDER-AGENT-REPLY-001
+allows exact published knowledge references only after a separate platform-local resolver
+checks their current authorization and source integrity; neither those references nor source
+text enter the provider prompt. The closed JSON classification may additionally contain an
+explicit bounded `dialogue_reply` for an empty match with no clarification. Business matches
+and clarification cannot carry this reply; it never confirms or executes an Action. Legacy
+responses without this field remain valid. The exact Agent policy, its
 `fast` binding, its enabled platform `agent_runtime` parent, platform Public egress, the
 current credential and a passed connection proof are required; Agent policy limits that
 this single call cannot enforce deny. The ledger records the operator credential owner; the

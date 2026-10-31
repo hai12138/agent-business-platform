@@ -7,6 +7,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .action_projection import BusinessActionProjection
 from .capability_queries import BusinessCapabilityQueries
+from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .routing_domain import RoutingRepository
 from .runtime_interaction_domain import ConversationInteraction, ConversationInteractionChoice
@@ -23,9 +24,15 @@ class ConversationInteractionService:
         policies: AgentTestModelPolicies,
         *,
         actions: BusinessActionProjection | None = None,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.repository, self.turns = repository, turns
-        self.queries, self.policies, self.actions = queries, policies, actions
+        self.queries, self.policies, self.actions = (
+            queries,
+            policies.with_knowledge(knowledge),
+            actions,
+        )
+        self.knowledge = knowledge
 
     def get(
         self, conversation_id: UUID, turn_id: UUID, *, subject: Subject, trace_id: UUID
@@ -41,6 +48,7 @@ class ConversationInteractionService:
                 subject,
                 trace_id,
                 self.actions,
+                self.knowledge,
             )
             response = routing.get(conversation_id, turn_id, subject=subject, trace_id=trace_id)
             turn = self.turns.repository.get(turn_id)

@@ -70,7 +70,7 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId }: { versi
     <p>访问选择器、明确的测试环境人员受众及渠道取交集；保存不启用入口，也不授予业务权限。</p>
     {configuration && <><p>访问对象：{configuration.policy.access.kind === 'users' ? <AccountPeople ids={configuration.policy.access.user_ids} labels={labels} /> : configuration.policy.access.role_ids.join('、')}</p><p>测试环境受众：<AccountPeople ids={configuration.policy.test_audience_user_ids} labels={labels} /></p><p>渠道：{configuration.channels.map(displayAgentChannel).join(' / ')}</p></>}
     <Button variant="secondary" onClick={() => setEditing(true)}>配置测试环境入口</Button>
-    {!!version.configuration.extra_knowledge.length && <Alert tone="amber">此版本包含补充知识；当前智能体测试尚不能解析这些知识引用，测试与启用会被拒绝。请等待知识引擎接入，或在草稿明确修改后重新冻结。</Alert>}
+    {!!version.configuration.extra_knowledge.length && <Alert tone="amber">此版本包含补充知识；测试与启用会核验精确发布版本、原文完整性和当前访问权限。知识引用失效时服务端拒绝继续，不使用最新草稿替代。</Alert>}
   </Card>;
   return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); }} />}
   {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试环境入口配置" description="配置保存、实际测试和启用分别确认。" /></Card></div><Card title="执行链路"><Empty title="等待测试申请" description="入口配置不会生成执行通过证据。" /></Card></>}</>;
@@ -164,7 +164,6 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     catch (reason) { if (current()) setError(errorText(reason)); }
     finally { inFlight.current = false; if (current()) setBusy(false); }
   }
-  const blockedKnowledge = configuration.version.configuration.extra_knowledge.length > 0;
   const oldPending = request.current && !request.current.claimId && (request.current.revision !== configuration.revision || request.current.digest !== configuration.digest);
   const newTest = () => navigate('/testing?agent=' + configuration.version.agent_id + '&version=' + configuration.version.id + '&new_test=' + crypto.randomUUID());
   const beginNewTest = () => {
@@ -179,7 +178,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     <p>当前平台用户 <HumanAccountPeople ids={[ownerId]} enabled={current()} />；执行独立核验当前权限。</p>
     {request.current && !claimId && <Alert tone="amber">已保留同一申请 {request.current.key}。刷新后请重新输入原文核对；本地只保存输入摘要，没有保存输入明文。</Alert>}
     {oldPending && <Alert tone="amber">未知申请固定在旧配置修订 {request.current?.revision}，不能自动用于当前修订 {configuration.revision}。<Button variant="secondary" disabled={busy} onClick={() => { if (!store) return; try { store.retainForNewConfiguration(configuration, ownerId); newTest(); } catch (reason) { setError(errorText(reason)); } }}>保留旧申请并开始当前配置测试</Button></Alert>}
-    {!claimId && <Button busy={busy} disabled={!input.trim() || blockedKnowledge || !!restored.error || !!oldPending} onClick={() => void submit()}>{request.current ? '核对同一测试申请' : '确认提交智能体测试'}</Button>}
+    {!claimId && <Button busy={busy} disabled={!input.trim() || !!restored.error || !!oldPending} onClick={() => void submit()}>{request.current ? '核对同一测试申请' : '确认提交智能体测试'}</Button>}
     {claimId && <><Button variant="secondary" busy={busy} onClick={() => void refresh()}>读取测试证据</Button><Button variant="secondary" disabled={busy || !result} onClick={beginNewTest}>开始新测试</Button></>}
     {error && <Alert tone="red">{displayAgentError(error)}</Alert>}
   </Card></div><div className="stack agent-test-column"><Card title="执行链路">
@@ -214,7 +213,7 @@ export function AvailabilityPanel({ configuration, result, client }: { configura
   return <Card title="测试环境可用性"><p>启用必须引用本配置的通过证据，且服务端重新检查依赖与当前授权。</p>
     {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试环境' : '已停用测试环境'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">保存的启用记录对应旧配置；不能证明当前入口可用。停用操作仍可执行。</Alert>}</> : <p>尚无测试环境启用记录</p>}
     <Alert>保存的启用状态不保证当前可进入；每次请求仍检查人员、受众、业务权限和全部依赖。测试环境不代表生产环境发布。</Alert>
-    <div className="actions spaced"><Button busy={busy} disabled={!ready || !!pending.current || result?.state !== 'passed' || !result.matches || !result.resultId || configuration.version.configuration.extra_knowledge.length > 0} onClick={() => void change('deploy')}>确认启用测试环境</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!pending.current || busy} onClick={() => void change('disable')}>确认停用测试环境</Button></div>
+    <div className="actions spaced"><Button busy={busy} disabled={!ready || !!pending.current || result?.state !== 'passed' || !result.matches || !result.resultId} onClick={() => void change('deploy')}>确认启用测试环境</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!pending.current || busy} onClick={() => void change('disable')}>确认停用测试环境</Button></div>
     {notice && <Alert>{notice}</Alert>}{error && <Alert tone="red">{displayAgentError(error)}</Alert>}
     {pending.current && <><Alert tone="amber">操作结果待核实；只读取原请求对应状态，不重复发送启停。</Alert><Button busy={busy} onClick={() => void change(pending.current!.kind, true)}>读取本次可用性结果</Button></>}
     <Button variant="secondary" disabled={busy} onClick={() => { setSaved(undefined); setNotice(''); state.reload(); }}>重新读取可用性</Button>

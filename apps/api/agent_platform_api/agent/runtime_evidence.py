@@ -11,6 +11,7 @@ from agent_platform_api.events.context import event_context
 from .domain import AssembledCapability
 from .entry import AgentEntryService
 from .errors import AgentError
+from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .publication import BusinessPublicationService
 from .runtime_evidence_domain import (
@@ -27,9 +28,13 @@ class AgentRuntimeTesting:
         entry: AgentEntryService,
         publications: BusinessPublicationService,
         model_policies: AgentTestModelPolicies,
+        *,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.repository, self.entry = repository, entry
-        self.publications, self.model_policies = publications, model_policies
+        self.publications = publications
+        self.knowledge = knowledge
+        self.model_policies = model_policies.with_knowledge(knowledge)
 
     def request(
         self,
@@ -52,7 +57,11 @@ class AgentRuntimeTesting:
             if request.expected_configuration_revision != configuration.revision:
                 raise AgentError("agent_runtime_revision_conflict")
             if version.configuration.extra_knowledge:
-                raise AgentError("agent_knowledge_policy_unresolved")
+                if self.knowledge is None:
+                    raise AgentError("agent_knowledge_policy_unresolved")
+                self.knowledge.validate(
+                    version.configuration.extra_knowledge, subject=subject, trace_id=trace_id
+                )
             model = self.model_policies.resolve(
                 version.configuration.model_policy,
                 pool="agent_runtime",

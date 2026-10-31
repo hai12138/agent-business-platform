@@ -19,6 +19,7 @@ from .entry import AgentRuntimeAdministration
 from .entry_domain import AgentRuntimeConfiguration
 from .errors import AgentError
 from .invocation_domain import AgentInvocationRepository
+from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .publication import BusinessPublicationService
 from .runtime_evidence_domain import (
@@ -37,10 +38,13 @@ class AgentRuntimeAvailability:
         invocations: AgentInvocationRepository,
         publications: BusinessPublicationService,
         model_policies: AgentTestModelPolicies,
+        *,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.repository, self.administration = repository, administration
         self.evidence, self.invocations = evidence, invocations
         self.publications, self.model_policies = publications, model_policies
+        self.knowledge = knowledge
 
     def read(
         self, configuration_id: UUID, *, subject: Subject, trace_id: UUID
@@ -73,6 +77,12 @@ class AgentRuntimeAvailability:
             if request.expected_availability_revision != (previous.revision if previous else 0):
                 raise AgentError("agent_availability_revision_conflict")
             claim, result = self._matching(config, request.result_id)
+            version = self.administration.agents.version(config.agent_id, config.agent_version_id)
+            if version.configuration.extra_knowledge:
+                assert self.knowledge is not None
+                self.knowledge.validate(
+                    version.configuration.extra_knowledge, subject=subject, trace_id=trace_id
+                )
             state = AgentRuntimeAvailabilityState(
                 configuration_id=config.id,
                 configuration_revision=config.revision,
@@ -187,7 +197,9 @@ class AgentRuntimeAvailability:
             or claim.channel not in config.policy.channels
         ):
             raise AgentError("agent_availability_source_mismatch")
-        if version.configuration.extra_knowledge:
+        # Current Human knowledge authority is checked by AgentEntryService on every entry.
+        # Deployment checks its own actor above; availability metadata grants no source access.
+        if version.configuration.extra_knowledge and self.knowledge is None:
             raise AgentError("agent_knowledge_policy_unresolved")
         model = self.model_policies.resolve(
             version.configuration.model_policy,

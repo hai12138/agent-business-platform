@@ -117,7 +117,7 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 73
+    assert len(plan) == 74
     assert [int(Path(name).name[:4]) for name, _ in plan] == [
         *range(1, 60),
         61,
@@ -134,6 +134,7 @@ def test_manifest_names_and_bytes_are_all_verified() -> None:
         75,
         76,
         77,
+        78,
     ]
 
 
@@ -147,6 +148,7 @@ def test_manifest_names_and_bytes_are_all_verified() -> None:
         ("0076",),
         ("0075", "0076"),
         ("0077",),
+        ("0078",),
     ],
 )
 def test_approved_followup_migrations_cannot_be_omitted(

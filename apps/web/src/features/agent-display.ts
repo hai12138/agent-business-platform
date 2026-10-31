@@ -16,7 +16,7 @@ const testStates: Readonly<Record<string, string>> = {
 };
 const modelEvidence: Readonly<Record<string, string>> = {
   test_adapter: '测试适配器；不代表真实模型质量。',
-  real_provider: '真实模型单次意图分类（测试环境）；不代表模型质量评估。',
+  real_provider: '真实模型策略绑定（测试环境）；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。',
 };
 export const displayAgentTestState = (value: string) => label(value, testStates);
 export const displayAgentModelEvidence = (value: string) => label(value, modelEvidence);

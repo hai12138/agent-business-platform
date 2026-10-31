@@ -18,6 +18,7 @@ from .agent.entry import AgentEntryService, AgentRuntimeAdministration
 from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
 from .agent.invocation_api import router as agent_invocation_router
+from .agent.knowledge import LocalAgentKnowledge
 from .agent.model_policy import AgentTestModelPolicies
 from .agent.operations_api import router as conversation_operations_router
 from .agent.publication_api import publication_error
@@ -73,6 +74,7 @@ from .content.processing import ProcessingConflict
 from .content.processing_api import processing_error
 from .content.processing_api import router as content_processing_router
 from .content.processing_service import ContentProcessingService
+from .content.published_knowledge import PlatformPublishedKnowledge
 from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
 from .identity.api import router as identity_router
@@ -375,6 +377,9 @@ def create_app(
                 access_application,
                 content_settings,
             )
+            application.state.agent_knowledge = LocalAgentKnowledge(
+                PlatformPublishedKnowledge(application.state.content_service)
+            )
             token_file = _local_ragflow_token()
             if token_file is not None and model_credentials is not None:
                 from .content.ragflow_index import RagflowIndexService
@@ -497,6 +502,7 @@ def create_app(
             application.state.agent_assembly = AgentAssemblyService(
                 PostgresAgentRepository(database_url),
                 application.state.publication_services.publications,
+                knowledge=application.state.agent_knowledge,
             )
             application.state.agent_runtime_administration = AgentRuntimeAdministration(
                 PostgresAgentEntryRepository(database_url),
@@ -505,7 +511,8 @@ def create_app(
                 PostgresBusinessRoleRepository(database_url),
             )
             application.state.agent_entry = AgentEntryService(
-                application.state.agent_runtime_administration
+                application.state.agent_runtime_administration,
+                knowledge=application.state.agent_knowledge,
             )
             application.state.conversation_service = ConversationService(
                 PostgresConversationRepository(database_url),
@@ -542,6 +549,7 @@ def create_app(
             application.state.publication_services,
             application.state.agent_runtime_administration,
             AgentTestModelPolicies(()),
+            knowledge=application.state.agent_knowledge,
         )
     if agent_runtime_services is not None:
         # Trusted operator injection is one complete graph, not HTTP input or implicit activation.

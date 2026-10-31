@@ -8,8 +8,11 @@ PROD release or S6 model/knowledge governance. Business definitions and S1 grant
 An Agent has a platform-generated stable ID and a revisioned active configuration. Each accepted
 revision is retained. Configuration is closed: name, description, instruction, an exact model
 policy reference, individually selected TEST publication IDs, extra knowledge references, Web/H5
-channel intent and a bounded authorized-intent router configuration. Ambiguity and no-match require
-clarification; the configuration cannot turn off server authorization or introduce a business rule.
+channel intent and a bounded authorized-intent router configuration. Ambiguous Business matches
+require clarification. Under approved CR-WORKORDER-AGENT-REPLY-001, no-match may instead produce
+a bounded ordinary reply or authorized platform-local knowledge quotation with no Business effect.
+The retained `no_match: clarify` configuration remains compatible: it cannot nominate a Business
+action when none matches, turn off server authorization or introduce a business rule.
 Duplicate references reject. Drafts may be incomplete; freezing requires at least one exact
 published capability, a model policy reference and nonempty channel intent.
 

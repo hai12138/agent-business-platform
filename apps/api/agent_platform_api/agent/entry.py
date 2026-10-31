@@ -21,6 +21,7 @@ from .entry_domain import (
     HumanEntrySelector,
 )
 from .errors import AgentError
+from .knowledge import AgentKnowledge
 
 
 class AgentRuntimeAdministration:
@@ -116,7 +117,8 @@ class AgentRuntimeAdministration:
             self.agents.version(agent_id, version_id)
             config = self.repository.find(version_id)
             if config is not None and (config.agent_id, config.agent_version_id) != (
-                agent_id, version_id
+                agent_id,
+                version_id,
             ):
                 raise AgentError("agent_runtime_source_mismatch")
             return config
@@ -136,8 +138,11 @@ class AgentEntryService:
         self,
         administration: AgentRuntimeAdministration,
         availability: AgentAvailability | None = None,
+        *,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.administration, self.availability = administration, availability
+        self.knowledge = knowledge
 
     def require_entry(
         self,
@@ -152,7 +157,7 @@ class AgentEntryService:
             if self.availability is None:
                 raise AccessDeniedError()
             self.availability.require(config)
-            return self._context(config, channel, subject, "runtime")
+            return self._context(config, channel, subject, "runtime", trace_id)
 
     def require_test_entry(
         self,
@@ -168,7 +173,7 @@ class AgentEntryService:
             self.administration.authority.require_platform(
                 subject, "agent_test_runtime", "test", config.agent_version_id, trace_id
             )
-            return self._context(config, channel, subject, "candidate_test")
+            return self._context(config, channel, subject, "candidate_test", trace_id)
 
     def _context(
         self,
@@ -176,6 +181,7 @@ class AgentEntryService:
         channel: str,
         subject: Subject,
         mode: Literal["candidate_test", "runtime"],
+        trace_id: UUID,
     ) -> AgentEntryContext:
         principal = self.administration.authority.directory.principal(subject)
         version = self.administration.agents.version(config.agent_id, config.agent_version_id)
@@ -199,6 +205,12 @@ class AgentEntryService:
         )
         if not permitted:
             raise AccessDeniedError()
+        if version.configuration.extra_knowledge:
+            if self.knowledge is None:
+                raise AgentError("agent_knowledge_policy_unresolved")
+            self.knowledge.validate(
+                version.configuration.extra_knowledge, subject=subject, trace_id=trace_id
+            )
         return AgentEntryContext(
             config, version, subject, "web" if channel == "web" else "h5", mode
         )

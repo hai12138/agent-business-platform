@@ -5,10 +5,14 @@ from typing import Literal
 
 from pydantic import Field
 
+from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 from .context import LayeredContext
 from .errors import AgentError
+from .intent_workload import current_routing_workload
+from .knowledge import AgentKnowledge
+from .knowledge_admission import validated_knowledge
 from .router import IntentClassification, IntentProvider
 
 type AgentModelEvidenceKind = Literal["test_adapter", "real_provider"]
@@ -61,6 +65,7 @@ class AgentTestModelBinding:
 @dataclass(frozen=True, slots=True)
 class _ResolvedAgentTestModel:
     _binding: AgentTestModelBinding
+    _knowledge: AgentKnowledge | None = None
 
     @property
     def evidence(self) -> AgentTestModelEvidence:
@@ -75,23 +80,42 @@ class _ResolvedAgentTestModel:
         context = LayeredContext.model_validate(context.model_dump(mode="json"))
         if context.layers[1].model_policy != self._binding.policy:
             raise AgentError("agent_model_policy_context_mismatch")
-        if context.layers[1].extra_knowledge or any(
-            item.kind == "knowledge" for item in context.layers[6].items
-        ):
-            # S5 has no separately resolved knowledge port. Model selection cannot supply it.
+        if context.layers[6].items:
             raise AgentError("agent_knowledge_policy_unresolved")
-        result = self._binding.provider.classify(context)
+        references = context.layers[1].extra_knowledge
+        if references:
+            claim = current_routing_workload()
+            if claim is None:
+                raise AgentError("agent_knowledge_policy_unresolved")
+            with validated_knowledge(
+                self._knowledge,
+                references,
+                subject=Subject(claim.owner_id, SubjectKind.HUMAN),
+                trace_id=claim.trace_id,
+            ):
+                result = self._binding.provider.classify(context)
+        else:
+            result = self._binding.provider.classify(context)
         return IntentClassification.model_validate(result.model_dump(mode="json"))
 
 
 class AgentTestModelPolicies:
     """Resolve explicit exact TEST mappings; absence never selects an implicit model."""
 
-    def __init__(self, bindings: tuple[AgentTestModelBinding, ...]) -> None:
+    def __init__(
+        self,
+        bindings: tuple[AgentTestModelBinding, ...],
+        *,
+        knowledge: AgentKnowledge | None = None,
+    ) -> None:
         self._bindings = tuple(bindings)
+        self._knowledge = knowledge
         references = {(binding.policy.resource_id, binding.policy.version) for binding in bindings}
         if len(references) != len(self._bindings):
             raise AgentError("duplicate_agent_model_binding")
+
+    def with_knowledge(self, knowledge: AgentKnowledge | None) -> "AgentTestModelPolicies":
+        return AgentTestModelPolicies(self._bindings, knowledge=knowledge)
 
     def resolve(
         self, policy: ResourceReference | None, *, pool: str, task: str, environment: str
@@ -100,5 +124,5 @@ class AgentTestModelPolicies:
             raise AgentError("agent_model_policy_scope_mismatch")
         for binding in self._bindings:
             if binding.policy == policy:
-                return _ResolvedAgentTestModel(binding)
+                return _ResolvedAgentTestModel(binding, self._knowledge)
         raise AgentError("agent_model_policy_unresolved")

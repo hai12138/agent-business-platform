@@ -15,6 +15,7 @@ from .domain import (
     AssembledCapability,
 )
 from .errors import AgentError
+from .knowledge import AgentKnowledge
 from .publication import BusinessPublicationService
 
 
@@ -22,10 +23,12 @@ class AgentAssemblyService:
     """Authoring only: exact published contracts, never Business edits or runtime activation."""
 
     def __init__(
-        self, repository: AgentRepository, publications: BusinessPublicationService
+        self, repository: AgentRepository, publications: BusinessPublicationService,
+        *, knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.repository, self.publications = repository, publications
         self.authority = publications.authority
+        self.knowledge = knowledge
 
     def create(self, config: AgentConfiguration, *, subject: Subject, trace_id: UUID) -> Agent:
         with (
@@ -123,6 +126,10 @@ class AgentAssemblyService:
                 raise AgentError("model_policy_reference_required")
             if not config.channel_intent:
                 raise AgentError("channel_intent_required")
+            if config.extra_knowledge:
+                if self.knowledge is None:
+                    raise AgentError("agent_knowledge_policy_unresolved")
+                self.knowledge.validate(config.extra_knowledge, subject=subject, trace_id=trace_id)
             capabilities = []
             for publication_id in config.publication_ids:
                 candidate = self.publications.resolve_available(publication_id)

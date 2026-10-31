@@ -37,7 +37,7 @@ export function AgentConfigurationEditor({ initial, client, onClose, onSaved }: 
     <h3 className="spaced">补充知识精确引用</h3>
     {knowledge.map((item, index) => <div className="stack spaced" key={index}><Field label={'知识资源 ID ' + (index + 1)}><Input value={item.resource_id} disabled={busy || unknown} onChange={event => setKnowledge(previous => previous.map((row, i) => i === index ? { ...row, resource_id: event.target.value } : row))} /></Field><Field label={'知识版本 ' + (index + 1)}><Input value={item.version} maxLength={200} disabled={busy || unknown} onChange={event => setKnowledge(previous => previous.map((row, i) => i === index ? { ...row, version: event.target.value } : row))} /></Field><Button variant="secondary" disabled={busy || unknown} onClick={() => setKnowledge(previous => previous.filter((_, i) => i !== index))}>移除补充引用 {index + 1}</Button></div>)}
     <Button variant="secondary" disabled={busy || unknown || knowledge.length >= 100} onClick={() => setKnowledge(previous => [...previous, { resource_id: '', version: '' }])}>添加补充知识引用</Button>
-    <Alert tone="amber">业务必需知识不能在此移除或覆盖。当前智能体测试环境尚不能解析补充知识；保留任何补充知识引用会阻塞测试环境与启用，引用保存不证明知识已发布、可访问或可检索。</Alert>
+    <Alert tone="amber">业务必需知识不能在此移除或覆盖。补充知识必须指向精确已发布版本，服务端逐次核验原文完整性和当前访问权限；引用保存不证明知识已发布、可访问或可检索。</Alert>
     <h3 className="spaced">冻结版本渠道意图</h3>{(['web', 'h5'] as const).map(channel => <Checkbox key={channel} label={'渠道意图 ' + displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || unknown} onChange={event => setChannels(previous => event.target.checked ? [...previous, channel] : previous.filter(item => item !== channel))} />)}
     {error && <Alert tone="red">{error}；输入已保留。</Alert>}
     {unknown && <Alert tone="amber">保存结果待核查；不能重复提交。读取最新草稿，与本地输入对比后再明确操作。</Alert>}

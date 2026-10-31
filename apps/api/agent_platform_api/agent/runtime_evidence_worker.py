@@ -74,6 +74,7 @@ class AgentRuntimeTestWorker:
                 base.router.queries,
                 model,
                 actions=base.router.actions,
+                knowledge=self.testing.knowledge,
             ),
             model_evidence=model.evidence.evidence_kind,
         )

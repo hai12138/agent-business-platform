@@ -12,7 +12,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 
 from .errors import AgentError
 from .intent_workload import routing_workload
-from .router import AgentRouter
+from .router import AgentRouter, IntentClassification
 from .routing_domain import AssistantResponse, RoutingClaim, RoutingRepository
 from .turn import ConversationTurns
 
@@ -86,8 +86,16 @@ class ConversationRouting:
         # No platform transaction/security latch spans model latency. A prior durable claim
         # prevents a second worker silently repeating a potentially billed request.
         try:
+            # Knowledge stays on-platform. A proven source answer performs no model call.
+            knowledge_text = self.router.knowledge_answer(
+                context, subject=subject, trace_id=claim.trace_id
+            )
             with routing_workload(claim):
-                classification = self.router.classify(context)
+                classification = (
+                    IntentClassification()
+                    if knowledge_text is not None
+                    else self.router.classify(context)
+                )
             with (
                 event_context(actor_id=subject.id, actor_kind="human", trace_id=claim.trace_id),
                 self.repository.transaction(),
@@ -110,6 +118,23 @@ class ConversationRouting:
                     subject=subject,
                     trace_id=claim.trace_id,
                 )
+                text = _RESPONSE_TEXT[decision.outcome]
+                if decision.outcome == "no_match":
+                    # Re-resolve source and current authority before retaining any free text.
+                    current_context = self.router.prepare(
+                        conversation.id, message.text, subject=subject, trace_id=claim.trace_id
+                    )
+                    if knowledge_text is not None:
+                        text = (
+                            self.router.knowledge_answer(
+                                current_context, subject=subject, trace_id=claim.trace_id
+                            )
+                            or text
+                        )
+                    elif classification.dialogue_reply is not None:
+                        visible = {item.reference for item in current_context.layers[2].items}
+                        if all(reference in visible for reference in claim.allowed):
+                            text = classification.dialogue_reply
                 now = datetime.now(UTC)
                 response = AssistantResponse(
                     id=uuid4(),
@@ -118,7 +143,7 @@ class ConversationRouting:
                     conversation_id=conversation.id,
                     owner_id=subject.id,
                     decision=decision,
-                    text=_RESPONSE_TEXT[decision.outcome],
+                    text=text,
                     evidence_kind=claim.evidence_kind,
                     created_at=now,
                     integrity_hash="0" * 64,

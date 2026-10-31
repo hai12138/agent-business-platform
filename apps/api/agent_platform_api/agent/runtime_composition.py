@@ -37,6 +37,7 @@ from .context import LayeredContext
 from .conversation import ConversationService
 from .entry import AgentEntryService, AgentRuntimeAdministration
 from .invocations import AgentInvocationService
+from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .operations import ConversationOperationRecovery
 from .router import AgentRouter, IntentClassification
@@ -84,6 +85,8 @@ def build_agent_runtime_services(
     publications: PublicationServices,
     administration: AgentRuntimeAdministration,
     model_policies: AgentTestModelPolicies,
+    *,
+    knowledge: AgentKnowledge | None = None,
 ) -> AgentRuntimeServices:
     """Compose API/worker services from explicit operator configuration, without any I/O.
 
@@ -92,6 +95,7 @@ def build_agent_runtime_services(
     are resolved from current persistent facts on every operation, never manufactured here.
     Gateway dispatch/verifier configuration remains a separate trusted operator composition.
     """
+    model_policies = model_policies.with_knowledge(knowledge)
     invocation_repository = PostgresAgentInvocationRepository(dsn)
     evidence_repository = PostgresAgentRuntimeEvidenceRepository(dsn)
     availability = AgentRuntimeAvailability(
@@ -101,8 +105,9 @@ def build_agent_runtime_services(
         invocation_repository,
         publications.publications,
         model_policies,
+        knowledge=knowledge,
     )
-    entry = AgentEntryService(administration, availability)
+    entry = AgentEntryService(administration, availability, knowledge=knowledge)
     conversations = ConversationService(PostgresConversationRepository(dsn), entry)
     turns = ConversationTurns(PostgresTurnRepository(dsn), conversations)
     queries = BusinessCapabilityQueries(
@@ -118,7 +123,11 @@ def build_agent_runtime_services(
         routing_repository,
         turns,
         AgentRouter(
-            conversations, queries, _ExactPolicyIntent(model_policies), actions=projections
+            conversations,
+            queries,
+            _ExactPolicyIntent(model_policies),
+            actions=projections,
+            knowledge=knowledge,
         ),
         model_evidence="test_adapter",
     )
@@ -127,7 +136,7 @@ def build_agent_runtime_services(
         PostgresActionConfirmationRepository(dsn), routing, projections
     )
     testing = AgentRuntimeTesting(
-        evidence_repository, entry, publications.publications, model_policies
+        evidence_repository, entry, publications.publications, model_policies, knowledge=knowledge
     )
     execution = ConversationActionExecution(
         PostgresActionExecutionRepository(dsn),
@@ -142,10 +151,20 @@ def build_agent_runtime_services(
         conversations=conversations,
         turns=turns,
         worker=ConversationRuntimeWorker(
-            routing_repository, turns, queries, model_policies, actions=projections
+            routing_repository,
+            turns,
+            queries,
+            model_policies,
+            actions=projections,
+            knowledge=knowledge,
         ),
         interactions=ConversationInteractionService(
-            routing_repository, turns, queries, model_policies, actions=projections
+            routing_repository,
+            turns,
+            queries,
+            model_policies,
+            actions=projections,
+            knowledge=knowledge,
         ),
         invocations=invocations,
         confirmations=confirmations,

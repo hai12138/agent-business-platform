@@ -1,5 +1,21 @@
 # Product Baseline
 
+## Approved TEST Agent replies — 2026-10-31
+
+Human approved CR-WORKORDER-AGENT-REPLY-001 A–C in
+`../tasks/WORKORDER-TEST-PUBLICATION-20261031.md`: an exact published knowledge
+reference may resolve to authorized platform-local source text with provenance;
+non-business conversation may produce an explicit bounded reply. Both are
+non-authoritative responses with no Business effect or Action confirmation.
+Knowledge, history and Business facts do not leave the platform in this slice.
+Current source/entry permissions, immutable versions, one-call accounting and
+unknown/no-retry rules remain. A–C leave schema/migrations unchanged. Separately
+approved D permits only additive migration 0078 to replace the knowledge-empty-array
+clause in `platform_agent.runtime_test_claim_source_guard()` with bounded exact-reference
+validation. All other source guards, retained payloads and hashes remain unchanged;
+down refuses retained knowledge TEST claims. RAGFlow admission, grants and PROD remain
+unchanged. See `../../contracts/agent-published-knowledge.v1.md`.
+
 CR-S6-ANALYST-CORE-002 (Human-approved 2026-10-14) separates Business Analyst from
 model strategies/consumption limits for published Agent applications. Analyst uses
 the selected model's highest supported reasoning without invocation/financial quota.

@@ -217,3 +217,22 @@ without replaying authorization or an external effect. A storage failure cannot 
 The separate explicit runner and ordered checksum manifest register 0077; application startup does
 not migrate. Verification uses disposable databases only. Down refuses retained audit history;
 operational rollback preserves this table and compatible reader/guard, with new admission closed.
+
+## 0078 Agent exact published knowledge references
+
+Approved CR-WORKORDER-AGENT-REPLY-001 D replaces only the empty-knowledge condition in
+`platform_agent.runtime_test_claim_source_guard()`. The remaining 0040 source checks are
+byte-for-byte preserved. Empty arrays remain valid; nonempty arrays require at most 100
+exact references with only string `resource_id`/`version`, canonical lowercase UUIDs,
+positive 1–9 digit revisions and no duplicate pair. No table, column, enum, grant, stored
+hash or provider admission changes. Current publication/source authorization remains an
+application check and does not depend on this migration granting access.
+
+The ordered local manifest now contains 74 migrations, retaining the prior 73 pins.
+Apply 0078 explicitly in one transaction; API startup never runs it. Down takes a write-
+conflicting lock and refuses when a retained claim references an Agent with nonempty
+knowledge. Without such a claim it restores the exact 0040 function. Never delete history
+to make down possible. The offline `tools.local_acceptance.agent_knowledge_guard_probe`
+module prints rollback-only SQL exercising the exact new expression; it opens no database.
+Actual trigger, Outbox/idempotency and up/down/up validation remain separate PostgreSQL
+checks and must preserve the target's existing facts.

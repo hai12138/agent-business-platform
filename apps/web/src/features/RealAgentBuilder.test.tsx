@@ -43,7 +43,7 @@ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();})
 
 it('renders translated assembly facts and capability kinds while preserving user instructions and exact source values',async()=>{
  const {draft,groups}=fixture(),original=structuredClone({draft,groups}),html=renderToStaticMarkup(await loaded(draft,groups));
- for(const expected of ['以业务为入口，装配已发布业务能力，形成可测试、可发布的智能体。','业务 / 能力选择','冻结用于测试环境','交互指令：','补充知识固定引用','补充知识引用可保存与冻结','当前测试环境尚不能解析知识引用','业务必需知识由源业务管理，不在智能体覆盖','冻结与测试环境证据也不是生产环境发布','不使用 latest（最新版本别名）'])expect(html).toContain(expected);
+ for(const expected of ['以业务为入口，装配已发布业务能力，形成可测试、可发布的智能体。','业务 / 能力选择','冻结用于测试环境','交互指令：','补充知识固定引用','补充知识引用可保存与冻结','服务端核验精确发布版本、原文完整性和当前访问权限','业务必需知识由源业务管理，不在智能体覆盖','冻结与测试环境证据也不是生产环境发布','不使用 latest（最新版本别名）'])expect(html).toContain(expected);
  for(const capability of groups[0].capabilities)expect(html).toContain(capability.name+' · '+(capability.kind==='Query'?'查询':'操作'));
  for(const raw of [draft.configuration.name,draft.configuration.instruction,groups[0].versionId,draft.configuration.model_policy!.resource_id,'policy.raw.1'])expect(html).toContain(raw);
  expect({draft,groups}).toEqual(original);

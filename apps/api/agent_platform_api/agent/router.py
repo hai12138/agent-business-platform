@@ -15,16 +15,22 @@ from .capability_queries import BusinessCapabilityQueries, QueryInput
 from .context import CapabilityContext, ContextBuilder, LayeredContext, RuntimeContext
 from .conversation import ConversationService
 from .errors import AgentError, PublicationError
+from .knowledge import AgentKnowledge
 
 
 class IntentClassification(Definition):
     matching_publication_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
     clarification: str | None = Field(default=None, min_length=1, max_length=1000)
+    dialogue_reply: str | None = Field(default=None, min_length=1, max_length=4000)
 
     @model_validator(mode="after")
     def distinct_choices(self) -> Self:
         if len(set(self.matching_publication_ids)) != len(self.matching_publication_ids):
             raise ValueError("duplicate_intent_choice")
+        if self.dialogue_reply is not None and (
+            self.matching_publication_ids or self.clarification is not None
+        ):
+            raise ValueError("dialogue_reply_requires_no_business_match")
         return self
 
 
@@ -51,9 +57,22 @@ class AgentRouter:
         intent: IntentProvider,
         *,
         actions: BusinessActionProjection | None = None,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.conversations, self.queries, self.intent = conversations, queries, intent
-        self.actions = actions
+        self.actions, self.knowledge = actions, knowledge
+
+    def knowledge_answer(
+        self, context: LayeredContext, *, subject: Subject, trace_id: UUID
+    ) -> str | None:
+        references = context.layers[1].extra_knowledge
+        if not references:
+            return None
+        if self.knowledge is None:
+            raise AgentError("agent_knowledge_policy_unresolved")
+        return self.knowledge.answer(
+            references, context.layers[5].text, subject=subject, trace_id=trace_id
+        )
 
     def route(
         self, conversation_id: UUID, text: str, *, subject: Subject, trace_id: UUID
@@ -68,9 +87,8 @@ class AgentRouter:
     def classify(self, context: LayeredContext) -> IntentClassification:
         """Provider dispatch outside platform transactions; never an HTTP result-input API."""
         require_standalone_dispatch()
-        allowed = {item.reference.publication_id: item for item in context.layers[2].items}
-        if not allowed:
-            return IntentClassification()
+        # An empty Business candidate set still permits ordinary dialogue through the
+        # configured model boundary. complete() rejects every non-existent selection.
         response = self.intent.classify(context)
         return IntentClassification.model_validate(response.model_dump())
 
@@ -146,6 +164,12 @@ class AgentRouter:
             agent = self.conversations.entry.administration.agents.version(
                 conversation.agent_id, conversation.agent_version_id
             )
+            if agent.configuration.extra_knowledge:
+                if self.knowledge is None:
+                    raise AgentError("agent_knowledge_policy_unresolved")
+                self.knowledge.validate(
+                    agent.configuration.extra_knowledge, subject=subject, trace_id=trace_id
+                )
             capabilities: list[CapabilityContext] = []
             runtime: list[RuntimeContext] = []
             for reference in agent.capabilities:

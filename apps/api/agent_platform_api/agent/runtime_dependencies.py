@@ -19,6 +19,7 @@ from agent_platform_api.business.resources import (
     RegistryResource,
     ResourceCatalog,
     ResourceResolver,
+    VersionedResourceCatalog,
 )
 from agent_platform_api.business.version import BusinessVersion, snapshot_hash
 from agent_platform_api.capability.contracts import CapabilityReference
@@ -89,7 +90,7 @@ class _RuntimeCatalog:
         return ()  # No discovery or authoring visibility is exposed by this seam.
 
     def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None:
-        if kind not in (ResourceKind.ROLE, ResourceKind.SERVICE):
+        if kind not in (ResourceKind.ROLE, ResourceKind.SERVICE, ResourceKind.KNOWLEDGE):
             return None  # Unimplemented registries cannot supply runtime authority.
         return self.base.get(kind, resource_id)
 
@@ -97,7 +98,12 @@ class _RuntimeCatalog:
         self, kind: ResourceKind, resource_id: UUID, version: str
     ) -> RegistryResource | None:
         if kind != ResourceKind.CAPABILITY:
-            value = self.get(kind, resource_id)
+            value = (
+                self.base.get_version(kind, resource_id, version)
+                if (kind == ResourceKind.KNOWLEDGE
+                    and isinstance(self.base, VersionedResourceCatalog))
+                else self.get(kind, resource_id)
+            )
             return value if value and value.version == version else None
         if self.registry is None or self.tests is None or self.providers is None:
             return None

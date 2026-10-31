@@ -1,0 +1,270 @@
+"""Memory source/governance seams: no PostgreSQL, provider or engine invocation."""
+
+from contextlib import AbstractContextManager, nullcontext
+from datetime import UTC, datetime
+from hashlib import sha256
+from typing import cast
+from uuid import UUID, uuid4
+
+import pytest
+
+from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.agent.knowledge import LocalAgentKnowledge
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.domain import ResourceReference
+from agent_platform_api.content.domain import (
+    AssetRecord,
+    ContentError,
+    Environment,
+    FileRecord,
+    SourceRecord,
+)
+from agent_platform_api.content.published_knowledge import PlatformPublishedKnowledge
+from agent_platform_api.content.service import ContentService
+from agent_platform_api.persistence.content_repository import PostgresContentRepository
+
+
+class MemorySources:
+    def __init__(self) -> None:
+        self.actor, self.asset_id, self.file_id = uuid4(), uuid4(), uuid4()
+        self.raw = (
+            "  设备报修单提交后由部门主管调度，再由设备管理员处理。\r\n处理完成后工单结束。\n"
+        ).encode()
+        self.hash = sha256(self.raw).hexdigest()
+        self.source = SourceRecord(
+            id=uuid4(), file_id=self.file_id, sha256=self.hash, label="处理规范", position=0
+        )
+        self.original = FileRecord(
+            id=self.file_id,
+            owner_id=self.actor,
+            environment="TEST",
+            name="维修规范.md",
+            media_type="text/markdown",
+            byte_length=len(self.raw),
+            sha256=self.hash,
+            disabled=False,
+            created_at=datetime.now(UTC),
+            trace_id=uuid4(),
+        )
+        self.pinned = AssetRecord(
+            id=self.asset_id,
+            environment="TEST",
+            owner_id=self.actor,
+            revision=3,
+            selected_revision=2,
+            name="设备报修检索验证",
+            description="",
+            sources=(self.source,),
+            disabled=False,
+            created_at=datetime.now(UTC),
+            actor_id=self.actor,
+            trace_id=uuid4(),
+            reason="fictional revision",
+        )
+        self.publications = {(self.asset_id, 2): ("报修单提交后由谁处理",)}
+        self.read_revisions: list[int | None] = []
+
+    def transaction(self) -> AbstractContextManager[None]:
+        return nullcontext()
+
+    def asset(self, identity: UUID, revision: int | None = None) -> AssetRecord:
+        self.read_revisions.append(revision)
+        if identity != self.asset_id or revision != 2:
+            raise ContentError("knowledge_asset_not_found")
+        return self.pinned
+
+    def file(self, identity: UUID) -> FileRecord:
+        assert identity == self.file_id
+        return self.original
+
+    def read_bytes(self, identity: UUID) -> bytes:
+        assert identity == self.file_id
+        return self.raw
+
+    def published_coverage(self, identity: UUID, revision: int) -> tuple[str, ...] | None:
+        return self.publications.get((identity, revision))
+
+
+class CurrentAuthorityContent(ContentService):
+    def __init__(self, memory: MemorySources) -> None:
+        super().__init__(cast(PostgresContentRepository, memory), cast(AccessApplication, None))
+        self.owner = memory.actor
+        self.denied: set[str] = set()
+        self.checked: list[str] = []
+
+    def human(self, subject: Subject) -> None:
+        if subject.id != self.owner or subject.kind != SubjectKind.HUMAN:
+            raise AccessDeniedError()
+
+    def require(
+        self,
+        subject: Subject,
+        resource: str,
+        action: str,
+        identity: UUID | None,
+        environment: Environment,
+        trace: UUID,
+    ) -> None:
+        self.human(subject)
+        self.checked.append(resource)
+        if resource in self.denied:
+            raise AccessDeniedError()
+        assert action == "read" and environment == "TEST"
+
+
+type KnowledgeCase = tuple[
+    MemorySources, CurrentAuthorityContent, LocalAgentKnowledge, Subject, ResourceReference
+]
+
+
+@pytest.fixture
+def setup() -> KnowledgeCase:
+    memory = MemorySources()
+    content = CurrentAuthorityContent(memory)
+    knowledge = LocalAgentKnowledge(PlatformPublishedKnowledge(content))
+    actor = Subject(memory.actor, SubjectKind.HUMAN)
+    reference = ResourceReference(resource_id=memory.asset_id, version="2")
+    return memory, content, knowledge, actor, reference
+
+
+def test_exact_published_source_quotes_original_and_never_follows_draft(
+    setup: KnowledgeCase,
+) -> None:
+    memory, content, knowledge, actor, reference = setup
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    reply = knowledge.answer(
+        (reference,),
+        "请按知识库原文告诉我，报修单提交后由谁处理？",
+        subject=actor,
+        trace_id=uuid4(),
+    )
+    assert reply is not None and memory.raw.decode() in reply
+    assert f"{reference.resource_id}@2" in reply and memory.original.name in reply
+    assert memory.hash in reply and "修订 2" in reply
+    assert memory.read_revisions == [2, 2]
+    assert "knowledge_asset" in content.checked and "file" in content.checked
+
+
+@pytest.mark.parametrize(
+    "text", ["你好，今天聊聊音乐吧", "天气怎么样？", "请提交一张新的设备报修", "处理工单并完成"]
+)
+def test_chitchat_and_business_commands_are_not_replaced_with_source_quotes(
+    setup: KnowledgeCase, text: str
+) -> None:
+    _memory, _content, knowledge, actor, reference = setup
+    assert knowledge.answer((reference,), text, subject=actor, trace_id=uuid4()) is None
+
+
+@pytest.mark.parametrize("resource", ["knowledge_asset", "file"])
+def test_current_permissions_are_rechecked_after_prior_success(
+    setup: KnowledgeCase, resource: str
+) -> None:
+    _memory, content, knowledge, actor, reference = setup
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    content.denied.add(resource)
+    with pytest.raises(AccessDeniedError):
+        knowledge.answer((reference,), "报修如何处理？", subject=actor, trace_id=uuid4())
+    with pytest.raises(AccessDeniedError):
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+
+
+@pytest.mark.parametrize("version", ["latest", "02", "0", "２", "3", "999999999999"])
+def test_invalid_or_unpublished_exact_references_do_not_fall_back(
+    setup: KnowledgeCase, version: str
+) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    with pytest.raises(AgentError):
+        knowledge.validate(
+            (reference.model_copy(update={"version": version}),), subject=actor, trace_id=uuid4()
+        )
+    assert None not in memory.read_revisions
+
+
+def test_missing_publication_is_not_replaced_by_asset_or_source_presence(
+    setup: KnowledgeCase,
+) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    memory.publications.clear()
+    with pytest.raises(AgentError, match="knowledge_exact_publication_required"):
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+
+
+@pytest.mark.parametrize("target", ["asset", "file"])
+def test_disabled_current_source_or_asset_blocks_old_published_reference(
+    setup: KnowledgeCase, target: str
+) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    if target == "asset":
+        memory.pinned = memory.pinned.model_copy(update={"disabled": True})
+    else:
+        memory.original = memory.original.model_copy(update={"disabled": True})
+    with pytest.raises(AgentError):
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+
+
+@pytest.mark.parametrize(
+    "corruption", ["bytes", "source_hash", "media_type", "empty", "oversize", "foreign_revision"]
+)
+def test_unverifiable_original_fails_closed(setup: KnowledgeCase, corruption: str) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    if corruption == "bytes":
+        memory.raw = b"changed"
+    elif corruption == "source_hash":
+        memory.pinned = memory.pinned.model_copy(
+            update={"sources": (memory.source.model_copy(update={"sha256": "0" * 64}),)}
+        )
+    elif corruption == "media_type":
+        memory.original = memory.original.model_copy(update={"media_type": "application/pdf"})
+    elif corruption == "foreign_revision":
+        memory.pinned = memory.pinned.model_copy(update={"selected_revision": 3})
+    else:
+        memory.raw = b" " if corruption == "empty" else b"x" * 12001
+        checksum = sha256(memory.raw).hexdigest()
+        memory.original = memory.original.model_copy(
+            update={"sha256": checksum, "byte_length": len(memory.raw)}
+        )
+        memory.pinned = memory.pinned.model_copy(
+            update={"sources": (memory.source.model_copy(update={"sha256": checksum}),)}
+        )
+    with pytest.raises(AgentError):
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+
+
+def test_quote_selection_is_not_tied_to_one_business_or_question(setup: KnowledgeCase) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    memory.raw = b"The library closes at 18:30.\n"
+    checksum = sha256(memory.raw).hexdigest()
+    memory.original = memory.original.model_copy(
+        update={"sha256": checksum, "byte_length": len(memory.raw)}
+    )
+    memory.pinned = memory.pinned.model_copy(
+        update={
+            "name": "Library hours",
+            "sources": (memory.source.model_copy(update={"sha256": checksum}),),
+        }
+    )
+    memory.publications[(memory.asset_id, 2)] = ("Library hours",)
+    reply = knowledge.answer(
+        (reference,), "When does the library close?", subject=actor, trace_id=uuid4()
+    )
+    assert reply is not None and memory.raw.decode() in reply
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "能帮我提交报修吗？",
+        "请提交报修，处理方式按原有流程。",
+        "完成设备报修可以吗？",
+        "Could you please submit the equipment repair?",
+    ],
+)
+def test_execution_requests_with_questions_or_reference_words_stay_with_business_router(
+    setup: KnowledgeCase,
+    text: str,
+) -> None:
+    _memory, _content, knowledge, actor, reference = setup
+    assert knowledge.answer((reference,), text, subject=actor, trace_id=uuid4()) is None
