@@ -870,3 +870,37 @@ Final `prepared-v4/reviewed-inputs.json` SHA-256:
 The existing [F4 proposal](CR-RAGFLOW-RC2-G2-ISOLATED-EXECUTION-F4-20261101.md) now points to this
 package, under the same still-pending decision; it is not a new approval item. All 68 applicable
 High/Critical findings remain OPEN. K01 and aggregate GATE-DEP-01 remain incomplete.
+
+
+## Runtime overlay inventory and remaining activation facts — 2026-11-01
+
+A read-only comparison classified 52 approved H production paths against the current API/Web
+copies: 41 additions, seven existing files exactly equal to approved base c700a41, two already
+equal to H and left untouched, and two local overlays that prohibit whole-file replacement.
+API main.py retains the private token locator; KnowledgeWorkspace.tsx is exactly the deployed
+2e8c27c version plus its intentional one-off publication fragment. That fragment was not copied
+into source or the inventory. BusinessDetailWorkspace's one-off binding entry and the candidate
+credential server are separately protected. AST inspection confirms both Business-policy flags
+forwarded to both development and production factories. No token or credential was read.
+
+The private overlay manifest SHA is
+`6e4824e97eea5cd3fc2116dfe885ad7574008f88d1bed9440faf5dfad5ab3b41`; review SHA is
+`3acc36b6742469b4d0b52c07b7a106df29905f19025bd7935ce77e06894b8239`.
+The inventory is NOT_EXECUTABLE: two final merged hashes, exact current process/start context
+and compatible rollback bytes remain to be prepared. The existing closed launcher has six
+BASE_KEYS names and 18 argv expressions; no secret values, full process environment or guessed
+PID were used. No copy, preflight, restart, target write or new suite run occurred.
+
+The ordinary API and private launcher do not yet attach the two live services or start the
+controlled broker. Independent source review confirms the existing constructors, shared main
+state services and LiveV2Service object/DSN guards already provide the required trusted assembly
+path. Approved F includes this narrow API composition; it does not need a new factory, public
+contract or architecture CR. Missing actual descriptor/qualification, engine identity/transport
+and controlled broker configuration remain activation facts, not something a new setter or
+synthetic issuer may manufacture. Loading the H source alone would retain live_unconfigured.
+
+Final browser observation still showed the original-admin sign-in form. The business form showed
+its generic account/password error, which does not distinguish wrong credentials from lockout.
+Neither observed page supplied a valid authenticated session; both were retained for Human
+handoff. A bounded browser-console error check returned zero entries, not a diagnosis or proof
+that login is correct. No password was read/filled and no identity recovery was replayed.
