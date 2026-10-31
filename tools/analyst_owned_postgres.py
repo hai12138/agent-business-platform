@@ -90,7 +90,7 @@ class OwnedPg:
     @property
     def dsn(self) -> str:
         self.verify()
-        return make_conninfo(host="127.0.0.1", hostaddr="127.0.0.1", port=str(self.port),
+        return make_conninfo(host="localhost", hostaddr="127.0.0.1", port=str(self.port),
                              user=USER, dbname=USER, password="synthetic-test-only")
 
     def ready(self, *, fresh: bool = True) -> None:

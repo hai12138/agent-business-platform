@@ -10,6 +10,7 @@ SYNTHETIC_DSN = "postgresql://s1_identity_test:synthetic-test-only@127.0.0.1:554
 @pytest.fixture(autouse=True)
 def no_inherited_libpq_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("S1_TEST_ARM64_DEV", raising=False)
+    monkeypatch.delenv("S1_TEST_LOCALHOST", raising=False)
     for name in tuple(os.environ):
         if name.upper().startswith("PG"):
             monkeypatch.delenv(name)
@@ -96,5 +97,37 @@ def test_unknown_arm_development_modes_fail_closed(
     monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     monkeypatch.setenv("S1_TEST_ARM64_DEV", mode)
+    with pytest.raises(ValueError, match="disposable"):
+        validated_test_dsn(SYNTHETIC_DSN)
+
+
+@pytest.mark.parametrize("arm", [False, True])
+def test_explicit_localhost_preserves_exact_disposable_target_and_pinned_address(
+    monkeypatch: pytest.MonkeyPatch, arm: bool
+) -> None:
+    monkeypatch.setenv("S1_TEST_LOCALHOST", "1")
+    if arm:
+        monkeypatch.setenv("S1_TEST_ARM64_DEV", "1")
+    port = "55433" if arm else "55432"
+    original = SYNTHETIC_DSN.replace("55432", port)
+    selected = original.replace("127.0.0.1", "localhost")
+    effective = conninfo_to_dict(validated_test_dsn(selected))
+    assert {key: effective[key] for key in ("host", "hostaddr", "port", "dbname", "user")} == {
+        "host": "localhost", "hostaddr": "127.0.0.1", "port": port,
+        "dbname": "s1_identity_test", "user": "s1_identity_test",
+    }
+    for invalid in (original, selected + "?hostaddr=192.0.2.10",
+                    selected.replace("localhost", "other.test"),
+                    selected.replace(port, "19444"),
+                    selected.replace("/s1_identity_test", "/local_acceptance_platform")):
+        with pytest.raises(ValueError, match="disposable"):
+            validated_test_dsn(invalid)
+
+
+@pytest.mark.parametrize("mode", ["0", "true", "", "localhost"])
+def test_ambiguous_localhost_mode_rejects_before_connection(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setenv("S1_TEST_LOCALHOST", mode)
     with pytest.raises(ValueError, match="disposable"):
         validated_test_dsn(SYNTHETIC_DSN)

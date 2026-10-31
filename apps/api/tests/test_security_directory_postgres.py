@@ -16,6 +16,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from test_security_directory_http import composed_app, request
 from test_security_directory_service import ISSUER, Verifier
+from tools.isolated_test_database import OwnedTestDatabase, isolated_test_database
 
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
@@ -109,10 +110,20 @@ def test_database_target_cannot_reach_shared_or_real_data(dsn: str) -> None:
 
 
 @pytest.fixture
-def directory_database() -> Iterator[str]:
-    if DSN is None:
-        pytest.skip("dedicated security directory DB required")
-    dsn = validated_directory_test_dsn(DSN)
+def directory_target() -> Iterator[OwnedTestDatabase | None]:
+    with isolated_test_database("security_directory_test", DSN) as target:
+        yield target
+
+
+@pytest.fixture
+def directory_database(directory_target: OwnedTestDatabase | None) -> Iterator[str]:
+    if directory_target is not None:
+        dsn = directory_target.dsn
+        directory_target.validate(dsn)
+    else:
+        if DSN is None:
+            pytest.skip("dedicated security directory DB required")
+        dsn = validated_directory_test_dsn(DSN)
     runners: tuple[
         MigrationRunner | OrganizationMigrationRunner | RoleMigrationRunner | AccessMigrationRunner,
         ...,
@@ -638,14 +649,16 @@ def test_parent_order_indexes_reduce_loaded_projection_pages(
         connection.execute("ANALYZE platform_organization.organization_units")
         statements = {
             "bindings": (
-                "SELECT id,platform_user_id,identity_provider_id,subject,status,created_at,unbound_at "
+                "SELECT id,platform_user_id,identity_provider_id,subject,status,created_at,"
+                "unbound_at "
                 "FROM platform_identity.identity_bindings "
                 "WHERE platform_user_id=%s AND NOT(id=ANY(%s::uuid[])) "
                 "ORDER BY id LIMIT 101 OFFSET 100",
                 (f.user_id, [UUID(int=value) for value in range(1, 10001)]),
             ),
             "roots": (
-                "SELECT id,organization_id,parent_id,name,code,status,sort_order,created_at,updated_at "
+                "SELECT id,organization_id,parent_id,name,code,status,sort_order,created_at,"
+                "updated_at "
                 "FROM platform_organization.organization_units "
                 "WHERE organization_id=%s AND parent_id IS NULL "
                 "AND NOT(id=ANY(%s::uuid[])) ORDER BY id LIMIT 101 OFFSET 100",

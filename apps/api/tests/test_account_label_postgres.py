@@ -6,6 +6,7 @@ from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.persistence.account_label_repository import PostgresAccountLabelRepository
 from agent_platform_api.persistence.connection import platform_connection
 
+directory_target = postgres.directory_target
 directory_database = postgres.directory_database
 pg_fixture = postgres.pg_fixture
 

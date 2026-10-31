@@ -1,3 +1,5 @@
+# Pytest requires these fixture imports to remain explicit module re-exports.
+# ruff: noqa: PLC0414
 """Post-runtime authored cases: no product template, business provider or business table."""
 
 import json

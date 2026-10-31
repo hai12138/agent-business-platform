@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Event
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import psycopg
@@ -209,7 +209,7 @@ def claim(v: Ledger) -> ProviderClaim:
         source="connection_test",
         admission_id=v.admission.id,
         owner_id=source.subject.id,
-        context_hash=snapshot_hash(CONNECTION_PROBE),
+        context_hash=snapshot_hash(dict(CONNECTION_PROBE)),
         evidence_hash=snapshot_hash(v.admission.configuration.evidence.model_dump(mode="json")),
         reserved_minor_units=5,
         egress_revisions=((v.egress.id, 1),),
@@ -336,13 +336,14 @@ def test_missing_outbox_rolls_back_every_operation(
 @pytest.mark.parametrize("fault", ["source", "context", "evidence", "egress", "revision"])
 def test_forged_claim_source_cannot_reserve(ledger: Ledger, fault: str) -> None:
     value = claim(ledger)
-    changes: dict[str, Any] = {
+    variants: dict[str, dict[str, Any]] = {
         "source": {"id": uuid4(), "source_id": uuid4()},
         "context": {"context_hash": "a" * 64},
         "evidence": {"evidence_hash": "b" * 64},
         "egress": {"egress_revisions": ((uuid4(), 1),)},
         "revision": {"egress_revisions": ((ledger.egress.id, 2),)},
-    }[fault]
+    }
+    changes = variants[fault]
     if fault == "source":
         changes["id"] = changes["source_id"]
     # reserve reserializes a valid DTO, with matching canonical/hash; SQL must reject its source.
@@ -429,7 +430,7 @@ def test_direct_sql_model_identity_must_match_registry(ledger: Ledger, field: st
 
 
 class SyntheticExecution:
-    evidence_kind = "synthetic_transport"
+    evidence_kind: Literal["real_provider", "synthetic_transport"] = "synthetic_transport"
 
     def __init__(self) -> None:
         self.entered = Event()
@@ -480,7 +481,7 @@ def execute(v: Ledger, transport: SyntheticExecution, value: ProviderClaim) -> A
         v.admission.id,
         "connection_test",
         value.id,
-        CONNECTION_PROBE,
+        dict(CONNECTION_PROBE),
         subject=v.source.subject,
         trace=uuid4(),
     )

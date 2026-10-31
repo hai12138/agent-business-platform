@@ -10,6 +10,12 @@ from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import JsonValue, SecretStr, ValidationError
+from test_agent_context import frozen_agent
+from test_model_qualification import MemoryRuntime
+from test_model_qualification import offline as offline
+from test_model_qualification import runtime as runtime
+
 from agent_platform_api.agent.context import (
     CapabilityContext,
     ContextBuilder,
@@ -44,11 +50,6 @@ from agent_platform_api.provider_execution.domain import (
     ProviderClaim,
 )
 from agent_platform_api.provider_http import ProviderUsageResult
-from pydantic import JsonValue, SecretStr, ValidationError
-from test_agent_context import frozen_agent
-from test_model_qualification import MemoryRuntime
-from test_model_qualification import offline as offline
-from test_model_qualification import runtime as runtime
 
 
 class IntentWire:

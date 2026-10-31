@@ -148,7 +148,8 @@ def test_production_management_reads_current_facts_but_cannot_manufacture_runtim
         }
         for _ in range(2):
             status, body = access_request(application, "POST", base + "/tests", payload, headers)
-            assert status == 409 and body["code"] == "agent_model_policy_unresolved"
+            assert status == 409 and isinstance(body, dict)
+            assert body["code"] == "agent_model_policy_unresolved"
         assert services.testing.repository.existing(config.id, owner.id, key) is None
         status, _ = access_request(
             application,

@@ -4,10 +4,10 @@ import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from urllib.parse import urlparse
 
 import psycopg
 import pytest
+from test_access_postgres import validated_test_dsn
 from test_role_service import (
     CatalogRepository,
     CatalogService,
@@ -41,17 +41,11 @@ pytestmark = [
 @pytest.fixture
 def database() -> Iterator[str]:
     assert DSN is not None
-    target = urlparse(DSN)
-    # Destructive migration tests are limited to the existing dedicated tmpfs Compose database.
-    assert (target.hostname, target.port, target.path, target.username) == (
-        "127.0.0.1",
-        55432,
-        "/s1_identity_test",
-        "s1_identity_test",
-    ), "refusing migration rollback outside the dedicated S1 test database"
-    identities = MigrationRunner(DSN)
-    organizations = OrganizationMigrationRunner(DSN)
-    roles = RoleMigrationRunner(DSN)
+    # Keep rollback behind the shared strict disposable-target validation.
+    safe_dsn = validated_test_dsn(DSN)
+    identities = MigrationRunner(safe_dsn)
+    organizations = OrganizationMigrationRunner(safe_dsn)
+    roles = RoleMigrationRunner(safe_dsn)
     roles.down()
     organizations.down()
     identities.down()
@@ -59,7 +53,7 @@ def database() -> Iterator[str]:
     organizations.up()
     roles.up()
     try:
-        yield DSN
+        yield safe_dsn
     finally:
         roles.down()
         organizations.down()

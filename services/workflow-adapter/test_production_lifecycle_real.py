@@ -1,3 +1,5 @@
+# Pytest requires these fixture imports to remain explicit module re-exports.
+# ruff: noqa: PLC0414
 """Isolated smoke entry only: real REST, PG and production lifespan; synthetic IdP.
 
 No engine/platform mutation is fabricated. Response loss is injected only after an
@@ -22,20 +24,21 @@ from agent_platform_api.persistence.identity_repository import (
 )
 from agent_platform_api.runtime.local_runtime import WorkflowRuntimeConfiguration
 from fastapi import FastAPI
+from gate_support import workflow_gate_endpoint
 from publication_fixtures import PublicationScenario, publication_scenario
 from test_access_http import _access_request, access_request, bearer
 from test_access_postgres import DSN
 from test_access_postgres import (
-    database as database,  # noqa: PLC0414 -- pytest fixture re-export
+    database as database,
 )
 from test_action_publication_evidence import (
-    evidence_database as evidence_database,  # noqa: PLC0414 -- pytest fixture re-export
+    evidence_database as evidence_database,
 )
 from test_business_postgres import (
-    modeling_database as modeling_database,  # noqa: PLC0414 -- pytest fixture re-export
+    modeling_database as modeling_database,
 )
 from test_runtime_postgres import (
-    runtime_database as runtime_database,  # noqa: PLC0414 -- pytest fixture re-export
+    runtime_database as runtime_database,
 )
 from workflow_adapter import EngineError, EngineResult, WorkflowEngineAdapter
 from workflow_lifecycle_fixtures import access_factory
@@ -56,7 +59,7 @@ class ObservedRealEngine(WorkflowEngineAdapter):
         assert project == os.environ["S3_GATE_PROJECT"]
         assert (
             os.environ["S3_FLOWABLE_URL"]
-            == "http://127.0.0.1:18090/flowable-rest/service"
+            == workflow_gate_endpoint()
         )
         owned = (
             Path(__file__).resolve().parents[2] / ".local" / "workflow-gate" / project

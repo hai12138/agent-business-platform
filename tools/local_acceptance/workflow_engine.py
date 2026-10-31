@@ -119,7 +119,7 @@ def read_workflow_engine_file(path: Path) -> WorkflowEngineSettings:
         return WorkflowEngineSettings(
             _loopback_url(value["base_url"]), _text(value["username"]), _text(value["password"])
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - owner-private parsing failures must stay redacted
         raise ValueError("workflow_engine_configuration") from None
 
 

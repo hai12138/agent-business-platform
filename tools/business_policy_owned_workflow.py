@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,9 +23,27 @@ from tools.analyst_owned_postgres import (
 LABEL = "abp-bpp-owned-workflow"
 # Read the canonical immutable amd64 record; no implicit pull/platform substitution.
 LOCK = (Path(__file__).resolve().parents[1] / "infra/images.lock").read_text()
-IMAGE = re.search(
+image_match = re.search(
     r"  flowable-rest:\n(?:    [^\n]+\n)*?    reference: ([^\n]+)", LOCK
-).group(1)
+)
+assert image_match is not None
+IMAGE = image_match.group(1)
+
+
+def _localhost_endpoint(port: int) -> str:
+    addresses = {(family, address[0]) for family, _, _, _, address in socket.getaddrinfo(
+        "localhost", port, type=socket.SOCK_STREAM,
+    )}
+    if (socket.AF_INET, "127.0.0.1") not in addresses or not addresses <= {
+        (socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"),
+    }:
+        raise ValueError("owned_workflow_localhost_resolution_unproven")
+    if (socket.AF_INET6, "::1") in addresses:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.1)
+            if probe.connect_ex(("::1", port)) == 0:
+                raise ValueError("owned_workflow_unowned_ipv6_listener")
+    return f"http://localhost:{port}"
 
 
 @dataclass(frozen=True)
@@ -73,7 +92,7 @@ class OwnedWorkflow:
 
         self.verify()
         return WorkflowEngineAdapter(
-            f"http://127.0.0.1:{self.port}/flowable-rest/service",
+            _localhost_endpoint(self.port) + "/flowable-rest/service",
             "bpp-synthetic",
             "synthetic-test-only",
             timeout=3,

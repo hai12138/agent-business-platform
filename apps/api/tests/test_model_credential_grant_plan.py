@@ -219,10 +219,13 @@ def grants(scenario: Scenario) -> Iterator[GrantFixture]:
         MemoryCredentialStore(),
     )
     source.secured.app.state.model_credentials = service
+    assert len(records) == 2
+    registry_id, foreign_id = records
     value = GrantFixture(
         source,
         service,
-        *records,
+        registry_id,
+        foreign_id,
         source.secured.store.policy_snapshot().policies,
         source.secured.roles.get_role(source.role),
         source.secured.roles.list_assignments(source.role),
@@ -238,6 +241,7 @@ def test_exact_five_http_policy_matrix_keeps_shared_role_and_denies_other_scopes
 ):
     v = grants
     v.install()
+    assert v.role_id is not None
     secured = v.source.secured
     snapshot = secured.store.policy_snapshot()
     rules = tuple(p for p in snapshot.policies if p.role_id == v.role_id)
@@ -289,6 +293,7 @@ def test_initial_provision_still_requires_explicit_use_without_prospective_owner
 ):
     v = grants
     v.install()
+    assert v.role_id is not None
     policies = plan(v.registry_id)
     if restriction == "missing_use":
         policies = [p for p in policies if p["action"] != "use"]
@@ -306,6 +311,7 @@ def test_initial_provision_still_requires_explicit_use_without_prospective_owner
     assert v.provision()[0] == 403
     assert v.credential()[1]["status"] == "missing"
     assert v.source.service.repository.get("registry", v.registry_id).revision == 1
+    assert isinstance(v.service.store, MemoryCredentialStore)
     assert v.service.store._entries == {}
     with psycopg.connect(v.source.dsn) as connection:
         assert connection.execute(
@@ -322,6 +328,7 @@ def test_scoped_first_provision_revoke_and_assignment_revocation_preserve_origin
 ):
     v = grants
     v.install()
+    assert v.role_id is not None
     status, staged = v.provision()
     assert status == 201 and staged["status"] == "unavailable", staged
     status, current = v.credential()

@@ -7,6 +7,10 @@ from typing import NoReturn, cast
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from test_model_credentials import MATERIAL, Fixture
+from test_model_credentials_api import HttpResult, request
+
 from agent_platform_api.authentication import AuthenticationError
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -15,9 +19,6 @@ from agent_platform_api.authorization.http import AccessMiddleware
 from agent_platform_api.model_credentials.api import get_service, get_subject, router
 from agent_platform_api.model_credentials.domain import RevealCredential
 from agent_platform_api.model_credentials.service import ModelCredentialService
-from fastapi import FastAPI
-from test_model_credentials import MATERIAL, Fixture
-from test_model_credentials_api import HttpResult, request
 
 
 class SyntheticAccess:

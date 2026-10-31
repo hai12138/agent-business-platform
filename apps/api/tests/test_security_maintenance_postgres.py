@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from test_access_http import access_request, bearer
+from tools.isolated_test_database import OwnedTestDatabase, isolated_test_database
 
 from agent_platform_api.authentication import AuthenticatedExternalIdentity, AuthenticationError
 from agent_platform_api.authorization.application import AccessApplication
@@ -108,12 +109,18 @@ def test_maintenance_database_target_is_separate(dsn: str) -> None:
 
 
 @contextmanager
-def _disposable_database(base: str) -> Iterator[str]:
+def _disposable_database(
+    base: str, owned: OwnedTestDatabase | None = None,
+) -> Iterator[str]:
+    if owned is not None:
+        owned.validate(base)
     name = "security_maintenance_case_" + uuid4().hex
     with psycopg.connect(base, autocommit=True) as admin:
+        expected_user = (
+            conninfo_to_dict(base)["user"] if owned is not None else "security_maintenance_test"
+        )
         assert admin.execute("SELECT current_database(), current_user").fetchone() == (
-            "security_maintenance_test",
-            "security_maintenance_test",
+            "security_maintenance_test", expected_user,
         )
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
@@ -125,11 +132,20 @@ def _disposable_database(base: str) -> Iterator[str]:
 
 
 @pytest.fixture
-def base_database() -> Iterator[str]:
-    if DSN is None:
-        pytest.skip("dedicated maintenance database required")
-    base = validated_maintenance_test_dsn(DSN)
-    with _disposable_database(base) as dsn:
+def maintenance_target() -> Iterator[OwnedTestDatabase | None]:
+    with isolated_test_database("security_maintenance_test", DSN) as target:
+        yield target
+
+
+@pytest.fixture
+def base_database(maintenance_target: OwnedTestDatabase | None) -> Iterator[str]:
+    if maintenance_target is not None:
+        base = maintenance_target.dsn
+    else:
+        if DSN is None:
+            pytest.skip("dedicated maintenance database required")
+        base = validated_maintenance_test_dsn(DSN)
+    with _disposable_database(base, maintenance_target) as dsn:
         for runner in (
             MigrationRunner(dsn),
             OrganizationMigrationRunner(dsn),
@@ -724,6 +740,7 @@ def test_existing_http_lifecycle_and_move_keep_dtos_and_invalidate_new_cas(
 @pytest.mark.integration
 def test_full_backup_restore_preserves_profiles_revisions_deleted_history_and_guards(
     fixture: Fixture,
+    maintenance_target: OwnedTestDatabase | None,
 ) -> None:
     f = fixture
     f.source.put_profile(f.human_id, 0, _profile())
@@ -743,14 +760,21 @@ def test_full_backup_restore_preserves_profiles_revisions_deleted_history_and_gu
     before = _snapshot(f.dsn)
     source_name = conninfo_to_dict(f.dsn)["dbname"]
     assert isinstance(source_name, str)
+    if maintenance_target is not None:
+        base = maintenance_target.dsn
+        prefix = maintenance_target.docker_exec()
+        database_user = conninfo_to_dict(base)["user"]
+    else:
+        assert DSN is not None
+        base = validated_maintenance_test_dsn(DSN)
+        prefix = ["docker", "exec", CONTAINER]
+        database_user = "security_maintenance_test"
+    assert isinstance(database_user, str)
     dump = subprocess.run(
-        [
-            "docker",
-            "exec",
-            CONTAINER,
+        prefix + [
             "pg_dump",
             "-U",
-            "security_maintenance_test",
+            database_user,
             "--format=custom",
             "--no-owner",
             "--no-privileges",
@@ -761,19 +785,18 @@ def test_full_backup_restore_preserves_profiles_revisions_deleted_history_and_gu
         timeout=60,
     ).stdout
     assert dump.startswith(b"PGDMP")
-    assert DSN is not None
-    with _disposable_database(validated_maintenance_test_dsn(DSN)) as restored:
+    with _disposable_database(base, maintenance_target) as restored:
         restore_name = conninfo_to_dict(restored)["dbname"]
         assert isinstance(restore_name, str)
+        prefix = (
+            maintenance_target.docker_exec(interactive=True) if maintenance_target is not None
+            else ["docker", "exec", "-i", CONTAINER]
+        )
         subprocess.run(
-            [
-                "docker",
-                "exec",
-                "-i",
-                CONTAINER,
+            prefix + [
                 "pg_restore",
                 "-U",
-                "security_maintenance_test",
+                database_user,
                 "--no-owner",
                 "--no-privileges",
                 "--exit-on-error",

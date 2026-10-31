@@ -10,6 +10,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 from test_connection_provider_postgres import ConnectionCase
 from test_model_credentials_postgres import provision
+from tools.isolated_test_database import OwnedTestDatabase, isolated_test_database, owned_mode
 
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import ResourceReference
@@ -26,35 +27,50 @@ from agent_platform_api.provider_execution.probe_confirmation import (
 
 pytest_plugins = ("test_connection_provider_postgres",)
 DSN = os.environ.get("MODEL_PROBE_TEST_DATABASE_URL")
-pytestmark = pytest.mark.skipif(DSN is None, reason="fresh model-probe database required")
+pytestmark = pytest.mark.skipif(
+    DSN is None and not owned_mode(), reason="fresh model-probe database required"
+)
 
 
 @pytest.fixture
-def database() -> Iterator[str]:
-    assert DSN is not None
-    target = conninfo_to_dict(DSN)
-    assert set(target) == {"host", "port", "dbname", "user", "password"}
-    assert (target["host"], target["port"], target["user"]) == (
-        "127.0.0.1",
-        "55433",
-        "s1_identity_test",
-    )
-    assert target["dbname"] == "model_probe_click_20261010"
+def probe_database() -> Iterator[OwnedTestDatabase | None]:
+    with isolated_test_database("model_probe_click_20261010", DSN) as target:
+        yield target
+
+
+@pytest.fixture
+def database(probe_database: OwnedTestDatabase | None) -> Iterator[str]:
+    dsn = probe_database.dsn if probe_database is not None else DSN
+    assert dsn is not None
+    if probe_database is not None:
+        probe_database.validate(dsn)
+    else:
+        assert dsn is not None
+        target = conninfo_to_dict(dsn)
+        assert set(target) == {"host", "port", "dbname", "user", "password"}
+        assert (target["host"], target["port"], target["user"]) == (
+            "127.0.0.1",
+            "55433",
+            "s1_identity_test",
+        )
+        assert target["dbname"] == "model_probe_click_20261010"
     assert not any(name.startswith("PG") for name in os.environ)
-    with psycopg.connect(DSN) as connection:
+    with psycopg.connect(dsn) as connection:
         assert connection.execute(
             "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'platform_%'"
         ).fetchone() == (0,)
-    runners = [
-        MigrationRunner(DSN),
-        OrganizationMigrationRunner(DSN),
-        RoleMigrationRunner(DSN),
-        AccessMigrationRunner(DSN),
+    runners: list[
+        MigrationRunner | OrganizationMigrationRunner | RoleMigrationRunner | AccessMigrationRunner
+    ] = [
+        MigrationRunner(dsn),
+        OrganizationMigrationRunner(dsn),
+        RoleMigrationRunner(dsn),
+        AccessMigrationRunner(dsn),
     ]
     for runner in runners:
         runner.up()
     try:
-        yield DSN
+        yield dsn
     finally:
         for runner in reversed(runners):
             runner.down()
@@ -124,7 +140,7 @@ def test_click_commits_once_never_scans_history_and_aggregates_allocations(conne
     with pytest.raises(CredentialError, match="capacity"):
         probe.offer(registry, actor, uuid4())
     assert case.transport.sent == 2
-    with psycopg.connect(DSN) as connection:
+    with psycopg.connect(case.ledger.source.source.dsn) as connection:
         assert connection.execute(
             "SELECT count(*),sum(total_minor_units) FROM platform_provider_execution.admission "
             "WHERE budget_id=%s",

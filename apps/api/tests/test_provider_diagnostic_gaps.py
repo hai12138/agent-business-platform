@@ -222,7 +222,7 @@ class OfflineExecution(ProviderExecutionService):
         admission: ProviderAdmission,
         subject: Subject,
         trace: UUID,
-        source: Literal["connection_test", "analyst_job"],
+        source: Literal["connection_test", "analyst_job", "agent_intent"],
         business: UUID | None,
     ) -> tuple[tuple[UUID, int], ...]:
         return ((UUID(int=77), 1),)

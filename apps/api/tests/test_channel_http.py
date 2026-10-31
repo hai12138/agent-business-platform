@@ -23,6 +23,7 @@ from test_access_postgres import database as database
 from test_channel_domain import configuration
 from test_model_governance_http import request
 from test_model_governance_http import restart_app as restart_app
+from tools.business_policy_owned_workflow import _localhost_endpoint
 
 from agent_platform_api.authorization.domain import (
     DataScope,
@@ -525,7 +526,7 @@ def test_real_api_process_restart_preserves_receipts_and_current_revoke(scenario
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
     probe.close()
-    address, retained, body = f"http://127.0.0.1:{port}", None, payload()
+    address, retained, body = _localhost_endpoint(port), None, payload()
     for cycle in range(2):
         process = subprocess.Popen(
             [

@@ -63,7 +63,7 @@ def test_fresh_pinned_loopback_anonymous_volume_and_exact_cleanup(fake: SimpleNa
     with pg.owned_postgres() as owned:
         dsn = conninfo_to_dict(owned.dsn)
         assert (dsn["host"], dsn["hostaddr"], dsn["port"], dsn["user"], dsn["dbname"]) == (
-            "127.0.0.1", "127.0.0.1", "49199", pg.USER, pg.USER,
+            "localhost", "127.0.0.1", "49199", pg.USER, pg.USER,
         )
         assert owned.volume == "c" * 64 and len(owned.owner) == 32
     run = next(command for command, _ in fake.calls if "run" in command)

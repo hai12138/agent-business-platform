@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-import psycopg
 import pytest
 from tools.analyst_owned_postgres import closed_environment
 from tools.local_acceptance.k03_ui import K03Fixture, owned_k03
@@ -87,18 +86,19 @@ def test_k03_exact_deployment_authority_real_http_worker_and_flowable(
             assert status == 200 and deployment["definition_id"]
             assert deployment["engine_deployment_id"]
             assert deployment["version_id"] == str(f.version)
-            with psycopg.connect(f.flowable.database.dsn) as connection:
-                actual = connection.execute(
-                    "SELECT id_, deployment_id_ FROM act_re_procdef WHERE id_ = %s",
-                    (deployment["definition_id"],),
-                ).fetchone()
-                assert actual == (deployment["definition_id"], deployment["engine_deployment_id"])
-                engine_row = connection.execute(
-                    "SELECT id_ FROM act_re_deployment WHERE id_ = %s",
-                    (deployment["engine_deployment_id"],),
-                ).fetchone()
-                assert engine_row == (deployment["engine_deployment_id"],)
-            properties["flowable_persisted_definition"] = list(actual)
+            engine = f.flowable.adapter()
+            definitions = engine.definitions(deployment["engine_deployment_id"], str(uuid4()))
+            assert definitions.error is None, definitions
+            assert definitions.total == 1 and len(definitions.records) == 1
+            actual = definitions.records[0]
+            assert (actual.id, actual.deployment_id) == (
+                deployment["definition_id"], deployment["engine_deployment_id"],
+            )
+            deployed = engine.deployment(deployment["engine_deployment_id"], str(uuid4()))
+            assert deployed.error is None, deployed
+            assert len(deployed.records) == 1
+            assert deployed.records[0].id == deployment["engine_deployment_id"]
+            properties["flowable_public_rest_definition"] = [actual.id, actual.deployment_id]
             assert hint(f, UUID(receipt["target_id"])) == "deny"
             assert f.request("/v1/runtime-commands/" + receipt["id"], actor="reader")[0] == 403
             grant = next(p for p in f.grants if p.resource_type == "workflow_deployment")

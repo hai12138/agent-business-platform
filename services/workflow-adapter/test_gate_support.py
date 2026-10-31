@@ -190,3 +190,42 @@ def test_supported_composition_clears_ambient_project_overrides(tmp_path: Path) 
     }
     with pytest.raises(ValueError, match="owned_arm64_fixture_env_required"):
         arm64_compose(tmp_path, "armdev-test-isolation", tmp_path / "external.env", {})
+
+
+@pytest.mark.parametrize("address", ["192.0.2.1", "127.0.0.2", "::1"])
+def test_gate_endpoint_rejects_unowned_resolution(monkeypatch, address):
+    import socket
+
+    import gate_support
+
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    monkeypatch.setattr(gate_support.socket, "getaddrinfo", lambda *args, **kwargs: [
+        (family, socket.SOCK_STREAM, 6, "", (address, 18090)),
+    ])
+    with pytest.raises(ValueError, match="resolution_unproven"):
+        gate_support.workflow_gate_endpoint()
+
+
+@pytest.mark.parametrize("ipv6_result", [None, 0, 61])
+def test_gate_endpoint_only_uses_verified_ipv4_binding(monkeypatch, ipv6_result):
+    import socket
+    from unittest.mock import MagicMock
+
+    import gate_support
+
+    addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 18090))]
+    if ipv6_result is not None:
+        addresses.append((socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 18090)))
+    monkeypatch.setattr(gate_support.socket, "getaddrinfo", lambda *args, **kwargs: addresses)
+    probe = MagicMock()
+    probe.__enter__.return_value.connect_ex.return_value = ipv6_result
+    monkeypatch.setattr(gate_support.socket, "socket", lambda *args: probe)
+    if ipv6_result == 0:
+        with pytest.raises(ValueError, match="unowned_ipv6_listener"):
+            gate_support.workflow_gate_endpoint()
+    else:
+        assert gate_support.workflow_gate_endpoint() == "http://localhost:18090/flowable-rest/service"
+    if ipv6_result is not None:
+        probe.__enter__.return_value.connect_ex.assert_called_once_with(("::1", 18090))
+    else:
+        probe.__enter__.assert_not_called()

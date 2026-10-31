@@ -123,7 +123,7 @@ def test_exact_grant_readback_scope_denies_audit_and_revoke(secured: SecuredHttp
             assert not allowed(current, rule.action, replace(resource, owner=None))
         denied = replace(rule, id=uuid4(), effect=DecisionEffect.DENY, scope=DataScope.ALL)
         assert not allowed(current, rule.action, resource, (*snapshot.policies, denied))
-    for resource, action in (
+    for resource_type, action in (
         ("model_credential", "use"),
         ("model_credential", "provision"),
         ("model_registry", "test_connection"),
@@ -134,7 +134,7 @@ def test_exact_grant_readback_scope_denies_audit_and_revoke(secured: SecuredHttp
         assert not allowed(
             current,
             action,
-            ResourceFacts(resource, PermissionDomain.PLATFORM, uuid4(), "TEST", owner=admin),
+            ResourceFacts(resource_type, PermissionDomain.PLATFORM, uuid4(), "TEST", owner=admin),
         )
     audits = secured.store.list_audits()
     assert any(

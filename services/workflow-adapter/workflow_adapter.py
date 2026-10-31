@@ -184,11 +184,11 @@ class WorkflowEngineAdapter:
         try:
             rows = body["data"] if collection else ([] if empty else [body])
             if not isinstance(rows, list):
-                raise ValueError("invalid collection")
+                raise ValueError("invalid collection")  # noqa: TRY004 -- preserve controlled invalid_engine_response mapping
             records = []
             for row in rows:
                 if not isinstance(row, dict) or not isinstance(row.get("id"), str):
-                    raise ValueError("invalid identity")
+                    raise ValueError("invalid identity")  # noqa: TRY004 -- preserve controlled invalid_engine_response mapping
                 mapped = {}
                 for external, internal in (
                     ("processDefinitionId", "definition_id"),

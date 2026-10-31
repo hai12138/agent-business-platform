@@ -51,10 +51,10 @@ def test_api_child_receives_only_approved_settings() -> None:
 def test_outer_api_entry_preserves_path_and_process_guards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    for key in list(os.environ):
-        monkeypatch.delenv(key)
-    for key, value in (environment() | {"PLATFORM_CAPABILITY_RUNTIME": "enabled"}).items():
-        monkeypatch.setenv(key, value)
+    for env_name in list(os.environ):
+        monkeypatch.delenv(env_name)
+    for env_name, value in (environment() | {"PLATFORM_CAPABILITY_RUNTIME": "enabled"}).items():
+        monkeypatch.setenv(env_name, value)
     cert, key = tmp_path / "cert", tmp_path / "key"
     cert.write_text("synthetic metadata only")
     key.write_text("synthetic metadata only")

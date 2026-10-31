@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from tools.local_acceptance.agent_knowledge_guard_probe import (
     reference_cases,
     reference_guard_expression,

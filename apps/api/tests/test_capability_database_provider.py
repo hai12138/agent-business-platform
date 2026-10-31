@@ -6,6 +6,7 @@ import psycopg
 import pytest
 from capability_fixtures import query_contract
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 from test_access_postgres import DSN, validated_test_dsn
 
 from agent_platform_api.capability.contracts import ValueSchema
@@ -17,6 +18,14 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(DSN is None, reason="isolated DB required"),
 ]
+
+
+def external_database_endpoint() -> tuple[str, int]:
+    assert DSN is not None
+    target = conninfo_to_dict(validated_test_dsn(DSN))
+    host, port = target["host"], target["port"]
+    assert isinstance(host, str) and isinstance(port, str)
+    return host, int(port)
 
 
 @pytest.fixture
@@ -97,13 +106,14 @@ def test_real_external_query_is_allowlisted_parameterized_and_uses_separate_read
             ),
         }
     )
+    host, port = external_database_endpoint()
     binding = PgBinding(
         id=contract.provider.binding_id,
         revision=1,
         source_id=contract.provider.source_id,
         environment="TEST",
-        host="127.0.0.1",
-        port=55432,
+        host=host,
+        port=port,
         database=database,
         username=role,
         credential_ref=uuid4(),
@@ -175,13 +185,14 @@ def test_explicit_db_action_inserts_once_and_conflicting_reuse_is_rejected(
             "output_schema": output_schema,
         }
     )
+    host, port = external_database_endpoint()
     binding = PgBinding(
         id=action.provider.binding_id,
         revision=1,
         source_id=action.provider.source_id,
         environment="TEST",
-        host="127.0.0.1",
-        port=55432,
+        host=host,
+        port=port,
         database=database,
         username=role,
         credential_ref=uuid4(),

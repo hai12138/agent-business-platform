@@ -1,9 +1,12 @@
+# Pytest requires these fixture imports to remain explicit module re-exports.
+# ruff: noqa: PLC0414
 """Explicit real REST gate; not collected by the ordinary API test suite."""
 
 import os
 import subprocess
 import sys
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 from uuid import uuid4
 
@@ -37,6 +40,7 @@ from agent_platform_api.runtime.dispatch import RuntimeDispatcher
 from agent_platform_api.runtime.domain import BusinessStart
 from agent_platform_api.runtime.service import RuntimeService
 from business_fixtures import structurally_ready_blueprint
+from gate_support import workflow_gate_endpoint
 from test_access_postgres import database as database
 from test_business_postgres import modeling_database as modeling_database
 from test_runtime_postgres import runtime_database as runtime_database
@@ -91,7 +95,9 @@ def test_three_dynamic_businesses_execute_without_core_or_template_changes(
 
     from agent_platform_api.authorization.domain import Subject, SubjectKind
     from agent_platform_api.authorization.errors import AccessDeniedError
-    from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+    from agent_platform_api.persistence.runtime_diagnostics import (
+        PostgresRuntimeDiagnostics,
+    )
     from agent_platform_api.persistence.runtime_observations import (
         PostgresRuntimeObservations,
     )
@@ -143,7 +149,7 @@ def test_three_dynamic_businesses_execute_without_core_or_template_changes(
         SubElement(process, "endEvent", {"id": "end"})
         nodes.append({"id": "end", "name": "结束", "kind": "end"})
         path = ("start", *node_ids, "end")
-        for index, (source, target) in enumerate(zip(path, path[1:], strict=False)):
+        for index, (source, target) in enumerate(pairwise(path)):
             SubElement(
                 process,
                 "sequenceFlow",
@@ -231,7 +237,9 @@ def test_three_dynamic_businesses_execute_without_core_or_template_changes(
     assert scenario.runtime.start(request, actor_id=scenario.applicant, trace_id=uuid4()) == start
     assert dispatcher.dispatch(start.id).state == "succeeded"
     # Publish no release: a separately authored Frozen TEST version must not retarget old work.
-    from agent_platform_api.persistence.business_resources import PostgresModelingResourceCatalog
+    from agent_platform_api.persistence.business_resources import (
+        PostgresModelingResourceCatalog,
+    )
 
     modeling = ModelingService(
         PostgresBusinessRepository(runtime_database),
@@ -273,7 +281,7 @@ def test_three_dynamic_businesses_execute_without_core_or_template_changes(
         root = Path(__file__).resolve().parents[2]
         assert re.fullmatch(r"wf-gate-[a-f0-9]{12}", project)
         assert env_file == root / ".local" / "workflow-gate" / project / "compose.env"
-        assert os.environ["S3_FLOWABLE_URL"] == "http://127.0.0.1:18090/flowable-rest/service"
+        assert os.environ["S3_FLOWABLE_URL"] == workflow_gate_endpoint()
         assert original_instance.process_instance_id
         original_tasks = engine.tasks(original_instance.process_instance_id, str(uuid4()))
         assert original_tasks.error is None and len(original_tasks.records) == 1

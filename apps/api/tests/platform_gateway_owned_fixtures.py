@@ -119,6 +119,26 @@ def process_alive(pid: int) -> bool:
         return False
 
 
+def localhost_endpoint(port: int, *, tls: bool = False) -> str:
+    """Use localhost without accidentally reaching a different IPv6 listener.
+
+    These owned processes bind IPv4 explicitly. A separate process can occupy the
+    same numeric port on ::1, which urllib may try first. Refuse that ambiguity
+    before making an HTTP request; ownership checks still verify the IPv4 process.
+    """
+    assert 0 < port < 65536
+    addresses = {(family, address[0]) for family, _, _, _, address in socket.getaddrinfo(
+        "localhost", port, type=socket.SOCK_STREAM,
+    )}
+    assert (socket.AF_INET, "127.0.0.1") in addresses
+    assert addresses <= {(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")}
+    if (socket.AF_INET6, "::1") in addresses:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.1)
+            assert probe.connect_ex(("::1", port)) != 0, "unowned IPv6 localhost listener"
+    return f"{'https' if tls else 'http'}://localhost:{port}"
+
+
 class GatewayProcess:
     def __init__(self, environment: dict[str, str], pinned: PinnedGateway) -> None:
         self.pinned, self.node_pid, self.port = pinned, 0, 0
@@ -133,7 +153,7 @@ class GatewayProcess:
     @property
     def endpoint(self) -> str:
         assert self.port
-        return f"http://127.0.0.1:{self.port}"
+        return localhost_endpoint(self.port)
 
     def node_identity(self, pid: int) -> tuple[int, int, str] | None:
         ps = shutil.which("ps")

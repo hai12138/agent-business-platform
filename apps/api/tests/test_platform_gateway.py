@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import stat
 import sys
 from collections.abc import Callable
@@ -10,7 +11,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from platform_gateway_owned_fixtures import GatewayFactory, assert_flowable_unchanged
+from platform_gateway_owned_fixtures import (
+    GatewayFactory,
+    assert_flowable_unchanged,
+    localhost_endpoint,
+)
 from platform_gateway_owned_fixtures import gateway_factory as gateway_factory
 from platform_gateway_owned_fixtures import owned_gateway_flowable as owned_gateway_flowable
 from platform_gateway_owned_fixtures import pinned_gateway as pinned_gateway
@@ -125,6 +130,51 @@ def test_child_environment_is_closed_and_flowable_stays_idle(
     assert body["callback_timeout_ms"] == 5000
     assert body["bindings"][0]["tool"] == "platform_query"
     assert int(node.with_name("node.mode").read_text()) == 0o600
+
+
+@pytest.mark.parametrize("tls", [False, True])
+def test_owned_localhost_endpoint_requires_unambiguous_loopback(
+    monkeypatch: pytest.MonkeyPatch, tls: bool,
+) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 12345)),
+    ])
+    assert localhost_endpoint(12345, tls=tls) == (
+        "https://localhost:12345" if tls else "http://localhost:12345"
+    )
+
+
+def test_owned_localhost_endpoint_rejects_non_loopback_resolution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 12345)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 12345)),
+    ])
+    with pytest.raises(AssertionError):
+        localhost_endpoint(12345)
+
+
+@pytest.mark.parametrize("ipv6_connected", [False, True])
+def test_owned_localhost_endpoint_rejects_a_second_ipv6_listener(
+    monkeypatch: pytest.MonkeyPatch, ipv6_connected: bool,
+) -> None:
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 12345)),
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 12345, 0, 0)),
+    ])
+    probe = MagicMock()
+    probe.__enter__.return_value = probe
+    probe.connect_ex.return_value = 0 if ipv6_connected else 61
+    monkeypatch.setattr(socket, "socket", lambda *_args: probe)
+    if ipv6_connected:
+        with pytest.raises(AssertionError, match="unowned IPv6 localhost listener"):
+            localhost_endpoint(12345)
+    else:
+        assert localhost_endpoint(12345) == "http://localhost:12345"
+    probe.connect_ex.assert_called_once_with(("::1", 12345))
 
 
 @pytest.mark.integration

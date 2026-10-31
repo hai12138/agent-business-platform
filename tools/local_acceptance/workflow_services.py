@@ -11,7 +11,13 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from .launch import ROOT, SafeParser, approval_for_action, command, parse_local_launch_profile
+from .launch import (
+    ROOT,
+    SafeParser,
+    approval_for_action,
+    command,
+    parse_local_launch_profile,
+)
 from .preflight import MAX_PROFILE_BYTES, _unique_object
 from .workflow_engine import SCHEMA_VERSION, read_workflow_engine_file
 

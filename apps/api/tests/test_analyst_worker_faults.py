@@ -82,6 +82,7 @@ def timeout_attempt(
         TimeoutModel(),
         environment=secured.access.environment,
     )
+    assert isinstance(turn, AnalystTurn)
     return app, conversation, turn, worker
 
 
@@ -125,7 +126,9 @@ def test_model_failure_retains_failed_claim_without_diagnostic_or_automatic_retr
         def analyze(self, context: AnalystGenerationContext) -> Questions:
             require_standalone_dispatch()
             self.requests += 1
-            self.claimed = repository.turn(conversation.id, turn.id)
+            claimed = repository.turn(conversation.id, turn.id)
+            assert isinstance(claimed, AnalystTurn)
+            self.claimed = claimed
             assert self.claimed.status == "generating" and self.claimed.job is not None
             assert self.claimed.job.context == context
             raise failure(diagnostic)
@@ -211,7 +214,7 @@ def test_human_cancellation_wins_over_model_timeout_without_overwriting_history(
             self.requests += 1
             assert context.message.id == turn.message_id
             with secured.access.authenticated("reader-token"):
-                self.cancelled = app.cancel(
+                cancelled_turn = app.cancel(
                     conversation.id,
                     turn.id,
                     AnalystCancellationRequest(
@@ -219,6 +222,8 @@ def test_human_cancellation_wins_over_model_timeout_without_overwriting_history(
                         expected_turn_revision=2,
                     ),
                 )
+                assert isinstance(cancelled_turn, AnalystTurn)
+                self.cancelled = cancelled_turn
             raise TimeoutError(diagnostic)
 
     model = CancelThenTimeout()

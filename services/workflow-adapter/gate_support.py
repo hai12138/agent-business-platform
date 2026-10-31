@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -14,6 +15,24 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
+
+
+def workflow_gate_endpoint() -> str:
+    """Reach only the fresh gate's IPv4 binding through an unambiguous localhost URL."""
+    port = 18090
+    addresses = {(family, address[0]) for family, _, _, _, address in socket.getaddrinfo(
+        "localhost", port, type=socket.SOCK_STREAM,
+    )}
+    if (socket.AF_INET, "127.0.0.1") not in addresses or not addresses <= {
+        (socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"),
+    }:
+        raise ValueError("workflow_gate_localhost_resolution_unproven")
+    if (socket.AF_INET6, "::1") in addresses:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.1)
+            if probe.connect_ex(("::1", port)) == 0:
+                raise ValueError("workflow_gate_unowned_ipv6_listener")
+    return f"http://localhost:{port}/flowable-rest/service"
 
 
 def require_fresh_project(

@@ -89,7 +89,12 @@ def test_selected_validator_returns_only_platform_structural_rejection(
 
 
 def test_question_guidance_restates_suggestions_without_inventing_answers_or_authority() -> None:
-    question_rule, option_rule = ANALYST_GUIDANCE_RULES[-2:]
+    (question_rule,) = (
+        rule for rule in ANALYST_GUIDANCE_RULES if rule.startswith("For kind questions,")
+    )
+    (option_rule,) = (
+        rule for rule in ANALYST_GUIDANCE_RULES if rule.startswith("Offer 2–5 distinct,")
+    )
     assert all(text in question_rule for text in (
         "question_set", "analyst-question-set/1", "1–12", "exactly matching questions",
     ))

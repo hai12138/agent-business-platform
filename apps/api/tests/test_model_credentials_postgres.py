@@ -268,6 +268,7 @@ def test_missing_receipt_or_outbox_rolls_back_registry_and_memory(
         v.service.provision(v.model.id, provision(v), v.subject, uuid4())
     assert v.source.service.repository.get("registry", v.model.id) == v.model
     assert v.service.state(v.model.id, v.subject, uuid4()).status == "missing"
+    assert isinstance(v.service.store, MemoryCredentialStore)
     assert v.service.store._entries == {}
 
 
@@ -284,6 +285,7 @@ def test_outer_rollback_never_activates_and_restart_requires_reentry(
             raise RuntimeError("synthetic outer rollback")
     assert v.source.service.repository.get("registry", v.model.id) == v.model
     assert v.service.state(v.model.id, v.subject, uuid4()).status == "missing"
+    assert isinstance(v.service.store, MemoryCredentialStore)
     assert all(not entry.active for entry in v.service.store._entries.values())
     committed = v.service.provision(v.model.id, provision(v), v.subject, uuid4())
     assert committed.generation
@@ -528,6 +530,7 @@ def test_actual_credential_http_inputs_remain_closed_and_redacted(
     assert set(response) == {"code"} and _SECRET not in json.dumps(response)
     assert_private(headers)
     assert v.source.service.repository.get("registry", v.model.id).revision == 1
+    assert isinstance(v.service.store, MemoryCredentialStore)
     assert v.service.store._entries == {}
 
 
@@ -548,6 +551,7 @@ def test_first_provision_self_use_is_denied_by_api_and_advisory(integrated: Inte
         v.service.provision(v.model.id, provision(v), v.subject, uuid4())
     assert v.service.state(v.model.id, v.subject, uuid4()).status == "missing"
     assert v.source.service.repository.get("registry", v.model.id).revision == 1
+    assert isinstance(v.service.store, MemoryCredentialStore)
     assert v.service.store._entries == {}
 
 

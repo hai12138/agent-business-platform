@@ -1,3 +1,5 @@
+# Pytest requires these fixture imports to remain explicit module re-exports.
+# ruff: noqa: PLC0414
 """Real governed publication/Business freeze/Flowable Query continuation, owned TEST only."""
 
 import os
@@ -54,7 +56,7 @@ from workflow_adapter import EngineError, EngineResult, WorkflowEngineAdapter
 def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
     bridge_database: str,
     controlled_http_source: str,
-    scenario: str,  # noqa: F811
+    scenario: str,
 ) -> None:
     dsn = bridge_database
     fixture = create_workflow_fixture(dsn, controlled_http_source)
@@ -63,7 +65,7 @@ def test_real_governed_query_resumes_once_and_revocation_holds_verified_result(
 
 def test_real_database_query_publishes_freezes_and_resumes_workflow(
     bridge_database: str,
-    external_database: tuple[str, str],  # noqa: F811
+    external_database: tuple[str, str],
 ) -> None:
     fixture = create_workflow_fixture(bridge_database, "", external_database=external_database)
     assert_real_workflow(bridge_database, fixture, "verified", 7)
@@ -71,7 +73,7 @@ def test_real_database_query_publishes_freezes_and_resumes_workflow(
 
 def test_real_api_action_verifies_external_effect_and_resumes_once(
     bridge_database: str,
-    action_server: str,  # noqa: F811
+    action_server: str,
 ) -> None:
     import json
     from urllib.request import urlopen
@@ -91,7 +93,9 @@ def test_real_event_waits_for_authorized_signed_callback_before_resume(
     bridge_database: str,
     scenario: str,
 ) -> None:
-    from agent_platform_api.persistence.callback_migrations import CallbackMigrationRunner
+    from agent_platform_api.persistence.callback_migrations import (
+        CallbackMigrationRunner,
+    )
 
     migration = CallbackMigrationRunner(bridge_database)
     migration.up()
@@ -188,7 +192,10 @@ def assert_real_workflow(
         from pathlib import Path
         from urllib.parse import urlsplit
 
-        from agent_platform_api.integrations.configuration import CallbackBinding, RestBinding
+        from agent_platform_api.integrations.configuration import (
+            CallbackBinding,
+            RestBinding,
+        )
         from agent_platform_api.integrations.registry import IntegrationRegistry
         from agent_platform_api.persistence.integration_repository import (
             PostgresIntegrationRepository,

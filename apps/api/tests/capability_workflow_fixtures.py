@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from capability_fixtures import query_contract
-from test_capability_database_provider import FixtureDatabaseCredential
+from test_capability_database_provider import FixtureDatabaseCredential, external_database_endpoint
 from test_capability_http_action import SyntheticCredentials
 from test_capability_workflow_definition import capability_blueprint_payload
 
@@ -298,6 +298,7 @@ def create_workflow_fixture(
     )
     binding: BindingConfiguration
     credentials: CredentialPort = EnvironmentCredentialResolver({})
+    host = "127.0.0.1"
     port = urlsplit(origin).port or 80
     if event:
         credentials = WorkflowEventCredentials()
@@ -311,14 +312,14 @@ def create_workflow_fixture(
         )
     elif external_database is not None:
         database, username = external_database
-        port = 55432
+        host, port = external_database_endpoint()
         credentials = FixtureDatabaseCredential()
         binding = PgBinding(
             id=uuid4(),
             revision=1,
             source_id=source.id,
             environment="TEST",
-            host="127.0.0.1",
+            host=host,
             port=port,
             database=database,
             username=username,
@@ -354,7 +355,7 @@ def create_workflow_fixture(
             NetworkPermit(
                 source.id,
                 "TEST",
-                "127.0.0.1",
+                host,
                 port,
                 ("127.0.0.1",),
                 external_database[0] if external_database is not None else None,

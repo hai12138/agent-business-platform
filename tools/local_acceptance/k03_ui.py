@@ -18,7 +18,8 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import UUID, uuid4
 
 import psycopg
@@ -64,10 +65,21 @@ from tools.analyst_owned_postgres import (
     closed_environment,
     owned_postgres,
 )
-from tools.business_policy_owned_workflow import OwnedWorkflow, owned_workflow
+from tools.business_policy_owned_workflow import (
+    OwnedWorkflow,
+    _localhost_endpoint,
+    owned_workflow,
+)
 from tools.local_acceptance.migrate import migration_plan
 
 ISSUER = "https://k03-owned.example.test"
+RESERVED_PORTS = {5173, 8000, 19443, 19444, 19445, 19446, 55432, 55433, 55434}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 
 
 class SyntheticIdp:
@@ -169,11 +181,22 @@ class K03Fixture:
 
     def request(self, path: str, *, method: str = "GET", body: Any = None,
                 actor: str = "writer") -> tuple[int, Any]:
+        parsed = urlsplit(self.base)
+        if (parsed.scheme != "http" or parsed.hostname != "localhost"
+                or parsed.port is None or parsed.port <= 1024
+                or parsed.port in RESERVED_PORTS or parsed.path or parsed.query
+                or parsed.fragment or parsed.username or parsed.password
+                or not path.startswith("/") or path.startswith("//")):
+            raise ValueError("owned_k03_endpoint_required")
+        self.pg.verify()
+        self.flowable.verify()
+        if self.base != _localhost_endpoint(parsed.port):
+            raise ValueError("owned_k03_endpoint_required")
         request = Request(self.base + path, method=method,
             headers={"Authorization": "Bearer " + actor, "X-Owned-K03": self.owner,
                      "Content-Type": "application/json"},
             data=None if body is None else json.dumps(body).encode())
-        opener = build_opener(ProxyHandler({}))
+        opener = build_opener(ProxyHandler({}), NoRedirect())
         try:
             with opener.open(request, timeout=15) as response:
                 return response.status, json.loads(response.read())
@@ -293,7 +316,9 @@ def owned_k03(properties: dict[str, Any]) -> Iterator[K03Fixture]:
                 listener.bind(("127.0.0.1", 0))
                 listener.listen(64)
                 port = listener.getsockname()[1]
-                fixture.base = "http://127.0.0.1:" + str(port)
+                if port in RESERVED_PORTS:
+                    raise ValueError("owned_k03_reserved_port")
+                fixture.base = _localhost_endpoint(port)
                 server = uvicorn.Server(uvicorn.Config(OwnedUiApplication(fixture),
                     log_level="error", access_log=False, timeout_graceful_shutdown=10))
                 thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]},

@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from test_access_postgres import DSN
 from test_capability_database_provider import external_database as external_database
+from test_capability_database_provider import external_database_endpoint
 from test_integration_registry import integration_database as integration_database
 
 from agent_platform_api.capability.discovery import CapabilityDiscovery
@@ -122,13 +123,14 @@ def test_real_database_metadata_discovery_reads_only_reviewed_relation(
         name="DB source", kind="postgresql", actor_id=actor, trace_id=trace
     )
     database_name, role = external_database
+    host, port = external_database_endpoint()
     binding = PgBinding(
         id=uuid4(),
         revision=1,
         source_id=source.id,
         environment="TEST",
-        host="127.0.0.1",
-        port=55432,
+        host=host,
+        port=port,
         database=database_name,
         username=role,
         credential_ref=credential,
@@ -145,7 +147,7 @@ def test_real_database_metadata_discovery_reads_only_reviewed_relation(
             {(credential, "TEST"): ("database_password", "S4_TEST_DISCOVERY_PASSWORD")}
         ),
         permits=(
-            NetworkPermit(source.id, "TEST", "127.0.0.1", 55432, ("127.0.0.1",), database_name),
+            NetworkPermit(source.id, "TEST", host, port, ("127.0.0.1",), database_name),
         ),
         protected_databases=("s1_identity_test",),
     )

@@ -24,6 +24,7 @@ from gate_support import (
     require_fresh_project,
     require_lifecycle_cases,
     run_runtime_gate,
+    workflow_gate_endpoint,
 )
 from workflow_adapter import (
     EngineRecord,
@@ -215,7 +216,7 @@ def main() -> int:
             timeout=210,
         )
         adapter: WorkflowEnginePort = WorkflowEngineAdapter(
-            "http://127.0.0.1:18090/flowable-rest/service",
+            workflow_gate_endpoint(),
             variables["FLOWABLE_ADMIN_USER"],
             variables["FLOWABLE_ADMIN_PASSWORD"],
         )
@@ -241,7 +242,7 @@ def main() -> int:
         evidence["database_connection"] = (
             "Flowable Hikari log confirms PostgreSQL driver connection"
         )
-        evidence["rest_endpoint"] = "http://127.0.0.1:18090/flowable-rest/service"
+        evidence["rest_endpoint"] = workflow_gate_endpoint()
         evidence["source_commit"] = command(["git", "rev-parse", "HEAD"])
         evidence["input_sha256"] = {
             str(p.relative_to(ROOT)).replace("\\", "/"): hashlib.sha256(
@@ -367,7 +368,7 @@ def main() -> int:
         command(compose + ["pause", "flowable"])
         paused = True
         bounded = WorkflowEngineAdapter(
-            "http://127.0.0.1:18090/flowable-rest/service",
+            workflow_gate_endpoint(),
             variables["FLOWABLE_ADMIN_USER"],
             variables["FLOWABLE_ADMIN_PASSWORD"],
             timeout=0.2,
@@ -389,7 +390,7 @@ def main() -> int:
             runtime_environment = dict(environment)
             runtime_environment.update(
                 {
-                    "S3_FLOWABLE_URL": "http://127.0.0.1:18090/flowable-rest/service",
+                    "S3_FLOWABLE_URL": workflow_gate_endpoint(),
                     "S3_FLOWABLE_USER": variables["FLOWABLE_ADMIN_USER"],
                     "S3_FLOWABLE_PASSWORD": variables["FLOWABLE_ADMIN_PASSWORD"],
                     "S3_GATE_PROJECT": run_id,

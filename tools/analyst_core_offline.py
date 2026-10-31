@@ -31,7 +31,7 @@ def owned_database_dsn() -> str | None:
     if any(key.upper().startswith("PG") for key in os.environ):
         raise ValueError("owned target forbids database environment overrides")
     metadata = read_owned_metadata(Path(proof))
-    dsn = make_conninfo(host="127.0.0.1", hostaddr="127.0.0.1", port=str(metadata["port"]),
+    dsn = make_conninfo(host="localhost", hostaddr="127.0.0.1", port=str(metadata["port"]),
                        user=USER, dbname=USER, password="synthetic-test-only")
     if os.environ.get("S1_TEST_DATABASE_URL") != dsn:
         raise ValueError("owned database selection mismatch")

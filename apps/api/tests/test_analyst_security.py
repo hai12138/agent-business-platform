@@ -81,6 +81,7 @@ def analyst(analyst_database: str, secured: SecuredHttp) -> AnalystScenario:
             ),
         )
         job = app.prepare_generation(conversation.id, turn.id)
+    assert isinstance(turn, AnalystTurn)
     result = AnalystModelRunner().generate(job, WorkflowModel(secured.admin_id))
     return AnalystScenario(app, modeling, repository, conversation, turn, result)
 
@@ -263,7 +264,7 @@ def test_model_runner_rejects_ambient_authorization_transaction(
     analyst: AnalystScenario, secured: SecuredHttp
 ) -> None:
     turn = analyst.repository.turn(analyst.conversation.id, analyst.turn.id)
-    assert turn.job is not None
+    assert isinstance(turn, AnalystTurn) and turn.job is not None
     with (
         secured.access.authenticated("reader-token"),
         pytest.raises(RuntimeError, match="standalone"),

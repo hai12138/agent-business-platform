@@ -1,6 +1,7 @@
 """Explicit fresh isolated ARM test DB. Retain evidence; never clean another database."""
 
 import os
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -9,6 +10,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 from pydantic import SecretStr
 from test_default_admin import ISSUER, Keycloak
+from tools.isolated_test_database import OwnedTestDatabase, isolated_test_database, owned_mode
 
 from agent_platform_api.authentication import AuthenticatedExternalIdentity
 from agent_platform_api.authorization.application import AccessApplication, Operation
@@ -41,20 +43,36 @@ from agent_platform_api.role.service import PlatformRoleService
 
 DSN = os.environ.get("MODEL_MENU_TEST_DSN")
 pytestmark = pytest.mark.skipif(
-    DSN is None, reason="explicit fresh isolated model-menu DB required"
+    DSN is None and not owned_mode(), reason="explicit fresh isolated model-menu DB required"
 )
 
 
-def test_durable_setup_privilege_guards_and_last_admin_concurrency():
-    assert DSN
-    target = conninfo_to_dict(DSN)
-    assert (target["host"], target["port"], target["user"]) == (
-        "127.0.0.1",
-        "55434",
-        "local_platform",
-    )
-    assert target["dbname"].startswith("model_menu_v1_test_")
-    with psycopg.connect(DSN) as c:
+@pytest.fixture
+def menu_database() -> Iterator[OwnedTestDatabase | None]:
+    with isolated_test_database("model_menu_v1_test_" + uuid4().hex, DSN) as target:
+        yield target
+
+
+def test_durable_setup_privilege_guards_and_last_admin_concurrency(
+    menu_database: OwnedTestDatabase | None,
+):
+    dsn = menu_database.dsn if menu_database is not None else DSN
+    assert dsn
+    target = conninfo_to_dict(dsn)
+    if menu_database is not None:
+        menu_database.validate(dsn)
+    else:
+        assert dsn
+        target = conninfo_to_dict(dsn)
+        assert (target["host"], target["port"], target["user"]) == (
+            "127.0.0.1",
+            "55434",
+            "local_platform",
+        )
+    database_name = target["dbname"]
+    assert isinstance(database_name, str)
+    assert database_name.startswith("model_menu_v1_test_")
+    with psycopg.connect(dsn) as c:
         assert c.execute(
             "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'platform_%'"
         ).fetchone() == (0,)
@@ -65,8 +83,8 @@ def test_durable_setup_privilege_guards_and_last_admin_concurrency():
         AccessMigrationRunner,
         InstallationAdminMigrationRunner,
     ):
-        runner(DSN).up()
-    repository, keycloak = InstallationAdminRepository(DSN), Keycloak()
+        runner(dsn).up()
+    repository, keycloak = InstallationAdminRepository(dsn), Keycloak()
     init = DefaultAdminInitializer(repository, keycloak)
     state = init.initialize(
         issuer=ISSUER,
@@ -84,15 +102,15 @@ def test_durable_setup_privilege_guards_and_last_admin_concurrency():
         )
         == state
     )
-    identities = IdentityService(PostgresIdentityRepository(DSN))
+    identities = IdentityService(PostgresIdentityRepository(dsn))
     other = identities.create_platform_user()
     identities.bind_identity(platform_user_id=other.id, issuer=ISSUER, subject="other")
-    roles = PlatformRoleService(PostgresPlatformRoleRepository(DSN))
+    roles = PlatformRoleService(PostgresPlatformRoleRepository(dsn))
     old_role = next(r for r in roles.list_roles() if r.code == "platform_access_administrator")
     admin_role = next(r for r in roles.list_roles() if r.code == "installation_super_admin")
     roles.assign_user(old_role.id, other.id)
-    access = PostgresAccessRepository(DSN)
-    directory = PostgresPrincipalDirectory(DSN)
+    access = PostgresAccessRepository(dsn)
+    directory = PostgresPrincipalDirectory(dsn)
 
     class Verifier:
         def verify(self, token):
@@ -167,7 +185,7 @@ def test_durable_setup_privilege_guards_and_last_admin_concurrency():
     assert len(enabled) == 1
     snapshot = access.policy_snapshot()
     with pytest.raises(LastAdministratorError):
-        with platform_connection(DSN):
+        with platform_connection(dsn):
             access.replace_role_policies(
                 PermissionDomain.PLATFORM,
                 admin_role.id,
@@ -182,5 +200,5 @@ def test_durable_setup_privilege_guards_and_last_admin_concurrency():
         "DELETE FROM platform_access.installation_admin_activation",
     ):
         with pytest.raises(psycopg.DatabaseError):
-            with psycopg.connect(DSN) as c:
+            with psycopg.connect(dsn) as c:
                 c.execute(query)

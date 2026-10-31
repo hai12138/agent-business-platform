@@ -15,6 +15,7 @@ from agent_platform_api.analyst.domain import (
     AnalystConfirmationRequest,
     AnalystMessageRequest,
     AnalystStart,
+    ProviderAnalystContext,
     StructuredInterview,
 )
 from agent_platform_api.analyst.model import AnalystGenerationContext, AnalystModelRunner
@@ -36,7 +37,9 @@ class WorkflowModel:
     def __init__(self, reviewer_id: UUID) -> None:
         self.reviewer_id = reviewer_id
 
-    def analyze(self, context: AnalystGenerationContext) -> StructuredInterview:
+    def analyze(
+        self, context: AnalystGenerationContext | ProviderAnalystContext
+    ) -> StructuredInterview:
         data = runtime_blueprint_payload()
         data["runtime_definition"]["human_tasks"][0]["assignment"]["user_ids"] = [
             str(self.reviewer_id)

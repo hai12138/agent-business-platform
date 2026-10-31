@@ -18,6 +18,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from pydantic import SecretStr
+from test_model_configuration_postgres import model_database as model_database
+from tools.isolated_test_database import OwnedTestDatabase, owned_mode
 
 from agent_platform_api.model_credentials.configuration import (
     ModelConfigurationService,
@@ -26,6 +28,7 @@ from agent_platform_api.model_credentials.configuration import (
 from agent_platform_api.model_credentials.domain import CredentialError, RevokeCredential
 from agent_platform_api.model_credentials.encrypted_store import EncryptedCredentialStore
 from agent_platform_api.model_credentials.key_file import MasterKeyFile
+from agent_platform_api.model_credentials.ports import CredentialStore
 from agent_platform_api.model_credentials.repository import PostgresCredentialRepository
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.model_credentials.store import MemoryCredentialStore
@@ -133,7 +136,10 @@ def test_explicit_startup_never_falls_back_to_memory(monkeypatch, condition):
         assert application.state.model_credentials.store is original
 
 
-def verify_restart_restore_and_failure(credentials, metadata, row, actor, dsn, tmp_path, key_file):
+def verify_restart_restore_and_failure(
+    credentials, metadata, row, actor, dsn, tmp_path, key_file,
+    owned_database: OwnedTestDatabase | None = None,
+):
     state = credentials.state(row.id, actor, uuid4())
     assert state.storage == "encrypted_postgres" and state.expires_at is None
     assert "synthetic-key-only" not in state.model_dump_json()
@@ -142,7 +148,8 @@ def verify_restart_restore_and_failure(credentials, metadata, row, actor, dsn, t
         dsn, key_file, clock=lambda: binding.created_at + timedelta(days=2)
     )
     later.activate(binding)
-    assert later.available(binding) and later.expiry(later.clock()) is None
+    expiry_store: CredentialStore = later
+    assert later.available(binding) and expiry_store.expiry(later.clock()) is None
     # Ciphertext, nonce and authenticated metadata all reject modification before use.
     import agent_platform_api.model_credentials.encrypted_store as encrypted_module
 
@@ -152,6 +159,7 @@ def verify_restart_restore_and_failure(credentials, metadata, row, actor, dsn, t
             "FROM platform_model_credentials.encrypted_material WHERE generation=%s",
             (binding.generation,),
         ).fetchone()
+    assert material is not None
     for position in (1, 2, 3):
         changed = list(material)
         if position == 3:
@@ -192,6 +200,7 @@ def verify_restart_restore_and_failure(credentials, metadata, row, actor, dsn, t
 from pathlib import Path
 from uuid import UUID
 from agent_platform_api.model_credentials.encrypted_store import EncryptedCredentialStore
+from agent_platform_api.model_credentials.ports import CredentialStore
 from agent_platform_api.model_credentials.repository import PostgresCredentialRepository
 dsn=os.environ['MODEL_FORM_TEST_DSN']; repo=PostgresCredentialRepository(dsn)
 binding=repo.credential(UUID(os.environ['SYNTHETIC_MODEL_ID']))
@@ -203,6 +212,7 @@ assert store.resolve(binding).get_secret_value()=='synthetic-key-only'
 print('separate-process same synthetic Key PASS')
 """
     env = dict(os.environ) | {
+        "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
         "MODEL_FORM_TEST_DSN": dsn,
         "SYNTHETIC_MODEL_ID": str(row.id),
         "SYNTHETIC_MASTER_PATH": str(key_file),
@@ -230,12 +240,13 @@ print('separate-process same synthetic Key PASS')
     key_file.write_text(escrow.read_text())
     assert credentials.state(row.id, actor, uuid4()).status == "available"
     with psycopg.connect(dsn) as c:
-        raw = c.execute(
+        ciphertext_row = c.execute(
             "SELECT ciphertext FROM platform_model_credentials.encrypted_material "
             "WHERE generation=%s",
             (binding.generation,),
-        ).fetchone()[0]
-        assert b"synthetic-key-only" not in bytes(raw)
+        ).fetchone()
+        assert ciphertext_row is not None
+        assert b"synthetic-key-only" not in bytes(ciphertext_row[0])
     # Encryption failure rolls back metadata and leaves the previous material untouched.
     import agent_platform_api.model_credentials.encrypted_store as module
 
@@ -273,19 +284,26 @@ print('separate-process same synthetic Key PASS')
     # Restore ciphertext/metadata into a new owned DB. The master is never included in the dump.
     target = conninfo_to_dict(dsn)
     source = target["dbname"]
-    assert source.startswith("model_form_v2_test_")
+    assert isinstance(source, str) and source.startswith("model_form_v2_test_")
     restore = "model_persistent_restore_" + uuid4().hex[:12]
     admin = make_conninfo(dsn, dbname="postgres")
     with psycopg.connect(admin, autocommit=True) as c:
         c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(restore)))
-    docker = "/Applications/Docker.app/Contents/Resources/bin/docker"
-    prefix = [docker, "exec", "-i", "local_acceptance_manual-platform-db-1"]
+    if owned_database is not None:
+        owned_database.validate(dsn)
+        prefix = owned_database.docker_exec(interactive=True)
+        database_user = target["user"]
+    else:
+        docker = "/Applications/Docker.app/Contents/Resources/bin/docker"
+        prefix = [docker, "exec", "-i", "local_acceptance_manual-platform-db-1"]
+        database_user = "local_platform"
+    assert isinstance(database_user, str)
     dump = subprocess.run(
         prefix
         + [
             "pg_dump",
             "-U",
-            "local_platform",
+            database_user,
             "-d",
             source,
             "--format=custom",
@@ -299,12 +317,14 @@ print('separate-process same synthetic Key PASS')
     backup.write_bytes(dump)
     backup.chmod(0o600)
     assert b"synthetic-key-only" not in dump and original["key"].encode() not in dump
+    if owned_database is not None:
+        prefix = owned_database.docker_exec(interactive=True)
     subprocess.run(
         prefix
         + [
             "pg_restore",
             "-U",
-            "local_platform",
+            database_user,
             "-d",
             restore,
             "--exit-on-error",
@@ -319,6 +339,7 @@ print('separate-process same synthetic Key PASS')
     restored_dsn = make_conninfo(dsn, dbname=restore)
     restored = EncryptedCredentialStore(restored_dsn, key_file)
     recovered = PostgresCredentialRepository(restored_dsn).committed_binding(binding.generation)
+    assert recovered is not None
     restored.activate(recovered)
     assert restored.resolve(recovered).get_secret_value() == "synthetic-key-only"
     (tmp_path / "restore-target.json").write_text(
@@ -389,13 +410,16 @@ def verify_replace_revoke_and_legacy(credentials, metadata, forms, runtime, row,
 
 
 @pytest.mark.skipif(
-    not os.environ.get("MODEL_FORM_TEST_DSN"), reason="fresh isolated database required"
+    not os.environ.get("MODEL_FORM_TEST_DSN") and not owned_mode(),
+    reason="fresh isolated database required",
 )
-def test_encrypted_form_restart_replace_revoke_backup_restore_and_current_gates(tmp_path, capsys):
+def test_encrypted_form_restart_replace_revoke_backup_restore_and_current_gates(
+    tmp_path, capsys, model_database: OwnedTestDatabase | None,
+):
     import test_model_configuration_postgres as base
 
     base.test_form_optional_key_retention_exact_test_qualification_and_existing_llm_chain(
-        tmp_path, encrypted=True
+        tmp_path, model_database, encrypted=True
     )
     captured = capsys.readouterr()
     assert "synthetic-key-only" not in captured.out + captured.err

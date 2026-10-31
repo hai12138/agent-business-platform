@@ -29,6 +29,7 @@ from test_business_postgres import modeling_database as modeling_database
 from test_business_publication import publication_database as publication_database
 from test_model_governance_domain import model, policy
 from test_runtime_postgres import runtime_database as runtime_database
+from tools.business_policy_owned_workflow import _localhost_endpoint
 
 from agent_platform_api.agent.domain import AgentConfiguration
 from agent_platform_api.authorization.application import AccessApplication
@@ -589,7 +590,7 @@ def test_real_api_process_restart_preserves_metadata_and_current_revocation(
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
     probe.close()
-    address = f"http://127.0.0.1:{port}"
+    address = _localhost_endpoint(port)
     retained: dict[str, Any] | None = None
     for cycle in range(2):
         process = subprocess.Popen(

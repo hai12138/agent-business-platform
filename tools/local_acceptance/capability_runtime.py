@@ -33,7 +33,7 @@ def read_capability_runtime_file(path: Path) -> str:
         if settings.credentials:
             raise ValueError()
         return settings.model_dump_json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - owner-private parsing failures must stay redacted
         raise ValueError("capability_runtime_configuration") from None
 
 

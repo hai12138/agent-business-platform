@@ -109,8 +109,15 @@ def old_snapshot(c):
 
 def test_complete_registered_plan_preserves_prior_facts_and_rolls_back_as_one(pg):
     plan = migration_plan()
-    assert [name for name, _ in plan[-2:]] == [
-        f"migrations/platform/{name}.up.sql" for name in NAMES]
+    names = [name for name, _ in plan]
+    core_names = [f"migrations/platform/{name}.up.sql" for name in NAMES]
+    core_start = names.index(core_names[0])
+    core_end = core_start + len(core_names)
+    assert names[core_start:core_end] == core_names
+    assert names[core_end:] == [
+        "migrations/platform/0077_business_policy_runtime_audit.up.sql",
+        "migrations/platform/0078_agent_published_knowledge_guard.up.sql",
+    ]
     # A deliberate failure after every real statement must undo the entire fresh installation.
     with pytest.raises(psycopg.errors.UndefinedTable):
         with psycopg.connect(pg.dsn) as c:
@@ -120,10 +127,10 @@ def test_complete_registered_plan_preserves_prior_facts_and_rolls_back_as_one(pg
     with psycopg.connect(pg.dsn) as c:
         assert c.execute("SELECT count(*) FROM pg_namespace "
             "WHERE nspname LIKE 'platform_%'").fetchone() == (0,)
-        for _, statement in plan[:-2]:
+        for _, statement in plan[:core_start]:
             c.execute(statement)
         before = old_snapshot(c)
-        for _, statement in plan[-2:]:
+        for _, statement in plan[core_start:core_end]:
             c.execute(statement)
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")
         assert old_snapshot(c) == before
@@ -131,3 +138,21 @@ def test_complete_registered_plan_preserves_prior_facts_and_rolls_back_as_one(pg
     with psycopg.connect(pg.dsn) as c:
         assert old_snapshot(c) == before
         assert len(relations(c)) == 6
+        # Later approved migrations are outside the unchanged BPP core assertion.
+        # 0077 adds its audit table; 0078 changes exactly the published-knowledge guard.
+        for _, statement in plan[core_end:]:
+            c.execute(statement)
+        c.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        complete = old_snapshot(c)
+        assert complete[0] == before[0] and complete[2] == before[2]
+        before_functions = {(schema, name): body for schema, name, body in before[1]}
+        after_functions = {(schema, name): body for schema, name, body in complete[1]}
+        assert before_functions.keys() == after_functions.keys()
+        assert {key for key in before_functions
+                if before_functions[key] != after_functions[key]} == {
+            ("platform_agent", "runtime_test_claim_source_guard"),
+        }
+        assert len(relations(c)) == 7
+    with psycopg.connect(pg.dsn) as c:
+        assert old_snapshot(c) == complete
+        assert len(relations(c)) == 7

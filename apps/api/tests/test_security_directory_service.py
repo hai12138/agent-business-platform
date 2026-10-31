@@ -731,22 +731,18 @@ def test_exception_set_keeps_irrelevant_policies_and_inactive_membership_ancesto
     """A policy prefilter or active-membership optimization would invalidate the proof."""
     fixture.grant("identity_provider", scope=DataScope.EXPLICIT_RESOURCES, ids=(UUID(int=801),))
     original = fixture.store.snapshot.policies[0]
+    variants = (
+        replace(original, role_id=uuid4()),
+        replace(original, environment="PROD"),
+        replace(original, effect=DecisionEffect.DENY),
+        replace(original, enabled=False),
+        replace(original, resource_type="organization"),
+        replace(original, domain=PermissionDomain.BUSINESS, business_id=uuid4(),
+                business_version_id=uuid4()),
+    )
     policies = tuple(
-        replace(original, id=uuid4(), resource_ids=(UUID(int=802 + index),), **changes)
-        for index, changes in enumerate(
-            (
-                {"role_id": uuid4()},
-                {"environment": "PROD"},
-                {"effect": DecisionEffect.DENY},
-                {"enabled": False},
-                {"resource_type": "organization"},
-                {
-                    "domain": PermissionDomain.BUSINESS,
-                    "business_id": uuid4(),
-                    "business_version_id": uuid4(),
-                },
-            )
-        )
+        replace(variant, id=uuid4(), resource_ids=(UUID(int=802 + index),))
+        for index, variant in enumerate(variants)
     )
     fixture.store.snapshot = replace(fixture.store.snapshot, policies=(original, *policies))
     fixture.facts.actor = replace(

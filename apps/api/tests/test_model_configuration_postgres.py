@@ -1,8 +1,10 @@
 """Fresh isolated ARM database; synthetic credentials/transport only, retained after test."""
 
 import os
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from inspect import unwrap
 from uuid import uuid4
 
 import psycopg
@@ -14,9 +16,14 @@ from test_analyst_service import grant_modeling
 from test_deepseek_protocol import configured
 from test_manual_probe_postgres import command
 from test_provider_execution_postgres import SyntheticExecution
+from tools.isolated_test_database import OwnedTestDatabase, isolated_test_database, owned_mode
 
 from agent_platform_api.analyst.application import AnalystApplication
-from agent_platform_api.analyst.domain import AnalystMessageRequest, AnalystStart
+from agent_platform_api.analyst.domain import (
+    AnalystMessageRequest,
+    AnalystStart,
+    ProviderAnalystTurn,
+)
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.authorization.domain import (
     DecisionEffect,
@@ -36,10 +43,15 @@ from agent_platform_api.model_credentials.configuration import (
     SaveConfiguration,
 )
 from agent_platform_api.model_credentials.domain import CredentialError
+from agent_platform_api.model_credentials.ports import CredentialStore
 from agent_platform_api.model_credentials.repository import PostgresCredentialRepository
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.model_credentials.store import MemoryCredentialStore
-from agent_platform_api.model_governance.domain import ModelCallSettings, ModelConfiguration
+from agent_platform_api.model_governance.domain import (
+    MetadataRecord,
+    ModelCallSettings,
+    ModelConfiguration,
+)
 from agent_platform_api.model_governance.service import ModelGovernanceService
 from agent_platform_api.persistence.access_migrations import AccessMigrationRunner
 from agent_platform_api.persistence.agent_migrations import AgentMigrationRunner
@@ -86,22 +98,41 @@ from agent_platform_api.provider_execution.configured_model import (
 
 DSN = os.environ.get("MODEL_FORM_TEST_DSN")
 pytestmark = pytest.mark.skipif(
-    DSN is None, reason="explicit fresh isolated model form DB required"
+    DSN is None and not owned_mode(), reason="explicit fresh isolated model form DB required"
 )
 
 
+def form_configuration(record: MetadataRecord) -> ModelConfiguration:
+    assert isinstance(record.configuration, ModelConfiguration)
+    return record.configuration
+
+
+@pytest.fixture
+def model_database() -> Iterator[OwnedTestDatabase | None]:
+    with isolated_test_database("model_form_v2_test_" + uuid4().hex, DSN) as target:
+        yield target
+
+
 def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_chain(
-    tmp_path, encrypted=False
+    tmp_path, model_database: OwnedTestDatabase | None, encrypted=False
 ):
-    assert DSN
-    target = conninfo_to_dict(DSN)
-    assert (target["host"], target["port"], target["user"]) == (
-        "127.0.0.1",
-        "55434",
-        "local_platform",
-    )
-    assert target["dbname"].startswith("model_form_v2_test_")
-    with psycopg.connect(DSN) as c:
+    dsn = model_database.dsn if model_database is not None else DSN
+    assert dsn
+    target = conninfo_to_dict(dsn)
+    if model_database is not None:
+        model_database.validate(dsn)
+    else:
+        assert dsn
+        target = conninfo_to_dict(dsn)
+        assert (target["host"], target["port"], target["user"]) == (
+            "127.0.0.1",
+            "55434",
+            "local_platform",
+        )
+    database_name = target["dbname"]
+    assert isinstance(database_name, str)
+    assert database_name.startswith("model_form_v2_test_")
+    with psycopg.connect(dsn) as c:
         assert c.execute(
             "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'platform_%'"
         ).fetchone() == (0,)
@@ -123,14 +154,14 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         AnalystProviderMigrationRunner,
         ConnectionProviderMigrationRunner,
     ):
-        runner(DSN).up()
-    with psycopg.connect(DSN) as c:
+        runner(dsn).up()
+    with psycopg.connect(dsn) as c:
         c.execute((MIGRATION_ROOT / "0071_model_configuration_binding.up.sql").read_text())
         if encrypted:
             c.execute((MIGRATION_ROOT / "0072_encrypted_model_credentials.up.sql").read_text())
             c.execute((MIGRATION_ROOT / "0072_encrypted_model_credentials.down.sql").read_text())
             c.execute((MIGRATION_ROOT / "0072_encrypted_model_credentials.up.sql").read_text())
-    secured = secured_fixture.__wrapped__(DSN)
+    secured = unwrap(secured_fixture)(dsn)
     role = secured.roles.create_role(code="model-form", name="Synthetic model menu")
     secured.roles.assign_user(role.id, secured.reader_id)
     menu = PermissionPolicy(
@@ -154,17 +185,17 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
 
     grant((menu,))
     actor = Subject(secured.reader_id, SubjectKind.HUMAN)
-    metadata = ModelGovernanceService(PostgresModelGovernanceRepository(DSN), secured.access)
-    store = MemoryCredentialStore()
+    metadata = ModelGovernanceService(PostgresModelGovernanceRepository(dsn), secured.access)
+    store: CredentialStore = MemoryCredentialStore()
     if encrypted:
         from test_encrypted_credentials import synthetic_key_file
 
         from agent_platform_api.model_credentials.encrypted_store import EncryptedCredentialStore
 
         key_file = synthetic_key_file(tmp_path)
-        store = EncryptedCredentialStore(DSN, key_file)
+        store = EncryptedCredentialStore(dsn, key_file)
     credentials = ModelCredentialService(
-        PostgresCredentialRepository(DSN),
+        PostgresCredentialRepository(dsn),
         PlatformCredentialAuthority(secured.access),
         store,
     )
@@ -187,9 +218,9 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         created = list(pool.map(lambda _: forms.save(None, create, actor, uuid4()), range(2)))
     row = created[0]
     assert created[0] == created[1]
-    assert row.configuration.call_settings == ModelCallSettings()
+    assert form_configuration(row).call_settings == ModelCallSettings()
     assert forms.save(None, create, actor, uuid4()) == row
-    with psycopg.connect(DSN) as c:
+    with psycopg.connect(dsn) as c:
         assert c.execute("SELECT count(*) FROM platform_model_governance.registry").fetchone() == (
             1,
         )
@@ -227,7 +258,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     row = forms.save(
         row.id,
         SaveConfiguration(
-            configuration=row.configuration.model_copy(
+            configuration=form_configuration(row).model_copy(
                 update={
                     "call_settings": ModelCallSettings(timeout_seconds=7, max_output_tokens=256)
                 }
@@ -242,7 +273,8 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     row = forms.save(
         row.id,
         SaveConfiguration(
-            configuration=row.configuration, expected_revision=row.revision, secret=SecretStr("")
+            configuration=form_configuration(row), expected_revision=row.revision,
+            secret=SecretStr("")
         ),
         actor,
         uuid4(),
@@ -251,13 +283,13 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     row = forms.save(
         row.id,
         SaveConfiguration(
-            configuration=row.configuration.model_copy(update={"name": "Renamed synthetic"}),
+            configuration=form_configuration(row).model_copy(update={"name": "Renamed synthetic"}),
             expected_revision=row.revision,
         ),
         actor,
         uuid4(),
     )
-    assert row.configuration.call_settings == ModelCallSettings(
+    assert form_configuration(row).call_settings == ModelCallSettings(
         timeout_seconds=7, max_output_tokens=256
     )
     second = credentials.state(row.id, actor, uuid4())
@@ -270,9 +302,10 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         from test_encrypted_credentials import verify_restart_restore_and_failure
 
         verify_restart_restore_and_failure(
-            credentials, metadata, row, actor, DSN, tmp_path, key_file
+            credentials, metadata, row, actor, dsn, tmp_path, key_file, model_database
         )
     provider = configured()
+    assert provider.deepseek is not None
     policy = ModelExecutionPolicy(
         id=uuid4(),
         purpose="configured_model_execution",
@@ -293,7 +326,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         approved_by="synthetic fixture",
         approval_reference="no actual external permission",
     )
-    egress = PostgresEgressRepository(DSN)
+    egress = PostgresEgressRepository(dsn)
     egress.save(
         EgressPolicy(
             id=uuid4(),
@@ -308,7 +341,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         trace_id=uuid4(),
     )
     transport = SyntheticExecution()
-    runtime = ConfiguredModelRuntime(DSN, credentials, secured.access, lambda: policy, transport)
+    runtime = ConfiguredModelRuntime(dsn, credentials, secured.access, lambda: policy, transport)
     from agent_platform_api.provider_execution.readiness import ProbeDiagnostics
 
     readiness = ProbeDiagnostics(credentials, metadata.repository, egress, runtime).read(
@@ -321,11 +354,15 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     assert not runtime.qualification(row.id, actor, uuid4()).runtime_eligible
     cmd = command(runtime.offer(row.id, actor, uuid4()))
     accepted = runtime.confirm(row.id, cmd, actor, uuid4())
+    assert runtime.thread is not None
     runtime.thread.join(10)
     qualified = runtime.qualification(row.id, actor, uuid4())
+    assert qualified.test is not None
     assert qualified.test.status == "passed" and qualified.runtime_eligible and transport.sent == 1
     saved_test = credentials.repository.test(accepted.id)
+    assert saved_test is not None and saved_test.provider_admission_id is not None
     admission = runtime.repository.admission(saved_test.provider_admission_id)
+    assert admission is not None and admission.configuration.deepseek is not None
     assert admission.configuration.timeout_seconds == 7
     assert admission.configuration.deepseek.max_tokens == 256
     assert runtime.confirm(row.id, cmd, actor, uuid4()).id == accepted.id and transport.sent == 1
@@ -339,11 +376,22 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         uuid4(),
     )
     credentials.state(other.id, actor, uuid4())
-    runtime.confirm(other.id, command(runtime.offer(other.id, actor, uuid4())), actor, uuid4())
-    runtime.thread.join(10)
-    assert runtime.qualification(other.id, actor, uuid4()).runtime_eligible
+    with pytest.raises(CredentialError, match="connection_test_unconfigured"):
+        runtime.offer(other.id, actor, uuid4())
+    assert transport.sent == 1
+    other_policy = policy.model_copy(update={"id": uuid4(), "registry_id": other.id})
+    other_runtime = ConfiguredModelRuntime(
+        dsn, credentials, secured.access, lambda: other_policy, transport
+    )
+    other_runtime.confirm(
+        other.id, command(other_runtime.offer(other.id, actor, uuid4())), actor, uuid4()
+    )
+    assert other_runtime.thread is not None
+    other_runtime.thread.join(10)
+    assert other_runtime.qualification(other.id, actor, uuid4()).runtime_eligible
     assert runtime.qualification(row.id, actor, uuid4()).runtime_eligible and transport.sent == 2
-    with psycopg.connect(DSN) as c:
+    other_runtime.close()
+    with psycopg.connect(dsn) as c:
         assert c.execute("SELECT count(*) FROM platform_model_governance.policy").fetchone() == (0,)
     # Existing owner-bound Analyst path; explicit turn only, mandatory Business egress.
     grant_modeling(secured)
@@ -360,8 +408,8 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         actor_id=secured.admin_id,
     )
     analyst = AnalystApplication(
-        ModelingApplication(secured.access, ModelingService(PostgresBusinessRepository(DSN))),
-        PostgresAnalystRepository(DSN),
+        ModelingApplication(secured.access, ModelingService(PostgresBusinessRepository(dsn))),
+        PostgresAnalystRepository(dsn),
     )
     with secured.access.authenticated("reader-token"):
         conversation = analyst.start(
@@ -404,12 +452,13 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         ProviderAnalystService(analyst.service, runtime.repository),
     )
     result = analyst.repository.turn(conversation.id, turn.id)
+    assert isinstance(result, ProviderAnalystTurn)
     assert result.status == "questions" and transport.sent == 3
     assert result.job.provider_admission_id and result.evidence_kind == "synthetic_transport"
     row = forms.save(
         row.id,
         SaveConfiguration(
-            configuration=row.configuration.model_copy(update={"name": "Next revision"}),
+            configuration=form_configuration(row).model_copy(update={"name": "Next revision"}),
             expected_revision=row.revision,
         ),
         actor,
@@ -440,8 +489,10 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         failed = runtime.confirm(
             row.id, command(runtime.offer(row.id, actor, uuid4())), actor, uuid4()
         )
+        assert runtime.thread is not None
         runtime.thread.join(10)
         observed = runtime.qualification(row.id, actor, uuid4())
+        assert observed.test is not None
         assert observed.test.id == failed.id and observed.test.status == "unknown"
         assert (
             observed.diagnostic_code == mode
@@ -454,7 +505,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         from test_encrypted_credentials import verify_replace_revoke_and_legacy
 
         row = verify_replace_revoke_and_legacy(
-            credentials, metadata, forms, runtime, row, actor, DSN
+            credentials, metadata, forms, runtime, row, actor, dsn
         )
     metadata.disable(row.id, row.revision, "Synthetic disable", actor, uuid4())
     with pytest.raises(CredentialError):

@@ -35,6 +35,7 @@ from platform_gateway_owned_fixtures import (
     GatewayFactory,
     GatewayProcess,
     PinnedGateway,
+    localhost_endpoint,
     process_alive,
 )
 from platform_gateway_test_callback import synthetic_callback
@@ -68,13 +69,22 @@ def port_closed(port: int) -> bool:
 
 
 def pg_removed(pg: OwnedPg) -> dict[str, bool]:
-    return {
-        "container_removed": pg.container_id not in _docker(
-            pg.endpoint, "ps", "-aq", "--no-trunc"
-        ).splitlines(),
-        "volume_removed": pg.volume not in _docker(pg.endpoint, "volume", "ls", "-q").splitlines(),
-        "port_closed": port_closed(pg.port),
-    }
+    # Docker stop can return before --rm finishes removing the anonymous volume.
+    # Observe only this owned identity for a bounded interval; never issue extra cleanup.
+    deadline = time.monotonic() + 10
+    while True:
+        removed = {
+            "container_removed": pg.container_id not in _docker(
+                pg.endpoint, "ps", "-aq", "--no-trunc"
+            ).splitlines(),
+            "volume_removed": pg.volume not in _docker(
+                pg.endpoint, "volume", "ls", "-q"
+            ).splitlines(),
+            "port_closed": port_closed(pg.port),
+        }
+        if all(removed.values()) or time.monotonic() >= deadline:
+            return removed  # Callers retain the strict all-removed assertion and evidence.
+        Event().wait(0.05)
 
 
 @pytest.fixture(scope="module")
@@ -222,7 +232,7 @@ class HealthStack:
     def request(self, path: str) -> tuple[int, dict[str, Any]]:
         context = ssl.create_default_context(cafile=str(self.cert))
         opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
-        url = f"https://127.0.0.1:{self.api.port}{path}"
+        url = localhost_endpoint(self.api.port, tls=True) + path
         try:
             with opener.open(url, timeout=2) as response:
                 return response.status, json.loads(response.read(4096))
@@ -278,7 +288,7 @@ class HealthStack:
         environment = {
             **closed_environment(), "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": str(ROOT / "apps/api"), "SSL_CERT_FILE": str(self.cert),
-            "PLATFORM_HEALTH_API": f"https://127.0.0.1:{self.api.port}/health",
+            "PLATFORM_HEALTH_API": localhost_endpoint(self.api.port, tls=True) + "/health",
             "PLATFORM_WORKER_STATUS": str(self.worker_status),
             "PLATFORM_GATEWAY_STATUS": str(self.gateway_status),
         }

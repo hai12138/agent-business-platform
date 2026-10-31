@@ -355,6 +355,7 @@ def test_readiness_reports_current_gate_without_changing_evidence(
             update={"expires_at": datetime.now(UTC) - timedelta(seconds=1)}
         )
     elif change == "price":
+        assert runtime.current_policy.deepseek is not None
         runtime.current_policy = runtime.current_policy.model_copy(
             update={
                 "deepseek": runtime.current_policy.deepseek.model_copy(

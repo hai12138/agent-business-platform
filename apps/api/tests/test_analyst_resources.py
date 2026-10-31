@@ -17,6 +17,7 @@ from agent_platform_api.analyst.domain import (
     AnalystMessageRequest,
     AnalystRevisionRequest,
     AnalystStart,
+    ProviderAnalystContext,
     StructuredInterview,
 )
 from agent_platform_api.analyst.model import AnalystGenerationContext, AnalystModelRunner
@@ -42,7 +43,9 @@ class RoleWorkflowModel(WorkflowModel):
         super().__init__(reviewer_id)
         self.role_need = role_need
 
-    def analyze(self, context: AnalystGenerationContext) -> StructuredInterview:
+    def analyze(
+        self, context: AnalystGenerationContext | ProviderAnalystContext
+    ) -> StructuredInterview:
         source = super().analyze(context)
         operations = tuple(
             SetWorkflow(

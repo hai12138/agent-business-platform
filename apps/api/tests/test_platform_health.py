@@ -299,3 +299,35 @@ def test_default_api_probe_ignores_environment_proxies(monkeypatch: pytest.Monke
     assert api_status("https://127.0.0.1:8443/health").up
     assert visited == ["https://127.0.0.1:8443/health"]
     forbidden.assert_not_called()
+
+
+@pytest.mark.parametrize("eventually_removed", [False, True])
+def test_owned_pg_cleanup_observation_waits_boundedly_without_removing_resources(
+    monkeypatch: pytest.MonkeyPatch, eventually_removed: bool,
+) -> None:
+    import platform_health_owned_fixtures as fixture
+    from tools.analyst_owned_postgres import OwnedPg
+
+    pg = OwnedPg("unix:///test-only.sock", "owned-container", "owned-name", "owner",
+                 "image", 12345, "owned-volume")
+    observations: list[tuple[str, ...]] = []
+    clock = iter((0.0, 0.0, 11.0))
+    monkeypatch.setattr(fixture.time, "monotonic", lambda: next(clock))
+    sleeper = Mock()
+    monkeypatch.setattr(fixture, "Event", lambda: sleeper)
+    monkeypatch.setattr(fixture, "port_closed", lambda port: port == pg.port)
+
+    def docker(endpoint: str, *arguments: str) -> str:
+        assert endpoint == pg.endpoint
+        observations.append(arguments)
+        assert arguments in (("ps", "-aq", "--no-trunc"), ("volume", "ls", "-q"))
+        if len(observations) > 2 and eventually_removed:
+            return ""
+        return pg.container_id if arguments[0] == "ps" else pg.volume
+
+    monkeypatch.setattr(fixture, "_docker", docker)
+    result = fixture.pg_removed(pg)
+    assert result == {"container_removed": eventually_removed,
+                      "volume_removed": eventually_removed, "port_closed": True}
+    assert len(observations) == 4
+    sleeper.wait.assert_called_once_with(0.05)

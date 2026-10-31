@@ -11,6 +11,7 @@ from test_access_http import secured as secured
 from test_access_postgres import DSN
 from test_access_postgres import database as database
 from test_capability_database_provider import external_database as external_database
+from test_capability_database_provider import external_database_endpoint
 from test_capability_discovery import discovery_database as discovery_database
 from test_integration_registry import integration_database as integration_database
 
@@ -64,13 +65,14 @@ def test_authenticated_database_discovery_is_queued_and_worker_reads_only_review
     )
     database_name, role = external_database
     credential = uuid4()
+    host, port = external_database_endpoint()
     binding = PgBinding(
         id=uuid4(),
         revision=1,
         source_id=source.id,
         environment="TEST",
-        host="127.0.0.1",
-        port=55432,
+        host=host,
+        port=port,
         database=database_name,
         username=role,
         credential_ref=credential,
@@ -99,8 +101,8 @@ def test_authenticated_database_discovery_is_queued_and_worker_reads_only_review
                     {
                         "source_id": str(source.id),
                         "environment": "TEST",
-                        "host": "127.0.0.1",
-                        "port": 55432,
+                        "host": host,
+                        "port": port,
                         "database": database_name,
                         "addresses": ["127.0.0.1"],
                     }

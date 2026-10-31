@@ -35,19 +35,19 @@ def test_analyst_requires_real_platform_and_business_intersection(fault: str | N
         destinations=(destination,),
         classifications=("Public",),
     )
-    values = (platform, scoped)
+    values: tuple[EgressPolicy, ...] = (platform, scoped)
     if fault in ("platform", "business"):
         values = tuple(item for item in values if item.scope != fault)
     elif fault == "deny":
         values += (platform.model_copy(update={"id": uuid4(), "effect": "deny"}),)
     elif fault:
-        patch = {
+        patches: dict[str, dict[str, object]] = {
             "disabled": {"enabled": False},
             "foreign": {"business_id": uuid4()},
             "revision": {"revision": 0},
             "classification": {"classifications": ("Internal",)},
-        }[fault]
-        values = (platform, scoped.model_copy(update=patch))
+        }
+        values = (platform, scoped.model_copy(update=patches[fault]))
     decision = decide_analyst_egress(request, values)
     assert decision.allowed == (fault is None)
     if fault is None:

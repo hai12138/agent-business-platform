@@ -38,6 +38,7 @@ from agent_platform_api.capability.contracts import CapabilityReference
 from agent_platform_api.capability.testing import ContractTestRun
 from agent_platform_api.events.context import event_context
 from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.integrations.dispatcher import GovernedProviderFactory
 from agent_platform_api.main import create_app
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
@@ -75,6 +76,7 @@ def test_published_business_query_does_not_require_consumer_catalog_management_p
 ) -> None:
     dsn = runtime_publication_database
     fixture = create_workflow_fixture(dsn, controlled_http_source)
+    assert isinstance(fixture.runtime.providers, GovernedProviderFactory)
     identities = IdentityService(PostgresIdentityRepository(dsn))
     consumer = Subject(identities.create_platform_user().id, SubjectKind.HUMAN)
     owner = Subject(fixture.owner, SubjectKind.HUMAN)
@@ -261,6 +263,7 @@ def test_production_wrapped_catalog_keeps_current_runtime_gates(
 
     dsn = runtime_publication_database
     fixture = create_workflow_fixture(dsn, controlled_http_source)
+    assert isinstance(fixture.runtime.providers, GovernedProviderFactory)
     access = AccessApplication(
         fixture.access,
         PostgresPrincipalDirectory(dsn),

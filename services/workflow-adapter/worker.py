@@ -12,44 +12,62 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
-from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine  # noqa: E402
-from agent_platform_api.authorization.errors import AccessDeniedError  # noqa: E402
-from agent_platform_api.authorization.service import AuthorizationService  # noqa: E402
-from agent_platform_api.capability.composition import build_capability_services  # noqa: E402
-from agent_platform_api.capability.errors import CapabilityError  # noqa: E402
-from agent_platform_api.capability.workflow import WorkflowCapabilityService  # noqa: E402
-from agent_platform_api.integrations.settings import read_integration_settings  # noqa: E402
-from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory  # noqa: E402
-from agent_platform_api.persistence.access_repository import PostgresAccessRepository  # noqa: E402
-from agent_platform_api.persistence.business_repository import (  # noqa: E402
+from agent_platform_api.authorization.casbin_adapter import (
+    CasbinAuthorizationEngine,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.capability.composition import (
+    build_capability_services,
+)
+from agent_platform_api.capability.errors import CapabilityError
+from agent_platform_api.capability.workflow import (
+    WorkflowCapabilityService,
+)
+from agent_platform_api.integrations.settings import (
+    read_integration_settings,
+)
+from agent_platform_api.persistence.access_facts import (
+    PostgresPrincipalDirectory,
+)
+from agent_platform_api.persistence.access_repository import (
+    PostgresAccessRepository,
+)
+from agent_platform_api.persistence.business_repository import (
     PostgresBusinessRepository,
 )
-from agent_platform_api.persistence.capability_workflow_repository import (  # noqa: E402
+from agent_platform_api.persistence.capability_workflow_repository import (
     PostgresCapabilityWorkflowRepository,
 )
-from agent_platform_api.persistence.runtime_diagnostics import (  # noqa: E402
+from agent_platform_api.persistence.runtime_diagnostics import (
     PostgresRuntimeDiagnostics,
 )
-from agent_platform_api.persistence.runtime_observations import (  # noqa: E402
+from agent_platform_api.persistence.runtime_observations import (
     PostgresRuntimeObservations,
 )
-from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople  # noqa: E402
-from agent_platform_api.persistence.runtime_repository import (  # noqa: E402
+from agent_platform_api.persistence.runtime_people import (
+    PostgresRuntimePeople,
+)
+from agent_platform_api.persistence.runtime_repository import (
     PostgresRuntimeRepository,
 )
-from agent_platform_api.persistence.task_command_repository import (  # noqa: E402
+from agent_platform_api.persistence.task_command_repository import (
     PostgresTaskCommandRepository,
 )
-from agent_platform_api.persistence.task_repository import PostgresTaskRepository  # noqa: E402
-from agent_platform_api.runtime.authorization import RuntimeAuthorization  # noqa: E402
-from agent_platform_api.runtime.dispatch import RuntimeDispatcher  # noqa: E402
-from agent_platform_api.runtime.monitor import RuntimeMonitor  # noqa: E402
-from agent_platform_api.runtime.observation import RuntimeObserver  # noqa: E402
-from agent_platform_api.runtime.task_action_service import TaskActionService  # noqa: E402
-from agent_platform_api.runtime.task_dispatch import TaskDispatcher  # noqa: E402
-from agent_platform_api.runtime.task_observer import TaskObserver  # noqa: E402
-from agent_platform_api.runtime.task_service import HumanTaskService  # noqa: E402
-from workflow_adapter import WorkflowEngineAdapter  # noqa: E402
+from agent_platform_api.persistence.task_repository import (
+    PostgresTaskRepository,
+)
+from agent_platform_api.runtime.authorization import RuntimeAuthorization
+from agent_platform_api.runtime.dispatch import RuntimeDispatcher
+from agent_platform_api.runtime.monitor import RuntimeMonitor
+from agent_platform_api.runtime.observation import RuntimeObserver
+from agent_platform_api.runtime.task_action_service import (
+    TaskActionService,
+)
+from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+from agent_platform_api.runtime.task_observer import TaskObserver
+from agent_platform_api.runtime.task_service import HumanTaskService
+from workflow_adapter import WorkflowEngineAdapter
 
 
 def main() -> int:
@@ -138,7 +156,7 @@ def main() -> int:
             time.sleep(1)  # Queue observation only; workflow Timers are executed by the engine.
     except KeyboardInterrupt:
         return 0
-    except Exception:
+    except Exception:  # noqa: BLE001 -- redact unexpected worker failure and preserve the loop boundary
         # No connection strings, credentials, provider bodies or business payloads in logs.
         print("FAIL: runtime worker stopped; durable receipts retained", flush=True)
         return 1

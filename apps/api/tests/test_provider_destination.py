@@ -7,7 +7,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_provider_http import OfflineConnection, OfflineWire, configured
@@ -93,7 +93,8 @@ def test_price_expiry_between_checks_never_sends(
     try:
         with pytest.raises(ProviderBoundaryError, match="provider_price_unavailable") as error:
             ProviderHttpClient(
-                config, resolve, connection_factory=lambda *args: DelayedTLS()
+                config, resolve,
+                connection_factory=lambda *args: cast(http.client.HTTPSConnection, DelayedTLS())
             ).generate_with_usage(
                 evidence=config.evidence,
                 context_kind=config.allowed_context,
@@ -135,7 +136,8 @@ def test_price_cutoff_shortens_io_watchdog_before_handshake() -> None:
     try:
         with pytest.raises(ProviderBoundaryError) as error:
             ProviderHttpClient(
-                config, wire.credential, connection_factory=lambda *args: InspectTLS()
+                config, wire.credential,
+                connection_factory=lambda *args: cast(http.client.HTTPSConnection, InspectTLS())
             ).generate_with_usage(
                 evidence=config.evidence,
                 context_kind=config.allowed_context,
@@ -179,8 +181,8 @@ class BlockedSocket(socket.socket):
         self.prefix = prefix
         self.closed = 0
 
-    def settimeout(self, value: float) -> None:
-        assert value > 0
+    def settimeout(self, value: float | None) -> None:
+        assert value is not None and value > 0
 
     def shutdown(self, _how: int) -> None:
         raise AssertionError("TLS shutdown override must never run concurrently with sending")
@@ -190,11 +192,14 @@ class BlockedSocket(socket.socket):
         self.closed_event.set()
         self.closed += 1
 
-    def makefile(self, _mode: str) -> Any:
+    def makefile(
+        self, mode: str = "r", buffering: int | None = None, *,
+        encoding: str | None = None, errors: str | None = None, newline: str | None = None,
+    ) -> Any:
         source = self
 
         class Reader(io.BytesIO):
-            def readline(self, size: int = -1) -> bytes:
+            def readline(self, size: int | None = -1) -> bytes:
                 line = super().readline(size)
                 if not line:
                     assert source.closed_event.wait(2), (
@@ -298,7 +303,8 @@ def test_revoke_during_tls_sends_no_request_and_resolves_no_secret() -> None:
     try:
         config = configured()
         client = ProviderHttpClient(
-            config, wire.credential, connection_factory=lambda *a: DelayedTLS()
+            config, wire.credential,
+            connection_factory=lambda *a: cast(http.client.HTTPSConnection, DelayedTLS())
         )
         with pytest.raises(ProviderBoundaryError, match="provider_cancelled") as error:
             client.generate_with_usage(

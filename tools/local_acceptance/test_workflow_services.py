@@ -6,7 +6,7 @@ import os
 import re
 import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -178,7 +178,7 @@ class Probe:
     def __call__(self, *_args: object) -> "Probe":
         return self
 
-    def __enter__(self) -> "Probe":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_args: object) -> None:
@@ -300,7 +300,7 @@ def test_start_writes_private_state_validates_config_then_engine_file_then_up(
         if "config" in arguments:
             calls.append(("config", environment))
             text = Path(arguments[arguments.index("--env-file") + 1]).read_text()
-            values = dict(re.findall(r"^(LOCAL_[A-Z_]+)='([^']*)'$", text, re.M))
+            values = dict(re.findall(r"^(LOCAL_[A-Z_]+)='([^']*)'$", text, re.MULTILINE))
             return json.dumps(effective(values))
         assert arguments[-7:] == [
             "up",
@@ -327,7 +327,7 @@ def test_start_writes_private_state_validates_config_then_engine_file_then_up(
     assert stat.S_IMODE(state.stat().st_mode) == 0o700
     envfile = state / "workflow.env"
     assert stat.S_IMODE(envfile.stat().st_mode) == 0o600
-    values = dict(re.findall(r"^(LOCAL_[A-Z_]+)='([^']*)'$", envfile.read_text(), re.M))
+    values = dict(re.findall(r"^(LOCAL_[A-Z_]+)='([^']*)'$", envfile.read_text(), re.MULTILINE))
     settings = workflow_engine.read_workflow_engine_file(engine_file)
     assert settings.base_url == "http://127.0.0.1:19446/flowable-rest/service"
     assert settings.username == "local-workflow-admin"

@@ -25,7 +25,7 @@ pytestmark = [
 
 
 def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     assert DSN is not None
     base = validated_test_dsn(DSN)
@@ -91,11 +91,8 @@ def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
         )
     assert access.policy_snapshot() == snapshot
     # Retain this synthetic target as evidence; no DROP/cleanup or old database mutation.
-    output = (
-        Path(__file__).resolve().parents[3]
-        / ".local/s6-c5-runtime-20261008"
-        / f"{name}-evidence.json"
-    )
+    # Each invocation owns its evidence directory; no dependency on a private old run.
+    output = tmp_path / f"{name}-evidence.json"
     output.write_text(
         json.dumps(
             {
@@ -109,3 +106,11 @@ def test_full_snapshot_is_atomic_and_two_humans_do_not_share_bootstrap(
             indent=2,
         )
     )
+    assert json.loads(output.read_text()) == {
+        "database": name,
+        "migrations": len(plan),
+        "humans": 2,
+        "admin_actions": 46,
+        "tester_grants": 0,
+        "status": "PASS",
+    }

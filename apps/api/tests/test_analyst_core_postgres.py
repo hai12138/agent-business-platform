@@ -15,6 +15,7 @@ import sys
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from inspect import unwrap
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -33,7 +34,7 @@ from tools.analyst_core_offline import retained_snapshot
 from agent_platform_api.analyst.domain import ProviderAnalystTurn
 from agent_platform_api.business.proposals import Interview
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.model_governance.domain import ModelCallSettings
+from agent_platform_api.model_governance.domain import ModelCallSettings, ModelConfiguration
 
 pytestmark = [
     pytest.mark.integration,
@@ -177,7 +178,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         connection.execute(
             (setup.MIGRATION_ROOT / "0071_model_configuration_binding.up.sql").read_text()
         )
-    secured = setup.secured_fixture.__wrapped__(dsn)
+    secured = unwrap(setup.secured_fixture)(dsn)
     role = secured.roles.create_role(code="core-model-menu", name="Synthetic model access")
     secured.roles.assign_user(role.id, secured.reader_id)
     secured.store.replace_role_policies(
@@ -241,6 +242,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         actor,
         uuid4(),
     )
+    assert isinstance(model.configuration, ModelConfiguration)
     tariff = setup.configured().deepseek
     assert tariff is not None
     policy = setup.ModelExecutionPolicy(
@@ -285,9 +287,11 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     accepted = runtime.confirm(
         model.id, command(runtime.offer(model.id, actor, uuid4())), actor, uuid4()
     )
+    assert runtime.thread is not None
     runtime.thread.join(20)
     assert not runtime.thread.is_alive()
     qualification = runtime.qualification(model.id, actor, uuid4())
+    assert qualification.test is not None
     assert qualification.test.id == accepted.id and qualification.test.status == "passed", (
         transport.diagnostic(probe)
     )
@@ -465,15 +469,18 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
         assert connection.execute(
             "SELECT count(*) FROM platform_model_governance.policy"
         ).fetchone() == (0,)
-        database_started_at = connection.execute(
+        started = connection.execute(
             "SELECT pg_postmaster_start_time()::text"
-        ).fetchone()[0]
-        counts = {
-            name: connection.execute(
+        ).fetchone()
+        assert started is not None
+        database_started_at = started[0]
+        counts = {}
+        for name in ("admission", "claim", "completion"):
+            count = connection.execute(
                 f"SELECT count(*) FROM platform_provider_execution.{name}"
-            ).fetchone()[0]
-            for name in ("admission", "claim", "completion")
-        }
+            ).fetchone()
+            assert count is not None
+            counts[name] = count[0]
         assert counts == {"admission": 3, "claim": 3, "completion": 3}
     turn_ids = [str(first), str(second)]
     retained = retained_snapshot(dsn, str(cid), turn_ids)
