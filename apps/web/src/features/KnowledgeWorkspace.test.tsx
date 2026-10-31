@@ -71,15 +71,22 @@ it.each([['file.create','上传文件'],['file.disable','停用文件'],['knowle
 it('keeps authorized drafts readable when capabilities return 403 and keeps unadmitted processing controls disabled',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
  for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','解析、向量化、检索与发布均未启用','常见问题的完整处理仍待准入验证'])expect(html).toContain(text);
- for(const label of ['上传文档','添加网页 / 常见问题','检索测试','发布草稿版本','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
+ for(const label of ['上传文档','添加网页 / 常见问题','检索测试','解析并建立索引','发布草稿版本','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
  expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(Retrieval())).toContain('当前不执行检索、向量化或模型调用');
 });
 it('retains the exact TEST command payload when creating an API draft',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');await submit(view());await flush();
+ vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');expect(button(view(),'创建知识库').props.disabled).toBe(false);await submit(view());await flush();
  expect(command).toHaveBeenCalledExactlyOnceWith('knowledge_asset.create',null,{name:'Original FAQ library',description:'  Original body  ',environment:'TEST',reason:'独立创建知识资源草稿'});
 });
 it('adds a Chinese explanation to an unknown recovery code while retaining the pending write and no automatic resend',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.pending).mockReturnValue(true);const recover=vi.spyOn(ContentClient.prototype,'recover').mockRejectedValue(new Error('CONTENT_RESULT_UNKNOWN')),command=vi.spyOn(ContentClient.prototype,'command'),upload=vi.spyOn(ContentClient.prototype,'uploadSource');
  const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);expect(recover).not.toHaveBeenCalled();click(view(),'核实命令');await flush();const html=renderToStaticMarkup(view());
  expect(html).toContain('资源操作未完成，请核对当前状态（错误码：CONTENT_RESULT_UNKNOWN）');expect(html).toContain('命令待核实');expect(html).toContain('不自动重发');expect(recover).toHaveBeenCalledOnce();expect(command).not.toHaveBeenCalled();expect(upload).not.toHaveBeenCalled();
+});
+
+it('does not issue engine reads or writes when the authoritative capabilities remain unadmitted',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const command=vi.spyOn(ContentClient.prototype,'command');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);click(view(),'解析并建立索引');await flush();expect(button(view(),'解析并建立索引').props.disabled).toBe(true);expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
+});
+it('keeps retrieval closed before admission even when the submit handler is invoked directly',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);fill(view(),'验证问题','测试问题');expect(button(view(),'运行检索').props.disabled).toBe(true);await submit(view());expect(request).not.toHaveBeenCalled();
 });
