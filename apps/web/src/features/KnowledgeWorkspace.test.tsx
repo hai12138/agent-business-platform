@@ -8,7 +8,7 @@ import * as resources from '../data/resources';
 import {Button,Field,Input,Select,Textarea} from '../ui/components';
 import {Knowledge,KnowledgeDetail,NewKnowledge,Retrieval} from './KnowledgeWorkspace';
 import {KnowledgeSources} from './KnowledgeSources';
-import {ContentLiveActions} from './ContentLiveActions';
+import {ContentPublicationReview} from './ContentPublicationReview';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[],rows:{} as Partial<Record<Module,RecordModel[]>>}));
 vi.mock('react',async original=>{
@@ -73,7 +73,7 @@ it('keeps authorized drafts readable when capabilities return 403 and keeps unad
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
  for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','检索与发布需满足当前知识库的独立权限和准入条件','常见问题的完整处理仍待准入验证'])expect(html).toContain(text);
  for(const label of ['上传文档','添加网页 / 常见问题','解析并建立索引','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
- expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain('检索不会自动发布知识');expect(find(node,ContentLiveActions).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
+ expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain('检索不会自动发布知识');expect(find(node,ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
 });
 it('retains the exact TEST command payload when creating an API draft',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');expect(button(view(),'创建知识库').props.disabled).toBe(false);await submit(view());await flush();
@@ -89,5 +89,5 @@ it('does not issue engine reads or writes when the authoritative capabilities re
  vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const command=vi.spyOn(ContentClient.prototype,'command');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);click(view(),'解析并建立索引');await flush();expect(button(view(),'解析并建立索引').props.disabled).toBe(true);expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
 });
 it('uses the independently guarded live component and never calls legacy engine retrieval on selection',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);expect(find(view(),ContentLiveActions).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);expect(find(view(),ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
 });

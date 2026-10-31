@@ -120,7 +120,7 @@ export class ContentLiveClient {
     const actor=await this.identify(),pending=this.entries().find(row=>row.actor===actor);if(!pending)return null;
     return this.settle(await this.read('/knowledge-assets/'+pending.asset+'/live-command-receipts/'+pending.key),pending);
   }
-  async submit(asset:string,generation:string,input:{operation:'retrieve';query:string;limit:number}|{operation:'publish';expected_revision:number;confirmed:true},key=crypto.randomUUID()):Promise<LiveReceipt>{
+  async submit(asset:string,generation:string,input:{operation:'retrieve';query:string;limit:number}|{operation:'publish';expected_revision:number;confirmed:true},key:string=crypto.randomUUID()):Promise<LiveReceipt>{
     platformId(asset);platformId(generation);platformId(key);
     if(input.operation==='retrieve'){
       closed(input,['operation','query','limit']);if(typeof input.query!=='string'||!input.query.trim()||Array.from(input.query).length>500||positive(input.limit)>20)throw invalid();
@@ -130,6 +130,13 @@ export class ContentLiveClient {
     const flight=Symbol();this.flight=flight;this.flightStamp=stamp;
     try{
       const actor=await this.identify(),rows=this.entries();this.check(stamp);
+      const otherRaw=this.storage?.getItem('abp.content.live.receipts.v2');
+      if(otherRaw){
+        const other:unknown=JSON.parse(otherRaw);
+        if(!Array.isArray(other)||other.length>20)throw invalid();
+        for(const item of other){const row=closed(item,['actor','key','asset','generation','operation']);for(const field of ['actor','key','asset','generation'])platformId(row[field]);if(typeof row.operation!=='string'||!['retrieve','prepare_publication','publish','process','verify_process'].includes(row.operation))throw invalid();}
+        if(other.some(row=>(row as {actor:string}).actor===actor))throw new DataError('conflict','上一条命令待核实，不能再次提交');
+      }
       if(rows.some(row=>row.actor===actor))throw new DataError('conflict','上一条命令待核实，不能再次提交');
       const pending:LivePending={actor,key,asset,generation,operation:input.operation};
       this.save([...rows,pending]);
