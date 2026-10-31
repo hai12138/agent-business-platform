@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from psycopg.rows import dict_row
@@ -6,6 +7,7 @@ from agent_platform_api.business.domain import ResourceKind
 from agent_platform_api.business.resources import RegistryResource
 
 from .connection import platform_connection
+from .content_publication_reads import publication_relation
 
 # Fixed platform-owned queries. Unsupported registries stay unavailable, not synthetic.
 _QUERIES = {
@@ -22,17 +24,7 @@ def _coverage(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str) and item.strip())
 
 
-def _ensure_publications(connection) -> None:
-    connection.execute(
-        "CREATE TABLE IF NOT EXISTS platform_content.publication ("
-        "asset_id uuid NOT NULL, revision integer NOT NULL, coverage jsonb NOT NULL, "
-        "actor_id uuid NOT NULL, trace_id uuid NOT NULL, "
-        "created_at timestamptz NOT NULL DEFAULT clock_timestamp(), "
-        "PRIMARY KEY (asset_id, revision))"
-    )
-
-
-def _knowledge(row: dict) -> RegistryResource:
+def _knowledge(row: dict[str, Any]) -> RegistryResource:
     return RegistryResource(
         id=row["id"],
         kind=ResourceKind.KNOWLEDGE,
@@ -53,13 +45,15 @@ class PostgresModelingResourceCatalog:
     def search(self, kind: ResourceKind, query: str) -> tuple[RegistryResource, ...]:
         if kind == ResourceKind.KNOWLEDGE:
             with platform_connection(self._dsn, row_factory=dict_row) as connection:
-                _ensure_publications(connection)
+                publications = publication_relation(connection)
+                if publications is None:
+                    return ()
                 rows = connection.execute(
                     "SELECT a.id, r.name, a.revision, p.coverage, NOT a.disabled AS usable "
                     "FROM platform_content.asset a "
                     "JOIN platform_content.asset_revision r "
                     "ON r.asset_id=a.id AND r.revision=a.revision "
-                    "JOIN platform_content.publication p "
+                    "JOIN (" + publications + ") p "
                     "ON p.asset_id=a.id AND p.revision=a.revision "
                     "WHERE position(lower(%s) in lower(r.name)) > 0 "
                     "ORDER BY a.id LIMIT 100",
@@ -89,13 +83,15 @@ class PostgresModelingResourceCatalog:
     def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None:
         if kind == ResourceKind.KNOWLEDGE:
             with platform_connection(self._dsn, row_factory=dict_row) as connection:
-                _ensure_publications(connection)
+                publications = publication_relation(connection)
+                if publications is None:
+                    return None
                 row = connection.execute(
                     "SELECT a.id, r.name, a.revision, p.coverage, NOT a.disabled AS usable "
                     "FROM platform_content.asset a "
                     "JOIN platform_content.asset_revision r "
                     "ON r.asset_id=a.id AND r.revision=a.revision "
-                    "JOIN platform_content.publication p "
+                    "JOIN (" + publications + ") p "
                     "ON p.asset_id=a.id AND p.revision=a.revision "
                     "WHERE a.id=%s",
                     (resource_id,),
@@ -130,10 +126,8 @@ class PostgresModelingResourceCatalog:
         ):
             return None
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
-            table = connection.execute(
-                "SELECT to_regclass(%s) AS name", ("platform_content.publication",)
-            ).fetchone()
-            if table is None or table["name"] is None:
+            publications = publication_relation(connection)
+            if publications is None:
                 return None
             row = connection.execute(
                 "SELECT a.id, r.name, r.revision, p.coverage, "
@@ -146,7 +140,7 @@ class PostgresModelingResourceCatalog:
                 "AND (f.id IS NULL OR f.disabled OR f.environment<>'TEST' OR f.sha256<>s.sha256))) "
                 "AS usable FROM platform_content.asset a "
                 "JOIN platform_content.asset_revision r ON r.asset_id=a.id AND r.revision=%s "
-                "JOIN platform_content.publication p ON p.asset_id=a.id AND p.revision=r.revision "
+                "JOIN (" + publications + ") p ON p.asset_id=a.id AND p.revision=r.revision "
                 "WHERE a.id=%s", (int(version), resource_id),
             ).fetchone()
         return None if row is None else _knowledge(row)

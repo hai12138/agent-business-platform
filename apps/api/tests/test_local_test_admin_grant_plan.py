@@ -78,6 +78,18 @@ _APPROVED_PLAN_ACTIONS = (
     ("workflow_deployment", ("deploy",)),
 )
 _PROFILE_ACTIONS = {("platform_user_profile", action) for action in ("read", "update")}
+# Approved catalog extensions remain outside the immutable 111-action grant plan.
+# ACCESS_CONTROL_BASELINE: V1 menu/admin, model re-enable, and CR-K01-BPP-001.
+_LATER_ACTIONS = _PROFILE_ACTIONS | {
+    ("menu_models", "access"),
+    ("installation_admin", "access"),
+    ("model_registry", "enable"),
+    # Explicitly approved CR-RAGFLOW-RC2 D1; never inherited by the old plan.
+    ("knowledge_asset", "retrieve"),
+    ("knowledge_asset", "publish"),
+    *(('business_policy_management', action) for action in
+      ("read", "create", "update", "disable", "enable")),
+}
 
 
 def plan():
@@ -133,9 +145,9 @@ def test_fixed_plan_stays_frozen_and_preserves_tester_deny_and_environment(grant
     }
     actual = {(p["resource_type"], p["action"]) for p in plan()}
     assert actual == expected and len(actual) == len(plan()) == 111 and len(PLAN) == 30
-    assert catalog == expected | _PROFILE_ACTIONS
-    assert actual.isdisjoint(_PROFILE_ACTIONS)
-    assert {(row.resource_type, row.action) for row in ADMIN_ACTIONS}.isdisjoint(_PROFILE_ACTIONS)
+    assert catalog == expected | _LATER_ACTIONS
+    assert actual.isdisjoint(_LATER_ACTIONS)
+    assert {(row.resource_type, row.action) for row in ADMIN_ACTIONS}.isdisjoint(_LATER_ACTIONS)
     install(v)
     secured = v.source.secured
     snapshot = secured.store.policy_snapshot()
@@ -153,6 +165,10 @@ def test_fixed_plan_stays_frozen_and_preserves_tester_deny_and_environment(grant
             policies,
             policy_version=snapshot.version,
         ).allowed
+
+    for resource_type, action in _LATER_ACTIONS:
+        resource = ResourceFacts(resource_type, PermissionDomain.PLATFORM, uuid4(), "TEST")
+        assert not allowed(admin, action, resource, rules)
 
     for rule in rules:
         assert rule.domain is PermissionDomain.PLATFORM

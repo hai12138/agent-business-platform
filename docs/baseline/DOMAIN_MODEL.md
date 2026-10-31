@@ -257,3 +257,14 @@ They may correlate by IDs but have different audiences, retention and authorizat
 
 Data Egress Policy is the mandatory boundary governing which classified data may reach a model,
 provider, plugin, capability or external destination. Lower-level policies can only narrow it.
+
+## Approved content provider accounting — 2026-10-31
+
+F1–F3 adds independent content BudgetPolicy, exact Workload Admission, opaque per-command Broker
+Lease, Request Reservation, single Dispatch Claim and measured Completion. They account for
+child document/query embedding effects; they do not replace Knowledge Processing, publication or
+Business truth. BudgetPolicy is current eligibility, not an executed reservation. Unknown usage
+is not zero cost or permission to retry. Current enabled Human credential ownership and source
+access remain required for every use/read, including zero-hit and cached retrieval. The
+[approved CR](../tasks/CR-RAGFLOW-RC2-PROVIDER-BROKER-F-20261031.md) covers isolated implementation
+only, with a separate unregistered schema proposal and default-unavailable live composition.

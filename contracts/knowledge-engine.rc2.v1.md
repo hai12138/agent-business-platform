@@ -1,0 +1,92 @@
+# RAGFlow rc2 governed adapter v1
+
+Status: implementation and isolated verification approved by CR-RAGFLOW-RC2 A–E.
+Actual dependency admission and retained TEST deployment remain separate. This additive
+contract does not alter `knowledge-engine.v1`, v0.27.2 codecs or historical snapshots.
+
+Profile `ragflow100rc2.qualified.v1` identifies the selected rc2 source and an exact
+platform artifact plus subordinate dependency snapshot digest. The name is not evidence
+of qualification. A deployment-owned trusted evidence reader must resolve current,
+immutable engine/model/credential/budget/egress receipts for the exact generation before
+any transport dispatch. Default composition has no such reader and fails closed.
+
+The public-wire adapter supports only dataset creation, one original-source upload,
+bounded document parsing, exact document readback and bounded retrieval. Provider
+configuration, upstream Agents/chat/workflows, private engine tables, fallback model
+selection, downloads, deletion and unrestricted document filters are excluded. Embedding
+and optional reranker names are resolved from exact independently qualified registry
+references; they are not default provider/model names in adapter code.
+
+Generation/source/File/SHA-256 identity is platform-owned. Every engine mapping is an
+immutable receipt for that generation, exact source and dispatch attempt. One generation
+uses one dataset and at most 20 documents. Filters must be explicit, exact, unique and
+nonempty. Retrieval uses 1–500 query characters, 1–20 passages, 1 MiB response limit and
+16000 characters per passage; content remains exact unverified extraction. No truncation,
+normalization, fabricated location, score-based certainty or automatic publication.
+
+The codec rejects invalid UTF-8/JSON, duplicate keys, nonfinite numbers, foreign or
+duplicate IDs, invalid response shape/count and oversized text. Extra enrichment remains
+disabled: knowledge compilation, KG, TOC, keywords, highlights and cross-language expansion.
+No automatic retry is permitted. External writes require durable operation intent before
+I/O. Unknown/lost/invalid responses never prove no effect. The processing journal governs
+attempt/fence/lease/cancel/reconcile; a DONE status alone is not completion or fidelity.
+
+No caller-supplied profile, receipt UUID, ready boolean, environment switch, fixture
+qualification or content payload may issue live qualification. Private dataset/document
+identifiers, credential values and raw provider errors never enter public DTOs. The
+current grant/security latch encloses final authority, durable receipt and projection;
+no database transaction spans engine/model I/O.
+
+See `content-live-processing.v1` for the additive durable receipts and formal release.
+The existing local `{revision,hits:[{label,text,score}]}` bridge remains historical TEST
+behavior; it is not this formal retrieval/publication contract.
+
+Fixed-source wire evidence: `internal/router/router.go` routes POST chunks to
+`ChunkHandler.Parse`; `internal/service/chunk/chunk.go` returns null data on complete
+acceptance of the explicit unique document set. Other parse acknowledgement aliases are
+rejected. `internal/handler/document.go` maps uploaded `kb_id` to public `dataset_id`;
+that exact dataset identity is required, never inferred from the request alone.
+These source observations are not actual endpoint compatibility or dependency admission.
+
+The initial independent readback uses only the exact mapped document's public chunks
+route, first page with a hard 20-chunk ceiling. The observed total, array length and document
+chunk count must agree; larger/partial documents remain blocked, not truncated or assumed
+complete. Its current rc2 field mapping is `doc.dataset_id`, `doc.id`, `chunk_method`,
+`ingestion_status` and each `chunk_id/content_with_weight/available`, checked against the
+selected source's immutable engine mapping. Foreign documents, disabled chunks, optional
+enrichment, unknown fields, duplicate IDs and malformed content reject the whole response.
+
+The bounded TXT/Markdown fidelity comparison requires valid original UTF-8 at its stored
+SHA-256 and an exact ordered partition into returned source text. It performs no whitespace
+normalization, Markdown stripping, invented separators or content repair. A parser that
+changes those bytes cannot pass this exact profile without a separately reviewed format
+policy. `ExactTextFidelity` is a local measured comparison, not a persisted qualification,
+model usage record, accepted completion, Human acceptance or formal publication. These other
+proofs remain independently required, including when the engine reports COMPLETED.
+
+Readback field observations are grounded in the selected commit's
+[chunk handler](https://github.com/infiniflow/ragflow/blob/ac29b4b29928ca65d3efca19b6cfae3f86069b81/internal/handler/chunk.go)
+and [chunk service](https://github.com/infiniflow/ragflow/blob/ac29b4b29928ca65d3efca19b6cfae3f86069b81/internal/service/chunk/chunk.go),
+not the old v0.27.2 response shape. Actual endpoint compatibility remains to be qualified.
+
+An explicit local TEST transport is implemented independently of the legacy candidate
+client: one configured `https://localhost:<port>` origin, bounded loopback DNS pinning,
+normal certificate/hostname validation, TLS 1.2 or later, one 20-second wall-clock bound,
+finite codec routes and one request with no redirect/proxy/retry. A reviewed private CA
+may be supplied only through trusted composition; verification cannot be disabled. The
+engine API token resolver is called after TLS and current exact target/request checks;
+provider Keys never enter this transport. Current checks repeat after credential resolution
+and response receipt, with final platform acceptance still under its original security latch.
+All runtime composition remains disconnected; no endpoint, TLS trust or engine credential
+has been qualified or configured by the existence of this class. Its current checker must
+correlate the stored command/operation and exact wire digest, current qualification and
+engine-hop egress; constructor values alone never grant dispatch.
+
+F1–F3 adds a separate content-purpose provider ledger. A live qualification's embedding
+`budget` reference denotes the exact current content BudgetPolicy eligibility only, never
+an actual reservation, spend or model completion. Processing obtains attempt/fence from the
+existing claim first; only then may F create a workload admission and reserve child model
+requests. Retrieval allocates its immutable command identity before creating its exact
+query-purpose admission in the same transaction. Source/embedding completion proofs must
+read F's accepted immutable completion for that exact workload, not infer it from policy,
+engine status or a connection probe. Existing provider source enums/profiles stay unchanged.

@@ -307,3 +307,15 @@ Catalog usability is metadata eligibility, never model/egress execution permissi
 immutable Frozen content, live authorization and runtime egress checks remain. No new table/migration,
 secret port, provider IO or dependency. Other resource kinds retain their separate gates; Business
 Permission Policy versioning is design-only and awaits separate implementation approval.
+
+## Approved content provider child ledger — 2026-10-31
+
+Human approved F1–F3 in [the bounded broker CR](../tasks/CR-RAGFLOW-RC2-PROVIDER-BROKER-F-20261031.md)
+for code, an unregistered schema proposal and owned isolated validation. A separate
+`content-embedding-broker/1` accepts only document/query embedding under exact current Human
+credential ownership, source/File authority, classified egress, network proof, finite budget and
+per-command engine lease. Its committed child claim precedes secret resolution and at most one
+send; unknown retains allocation and cannot retry. Original provider profiles/source guards and
+content processing journal remain unchanged. Preliminary budget-policy eligibility is not spend
+or completion. Target SQL, real credentials, engine configuration and provider spend require the
+separate concrete activation plan. See `../../contracts/content-provider-broker.v1.md`.

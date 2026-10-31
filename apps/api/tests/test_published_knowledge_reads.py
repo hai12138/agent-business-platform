@@ -29,6 +29,21 @@ class ReadConnection:
         self.calls.append((query, parameters))
         return Cursor(next(self.results))
 
+    @contextmanager
+    def cursor(self, **kwargs: object) -> Any:
+        connection = self
+
+        class BoundCursor:
+            result: Cursor
+
+            def execute(self, query: str, parameters: object = ()) -> None:
+                self.result = connection.execute(query, parameters)
+
+            def fetchone(self) -> Any:
+                return self.result.fetchone()
+
+        yield BoundCursor()
+
 
 def install(monkeypatch: pytest.MonkeyPatch, module: Any, results: list[object]) -> ReadConnection:
     connection = ReadConnection(results)
@@ -46,10 +61,12 @@ def test_publication_read_uses_requested_revision_and_never_creates_missing_tabl
 ) -> None:
     asset = uuid4()
     repository = content_repository.PostgresContentRepository("memory-only")
-    absent = install(monkeypatch, content_repository, [(None,)])
+    absent = install(monkeypatch, content_repository, [(None, None)])
     assert repository.published_coverage(asset, 2) is None
     assert len(absent.calls) == 1
-    present = install(monkeypatch, content_repository, [("publication",), (["original coverage"],)])
+    present = install(
+        monkeypatch, content_repository, [("publication", None), (["original coverage"], "legacy")]
+    )
     assert repository.published_coverage(asset, 2) == ("original coverage",)
     assert present.calls[-1][1] == (asset, 2)
 
@@ -59,7 +76,7 @@ def test_malformed_publication_evidence_never_qualifies(
     monkeypatch: pytest.MonkeyPatch,
     coverage: object,
 ) -> None:
-    install(monkeypatch, content_repository, [("publication",), (coverage,)])
+    install(monkeypatch, content_repository, [("publication", None), (coverage, "legacy")])
     with pytest.raises(ContentError, match="knowledge_publication_invalid"):
         content_repository.PostgresContentRepository("memory-only").published_coverage(uuid4(), 2)
 
@@ -72,7 +89,7 @@ def test_business_catalog_exact_published_knowledge_does_not_require_current_dra
         monkeypatch,
         business_resources,
         [
-            {"name": "publication"},
+            ("publication", None),
             {
                 "id": asset,
                 "name": "Pinned old source",
@@ -110,7 +127,7 @@ def test_catalog_rejects_non_exact_knowledge_without_storage_access(
 def test_exact_catalog_missing_publication_table_is_unavailable_without_ddl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    connection = install(monkeypatch, business_resources, [{"name": None}])
+    connection = install(monkeypatch, business_resources, [(None, None)])
     assert (
         business_resources.PostgresModelingResourceCatalog("memory-only").get_version(
             ResourceKind.KNOWLEDGE, uuid4(), "2"

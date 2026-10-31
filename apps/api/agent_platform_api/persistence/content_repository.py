@@ -21,6 +21,7 @@ from agent_platform_api.content.domain import (
 )
 
 from .connection import platform_connection
+from .content_publication_reads import publication_relation
 
 
 class PostgresContentRepository:
@@ -113,21 +114,20 @@ class PostgresContentRepository:
         return result
 
     def published_coverage(self, identity: UUID, revision: int) -> tuple[str, ...] | None:
-        """Read existing publication evidence only; never create its local bridge table."""
+        """Read either exact immutable origin; absent/ambiguous revisions stay unavailable."""
         with platform_connection(self.dsn) as connection:
-            table = connection.execute(
-                "SELECT to_regclass(%s)", ("platform_content.publication",)
-            ).fetchone()
-            if table is None or table[0] is None:
+            relation = publication_relation(connection)
+            if relation is None:
                 return None
             row = connection.execute(
-                "SELECT coverage FROM platform_content.publication "
-                "WHERE asset_id=%s AND revision=%s",
-                (identity, revision),
+                "SELECT coverage,origin FROM (" + relation + ") publications "
+                "WHERE asset_id=%s AND revision=%s", (identity, revision),
             ).fetchone()
         if row is None:
             return None
         coverage = row[0]
+        if row[1] == "live_rc2":
+            return ()  # Publication does not manufacture requirement coverage.
         if (
             not isinstance(coverage, list) or not coverage
             or any(not isinstance(value, str) or not value.strip() for value in coverage)

@@ -120,7 +120,10 @@ class RagflowIndexService:
             ).fetchone()
         if row is None:
             raise ContentError("knowledge_model_not_admitted")
-        return row[0]
+        generation = row[0]
+        if not isinstance(generation, UUID):
+            raise ContentError("knowledge_model_not_admitted")
+        return generation
 
     def _configure(
         self, asset: AssetRecord, actor: Subject, trace: UUID, client: RagflowRC2Client
@@ -280,8 +283,14 @@ class RagflowIndexService:
     ) -> dict[str, Any]:
         asset = self.content.asset(asset_id, actor, trace)
         self.content.require(actor, "knowledge_asset", "read", asset_id, asset.environment, trace)
-        question = query.strip()
-        if not question:
+        question = query
+        if (
+            not isinstance(question, str)
+            or not 1 <= len(question) <= 500
+            or not question.strip()
+            or type(limit) is not int
+            or not 1 <= limit <= 10
+        ):
             raise ContentError("invalid_content_input", 422)
         try:
             client = self._client()
@@ -289,9 +298,31 @@ class RagflowIndexService:
             if not observed["ready"]:
                 raise ContentError("knowledge_index_not_ready")
             rows = self._bindings(asset.id, asset.revision)
+            sources = {source.id: source for source in asset.sources}
+            labels: dict[str, str] = {}
+            datasets: set[str] = set()
+            mapped_sources: set[UUID] = set()
+            for row in rows:
+                source = sources.get(row["source_id"])
+                if (
+                    source is None
+                    or source.id in mapped_sources
+                    or source.file_id != row["file_id"]
+                    or source.sha256 != row["sha256"]
+                    or not isinstance(row["dataset_id"], str)
+                    or not isinstance(row["document_id"], str)
+                    or row["document_id"] in labels
+                ):
+                    raise RagflowRC2Error("ragflow_invalid_mapping")
+                mapped_sources.add(source.id)
+                datasets.add(row["dataset_id"])
+                labels[row["document_id"]] = source.label
+            if len(datasets) != 1 or mapped_sources != set(sources):
+                raise RagflowRC2Error("ragflow_invalid_mapping")
+            dataset = next(iter(datasets))
             rerank = "qwen3-rerank@Tongyi-Qianwen" if asset.reranker_model is not None else ""
             chunks = client.retrieve(
-                rows[0]["dataset_id"],
+                dataset,
                 [row["document_id"] for row in rows],
                 question,
                 rerank_id=rerank,
@@ -299,23 +330,31 @@ class RagflowIndexService:
             )
         except RagflowRC2Error as error:
             raise ContentError(error.code, 503) from error
-        labels = {
-            row["document_id"]: source.label
-            for row in rows
-            for source in asset.sources
-            if source.id == row["source_id"]
-        }
+        if len(chunks) > limit:
+            raise ContentError("ragflow_invalid_response", 503)
         hits = []
-        for chunk in chunks[:limit]:
-            text = chunk.get("content")
-            if not isinstance(text, str) or not text.strip():
-                continue
-            score = chunk.get("similarity")
-            hits.append(
-                {
-                    "label": labels.get(chunk.get("document_id"), asset.name),
-                    "text": text[:4000],
-                    "score": score if isinstance(score, (int, float)) else None,
-                }
+        for chunk in chunks:
+            document, text, score = (
+                chunk.get("document_id"),
+                chunk.get("content"),
+                chunk.get("similarity"),
             )
+            if (
+                chunk.get("dataset_id") != dataset
+                or not isinstance(document, str)
+                or document not in labels
+                or not isinstance(text, str)
+                or not text.strip()
+                or (
+                    score is not None
+                    and (
+                        type(score) not in (int, float)
+                        or not -float("inf") < score < float("inf")
+                    )
+                )
+            ):
+                raise ContentError("ragflow_invalid_response", 503)
+            if len(text) > 4000:
+                raise ContentError("ragflow_response_too_large", 503)
+            hits.append({"label": labels[document], "text": text, "score": score})
         return {"revision": asset.revision, "hits": hits}

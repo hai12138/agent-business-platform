@@ -117,6 +117,7 @@ class AccessMiddleware:
         account_private = is_account_label_path(path)
         if (
             private or account_private or _processing_control_path(path)
+            or re.fullmatch(r"/v1/knowledge-assets/[^/]+/live-[^/]+(?:/[^/]+)?", path) is not None
             or is_directory_read(scope.get("method", ""), path)
             or _maintenance_path(path)
         ):
@@ -446,6 +447,16 @@ def _target(
     )
 
 
+def _content_live_route(method: str, path: str) -> bool:
+    root = r"/v1/knowledge-assets/[^/]+"
+    return (
+        method == "GET" and re.fullmatch(root + r"/live-capabilities", path) is not None
+        or method == "POST" and re.fullmatch(root + r"/live-commands", path) is not None
+        or (method == "GET"
+            and re.fullmatch(root + r"/live-command-receipts/[^/]+", path) is not None)
+    )
+
+
 def _processing_control_path(path: str) -> bool:
     # Independent response privacy classification; credential body limits stay separate.
     return re.fullmatch(
@@ -455,6 +466,8 @@ def _processing_control_path(path: str) -> bool:
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    if _content_live_route(method, path):
+        return _Route(None)  # D1 service owns current exact target/source authority.
     if is_policy_read(method, path) or is_policy_write(method, path):
         return _Route(None)  # Dedicated policy services enforce current parent/action authority.
     # Authenticate first; the dedicated service applies exact Human and target gates.

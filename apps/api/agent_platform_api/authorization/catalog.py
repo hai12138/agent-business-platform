@@ -74,7 +74,10 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
             ("notification_channel", ("read", "create", "update", "publish", "disable")),
             ("plugin_manifest", ("read", "create", "update", "publish", "disable")),
             ("file", ("read", "create", "disable")),
-            ("knowledge_asset", ("read", "create", "update", "ingest", "disable")),
+            (
+                "knowledge_asset",
+                ("read", "create", "update", "ingest", "disable", "retrieve", "publish"),
+            ),
         )
         for action in actions
     )
