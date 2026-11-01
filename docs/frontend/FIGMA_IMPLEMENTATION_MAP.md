@@ -638,3 +638,14 @@ naming exact identity/revision/reason, under independent current TEST enable/rea
 Denied authority remains explained in the detail. Enabling is metadata only and cannot
 restore Keys, rebind policies or start a supplier call. Existing Figma files/navigation
 remain unchanged; controlled browser evidence is not Human visual acceptance.
+
+
+## O11 bounded manual binding supplement — 2026-11-01
+
+Human approved [CR-K01-MANUAL-BINDING-UI](../tasks/CR-K01-MANUAL-BINDING-UI-20261101.md)
+for a clearly labelled operator-reviewed binding in the existing real Human mapping context.
+The exact enabled Human/provider and issuer/subject are reviewed before the existing POST;
+unknown outcomes retain a readback-only lock. This is a P0 exception, not implementation of
+O11's machine-trusted external candidate feed or generic binding/provider CRUD. No Figma
+file, route or navigation change. Implementation, browser and Human visual results are recorded
+separately in the owning work-order task; historical F9 comparisons remain unchanged.

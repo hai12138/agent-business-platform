@@ -1,6 +1,6 @@
 # CR-RAGFLOW-RC2-F4 — 固定候选的隔离实测
 
-STATUS: PROPOSED — 未批准、未执行。
+STATUS: APPROVED 2026-11-01 — Human：“批准 F4 隔离实测及同路径修复复验”。执行事实与失败记录另记；不代表正式准入。
 OWNER: [设备报修扩展验证](WORKORDER-EXTENDED-QUALIFICATION-20261031.md)。
 
 ## 冲突与所需决定

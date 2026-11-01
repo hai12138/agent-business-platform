@@ -157,3 +157,15 @@ requirements in the existing B03 dependency area. Reuse search/radio/explicit co
 server gates; show exact source/revision with no preselection, resource creation or automatic binding.
 No route/menu/Figma change, adjacent policy editor or other resource expansion. Preserve unknown-write,
 identity, revision and renewal behavior; implementation/browser/Human evidence remain separately required.
+
+
+## K01 manual identity-binding exception — 2026-11-01
+
+Human approved [CR-K01-MANUAL-BINDING-UI](../tasks/CR-K01-MANUAL-BINDING-UI-20261101.md):
+within the existing Human mapping context, allow explicit operator-reviewed binding through the
+existing issuer/subject POST. This is distinct from the unimplemented machine-trusted O11 feed.
+Use enabled Human/provider, read-only issuer/target, exact subject and explicit confirmation.
+Keep server authority, uniqueness and no-merge rules; no generic provider/binding CRUD, new
+navigation, permissions or credential handling. Unknown locks survive reopening and permit
+only exact authorized GET verification, never an inferred failure or POST replay. The owning
+UI baseline and CR define the complete bounded exception and required browser/Human checks.

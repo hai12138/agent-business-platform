@@ -1,6 +1,6 @@
 # CR-K01 — 既有 Human 身份页的人工核验绑定入口
 
-STATUS: PROPOSED — 未批准、未实施。
+STATUS: APPROVED 2026-11-01 — Human：“批准该人工核验入口及同路径验证”。实现及实际验收结果另记。
 OWNER: [设备报修扩展验证](WORKORDER-EXTENDED-QUALIFICATION-20261031.md)。
 
 ## 具体断点与冻结边界

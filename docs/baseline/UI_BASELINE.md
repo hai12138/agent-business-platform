@@ -246,3 +246,33 @@ only verified structural line breaks were omitted. Original quotes retain their 
 no global exactness claim covers a mixed-source report. The mapping digest is available with
 source evidence. Requirement coverage still requires a separate explicit Human decision.
 This does not create a new route, navigation, automatic confirmation or live qualification claim.
+
+
+## Approved manual Human identity binding — 2026-11-01
+
+[CR-K01-MANUAL-BINDING-UI](../tasks/CR-K01-MANUAL-BINDING-UI-20261101.md) is approved for
+the existing Human identity-mapping context. This narrow exception permits an explicitly labelled
+operator-reviewed issuer/subject binding through the existing public POST. It does not claim
+O11's machine-verified candidate feed is implemented. Use only a currently readable enabled
+Human and registered enabled provider; provider/issuer and target Human remain visible and
+read-only during confirmation. The operator supplies the exact subject read from the trusted
+identity management page, never a name/phone/username-derived match.
+
+Submit only the existing issuer/subject body after a distinct confirmation; server permission,
+Human type, provider eligibility, uniqueness and privileged-binding protections remain. No new
+route/navigation, provider creation, Service Identity, force merge, unbind, credential input or
+automatic grant. Provider directory stays read-only. Do not mount the unsupported API console.
+
+Unknown submission retains its tuple and write lock across closing/reopening. Only authorized
+GET readback may verify a unique exact matching binding, labelled as matching current state
+rather than proof the original POST succeeded. Empty/filtered/denied/failed reads do not unlock
+resubmission. Double-click submits once; subject/identity changes isolate old results and late
+replies, while same-Human renewal preserves ordinary unsubmitted inputs. Ordinary drafts remain
+in memory. The existing minimal pending-recovery pattern may persist only the stable verified
+actor Human ID, target Human ID, provider ID, issuer and exact subject before submission; it
+contains no password, bearer or ordinary draft. Corrupt or unavailable recovery storage refuses
+the write. Pending records remain isolated by actor and target; an unknown lock clears only
+after an exact verified result. A definitive POST rejection is distinct from an unknown result.
+Preserve modal keyboard/focus and narrow-screen wrapping; product browser and Human visual
+evidence remain separate from implementation and pure tests. Figma files and historical O11 evidence
+are unchanged.

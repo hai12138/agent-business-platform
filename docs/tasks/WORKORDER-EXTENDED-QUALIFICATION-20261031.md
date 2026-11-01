@@ -904,3 +904,47 @@ its generic account/password error, which does not distinguish wrong credentials
 Neither observed page supplied a valid authenticated session; both were retained for Human
 handoff. A bounded browser-console error check returned zero entries, not a diagnosis or proof
 that login is correct. No password was read/filled and no identity recovery was replayed.
+
+
+## Approved F4 execution and manual binding entry — 2026-11-01
+
+Human approved both pending proposals: “批准 F4 隔离实测及同路径修复复验” and
+“批准该人工核验入口及同路径验证”. The owning dependency/UI rules and O11 mapping now record
+these exact exceptions. No retained proposal SQL, actual model fees, dependency admission,
+new permission or machine-trusted identity-candidate claim follows from those decisions.
+
+The first actual F4 attempt used the reviewed v4 manifest
+`f92e3ab2e78ad350684010c7719f41cb86b8f8edc45b38927d6b3877f0e05722`.
+It refused before any create: existing aggregate 4462.06 MiB plus planned 2560 MiB left
+912.04 MiB nominal margin, below the unchanged 1024 MiB requirement. It produced zero resources,
+engine executions and provider calls. Outcome SHA-256:
+`964f4430e8e6da449e891a6ce49246ed5738fff98d09a930b7120be222fbdc11`.
+This capacity failure remains recorded, not relabelled as engine behavior.
+
+A separate v5 package reduced only Elasticsearch's container cap 1024→768 MiB and equal heap
+384→256 MiB, deriving a 2304 MiB peak. Four exact selected Elasticsearch source blobs support
+explicit heap selection and equal-size validation; they do not prove startup/RSS sufficiency.
+All protocol/network/qualification scripts and the supervisor remained byte-identical to v4;
+1024 MiB reserve, six image pins, original bytes, three requests, finite execution and unknown
+write/no-retry/cleanup rules remained. Preparation passed 21 pure methods, Ruff/format, six
+Python syntax checks and ten startup scripts plus one affinity shell check. Independent review
+verified all 15 manifest entries. V5 manifest:
+`ccb6d2707505746b0f2812e48407cc7bf39a6b12b0dcc3d89e8204c8dc458cca`.
+
+V5's one fresh actual attempt passed capacity with 1173.22 MiB nominal margin and then failed
+`readiness_deadline` while waiting for the first MySQL support service on port 3306. Only the
+new namespace owner and MySQL containers were created; both exact resources were stopped and
+removed. No rc2 container, parse/retrieval, embedding or real provider call occurred. Independent
+read-only review confirmed exact ownership/cleanup and unchanged inputs. Outcome SHA-256:
+`c29efb7a147d7a0141742db7b6d47c184ac0fbf91bf6e529438ab69d9fe80568`.
+Both actual attempts remain FAIL; same-path startup diagnosis continues within the approval.
+All 68 High/Critical findings remain OPEN; K01 and GATE-DEP-01 remain incomplete.
+
+The original administrator console was visibly entered as local-bootstrap, but navigating to
+Users required a fresh login, so its usable management session and temporary-admin cleanup are
+still pending. The separate business session subsequently loaded the normal personnel directory
+as the current platform administrator and exposed its create entry; the create form was inspected
+and cancelled with no mutation. No new Keycloak or platform Human, binding or grant was created.
+Manual-binding implementation and focused review are in progress; browser and Human visual
+acceptance remain pending. Earlier successful business/Agent and withdrawal/cancellation evidence
+is unchanged.

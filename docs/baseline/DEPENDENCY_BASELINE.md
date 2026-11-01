@@ -60,3 +60,15 @@ Passing one gate never fabricates or waives another.
 
 Upstream code is not modified for V1. Any unavoidable fork needs separate approval, repository,
 owner, patch queue, upstream-diff evidence and retirement plan.
+
+
+## Bounded rc2 qualification execution exception — 2026-11-01
+
+Human approved [F4](../tasks/CR-RAGFLOW-RC2-G2-ISOLATED-EXECUTION-F4-20261101.md) and necessary
+same-path repairs/revalidation for one synthetic public-API workload using the already fixed
+six candidate images. This permits the exact isolated qualification experiment despite the
+68 still-OPEN High/Critical findings; it does not resolve them, promote a dependency, authorize
+retained activation or real model fees, or close GATE-DEP-01. Preserve fixed pins, no external
+network/host data/old-service changes, finite resources, source/request assertions and unknown
+write/no-retry rules. Changed resource/test preparations retain prior failures and are reviewed
+before fresh owned execution; no successful or uncertain old write is replayed.

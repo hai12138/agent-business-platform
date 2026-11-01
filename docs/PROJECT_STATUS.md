@@ -495,3 +495,16 @@ actual platform snapshot: 184 original tables become 219, all 35 additions are e
 fresh installer, retained DDL or activation occurred. This closes the bounded empty-proposal
 rehearsal evidence, not nonempty-history rollback or current TEST deployment. The active task
 records the exact inputs, result hashes and preserved limitations.
+
+
+### 2026-11-01 approved isolated execution and identity entry
+
+F4 isolated execution with same-path repair and the bounded manual Human binding UI are now
+explicitly approved; owning baselines and the active task record the scope. V4 refused before
+any resource creation for insufficient nominal memory margin. V5 reduced only the selected
+Elasticsearch memory/heap caps and passed its fresh capacity check, then failed MySQL readiness
+before any rc2 execution. Both newly created support resources were removed and both failures
+remain recorded. Diagnosis continues; no provider call, dependency admission or target SQL
+installation occurred. Manual-binding code/review is in progress; browser/Human acceptance is
+pending. Business-platform admin reading is restored, while the Keycloak Users action requested
+fresh authentication. No three-account K01 identity/binding/grant has been created.
