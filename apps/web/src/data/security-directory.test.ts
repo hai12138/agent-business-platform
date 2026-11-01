@@ -59,3 +59,27 @@ describe('existing Human creation and lifecycle',()=>{
  it('rejects mismatched identity or status and unexpected profile fields in the receipt',async()=>{const {client:service,request}=client({...human(),id:other,status:'disabled'});await expect(service.setUserStatus(id,'disabled')).rejects.toThrow();request.mockResolvedValue(human());await expect(service.setUserStatus(id,'disabled')).rejects.toThrow();request.mockResolvedValue({...human(),name:'unsupported'});await expect(service.createUser()).rejects.toThrow();request.mockResolvedValue({...human(),principal_kind:'service'});await expect(service.createUser()).rejects.toThrow();});
  it('last-admin/permission failure propagates once and never retries or changes fields',async()=>{const {client:service,request}=client({});request.mockRejectedValue(new Error('last_admin'));await expect(service.setUserStatus(id,'disabled')).rejects.toThrow('last_admin');expect(request).toHaveBeenCalledTimes(1);});
 });
+
+describe('manual identity binding uses the existing closed command',()=>{
+ const target=()=>({...human(),status:'enabled' as const,principal_kind:'human' as const});
+ const source=()=>({...provider(),id:third,status:'enabled' as const});
+ it('sends exact issuer and unmodified subject, then checks the selected tuple',async()=>{
+  const subject=' exact subject ',{client:service,request}=client({...binding(),subject});
+  expect(await service.bindIdentity(target(),source(),subject)).toEqual({...binding(),subject});
+  expect(request).toHaveBeenCalledExactlyOnceWith('/platform-users/'+id+'/identity-bindings','POST',{issuer:source().issuer,subject});
+ });
+ it.each([{platform_user_id:other},{identity_provider_id:id},{subject:'other'},{status:'unbound'},{unbound_at:time},{private:'never display'}])('rejects unmatched or unclosed write response %j',async delta=>{
+  await expect(client({...binding(),...delta}).client.bindIdentity(target(),source(),'synthetic-subject')).rejects.toThrow();
+ });
+ it('refuses disabled/Service/invalid selections before transport',async()=>{
+  const {client:service,request}=client(binding());
+  await expect(service.bindIdentity({...target(),status:'disabled'},source(),'s')).rejects.toThrow();
+  await expect(service.bindIdentity({...target(),principal_kind:'service'} as unknown as ReturnType<typeof target>,source(),'s')).rejects.toThrow();
+  await expect(service.bindIdentity(target(),{...source(),status:'disabled'},'s')).rejects.toThrow();
+  await expect(service.bindIdentity(target(),source(),'  ')).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+ });
+ it('preserves definite permission/conflict errors and rejects a late replaced-actor result',async()=>{
+  const {client:service,request}=client(binding()),pending=deferred<unknown>();request.mockReturnValue(pending.promise);
+  const result=service.bindIdentity(target(),source(),'synthetic-subject');token.accept('replacement',600);pending.resolve(binding());await expect(result).rejects.toThrow('会话已变化');
+ });
+});

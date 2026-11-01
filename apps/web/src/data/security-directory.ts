@@ -75,6 +75,13 @@ export class SecurityDirectoryClient {
  async setUserStatus(id:string,value:HumanUser['status']):Promise<HumanUser>{const result=human(await this.request('/platform-users/'+platformId(id),'PATCH',{status:status(value,['enabled','disabled'])}));if(result.id!==id||result.status!==value)throw invalid();return this.changed(result);}
  async providers(window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<IdentityProvider>>{return page(await this.request('/identity-providers'+directoryQuery(window)),window,provider);}
  async bindings(userId:string,window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<HumanIdentityBinding>>{return page(await this.request('/platform-users/'+platformId(userId)+'/identity-bindings'+directoryQuery(window)),window,value=>binding(value,userId));}
+ async bindIdentity(user:HumanUser,source:IdentityProvider,subject:string):Promise<HumanIdentityBinding>{
+  const target=human(user),origin=provider(source);
+  if(target.status!=='enabled'||origin.status!=='enabled'||!origin.issuer.trim()||typeof subject!=='string'||!subject.trim())throw new DataError('validation','请选择启用人员、启用身份源并填写已核实的来源内主体标识');
+  const result=binding(await this.request('/platform-users/'+target.id+'/identity-bindings','POST',{issuer:origin.issuer,subject}),target.id);
+  if(result.identity_provider_id!==origin.id||result.subject!==subject||result.status!=='enabled'||result.unbound_at!==null)throw invalid();
+  return this.changed(result);
+ }
  async organizations(window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<Organization>>{return page(await this.request('/organizations'+directoryQuery(window)),window,organization);}
  async roots(organizationId:string,window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<OrganizationUnit>>{
   return page(await this.request('/organizations/'+platformId(organizationId)+'/units'+directoryQuery(window)),window,value=>{const result=unit(value,organizationId);if(result.parent_id!==null)throw invalid();return result;});

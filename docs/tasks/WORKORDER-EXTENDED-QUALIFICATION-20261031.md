@@ -948,3 +948,40 @@ and cancelled with no mutation. No new Keycloak or platform Human, binding or gr
 Manual-binding implementation and focused review are in progress; browser and Human visual
 acceptance remain pending. Earlier successful business/Agent and withdrawal/cancellation evidence
 is unchanged.
+
+
+## Manual-binding implementation and synthetic browser verification — 2026-11-01
+
+The approved real Human mapping entry now calls the existing identity-binding POST with only
+issuer and the exact unnormalized subject. It checks current Human/provider eligibility and
+current authority; closed response decoding verifies target/provider/subject. A minimal five-field
+pending record is persisted and read back before sending; corrupt/unavailable storage refuses
+submission. Actor/target partitioning preserves unknown writes without persisting ordinary drafts
+or credentials. Only a unique exact authorized GET match resolves an unknown state, with wording
+that does not claim the original POST succeeded. Explicit POST rejection is handled separately.
+
+Focused validation passes 119 tests across four files: 33 controller, 45 client, four component
+and 37 existing directory tests. Source and isolated fixture strict typechecks, focused lint and
+one build pass; the pre-existing bundle-size warning remains. Independent full-file review passed
+all nine changed paths and their fixed hashes. One cached disabled-to-enabled Human edge was
+corrected before the final manifest/test run; submission still rechecks the current server record.
+
+A separate localhost browser fixture uses the real mapping component/controller/client and only
+finite synthetic responses. The browser passed keyboard confirmation/success, double-click with
+one write, lost response with refresh/reopen, empty/403/404 readback retaining the same lock,
+unique exact GET verification, explicit POST 403 and 409, same-Human renewal retaining input,
+and actor change clearing the ordinary draft. The final visible counters are four binding POSTs,
+eleven binding GETs and fifty total GETs. Two synthetic bindings exist: one successful receipt
+and one lost receipt later verified by GET; the two explicit rejections created no binding.
+
+390×844 screenshots verify wrapped IDs/issuer and the unknown read-only action; the longer edit
+modal scrolls to its refusal message and disabled submit footer. The viewport override was reset.
+Seven screenshots and the exact bounded browser observations are retained privately. Human visual
+confirmation has been requested and is pending. These are synthetic network-fault/page results,
+not real Keycloak identities, platform bindings, grants or the three-user K01 acceptance.
+
+Private source manifest SHA-256:
+`890541d483257be7c79bad583ecd5cadb83f9a414efec64d4d3d68b01d4b7913`;
+focused JUnit SHA:
+`52ce8c80394ac2ced0c7121ab9130a168edc0e02f4a3b8ca2b571a061808ee0c`.
+No API, schema, permission, Figma file or dependency was changed by this UI implementation.
