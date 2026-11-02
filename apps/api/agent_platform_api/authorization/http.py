@@ -3,13 +3,15 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Callable
 from contextvars import Context, copy_context
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 from uuid import UUID
 
+from anyio import CancelScope, CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from fastapi.encoders import jsonable_encoder
-from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -32,6 +34,7 @@ _REQUEST_LIMIT = 1_048_576
 _RESPONSE_LIMIT = 8_388_608
 _CREDENTIAL_REQUEST_LIMIT = 16_384
 _PRIVATE_HEADERS = [(b"cache-control", b"no-store"), (b"pragma", b"no-cache")]
+_ENTRY_LIMITER: RunVar[CapacityLimiter] = RunVar("access_transaction_entry_limiter")
 
 
 def _credential_path(path: str) -> bool:
@@ -193,12 +196,17 @@ class AccessMiddleware:
         access = self.access
         context = copy_context()
         manager = access.authenticated(token)
-        # A contended synchronous PostgreSQL latch must never block the ASGI event loop.
-        await run_in_threadpool(context.run, manager.__enter__)
+        entered = False
+
+        def enter() -> None:
+            nonlocal entered
+            manager.__enter__()
+            entered = True
+
         try:
-            route, admission = await run_in_threadpool(
-                context.run, _admit, access, scope, body
-            )
+            # Lock waiters must not consume the pool needed by the current latch holder.
+            await _thread_call(context, enter, limiter=_entry_limiter())
+            route, admission = await _thread_call(context, _admit, access, scope, body)
             messages: list[Message] = []
             sent_body = False
             size = 0
@@ -222,12 +230,12 @@ class AccessMiddleware:
             async def invoke() -> None:
                 await self.app(scope, receive, send)
 
-            await asyncio.create_task(invoke(), context=context)
+            await _complete(asyncio.create_task(invoke(), context=context))
             status, _ = _response(messages)
             if status >= 400:
                 if admission is None and route.operation is not None:
-                    admission = await run_in_threadpool(
-                        context.run,
+                    admission = await _thread_call(
+                        context,
                         access.decide,
                         route.operation.action,
                         route.operation.resource_type,
@@ -269,23 +277,65 @@ class AccessMiddleware:
                     ]
                 raise _RejectedResponse(messages, failed)
             if route.list_filter is not None:
-                messages = await run_in_threadpool(
-                    context.run,
+                messages = await _thread_call(
+                    context,
                     _filter_response,
                     access,
                     route.list_filter,
                     messages,
                 )
         except BaseException as error:
-            await _exit(context, manager, error)
+            if entered:
+                await _exit(context, manager, error)
             raise
         await _exit(context, manager, None)
         return messages
 
 
+def _entry_limiter() -> CapacityLimiter:
+    # A middleware instance may be reused by more than one event loop.
+    try:
+        return _ENTRY_LIMITER.get()
+    except LookupError:
+        limiter = CapacityLimiter(1)
+        _ENTRY_LIMITER.set(limiter)
+        return limiter
+
+
+async def _complete[T](task: asyncio.Task[T]) -> T:
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # Neither raw Task.cancel() nor structured cancellation may leave a worker
+        # using the request Context/connection while its transaction exits.
+        with CancelScope(shield=True):
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except BaseException:
+                    break
+        if not task.cancelled():
+            task.exception()  # Consume a failure that completed while cancellation drained.
+        raise
+
+
+async def _thread_call[T](
+    context: Context,
+    function: Callable[..., T],
+    *args: Any,
+    limiter: CapacityLimiter | None = None,
+) -> T:
+    return await _complete(asyncio.create_task(
+        to_thread.run_sync(context.run, function, *args, limiter=limiter)
+    ))
+
+
 async def _exit(context: Context, manager: Any, error: BaseException | None) -> None:
-    await run_in_threadpool(
-        context.run,
+    # Exit deliberately uses the ordinary pool, never the contended entry limiter.
+    await _thread_call(
+        context,
         manager.__exit__,
         None if error is None else type(error),
         error,
