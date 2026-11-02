@@ -8,9 +8,15 @@ from uuid import uuid4
 import pytest
 from test_content_live_rc2 import response
 
+from agent_platform_api.content.configuration import ExactConfigurationReference
 from agent_platform_api.content.live_domain import EngineMapping
 from agent_platform_api.knowledge_engine.domain import KnowledgeEngineError
 from agent_platform_api.knowledge_engine.rc2_readback import Rc2ReadbackCodec, validate_exact_text
+from agent_platform_api.knowledge_engine.rc2_source_mapping import (
+    derive_markdown_mapping,
+    link_original_quote,
+    validate_mapped_markdown,
+)
 
 SOURCE = "# 原文\r\n设备报修\n".encode()
 
@@ -140,3 +146,81 @@ def test_duplicate_chunk_and_changed_source_are_rejected():
     observed = Rc2ReadbackCodec().decode(mapping(), response(payload()))
     with pytest.raises(KnowledgeEngineError):
         validate_exact_text(b"changed source", "text/plain", observed)
+
+
+METADATA = {"_index": "ragflow_" + "a" * 32, "doc_type_kwd": "text"}
+
+
+def test_real_rc2_text_metadata_shape_preserves_full_original_mapping():
+    # Synthetic source with the observed 116 -> 114 byte shape; no retained tenant/text.
+    source = b"# Title\n\n" + b"x" * 106 + b"\n"
+    extracted = "# Title\n" + "x" * 106
+    identity = mapping().model_copy(update={"sha256": sha256(source).hexdigest()})
+    raw = payload()
+    raw["total"] = raw["doc"]["chunk_count"] = 1
+    raw["chunks"] = [{"chunk_id": "one", "content_with_weight": extracted,
+                      "available": True, **METADATA}]
+    observed = Rc2ReadbackCodec().decode(identity, response(raw))
+    declared = derive_markdown_mapping(
+        source, identity.sha256,
+        ExactConfigurationReference(id=uuid4(), revision=1, sha256="b" * 64),
+    )
+    measured = validate_mapped_markdown(source, declared, observed)
+    assert (measured.source_bytes, measured.extracted_bytes, measured.chunk_count) == (116, 114, 1)
+    assert observed.chunks == (extracted,) and observed.chunk_ids == ("one",)
+    assert not hasattr(observed, "_index") and not hasattr(observed, "doc_type_kwd")
+    link_original_quote(source, declared, 0, 116, source.decode())
+    with pytest.raises(KnowledgeEngineError, match="fidelity_mismatch"):
+        validate_exact_text(source, "text/markdown", observed)
+    with pytest.raises(KnowledgeEngineError):
+        validate_mapped_markdown(source, declared, replace(observed, chunks=(extracted + "x",)))
+
+
+@pytest.mark.parametrize(
+    "metadata", [{"_index": METADATA["_index"]}, {"doc_type_kwd": "text"}, METADATA]
+)
+def test_source_routing_metadata_is_optional_and_not_source_content(metadata):
+    raw = payload()
+    for chunk in raw["chunks"]:
+        chunk.update(metadata)
+    observed = Rc2ReadbackCodec().decode(mapping(), response(raw))
+    measured = validate_exact_text(SOURCE, "text/plain", observed)
+    assert measured.source_digest == sha256(SOURCE).hexdigest()
+
+
+@pytest.mark.parametrize("change", [
+    {"_index": None}, {"_index": True}, {"_index": 1}, {"_index": []},
+    {"_index": ""}, {"_index": "ragflow_"}, {"_index": "ragflow_" + "a" * 33},
+    {"_index": "ragflow_" + "A" * 32}, {"_index": "other_" + "a" * 32},
+    {"_index": "ragflow_" + "a" * 32 + "\n"},
+    {"doc_type_kwd": "image"}, {"doc_type_kwd": "table"}, {"doc_type_kwd": ["text"]},
+    {"doc_type_kwd": {"text": "invented"}}, {"doc_type_kwd": True},
+    {"question_kwd": ["enriched"]}, {"raptor_kwd": ["summary"]}, {"toc_kwd": "toc"},
+    {"unknown_metadata": "value"}, {"image_id": "image"},
+])
+def test_known_text_metadata_does_not_allow_other_routing_or_enrichment(change):
+    raw = payload()
+    for chunk in raw["chunks"]:
+        chunk.update(METADATA)
+    raw["chunks"][0].update(change)
+    with pytest.raises(KnowledgeEngineError, match="invalid_rc2_source_chunk"):
+        Rc2ReadbackCodec().decode(mapping(), response(raw))
+
+
+def test_inconsistent_index_names_reject_the_whole_response():
+    raw = payload()
+    for chunk in raw["chunks"]:
+        chunk.update(METADATA)
+    raw["chunks"][1]["_index"] = "ragflow_" + "b" * 32
+    with pytest.raises(KnowledgeEngineError, match="invalid_rc2_source_chunk"):
+        Rc2ReadbackCodec().decode(mapping(), response(raw))
+
+
+@pytest.mark.parametrize("field", ["id", "dataset_id"])
+def test_known_routing_metadata_cannot_substitute_for_exact_document_binding(field):
+    raw = payload()
+    for chunk in raw["chunks"]:
+        chunk.update(METADATA)
+    raw["doc"][field] = "foreign"
+    with pytest.raises(KnowledgeEngineError, match="invalid_rc2_document_readback"):
+        Rc2ReadbackCodec().decode(mapping(), response(raw))

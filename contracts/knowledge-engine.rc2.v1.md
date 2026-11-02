@@ -56,6 +56,19 @@ complete. Its current rc2 field mapping is `doc.dataset_id`, `doc.id`, `chunk_me
 selected source's immutable engine mapping. Foreign documents, disabled chunks, optional
 enrichment, unknown fields, duplicate IDs and malformed content reject the whole response.
 
+The selected rc2 public readback also exposes optional `_index` routing metadata and the
+`doc_type_kwd` discriminator. When present, `_index` must be a string of the fixed
+`ragflow_` plus 32 lowercase hexadecimal tenant-ID form; all returned index names must agree.
+It is discarded from the decoded source projection and never selects a tenant, dataset,
+source or authorization scope. Existing exact dataset/document checks remain mandatory.
+`doc_type_kwd` may additionally be the exact string `text`; image/table or other nonempty
+values remain rejected, as does every other nonempty enrichment field. Neither metadata
+field contributes answer text or relaxes the original-byte / approved H mapping comparison.
+This compatibility is grounded in the same fixed rc2 Elasticsearch `convertESResponse`
+(`_index = hit.Index`), retrieval `buildIndexNames` (`ragflow_` + tenant ID), parser text
+item discriminator, and the actual current TEST single-text-chunk response. No legacy
+profile, report, mapping or stored source is rewritten.
+
 The bounded TXT/Markdown fidelity comparison requires valid original UTF-8 at its stored
 SHA-256 and an exact ordered partition into returned source text. It performs no whitespace
 normalization, Markdown stripping, invented separators or content repair. A parser that

@@ -4,6 +4,7 @@ A successful value proves only the measured source/extraction comparison. It nev
 manufactures model usage, budget, current authority, human acceptance or completion receipts.
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -50,6 +51,7 @@ _DOCUMENT_KEYS = frozenset(
 _CHUNK_KEYS = frozenset(
     {
         "chunk_id",
+        "_index",
         "content_with_weight",
         "available",
         "image_id",
@@ -78,6 +80,8 @@ _ENRICHMENT_KEYS = _CHUNK_KEYS - {
     "positions",
     "docnm_kwd",
     "image_id",
+    "_index",
+    "doc_type_kwd",
 }
 
 
@@ -138,15 +142,29 @@ class Rc2ReadbackCodec:
         ):
             raise KnowledgeEngineError("invalid_rc2_document_readback")
         identities, contents = [], []
+        index_names: set[str] = set()
         for chunk in chunks:
             if (
                 not isinstance(chunk, dict)
                 or set(chunk) - _CHUNK_KEYS
                 or chunk.get("available") is not True
                 or chunk.get("image_id") not in (None, "")
+                or chunk.get("doc_type_kwd") not in (None, "", [], {}, "text")
                 or any(chunk.get(key) not in (None, "", [], {}) for key in _ENRICHMENT_KEYS)
             ):
                 raise KnowledgeEngineError("invalid_rc2_source_chunk")
+            # rc2 includes Elasticsearch routing metadata. It never selects a source or
+            # supplies text; exact document/dataset identity and fidelity remain mandatory.
+            if "_index" in chunk:
+                index = chunk["_index"]
+                if (
+                    not isinstance(index, str)
+                    or re.fullmatch(r"ragflow_[0-9a-f]{32}", index) is None
+                ):
+                    raise KnowledgeEngineError("invalid_rc2_source_chunk")
+                index_names.add(index)
+                if len(index_names) != 1:
+                    raise KnowledgeEngineError("invalid_rc2_source_chunk")
             identity, content = _id(chunk.get("chunk_id")), chunk.get("content_with_weight")
             if (
                 identity in identities
