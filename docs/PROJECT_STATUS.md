@@ -21,10 +21,13 @@ Proposal migrations remain unregistered; these extensions have not been activate
 TEST. Existing knowledge publication, completed instances, profiles and dependency facts remain.
 
 K01 A–D and the exact three-account/role supplement are approved; new accounts and test grants
-are to be retained for retesting. The applicant, handler and denied accounts now exist, remain
-disabled without credentials, and have exact active platform Human bindings. Password entry,
-confirmation and submission still require Human handoff under the browser tool policy; repeated
-authorization does not supply that completed action. Original local-bootstrap independent login
+are to be retained for retesting. The applicant, handler and denied accounts now have
+non-temporary credentials, are enabled and have exact active platform Human bindings. All three
+completed real browser PKCE login on 2026-11-02. Their explicitly authorized password setup used
+the official Keycloak Admin REST interface, not browser credential entry; no password/token was
+written to evidence or the repository. First-login required profiles use fictional TEST values.
+Pre-grant browsing exposed the running development Platform-access bypass; current-service
+ENFORCED-mode repair and exact three-principal permission retests are in progress. Original local-bootstrap independent login
 has succeeded. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
 was approved on 2026-11-01; v2 completed once with backup/isolated restore and retained-node health.
 Do not repeat recovery. Recovery-account cleanup is not asserted by this checkpoint.

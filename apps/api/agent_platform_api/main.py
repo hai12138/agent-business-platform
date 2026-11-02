@@ -390,7 +390,7 @@ def create_app(
                     application.state.content_service,
                     model_credentials,
                     token_file,
-                    "http://127.0.0.1:19380",
+                    "http://localhost:19380",
                 )
             application.state.content_processing_service = ContentProcessingService(
                 application.state.content_service, PostgresProcessingRepository(database_url)

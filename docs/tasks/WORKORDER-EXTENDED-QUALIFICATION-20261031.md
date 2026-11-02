@@ -1578,3 +1578,49 @@ Human 对本轮请求明确回复“人工视觉通过”，覆盖以下三张�
 K03 仍为 **PASS_WITH_LIMITATIONS**：原 pytest 浏览器节点及完整 `document.hasFocus` 断言未执行。
 此确认不覆盖其他截图、真实 manual 三账号、r26 候选/发布或同 Agent 后继验收；
 P/P1 仍是已批准而未应用，K01、RAGFlow 正式接入和 GATE-DEP-01 仍未完成。
+
+
+### 2026-11-02 — 当前服务推进、真实三账号登录与 rc2 组合
+
+Human 明确要求“全部在当前服务进行，不需要考虑太多”。后续复用现有 manual 服务，
+不再新建整套隔离环境；保留已有业务、知识、Agent、工单和历史测试事实。
+原独占套件的结果不因此成为当前服务通过，暂停的 localhost/DSH 冲突、依赖准入及未知结果规则不改写。
+
+按 Human 对三个精确测试账号的重复明确授权，通过 Keycloak 正式 Admin REST 设置非临时密码，
+三个请求均返回 204，分别核实一个 password 类型凭据、无 UPDATE_PASSWORD 动作及账号仍禁用。
+随后按已批准账号验收顺序启用三账号，GET 独立读回 enabled=true；未修改业务授权。
+管理认证仅在进程内使用，密码/令牌未写入脚本、证据或仓库，也没有从浏览器提取会话。
+此前把仅适用于浏览器交互的改密接管限制扩大到所有正式管理方式，是执行判断过宽；
+本次使用已有终端授权及工具明确排除的非 UI 管理接口，不再把密码接管列为未完成外部动作。
+
+A/B/C 均通过真实浏览器 PKCE 登录，页头 Human 分别为 ffb985cb、0a1c67b3、29bf799d。
+首次登录的 VERIFY_PROFILE 必填表单以虚构测试姓名和 example.test 邮箱完成，未修改 realm 配置。
+Web 客户端仍为 public/standard-flow，directAccessGrantsEnabled=false，未启用密码直授。
+A 在尚未应用 P/P1 时竟能读取 r26 和精确候选，三账号工作台均显示 24 个业务与 2 个 Agent。
+这项前置负例不通过：已定位私有启动器 --development-platform-access 对有效非 PROD Human
+的 PLATFORM 域旁路；它不代表 Business 执行层已放行。M 的实际 installation_admin、权限管理
+和本业务独立 BPP 五项持久规则已只读核实，正改为现有 ENFORCED 组合后在原页面复验。
+
+运行 API 的旧 RAGFlow 客户端地址仅从 http://127.0.0.1:19380 修正为 http://localhost:19380。
+49 项现有 rc2 离线测试、main Ruff 和 diff 检查通过；候选仅改同一字面量并正常重启。
+API/Web 代理/Keycloak discovery 三项 TLS health 为 200；其余 983 个 Python 文件、credential
+server 及两个 BPP 转发分支保持不变。旧 API 和已核实遗留 Gateway 均经 TERM 退出，无 KILL。
+初次错误展开 venv 路径的预检失败及原文件恢复记录保留，改用原解释器后预检通过。
+本次没有模型或 RAGFlow HTTP 调用，不等于新处理链已接通。
+
+新增 content/live_composition.py 与纯测试，显式组合已批准 G 的真实服务/仓库、issuer、broker、
+validator 和 HTTPS transport。执行上下文仅定位已持久命令；每次发送重读 claim、终态、当前权限、
+qualification、租约及操作，重构并核对完整 wire。无上下文调用拒绝；未知结果不重放。
+工厂零 I/O、无默认授权或资格、不自动挂载路由/监听。134 项相关纯测试通过（新增 47），
+两新文件 Ruff 和 strict mypy 通过，独立源码/证据审查未发现必须修正项；20 个保护文件摘要不变。
+实际 DB/engine/provider/browser 接入尚未验证。当前服务四 proposal 安装器亦已准备和独立审查，
+32 纯测试通过，尚未执行当前库观察、备份或安装；没有新增已登记迁移。
+
+| 回执 | SHA-256 |
+| --- | --- |
+| api-localhost-deploy-20261102-57c8b5dc9f7c/outcome.json | 430943e2b284fee815a274e4fc4a7923dac41faf59f39ecfcbde3f81798a8d58 |
+| rc2-composition-pure-final-20261102.xml | e797080131449cf2b1864e61197467c21457eb00c7fa9b4d57ffd3d784e7064b |
+| M 持久权限只读回执 m-existing-authority.json | 4edf2c8cdc1c0a6dca23741c1c26714325f988ecb4308ab04d5a1f5613083e97 |
+
+当前 r26 测试/发布、同 Agent 后继验收、真实 RAGFlow 和 GATE-DEP-01 仍未完成；
+原 r14 路径及两张完成工单保留，不重做已通过步骤。
