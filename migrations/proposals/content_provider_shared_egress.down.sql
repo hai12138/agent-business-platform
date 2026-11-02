@@ -1,6 +1,6 @@
 -- Preserve accepted history; restore only before a shared-policy admission exists.
 DO $check$ BEGIN
- IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='platform_content_provider.guard_admission()'::regprocedure) IS DISTINCT FROM 'aee90ccf36f23f2adab1228e52591a79972af82fdb33557a80a2b2c682f588ce' THEN RAISE EXCEPTION 'unexpected current admission guard'; END IF;
+ IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='platform_content_provider.guard_admission()'::regprocedure) IS DISTINCT FROM '1f3c8ce82d4a42b90083fc9ba0946a12dd23e3f1d99dde2bd2f25e09fc5db935' THEN RAISE EXCEPTION 'unexpected current admission guard'; END IF;
 END $check$;
 LOCK TABLE platform_content_provider.admission IN SHARE MODE;
 DO $history$ BEGIN

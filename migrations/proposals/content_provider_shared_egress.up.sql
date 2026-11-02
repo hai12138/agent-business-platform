@@ -56,7 +56,7 @@ BEGIN
    IF NOT platform_content_provider.exact_ref(p->k) THEN RAISE EXCEPTION 'content provider proof'; END IF;
  END LOOP;
  IF (SELECT count(DISTINCT p->refs.ref_key->>'id') FROM unnest(ARRAY['credential','model_qualification',
-   'source_manifest','engine_egress','provider_egress','engine_artifact','network_proof','engine_binding']) AS refs(ref_key))<>CASE WHEN p->'engine_egress'=p->'provider_egress' THEN 7 ELSE 8 END
+   'source_manifest','engine_egress','provider_egress','engine_artifact','network_proof','engine_binding']) AS refs(ref_key))<>(CASE WHEN p->'engine_egress'=p->'provider_egress' THEN 7 ELSE 8 END)
  THEN RAISE EXCEPTION 'content provider independent proofs'; END IF;
  SELECT jsonb_agg(jsonb_build_object('id',file_id,'sha256',sha256) ORDER BY position)
    INTO source_files FROM platform_content.source WHERE asset_id=g.asset_id AND revision=g.source_revision;
