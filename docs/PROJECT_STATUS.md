@@ -127,6 +127,28 @@ Exact seven publication IDs, actors, commands and receipt hashes are in the acti
 successor assembly/testing/deployment, post-publication natural-language tests and actual rc2
 qualification remain pending; original r14 evidence, K01's other checks and GATE-DEP-01 are not relabeled.
 
+## Same Agent successor enabled in TEST — 2026-11-02
+
+Later evidence confirms the same Agent version `027a585c-d1bb-40b3-ae94-c2f2d6370b53@4`
+contains all seven r26 publications and the unchanged K@2 publication. Its exact A/B web entry
+configuration and two shared TEST read/test rules were explicitly approved and saved. The first
+query retained one real-provider completion but no dispatch receipt/result because the private
+launcher lacked this version's registration. Its outcome remains unproven and was not replayed.
+
+A bounded authorized API maintenance loaded the reviewed 46-file overlay, precise credential-server
+forwarding and the new seven-capability registration, preserving old registrations, BPP flags and
+ENFORCED access. Normal TERM only; three TLS health checks passed after restart. All 976 unlisted
+Python hashes and the retained unknown request were unchanged; provider claims stayed at 80 during
+maintenance. The live rc2 graph remains None and no new engine/broker listener was activated.
+
+A new browser query then passed with its exact query receipt and one real-provider completion.
+M consumed that persisted result through the cross-actor entry and enabled availability revision 1
+for configuration `a7f7f274-3460-4d09-8a2d-1a56981c9a42@1`. Read-only evidence confirms the exact
+version/configuration/result, M actor, seven enabled publications and original K@2. Post-publication
+A/B ordinary-conversation acceptance is in progress and is not claimed complete here. Original r14
+acceptance, earlier failures, K01's remaining matrix and GATE-DEP-01 limitations remain preserved.
+Exact IDs, observed times and receipt hashes are in the active execution record.
+
 Historical stop checkpoint (2026-10-27): Human requested that the current situation be merged into the task cards and work end. The separately approved additional S run remains `FAIL`, with zero public GETs. The corrected read-only diagnostic identified the Flowable empty port-list representation. The authorized failure close then stopped Flowable and PG once each, retained both containers/network/volume, and independently verified all 62 tables/328 rows, schema and other SQL against the original backup; target/R checks were unchanged at that checkpoint. Closeout is `PASS_WITH_LIMITATIONS` for failure handling only. Original failures, source artifacts, gates and acceptance criteria remain intact. Finish this documentation-only gated merge, then stop: no further implementation, diagnostics, runtime operations, S retries or K02. Target migration, real-account/grant changes, feature activation and Human acceptance remain outstanding; K01 is not complete. See the [latest task-card stop record](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). All checkpoints below are historical.
 
 Historical checkpoint (2026-10-26): K01-BPP-CLOSE-1 and CLOSE-2 are merged at `f360c58` and `2ec6f59`; the reviewed four-file consumer repair `04de7e2` is merged at implementation checkpoint `d43c929`. The original gate, exact failure baseline, independent review and isolated production-App/API/Flowable/worker/retention evidence remain valid within their recorded limits. Human-approved A database backups and R retained-environment recovery are complete; the two isolated environments remain reserved for Human acceptance. S engine-clone REST inspection is `FAIL`: the final continuation started only the clone PG and sent zero GETs, then completed the separately verified authorized failure close. Both clone containers are stopped, their data is retained, and the original target/R state is unchanged at that checkpoint. Target migration, real-account/grant changes and feature activation remain unauthorized and unperformed; Human acceptance and K01 closure are pending. No K02 or whole-platform V1 completion is implied. See the [current acceptance and authorization checklist](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). This update consolidates completed work only; it does not authorize another S attempt or target operations.

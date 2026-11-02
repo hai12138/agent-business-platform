@@ -1817,3 +1817,117 @@ business_resource/read 拒绝，decision_code 均为 no_matching_allow；C 没�
 本段关闭本版候选测试及 TEST 发布的分主体浏览器/持久事实核验；不是发布后 Agent 自然语言测试。
 同 Agent 后继装配/测试/启用与自然语言路径仍待完成；原 r14 的三段已通过测试不重做。
 没有新增模型调用、引擎准入或人工视觉批准。K01 其他矩阵和真实 rc2/GATE-DEP-01 仍保持各自未完成项。
+
+
+### 2026-11-02 — 同 Agent 的跨主体启用入口与未知回执恢复
+
+`afe8640` 在既有 Agent 测试页补齐已有结果 ID 的明确确认入口，仍只调用现有 deploy 协议。
+结果 ID 本身不是 passed 证据；服务端继续验证当前操作者的独立 deploy 权限、精确配置/版本、
+实际通过结果及全部依赖。页面不读取另一测试者的 claim，不新增 API、DTO、权限或授权。
+本人已有 pending/retained claim 时不开放外部结果替换；本人失败、刷新待决或读取拒绝均不能借暂空状态绕过。
+
+提交前仅持久化 actor、精确 Agent/configuration 来源、预期 availability 修订、result ID 和必要摘要。
+未知 POST、空/404/403 读回、较新修订或不同来源继续保留锁；刷新/重开只 GET 原配置 availability，
+不重发启停。恢复匹配还要求当前发布者、精确下一修订及启用状态；旧控制器迟到的回复不能清掉另一请求的新锁。
+切换人员或版本隔离未提交输入与恢复状态；明确 POST 拒绝保留输入、取消勾选，不显示成功。
+
+初次实现的 4014 项全 Web 测试通过后，真实浏览器操作合成组件发现一个显示缺陷：
+POST 回执丢失→404→刷新→匹配读回时，下方恢复成功提示与上方旧 404 同时存在，停用按钮仍禁用。
+原 `agent-availability-recovery-stale-error-20261102` PNG/AX 保留，不能把这轮初测写成通过。
+`c3653bc` 修复已验证的恢复状态与先前 GET 错误的优先级；显式重新读取仍清除已保存状态及成功提示，
+后续权限拒绝再次关闭控制。新增回归验证完整状态变化，相关 **155 PASS**。
+
+主流程用同一 lost 场景复走：新一轮启用累计第二次 POST（本轮新增仅一次）→404→刷新保锁→found，
+启用修订 2 卡片和停用按钮恢复，旧错误消失；恢复过程全为 GET。随后 403＋重新读取清除状态卡和
+成功提示，停用再次禁用。另一主体结果场景只发一次 deploy；本页 failed 场景没有外部 ID 入口，
+启用权限 403 不产生成功展示。以上均为真实浏览器操作有限合成 transport，不是实际 Agent 已启用。
+Human 已明确批准 `other-actor-success`、`recovery-fixed` 和 `success-narrow-390` 三图的人工视觉。
+
+最终源码验证：全 Web **4015 PASS / 0 skip**、完整 typecheck、lint、Vite build 均通过；
+合成 fixture 独立严格类型检查已通过。没有重复独立数据库套件、调用真实模型或改动引擎。
+最终十文件范围为三生产文件、四测试文件和三 fixture 文件，两个 checkpoint 均只含明确文件；
+既有二十个 protected 修改与 node_modules 未提交。没有推送或合入 release/v1。
+
+运行 Web 已按前后哈希核对、私有备份后仅同步七个生产路径：Agent 的 `agent-runtime-test.ts`、
+`agent-availability-pending.ts`、`RealAgentRuntimeTest.tsx`，以及此前已审的 `content-live.ts`、
+`content-live-v2.ts`、`ContentPublicationReview.tsx`、`KnowledgeWorkspace.tsx`。
+逐次对整个 runtime src 比对，清单外字节不变，既有 BusinessDetailWorkspace 私有按钮保留；仅 HMR，
+这次 Web 同步不重启 API、不启用 live runtime 或新增授权。运行 Vite build 通过。
+运行完整 typecheck 如实失败：旧测试缺 actor/owner 字段、缺既有 parity fixture，另有私有
+BusinessWorkspace 一次性“绑定已发布知识”回调返回 void、现有 ui.run 要求 boolean 的类型差异。
+只检查生产闭包也仍在该私有回调失败；未为这项检查覆盖运行测试或提交一次性按钮，不能声称运行类型检查通过。
+本段只证明 Web 实现、合成浏览器复验及上述同步；真实 Agent 的资格、启用和自然语言结果另列，
+不以合成证据替代。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| `最初十文件 manifest` | `1a4df344ec3f839cb2c2de778d1cde2a67d9e3cffcd159360b9d598927adb68f` |
+| `修复后十文件 manifest` | `541f0c896d77df0aae6ac75621a9920a80a1a15edc2a5ec1ce688f60a77a966e` |
+| `Agent 三文件同步回执` | `0f287ec8f25d11d41fd4a83ff1fd000fa4ac435ada2d0598b43b644a1033be48` |
+| `rc2 四文件同步回执` | `99a16dffd2685ba5d2e8d3a887546701386a662cffbc6271ca59a0c90af0a36d` |
+| `最终验证摘要` | `d01a8de3a997aa2bf46f01ccd7d8b7d0b95ac5756aafdf61ce297ed6df39e78d` |
+| `agent-availability-other-actor-success-20261102.png` | `4888b101f03fc544c8ff8831f224c7f7ce3c8987d6560e337d8867e5458862f9` |
+| `agent-availability-recovery-stale-error-20261102.png` | `02b250ec0483ec254d385d88e98fb8050431908cc46df0b9a4a20802f0a36118` |
+| `agent-availability-recovery-fixed-20261102.png` | `e6767842339e9d480202a8a7d545c1fc0d4a3301ae42f87db88e33b9fe83378d` |
+| `agent-availability-success-narrow-390-20261102.png` | `33e8f14e5ce3682bee157461462a8d95402a08b6f7cd8907810dfc42e25f6599` |
+
+
+### 2026-11-02 — 新 Agent 登记遗漏修复与精确当前服务维护
+
+同一 Agent `14f13701-c336-4728-a5a6-ced0bbbd9d1d` 的后继版本
+`027a585c-d1bb-40b3-ae94-c2f2d6370b53@4` 已冻结，装配上述 r26 七项 publication 与 K@2。
+Human 明确批准入口配置及 source-reader 的两条 TEST / exact Agent Version read、test 权限；
+该角色保存为 policy31，保留原六条。入口配置
+`a7f7f274-3460-4d09-8a2d-1a56981c9a42@1` 的 web access/audience 均精确选择 A、B。
+这次权限不授予 A/B deploy，也不把配置保存当作已启用。
+
+A 首次提交“请查询我的设备报修工单，告诉我当前处理状态。”后，claim
+`a3949b53-5423-40a7-924d-14b7143b77d5` 的 turn 已 completed，保留一次真实模型完成
+（599 input / 49 output tokens），但没有 query receipt 或 runtime-test result。
+有限 worker 事件为 `AgentError:agent_runtime_test_delivery_unproven`。
+运行启动器只登记了此前两个 Agent Version，漏掉新版本的七项映射；这是已确认的接线遗漏。
+该历史请求仍为 outcome unproven，不能据缺少回执推断没有发送，也不删除、重置或强制重放。
+
+按既有本地部署授权执行一次有界维护：先核精确进程、全部目标摘要、七项在途计数为零，并单独
+保留上述终态未知事实；10 个既有文件私有备份后，原 API/Gateway 仅正常 TERM。
+同步已审 46 个 API 路径、credential server 的精确可选参数转发补丁，以及私有启动器新增
+该版本七项登记和对应 prepared hash。旧两组登记、两项 BPP 转发、credential store 与 ENFORCED
+保持，未整树覆盖。原六环境变量启动路径在同步前后 preflight 均通过，后者 stdout/stderr 为零。
+恢复后 API 11923 / Gateway 11928 的 API、Web 代理及 Keycloak discovery 三项 localhost TLS
+health 均 200，启动 provider 调用数为零。1023 个运行 Python 文件中，清单外 976 个摘要不变；
+provider claim 总数在维护前后保持 80，原 a394 的 claim/attempt/dispatch/turn 摘要及唯一 worker
+事件完全相同。全程没有 KILL、数据库迁移、容器创建或模型请求。
+
+本次仍 `content_live_runtime=None`，未配置新 knowledge generation、engine/broker 或真实资格，
+没有加载随后新增的 localhost listener/network-runner 文件。代码可选接线不等于 rc2 已启用或准入；
+原 profiles、候选状态及 GATE-DEP-01 未改变。
+
+### 2026-11-02 — 新查询通过与 M 消费 A 的真实证据启用
+
+修复后 A 在浏览器新建 claim `3f379e8e-da6a-417b-bd90-91b1e3662692`，使用同一句查询；
+这是新测试，未重放旧未知请求。`08:58:41 UTC` 的一次精确 READ ONLY 核验确认：
+turn `bd75748c-7a53-4ea1-b8ad-78d9ac12d687` completed，result
+`36742bf0-bd33-4b4d-b8e7-4e260fadd7aa` passed，invocation
+`43614d48-3309-4b72-9dca-99420924a21b`、execution
+`377731f8-a082-470a-81b5-fa97be8e5806` 与 query receipt
+`4492a32c-c3db-49ba-aa8c-9d5d455ec95d` 精确相连。该 trace 恰一条 real_provider/passed
+完成记录，599 input / 49 output tokens；测试仅证明本次所选 Query，不外推全部 Action。
+
+M 随后通过已有结果 ID 的明确确认入口，消费 A 的 passed result 启用 TEST。
+`09:01:39 UTC` 的单次只读核验确认 availability revision1/enabled，操作者为 M，引用上述
+claim/result；配置 id/revision/digest、Agent version/hash、不可变 availability revision 均匹配。
+结果 hash 为 `b855fe890e71b66ef6aab7e619fc34fdd85b18830b09ac65004ce8ac83491e64`。
+精确七项 r26 publication 全部 enabled/revision1；extra_knowledge 恰为
+`2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2`。原知识 publication 的创建时间仍为
+2026-10-31T07:26:40.828425Z，coverage 两项及摘要保持，未制造新的知识发布或引擎准入。
+
+| 本次实际证据 | SHA-256 |
+| --- | --- |
+| API 维护 outcome | `1cd30f1d7c67d12262ce1358b9eadea3fc3d0e36dda3712af325b6b196a439b1` |
+| API 维护最终输入/回执摘要清单 | `1926445314c800b6b079a79c3f3d4395e5dec5808a1106e8cff49e5f88bb6f2e` |
+| 新 claim 精确终态回执 | `b174aa78a6666671f7492d1475cb09b8c666d92fb05b0cda1818ed074169537b` |
+| M 启用与七 publication/K@2 精确回执 | `257bc737696378d09ccef195711edf0326869cbdd04f4620fc34341f7fa8a06c` |
+
+本段证明当前 Agent 后继的查询测试及 TEST 启用，不是发布后新工单办理、知识原文与闲聊三段
+自然语言最终验收。新的 A/B ordinary Conversation 正在浏览器继续；本段没有中途轮询它，
+也未重复原 r14 的已通过三段。K01 其余矩阵、真实 rc2 处理与 GATE-DEP-01 仍保持未完成项。
