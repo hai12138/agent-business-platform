@@ -8,7 +8,8 @@ import { BusinessActionTest, CandidateTest, VersionPublication } from './RealBus
 import { BusinessActionRecoveryStore, BusinessTestPublicationClient, type BusinessActionInput, type BusinessActionReceipt, type BusinessTestCandidate } from '../data/business-test-publication';
 import { accessToken } from '../data/access';
 import type { AccountLabel } from '../data/account-labels';
-import { HttpResponseError } from '../data/contracts';
+import { PublicationPendingJournal } from '../data/business-publication-pending';
+import { DataError, HttpResponseError } from '../data/contracts';
 import { runtimeClient } from '../data/runtime-client';
 import { Alert, Button, Checkbox, Input, Select, Textarea } from '../ui/components';
 
@@ -32,7 +33,7 @@ function memoryStore() { const map = new Map<string, string>(); return { getItem
 let cleanups: (() => void)[] = [];
 function mount() { cleanups = h.effects.map(effect => effect()); }
 function resetHooks() { cleanups.forEach(fn => fn()); cleanups = []; h.slots = []; h.cursor = 0; h.effects = []; }
-beforeEach(() => { resetHooks(); h.labels.mockReset().mockReturnValue(new Map()); accessToken.accept('synthetic-business-ui', 600); vi.stubGlobal('window', { sessionStorage: memoryStore() }); });
+beforeEach(() => { resetHooks(); h.labels.mockReset().mockReturnValue(new Map()); accessToken.accept('synthetic-business-ui', 600); vi.stubGlobal('window', { sessionStorage: memoryStore(), localStorage: memoryStore() }); });
 afterEach(() => { resetHooks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); accessToken.clear(); });
 function frozenVersion(current: BusinessTestCandidate): BusinessVersion {
   return { id: current.mapping.business_version_id, business_id: current.mapping.business_id, status: 'Frozen', revision: 2, integrity_hash: current.business_hash, actor_id: owner, trace_id: id(6), frozen_at: now, dependencies: [], readiness: { facts: [], design_ready: true, test_ready: true, production_ready: false, evidence_origin: 'authoritative' }, blueprint: { schema_version: '4', metadata: { name: 'Business', purpose: 'Synthetic recovery test' }, requirements: [], bindings: [], fields: [], ui_fields: [], rules: [], statuses: [], transitions: [], workflow: null, permission_policies: [], capabilities: [current.declaration], runtime_definition: { human_tasks: [{ node_id: 'review', assignment: { mode: 'designated', user_ids: [owner] }, actions: [{ action: 'approve', actor: 'assignee', outcome: null, target_node_id: null, confirmation: true }], forbid_self_approval: false, editable_field_ids: [] }], status_mappings: [] }, configuration: { plugins: [], triggers: [], sla: [], notifications: [], metrics: [], views: [] } } };
@@ -423,4 +424,166 @@ it('retains unknown policy Action input and key on re-entry without automaticall
   confirm(restored); click(f.view(), '使用同一请求标识恢复操作');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledTimes(2));
   expect(f.submit.mock.calls[1][2]).toEqual(original); expect(f.read).toHaveBeenCalledOnce(); expect(f.evidence).not.toHaveBeenCalled();
+});
+
+function publicationFixture() {
+  const current = candidate('Query'), client = new BusinessTestPublicationClient({ request: vi.fn() });
+  const pub = { id: id(71), candidate_id: current.id, test_id: id(72), revision: 1, enabled: true, published_by: owner, published_at: now };
+  const publish = vi.spyOn(client, 'publish').mockResolvedValue(pub), read = vi.spyOn(client, 'read').mockResolvedValue(pub);
+  const list = vi.spyOn(client, 'list').mockResolvedValue([]), changed = vi.fn();
+  const source: { actor: string; existing?: { candidate: BusinessTestCandidate; publication: typeof pub; selectable: boolean } } = { actor: owner };
+  const view = () => { h.cursor = 0; h.effects = []; return CandidateTest({ candidate: current, ownerId: source.actor, client, version: frozenVersion(current), existing: source.existing, onChanged: changed }); };
+  const store = new PublicationPendingJournal();
+  const open = () => { const tree = view(); mount(); return tree; };
+  return { current, client, pub, publish, read, list, changed, source, view, open, store };
+}
+async function requestPublication(f: ReturnType<typeof publicationFixture>) { confirm(f.open()); click(f.view(), '确认测试环境发布'); await flush(); }
+it('allows an explicitly confirmed publisher without local evidence to request server-retained tester evidence', async () => {
+  const f = publicationFixture(), query = vi.spyOn(f.client, 'query');
+  expect(button(f.open(), '确认测试环境发布').props.disabled).toBe(true);
+  expect(renderToStaticMarkup(f.view())).toContain('其他测试者已保存');
+  confirm(f.view()); click(f.view(), '确认测试环境发布'); await flush();
+  expect(f.publish).toHaveBeenCalledExactlyOnceWith(f.current, true);
+  expect(f.read).toHaveBeenCalledExactlyOnceWith({ id: f.pub.id, test_id: f.pub.test_id, revision: 1 }, f.current);
+  expect(query).not.toHaveBeenCalled(); expect(f.changed).toHaveBeenCalledOnce();
+  expect(renderToStaticMarkup(f.view())).toContain('测试环境发布已读取确认');
+  expect(f.store.read(owner, f.current)).toBeUndefined();
+});
+it.each([403, 409])('does not invent passing evidence after first publication POST returns %s', async status => {
+  const f = publicationFixture(); f.publish.mockRejectedValueOnce(new HttpResponseError(status, 'conflict', 'rejected'));
+  await requestPublication(f);
+  expect(f.publish).toHaveBeenCalledOnce(); expect(f.read).not.toHaveBeenCalled();
+  expect(renderToStaticMarkup(f.view())).not.toContain('测试环境发布已读取确认');
+  expect(f.store.read(owner, f.current)).toBeUndefined();
+  expect(button(f.view(), '确认测试环境发布').props.disabled).toBe(true);
+});
+it('blocks local failed evidence even when the publication click handler is invoked directly', async () => {
+  const f = publicationFixture(); vi.spyOn(f.client, 'query').mockResolvedValue({ id: id(8), candidate_id: f.current.id, digest: f.current.digest, state: 'failed', execution_ref: id(9), actor_id: owner, trace_id: id(6), created_at: now });
+  click(f.open(), '执行查询测试'); await flush(); confirm(f.view());
+  expect(button(f.view(), '确认测试环境发布').props.disabled).toBe(true);
+  click(f.view(), '确认测试环境发布'); await flush(); expect(f.publish).not.toHaveBeenCalled();
+});
+it('persists the known publication identity before a lost GET and recovers after reopen with no POST or list', async () => {
+  const f = publicationFixture(); f.read.mockRejectedValueOnce(new Error('read lost'));
+  await requestPublication(f);
+  expect(f.store.read(owner, f.current)?.publication).toEqual({ id: f.pub.id, test_id: f.pub.test_id, revision: 1 });
+  resetHooks(); const reopened = f.open();
+  expect(renderToStaticMarkup(reopened)).toContain('原发布 ' + f.pub.id);
+  expect(elements(reopened).some(e => e.type === Button && e.props.children === '确认测试环境发布')).toBe(false);
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(f.publish).toHaveBeenCalledOnce(); expect(f.list).not.toHaveBeenCalled(); expect(f.read).toHaveBeenCalledTimes(2);
+  expect(renderToStaticMarkup(f.view())).toContain('测试环境发布已读取确认');
+});
+it('holds unknown POST across empty, 404 and 403 reads and reopen, then consumes the exact later publication', async () => {
+  const f = publicationFixture(); f.publish.mockRejectedValueOnce(new Error('POST lost'));
+  await requestPublication(f); const pending = f.store.read(owner, f.current)!;
+  resetHooks(); f.open(); click(f.view(), '核实原发布记录'); await flush();
+  expect(f.store.read(owner, f.current)).toEqual(pending); expect(f.read).not.toHaveBeenCalled();
+  for (const status of [404, 403]) {
+    f.list.mockRejectedValueOnce(new HttpResponseError(status, 'permission', 'read unavailable'));
+    click(f.view(), '核实原发布记录'); await flush();
+    expect(f.store.read(owner, f.current)).toEqual(pending);
+  }
+  f.list.mockResolvedValueOnce([{ candidate: f.current, publication: f.pub, selectable: true }]);
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(f.publish).toHaveBeenCalledOnce(); expect(f.read).toHaveBeenCalledOnce();
+  expect(f.store.read(owner, f.current)).toBeUndefined();
+  expect(renderToStaticMarkup(f.view())).toContain('测试环境发布已读取确认');
+});
+it('uses the parent refreshed exact candidate row to recover without another catalogue read or POST', async () => {
+  const f = publicationFixture(); f.publish.mockRejectedValueOnce(new Error('POST lost'));
+  await requestPublication(f); f.source.existing = { candidate: f.current, publication: f.pub, selectable: true };
+  expect(renderToStaticMarkup(f.view())).not.toContain('测试环境发布已读取确认');
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(f.list).not.toHaveBeenCalled(); expect(f.read).toHaveBeenCalledOnce(); expect(f.publish).toHaveBeenCalledOnce();
+});
+it('rejects a matching candidate ID with a different digest and retains the unknown lock', async () => {
+  const f = publicationFixture(); f.publish.mockRejectedValueOnce(new Error('POST lost'));
+  await requestPublication(f); f.list.mockResolvedValueOnce([{ candidate: { ...f.current, digest: 'd'.repeat(64) }, publication: f.pub, selectable: true }]);
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(f.store.read(owner, f.current)).toBeDefined(); expect(f.read).not.toHaveBeenCalled();
+  expect(renderToStaticMarkup(f.view())).not.toContain('测试环境发布已读取确认');
+});
+it('persists a late accepted POST after unmount without reading under the replacement identity', async () => {
+  const f = publicationFixture(); let finish!: (value: typeof f.pub) => void;
+  f.publish.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await requestPublication(f); resetHooks(); accessToken.accept('replacement', 600);
+  finish(f.pub); await flush();
+  expect(f.store.read(owner, f.current)?.publication?.id).toBe(f.pub.id); expect(f.read).not.toHaveBeenCalled();
+  f.source.actor = id(90); const other = f.open();
+  expect(renderToStaticMarkup(other)).not.toContain(f.pub.id); expect(renderToStaticMarkup(other)).not.toContain('待核实候选');
+  resetHooks(); f.source.actor = owner; accessToken.accept('original-returned', 600);
+  expect(renderToStaticMarkup(f.open())).toContain('原发布 ' + f.pub.id);
+});
+it('hides old state if owner props change without the expected parent remount', async () => {
+  const f = publicationFixture(); await requestPublication(f); f.source.actor = id(90);
+  const html = renderToStaticMarkup(f.view()); expect(html).toContain('操作者或候选已变化'); expect(html).not.toContain(f.pub.id);
+});
+it('does not let a delayed old rejection erase a newer disable marker', async () => {
+  const f = publicationFixture(); let reject!: (error: Error) => void;
+  f.publish.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  await requestPublication(f);
+  const original = f.store.read(owner, f.current)!;
+  // A second controller has already read the original successful publication and begun disable.
+  f.store.clear(original, f.current);
+  const newer = f.store.begin(owner, f.current, 'disable', f.pub);
+  reject(new HttpResponseError(409, 'conflict', 'late rejection')); await flush();
+  expect(f.store.read(owner, f.current)).toEqual(newer); expect(f.publish).toHaveBeenCalledOnce();
+});
+it('keeps a lost disable locked when read still shows enabled and clears only the observed disabled receipt', async () => {
+  const f = publicationFixture(); f.source.existing = { candidate: f.current, publication: f.pub, selectable: true };
+  const disable = vi.spyOn(f.client, 'disable').mockRejectedValueOnce(new Error('disable lost'));
+  confirm(f.open()); click(f.view(), '停用测试环境发布'); await flush(); resetHooks(); f.open();
+  click(f.view(), '核实原发布记录'); await flush(); expect(f.store.read(owner, f.current)?.operation).toBe('disable');
+  expect(button(f.view(), '停用测试环境发布').props.disabled).toBe(true);
+  f.read.mockResolvedValueOnce({ ...f.pub, enabled: false, revision: 2 });
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(disable).toHaveBeenCalledOnce(); expect(f.store.read(owner, f.current)).toBeUndefined();
+  expect(renderToStaticMarkup(f.view())).toContain('测试环境发布已停用');
+});
+it('blocks a new publication when durable recovery storage is unavailable or corrupted', async () => {
+  const f = publicationFixture(); vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('private storage error'); });
+  const tree = f.open(); expect(button(tree, '确认测试环境发布').props.disabled).toBe(true);
+  confirm(tree); click(f.view(), '确认测试环境发布'); await flush();
+  expect(f.publish).not.toHaveBeenCalled(); expect(renderToStaticMarkup(f.view())).not.toContain('private storage error');
+});
+it('checks the persisted lock at click time even if another controller created it after render', async () => {
+  const f = publicationFixture(); confirm(f.open()); const tree = f.view();
+  const pending = f.store.begin(owner, f.current, 'publish'); click(tree, '确认测试环境发布'); await flush();
+  expect(f.publish).not.toHaveBeenCalled(); expect(f.store.read(owner, f.current)).toEqual(pending);
+});
+
+it('persists the first discovered catalogue identity before GET failure and thereafter reads only that ID', async () => {
+  const f = publicationFixture(); f.publish.mockRejectedValueOnce(new Error('POST lost'));
+  await requestPublication(f);
+  f.list.mockResolvedValueOnce([{ candidate: f.current, publication: f.pub, selectable: true }]);
+  f.read.mockRejectedValueOnce(new HttpResponseError(403, 'permission', 'revoked'));
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(f.store.read(owner, f.current)?.publication?.id).toBe(f.pub.id);
+  resetHooks(); f.open(); click(f.view(), '核实原发布记录'); await flush();
+  expect(f.list).toHaveBeenCalledOnce(); expect(f.publish).toHaveBeenCalledOnce(); expect(f.read).toHaveBeenCalledTimes(2);
+  expect(f.read.mock.calls[1][0]).toEqual({ id: f.pub.id, test_id: f.pub.test_id, revision: 1 });
+});
+it('same-Human token renewal preserves the pending request and allows read-only recovery', async () => {
+  const f = publicationFixture(); f.read.mockRejectedValueOnce(new Error('GET lost')); await requestPublication(f);
+  const retained = f.store.read(owner, f.current);
+  accessToken.rotate('renewed-same-human', 600, accessToken.credentialSnapshot());
+  click(f.view(), '核实原发布记录'); await flush();
+  expect(f.publish).toHaveBeenCalledOnce(); expect(f.read).toHaveBeenCalledTimes(2); expect(retained?.publication?.id).toBe(f.pub.id);
+  expect(renderToStaticMarkup(f.view())).toContain('测试环境发布已读取确认');
+});
+it('contains malformed POST success as unknown and does not repeat publication after reopen', async () => {
+  const f = publicationFixture(); f.publish.mockRejectedValueOnce(new DataError('validation', 'invalid receipt'));
+  await requestPublication(f); resetHooks(); const reopened = f.open();
+  expect(f.store.read(owner, f.current)).toBeDefined();
+  expect(elements(reopened).some(e => e.type === Button && e.props.children === '确认测试环境发布')).toBe(false);
+  expect(f.publish).toHaveBeenCalledOnce(); expect(f.changed).not.toHaveBeenCalled();
+});
+
+it('does not present cached enabled publication as verified when its recovery journal cannot be read', () => {
+  const f = publicationFixture(); f.source.existing = { candidate: f.current, publication: f.pub, selectable: true };
+  vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('storage denied'); });
+  const tree = f.open(), html = renderToStaticMarkup(tree);
+  expect(html).not.toContain('测试环境发布已读取确认'); expect(html).not.toContain('前往智能体装配');
+  expect(button(tree, '停用测试环境发布').props.disabled).toBe(true);
 });

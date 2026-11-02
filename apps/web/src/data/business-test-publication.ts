@@ -36,6 +36,12 @@ export interface BusinessActionReceipt {
   target_id: string; error_code: string | null;
 }
 export interface BusinessPublicationItem { publication: BusinessTestPublication; candidate: BusinessTestCandidate; selectable: boolean }
+/** A list row is usable only for this exact candidate; an empty page proves no absence. */
+export function matchingCandidatePublication(item: BusinessPublicationItem, candidate: BusinessTestCandidate): BusinessTestPublication {
+  if (item.candidate.id !== candidate.id || item.candidate.digest !== candidate.digest || item.candidate.business_hash !== candidate.business_hash
+    || !equal(item.candidate.mapping, candidate.mapping) || !equal(item.candidate.declaration, candidate.declaration)) throw invalid();
+  return decodePublication(item.publication, candidate);
+}
 const base = '/business-capability-publications';
 const invalid = () => new DataError('validation', '业务测试环境回执来源、版本或证据关联无效；未确认成功。');
 const object = (value: unknown): Record<string, unknown> => {
@@ -179,7 +185,7 @@ export class BusinessTestPublicationClient {
     if (!confirmed) throw new DataError('validation', '请明确确认发布到测试环境。');
     return decodePublication(await this.transport.request(base + '/candidates/' + candidate.id + '/publish', 'POST', { confirmed: true }), candidate);
   }
-  async read(publication: BusinessTestPublication, candidate: BusinessTestCandidate) {
+  async read(publication: Pick<BusinessTestPublication, 'id' | 'test_id' | 'revision'>, candidate: BusinessTestCandidate) {
     const result = decodePublication(await this.transport.request(base + '/' + platformId(publication.id)), candidate);
     if (result.id !== publication.id || result.test_id !== publication.test_id || result.revision < publication.revision) throw invalid();
     return result;

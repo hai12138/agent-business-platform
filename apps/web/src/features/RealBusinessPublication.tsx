@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { access, accessToken } from '../data/access';
 import { accountName } from '../data/account-labels';
 import type { BusinessVersion } from '../data/business-modeling-contract';
-import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessActionRecoveryFields, businessPublicationError, publicationDeclaration, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
+import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessActionRecoveryFields, businessPublicationError, matchingCandidatePublication, publicationDeclaration, publicationMapping, type BusinessActionHandle, type BusinessActionInput, type BusinessActionRecovery, type BusinessActionReceipt, type BusinessActionSubmission, type BusinessPublicationItem, type BusinessTestCandidate, type BusinessTestEvidence, type BusinessTestPublication, type PublicationOperation } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
+import { PublicationPendingJournal, type PublicationPending } from '../data/business-publication-pending';
 import { platform } from '../data/service';
 import { runtimeClient } from '../data/runtime-client';
 import type { RuntimeActionName, RuntimeStart, RuntimeValue, TaskInteraction } from '../data/workflow-runtime-contract';
@@ -84,7 +85,7 @@ export function VersionPublication({ version, ownerId, client, retainedCandidate
       <Button busy={command.busy} disabled={!available || !operation || needsNode && !nodeId || !requirement && operation === 'task_action' && !taskAction || !!retainedCandidate} onClick={() => void command.run(() => client.prepare(version, publicationMapping(version, capabilityId, operation as PublicationOperation, nodeId, taskAction)), value => { setPrepared(value); navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + value.id); })}>准备测试候选</Button>
     </>}{command.error && <Alert tone="red">{command.error}</Alert>}
   </Card>
-    {candidate && <CandidateTest key={candidate.id} version={version} candidate={candidate} ownerId={ownerId} client={client} existing={currentPublication} onChanged={publications.reload} />}
+    {candidate && <CandidateTest key={ownerId + ':' + candidate.id} version={version} candidate={candidate} ownerId={ownerId} client={client} existing={currentPublication} onChanged={publications.reload} />}
     <Card title="此版本的测试环境发布" actions={<Button variant="secondary" onClick={publications.reload}>重新读取发布</Button>}>
       {publications.loading ? <Skeleton /> : publications.error ? <Alert tone="red">{publications.error}</Alert> : <><Table rows={publications.data ?? []} rowKey={item => item.publication.id} columns={[{ key: 'name', title: '能力', render: item => item.candidate.declaration.name }, { key: 'state', title: '当前状态', render: item => !item.publication.enabled ? '测试环境已停用' : item.selectable ? '测试环境已发布 · 可供装配' : '测试环境已发布 · 当前依赖不可用' }, { key: 'id', title: '发布 ID / 修订', render: item => item.publication.id + ' / ' + item.publication.revision }, { key: 'action', title: '操作', render: item => <Button variant="secondary" onClick={() => navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + item.candidate.id)}>查看发布与证据</Button> }]} />
         <p className="muted">仅显示当前有权读取的记录；空页不代表不存在发布。停用保留历史且重复发布不会重新启用。</p>
@@ -94,8 +95,73 @@ export function VersionPublication({ version, ownerId, client, retainedCandidate
 export function CandidateTest({ candidate, ownerId, client, existing, onChanged, version }: { version?: BusinessVersion; candidate: BusinessTestCandidate; ownerId: string; client: BusinessTestPublicationClient; existing?: BusinessPublicationItem; onChanged: () => void }) {
   const [evidence, setEvidence] = useState<BusinessTestEvidence>(), [publication, setPublication] = useState<BusinessTestPublication>(), [targetId, setTargetId] = useState('');
   const [queryUnknown, setQueryUnknown] = useState(false), [confirmed, setConfirmed] = useState(false), [disableConfirmed, setDisableConfirmed] = useState(false);
-  const command = useOperation(), current = publication ?? existing?.publication, query = candidate.declaration.kind === 'Query';
-  const [unverifiedPublication, setUnverifiedPublication] = useState(false);
+  const command = useOperation(), query = candidate.declaration.kind === 'Query';
+  const [journal] = useState(() => new PublicationPendingJournal());
+  const [initial] = useState<{ pending?: PublicationPending; error?: string }>(() => {
+    try { return { pending: journal.read(ownerId, candidate) }; } catch (error) { return { error: businessPublicationError(error) }; }
+  });
+  const [pending, setPending] = useState(initial.pending), [recoveryError, setRecoveryError] = useState(initial.error);
+  const [unverifiedPublication, setUnverifiedPublication] = useState(!!initial.pending);
+  const scope = ownerId + ':' + candidate.id + ':' + candidate.digest, originalScope = useRef(scope), liveScope = useRef(scope);
+  liveScope.current = scope;
+  const active = () => command.current() && liveScope.current === scope && originalScope.current === scope;
+  let listed: BusinessTestPublication | undefined, associationError: string | undefined;
+  try { if (existing) listed = matchingCandidatePublication(existing, candidate); } catch (error) { associationError = businessPublicationError(error); }
+  const current = publication ?? listed, unresolved = !!pending || unverifiedPublication || !!recoveryError || !!associationError;
+  function retain(record: PublicationPending) { if (active()) { setPending(record); setUnverifiedPublication(true); } }
+  function settle(record?: PublicationPending) {
+    if (record) journal.clear(record, candidate);
+    if (active()) { setPending(undefined); setUnverifiedPublication(false); setRecoveryError(undefined); }
+  }
+  async function mutate(operation: 'publish' | 'disable') {
+    if (!active() || pending || recoveryError || associationError || operation === 'publish' && (!confirmed || current || evidence?.state === 'failed')
+      || operation === 'disable' && (!disableConfirmed || !current?.enabled || unresolved)) return undefined;
+    let record: PublicationPending;
+    try { record = journal.begin(ownerId, candidate, operation, operation === 'disable' ? current : undefined); }
+    catch (error) { if (active()) setRecoveryError(businessPublicationError(error)); throw error; }
+    retain(record);
+    let result: BusinessTestPublication;
+    try { result = operation === 'publish' ? await client.publish(candidate, true) : await client.disable(current!, candidate, true); }
+    catch (error) {
+      // Only this first POST's definitive rejection can release its own marker. GET errors never do.
+      if (error instanceof HttpResponseError && [400, 401, 403, 404, 409, 422].includes(error.status)) {
+        settle(record); if (active()) { setConfirmed(false); setDisableConfirmed(false); }
+      }
+      throw error;
+    }
+    record = journal.accepted(record, candidate, result); retain(record);
+    // Persist the returned identity even after navigation, but never read under a replacement session.
+    if (!active()) return undefined;
+    const verified = await client.read(record.publication!, candidate);
+    if (!active()) return undefined;
+    settle(record); return verified;
+  }
+  async function recover() {
+    if (!active() || associationError) return undefined;
+    let record = journal.read(ownerId, candidate);
+    if (record) retain(record);
+    let handle = record?.publication ?? current;
+    if (!handle && record && version) {
+      const rows = await client.list(version);
+      if (!active()) return undefined;
+      const row = rows.find(item => item.candidate.id === candidate.id);
+      if (row) handle = matchingCandidatePublication(row, candidate);
+    }
+    if (!handle) throw new DataError('conflict', '本页尚未找到原候选的发布记录；空页不证明未发布。保留未知状态，请通过“重新读取发布”和分页核实，禁止重新提交。');
+    if (record && !record.publication) {
+      record = journal.accepted(record, candidate, handle as BusinessTestPublication); retain(record);
+    }
+    if (active()) setUnverifiedPublication(true);
+    const verified = await client.read(handle, candidate);
+    if (!active()) return undefined;
+    if (record?.operation === 'disable' && verified.enabled) throw new DataError('conflict', '原停用请求尚未证实完成；当前读取仍为启用。保留原请求，禁止重复停用。');
+    settle(record); return verified;
+  }
+  function showVerified(value: BusinessTestPublication | undefined) {
+    if (!value || !active()) return;
+    setPublication(value); setConfirmed(false); setDisableConfirmed(false); onChanged();
+  }
+  if (originalScope.current !== scope) return <Alert tone="amber">操作者或候选已变化，请重新打开当前候选；原会话的发布状态不会显示。</Alert>;
   return <><Card title={query ? '执行查询测试' : '执行操作测试'}>
     <p>权限与当前依赖由服务端独立复核。候选和发布不授予执行权限。</p>
     {query ? <>
@@ -107,11 +173,13 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged,
     {command.error && <Alert tone="red">{command.error}</Alert>}
   </Card><Card title="明确发布到测试环境">
     <p>冻结版本 {candidate.mapping.business_version_id}；能力 {candidate.declaration.name}；当前候选 {candidate.id}。</p>
-    {current && !unverifiedPublication ? <Alert tone={current.enabled ? 'green' : 'amber'} title={current.enabled ? '测试环境发布已读取确认' : '测试环境发布已停用'}>发布记录 {current.id} · 修订 {current.revision} · 测试 {current.test_id}。{!current.enabled && '重复发布不会重新启用。'}</Alert> : <Alert tone="amber">{unverifiedPublication ? '发布或停用响应尚未核实，请重新读取。' : '尚未确认测试环境发布。必须由服务端读取匹配的通过证据，当前依赖就绪才可发布。'}</Alert>}
-    {!current && <><Checkbox label="我已核对精确候选与执行证据，确认发布到测试环境" checked={confirmed} disabled={command.busy} onChange={event => setConfirmed(event.target.checked)} /><Button busy={command.busy} disabled={!confirmed || evidence?.state !== 'passed' && !queryUnknown} onClick={() => void command.run(async () => { setUnverifiedPublication(true); const result = await client.publish(candidate, confirmed); return client.read(result, candidate); }, value => { setPublication(value); setUnverifiedPublication(false); onChanged(); })}>确认测试环境发布</Button></>}
-    {current && <><Button variant="secondary" busy={command.busy} onClick={() => { setUnverifiedPublication(true); void command.run(() => client.read(current, candidate), value => { setPublication(value); setUnverifiedPublication(false); onChanged(); }); }}>读取发布状态</Button>
-      {current.enabled && <><Checkbox label="确认停用此测试环境发布，保留历史事实" checked={disableConfirmed} disabled={command.busy} onChange={event => setDisableConfirmed(event.target.checked)} /><Button variant="danger" busy={command.busy} disabled={!disableConfirmed || unverifiedPublication} onClick={() => void command.run(async () => { setUnverifiedPublication(true); const result = await client.disable(current, candidate, disableConfirmed); return client.read(result, candidate); }, value => { setPublication(value); setUnverifiedPublication(false); setDisableConfirmed(false); onChanged(); })}>停用测试环境发布</Button></>}
-      {current.enabled && !unverifiedPublication && <Link href="/agents">前往智能体装配</Link>}
+    {current && !unresolved ? <Alert tone={current.enabled ? 'green' : 'amber'} title={current.enabled ? '测试环境发布已读取确认' : '测试环境发布已停用'}>发布记录 {current.id} · 修订 {current.revision} · 测试 {current.test_id}。{!current.enabled && '重复发布不会重新启用。'}</Alert> : <Alert tone="amber">{unresolved ? '原发布或停用请求尚未核实。请保留恢复记录，刷新或重开不会解锁；只能读取原记录，不能重新提交。' : '本页没有通过证据时，也可明确请求服务端核验其他测试者已保存的匹配证据。缺少证据、权限或当前依赖时不会发布。'}</Alert>}
+    {(recoveryError || associationError) && <Alert tone="red">{recoveryError || associationError}</Alert>}
+    {!current && !pending && <><Checkbox label="我已核对精确候选，确认由服务端核验持久证据并发布到测试环境" checked={confirmed} disabled={command.busy || !!recoveryError || !!associationError} onChange={event => setConfirmed(event.target.checked)} /><Button busy={command.busy} disabled={!confirmed || evidence?.state === 'failed' || !!recoveryError || !!associationError} onClick={() => void command.run(() => mutate('publish'), showVerified)}>确认测试环境发布</Button></>}
+    {pending && <><p className="muted">待核实候选 {candidate.id}{pending.publication && ' · 原发布 ' + pending.publication.id}。仅保存请求标识与回执关联，不保存业务输入。</p><Button variant="secondary" busy={command.busy} onClick={() => void command.run(recover, showVerified)}>核实原发布记录</Button></>}
+    {current && <><Button variant="secondary" busy={command.busy} onClick={() => void command.run(recover, showVerified)}>读取发布状态</Button>
+      {current.enabled && <><Checkbox label="确认停用此测试环境发布，保留历史事实" checked={disableConfirmed} disabled={command.busy || unresolved || !!recoveryError} onChange={event => setDisableConfirmed(event.target.checked)} /><Button variant="danger" busy={command.busy} disabled={!disableConfirmed || unresolved || !!recoveryError || !!associationError} onClick={() => void command.run(() => mutate('disable'), showVerified)}>停用测试环境发布</Button></>}
+      {current.enabled && !unresolved && !associationError && <Link href="/agents">前往智能体装配</Link>}
     </>}
   </Card></>;
 }

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessPublicationError, businessActionRecoveryFields, publicationMapping, type BusinessActionInput, type BusinessTestCandidate } from './business-test-publication';
+import { BusinessActionRecoveryStore, BusinessTestPublicationClient, businessPublicationError, matchingCandidatePublication, businessActionRecoveryFields, publicationMapping, type BusinessActionInput, type BusinessTestCandidate } from './business-test-publication';
 import type { BusinessVersion, CapabilityDeclarationV4 } from './business-modeling-contract';
 import { DataError, HttpResponseError } from './contracts';
 
@@ -241,4 +241,12 @@ it('requires a declared explicit task action without resolving or inventing poli
   expect(() => publicationMapping(f.version, id(4), 'start', '', 'approve')).toThrow();
   expect(() => publicationMapping(f.version, id(4), 'unknown' as 'start')).toThrow();
   expect(publicationMapping(f.version, id(4), 'task_action', 'review', 'approve')).toEqual(f.candidate.mapping);
+});
+
+it('rejects parent list rows from a different candidate digest or declaration before publication recovery', async () => {
+  const f = fixture(), item = { candidate: f.candidate, publication: f.publication, selectable: true };
+  expect(matchingCandidatePublication(item, f.candidate)).toEqual(f.publication);
+  expect(() => matchingCandidatePublication({ ...item, candidate: { ...f.candidate, digest: 'c'.repeat(64) } }, f.candidate)).toThrow();
+  expect(() => matchingCandidatePublication({ ...item, candidate: { ...f.candidate, declaration: { ...f.candidate.declaration, name: 'other' } } }, f.candidate)).toThrow();
+  expect(await f.client.read({ id: f.publication.id, test_id: f.publication.test_id, revision: 1 }, f.candidate)).toEqual(f.publication);
 });
