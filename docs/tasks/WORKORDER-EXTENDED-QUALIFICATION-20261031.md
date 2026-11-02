@@ -1624,3 +1624,63 @@ qualification、租约及操作，重构并核对完整 wire。无上下文调�
 
 当前 r26 测试/发布、同 Agent 后继验收、真实 RAGFlow 和 GATE-DEP-01 仍未完成；
 原 r14 路径及两张完成工单保留，不重做已通过步骤。
+
+
+### 2026-11-02 — ENFORCED 复验、当前库审批停点与 runtime 接线
+
+私有 launcher 移除 development-platform-access 后，既有 ENFORCED 组合正常启动。
+A、B、C 的真实浏览器身份分别访问同一 r26 候选，均显示 403；M 仍可读取业务并编辑权限。
+因此前述开发旁路负例已按同路径修复；没有通过给三个测试者管理员权限来取得结果。
+A/B 完整 AX 文本包含各自 Human 前缀和拒绝状态；C 的本地文本只保存了无变化 diff，
+其身份和拒绝结论依赖当时工具观察，不能把该文本当完整 AX 证据。截图页头截断身份文本。
+后续配置权限后仍须做 C 的最终独立负例。
+
+四个专用角色经只读核实仍无策略、无成员。已准备 Platform 6 行、Business 17 行、
+5 个成员关系，准确区分 A 的申请人和 B 的调度/处理职责；C 保持无授权。
+正常浏览器已预览 source-reader 六条 TEST 精确资源策略。浏览器工具对新增安全权限
+要求保存时确认，已向 Human 一次性请求这 23 行及五个成员关系；尚未提交任何角色写入。
+维护期间会话失效后按页面重新认证，草稿可由已留存精确清单恢复，不将预览称为授权成功。
+
+当前库只读观察确认 184 原表、35 proposal 表及 32 配套函数均不存在；旧 engine_binding
+和 publication 保留。计划复用已审四 SQL 和安装器，不另起环境、不登记新迁移。
+正常停止旧 API/Gateway 后，自动审批在 CreateProcess 阶段拒绝 --apply-reviewed，理由为
+现有库新增 35 表需要 Human 对具体安装明确授权，不能仅依据“全部在当前服务进行”。
+安装器进程未启动；无新备份、apply intent、SQL 或任何间接执行。已发送精确操作确认。
+随后只读核实原结构并恢复原 ENFORCED 服务，API/Web 代理/Keycloak discovery 三项 TLS health
+均为 200，984 个运行源码和 credential server 的 BPP 转发保持不变。七项在途为零，
+provider 调用总数保持 79。保留私有包装器的两次检查停点与自动拒绝，不改写成安装通过。
+
+新增 content/live_runtime.py 为原 production/create_app 提供可选装配；默认不启用，
+开发 factory 不接受此参数。装配验证同一 TEST/ENFORCED Access、数据库、内容、模型、
+凭据和外发服务；组合成功后才挂载三项 state。内部 capture/receipt 使用当前认证 Human，
+没有新 HTTP capture 接口。broker_app 保持独立，未挂到普通 Human API，也不自行开监听。
+生产入口参数贯穿、默认零 I/O、混合图拒绝等 35 新纯测和相邻 134 项合计 169 PASS，
+无 FAIL/ERROR/SKIP。main 与两新文件 Ruff 通过；两新文件 strict mypy 通过；20 保护路径摘要不变。
+本轮接线尚未同步运行副本，未运行真实 DB/engine/provider 集成或该新入口浏览器测试。
+
+现场模型元数据确认同知识 K@2 已绑定 enabled text-embedding-v4@2、1024 维，当前凭据
+owner 为 M，未撤销且 exact real_provider 连接测试 passed；并非缺模型或须重新索要密钥。
+现有公开 endpoint dashscope.aliyuncs.com/compatible-mode/v1/embeddings 对应北京旧域名，
+官方说明仍可使用，见[地域映射](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai)。
+[当前官方定价](https://help.aliyun.com/zh/model-studio/text-embedding-v4)为文本输入每百万 token 0.5 元，
+仅用于准备有界预算，不代表已获知识用途费用授权或发生调用。原 agent_runtime 策略不能替代
+知识用途预算。旧客户端会配置 Tongyi provider；代码路径不能代替引擎实测与计费回执。
+
+现有 rc2 nginx 确有 stream/SSL 模块，但原 18443 映射是全部主机接口；未通过直接启用该
+listener 扩大暴露。仅限 localhost 的 TLS 接线仍待验证，未修改 nginx/端口/CA/引擎设置。
+同 K@2 的 legacy publication 不覆盖；正式处理与发布须用同知识的后继修订并更新同业务/Agent。
+68 个既有问题、正式资格及 GATE-DEP-01 未因此关闭。
+
+| 回执 | SHA-256 |
+| --- | --- |
+| ENFORCED deploy outcome | 4964736ecc8b97f9f28e2b9b4b5e98269c2f5797ad04b3c8978d2efe6900cbf4 |
+| A 完整 AX | 8c76fbdeb14f5453c84e3a32cd407d94253f82def8452e8707b38f1deb41e2e5 |
+| B 完整 AX | 83c742620abfcef0ff5f0f45556bb6d98717894a16380e85cc635bedfb7df71f |
+| 当前库只读 outcome | c368fde89c8f3d04562952c1422533c5b64320fbef04b09b2444ff4b812b5643 |
+| 拒绝后恢复 outcome | fda732a4a735f25d9f92b6591e5e7656ac7995150a6c2eb9096d09dbf78a8614 |
+| runtime 169 项 XML | 90d845a4843315a9feef559121e461c9bf18ceca2ab12260e87d82482f7f4b15 |
+| 现场模型元数据 | 90264302890f0217654c2e00392356acf5de983611e33440d69875b7687433b3 |
+
+本段是当前阶段的进展与停点，不是整体通过。没有推送、合并 release/v1 或 PR；原 r14
+完整自然语言路径、已完工实例和已批准视觉证据均保留。下一步是已准备权限/当前库安装的
+明确提交授权后继续同路径，而非重新创建业务、账号或重复已有通过步骤。

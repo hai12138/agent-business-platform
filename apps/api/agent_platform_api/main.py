@@ -71,6 +71,10 @@ from .content.configured_processing import ConfiguredProcessingService
 from .content.domain import ContentError, ContentSettings
 from .content.instance_attachment_api import router as instance_attachment_router
 from .content.live_http import router as content_live_router
+from .content.live_runtime import (
+    ContentLiveRuntimeConfiguration,
+    install_content_live_runtime,
+)
 from .content.processing import ProcessingConflict
 from .content.processing_api import processing_error
 from .content.processing_api import router as content_processing_router
@@ -200,6 +204,7 @@ def create_app(
     knowledge_profiles: KnowledgeProfiles | None = None,
     model_credentials: ModelCredentialService | None = None,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
+    content_live_runtime: ContentLiveRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """Legacy service-contract composition; production always uses create_production_app."""
@@ -580,6 +585,8 @@ def create_app(
         install_provider_runtime(application, provider_runtime, access_application)
     if workflow_runtime is not None:
         install_workflow_runtime(application, workflow_runtime, access_application)
+    if content_live_runtime is not None:
+        install_content_live_runtime(application, content_live_runtime, access_application)
     return application
 
 
@@ -637,6 +644,7 @@ def create_production_app(
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
+    content_live_runtime: ContentLiveRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     """Production always enforces RBAC; it accepts no development-mode parameter."""
@@ -656,6 +664,7 @@ def create_production_app(
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
+        content_live_runtime=content_live_runtime,
         workflow_runtime=workflow_runtime,
     )
 
@@ -706,6 +715,7 @@ def _create_authenticated_app(
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
+    content_live_runtime: ContentLiveRuntimeConfiguration | None = None,
     workflow_runtime: WorkflowRuntimeConfiguration | None = None,
 ) -> FastAPI:
     if model_credential_reveal_enabled and not model_credentials_enabled:
@@ -727,6 +737,7 @@ def _create_authenticated_app(
         knowledge_profiles=knowledge_profiles,
         model_credentials=credentials,
         provider_runtime=provider_runtime,
+        content_live_runtime=content_live_runtime,
         workflow_runtime=workflow_runtime,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         business_policy_management_enabled=business_policy_management_enabled,

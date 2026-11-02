@@ -27,7 +27,9 @@ completed real browser PKCE login on 2026-11-02. Their explicitly authorized pas
 the official Keycloak Admin REST interface, not browser credential entry; no password/token was
 written to evidence or the repository. First-login required profiles use fictional TEST values.
 Pre-grant browsing exposed the running development Platform-access bypass; current-service
-ENFORCED-mode repair and exact three-principal permission retests are in progress. Original local-bootstrap independent login
+ENFORCED-mode repair is complete: A/B/C were denied on the same r26 candidate before grants,
+while M retained real administration. The exact 23 policy rows and five memberships are prepared,
+awaiting the browser-required save confirmation. Original local-bootstrap independent login
 has succeeded. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
 was approved on 2026-11-01; v2 completed once with backup/isolated restore and retained-node health.
 Do not repeat recovery. Recovery-account cleanup is not asserted by this checkpoint.
@@ -35,8 +37,8 @@ Do not repeat recovery. Recovery-account cleanup is not asserted by this checkpo
 The same Business is frozen at r26 and its TEST deployment is ready. Seven exact candidates are
 prepared, with zero tests and zero publications at the last bounded database observation.
 P/P1 candidate read/test and Business-definition read permissions are approved but unapplied;
-three-principal pre-grant negatives, exact grants, candidate tests and the same Agent successor
-remain pending. Prior r14 publication/Agent acceptance is retained unchanged.
+pre-grant negatives passed after removing the development bypass; exact grants, candidate tests
+and the same Agent successor remain pending. Prior r14 publication/Agent acceptance is retained unchanged.
 Publication recovery repair 41ce9a8 passed 3978 full Web tests, static/build checks and the three
 Human-approved synthetic views; only its three production files were synced into the running Web.
 The actual r26 no-evidence publication request was rejected and created no test/publication record.
@@ -56,6 +58,14 @@ reverse-down rehearsal passed; it does not prove retained restore or activation.
 relations and two absent historical inventory names. The former are confirmed existing 0071
 views omitted by the table-only inventory; 0065 schema/objects remain absent. No 0065 installation
 was performed in this continuation.
+The opt-in rc2 runtime wiring now passes 169 related pure tests, Ruff and strict typing of its two
+new files; it neither starts a listener nor issues admission. Current-service schema inspection
+still finds 184 original tables and none of the 35 proposal tables. An attempted reviewed install
+was rejected by automatic approval before its process started; no backup, intent or SQL ran.
+The original ENFORCED API was restored and all three TLS health checks passed. The Human has
+been asked for the precise current-database installation approval. Existing embedding model,
+credential ownership and real-provider connection-test metadata were independently confirmed;
+knowledge-purpose budget, live network/engine evidence and formal qualification remain missing.
 K01 and aggregate GATE-DEP-01 remain incomplete.
 
 The Human allowed the bounded exact-candidate LiteLLM synthetic experiment without the proposed
