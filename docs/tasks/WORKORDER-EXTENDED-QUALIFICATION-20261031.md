@@ -1684,3 +1684,82 @@ listener 扩大暴露。仅限 localhost 的 TLS 接线仍待验证，未修改 
 本段是当前阶段的进展与停点，不是整体通过。没有推送、合并 release/v1 或 PR；原 r14
 完整自然语言路径、已完工实例和已批准视觉证据均保留。下一步是已准备权限/当前库安装的
 明确提交授权后继续同路径，而非重新创建业务、账号或重复已有通过步骤。
+
+
+### 2026-11-02 — 明确批准后安装当前 TEST 四 proposal
+
+Human 随后明确批准在现有 `local_acceptance_manual` 平台库安装已审四脚本，并核对当前备份：
+新增 35 个空表、保留 184 原表及数据，不删除、不重建、不调用真实模型；另批准待配置的
+23 条权限和五个成员关系。此批准是前述自动审批拒绝之后的新决定。原拒绝发生于进程启动前，
+无 apply intent 或 SQL；旧失败记录保留，不将“全部使用当前服务”追认为当时已获精确安装许可。
+
+采用原未改安装器 `5e790db93249294c8209f460472dd1fbe9beb14563e9dfeea8cdc9ff004a8936`，
+在当前保留库实际执行一次 `--apply-reviewed`，返回 `CURRENT_FOUR_PROPOSALS_INSTALLED_VERIFIED`。
+顺序为 `0079_content_live_rc2`、`content_provider_broker_f`、`content_provider_workload_g`、
+`content_publication_g` 四个 up proposal，使用已审原字节，单事务核对、应用、约束检查及提交。
+四份 down 未执行，正式迁移 manifest 仍为 74 项，未将 proposal 登记为正式迁移。
+
+当前新建 opaque `platform.dump` 和不含角色密码的 `roles.sql` 均为 0600，分别 7,489,950 与
+536 bytes；未打开或输出归档正文。备份前后有限指纹及投影相等。写事务持有原表 SHARE NOWAIT
+锁并再次核对原投影：最终 **184 → 219 表，35 新表全部为空，4,713 个原 canonical entries
+及其 multiplicity 保留，17 类实际新增对象摘要符合已审 delta**。旧 `engine_binding/publication`
+保留，历史缺失 0065 没有补装。一次写入 intent 保留，未重放、down、restore 或手写 GRANT。
+
+维护前、停止后及恢复后七项在途投影均为零；provider claim 总数保持 79。
+仅核实的原 API/Gateway 各发一次 TERM，没有 KILL。Gateway 快速退出造成包装器一次身份等待
+停点，随后的独立只读检查确认旧进程已消失、端口空闲，未补发信号或重放安装。
+随后恢复原 ENFORCED 启动器：API/Web 代理/Keycloak discovery 三项 TLS health 均为 200；
+984 个运行 Python 文件、credential server 及两个 BPP 转发分支摘要不变，启动 provider 调用数为零。
+没有新容器或数据库，也未重启 Keycloak、Flowable、Web 或 RAGFlow 容器。
+
+该当前备份**未执行恢复演练**；历史快照的恢复及空表 down 成绩不能替代它，也不证明新增事实后
+可 down。兼容退回仍须保留新事实并关闭新组合。本次仅安装 schema，未同步新的 rc2 runtime
+组合、启用 engine/broker、签发资格、配置知识用途预算、调用供应商或制造正式发布。
+既有安装器 32 纯测试和先前隔离 SQL 演练未重复；本次新增的是当前库真实安装及只读核对证据。
+
+| 回执 | SHA-256 |
+| --- | --- |
+| 当前安装 `operation-8fecf17f98324e6d920a8063eaeee799/outcome.json` | `b027129c8473859c49672d22bd76f7d19ec3da377eaa28506534b8c66d3cb1de` |
+| 安装前原投影 | `772f0974a2442dddd697b94b4cf776eae8e171d86576e1fb6bc83cf8e0e6f4ae` |
+| 安装后投影 | `d39ac2a63d19815afd5956e99972094048f20a0ae1286df6ee9efa8d243a6c1c` |
+| 当前 opaque 归档元数据 | `236d85021c15f99d38313df5d2884fb4ebf4cd27c953af6db9bf9262506edae4` |
+| 维护及原服务恢复 outcome | `b06123c34f34b96f9190a16a1fa379236e35631a5203a05d0a08663bf9b88816` |
+
+### 2026-11-02 — 来源读取角色六条真实保存与窄只读核验
+
+恢复后 M 通过正常浏览器保存 source-reader 角色
+`b298c0af-0147-45c0-ace3-bb349e6f06b7` 的六条规则，UI 回执为策略版本 13。
+`08:09:43 UTC` 的单次 READ ONLY 事务核实：角色 active，六条当前规则逐字段等于已审请求包，
+均为 Platform / allow / TEST / explicit_resources，两个 Business 字段均为 null；
+每条 `valid_from_version=13`，没有失效。资源分别为 K 的 knowledge_asset/read、原 File/read、
+原 Agent 的 agent_definition/read、r26 Version 的 business_publication/read 与 test、
+同 Business 的 business_definition/read。definition 读取包含该业务历史设计元数据，不代表历史工单读取。
+
+观察时全局 policy_version 已为 **20**，因为后续正常 UI 批次已推进；不能把全局版本写成仍为 13。
+本次只核该角色的精确六条，没有查询或声称其他十七条 Business 规则、五个成员关系已全部完成。
+回执 `source-role-six.json` SHA-256：
+`5572c54a4714b130514e5493e03dd6bd4bc45994b31b4dd0982870801b54a0f4`。
+其余权限/成员、A/B/C 当前执行正反例、r26 七候选测试与发布、同 Agent 后继、实际 rc2 资格仍待
+各自同路径验收；K01 和 GATE-DEP-01 不因此关闭。原 r14 三段自然语言和已完工实例保持通过。
+
+
+### 2026-11-02 — 全部 23 条规则和五个成员的保存后核验
+
+M 随后通过正常权限/成员 UI 完成其余已批准提交；没有使用 SQL 授权。
+`08:16:14 UTC` 的一次 REPEATABLE READ / READ ONLY 事务逐字段比对审批请求包，
+四角色当前规则精确为 source-reader 6 条、applicant 7 条、dispatcher 5 条、handler 5 条，
+各集合分别从策略版本 13、20、25、30 生效，全局版本为 30。原角色 ID、code、状态和
+updated_at 与配置前相同；这次没有通过改角色本身制造新的 frozen role reference。
+
+五个 active 成员关系精确为 A→source-reader/applicant、B→source-reader/dispatcher/handler；
+这四个角色没有 M 或 C。C 在所有 Platform/Business Role 的 active assignment 计数均为零。
+对两张 assignment 表，仅在服务端排除本次四角色后计算完整行摘要和数量，其 canonical 投影
+均与本次安装前快照匹配，支持其他既存角色成员行未变；没有输出其他用户行或个人信息。
+这不是整个权限系统或真实执行的全量证明，A/B/C 行为仍须在 ENFORCED 浏览器路径验收。
+
+只读回执 `operation-67471d34f03840449f21a6aa50c26464/k01-23-plus-5.json` SHA-256：
+`d96d2effa2d60764fb6e5ea9f1957f4f860f03c4116b62fda4f83685046fbf87`。
+六组对应浏览器保存观察为 `k01-source-six-saved`、`applicant-seven-saved`、
+`dispatcher-five-saved`、`handler-five-saved`、`a-two-members-saved`、`b-three-members-saved`；
+本次只读核验不替代它们各自的工具观察，也不新增人工视觉批准。
+同一 r26 的七候选测试/发布、Agent 后继和实际知识处理仍未由本段证明完成。

@@ -74,6 +74,41 @@ static-before-execution gate. Both architecture runs passed the defined syntheti
 and unrun live/operations checks. The Human separately required localhost and paused affected
 DSH suites. No old failure, skipped suite or candidate status is relabeled as admitted or passed.
 
+
+## Current retained TEST installation — 2026-11-02
+
+This later observation supersedes the pre-installation stop above without rewriting its failure.
+Human explicitly approved the four exact proposal scripts on the existing platform database,
+current opaque backup verification and preservation of the original facts. The unchanged reviewed
+installer ran once: 184 tables became 219, all 35 additions were empty, all 4,713 original canonical
+entries and their multiplicities remained, and the 17-category added-object delta matched review.
+The 74-entry formal migration manifest is unchanged; historical missing 0065 was not filled and
+legacy engine_binding/publication remain. No new container/database, down, restore or model call.
+
+Both fresh archives are private and opaque; the roles export excludes passwords. This current
+backup has not been restore-tested. Original API/Gateway stopped with TERM only and the original
+ENFORCED service returned with three verified TLS health checks at 200. All 984 running Python
+files and credential-server BPP forwarding remained unchanged; seven in-flight counts were zero
+and provider claims stayed at 79. No new rc2 runtime graph, engine/broker activation or admission
+was enabled by this schema installation. The prior automatic rejection and later identity-wait
+stop remain separately recorded in the active task.
+
+M subsequently saved the exact six source-reader rules through the normal UI at policy version 13.
+A narrow read-only observation confirms all six current rows match the approved request and were
+introduced at version 13; the global version had advanced to 20 during later UI work. This observation
+does not verify completion of the other 17 Business rules or five memberships. Those explicit grants
+are now approved; current execution positives/negatives, r26 testing/publication, the same Agent
+successor and actual rc2 qualification remain incomplete. K01 and GATE-DEP-01 stay open. Exact
+approval, hashes, observed limits and preserved original acceptance are in the active task record.
+
+A subsequent read-only observation at 08:16:14 UTC confirms the completed UI batch: exactly
+23 current rules (6/7/5/5), introduced at policy versions 13/20/25/30, and exactly five active
+memberships for A/B. The four dedicated roles contain neither M nor C; C has zero active Platform
+or Business Role assignments. Their role references remain unchanged. Server-side digest comparison
+against the current pre-installation snapshot confirms all other rows in the two role-assignment
+tables are unchanged, without exposing other users' rows. This closes grant/member persistence
+verification only; ENFORCED execution and publication acceptance remain pending.
+
 Historical stop checkpoint (2026-10-27): Human requested that the current situation be merged into the task cards and work end. The separately approved additional S run remains `FAIL`, with zero public GETs. The corrected read-only diagnostic identified the Flowable empty port-list representation. The authorized failure close then stopped Flowable and PG once each, retained both containers/network/volume, and independently verified all 62 tables/328 rows, schema and other SQL against the original backup; target/R checks were unchanged at that checkpoint. Closeout is `PASS_WITH_LIMITATIONS` for failure handling only. Original failures, source artifacts, gates and acceptance criteria remain intact. Finish this documentation-only gated merge, then stop: no further implementation, diagnostics, runtime operations, S retries or K02. Target migration, real-account/grant changes, feature activation and Human acceptance remain outstanding; K01 is not complete. See the [latest task-card stop record](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). All checkpoints below are historical.
 
 Historical checkpoint (2026-10-26): K01-BPP-CLOSE-1 and CLOSE-2 are merged at `f360c58` and `2ec6f59`; the reviewed four-file consumer repair `04de7e2` is merged at implementation checkpoint `d43c929`. The original gate, exact failure baseline, independent review and isolated production-App/API/Flowable/worker/retention evidence remain valid within their recorded limits. Human-approved A database backups and R retained-environment recovery are complete; the two isolated environments remain reserved for Human acceptance. S engine-clone REST inspection is `FAIL`: the final continuation started only the clone PG and sent zero GETs, then completed the separately verified authorized failure close. Both clone containers are stopped, their data is retained, and the original target/R state is unchanged at that checkpoint. Target migration, real-account/grant changes and feature activation remain unauthorized and unperformed; Human acceptance and K01 closure are pending. No K02 or whole-platform V1 completion is implied. See the [current acceptance and authorization checklist](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). This update consolidates completed work only; it does not authorize another S attempt or target operations.
