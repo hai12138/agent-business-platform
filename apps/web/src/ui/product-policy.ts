@@ -39,7 +39,7 @@ export function auditProductObservation(view: ProductObservation): ProductViolat
       if (!/^\/businesses\/[^/]+\/(?:designer|versions)$/.test(view.path)) add('K03-CONTEXT', 'Workflow TEST deployment belongs beside a Frozen Business result.');
       if (/部署结果待核对|部署结果未知|部署状态：(?:待处理|处理中|待核对)/.test(view.text) && !control.disabled) add('K03-UNKNOWN', 'An unresolved deployment must offer read-only recovery, not another deployment write.');
     }
-    if (/^(?:编辑业务能力权限|保存能力权限)$/.test(control.name) && view.path !== '/security/business-roles') add('K03-CONTEXT', 'Business capability grants belong in the existing Business Role detail.');
+    if (/^(?:编辑业务能力权限|保存能力权限|编辑业务权限|保存业务权限)$/.test(control.name) && view.path !== '/security/business-roles') add('K03-CONTEXT', 'Business capability grants belong in the existing Business Role detail.');
     if (/业务模板|模板市场|模板商城|导入模板|从模板创建|Business\s+Template|Template\s+Marketplace/i.test(control.name)) add('UI-02', 'Business templates are not a product feature: ' + control.name);
     if (/API\s*(?:控制台|调试|console)|交互预览场景|设计系统工作区/i.test(control.name)) add('CTA', 'Unapproved product action: ' + control.name);
     if (/^\/agents\/[^/]+(?:\/|$)/.test(view.path)) {

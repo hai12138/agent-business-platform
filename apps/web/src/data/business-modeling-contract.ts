@@ -57,6 +57,7 @@ export type ModelingOperation =
  | {kind:'set_capabilities';value:(CapabilityDeclaration|CapabilityDeclarationV4)[]}
  | {kind:'set_metadata';value:Metadata}
  | {kind:'set_workflow';value:Workflow}
+ | {kind:'set_runtime_definition';value:RuntimeDefinition}
  | {kind:'set_data_schema';fields:DataField[];ui_fields:UiField[]}
  | {kind:'set_status_model';statuses:BusinessStatus[];transitions:Transition[]}
  | {kind:'set_rules';value:Rule[]}

@@ -19,7 +19,7 @@ describe('frozen product observation contract', () => {
     for (const path of ['/releases', '/agents/agent1/builder', '/businesses']) {
       expect(auditProductObservation(observation({ path, controls: [deploy] })).map(item => item.rule)).toContain('K03-CONTEXT');
     }
-    for (const name of ['编辑业务能力权限', '保存能力权限']) {
+    for (const name of ['编辑业务能力权限', '保存能力权限', '编辑业务权限', '保存业务权限']) {
       const controls = [{ role: 'button', name, disabled: false }];
       expect(auditProductObservation(observation({ path: '/security/business-roles', controls }))).toEqual([]);
       expect(auditProductObservation(observation({ path: '/security/platform-roles', controls })).map(item => item.rule)).toContain('K03-CONTEXT');
