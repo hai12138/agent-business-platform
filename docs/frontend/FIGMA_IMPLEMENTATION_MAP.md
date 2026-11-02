@@ -649,3 +649,13 @@ unknown outcomes retain a readback-only lock. This is a P0 exception, not implem
 O11's machine-trusted external candidate feed or generic binding/provider CRUD. No Figma
 file, route or navigation change. Implementation, browser and Human visual results are recorded
 separately in the owning work-order task; historical F9 comparisons remain unchanged.
+
+
+## Approved R/U/N existing-context extension — 2026-11-02
+
+[The approved CR](../tasks/CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-20261102.md) permits the existing
+Business Role detail dialog to express finite task/instance rules beside capability rules, and B03
+node context to explicitly select existing candidate/target role IDs. No Figma file, route or new
+page is changed. Complete policy preservation, typed proposal/full diff/independent confirmation,
+current authority, conflict/unknown recovery and narrow layouts must be verified. Implementation,
+synthetic browser checks, actual same-path operations and Human visual review are pending.

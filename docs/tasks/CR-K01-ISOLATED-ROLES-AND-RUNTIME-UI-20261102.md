@@ -1,6 +1,7 @@
 # CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-001
 
-STATUS: PROPOSED — 尚未实施或授权。
+STATUS: APPROVED — Human 于 2026-11-02 明确批准“R/U/N，继续同路径修复与复验”。
+批准范围为下列 R/U/N；实现、真实授权和验收状态分别记录，不以批准代替通过。
 BRANCH: `codex/workorder-publish-20261031`。
 
 ## CONFLICT REPORT：已批准账号方案与真实角色范围不一致
@@ -34,7 +35,7 @@ business_resource 与 human_task，无需新 API、权限目录或数据库结�
 已停止本轮角色分配和策略写入。三名新 Human/身份绑定已完成，但 Keycloak 仍 disabled，
 没有新凭据、角色 assignment 或 grant。旧业务、角色、策略、实例没有修改。
 
-## 请求批准 R、U、N
+## 已批准 R、U、N
 
 ### R — 仅本轮新增三个专用 Business Role
 
@@ -81,7 +82,12 @@ business_resource 与 human_task，无需新 API、权限目录或数据库结�
 
 使用现有 set_runtime_definition typed proposal：读取当前草稿→生成完整定义且只改已选节点
 对应 role_ids→显示服务端完整 diff→独立确认。禁止从泳道/需求绑定静默推导运行权限。
-角色需求绑定和七能力策略引用仍各走已有正式入口并核实；确认后服务器负责修订递增。
+角色需求绑定和七能力策略引用仍各走已有正式入口并核实；确认后服务器负责 Business Draft 修订递增。
+工作流 artifact revision 与 Draft revision 不同：原公开契约禁止同 workflow ID/revision 的不同 artifact。
+普通手工提案不使用 Analyst-only normalize；同一 typed proposal 因而附带既有 set_workflow，
+只把 workflow.revision 声明为该 workflow 已读完整历史的最大修订加一，其他 workflow 内容保持。
+服务器仍校验 artifact 唯一性与 expected_revision，并在完整 diff 中显示这项版本元数据变化；
+这不是新 workflow、节点/模式编辑或 API 修改。历史读取失败或整数边界不合法时拒绝提案。
 并发、权限撤销、未知回执与刷新/重开保留原意图，不重复提交未知写入。
 不手改冻结快照，不修改 runtime engine、API、权限模型、迁移或候选判定规则。
 

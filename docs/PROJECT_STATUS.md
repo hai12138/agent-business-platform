@@ -527,3 +527,13 @@ resources removed. Reviewed v8 adds only two supported MySQL capacity options;34
 tests pass, but its fresh capacity check refused before creation at1013.55 MiB nominal margin,
 below the unchanged1024 MiB threshold. No actual rc2 execution, provider call, retained SQL or
 dependency admission follows. Earlier failures remain recorded. K01 and GATE-DEP-01 remain open.
+
+
+### 2026-11-02 R/U/N approval
+
+Human approved the isolated-role and bounded runtime/policy editor supplement. It resolves the
+observed old-role cross-business scope conflict; implementation continues on the task branch.
+No new role assignment/grant, three-user login, backend/schema change or K01 closure is implied.
+A read-only capacity review confirmed six historical test containers are auto-remove, including
+four anonymous PG volumes. Whole-VM memory enlargement therefore needs a concrete preservation
+plan and is not executed; F4's pre-create failure remains unchanged.

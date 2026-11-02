@@ -288,3 +288,15 @@ The closed command requires literal confirmed:true and a reason, writes identica
 as a new immutable revision with registry.enabled Outbox, and grants no secret, network,
 budget or model-execution authority. Ordinary edits never reverse disabled state.
 Contract: `contracts/model-governance.v1.md`; rollout/grants require separate authority.
+
+
+## Approved isolated TEST role objects and finite editors — 2026-11-02
+
+[CR-K01 R/U/N](../tasks/CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-20261102.md) replaces this acceptance
+run's reuse of existing enterprise-global roles with three dedicated empty roles and the exact
+approved applicant/handler assignments. Existing members/policies remain intact; the denied actor
+receives no Business Role. No new permission action, per-member scope, automatic grant or schema
+is introduced. U exposes existing exact-version capability/task/instance rules in the same dialog;
+N declares explicit existing runtime role scopes independently from requirement bindings. Runtime
+current authority, candidate eligibility and immutable capability requirements still intersect.
+All actual grants require the reviewed exact target version/instance and retain audit/history.

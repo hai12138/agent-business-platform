@@ -276,3 +276,22 @@ after an exact verified result. A definitive POST rejection is distinct from an 
 Preserve modal keyboard/focus and narrow-screen wrapping; product browser and Human visual
 evidence remain separate from implementation and pure tests. Figma files and historical O11 evidence
 are unchanged.
+
+
+## Approved K01 isolated-role editors — 2026-11-02
+
+[CR-K01 R/U/N](../tasks/CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-20261102.md) extends only two
+existing contexts. Business Role detail may add the finite existing capability, instance and
+Human Task actions/scopes named in U, always TEST and exact Business/version; retain the complete
+old rule set, explicit denies, version conflicts, separate confirmation and unknown-result locks.
+This supersedes K03's capability-only input limit, not its authority or recovery requirements.
+
+The existing human-task node editor may explicitly select current readable role IDs for existing
+assignment/target scopes through the typed runtime-definition proposal. Other runtime fields
+remain unchanged. The same proposal declares the next workflow artifact revision using the
+existing set_workflow operation with all other workflow fields preserved. The server validates
+the full artifact and current authority; its full diff requires independent Human confirmation
+before a new Draft revision. No Analyst call, inferred binding-to-runtime authority, new route,
+Figma edit, public API, permission catalog or schema change is authorized. R uses three dedicated
+empty roles and preserves all prior role/member/policy/version/instance facts. Source, browser,
+actual grants and Human visual acceptance remain separately evidenced.

@@ -169,3 +169,15 @@ Keep server authority, uniqueness and no-merge rules; no generic provider/bindin
 navigation, permissions or credential handling. Unknown locks survive reopening and permit
 only exact authorized GET verification, never an inferred failure or POST replay. The owning
 UI baseline and CR define the complete bounded exception and required browser/Human checks.
+
+
+## K01 R/U/N exception — 2026-11-02
+
+The Human-approved [R/U/N supplement](../tasks/CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-20261102.md)
+supersedes only K03's capability-only Business Role input boundary and adds the existing-node role
+scope chooser. U uses the finite existing TEST actions/scopes with exact Business/version and
+complete-set preservation. N edits only existing scope role_ids, plus the required workflow artifact
+revision metadata through the existing typed proposal; full server diff and separate confirmation
+remain mandatory. No new navigation, Figma board, backend contract, implicit grant, scope/action
+creation or Analyst request follows. Unknown writes stay locked and current actor/authority/version
+checks remain. The owning UI baseline and CR specify limits; approval is not browser or visual PASS.

@@ -1111,3 +1111,41 @@ implementation. Existing roles/members/rules and prior passed Business/Agent ins
 Human requested agent-created test passwords, but the browser tool's credential-change handoff
 requires Human entry/confirmation/submission. All three blank dialogs remain ready; no new
 credential was entered or submitted by the agent.
+
+
+## R/U/N approval and bounded implementation — 2026-11-02
+
+Human explicitly approved R/U/N and same-path repair/reverification. This resolves the preceding
+role-object/UI conflict within the exact supplement; three isolated empty roles replace reuse of
+old roles. U and N implementation is authorized without backend/schema/catalog changes. The
+ordinary typed proposal requires an explicit new workflow artifact revision when runtime changes;
+this is distinct from the server-incremented Business Draft revision. The CR clarifies the existing
+set_workflow revision-only operation in the same reviewed proposal, preserving all other workflow
+fields. No Analyst normalization or new backend behavior is used. Real role assignment, grants,
+three-user login and all new browser/visual results remain pending.
+
+A separate read-only capacity audit found17 running containers: manual5, old rc2 six and historical
+fixtures six. All six historical fixtures have AutoRemove=true; four PostgreSQL fixtures mount
+anonymous volumes. Therefore whole-VM restart cannot promise same-ID preservation. Manual five
+are AutoRemove=false/restart=no; old rc2 six are false/unless-stopped. Their persistent data spans
+three manual and five rc2 named volumes. No environment values, secrets or raw logs were read,
+resource stopped, VM resized or volume modified. F4 remains blocked before another actual attempt
+until meaningful capacity improvement has an approved concrete preservation/recovery path.
+
+
+### R dedicated empty role creation
+
+Normal Web exact-code-prefix search found no collision. The three approved Business Roles were
+created sequentially and each read back with zero members and zero policy rows at observed
+policy_version11. A separate read-only SQL transaction verified their exact service-issued IDs
+and zero historical assignment/policy counts; no SQL write, assignment or grant occurred.
+
+| Purpose | Code | Business Role ID |
+| --- | --- | --- |
+| applicant | `k01-workorder-applicant-20261102` | `6e8c2cbc-b6ec-47b4-95fa-cdd2ea44c92d` |
+| dispatcher | `k01-workorder-dispatcher-20261102` | `1f8dd685-5159-4906-bb59-251fb6f1b2b9` |
+| handler | `k01-workorder-handler-20261102` | `aaa9145b-cebc-41c5-917f-f7018ecd4120` |
+
+Three normal-page screenshots and a private receipt are retained; receipt SHA-256:219c9117c5938186074c67718d70f5f426a228d4104358d10817d876a26071aa.
+Existing role objects/members/policies were not edited. New credentials and three-user login
+remain pending. These are empty catalog objects, not proof of runtime authority or K01 completion.
