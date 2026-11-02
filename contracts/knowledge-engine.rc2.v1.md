@@ -27,6 +27,15 @@ normalization, fabricated location, score-based certainty or automatic publicati
 The codec rejects invalid UTF-8/JSON, duplicate keys, nonfinite numbers, foreign or
 duplicate IDs, invalid response shape/count and oversized text. Extra enrichment remains
 disabled: knowledge compilation, KG, TOC, keywords, highlights and cross-language expansion.
+The fixed rc2 public retrieval envelope includes `labels`; only absent/null/empty-object
+labels are accepted by this bounded source-text profile. Its ordinary chunk response may
+include `doc_type_kwd` (absent/null/empty/text), `mom_id` (absent/empty string) and `row_id`
+(absent/null). Nonempty parent/row identities, image/table discriminators and label enrichment
+remain rejected. These fields are discarded from the decoded passages; exact mapped
+source/dataset/document identity, full text and unverified-extraction semantics are unchanged.
+This matches the selected `SearchDatasetsResponse` JSON fields and the fixed Go retrieval
+service's ordinary-text defaults, not a fallback to the legacy Python API shape.
+
 No automatic retry is permitted. External writes require durable operation intent before
 I/O. Unknown/lost/invalid responses never prove no effect. The processing journal governs
 attempt/fence/lease/cancel/reconcile; a DONE status alone is not completion or fidelity.

@@ -352,3 +352,61 @@ def test_retrieval_output_preserves_text_source_digest_and_unverified_status() -
 def test_parse_rejects_unqualified_acknowledgement_aliases(ack: object) -> None:
     with pytest.raises(KnowledgeEngineError, match="invalid_rc2_parse_response"):
         Rc2WireCodec().decode_operation(operation("parse_documents"), response(ack), "dataset")
+
+
+@pytest.mark.parametrize("labels", [None, {}])
+@pytest.mark.parametrize("document_type", [None, "", "text"])
+def test_fixed_rc2_public_retrieval_metadata_keeps_exact_unverified_text(
+    labels: object, document_type: object
+) -> None:
+    req, mappings = request_and_mapping()
+    text = "  原文\n完整保留  "
+    raw = {
+        "chunks": [{
+            "id": "chunk", "dataset_id": "dataset", "document_id": "document-0",
+            "content": text, "content_ltks": "source tokens", "document_keyword": "source.md",
+            "image_id": "", "positions": [], "doc_type_kwd": document_type,
+            "important_keywords": [], "mom_id": "", "row_id": None, "tag_kwd": [],
+            "similarity": 0.8, "term_similarity": 0.7, "vector_similarity": 0.9,
+        }],
+        "doc_aggs": None, "labels": labels, "total": 1,
+    }
+    observed = Rc2WireCodec().decode_retrieval(req, mappings, response(raw))
+    passage = observed.passages[0]
+    assert passage.text == text
+    assert passage.source_id == req.generation.sources[0].id
+    assert passage.sha256 == req.generation.sources[0].sha256
+    assert set(passage.model_dump()) == {
+        "reference", "source_id", "file_id", "sha256", "text", "provenance"
+    }
+    assert passage.provenance == "engine_extracted_unverified"
+    assert not hasattr(observed, "labels")
+
+
+@pytest.mark.parametrize("labels", [[], "", False, 0, {"tag": 0.1}, {"text": "invented"}])
+def test_retrieval_only_accepts_empty_label_metadata(labels: object) -> None:
+    req, mappings = request_and_mapping()
+    with pytest.raises(KnowledgeEngineError, match="invalid_rc2_retrieval_response"):
+        Rc2WireCodec().decode_retrieval(req, mappings, response({"chunks": [], "labels": labels}))
+
+
+@pytest.mark.parametrize("change", [
+    {"doc_type_kwd": "table"}, {"doc_type_kwd": "image"}, {"doc_type_kwd": ["text"]},
+    {"doc_type_kwd": {"text": "invented"}}, {"doc_type_kwd": False},
+    {"mom_id": "parent"}, {"mom_id": None}, {"mom_id": []},
+    {"row_id": 0}, {"row_id": "row"}, {"row_id": []},
+    {"_index": "ragflow_" + "a" * 32}, {"unknown": "value"},
+    {"document_id": "other"}, {"dataset_id": "other"},
+])
+def test_public_retrieval_metadata_cannot_admit_parent_rows_or_foreign_sources(
+    change: dict[str, object],
+) -> None:
+    req, mappings = request_and_mapping()
+    chunk = {
+        "id": "chunk", "dataset_id": "dataset", "document_id": "document-0",
+        "content": "exact source", "doc_type_kwd": "text", "mom_id": "", "row_id": None,
+    } | change
+    with pytest.raises(KnowledgeEngineError, match="invalid_rc2_chunk"):
+        Rc2WireCodec().decode_retrieval(
+            req, mappings, response({"chunks": [chunk], "labels": {}})
+        )

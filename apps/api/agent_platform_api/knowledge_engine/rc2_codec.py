@@ -227,7 +227,11 @@ class Rc2WireCodec:
         request = EngineRequest.model_validate(request.model_dump())
         dataset, mapped = self._mapping(request, mappings)
         data = _data(response)
-        if not isinstance(data, dict) or set(data) - {"chunks", "total", "doc_aggs"}:
+        if (
+            not isinstance(data, dict)
+            or set(data) - {"chunks", "total", "doc_aggs", "labels"}
+            or data.get("labels") not in (None, {})
+        ):
             raise KnowledgeEngineError("invalid_rc2_retrieval_response")
         chunks = data.get("chunks")
         if not isinstance(chunks, list) or len(chunks) > request.limit:
@@ -253,12 +257,18 @@ class Rc2WireCodec:
                 "similarity",
                 "term_similarity",
                 "vector_similarity",
+                "doc_type_kwd",
+                "mom_id",
+                "row_id",
             }:
                 raise KnowledgeEngineError("invalid_rc2_chunk")
             identity = _id(chunk.get("id"))
             document, content = chunk.get("document_id"), chunk.get("content")
             if (
                 chunk.get("dataset_id") != dataset
+                or chunk.get("doc_type_kwd") not in (None, "", "text")
+                or ("mom_id" in chunk and chunk["mom_id"] != "")
+                or chunk.get("row_id") is not None
                 or not isinstance(document, str)
                 or document not in documents
                 or identity in seen
