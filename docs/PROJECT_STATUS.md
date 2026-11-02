@@ -645,3 +645,25 @@ No new role assignment/grant, three-user login, backend/schema change or K01 clo
 A read-only capacity review confirmed six historical test containers are auto-remove, including
 four anonymous PG volumes. Whole-VM memory enlargement therefore needs a concrete preservation
 plan and is not executed; F4's pre-create failure remains unchanged.
+
+
+### 2026-11-02 — published r26 Agent ordinary acceptance
+
+The same enabled Agent Version `027a585c-d1bb-40b3-ae94-c2f2d6370b53@4` now passes all three
+requested ordinary-language paths in current ENFORCED TEST: A/B complete a new repair, A receives
+the exact published K@2 source, and unrelated music chat produces ordinary conversation without a
+Business effect. Eight browser turns are completed. One final read-only observation and offline
+comparison verify six one-to-one confirmed Action/Runtime-command chains, all succeeded; twelve
+current Business Policy audits allow the pending/dispatch stages. The seven real-provider
+completions are the six Actions plus chat; the knowledge turn has zero provider calls and zero
+Business effects. Exact utterances, actors, commands, source hash and evidence are in the active record.
+
+New instance `a78dc309-52cd-4e7b-a215-14f91d2ee0e5` is fixed to r26, source Conversation,
+Business completed/workflow completed, with no active task; A also verified its terminal browser
+page. C sees no entry and receives 403 on A's Conversation, with send/confirm disabled and no C
+write. B performs both dispatch and handling; different-human transfer was not exercised.
+The two original completed-instance projections and original knowledge publication metadata remain
+unchanged. Earlier a394 outcome-unproven evidence remains retained without replay. This closes only
+the three r26 Agent acceptance paths; the remaining K01 matrix, actual rc2 qualification and
+GATE-DEP-01 remain open. No new environment, grant, dependency admission or Human visual approval
+is inferred from this record.

@@ -1931,3 +1931,96 @@ claim/result；配置 id/revision/digest、Agent version/hash、不可变 availa
 本段证明当前 Agent 后继的查询测试及 TEST 启用，不是发布后新工单办理、知识原文与闲聊三段
 自然语言最终验收。新的 A/B ordinary Conversation 正在浏览器继续；本段没有中途轮询它，
 也未重复原 r14 的已通过三段。K01 其余矩阵、真实 rc2 处理与 GATE-DEP-01 仍保持未完成项。
+
+
+### 2026-11-02 — 已发布 r26 Agent 的三段自然语言验收通过
+
+本段三项结论均为 **PASS**，范围仅限同一 Business r26 / 已启用 Agent Version
+`027a585c-d1bb-40b3-ae94-c2f2d6370b53@4` 在当前 ENFORCED TEST 的下列路径：
+新的设备报修办理、已发布知识原文回答、无关闲聊。它不关闭整个 K01、真实 rc2 或 GATE-DEP-01。
+沿用上述七项 r26 publication 与 K@2，不重建业务或重复旧 r14 的已通过流程。
+
+A（`ffb985cb-3410-42f6-bfed-8442a9bd2cce`）的普通 web Conversation 为
+`47fab469-369d-4f62-ad20-634bb7db5cf4`；B（`0a1c67b3-8cdd-4b41-bede-8d9f730dff81`）为
+`0704a5e7-d9c6-4a40-aa9f-94b46528deae`。两者均使用原入口配置
+`a7f7f274-3460-4d09-8a2d-1a56981c9a42@1`。以下按实际发生顺序保留八轮原话；
+知识和闲聊发生在 A 提交后、B 接办前，并不影响工单状态。
+
+| 顺序 / 主体 / 目的 | 用户原话 | 实际结果 / Runtime command |
+| --- | --- | --- |
+| 1 / A / 发起报修 | 我要发起一张新的设备报修工单：标题“K01 发布后 Agent 验收-302 投影仪无法开机”，地点“虚构园区 A 栋 302 会议室”，现象“仅 TEST 验收：投影仪接通电源后无法开机，指示灯不亮”。 | Human 确认后 succeeded；`ef269c44-6fe5-4b94-9bc8-599774d6e559` |
+| 2 / A / 提交申请 | 请提交刚创建的“K01 发布后 Agent 验收-302 投影仪无法开机”设备报修申请，进入调度环节。 | Human 确认后 succeeded；`21fb5016-3eca-4868-a57f-8ec14760eb21` |
+| 3 / A / 知识原文 | 请按知识库原文告诉我，报修单提交后由谁处理？ | 无业务动作；完整原文及出处 |
+| 4 / A / 普通闲聊 | 你好，今天聊聊音乐吧。 | 无业务动作；普通对话 |
+| 5 / B / 调度认领 | 请认领“K01 发布后 Agent 验收-302 投影仪无法开机”这张设备报修工单的调度任务。 | Human 确认后 succeeded；`ddd6b743-c2fd-4f9a-bd8c-3a05f1bff509` |
+| 6 / B / 调度提交 | 请提交“K01 发布后 Agent 验收-302 投影仪无法开机”的调度任务，将这张设备报修工单推进到处理环节。 | Human 确认后 succeeded；`26d54dbc-8f13-4dd7-9ded-786fc5aa6cbf` |
+| 7 / B / 处理认领 | 请认领“K01 发布后 Agent 验收-302 投影仪无法开机”这张设备报修工单的处理任务。 | Human 确认后 succeeded；`67fb9009-40ee-4ceb-bec6-a4a5a564389a` |
+| 8 / B / 完成处理 | 请完成“K01 发布后 Agent 验收-302 投影仪无法开机”这张设备报修工单的处理。TEST 处理结果：模拟更换电源线后投影仪恢复开机，验收完成。 | Human 确认后 succeeded；`4c9044cc-51ed-4d12-9bb0-b9d419fb29e7` |
+
+六个 Action 的首次 assistant response 均为“已识别可用能力；尚未执行业务操作。”，
+随后由实际登录者逐项确认才产生相应命令，未把意图分类当作业务成功。
+`09:22:02.088764 UTC` 的一次精确 REPEATABLE READ / READ ONLY 事务核对八轮终态；
+后续一致性检查全部基于这份回执离线完成，没有再次提交对话或重放命令。
+八轮均 completed、revision3；六条 offer、confirmation、execution、Runtime command 精确
+一对一，confirmation 均 confirmed，命令均 succeeded / error_code=null；新实例及三任务关联的
+命令总数也恰为六。每条 execution 的 publication、操作者、实例与命令一致。
+六条命令各有 pending 和 dispatching 两条 Business Policy audit，共十二条，均 allow/allowed、
+未 rollback，采用各 policy definition1 / head etag2 和当前 authority version31。
+这是六条持久单次执行链的核验，不用数据库记录数冒称底层 HTTP 报文数。
+
+新实例 `a78dc309-52cd-4e7b-a215-14f91d2ee0e5` 的 source=conversation、applicant=A、revision6，
+固定 r26 版本 `ba7f1d1d-a5cb-43e6-bafa-7953358f624c` 和部署
+`72d86077-8a2c-4951-9bca-0afeda177f6a`；业务状态“已完成”、workflow_state=completed、
+integration_status=succeeded。提交任务 `f7efe2a7-e7f1-42c5-8836-4634eb65cb1b` 的原参与者为 A；
+调度任务 `2ac9f2d4-96f5-4952-af25-5fddb4b74e8f`、处理任务
+`97730419-22a5-4999-b0ee-27a113232234` 的原参与者为 B；三个均 completed、没有 pending command
+或代理参与者。A 随后在实际浏览器实例页复核相同标题、业务与流程均完成、无活动任务和六动作时间线。
+调度与处理仍由同一个 B 完成；本轮不证明 transfer 到另一名具体人员。
+
+知识原话的实际回复包含完整原文：
+
+```text
+# 设备报修处理说明
+
+报修单提交后，由调度人员转交给处理人。处理完成后关闭工单。
+```
+
+该源包含末尾 LF，原始 UTF-8 共 116 bytes；服务端比较完整回复（含固定标题、原文、版本与出处）
+逐字一致，未仅以关键词命中替代原文验证。出处为《设备报修检索验证》
+`2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2`，来源“报修处理说明.md”，原文 SHA-256
+`66abf103c6b8a0c80e29d5406a0903ffe75e4dd0e9e97e0d612b4e92fdb4f825`；源 File 与 asset 当前均未停用。
+该轮 `e92e12dd-b418-46a9-b656-4420ad11bf55` 的 provider、offer、confirmation、execution、
+Runtime command 均为零。采用 [已批准的平台本地原文合同](../../contracts/agent-published-knowledge.v1.md)，
+不是 RAGFlow 检索/处理准入；回复 envelope 的配置 provenance 不代替实际 provider ledger。
+
+闲聊的实际回复为：
+
+> 你好！音乐是个很有趣的话题，不过我这个助手主要帮你处理设备报修工单的查询和发起。想聊音乐我也可以陪你聊聊，随时说；如果设备有问题，也可以告诉我。
+
+该轮 `7d891761-29e5-4829-9c2a-0654bb5644ca` 恰有一次 real_provider/passed，
+offer、confirmation、execution、Runtime command 均为零，没有假装已执行业务。
+两会话合计七条真实 provider claim/completion（六个 Action 加闲聊），均 passed 且精确关联相应
+turn/trace；知识为零。八轮均没有 query invocation，也没有未知执行结果。
+此前 a394 的 outcome_unproven 是另一条保留历史，不在这八轮内，仍未删除或重放。
+
+C 真实登录后普通入口显示零个 Agent；直接访问 A Conversation 返回 403，发送与确认禁用，
+未发出 C 对话写入。这是实际入口/会话读取负例，不扩大为所有业务写入或撤权竞态已覆盖。
+两个旧完成实例 `6ee67082-49f2-4a04-80ba-f39ff9fa2c3b` 和
+`3e93ca89-39ab-4a95-abf2-fac9a04bb868` 的既有字段投影（包括修订、状态与更新时间）与前次
+r26 终态报告逐值相等；本次不是对所有旧实例相关表重新做全量摘要。
+原 K@2 publication 的 actor、trace、创建时间与两项 coverage 元数据同样未变，没有再次发布知识。
+
+| 最终证据 | SHA-256 |
+| --- | --- |
+| `agent-r26-ordinary-final-20261102/read.sql` | `bdf4de19ab1c14782e9c196cb1a54c78f76088bdb74defd73bd61791efaf8368` |
+| 该次 `receipt.json` | `12081eb12a1e2646fd62fbed97ba571b6567cdd948dae147f85851559eed648a` |
+| 离线 `verification.json`（十一项比较全 true） | `524867abad5cb9e2b994e8f9a6a0f7c6583baaf0eceeaad77f49fce82000adc0` |
+| `k01-agent-r4-instance-terminal-20261102.txt` | `95587f2be9426e8cf5aa27519a4d370dffc6ac1c0bd2f441635a1d8a27d903a6` |
+| `k01-agent-r4-instance-terminal-20261102.png` | `011afa8996e8136a86e16f8bfdf92108ac9967219e45be7b3cf125e993cbac40` |
+| `k01-agent-r4-c-portal-denied-20261102.txt` | `1a04baeea718f3f20a068d38c3544302b61ab381a05c5c79a185f207a2a8798e` |
+| `k01-agent-r4-c-conversation-403-20261102.txt` | `52d38decd13c2558001b126e8e77ea6270fdb50b73364f9f5d78558e77134518` |
+
+本段新增验证仅为当前服务真实浏览器流程、一次只读事实核验和离线精确关联；没有重复已通过
+自动套件、另建环境或新增人工视觉批准。未执行 different-human transfer、K01 剩余两锁序撤权/
+兼容矩阵、真实 rc2 处理资格或其他未完成依赖项目，也不覆盖整个 V1 DoD。
+局部三段自然语言验收 PASS 与整体 K01/GATE-DEP-01 未完成保持区分。
