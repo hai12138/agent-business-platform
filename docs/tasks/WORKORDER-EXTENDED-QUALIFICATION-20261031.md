@@ -1536,7 +1536,8 @@ API worker 停止、API 端口关闭、Docker 原资源清单恢复、1669 个�
 独立复核确认本次三个容器、两个卷及一个网络已退出清单，原有资源集合完全一致；没有清理历史资源。
 551 个 Web 构建源与 24 项资产（含 manifest）摘要也匹配。此后独立重读 16 份页面观察仍零违规。
 
-本轮结果 **PASS_WITH_LIMITATIONS**：原 pytest 浏览器节点未运行，新截图人工视觉仍待回复；
+本轮结果 **PASS_WITH_LIMITATIONS**：原 pytest 浏览器节点未运行；记录当时新截图人工视觉待回复，
+后续三张指定截图已获批准，见下方 2026-11-02 人工确认记录；
 不能把单独的 CUA 路径改写为原测试节点通过。390px 实际 12 次 Tab 轨迹中 11 步位于 dialog，
 第 10 步 activeElement 为 BODY、`:focus` 为空，下一步回到 dialog。CUA 的只读 DOM 接口不支持
 `document.hasFocus`，因此没有直接验证原脚本关于浏览器失焦的断言，不能宣称完整焦点约束通过。
@@ -1558,3 +1559,22 @@ API worker 停止、API 端口关闭、Docker 原资源清单恢复、1669 个�
 准备 manifest 为 `4edf0e9805daf60f1bd26f71262f6f6f25997b982a4ef7c46c5e8eafeef4d6a5`，
 其 PREPARED_NOT_STARTED 保留原时点含义。本轮不重标历史 FAIL，不替代 manual 三账号、r26
 候选/发布/同 Agent 后继验收，也不完成 K01、真实 rc2 或 GATE-DEP-01。
+
+
+### 2026-11-02 — K03 三张指定截图人工视觉通过
+
+Human 对本轮请求明确回复“人工视觉通过”，覆盖以下三张既有截图的文字、布局和状态提示。
+图片来自 `k03-cua-owned-20261102-r1` 的真实独占 API/PostgreSQL/Flowable 验收，身份为合成；
+本次仅登记人工确认，不重新执行已通过的路径，不修改原运行回执或生成物。
+
+| 已批准截图 | SHA-256 |
+| --- | --- |
+| `role-policy-unknown-narrow-header.png` | `ad7db2e92e7ef4c95b0190543d093ceadad9702cd15aed8cf4247120482fd08e` |
+| `role-policy-readonly-recovery.png` | `cad260d2c04407bebb0452a3cd52ed446d9eae49a9a35b8feaee937b1a31c68c` |
+| `role-policy-reader-denied.png` | `6652c253659c606068517ab8cab887dca6613287b57d0125e81530e0d738a306` |
+
+原 `browser-result.json` 中 `human_visual_approval=false` 继续保留运行结束时的历史事实，
+本段是随后取得的 Human 证据，不通过覆盖旧 JSON 制造当时已批准的记录。
+K03 仍为 **PASS_WITH_LIMITATIONS**：原 pytest 浏览器节点及完整 `document.hasFocus` 断言未执行。
+此确认不覆盖其他截图、真实 manual 三账号、r26 候选/发布或同 Agent 后继验收；
+P/P1 仍是已批准而未应用，K01、RAGFlow 正式接入和 GATE-DEP-01 仍未完成。

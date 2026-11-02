@@ -41,7 +41,9 @@ Access transaction threadpool repair 821e96a passed its focused/owned integratio
 loaded in the established API copy. K03 checkpoint 07dd624 adds a separate owned CUA fixture:
 14 observations, four fault injections, real PG/worker/Flowable associations and exact cleanup
 passed with limitations. Its original pytest browser node and complete focus assertion were not
-executed; new screenshots await Human visual approval. See the active record for exact hashes.
+executed. Human approved the three exact K03 screenshots on 2026-11-02; that visual approval
+does not close those execution limitations or manual/r26/RAGFlow acceptance. See the active record
+for exact hashes.
 rc2 A–E/D1/F passed their recorded isolated checks. The Human also approved
 [workload/coverage G1–G3](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md)
 implementation and owned isolated validation on 2026-11-01. Actual issuer/network/engine and
