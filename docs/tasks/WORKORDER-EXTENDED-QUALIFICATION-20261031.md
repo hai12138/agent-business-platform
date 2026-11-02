@@ -985,3 +985,109 @@ Private source manifest SHA-256:
 focused JUnit SHA:
 `52ce8c80394ac2ced0c7121ab9130a168edc0e02f4a3b8ca2b571a061808ee0c`.
 No API, schema, permission, Figma file or dependency was changed by this UI implementation.
+
+
+## Manual binding activation and disabled TEST identities — 2026-11-02
+
+Human visually approved the five manual-binding screenshots covering success, unknown/404
+at narrow width, denied footer, verified match and conflict. The earlier synthetic browser
+record remains unchanged with its then-pending visual status; a separate Human-acceptance
+receipt supersedes only that status, not the distinction between synthetic and real operations.
+
+The four production Web files from checkpoint 1fbe981 were synchronized and read back exactly.
+The existing protected overlays remained unchanged; no API restart occurred. The real identity
+mapping page loaded the new entry with the existing administrator binding preserved. Empty
+subject kept confirmation disabled; no binding write was submitted during this readback.
+Overlay receipt SHA-256: 2f5affef5228e0d55ce205a3d233772e93c8e61ca861b113cc60ff78a9559ac8.
+
+The existing local-bootstrap management session recovered the Users page through Try again.
+Normal UI inspection found only the six expected default/composite/account roles and no
+administrative inheritance; default groups were empty. The complete user list had no proposed
+name collision. Under the approved creation-order supplement, these credential-free accounts
+were created and immediately disabled, with each exact returned ID verified before the next:
+
+| Account | Keycloak User ID | Observed state |
+| --- | --- | --- |
+| test-workorder-applicant-20261031 | b9ec4aca-8bef-400d-9cc0-4e87836e2e00 | Disabled |
+| test-workorder-handler-20261031 | c8fe2293-d437-4900-860f-179b9cdca787 | Disabled |
+| test-workorder-denied-20261031 | 7f049168-0390-4564-bf64-f12a7ec60b6f | Disabled |
+
+No Platform Human, identity binding, assignment or grant has yet been created for these accounts.
+The business session subsequently expired and awaits normal login. The usable existing management
+session does not establish a new independent login or temporary-administrator cleanup. No recovery
+script was repeated. Three-user acceptance, K01 and GATE-DEP-01 remain incomplete.
+
+## F4 startup diagnosis and resource-bounded attempts v6–v8 — 2026-11-02
+
+V6 added only finite startup diagnostics to the previously reviewed harness. The same native
+commands and limits were retained. Thirty-two pure tests, focused lint/format, seven Python
+syntax checks and ten native/one affinity shell syntax checks passed. Its one actual attempt
+passed capacity, then failed before MySQL readiness. The exact new MySQL container reported
+OOMKilled=true; bounded memory.events gave max56, oom1 and oom_kill1. Docker-exec client exit1
+is not a separate proof of server exit. The empty bounded MySQL error-code collection does not
+prove an absence of errors and does not retrospectively diagnose v5. Only owner and MySQL were
+created; both exact resources were removed. No rc2 role or provider call ran. V6 manifest:
+`bbfac5a09285c6f80deca2a4ba0f513362cbc288aa398012213d3a2ef21a58eb`.
+
+V7 increased only MySQL memory and equal memory+swap from384 to512 MiB, bringing the planned
+peak to2432 MiB. Thirty-two pure tests and focused preparation checks passed. Its one fresh
+attempt passed capacity with1033.96765 MiB nominal margin, then again reported OOMKilled=true,
+Docker-exec client exit137 and unavailable detailed classification. V6 counters were not reused.
+Both exact new resources were removed; no rc2 role or provider call ran. All16 frozen inputs
+were unchanged. V7 manifest:
+`040fb364bb5aca4d28cb83b4dd79a4311f960f75b1e424f7068f90dc0a7ee909`.
+Both startup outcomes have the same safe-field SHA-256 because their fields are identical:
+`8295ced59dcfc2cd424a953530b4082daf02005588989668384e70e578a64ba2`;
+independent observations/diagnostics/cleanup receipts remain separately retained.
+
+Fixed MySQL source at commit89e1c722476deebc3ddc8675e779869f6da654c0 supports the v8 additions
+`--innodb-redo-log-capacity=33554432 --innodb-log-buffer-size=8388608`. These change only
+capacities; initialization, redo/flush behavior, timezone loading and all other native options
+remain unchanged. The76 MiB nominal configuration difference is not measured RSS savings or a
+sufficiency guarantee. Thirty-four pure tests, focused lint/format and syntax checks passed;
+root review verified all16 hashes and the exact two-option profile diff. The five runtime,
+diagnostic and protocol modules remained byte-identical to v7. MySQL512 MiB, peak2432 MiB,
+90-second readiness and1024 MiB fresh nominal reserve remained unchanged. V8 manifest:
+`6a38227dc08df8bbc90b48199450605a5979d49f224d144ba1ea618e9f1a3120`.
+
+V8's one fresh actual attempt refused before create:17 existing running containers left
+1062781739 bytes (about1013.55 MiB) nominal margin, below the unchanged threshold. Zero resources
+were created; cleanup is empty/complete, engine execution and real provider calls are zero.
+Capacity receipt SHA:47f8d2f8f9d0f52a2642c847502ee1a10c933fad1f61672337efd8b9c8cbad7e.
+Outcome SHA:964f4430e8e6da449e891a6ce49246ed5738fff98d09a930b7120be222fbdc11.
+All16 inputs remained unchanged. This does not test the new options' startup sufficiency.
+No existing service was stopped, guard lowered, retained SQL applied or dependency admitted.
+All prior failures and68 High/Critical findings remain; F4 approval is only the bounded experiment.
+
+
+### Subsequent normal login and real identity binding
+
+After explicit Human login authorization, the business administrator signed in normally and
+returned as the same stable actor. The three normal Human-create commands and three manual
+binding commands each returned their own exact IDs. Each binding showed a matching success
+receipt and one enabled row on its authorized GET readback:
+
+| Purpose | Platform Human ID | Identity Binding ID |
+| --- | --- | --- |
+| applicant | ffb985cb-3410-42f6-bfed-8442a9bd2cce | 7c437535-126c-4976-b1ca-fc128c18e652 |
+| handler | 0a1c67b3-8cdd-4b41-bede-8d9f730dff81 | 24e42c7a-8165-4010-bbfe-968856f12178 |
+| denied | 29bf799d-df57-40bb-8da3-132bb8303858 | 749b1fef-39ab-4651-8cda-52868aff9141 |
+
+All use the enabled existing provider85f04fa7-27ba-4db7-b79f-ffd714bae96d and the exact Keycloak
+subjects in the preceding table, with the manual-realm localhost issuer. No username-to-sub
+inference or machine-trusted candidate claim was used. The Human records are enabled as returned
+by the existing create API; the corresponding Keycloak accounts remain disabled and credential-free,
+so no new account could log in. No assignment, policy or privilege was added. Three matching
+production-page screenshots are retained; this is real binding evidence, not synthetic UI evidence.
+Private binding receipt SHA:c05287852e0623f90723b8582dc75f8f86651a29032a2d20bfd9d5ec176b56d1.
+
+All three normal Credentials pages showed No credentials. Their blank Set password dialogs were
+prepared for Human entry/confirmation/submission under the browser handoff rule and approved
+account plan. Password creation, enablement, normal three-user login and pre-grant negative tests
+remain pending. No password or token is retained in task evidence.
+
+Independent read-only review confirmed v8's single pre-create capacity failure and unchanged
+16 inputs. Its10.45235 MiB point-in-time mathematical deficit is not a sufficient enlargement
+recommendation or a measured working-set guarantee. Further actual F4 execution waits for a
+meaningful environment-capacity improvement; there is no repeated polling/run to obtain a lucky
+pass, lowered threshold or unapproved interruption of existing services.

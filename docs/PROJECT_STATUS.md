@@ -508,3 +508,22 @@ remain recorded. Diagnosis continues; no provider call, dependency admission or 
 installation occurred. Manual-binding code/review is in progress; browser/Human acceptance is
 pending. Business-platform admin reading is restored, while the Keycloak Users action requested
 fresh authentication. No three-account K01 identity/binding/grant has been created.
+
+
+### 2026-11-02 identity preparation and F4 startup limits
+
+Manual-binding checkpoint1fbe981 passed119 focused tests, synthetic browser verification and
+Human approval of five screenshots. Its four production Web files are synchronized and read back
+in TEST without an API restart or binding write. The existing original-admin management session
+is usable again. The three approved Keycloak accounts now exist and were immediately disabled;
+their three Platform Humans and exact manual identity bindings subsequently returned matching
+success receipts and unique enabled GET rows after normal business-admin login. No assignment,
+grant or new credential has been added. Keycloak accounts remain disabled; Human password setup,
+normal three-user login, independent original-admin login and temporary-admin cleanup remain
+pending. Recovery is not repeated. Exact IDs and evidence are in the active task.
+
+F4 v6 and v7 bounded diagnostics confirmed MySQL OOM before rc2 started, with all exact new support
+resources removed. Reviewed v8 adds only two supported MySQL capacity options;34 pure preparation
+tests pass, but its fresh capacity check refused before creation at1013.55 MiB nominal margin,
+below the unchanged1024 MiB threshold. No actual rc2 execution, provider call, retained SQL or
+dependency admission follows. Earlier failures remain recorded. K01 and GATE-DEP-01 remain open.
