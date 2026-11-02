@@ -1149,3 +1149,196 @@ and zero historical assignment/policy counts; no SQL write, assignment or grant 
 Three normal-page screenshots and a private receipt are retained; receipt SHA-256:219c9117c5938186074c67718d70f5f426a228d4104358d10817d876a26071aa.
 Existing role objects/members/policies were not edited. New credentials and three-user login
 remain pending. These are empty catalog objects, not proof of runtime authority or K01 completion.
+
+
+### Same-Business role requirement bindings r15–r17
+
+Normal Designer role selection separately replaced Submit, Dispatch and Handle requirement
+bindings with the three approved new role IDs. Each one-confirm command returned a saved next
+revision and the selected role. The current Draft is r17; a read-only transaction compared it
+with r14 and proved every top-level field outside bindings equal. There are still five needs
+and five bindings; both knowledge references remain the original asset at revision2. Latest
+Frozen revision remains14. Runtime candidate/target scopes and capabilities are not yet changed.
+No new freeze, deployment, publication, grant or Analyst request occurred.
+Private binding receipt SHA:8fcb9a2c5b38f14376b714de142dec46a8c049489b39736c1f06d14584560d5c; four normal-page screenshots retained.
+
+### Thirty-node S1 evidence reconciliation
+
+The30 previously mixed-run nodes with missing contemporaneous dependency manifests now have a
+new, exact independently owned PostgreSQL run:30 PASS,0 failures/errors/skips in19.68s. The
+selection contains five access-application,13 access-guard,three migration,six runtime-input and
+three runtime-start-association nodes. It does not repeat the139 previously closed witnesses.
+The fixed ARM64 image, exact new UUID,localhost55433,tmpfs and512MiB/oneCPU limits were reviewed
+before the single attempt.596 input hashes match before/after;131 actually loaded local modules
+are locked with no unlisted module. The only new container was removed with exact-ID absence
+evidence; all17 historical containers were untouched. Root independently checked JUnit, hashes,
+module inventory and the PASS/cleanup receipts.
+
+Manifest SHA:779acd3f86b26a646d53e0a76a3ffb9b8a7e6cd5f2b0b5bdfe8a82ffeae1baad.
+JUnit SHA:d7d36e7b63d9514f70df7130c1423a0d1b5365b6f7a6191eca19580e6a22fdd1.
+Loaded module report:d7294c76377377bc7040e6eb06b6d4fe86c1c6a00c1f46abe2abaff55d0f96d6.
+Outcome:355775fe3428a6561e298584720fc73639e1ba312f8961e37f579a46551b6dea.
+Cleanup:f05d9a76a4f6c9bb64e0157d7e0d8d9d882c9283e7fda3fca464cb0746431c1a.
+
+Preparation10 pure safety checks and focused lint/format passed. The original broad and mixed
+S1 FAIL records remain unchanged; this scoped reconciliation is not a full-repository PASS,
+K01 completion, a DSH paused-suite retry or dependency admission.
+
+### U/N implementation, independent review and bounded verification — 2026-11-02
+
+The approved U editor now expresses the bounded Business/task actions through the existing
+complete-set policy PUT, preserving every old rule, deny and scope. Its unknown-write journal
+retains only the stable Human, role, base version and proposed-set digest with a schema tag;
+recovery requires the exact next version and complete matching set. N edits only existing
+node candidate/target role IDs through the two existing typed operations, preserving all other
+definition fields and independently reviewing the workflow artifact revision increase. Existing
+unconfirmed requirements block this path rather than being silently confirmed.
+
+Independent review closed two N recovery defects: an older response may clear only its exact
+pending record, and each explicit proposal has a unique request UUID in the existing interview
+statement. An older identical pending/rejected proposal cannot resolve a newer unknown request.
+U also has exact pending-record comparison and a delayed-response regression. The final reviewed
+source manifests match all 10 U and 11 N files:
+
+- U final-v4: `0f0c8154ea39165bf9c30c3d74fc143ca2dce649b68629ff49cbfd940971c365`.
+- N review-fixed: `bcc00a251d94fd7aa7afdfc19343011d2b5815a3e7f89722af1b43e108fa4a5f`.
+
+The first full Web test run was **3946 PASS / 2 FAIL** (3948 total, zero errors/skips), not a full
+PASS. Both failures were existing RoleDisplay cases: the new synchronous pending lookup rejected
+a preview role during rendering. A one-line API/Business-role guard plus a regression fixed that
+display path; the real load/write guards and the original RoleDisplay assertions remain. The
+affected U + RoleDisplay group then passed **140/140**, with Web typecheck, lint and build passing.
+The separately checked standalone U fixture initially failed strict TypeScript on an asserted
+Object.fromEntries result; a typed Sample factory and explicit four-case Record fixed it, with
+standalone strict typecheck and lint passing. The fixture-only repair did not change production
+or test source. N passed **94 focused tests**, Web typecheck, focused lint, standalone fixture
+strict typecheck, production build and the existing backend strict DTO/deterministic-provider
+check without database or network access. The original full-run failure is retained; the full
+suite was not repeated after these repairs. The 20 protected files and N's frozen source hashes
+remained unchanged during the U repair.
+
+Root then exercised the production editors and clients against closed synthetic HTTP fixtures
+in the browser; these are not retained TEST grants or real Business mutations:
+
+- U: successful save; response loss followed by full-page reload; policy GET 404, 403 and a later
+  matching set all kept the original unknown lock. Exact version 8 recovery resolved it while
+  the original policy PUT count remained **1**.
+- N: ordinary proposal/independent confirmation completed with **1 proposal POST / 1 confirmation
+  POST**. In the response-loss sample, reload with proposal GET 404 or an empty list, including
+  same-Human renewal, did not unlock or resend. Reading the exact same proposal allowed the
+  separate confirmation; its lost receipt stayed locked through reload/404 and resolved only
+  on exact readback, still **1 proposal POST / 1 confirmation POST**.
+- The actual 390px role-editor and footer observations cover the narrow layout. The file named
+  `k01-n-404-unknown-390-20261102.png` is actually a desktop observation and is **not** counted as
+  narrow-screen evidence. The valid narrow observations are `k01-n-role-editor-390-20261102.png`
+  and `k01-n-role-editor-footer-390-20261102.png`.
+
+Human explicitly approved this round's five selected screenshots as visually acceptable. Browser
+coverage above is bounded: write 403/409, actor changes and role/permission revocation are covered
+by automated tests at this point, not claimed as additional browser cases. No blanket claim that
+all synthetic failure modes were exercised in the browser is made.
+
+### Two empty Platform Role objects
+
+Normal management UI read back the following approved Platform Roles, each showing zero
+members and zero matrix permissions. No assignment or grant was made. This is UI evidence only,
+not comprehensive SQL verification of every possible policy row.
+
+| Purpose | Code | Platform Role ID |
+| --- | --- | --- |
+| policy manager | `k01-workorder-policy-manager-20261031` | `6d634fcb-50ce-4d8c-8e99-b60df8cf29c4` |
+| source reader | `k01-workorder-source-reader-20261031` | `b298c0af-0147-45c0-ace3-bb349e6f06b7` |
+
+These scoped results do not close K01 or GATE-DEP-01, qualify rc2, install retained TEST proposals,
+or repeat/replace the already passed original Business/Agent natural-language path. Real U/N
+Business mutation, exact grants, three-user positive/negative runtime acceptance and the later
+same-Business/Agent publication remain separate next steps. No backend/schema/catalog change,
+Analyst request, PRODUCTION action or historical FAIL reinterpretation follows from this record.
+
+
+### U/N checkpoint, scoped Web synchronization and real Draft revisions — 2026-11-02
+
+Local checkpoint `44400a3c442d6e40c737b486382f1519173b8f82` contains the reviewed 21 Web
+files on `codex/workorder-publish-20261031`: nine production files and twelve tests/fixtures.
+The full staged diff was independently read; its exact name set and all 21 staged blob hashes
+matched the final U10/N11 manifests above. The cached binary diff SHA was
+`f25ec3c96ce651c90a3520955ee6a07f05af7af115a7b434e098eea1a27a35e0`.
+No documentation, protected dirty files, generated evidence, dependency directory or credentials
+were included. No push or release/v1 merge occurred.
+
+The nine production paths under `apps/web/src/` are:
+
+| Group | Files |
+| --- | --- |
+| U policy input and unknown recovery | `data/business-role-policy.ts`, `data/business-role-policy-pending.ts`, `features/BusinessRoleCapabilityGrant.tsx`, `ui/product-policy.ts` |
+| N typed authoring and existing Designer entry | `data/business-modeling-contract.ts`, `data/runtime-role-authoring.ts`, `features/runtime-role-authoring-controller.ts`, `features/RuntimeRoleEditor.tsx`, `features/BusinessDetailWorkspace.tsx` |
+
+Only these nine files were synchronized to the existing running Web copy. The reviewed plan SHA
+is `e03e77271ca7c068381f09c2421054d6f5d0c386a8703ba40001b852d27c0ad2`; the application receipt SHA
+is `ac3833b78ec8163c73e247440fa29e9937ed9bbd98c85ffda6610fb4a001b758`. The receipt records all
+nine resulting hashes and preservation of protected runtime files. The Designer update used four
+exact edits; the existing Business/Knowledge one-off overlays remained unchanged. Tests/fixtures
+were excluded, with no API operation, API restart or dependency change. The sync receipt itself
+required subsequent browser verification; it is not a browser PASS by itself.
+
+The real browser then used the existing Designer to propose, review and independently confirm
+the two approved runtime-role changes on Business `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e`:
+
+| Accepted revision | Exact change | Workflow artifact revision | Confirmation trace |
+| --- | --- | --- | --- |
+| 18 | Dispatch assignment role becomes `1f8dd685-5159-4906-bb59-251fb6f1b2b9`; its existing transfer target role becomes `aaa9145b-cebc-41c5-917f-f7018ecd4120` | 1 → 2 | `fe60d5e0-b34c-4801-a3cb-e14c4fe01ddc` |
+| 19 | Handle assignment and its existing transfer target scope both use `aaa9145b-cebc-41c5-917f-f7018ecd4120` | 2 → 3 | `c07357ab-55fc-4ace-901a-d0ad023a6074` |
+
+Both accepted revisions retain the original management actor
+`fc3ba580-daed-46bb-aa23-47da8d49af98`. The real Handle readback screenshot is
+`k01-real-handle-runtime-r19-20261102.png`; the Dispatch revision 18 browser observation is retained
+separately. These are actual Draft mutations, not the earlier synthetic fixture samples, and do not
+create assignments or grants.
+
+A narrow read-only, repeatable-read SQL observation independently confirmed current Draft 19
+equals its stored revision; revision 18 and 19 each equal their predecessor with exactly the listed
+role-ID substitutions and workflow revision increase. All other top-level content, all other
+workflow content and all remaining runtime fields are unchanged. Requirements, bindings,
+knowledge references and the seven capability declarations remain identical to revision 17;
+each observed revision has five requirements, five bindings and seven capabilities. The latest
+Frozen revision remains 14. Evidence SHA:
+`f04af7c4e51e0349d54549d728df66f6fa5a494f3e522478aede64937c9571fd`.
+The first private SELECT failed without an observation; a JSONB-expression parentheses correction
+was followed by one successful bounded read. The failed query/receipt is preserved, no polling
+was used, and neither query performed DDL/DML or changed the runtime.
+
+### Transfer meaning and remaining independent-policy work
+
+[CR-S3-002 Option A](CR-S3-002-human-task-lifecycle.md) defines Transfer as replacement of the
+current assignee within the same task. `runtime/task_lifecycle.py` rejects `target == actor` and
+implements transfer as an assignment effect, not task completion. Current target eligibility also
+requires an enabled, fact-complete Human, the current node's bound Role, its declared target scope
+and a permitted completion-family action for that node. A Handle-role reference in Dispatch's
+target scope does not make Transfer a cross-node route. The [workflow contract](../../contracts/workflow-runtime.v1.md)
+instead advances declared paths through completion-family actions and their explicit outcomes.
+
+Under the approved [three-account plan](CR-K01-TEST-ACCOUNTS-20261031.md) and
+[R/U/N supplement](CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-20261102.md), applicant A and the combined
+dispatcher/handler B are two positive-test Humans; C remains the independent denied subject.
+B may submit Dispatch and subsequently claim Handle, subject to all current grants and state
+checks, but B cannot transfer the current task to B. The approved runtime grant list does not add
+`human_task/transfer`. These changes therefore do not prove a successful different-Human transfer
+or close the original `target_human_not_eligible` observation as a fixed runtime defect. No fourth
+account, broader grant or relaxed lifecycle rule is introduced.
+
+[CLOSE-3 C](CR-K01-CLOSE3-ACCEPTANCE-20261031.md) still requires the seven capabilities to consume
+independent Business Permission Policy exact versions. Merely changing inline `any_of_roles` in
+the existing capability editor would not establish that evidence. The existing Business Policy
+panel supports disabled definition creation, separate enable confirmation and explicit capability
+selection through `BusinessPolicySelection`; its typed `set_capabilities` proposal replaces the
+inline requirement with the exact `authorization` reference. This follows
+[Blueprint v4's approved policy-reference branch](../../contracts/business-modeling.v4.md) and
+the [Business Permission Policy contract](../../contracts/business-permission-policy.v1.md).
+
+At this observation, the five exact TEST `business_policy_management` grants for management actor
+M are being prepared in the normal UI and have **not been submitted**. New policy creation,
+capability policy-reference confirmation, the next freeze/publication and the same Agent's
+successor remain pending. Frozen revision 14, its seven published capabilities, the original
+Agent version and all old instances remain in place. This record does not repeat the passed
+natural-language path or claim K01/GATE-DEP-01 completion. No passed check was rerun for this
+documentation update.
