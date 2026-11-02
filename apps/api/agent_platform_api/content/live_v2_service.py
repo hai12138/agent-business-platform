@@ -276,7 +276,7 @@ class LiveV2Service(LivePublicationService):
             if isinstance(value.body, (PreparePublication, PublishReport)):
                 return super().receipt(asset, key, actor, trace)
             self.live._authorize(asset, value.body.generation_id, actor, trace)
-            result = self.repository.publication_outcome(value.id)
+            result = self.repository.effective_publication_outcome(value)
             return result or self._receipt(value).model_copy(
                 update={
                     "status": "pending_verification"

@@ -138,6 +138,27 @@ verifiable is a terminal blocked verification command; a later explicit read-onl
 may be requested, without replaying processing or embedding. There is no background engine completion polling. Bounded GET recovery of the original command receipt remains allowed and never triggers `verify_process` or replays a command.
 
 
+### Proven process entry failure
+
+A narrowly qualified read-only recovery applies only to an exact `/2` `process` command with
+its unique claim and retained `pending_verification/live_dispatch_unknown/null` result.
+That result is final evidence that its worker has ended; it is not an invitation to launch again.
+The current authorized receipt reader and cross-protocol pending guard use the same proof:
+validate the command/receipt identities and canonical digest, its exact confirmed document
+consent, and absence of its deterministic register/queue/claim keys, qualification admission
+and engine operation, and consent/policy-linked broker admission. All checks share the platform
+security transaction. Missing schema, failed reads, mismatched facts or any partial committed
+entry preserve the unknown lock. This does not infer no-effect from absent remote documents.
+
+The process protocol commits its entire entry transaction before any external dispatch. These
+command-specific immutable facts therefore prove an ended worker never reached dispatch, even
+when a later explicit command has entered the same generation. The reader may project the
+existing `blocked/live_execution_unavailable/null` response; the original stored result and
+its history remain unchanged. GET performs no dispatch or write. Only a newly confirmed command
+with a new key and fresh current authority/budget may proceed. Other operations, accepted workers,
+external unknowns and legacy protocol commands cannot use this proof.
+
+
 ## Explicit TEST security acceptance display — 2026-11-02
 
 The Human-approved TEST exception adds optional `security_acceptance` only to capabilities.

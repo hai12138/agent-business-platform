@@ -9,6 +9,7 @@ from agent_platform_api.content.live_contracts import LiveCommandReceipt, LiveCo
 from agent_platform_api.content.live_domain import LivePublication
 
 from .connection import platform_connection
+from .content_live_process_recovery import process_entry_not_committed
 from .content_live_repository import PostgresLiveContentRepository
 
 
@@ -164,12 +165,15 @@ class PostgresLiveCommandRepository(PostgresLiveContentRepository):
                 ).fetchone()
                 if exists == (None,):
                     continue
-                row = c.execute(
-                    "SELECT 1 FROM platform_content." + command
+                rows = c.execute(
+                    "SELECT c.id FROM platform_content." + command
                     + " c LEFT JOIN platform_content." + result
                     + " r ON r.command_id=c.id WHERE c.asset_id=%s AND c.actor_id=%s AND "
-                    "(r.command_id IS NULL OR r.payload->>'status'='pending_verification') LIMIT 1",
+                    "(r.command_id IS NULL OR r.payload->>'status'='pending_verification')",
                     (asset, actor),
-                ).fetchone()
-                if row is not None:
-                    raise ContentError("live_pending_command")
+                ).fetchall()
+                for row in rows:
+                    if command != "live_publication_command" or not process_entry_not_committed(
+                        self.dsn, row[0], asset, actor
+                    ):
+                        raise ContentError("live_pending_command")

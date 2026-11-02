@@ -17,6 +17,7 @@ from agent_platform_api.content.live_publication_domain import (
 
 from .connection import platform_connection
 from .content_live_command_repository import PostgresLiveCommandRepository
+from .content_live_process_recovery import process_entry_not_committed
 
 
 class PostgresPublicationRepository(PostgresLiveCommandRepository):
@@ -182,6 +183,18 @@ class PostgresPublicationRepository(PostgresLiveCommandRepository):
                 (identity,),
             ).fetchone()
         return PublicationReceipt.model_validate(row[0]) if row else None
+
+    def effective_publication_outcome(self, value: PublicationCommand) -> PublicationReceipt | None:
+        """Project proven pre-dispatch failure without changing the retained result."""
+        with platform_connection(self.dsn):
+            result = self.publication_outcome(value.id)
+            if result is not None and process_entry_not_committed(
+                self.dsn, value.id, value.asset_id, value.actor_id
+            ):
+                return result.model_copy(
+                    update={"status": "blocked", "diagnostic_code": "live_execution_unavailable"}
+                )
+            return result
 
     def save_publication_outcome(
         self, value: PublicationCommand, receipt: PublicationReceipt
