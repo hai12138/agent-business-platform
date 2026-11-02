@@ -1,14 +1,14 @@
 """G3 additive finite /2 surface. No request or default app can install a trusted issuer."""
 
 from collections.abc import Callable, Coroutine
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -16,10 +16,12 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.capability.models import ContractModel
 from agent_platform_api.content_provider.domain import BrokerError
 from agent_platform_api.content_provider.g_domain import BudgetOffer
+from agent_platform_api.content_provider.security_waiver import SecurityCheck
 
 from .api import Actor, Service
 from .domain import ContentError
 from .live_contracts import Blocker, RetrieveLive
+from .live_domain import LiveQualification
 from .live_publication import LivePublicationService
 from .live_publication_domain import (
     PreparePublication,
@@ -44,6 +46,61 @@ V2Blocker = (
 )
 
 
+class SecurityAcceptance(ContractModel):
+    environment: Literal["TEST"] = "TEST"
+    disposition: Literal["accepted_test_only"] = "accepted_test_only"
+    finding_status: Literal["OPEN"] = "OPEN"
+    open_findings: int = Field(ge=1, le=10000, strict=True)
+    decision_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    waived_checks: tuple[SecurityCheck, ...] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def closed_acceptance(self) -> Self:
+        if (
+            self.decision_digest == self.scan_digest
+            or len(set(self.waived_checks)) != len(self.waived_checks)
+            or "no_unresolved_security_gate" not in self.waived_checks
+        ):
+            raise ValueError("invalid_security_acceptance")
+        return self
+
+
+def _security_acceptance(
+    qualification: LiveQualification,
+    *,
+    asset: UUID,
+    generation: UUID,
+    revision: int,
+    source_digest: str,
+) -> SecurityAcceptance | None:
+    material = qualification.material
+    if (
+        material.asset_id,
+        material.generation_id,
+        material.source_revision,
+        material.source_digest,
+    ) != (asset, generation, revision, source_digest):
+        raise ContentError("live_qualification_unavailable")
+    waiver = material.security_waiver
+    if waiver is None:
+        return None
+    # A publication qualification belongs to its publisher, while this exact retained
+    # material carries the producer's acceptance. Display does not transfer either role.
+    waiver.require_scope(
+        actor_id=waiver.actor_id,
+        asset_id=asset,
+        generation_id=generation,
+        source_digest=source_digest,
+        configuration_digest=material.configuration_digest,
+        engine_instance=waiver.engine_instance,
+        engine_artifact=material.profile.reference(),
+    )
+    return SecurityAcceptance.model_validate(
+        {name: getattr(waiver, name) for name in SecurityAcceptance.model_fields}
+    )
+
+
 class LiveCapabilitiesV2(ContractModel):
     schema_version: Literal["content-live/2"] = "content-live/2"
     asset_id: UUID
@@ -58,6 +115,14 @@ class LiveCapabilitiesV2(ContractModel):
     publish_allowed: bool
     blockers: tuple[V2Blocker, ...]
     current_publication: PublicationSummaryV2 | None
+    security_acceptance: SecurityAcceptance | None = None
+
+    @model_serializer(mode="wrap")
+    def unchanged_legacy_shape(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.security_acceptance is None:
+            data.pop("security_acceptance", None)
+        return data
 
 
 class LiveV2Route(APIRoute):
@@ -131,6 +196,8 @@ def capabilities(
         base = service.commands.capabilities(asset_id, actor, trace)
         blockers: list[V2Blocker] = list(base.blockers)
         summary = None
+        security = None
+        publication_security_checked = False
         if base.current_publication is not None:
             report = service.repository.publication_report(base.current_publication.id)
             summary = PublicationSummaryV2(
@@ -138,6 +205,26 @@ def capabilities(
                 report_id=report[0] if report else None,
                 report_digest=report[1] if report else None,
             )
+            publication = service.repository.current_publication(asset_id, current.revision)
+            if (
+                publication is None
+                or publication.id != base.current_publication.id
+                or publication.asset_id != asset_id
+                or publication.source_revision != current.revision
+                or publication.generation_id != base.current_publication.generation_id
+                or publication.source_digest != base.current_publication.source_digest
+                or base.generation_id not in (None, publication.generation_id)
+            ):
+                raise ContentError("live_publication_unavailable")
+            qualification = service.repository.qualification_history(publication.qualification)
+            security = _security_acceptance(
+                qualification,
+                asset=asset_id,
+                generation=publication.generation_id,
+                revision=publication.source_revision,
+                source_digest=publication.source_digest,
+            )
+            publication_security_checked = True
         prepare = base.publish_allowed
         if prepare and base.generation_id is not None:
             try:
@@ -155,6 +242,17 @@ def capabilities(
             except (ContentError, AccessDeniedError, BrokerError):
                 prepare = False
                 blockers.append("live_validation_unavailable")
+            else:
+                prepared_security = _security_acceptance(
+                    qualification,
+                    asset=asset_id,
+                    generation=record.id,
+                    revision=record.source_revision,
+                    source_digest=record.source_digest,
+                )
+                if publication_security_checked and security != prepared_security:
+                    raise ContentError("live_security_acceptance_mismatch")
+                security = prepared_security
         try:
             service.repository.require_no_pending(asset_id, actor.id)
         except ContentError:
@@ -185,6 +283,7 @@ def capabilities(
             publish_allowed=prepare,
             blockers=tuple(dict.fromkeys(blockers)),
             current_publication=summary,
+            security_acceptance=security,
         )
 
 

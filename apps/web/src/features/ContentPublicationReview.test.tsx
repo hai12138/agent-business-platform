@@ -121,3 +121,21 @@ it('connects mixed-source fidelity labels to each option and selected original q
  expect(text(selected[1])).toContain('来源 1 · 映射验证');expect(text(selected[1])).toContain(mappedReport.quotes[0].text);
  expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);expect(post).not.toHaveBeenCalled();
 });
+
+
+const securityAcceptance={environment:'TEST' as const,disposition:'accepted_test_only' as const,finding_status:'OPEN' as const,open_findings:68,decision_digest:'a'.repeat(64),scan_digest:'b'.repeat(64),waived_checks:['no_unresolved_security_gate' as const]};
+it('shows TEST acceptance with OPEN findings beside the report and in the existing publish dialog without auto-confirming',async()=>{
+ vi.mocked(service.capabilities).mockResolvedValue({...caps,security_acceptance:securityAcceptance});vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit');await mount();
+ expect(text(view())).toContain('TEST 安全豁免');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain('OPEN');
+ expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);confirmCoverage();click(view(),'发布已确认的知识版本');
+ const modal=elements(view()).find(e=>e.props.title==='确认知识版本发布');expect(modal?.props.open).toBe(true);expect(text(modal)).toContain('TEST 安全豁免');expect(post).not.toHaveBeenCalled();
+});
+it('retains the recorded acceptance on an already published revision without claiming current qualification',async()=>{
+ vi.mocked(service.capabilities).mockResolvedValue({...caps,publish_allowed:false,prepare_publication_allowed:false,current_publication:{id:key,asset_id:asset,source_revision:3,generation_id:generation,source_digest:report.source_digest,report_id:report.id,report_digest:report.digest},security_acceptance:securityAcceptance});await mount();
+ expect(text(view())).toContain('已有正式发布记录');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain('不代表当前运行资格');
+});
+it('does not invent acceptance for legacy capabilities or retain it after authority changes',async()=>{
+ await mount();expect(text(view())).not.toContain('TEST 安全豁免');
+ vi.mocked(service.capabilities).mockResolvedValue({...caps,security_acceptance:securityAcceptance});click(view(),'刷新检索与发布条件');await flush();expect(text(view())).toContain('TEST 安全豁免');
+ vi.mocked(service.capabilities).mockRejectedValue(new Error('403'));click(view(),'刷新检索与发布条件');await flush();expect(text(view())).not.toContain('TEST 安全豁免');
+});

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.content.configuration import ExactConfigurationReference
 from agent_platform_api.content.domain import ContentError, digest
 from agent_platform_api.content.live_domain import (
     EngineMapping,
@@ -70,6 +71,20 @@ class PostgresLiveContentRepository(PostgresConfiguredProcessingRepository):
         if row is None:
             raise ContentError("live_qualification_unavailable")
         return LiveQualification.model_validate(row[0])
+
+    def qualification_history(self, reference: ExactConfigurationReference) -> LiveQualification:
+        """Exact historical display only; never replaces current execution qualification()."""
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                "SELECT digest,payload FROM platform_content.live_qualification WHERE id=%s",
+                (reference.id,),
+            ).fetchone()
+        if row is None or digest(row[1]) != row[0]:
+            raise ContentError("live_qualification_unavailable")
+        record = LiveQualification.model_validate(row[1])
+        if record.reference() != reference or record.id != reference.id:
+            raise ContentError("live_qualification_unavailable")
+        return record
 
     def revoke(self, identity: UUID, actor: UUID, trace: UUID, reason: str) -> None:
         # Trusted issuer/admin seam only; no public route or implicit account authority.

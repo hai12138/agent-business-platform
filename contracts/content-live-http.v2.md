@@ -136,3 +136,28 @@ An unknown write instead has `status:"pending_verification"` and `result:null`, 
 cross-protocol write lock. Verification cannot retry that write. A readback that is not yet
 verifiable is a terminal blocked verification command; a later explicit read-only verification
 may be requested, without replaying processing or embedding. There is no background engine completion polling. Bounded GET recovery of the original command receipt remains allowed and never triggers `verify_process` or replays a command.
+
+
+## Explicit TEST security acceptance display — 2026-11-02
+
+The Human-approved TEST exception adds optional `security_acceptance` only to capabilities.
+When absent, serialization omits the field entirely, preserving the legacy closed shape.
+The closed summary contains `environment:"TEST"`, `disposition:"accepted_test_only"`,
+`finding_status:"OPEN"`, strict integer `open_findings` in 1–10000, distinct lowercase SHA-256
+`decision_digest` and `scan_digest`, and 1–4 unique `waived_checks` from
+`no_unresolved_security_gate`, `engine_only_broker`, `no_secret_or_input_logs`,
+`incarnation_isolated`, always including `no_unresolved_security_gate`.
+
+The server derives it only after successful current completed-validation for publication
+preparation, or from the exact qualification referenced by an already authorized visible
+publication. The latter is an exact historical DTO/hash/reference read, so expiration or
+revocation does not erase the published acceptance record; it is display history, never current
+execution authority. Asset, source revision/digest and generation must match. Conflicting
+validated/published summaries reject. An inaccessible publication cannot expose its history.
+No caller-supplied evidence, new permission, report field, persisted receipt or report hash is added.
+Execution and new publication continue to use the unchanged current qualification guard.
+
+The existing review card and publication dialog display “TEST 安全豁免” and the number of OPEN
+findings without a further approval prompt. A published record explicitly labels the acceptance
+as historical. No display implies repaired vulnerabilities, PROD permission or full dependency
+admission; unaccepted legacy content receives no invented acceptance label.

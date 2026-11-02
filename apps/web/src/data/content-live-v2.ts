@@ -12,8 +12,10 @@ export interface CoverageReport {
 }
 export interface CoverageConfirmation {requirement_id:string;quote_ids:string[];confirmed:true}
 export interface PublicationV2 extends LivePublication {report_id:string|null;report_digest:string|null}
+export type SecurityCheck = 'no_unresolved_security_gate'|'engine_only_broker'|'no_secret_or_input_logs'|'incarnation_isolated';
+export interface SecurityAcceptance {environment:'TEST';disposition:'accepted_test_only';finding_status:'OPEN';open_findings:number;decision_digest:string;scan_digest:string;waived_checks:SecurityCheck[]}
 export interface LiveCapabilitiesV2 extends Omit<LiveCapabilities,'schema_version'|'blockers'|'current_publication'> {
-  schema_version:'content-live/2';process_allowed:boolean;verify_process_allowed:boolean;prepare_publication_allowed:boolean;blockers:string[];current_publication:PublicationV2|null;
+  schema_version:'content-live/2';process_allowed:boolean;verify_process_allowed:boolean;prepare_publication_allowed:boolean;blockers:string[];current_publication:PublicationV2|null;security_acceptance?:SecurityAcceptance;
 }
 export type OperationV2 = 'prepare_publication'|'publish'|'retrieve'|'process'|'verify_process';
 export interface PendingV2 {actor:string;key:string;asset:string;generation:string;operation:OperationV2}
@@ -121,12 +123,24 @@ export function readCoverageReport(value:unknown,asset:string,generation:string)
   if(measured.size!==sources.size)throw invalid();
   return row as unknown as CoverageReport;
 }
+export function readSecurityAcceptance(value:unknown):SecurityAcceptance {
+  const row=closedV2(value,['environment','disposition','finding_status','open_findings','decision_digest','scan_digest','waived_checks']);
+  if(row.environment!=='TEST'||row.disposition!=='accepted_test_only'||row.finding_status!=='OPEN'||integer(row.open_findings)>10000)throw invalid();
+  hash(row.decision_digest);hash(row.scan_digest);if(row.decision_digest===row.scan_digest)throw invalid();
+  const allowed=['no_unresolved_security_gate','engine_only_broker','no_secret_or_input_logs','incarnation_isolated'];
+  const checks=unique(row.waived_checks,4,item=>{if(typeof item!=='string'||!allowed.includes(item))throw invalid();return item;});
+  if(!checks.includes('no_unresolved_security_gate'))throw invalid();
+  return row as unknown as SecurityAcceptance;
+}
 export function readCapabilitiesV2(value:unknown,asset:string):LiveCapabilitiesV2 {
-  const row=closedV2(value,['schema_version','asset_id','environment','generation_id','source_revision','processing_state','retrieve_allowed','publish_allowed','process_allowed','verify_process_allowed','prepare_publication_allowed','blockers','current_publication']);
+  const optional=!!value&&typeof value==='object'&&Object.hasOwn(value,'security_acceptance');
+  const row=closedV2(value,['schema_version','asset_id','environment','generation_id','source_revision','processing_state','retrieve_allowed','publish_allowed','process_allowed','verify_process_allowed','prepare_publication_allowed','blockers','current_publication',...(optional?['security_acceptance']:[])]);
+  if(optional)readSecurityAcceptance(row.security_acceptance);
   if(row.schema_version!=='content-live/2'||typeof row.prepare_publication_allowed!=='boolean'||typeof row.process_allowed!=='boolean'||typeof row.verify_process_allowed!=='boolean')throw invalid();
   const additional=['live_business_requirements_unavailable','live_validation_unavailable','live_pending_command'];
   if(!Array.isArray(row.blockers)||row.blockers.some(code=>typeof code!=='string')||new Set(row.blockers).size!==row.blockers.length)throw invalid();
-  const {prepare_publication_allowed:prepare,process_allowed:process,verify_process_allowed:verify,...legacy}=row;
+  const {prepare_publication_allowed:prepare,process_allowed:process,verify_process_allowed:verify,security_acceptance:security,...legacy}=row;
+  void security;
   readLiveCapabilities({...legacy,schema_version:'content-live/1',blockers:row.blockers.filter(code=>!additional.includes(code)),current_publication:null},asset);
   if((prepare||process||verify)&&row.generation_id===null)throw invalid();
   if(row.current_publication!==null)publication(row.current_publication,asset);

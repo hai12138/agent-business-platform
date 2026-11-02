@@ -208,3 +208,13 @@ describe('complete ordered original-byte quote partitions',()=>{
   expect(client.pending()).toEqual(pending);expect(request.mock.calls.some(call=>call[1]==='POST')).toBe(false);
  });
 });
+
+
+describe('explicit TEST security acceptance display projection',()=>{
+ const acceptance={environment:'TEST',disposition:'accepted_test_only',finding_status:'OPEN',open_findings:68,decision_digest:'a'.repeat(64),scan_digest:'b'.repeat(64),waived_checks:['no_unresolved_security_gate','engine_only_broker']};
+ it('keeps old capabilities identical and strips the new field before legacy validation',()=>{
+  expect(readCapabilitiesV2(caps,asset)).toEqual(caps);expect(Object.hasOwn(readCapabilitiesV2(caps,asset),'security_acceptance')).toBe(false);
+  expect(readCapabilitiesV2({...caps,security_acceptance:acceptance},asset)).toEqual({...caps,security_acceptance:acceptance});
+ });
+ it.each([null,{...acceptance,extra:true},{...acceptance,environment:'PROD'},{...acceptance,finding_status:'CLOSED'},{...acceptance,disposition:'admitted'},{...acceptance,open_findings:0},{...acceptance,open_findings:true},{...acceptance,open_findings:1.5},{...acceptance,open_findings:10001},{...acceptance,decision_digest:'invalid'},{...acceptance,scan_digest:acceptance.decision_digest},{...acceptance,waived_checks:[]},{...acceptance,waived_checks:['unknown']},{...acceptance,waived_checks:['no_unresolved_security_gate','no_unresolved_security_gate']},{...acceptance,waived_checks:['engine_only_broker']}])('rejects an unverified acceptance projection %#',value=>expect(()=>readCapabilitiesV2({...caps,security_acceptance:value},asset)).toThrow());
+});

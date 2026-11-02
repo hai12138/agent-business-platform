@@ -91,8 +91,14 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     try{const page=await service.requirements(assetId,shown.next);if(page.next_offset!==null&&page.next_offset<=shown.next)throw new DataError('validation','需求分页无法核实');if(active(target,seq))setState(value=>({...value,businesses:[...value.businesses.filter(item=>!page.items.some(next=>next.business_id===item.business_id)),...page.items],next:page.next_offset,busy:false}));}
     catch(error){if(active(target,seq))setState(value=>({...value,busy:false,error:explain(error)}));}finally{if(active(target,seq))flight.current=false;}
   };
+  const securityNotice=caps?.security_acceptance&&<Alert tone="amber" title="TEST 安全豁免">
+    <p>{`${caps.security_acceptance.open_findings} 项安全发现未关闭；状态仍为 OPEN，仅限 TEST。`}</p>
+    {caps.current_publication&&<p>这是该发布记录保留的安全接受，不代表当前运行资格或安全问题已修复。</p>}
+    <details><summary>安全接受记录摘要</summary><p style={{overflowWrap:'anywhere'}}>决定摘要 {caps.security_acceptance.decision_digest}<br/>扫描摘要 {caps.security_acceptance.scan_digest}</p></details>
+  </Alert>;
   return <Card title="检索与发布" description="处理并验证来源，核对原文与业务需求覆盖，再发布到测试环境。">
     <div className="stack">
+      {securityNotice}
       {caps?.current_publication&&<Alert title="已有正式发布记录">知识修订 {caps.current_publication.source_revision} 已发布。当前草稿不自动替换该版本。</Alert>}
       {historical&&<Alert tone="amber">正在查看历史修订，仅可读取状态。</Alert>}
       {caps&&caps.source_revision!==revision&&<Alert tone="amber">知识修订已变化，请重新读取知识库。</Alert>}
@@ -137,6 +143,7 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
       <Button variant="secondary" disabled={shown.busy} onClick={()=>void refresh()}>刷新检索与发布条件</Button>
     </div>
     <Modal open={shown.publishOpen} title="确认知识版本发布" onClose={()=>setState(value=>({...value,publishOpen:false}))}>
+      {securityNotice}
       <p>将知识修订 {revision} 与已逐项确认的 {report?.requirements.length??0} 条需求覆盖记录发布到测试环境。</p><p style={{overflowWrap:'anywhere'}}>已审阅报告：{report?.digest}</p>
       <footer className="modal-footer"><Button variant="secondary" onClick={()=>setState(value=>({...value,publishOpen:false}))}>取消</Button><Button disabled={baseLocked||!allConfirmed||!caps?.publish_allowed} onClick={publish}>确认发布到测试环境</Button></footer>
     </Modal>
