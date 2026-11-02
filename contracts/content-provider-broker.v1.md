@@ -67,7 +67,14 @@ response accounting survives, while current-rejected output is withheld.
 
 The initial response profile is a closed OpenAI-compatible embeddings subset: `object=list`, exact
 upstream model, ordered `data` with contiguous zero-based indexes, `object=embedding`, exact number
-of finite numeric vector values per input, and exact `prompt_tokens=total_tokens` integer usage.
+of finite numeric vector values per input. The 2026-11-02 same-path compatibility repair accepts
+closed usage containing either only `total_tokens`, or `prompt_tokens` plus `total_tokens` with
+identical values, as documented for text-embedding-v4 by the
+[official synchronous API](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api).
+For the required nonempty inputs, each count is a strict integer in 1–10^12. Internal input/total
+accounting and the returned engine response normalize both shapes to equal prompt/total counts.
+Missing, duplicate, contradictory, zero, non-integer or extra usage fields still reject; this
+normalization does not relax model/vector/order checks, budget accounting or unknown no-replay.
 Optional provider request ID is bounded. Unknown keys/usage details and unsupported vendor shapes
 reject until separately qualified. Cost is integer ceiling of tokens times immutable tariff
 numerator divided by denominator. Provider-reported usage is evidence, not a billing invoice.

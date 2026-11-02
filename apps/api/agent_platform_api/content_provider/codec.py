@@ -98,11 +98,11 @@ def response(raw: bytes, admission: Admission, items: int) -> EmbeddingResponse:
         data, usage = value["data"], value["usage"]
         if not isinstance(data, list) or len(data) != items or not isinstance(usage, dict):
             raise ValueError
-        if set(usage) != {"prompt_tokens", "total_tokens"}:
+        if set(usage) not in ({"total_tokens"}, {"prompt_tokens", "total_tokens"}):
             raise ValueError
-        if any(type(usage[k]) is not int or not 0 <= usage[k] <= 10**12 for k in usage):
+        if any(type(usage[k]) is not int or not 1 <= usage[k] <= 10**12 for k in usage):
             raise ValueError
-        if usage["prompt_tokens"] != usage["total_tokens"]:
+        if "prompt_tokens" in usage and usage["prompt_tokens"] != usage["total_tokens"]:
             raise ValueError
         for index, row in enumerate(data):
             if not isinstance(row, dict) or set(row) != {"object", "index", "embedding"}:
@@ -127,7 +127,7 @@ def response(raw: bytes, admission: Admission, items: int) -> EmbeddingResponse:
         ):
             raise ValueError
         measured = Usage(
-            input_tokens=usage["prompt_tokens"],
+            input_tokens=usage["total_tokens"],
             total_tokens=usage["total_tokens"],
             cost_minor=admission.policy.cost(usage["total_tokens"]),
             provider_request_id=request_id,
@@ -137,7 +137,10 @@ def response(raw: bytes, admission: Admission, items: int) -> EmbeddingResponse:
             "object": "list",
             "model": admission.engine_model_handle,
             "data": data,
-            "usage": usage,
+            "usage": {
+                "prompt_tokens": usage["total_tokens"],
+                "total_tokens": usage["total_tokens"],
+            },
         }
         encoded = canonical(exposed)
         if len(encoded) > 4194304:

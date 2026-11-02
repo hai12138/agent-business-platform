@@ -782,3 +782,96 @@ def test_provider_secret_echo_is_not_retained_or_returned(broker: Fixture, escap
     with pytest.raises(BrokerError, match="unknown"):
         broker.execute()
     assert broker.transport.calls == broker.credentials.calls == 1
+
+
+@pytest.mark.parametrize("total_only", [False, True])
+def test_official_embedding_usage_shapes_share_exact_accounting_and_cached_reply(
+    broker: Fixture, total_only: bool
+) -> None:
+    value = json.loads(provider_response(broker.admission))
+    if total_only:
+        del value["usage"]["prompt_tokens"]
+    broker.transport.reply = canonical(value)
+    first = broker.execute()
+    assert json.loads(first)["usage"] == {"prompt_tokens": 4, "total_tokens": 4}
+    (reservation,) = broker.repository.reservations(broker.admission.id)
+    completion = broker.repository.completion(reservation.id)
+    assert completion and completion.disposition == "succeeded" and completion.usage
+    assert completion.usage.input_tokens == completion.usage.total_tokens == 4
+    assert completion.usage.cost_minor == 4
+    assert broker.execute() == first
+    assert broker.transport.calls == broker.credentials.calls == 1
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {},
+        {"prompt_tokens": 4},
+        {"total_tokens": 0},
+        {"total_tokens": -1},
+        {"total_tokens": True},
+        {"total_tokens": 1.5},
+        {"total_tokens": "4"},
+        {"total_tokens": 10**12 + 1},
+        {"prompt_tokens": 0, "total_tokens": 0},
+        {"prompt_tokens": True, "total_tokens": 1},
+        {"prompt_tokens": 3, "total_tokens": 4},
+        {"total_tokens": 4, "completion_tokens": 0},
+    ],
+)
+def test_unsupported_or_nonpositive_usage_is_unknown_and_never_replayed(
+    broker: Fixture, usage: dict[str, object]
+) -> None:
+    value = json.loads(provider_response(broker.admission))
+    value["usage"] = usage
+    broker.transport.reply = canonical(value)
+    for _ in range(2):
+        with pytest.raises(BrokerError, match="unknown"):
+            broker.execute()
+    (reservation,) = broker.repository.reservations(broker.admission.id)
+    completion = broker.repository.completion(reservation.id)
+    assert completion and completion.disposition == "unknown" and completion.usage is None
+    assert broker.transport.calls == 1
+
+
+def test_total_only_usage_does_not_relax_exact_vector_dimensions(broker: Fixture) -> None:
+    value = json.loads(provider_response(broker.admission))
+    value["usage"] = {"total_tokens": 4}
+    value["data"][0]["embedding"] = [0.25]
+    broker.transport.reply = canonical(value)
+    with pytest.raises(BrokerError, match="unknown"):
+        broker.execute()
+    (reservation,) = broker.repository.reservations(broker.admission.id)
+    completion = broker.repository.completion(reservation.id)
+    assert completion and completion.disposition == "unknown" and completion.usage is None
+    assert broker.transport.calls == 1
+
+
+def test_total_only_over_budget_usage_is_retained_and_success_withheld(broker: Fixture) -> None:
+    value = json.loads(provider_response(broker.admission, tokens=40))
+    value["usage"] = {"total_tokens": 40}
+    broker.transport.reply = canonical(value)
+    with pytest.raises(BrokerError, match="denied"):
+        broker.execute()
+    (reservation,) = broker.repository.reservations(broker.admission.id)
+    completion = broker.repository.completion(reservation.id)
+    assert completion and completion.disposition == "rejected" and completion.usage
+    assert completion.usage.input_tokens == completion.usage.total_tokens == 40
+    assert completion.usage.cost_minor == 40 and completion.response is None
+    assert broker.transport.calls == 1
+
+
+def test_duplicate_total_only_usage_is_unknown_without_resend(broker: Fixture) -> None:
+    value = json.loads(provider_response(broker.admission))
+    value["usage"] = {"total_tokens": 4}
+    broker.transport.reply = canonical(value).replace(
+        b'"total_tokens":4', b'"total_tokens":4,"total_tokens":5'
+    )
+    for _ in range(2):
+        with pytest.raises(BrokerError, match="unknown"):
+            broker.execute()
+    (reservation,) = broker.repository.reservations(broker.admission.id)
+    completion = broker.repository.completion(reservation.id)
+    assert completion and completion.disposition == "unknown" and completion.usage is None
+    assert broker.transport.calls == 1
