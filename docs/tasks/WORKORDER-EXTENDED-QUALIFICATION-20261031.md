@@ -1501,3 +1501,60 @@ GATE-DEP-01 仍未完成，旧 S FAIL、暂停套件及此前已通过的原版�
 截图 `publication-r26-no-evidence-rejected-20261102.png` SHA-256：
 `8ffe095ad2a7c431c88e9409f1fef93b938b38d959a18b2569e27de327bfe456`。
 该真实负例截图未另取得 Human 视觉批准；此前三张视觉通过仍仅覆盖各自合成页面。
+
+
+### 2026-11-02 — K03 独占真实 CUA 集成与清理
+
+本地检查点 `07dd624` 只提交七个测试工具文件：独立 CUA 构建器、浏览器控制夹具、纯测试，
+以及既有 PG/Flowable/K03 helper 的可选资源上限与 localhost 检查；默认行为保留。
+没有产品、API、schema、权限或 dependency admission 变更。完整七文件暂存差分经独立审查，
+patch SHA-256 为 `8515ef186973daa08bba72e28b27a419495760b50fd170d5dea549c572cd1ce0`；
+20 个受保护修改文件哈希不变且保持未暂存，node_modules 与私有证据未提交。
+
+本轮使用生产 `create_production_app`、独占 PostgreSQL、真实 worker 和 Flowable，通过 CUA
+完成 14 项浏览器观察；仅外部 IdP 使用合成身份，网络故障由夹具明确注入。
+16 份页面观察通过现有 `auditProductObservation`，零违规；不是人工视觉批准。
+四类故障 `lose-command-read`、`lose-deploy`、`lose-policy`、`race-policy` 各一次：
+部署回执丢失、命令读取丢失、策略保存回执丢失及真实并发版本冲突。取消无写入，未知状态关闭
+重开仍锁定，只读恢复没有重发写入。两次真实部署 POST 各自只发生一次。
+
+三次浏览器策略写入返回 `[200,409,200]`，最终 policy version 6。真实 PostgreSQL 中仅保留
+预期三条 TEST/explicit_resources/business_capability 规则（两条 query、一条 action），
+精确绑定本轮临时 Business、Version 和能力 ID。reader 页面只读；终验器另通过真实 HTTP 断言
+reader PUT 为 403 且 PostgreSQL 策略快照不变。该断言由 `verify()` 成功及 `VERIFIED` 结果支持，
+不是浏览器发出的 PUT，也不是独立保存的原始网络回执。两项部署的成功命令、平台 deployment、
+Business/Version 与 Flowable 公共 definitions 查询结果逐项关联一致。
+
+异主体续期清空原会话、草稿及编辑入口，页面曾保持只读且页头无当前会话；正常刷新经登录页
+完成 PKCE 后，页头 reader UUID 为 `a8d54343-0e5a-47f6-9e4d-db99047263df`，编辑入口未恢复。
+本轮没有伪造客户端会话或手写 token，也不宣称未刷新时已自动完成 reader 登录。
+浏览器最终有界 error/warn 日志读取为空；它仅代表本次工具捕获范围，不等于完整生命周期无日志。
+
+准备阶段 **157 纯测试 PASS**，Ruff（五个 Python 文件）、mypy（两个新 Python 文件）、
+两份 mjs 语法检查和独立生产构建均通过。运行结束六项收尾检查全部 true：浏览器宿主停止、
+API worker 停止、API 端口关闭、Docker 原资源清单恢复、1669 个源码输入不变、Web 资产不变。
+独立复核确认本次三个容器、两个卷及一个网络已退出清单，原有资源集合完全一致；没有清理历史资源。
+551 个 Web 构建源与 24 项资产（含 manifest）摘要也匹配。此后独立重读 16 份页面观察仍零违规。
+
+本轮结果 **PASS_WITH_LIMITATIONS**：原 pytest 浏览器节点未运行，新截图人工视觉仍待回复；
+不能把单独的 CUA 路径改写为原测试节点通过。390px 实际 12 次 Tab 轨迹中 11 步位于 dialog，
+第 10 步 activeElement 为 BODY、`:focus` 为空，下一步回到 dialog。CUA 的只读 DOM 接口不支持
+`document.hasFocus`，因此没有直接验证原脚本关于浏览器失焦的断言，不能宣称完整焦点约束通过。
+首次原生 Tab 落在 DevTools 的诊断轨迹与背景点击超时不作为通过证据；关闭 DevTools 后实际点击
+背景刷新按钮，底层策略文本前后相同且弹窗保持。仅以这些观察支持背景操作未生效。
+
+下列回执位于私有 `k03-cua-owned-20261102-r1`，不提交生成物：
+
+| 回执 | SHA-256 |
+| --- | --- |
+| `browser-result.json` | `31794cfb6881304c0d79d786f548678baa161688bf089c9234e87a410b21a2b2` |
+| `cua-observations.json` | `dad81805c6a52d92de7843caa83c73c1c3e5e1e79c91f340acdb30c2e22c2768` |
+| `cua-product-audit-final.json` | `ae990230fcf6a3440ca59e3221cb110b967066e32c7255d1d0abb21b4a91f190` |
+| `owned-outcome.json` | `57e79172efcae1d0248fcae3e0a29e4a9ab1e1e01ded73f15fd27c0811445d01` |
+| `cua-focus-trace-actual.json` | `1c506e1c65aa939dde4a0f42379c61d07095ff0b52e7333eae05b5b349f06fa2` |
+| `cua-background-refresh-inert.json` | `4bb0436108a9e320b8fbd99c6bd29dc9e7617b97fd04b3ef68df98c7fd377346` |
+
+此前纯测试 XML 为 `456d7080d1277bad0fc314f8c308646934391f4f5d4fb449d10f578bdea71f58`；
+准备 manifest 为 `4edf0e9805daf60f1bd26f71262f6f6f25997b982a4ef7c46c5e8eafeef4d6a5`，
+其 PREPARED_NOT_STARTED 保留原时点含义。本轮不重标历史 FAIL，不替代 manual 三账号、r26
+候选/发布/同 Agent 后继验收，也不完成 K01、真实 rc2 或 GATE-DEP-01。

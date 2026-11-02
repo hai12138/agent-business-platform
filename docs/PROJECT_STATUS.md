@@ -21,9 +21,27 @@ Proposal migrations remain unregistered; these extensions have not been activate
 TEST. Existing knowledge publication, completed instances, profiles and dependency facts remain.
 
 K01 A–D and the exact three-account/role supplement are approved; new accounts and test grants
-are to be retained for retesting. None has been created; original-admin independent login is
-pending after password recovery. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
-was explicitly approved on 2026-11-01; v2 completed once with backup/isolated restore, verified bootstrap and retained-node health. Temporary management login is now verified and Human saved the original admin password; its independent login and temporary-account removal remain pending. The recovery must not be repeated.
+are to be retained for retesting. The applicant, handler and denied accounts now exist, remain
+disabled without credentials, and have exact active platform Human bindings. Password entry,
+confirmation and submission still require Human handoff under the browser tool policy; repeated
+authorization does not supply that completed action. Original local-bootstrap independent login
+has succeeded. The [Keycloak recovery proposal](tasks/CR-KEYCLOAK-MANUAL-ADMIN-RECOVERY-20261031.md)
+was approved on 2026-11-01; v2 completed once with backup/isolated restore and retained-node health.
+Do not repeat recovery. Recovery-account cleanup is not asserted by this checkpoint.
+
+The same Business is frozen at r26 and its TEST deployment is ready. Seven exact candidates are
+prepared, with zero tests and zero publications at the last bounded database observation.
+P/P1 candidate read/test and Business-definition read permissions are approved but unapplied;
+three-principal pre-grant negatives, exact grants, candidate tests and the same Agent successor
+remain pending. Prior r14 publication/Agent acceptance is retained unchanged.
+Publication recovery repair 41ce9a8 passed 3978 full Web tests, static/build checks and the three
+Human-approved synthetic views; only its three production files were synced into the running Web.
+The actual r26 no-evidence publication request was rejected and created no test/publication record.
+Access transaction threadpool repair 821e96a passed its focused/owned integration checks and is
+loaded in the established API copy. K03 checkpoint 07dd624 adds a separate owned CUA fixture:
+14 observations, four fault injections, real PG/worker/Flowable associations and exact cleanup
+passed with limitations. Its original pytest browser node and complete focus assertion were not
+executed; new screenshots await Human visual approval. See the active record for exact hashes.
 rc2 A–E/D1/F passed their recorded isolated checks. The Human also approved
 [workload/coverage G1–G3](tasks/CR-RAGFLOW-RC2-WORKLOAD-MATCHING-G-20261031.md)
 implementation and owned isolated validation on 2026-11-01. Actual issuer/network/engine and
