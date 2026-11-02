@@ -63,3 +63,49 @@ Qualification material is stable across reads: issuance time comes from immutabl
 `content_provider_workload_g.up/down.sql` is an **unregistered** proposal following the original F and content-live proposals. It introduces ten G fact tables, immutable facts/tombstones, unique identities, exact side links, serialized ceiling allocations, and deferred admission coverage. It only extends the original F admission profile predicate to `/2`; all original parent/source/budget/lease/dispatch/usage guards remain. Down takes exclusive locks, refuses retained G facts, and restores the exact original F function; no historical deletion or registered migration change is authorized by this file.
 
 Isolated tests must cover real SQL compilation and rollback, direct illegal writes, exact canonical hashes, cumulative allocations, repeated/conflicting keys, immutable ownership, one dispatch/restart/unknown behavior, current authority revocation, actual platform readers with synthetic provider transport, and the finite public setup transport. These tests do not establish selected-engine runtime qualification, network topology, source fidelity, live credentials, real spend, retained TEST deployment or Human acceptance.
+
+
+## Explicit current TEST security acceptance and first measurement — 2026-11-02
+
+Human approved the reviewed, concrete TEST qualification/issuer/schema scope after the earlier
+automatic approval rejection. This keeps the current rc2 and the existing F/G/H chain; it does not
+resolve vulnerability findings or promote the dependency. `TestSecurityWaiver` is a finite,
+operator-reviewed fact embedded identically in engine and network receipts, bound to exact engine
+instance/artifact, Human, asset/generation and source/configuration digests. It retains the decision
+and scan artifact hashes, accepted-by identity, OPEN count and expiry. The current approved list
+contains 68 OPEN findings; the generic value validates a strict positive count, not a fixed test value.
+Import still checks the exact approved fact digest and supplied artifact bytes. No HTTP/ENV/default
+waiver input exists. Only `no_unresolved_security_gate`, `engine_only_broker`,
+`no_secret_or_input_logs`, and `incarnation_isolated` may be explicitly accepted. The relevant
+receipt removes accepted checks from its passed set and includes `test_security_waiver`; it never
+claims that an accepted condition was measured true. All other qualification, TLS/identity, platform
+credential ownership, source, egress, budget and one-send/unknown rules remain. Current issuer and
+provisioning rechecks reject mixed, expired or foreign acceptance. Material carries the same scope
+for publication audit. No-acceptance serialization preserves the original canonical shape.
+
+A first model/transform execution may use explicit `operator_reviewed_pre_dispatch` receipts only
+under this same scoped TEST acceptance. They are immutable declarations, not measurements. Model
+checks retain exact credential/finite response requirements, declare expected dimensions and require
+a source-verified conservative token bound. Transform checks declare the exact source-derived
+batches, require untrimmed complete envelopes and actual fixed parser configuration. H retains
+verified tokenizer/configuration prerequisites and declares its exact mapping as required rather
+than already measured. Missing token-bound proof cannot be replaced by a low fixture usage.
+Old `operator_reviewed_measurement` check sets retain their meaning unchanged.
+
+Zero-model public provisioning/readback precedes these declarations. The same command-bound F/G
+ledger commits the complete expected inputs and reservations before any send. Actual F decoding
+checks model/dimensions/finite vectors/order/usage; success requires every exact envelope once.
+Actual public chunk readback must then pass original H comparison before SourceValidation and
+LiveCompletion exist. Publication still requires those real facts, current independent authority
+and per-requirement original-source confirmation. A pre-dispatch receipt alone never completes or
+publishes; it stays a declaration after actual measurement is recorded separately. The current
+explicit workload remains two document requests plus one query, total at most three CNY minor units,
+with the original conservative ceilings and no automatic replay or replenishment.
+
+`content_test_security_waiver.up/down.sql` is one unregistered incremental transaction after the
+four installed proposals. It adds no tables/grants and edits no installed migration. It permits the
+closed optional acceptance field, validates scope at qualification/incarnation/ceiling/live receipt
+insert, and adds closed first-measurement provenance guards. Its replacement of `g_guard_fact`
+changes only provenance acceptance and the explicit H declaration predicate; all other original
+guards remain. Down refuses any acceptance or pre-dispatch history, preserving facts; operational
+rollback disables entry instead. Retained installation and actual execution evidence are separate.

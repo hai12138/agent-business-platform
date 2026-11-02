@@ -66,6 +66,7 @@ from .g_domain import (
     SpendBounds,
     WorkloadIncarnation,
     envelope_match_digest,
+    security_waiver_for,
 )
 from .g_repository import PostgresWorkloadLedger
 from .g_service import GWorkloadBroker
@@ -250,8 +251,10 @@ class TrustedWorkloadIssuer:
         )
         if profile is None:
             raise BrokerError()
-        self._review(incarnation.qualification, "engine", incarnation.engine_artifact.sha256)
-        self._review(
+        engine_review = self._review(
+            incarnation.qualification, "engine", incarnation.engine_artifact.sha256
+        )
+        network_review = self._review(
             incarnation.network_proof,
             "network",
             sha(
@@ -264,10 +267,26 @@ class TrustedWorkloadIssuer:
                 )
             ),
         )
-        self._review(binding.model_qualification, "model", model_subject(binding))
-        self._review(
+        waiver = security_waiver_for(engine_review, network_review, incarnation)
+        if waiver is not None:
+            waiver.require_scope(
+                actor_id=actor.id,
+                asset_id=generation.asset_id,
+                generation_id=generation.id,
+                source_digest=generation.source_digest,
+                configuration_digest=generation.configuration_digest,
+                engine_instance=incarnation.engine_instance,
+                engine_artifact=incarnation.engine_artifact,
+            )
+        model_review = self._review(binding.model_qualification, "model", model_subject(binding))
+        transform_review = self._review(
             binding.transform_qualification, "transform", transform_subject(binding, incarnation)
         )
+        if waiver is None and any(
+            r.provenance == "operator_reviewed_pre_dispatch"
+            for r in (model_review, transform_review)
+        ):
+            raise BrokerError("content_provider_denied")
         self._review(
             binding.configuration_readback,
             "binding",
@@ -556,6 +575,9 @@ class TrustedWorkloadIssuer:
             ceiling = self.repository.exact(OperatorCeiling, consent.offer.ceiling)
             binding, incarnation, profile, _, _ = self._current(generation, ceiling, actor, trace)
             return LiveQualificationMaterial(
+                security_waiver=self.repository.exact(
+                    QualificationReceipt, incarnation.qualification
+                ).security_waiver,
                 issuer=consent.reference(),
                 generation_id=generation.id,
                 asset_id=generation.asset_id,
@@ -712,7 +734,7 @@ class TrustedWorkloadIssuer:
             candidates = (candidate,)
             if (
                 f.media_type == "text/markdown"
-                and transform.mapped_markdown_qualified
+                and (transform.mapped_markdown_qualified or transform.mapped_markdown_prepared)
                 and not candidate.predicted_original_fidelity
             ):
                 declaration = derive_markdown_mapping(raw, f.sha256, transform.reference())

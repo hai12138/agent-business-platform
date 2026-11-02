@@ -27,6 +27,7 @@ from .g_domain import (
     QualifiedBinding,
     Referenced,
     WorkloadIncarnation,
+    security_waiver_for,
 )
 from .g_repository import PostgresWorkloadLedger
 
@@ -124,6 +125,7 @@ class ReviewedOperatorImport:
         inc = self.repository.read(WorkloadIncarnation, plan.incarnation_id)
         engine = self.repository.exact(QualificationReceipt, inc.qualification)
         network = self.repository.exact(QualificationReceipt, inc.network_proof)
+        security_waiver_for(engine, network, inc)
         now = self.repository.now()
         if (
             qualification != inc.qualification

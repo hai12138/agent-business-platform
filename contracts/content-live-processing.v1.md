@@ -151,3 +151,19 @@ requirements to a durable report and atomically persists exact Human acceptance 
 Only those accepted reports project nonempty formal coverage; v1 releases without them retain
 empty coverage. See `content-live-http.v2.md`. The new unregistered `content_publication_g`
 proposal is isolated validation only. No default live composition or dependency promotion exists.
+
+
+## Explicit TEST acceptance and initial measurement — 2026-11-02
+
+The same trusted-live provenance may carry `material.security_waiver` from the exact reviewed
+G engine/network scope. It means a real trusted processing chain with explicit TEST security
+acceptance, never closed vulnerabilities or full dependency admission. Unaccepted historical
+material omits the new field and keeps its original hash. The current producer, generation,
+source/configuration, artifact and expiry must match; publication projections expose the accepted
+OPEN status. See `content-provider-workload.v2.md` for the closed accepted-check set.
+
+An explicit first-execution model/transform declaration is distinguished by
+`operator_reviewed_pre_dispatch`. Actual finite vectors/dimensions/usage and every source envelope
+are validated by F before provider completion; the unchanged actual H readback comparator precedes
+LiveCompletion, coverage preparation and publication. No declaration or security acceptance can
+substitute for these measured completion and publication facts.

@@ -1,12 +1,19 @@
 """Additive rc2 receipt values; constructing a value never issues live authority."""
 
 from datetime import timedelta
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.content_provider.security_waiver import TestSecurityWaiver
 
 from .configuration import ExactConfigurationReference
 from .domain import SourceRecord, digest
@@ -57,6 +64,7 @@ class LiveModelBinding(Definition):
 class LiveQualificationMaterial(Definition):
     """Read only from a trusted deployment-owned current evidence source, never HTTP input."""
 
+    security_waiver: TestSecurityWaiver | None = None
     issuer: ExactConfigurationReference
     generation_id: UUID
     asset_id: UUID
@@ -76,6 +84,17 @@ class LiveQualificationMaterial(Definition):
     def bounded_qualification(self) -> Self:
         if not timedelta(0) < self.expires_at - self.issued_at <= timedelta(hours=24):
             raise ValueError("invalid_live_qualification_lifetime")
+        waiver = self.security_waiver
+        if waiver is not None and (
+            waiver.asset_id != self.asset_id
+            or waiver.generation_id != self.generation_id
+            or waiver.source_digest != self.source_digest
+            or waiver.configuration_digest != self.configuration_digest
+            or waiver.engine_artifact != self.profile.reference()
+            or waiver.issued_at > self.issued_at
+            or waiver.expires_at < self.expires_at
+        ):
+            raise ValueError("live_security_waiver_scope_mismatch")
         if self.embedding.dimensions is None:
             raise ValueError("embedding_dimension_required")
         if self.reranker is not None and self.reranker.dimensions is not None:
@@ -99,6 +118,13 @@ class LiveQualificationMaterial(Definition):
         if len({p.id for p in proofs}) != len(proofs):
             raise ValueError("ambiguous_live_receipt_roles")
         return self
+
+    @model_serializer(mode="wrap")
+    def unchanged_strict_shape(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.security_waiver is None:
+            data.pop("security_waiver", None)
+        return data
 
 
 class LiveQualification(Definition):

@@ -30,6 +30,7 @@ from .domain import (
     canonical,
     sha,
 )
+from .security_waiver import TestSecurityWaiver
 
 Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:/@-]{1,200}$")]
 
@@ -240,6 +241,34 @@ MAPPED_TRANSFORM_CHECKS = frozenset(
 )
 
 
+# First execution declarations are not measured engine/model results. Actual F completions
+# and H readback remain necessary for completion and publication.
+PRE_DISPATCH_MODEL_CHECKS = frozenset(
+    {
+        "exact_model_credential",
+        "embedding_dimensions_declared",
+        "finite_response_profile",
+        "token_bound_source_verified",
+    }
+)
+PRE_DISPATCH_TRANSFORM_CHECKS = frozenset(
+    {
+        "source_batches_declared",
+        "untrimmed_inputs_required",
+        "complete_envelopes_required",
+        "fixed_parser_configuration",
+    }
+)
+PRE_DISPATCH_MAPPED_CHECKS = frozenset(
+    {
+        "policy:" + MAPPING_POLICY,
+        "cl100k_asset_and_byte_bpe_verified",
+        "general_512_zero_overlap_children_context_fixed",
+        "mapped_readback_and_embedding_envelopes_required",
+    }
+)
+
+
 class MappedSourceDeclaration(Value):
     source_id: UUID
     file_id: UUID
@@ -324,7 +353,10 @@ def match_digest(incarnation: UUID, binding: QualifiedBinding, inputs: list[str]
 class QualificationReceipt(Referenced):
     """Deployment operator's immutable review of measured artifacts, never a content request."""
 
-    provenance: Literal["operator_reviewed_measurement"] = "operator_reviewed_measurement"
+    security_waiver: TestSecurityWaiver | None = None
+    provenance: Literal["operator_reviewed_measurement", "operator_reviewed_pre_dispatch"] = (
+        "operator_reviewed_measurement"
+    )
     kind: Literal["engine", "network", "model", "transform", "tariff", "binding", "source"]
     subject_digest: Hash
     tokens_per_byte: int | None = Field(default=None, strict=True, ge=1, le=100)
@@ -378,14 +410,72 @@ class QualificationReceipt(Referenced):
         ):
             raise ValueError("unexpected_token_bound")
         expected = required[self.kind]
+        prepared = self.provenance == "operator_reviewed_pre_dispatch"
+        if prepared:
+            if self.kind not in ("model", "transform"):
+                raise ValueError("pre_dispatch_review_kind_forbidden")
+            expected = set(
+                PRE_DISPATCH_MODEL_CHECKS if self.kind == "model" else PRE_DISPATCH_TRANSFORM_CHECKS
+            )
+        waiver = self.security_waiver
+        if waiver is not None:
+            if (
+                self.kind not in ("engine", "network")
+                or waiver.accepted_by != self.reviewer_id
+                or waiver.issued_at > self.issued_at
+                or waiver.expires_at < self.expires_at
+                or not {waiver.decision_digest, waiver.scan_digest}.issubset(self.artifact_digests)
+                or (self.kind == "engine" and self.subject_digest != waiver.engine_artifact.sha256)
+            ):
+                raise ValueError("security_waiver_scope_mismatch")
+            omitted = expected.intersection(waiver.waived_checks)
+            if omitted:
+                expected = (expected - omitted) | {"test_security_waiver"}
         if self.kind == "transform" and "policy:" + MAPPING_POLICY in self.checks:
-            expected = expected | MAPPED_TRANSFORM_CHECKS
+            expected = expected | (
+                PRE_DISPATCH_MAPPED_CHECKS if prepared else MAPPED_TRANSFORM_CHECKS
+            )
         if set(self.checks) != expected or len(set(self.checks)) != len(self.checks):
             raise ValueError("incomplete_qualification_review")
         if not timedelta(0) < self.expires_at - self.issued_at <= timedelta(hours=24):
             raise ValueError("bounded_qualification_required")
         return self
 
+    @model_serializer(mode="wrap")
+    def unchanged_strict_shape(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.security_waiver is None:
+            data.pop("security_waiver", None)
+        return data
+
     @property
     def mapped_markdown_qualified(self) -> bool:
         return self.kind == "transform" and MAPPED_TRANSFORM_CHECKS.issubset(self.checks)
+
+    @property
+    def mapped_markdown_prepared(self) -> bool:
+        return (
+            self.kind == "transform"
+            and self.provenance == "operator_reviewed_pre_dispatch"
+            and PRE_DISPATCH_MAPPED_CHECKS.issubset(self.checks)
+        )
+
+
+def security_waiver_for(
+    engine: QualificationReceipt,
+    network: QualificationReceipt,
+    incarnation: WorkloadIncarnation,
+) -> TestSecurityWaiver | None:
+    """One exact acceptance on both reviews; never borrow another incarnation's scope."""
+    from .domain import BrokerError
+
+    waiver = engine.security_waiver
+    if waiver != network.security_waiver or (
+        waiver is not None
+        and (
+            waiver.engine_instance != incarnation.engine_instance
+            or waiver.engine_artifact != incarnation.engine_artifact
+        )
+    ):
+        raise BrokerError("content_provider_denied")
+    return waiver

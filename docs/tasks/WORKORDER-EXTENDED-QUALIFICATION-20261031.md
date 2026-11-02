@@ -2122,3 +2122,71 @@ revision6、三任务 completed、恰六个 succeeded 命令且各关联一个 a
 本段是当前活动任务的串行撤权/停用拒绝与恢复后完成，不等同于当前服务两锁序并发竞态；相关已过
 独立测试证据继续复用。未重复全仓检查，未取得本轮新图的单独人工视觉批准；旧摘要比较不扩大为
 所有历史关联表的新全量指纹。双 False 全局兼容关闭仍只在准备，K01 整体关闭及 RAG 门禁尚未宣称完成。
+
+## 2026-11-02 — bounded TEST security acceptance and first execution preparation
+
+The Human explicitly changed the current rc2 decision to “忽略安全问题，进行正式接入验证”.
+The first attempted production patch was rejected by automatic approval review because that
+broad instruction did not yet identify the contract and persistence consequences. No rejected
+patch was applied through another route. A private, concrete review packet then listed the five
+core source changes, finite TEST-only security fields, exact additive SQL, original strict branch,
+and three real requests totaling at most CNY 0.03. In response to that exact scope, the Human said
+“进行修复，不需要再考虑安全问题”. This authorizes the described TEST exception; it does not
+turn the original 68 OPEN scan findings into fixes or an aggregate GATE-DEP-01 PASS.
+
+The implementation adds an explicit, time-bounded acceptance bound to producer, asset,
+generation, source/configuration digests, engine incarnation/artifact and the reviewed decision
+and scan artifacts. Only four security conditions can be accepted: unresolved security findings,
+engine-only broker routing, input/secret logging isolation and incarnation isolation. Accepted
+conditions are removed from passed checks; the receipt explicitly records `test_security_waiver`
+and `OPEN`. Existing authentication/TLS, exact artifact/source, platform-held provider credential,
+model/egress authorization, finite budgets and once-only dispatch/unknown handling remain.
+The independent publisher keeps their own identity and current authorization; the accepted
+producer is checked against the exact original consent, not incorrectly equated to the publisher.
+No-waiver serialization preserves the original shape and canonical digest.
+
+First execution now distinguishes `operator_reviewed_pre_dispatch` from actual measurement.
+Only model/transform declarations may use that provenance, and their use requires the same
+scoped TEST acceptance. Dimensions/token bounds and expected inputs are declarations before
+execution. The original F actual envelope/dimension/usage checks, all-envelope completion and
+H actual source readback remain mandatory before completion/report/publication. A prepared
+mapping cannot stand in for measured data. The plan retains two document requests at two minor
+units plus one query request at one minor unit, each capped at 512 tokens; no real call occurred
+in this implementation or validation.
+
+The existing four installed proposal files were not edited. A single unregistered additive
+up/down proposal modifies the finite qualification shape/guards and preserves the original
+strict path. It adds no tables, grants or default activation. Down refuses either accepted or
+pre-dispatch history; after actual use, disabling the entry preserves receipts instead of deleting
+history. Empty-history down restores the original `g_guard_fact` body byte-for-byte.
+
+Validation: 336 focused pure Python cases passed (46 new), including original strict hashes,
+forbidden functional/PROD acceptance, exact scope and expiry, prepared publication refusal,
+missing actual envelopes and invalid dimensions/usage. Ruff and strict mypy for the five owned
+production modules passed; diff check passed. The actual current platform database then passed
+15 positive and 30 negative SQL guard checks in one bounded rollback transaction. These include
+independent publisher/producer association, both history rollback refusals, preparation refusal
+under an unaccepted strict incarnation and the original finite producer budget scope.
+
+The first two actual SQL attempts failed only in the new rollback fixture: an omitted original
+0079 trace/creation-time payload mirror was diagnosed and corrected. Both failures remain in
+private evidence, and both independently read back unchanged state. The corrected third attempt
+applied exact up, exercised the guards, rolled back its new-row savepoint, applied exact down,
+verified original functions and rolled back the outer transaction. All 219 tables and all 17
+canonical categories (including data, objects and sequences) match before/after exactly. The
+fixture used existing File ID/hash metadata only and explicit negative outbox sequence values;
+no existing row was updated and no source text was read. There was no COMMIT, model request,
+new environment/container, runtime installation or service restart.
+
+Private evidence: `rc2-test-security-waiver-review-20261102/source-freeze.json`
+SHA `56e56bc3a19424c9634c955152305a8265a27784f0fc2b9075218f3886397680`;
+pure XML SHA `0e41fc8ae2ac6c830f610ca22063b2c2b0fdb0e5b127cd9accf6f1441c053841`;
+`rollback-current-r3/outcome.json` SHA
+`8e8fce458f627d690a7d3378bd61303ba4120dc6cd212416cba1cc28cc85c1ce`.
+Exact up SHA `909c1e3bb9735fefb0d16b1e633059c1c17cbaf1ea59dc5029ce96bca913bb50`;
+down SHA `a28d4d287813b87ca40a840dbc09f43530ec27edd831685e2b3935674b7faf59`;
+original/current/restored guard body SHA
+`5f9c740e9406d01803b2799ee4d16855d2525eb5a39bd365a329dd609c6a6adb`.
+All 20 protected dirty paths remained byte-identical. Actual retained installation, source sync,
+real TLS/rc2/provider execution, source coverage publication and browser revalidation remain
+pending and are not inferred from these tests.
