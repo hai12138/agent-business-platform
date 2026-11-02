@@ -1091,3 +1091,23 @@ Independent read-only review confirmed v8's single pre-create capacity failure a
 recommendation or a measured working-set guarantee. Further actual F4 execution waits for a
 meaningful environment-capacity improvement; there is no repeated polling/run to obtain a lucky
 pass, lowered threshold or unapproved interruption of existing services.
+
+
+## K01 role-scope conflict found before assignment — 2026-11-02
+
+Normal browser reading of department-manager role c77c3c9b-4f0b-46b2-9592-e000273da278 at policy
+version 11 showed five existing rules for another Business/version, including all-scope instance
+reading within that old boundary. The public Role contract makes assignment enterprise-global
+and does not accept per-member Business/Version scope. Assigning the new handler would therefore
+contradict the approved plan's exact new work-order-version limit. No assignment or grant occurred.
+The other two intended roles currently show zero rules, not equivalent cross-business grants.
+
+The public policy API already supports the required task/resource actions; only the bounded Web
+editor is capability-only. Separately, changing a node requirement binding does not update frozen
+runtime candidate/target role scopes; the existing typed runtime-definition proposal lacks a manual
+Web entry. [The R/U/N supplement](CR-K01-ISOLATED-ROLES-AND-RUNTIME-UI-20261102.md) proposes three
+isolated role objects and the two narrow existing-page editors. It is PROPOSED, not approval or
+implementation. Existing roles/members/rules and prior passed Business/Agent instances remain.
+Human requested agent-created test passwords, but the browser tool's credential-change handoff
+requires Human entry/confirmation/submission. All three blank dialogs remain ready; no new
+credential was entered or submitted by the agent.
