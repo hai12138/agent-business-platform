@@ -29,6 +29,32 @@ INSPECT = ('{"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Image}},'
            '"mounts":{{json .Mounts}},"remove":{{json .HostConfig.AutoRemove}}}')
 
 
+
+@dataclass(frozen=True)
+class OwnedResourceLimits:
+    """Explicit disposable-fixture caps; not production deployment configuration."""
+
+    memory_mib: int
+    cpus: int
+
+    def __post_init__(self) -> None:
+        if (type(self.memory_mib) is not int or not 256 <= self.memory_mib <= 2048
+                or type(self.cpus) is not int or not 1 <= self.cpus <= 4):
+            raise ValueError("owned_resource_limits_invalid")
+
+    def arguments(self) -> tuple[str, ...]:
+        memory = str(self.memory_mib) + "m"
+        return ("--memory", memory, "--memory-swap", memory, "--cpus", str(self.cpus))
+
+    def verify(self, endpoint: str, identifier: str) -> None:
+        actual = json.loads(_docker(endpoint, "inspect", "--type=container", "--format",
+            '[{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},'
+            '{{json .HostConfig.NanoCpus}}]', identifier))
+        memory = self.memory_mib * 1024 * 1024
+        if actual != [memory, memory, self.cpus * 1_000_000_000]:
+            raise ValueError("owned_resource_limits_changed")
+
+
 def closed_environment() -> dict[str, str]:
     forbidden = ("PG", "PLATFORM_", "S1_TEST_", "DSH_", "MODEL_", "PROVIDER_", "DOCKER_")
     if any(key.startswith(forbidden) or key in {"DATABASE_URL", "SSLKEYLOGFILE"}
@@ -216,7 +242,9 @@ def _random_loopback_port() -> int:
 
 
 @contextmanager
-def owned_postgres() -> Iterator[OwnedPg]:
+def owned_postgres(
+    *, resource_limits: OwnedResourceLimits | None = None,
+) -> Iterator[OwnedPg]:
     """A failed ownership proof never grants permission to stop or find another container."""
     endpoint = json.loads(_docker("", "context", "inspect", "--format",
                                   "{{json .Endpoints.docker.Host}}"))
@@ -234,7 +262,9 @@ def owned_postgres() -> Iterator[OwnedPg]:
     selected_port = _random_loopback_port()
     identifier = _docker(
         endpoint, "run", "--detach", "--rm", "--pull=never", "--platform=linux/arm64",
-        "--name", name, "--label", LABEL + "=" + owner, "--publish", f"127.0.0.1:{selected_port}:5432",
+        *(() if resource_limits is None else resource_limits.arguments()),
+        "--name", name, "--label", LABEL + "=" + owner,
+        "--publish", f"127.0.0.1:{selected_port}:5432",
         "--mount", "type=volume,destination=" + DATA, "--env", "POSTGRES_DB=" + USER,
         "--env", "POSTGRES_USER=" + USER, "--env", "POSTGRES_PASSWORD=synthetic-test-only", IMAGE,
     )
@@ -246,9 +276,13 @@ def owned_postgres() -> Iterator[OwnedPg]:
         raise ValueError("owned_postgres_initial_port_changed:" + identifier)
     database = OwnedPg(endpoint, identifier, name, owner, details[0], port, volume)
     try:
+        if resource_limits is not None:
+            resource_limits.verify(endpoint, identifier)
         database.ready()
         yield database
     finally:
         database.verify()
+        if resource_limits is not None:
+            resource_limits.verify(endpoint, identifier)
         if _docker(endpoint, "stop", identifier) != identifier:
             raise RuntimeError("owned_postgres_cleanup_unproven")

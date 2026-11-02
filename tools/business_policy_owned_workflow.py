@@ -15,6 +15,7 @@ from uuid import uuid4
 from tools.analyst_owned_postgres import (
     USER,
     OwnedPg,
+    OwnedResourceLimits,
     _docker,
     _random_loopback_port,
     owned_postgres,
@@ -109,8 +110,13 @@ class OwnedWorkflow:
 
 
 @contextmanager
-def owned_workflow() -> Iterator[OwnedWorkflow]:
-    with owned_postgres() as database:
+def owned_workflow(
+    *, resource_limits: OwnedResourceLimits | None = None,
+    database_resource_limits: OwnedResourceLimits | None = None,
+) -> Iterator[OwnedWorkflow]:
+    database_scope = (owned_postgres() if database_resource_limits is None else
+                      owned_postgres(resource_limits=database_resource_limits))
+    with database_scope as database:
         endpoint = database.endpoint
         details = json.loads(_docker(endpoint, "image", "inspect", IMAGE))[0]
         if (
@@ -159,6 +165,7 @@ def owned_workflow() -> Iterator[OwnedWorkflow]:
             "--rm",
             "--pull=never",
             "--platform=linux/amd64",
+            *(() if resource_limits is None else resource_limits.arguments()),
             "--name",
             name,
             "--label",
@@ -175,10 +182,14 @@ def owned_workflow() -> Iterator[OwnedWorkflow]:
         )
         target.verify()  # An uncertain creation/ownership never permits guessed cleanup.
         try:
+            if resource_limits is not None:
+                resource_limits.verify(endpoint, identifier)
             target.ready()
             yield target
         finally:
             target.verify()
+            if resource_limits is not None:
+                resource_limits.verify(endpoint, identifier)
             if _docker(endpoint, "stop", identifier) != identifier:
                 raise RuntimeError("owned_workflow_stop_unproven")
             state = json.loads(_docker(endpoint, "network", "inspect", network))[0]

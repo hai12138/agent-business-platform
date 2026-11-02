@@ -9,7 +9,7 @@ import {auditProductObservation} from '../apps/web/src/ui/product-policy.ts';
 import {buildSilentRenewalApp,createSilentRenewalHarness} from './frontend-silent-renewal-harness.mjs';
 
 const base=new URL(process.env.K03_API_BASE),owner=process.env.K03_OWNER,output=process.env.K03_EVIDENCE_DIR;
-assert.equal(base.hostname,'127.0.0.1');assert.equal(base.protocol,'http:');
+assert.equal(base.hostname,'localhost');assert.equal(base.protocol,'http:');
 assert(Number(base.port)>1024&&!['55432','55433','55434','8000'].includes(base.port));
 assert(/^[0-9a-f]{32}$/.test(owner));assert(path.isAbsolute(output));fs.mkdirSync(output,{recursive:true});
 let actor='writer',loseDeploy=false,loseCommand=false,losePolicy=false,racePolicy=false;

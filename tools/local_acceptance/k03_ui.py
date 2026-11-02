@@ -61,6 +61,7 @@ from starlette.types import Receive, Scope, Send
 
 from tools.analyst_owned_postgres import (
     OwnedPg,
+    OwnedResourceLimits,
     _docker,
     closed_environment,
     owned_postgres,
@@ -295,7 +296,10 @@ def seed(pg: OwnedPg, flowable: OwnedWorkflow) -> K03Fixture:
 
 
 @contextmanager
-def owned_k03(properties: dict[str, Any]) -> Iterator[K03Fixture]:
+def owned_k03(
+    properties: dict[str, Any], *, pg_limits: OwnedResourceLimits | None = None,
+    workflow_limits: OwnedResourceLimits | None = None,
+) -> Iterator[K03Fixture]:
     before = docker_snapshot()
     properties["docker_before"] = before
     folder = os.environ.get("K03_EVIDENCE_DIR")
@@ -306,7 +310,12 @@ def owned_k03(properties: dict[str, Any]) -> Iterator[K03Fixture]:
         with (path / ("docker-before-" + uuid4().hex + ".json")).open("x") as stream:
             json.dump(before, stream, indent=2)
     try:
-        with owned_workflow() as flowable, owned_postgres() as pg:
+        workflow_scope = (owned_workflow() if pg_limits is None and workflow_limits is None else
+                          owned_workflow(resource_limits=workflow_limits,
+                                         database_resource_limits=pg_limits))
+        postgres_scope = (owned_postgres() if pg_limits is None else
+                          owned_postgres(resource_limits=pg_limits))
+        with workflow_scope as flowable, postgres_scope as pg:
             properties["flowable"] = asdict(flowable)
             properties["platform_pg"] = asdict(pg)
             assert pg.container_id != flowable.database.container_id
