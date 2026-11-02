@@ -1393,7 +1393,7 @@ documentation update.
 
 原始浏览器记录 `k01-r26-seven-candidates-browser-20261102.json` SHA-256 为 `189b90cb914f9fc6ffdf075584b0d3542ff7f1ea13bba14b2a10921f3170b82c`。Query 行保留先前已观察的 ID/摘要而未复制 AX，其他六行保留完整 AX；没有补造缺失记录。`k01-r26-complete-candidate-prepared-20261102.png` 保留最后一个候选准备结果。上述截图不是新增 Human Visual Approval。
 
-当前未完成项是测试操作者的权限交集及普通账号的凭据/启用准备。独立源码审阅确认，候选 Query/Action 测试需要同一操作者同时满足 `business_publication/test`、当前能力的 Business Role/精确执行授权及原 S3 权限/状态。M 的准备/读取资格和管理权限不能替代这些条件，M 不是三个新 Business Role 的成员；已批准 A/B 运行及有限读取范围不包含 `business_publication/test`，当前没有已证实的完整测试权限交集。对应精确补充方案仍为 PROPOSED，未自动给 A/B 扩权或给 M 增加业务角色。契约允许 M 消费其他操作者对相同 r26 候选及摘要的 matching passed receipt 后发布，但当前不存在该通过回执，不能发布。分主体发布及未知回执恢复 UI 已按 CLOSE-3 C 的现有契约进入修复；测试账号额外业务级读取范围的精确方案仍待决定，不通过给 A/B publish 权限来绕过。
+当前未完成项是测试操作者的权限交集及普通账号的凭据/启用准备。独立源码审阅确认，候选 Query/Action 测试需要同一操作者同时满足 `business_publication/test`、当前能力的 Business Role/精确执行授权及原 S3 权限/状态。M 的准备/读取资格和管理权限不能替代这些条件，M 不是三个新 Business Role 的成员；已批准 A/B 运行及有限读取范围不包含 `business_publication/test`，当前没有已证实的完整测试权限交集。在本段记录时，精确补充方案仍为 PROPOSED，未给 A/B 扩权或给 M 增加业务角色；后续 Human 的 P/P1 决定见下方追加记录。契约允许 M 消费其他操作者对相同 r26 候选及摘要的 matching passed receipt 后发布，但当前不存在该通过回执，不能发布。当时分主体发布及未知回执恢复 UI 已按 CLOSE-3 C 的现有契约进入修复，测试账号额外业务级读取范围仍待决定；后续实现及精确批准单列如下，未通过给 A/B publish 权限绕过。
 
 因此，新的三账号正反例、r26 七候选测试/发布、同一 Agent 后继版本及其自然语言验收仍未完成。原已通过报修、知识问答、闲聊、撤回和取消证据保留各自原版本与范围；没有重做旧成功路径、重试旧 S FAIL、恢复暂停的 localhost/DSH 套件、进入 PROD 或宣称 RAGFlow 已准入。
 
@@ -1423,3 +1423,81 @@ documentation update.
 | `browser/k01-r26-complete-candidate-prepared-20261102.png` | `d3e90de7cd3f3e8576b95059a231e29b1accb2c0720c2809efa7c97245304eb1` |
 
 F4 `RC2-STOP-START-SIDE-EFFECTS.md` SHA-256 为 `e9925c88c0a50a27ff0446ee620ddabd2a023b6ce3c260e327c0c24b85a4bca1`，`startup-audit.json` 为 `d15503e558f4f691802054e62c4fa02c7fbb75f6f77e49b47d34ae053e6f473b`。本段未重复 F4 调查操作。K01、真实 rc2 接入和整体 GATE-DEP-01 继续保持未完成。
+
+
+### 2026-11-02 — P/P1 三项权限获批，发布恢复修复通过
+
+Human 已明确批准 [候选测试者权限补充](CR-K01-CANDIDATE-TESTER-PERMISSIONS-20261102.md) 的 P + P1，
+只允许在既有 `k01-workorder-source-reader-20261031` Platform Role
+`b298c0af-0147-45c0-ace3-bb349e6f06b7` 追加三项 TEST/allow/explicit_resources 规则：
+
+| 动作 | 唯一资源 UUID |
+| --- | --- |
+| `business_publication/read` | 冻结 r26 `ba7f1d1d-a5cb-43e6-bafa-7953358f624c` |
+| `business_publication/test` | 冻结 r26 `ba7f1d1d-a5cb-43e6-bafa-7953358f624c` |
+| `business_definition/read` | 原 Business `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e` |
+
+三行均为 Platform domain，规则 `business_id/business_version_id` 为空，资源限制由各行 resource_ids
+表达。P1 明确接受同一 Business 的历史定义元数据读取（含旧 r14），不能称为只读 r26；旧运行实例
+数据、旧版本执行权仍未扩大。仍只有原批准的甲乙成员边界，M/丙不加入，不给甲乙 publish/disable、
+模型、凭据、管理员或其他 authoring 权限，不把 M 加进 Business Roles。P2 未选择。
+**本次仅记录批准，尚未提交这三行实际授权。**后续须从正常权限页读回完整现状、精确追加并验证；
+不把批准当成有效 grant、账号启用或候选测试通过，也不代替新密码设置所需的 Human 接管。
+
+本地提交 `41ce9a8` 完成九个 Web 文件的发布恢复修复：三个生产文件、三个定向测试和三个合成
+fixture。无本地 evidence 的发布者可显式请求服务端核验他人持久证据；本页 failed evidence 仍阻断。
+发出 POST 前保存 actor/candidate/version/digest 的最小恢复标识，合法 publication ID 到达或从目录
+发现后先保存再 GET；未知结果和读取 403/404/空页不解锁。刷新、重开、同人续期保持原锁，换人隔离，
+迟到响应不能删除后续锁；已停用记录不会因再发布启用。仅复用现有 publish/list/read/disable 契约，
+没有增加权限、API 或 schema。九个文件经完整独立审查及最终 hash 核对，没有剩余必修项。
+
+三组定向 **101 PASS / 0 skipped**；新一轮完整 Web **3978 PASS / 0 failures / 0 errors / 0 skipped**，
+611 个输入文件运行前后不变。最终完整 typecheck、lint、build 及合成 fixture 独立严格类型检查通过。
+此前 3946 PASS / 2 FAIL 的原全量记录保留；本轮最初严格检查命令和 fixture 类型的两次失败记录也保留，
+修正 `--ignoreConfig` 和合成 runtime_definition 后才取得最终通过。完整 Web 通过不代替独立后端/
+Flowable 套件、尚暂停的 localhost/DSH 套件或真实三账号验收。
+
+浏览器在有限合成 transport 下使用真实组件/客户端，验证他人证据发布、本页 failed 阻断、未知 POST
+经空页/404/刷新/403/续期/重开/换人后的只读恢复、已知 ID 读取失败后只读该 ID，以及 390px 保锁。
+未知 POST 场景恢复后的原发布 POST 保持一次；已知 ID 场景 catalogue GET 为零，原发布 POST 也是一次。
+定向自动化另覆盖无证据 409、权限 403、候选/摘要不匹配、存储失败及迟回；合成事实不能写成真实
+r26 或新账号通过。Human 明确视觉通过三张图：`publication-other-actor-success-20261102.png`、
+`publication-known-id-404-lock-20261102.png`、`publication-404-lock-narrow-390-20261102.png`，
+只覆盖这些合成页面的文字、状态与布局。
+
+运行 Web 仅同步 `src/data/business-publication-pending.ts`、`src/data/business-test-publication.ts`
+和 `src/features/RealBusinessPublication.tsx`，另 501 个源文件及一次性私有知识按钮 overlay 保留；
+没有 API 重启或真实权限/凭据变更。真实 r26 无证据发布拒绝路径的浏览器及只读核验见下条实测记录。
+
+| 本轮回执 | SHA-256 |
+| --- | --- |
+| `publication-recovery-final-manifest-20261102.json` | `750dd50f2eca27f7c2cdc0757435856c72e9aa01ed813938d2eeb66e82b2a655` |
+| `publication-full-web-47229fbe63eb46e184a215afb405107b/manifest.json` | `ce0587cfe6d890eb12ec0ba41473314b47ed0adb2aa0cea8fe3520bcc61c6a9d` |
+| `publication-full-web-47229fbe63eb46e184a215afb405107b/tests.xml` | `5e0243a515407f7f284e9f79799bc41c673ec39b0cdd1a5569a0253c1c7c533f` |
+| `publication-final-static-b414819d447544a2b86bb85a30c1c7db/manifest.json` | `3319a452d3721144476099c15ccbfc513dceb405360d403a7f7a703b551f80bd` |
+| `publication-recovery-browser-20261102.json` | `306b8ee007d6009212fdd83011fc42b1ba5a6ed0b053996488064e694ce55b4e` |
+| `publication-web-sync-40b72a6184af4875844de1197efa3268/receipt.json` | `f361d394286a0be781b208ae6703568cfe61137d4eac103218b00de7d705e1cb` |
+
+当前新三账号正反例、r26 候选通过证据/发布及同 Agent 后继自然语言验收仍未完成；真实 rc2 与整体
+GATE-DEP-01 仍未完成，旧 S FAIL、暂停套件及此前已通过的原版本路径均保持原结论。
+
+
+### 真实 r26 无证据发布负例 — 2026-11-02
+
+运行页面重新加载后已出现新确认控件。M 对原“完成设备报修工单”候选
+`9fccfdcb-4ed2-47d8-8b80-f6e8b955685d`（digest
+`e46cd93229a5b6178ea1ffe1b10ddcc66abd7809109bb37dc9b91ec4976f38fe`）
+勾选精确候选确认并只点击一次发布。页面返回“前置条件不满足或修订已变化”，确认框复位为 0，
+发布按钮禁用，没有成功提示。部署客户端仅将 HTTP 409 映射为该提示；本次没有抓取网络原始响应，
+因此这是浏览器观察加部署源码映射支持的 409 负例，不能伪称原始网络状态证据。
+
+随后有界只读 PostgreSQL `BEGIN READ ONLY` / `ROLLBACK` 于
+`2026-11-02T04:51:21.79275+00:00` 核对同一 r26：**candidates=7、tests=0、publications=0**，
+并确认上述精确候选及摘要相同。这证明本次缺证据请求没有制造测试成功或发布记录，不代表候选测试、
+正式发布或 Agent 后继版本已通过；没有执行 Query/Action，也未应用 P/P1 三行权限。
+
+回执 `publication-r26-no-evidence-rejected-20261102.json` SHA-256：
+`be260b1953635fffd9a80b466e66ee55c23439740ed25a0e1dc9bb40c963a08c`；
+截图 `publication-r26-no-evidence-rejected-20261102.png` SHA-256：
+`8ffe095ad2a7c431c88e9409f1fef93b938b38d959a18b2569e27de327bfe456`。
+该真实负例截图未另取得 Human 视觉批准；此前三张视觉通过仍仅覆盖各自合成页面。
