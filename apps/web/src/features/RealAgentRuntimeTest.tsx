@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { access, accessToken } from '../data/access';
+import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
 import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { AgentRuntimeTestClient, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { AgentAvailabilityJournal, type AgentAvailabilityPending } from '../data/agent-availability-pending';
 import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test-pending';
 import { platform } from '../data/service';
-import { Alert, Button, Card, Checkbox, Empty, Field, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
+import { Alert, Button, Card, Checkbox, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -184,38 +185,75 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
   </Card></div><div className="stack agent-test-column"><Card title="执行链路">
     {result ? <><Alert tone={result.state === 'passed' && result.matches ? 'green' : 'amber'} title={displayAgentTestState(result.state)}>{result.matches ? '证据与当前配置一致' : '配置已变化，原证据不能证明当前配置通过'}</Alert><p>测试申请 {result.claim.id}</p><p>固定版本 {result.claim.versionId}</p>{result.resultId && <><p>结果 {result.resultId}</p><p>证据摘要 {result.resultHash}</p><p>覆盖：所选查询；仅本次所选查询，不代表全部操作。</p></>}<p>模型证据：{displayAgentModelEvidence(result.claim.modelEvidence)}</p></> : <Empty title={claimId ? '等待读取保留证据' : '等待测试申请'} description="受理、回复、执行结果与可用状态分别核验。" />}
     <Alert tone="amber">当前测试仅覆盖所选查询；纯操作装配尚无该类通过证据。缺少后台执行器或模型绑定时保持未就绪，合成测试不代表真实模型或外部集成通过。</Alert>
-  </Card><AvailabilityPanel configuration={configuration} result={result} client={client} /></div></>;
+  </Card><AvailabilityPanel configuration={configuration} result={result} client={client} ownerId={ownerId} externalReferenceAllowed={!claimId && !request.current} /></div></>;
 }
 
-export function AvailabilityPanel({ configuration, result, client }: { configuration: AgentTestConfiguration; result?: AgentTestReadback; client: AgentRuntimeTestClient }) {
+type AvailabilityProps = { configuration: AgentTestConfiguration; result?: AgentTestReadback; client: AgentRuntimeTestClient; ownerId: string; externalReferenceAllowed?: boolean };
+export function AvailabilityPanel(props: AvailabilityProps) {
+  const config = props.configuration;
+  return <AvailabilityControls key={[props.ownerId, config.version.id, config.id, config.revision, config.digest].join(':')} {...props} />;
+}
+
+export function AvailabilityControls({ configuration, result, client, ownerId, externalReferenceAllowed = true }: AvailabilityProps) {
   const read = useCallback(() => client.availability(configuration), [client, configuration]), state = useRuntimeRead(read);
+  const [journal] = useState(() => new AgentAvailabilityJournal());
+  const [initial] = useState(() => { try { return { pending: journal.read(ownerId, configuration), error: '' }; } catch (reason) { return { pending: undefined, error: errorText(reason) }; } });
   const [saved, setSaved] = useState<AgentTestAvailability>(), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
-  const pending = useRef<{ kind: 'deploy'; previous: AgentTestAvailability | null; result: AgentTestReadback } | { kind: 'disable'; previous: AgentTestAvailability } | undefined>(undefined);
-  const active = useRef(true), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
+  const [storageError, setStorageError] = useState(initial.error), [retained, setRetained] = useState(initial.pending);
+  const [externalId, setExternalId] = useState(''), [confirmed, setConfirmed] = useState(false);
+  const pending = useRef(initial.pending), active = useRef(true), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
   const current = () => active.current && generation.current === accessToken.snapshot();
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const availability = saved ?? state.data;
-  async function change(kind: 'deploy' | 'disable', recover = false) {
-    if (inFlight.current || !current() || !recover && pending.current) return;
-    inFlight.current = true; setBusy(true); setError(''); setNotice('');
-    try {
-      if (!recover) {
-        if (kind === 'deploy') { if (!result || availability === undefined) return; pending.current = { kind, previous: availability, result }; }
-        else { if (!availability) return; pending.current = { kind, previous: availability }; }
-      }
-      const action = pending.current; if (!action) return;
-      const value = action.kind === 'deploy' ? await (recover ? client.recoverDeploy(configuration, action.previous, action.result) : client.deploy(configuration, action.previous, action.result)) : await (recover ? client.recoverDisable(configuration, action.previous) : client.disable(configuration, action.previous));
-      if (current()) { setSaved(value); pending.current = undefined; setNotice((recover ? '已读回匹配状态：' : '已保存：') + (value.enabled ? '测试环境启用' : '测试环境停用') + ' · 修订 ' + value.revision); }
-    } catch (reason) { if (current()) { if (!recover && !agentWriteUncertain(reason)) pending.current = undefined; setError(errorText(reason)); } }
-    finally { inFlight.current = false; if (current()) setBusy(false); }
+  const ready = !state.loading && !state.error && availability !== undefined && !storageError;
+  const localPassed = result?.state === 'passed' && result.matches && !!result.resultId && !!result.resultHash;
+  let validExternal = false;
+  try { validExternal = platformId(externalId.trim()) === externalId.trim(); } catch { /* Unsaved input is not a result reference. */ }
+  const canDeploy = ready && !retained && !busy && (result ? localPassed : externalReferenceAllowed && validExternal && confirmed);
+  function retain(record: AgentAvailabilityPending | undefined) { pending.current = record; if (current()) setRetained(record); }
+  function settle(record: AgentAvailabilityPending) {
+    try { journal.clear(record, configuration); retain(journal.read(ownerId, configuration)); }
+    catch (reason) {
+      try { retain(journal.read(ownerId, configuration)); } catch { /* Keep the last lock if storage cannot be read. */ }
+      if (current()) setStorageError(errorText(reason));
+      throw reason;
+    }
   }
-  const ready = !state.loading && !state.error && availability !== undefined;
+  async function change(kind: 'deploy' | 'disable', recover = false) {
+    if (inFlight.current || !current() || storageError || !recover && (pending.current || !ready || kind === 'deploy' && !canDeploy || kind === 'disable' && !availability?.enabled)) return;
+    inFlight.current = true; setBusy(true); setError(''); setNotice('');
+    let action: AgentAvailabilityPending | undefined;
+    try {
+      if (recover) { action = journal.read(ownerId, configuration); retain(action); }
+      else {
+        const reference = kind === 'deploy' ? result ? agentDeploymentReference(configuration, result) : { resultId: platformId(externalId.trim()), lineage: null } : { resultId: availability!.resultId, lineage: { resultHash: availability!.resultHash, claimId: availability!.claimId, claimHash: availability!.claimHash, modelHash: availability!.modelHash } };
+        action = journal.begin(ownerId, configuration, kind, availability ?? null, reference); retain(action); setConfirmed(false);
+      }
+      if (!action) return;
+      if (action.revision !== configuration.revision || action.digest !== configuration.digest) throw new Error('配置已变化；原启停请求仍保留，不能借用到当前配置或重复提交。');
+      const value = action.operation === 'deploy'
+        ? await (recover ? client.recoverDeployReference(configuration, action.previous?.revision ?? 0, action.reference, ownerId) : result ? client.deploy(configuration, action.previous, result) : client.deployReference(configuration, action.previous?.revision ?? 0, action.reference, ownerId))
+        : await (recover ? client.recoverDisable(configuration, action.previous!) : client.disable(configuration, action.previous!));
+      if (value.actorId !== ownerId) throw new Error('可用性回执的操作者不匹配；原请求继续待核实。');
+      settle(action);
+      if (current()) { setSaved(value); setExternalId(''); setNotice((recover ? '已读到匹配的当前状态：' : '已保存：') + (value.enabled ? '测试环境启用' : '测试环境停用') + ' · 修订 ' + value.revision); }
+    } catch (reason) {
+      if (action && !recover && !agentWriteUncertain(reason)) { try { settle(action); } catch { /* A different or unreadable journal remains locked. */ } }
+      if (!action) { try { retain(journal.read(ownerId, configuration)); } catch (storage) { setStorageError(errorText(storage)); } }
+      if (current()) { setConfirmed(false); setError(errorText(reason)); }
+    } finally { inFlight.current = false; if (current()) setBusy(false); }
+  }
   return <Card title="测试环境可用性"><p>启用必须引用本配置的通过证据，且服务端重新检查依赖与当前授权。</p>
     {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试环境' : '已停用测试环境'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">保存的启用记录对应旧配置；不能证明当前入口可用。停用操作仍可执行。</Alert>}</> : <p>尚无测试环境启用记录</p>}
     <Alert>保存的启用状态不保证当前可进入；每次请求仍检查人员、受众、业务权限和全部依赖。测试环境不代表生产环境发布。</Alert>
-    <div className="actions spaced"><Button busy={busy} disabled={!ready || !!pending.current || result?.state !== 'passed' || !result.matches || !result.resultId} onClick={() => void change('deploy')}>确认启用测试环境</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!pending.current || busy} onClick={() => void change('disable')}>确认停用测试环境</Button></div>
-    {notice && <Alert>{notice}</Alert>}{error && <Alert tone="red">{displayAgentError(error)}</Alert>}
-    {pending.current && <><Alert tone="amber">操作结果待核实；只读取原请求对应状态，不重复发送启停。</Alert><Button busy={busy} onClick={() => void change(pending.current!.kind, true)}>读取本次可用性结果</Button></>}
+    {!result && !retained && externalReferenceAllowed && <><Field label="已有通过结果 ID"><Input value={externalId} maxLength={36} disabled={busy || !!storageError} onChange={event => { setExternalId(event.target.value); setConfirmed(false); }} /></Field>
+      <p>可填写测试者提供的结果 ID。此页不读取他人的测试申请；填写 ID 不代表测试通过。</p>
+      <Checkbox checked={confirmed} disabled={!ready || busy || !validExternal} label="已核对当前版本、配置及结果 ID，请服务端核实证据并启用测试环境" onChange={event => setConfirmed(event.target.checked)} /></>}
+    {!result && !externalReferenceAllowed && <Alert tone="amber">本页已有测试申请；请先读取原申请的证据，不能用其他结果替换。</Alert>}
+    {result && !localPassed && <Alert tone="amber">本页尚无与当前配置匹配的通过结果，不能启用测试环境。</Alert>}
+    <div className="actions spaced"><Button busy={busy} disabled={!canDeploy} onClick={() => void change('deploy')}>确认启用测试环境</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!retained || busy} onClick={() => void change('disable')}>确认停用测试环境</Button></div>
+    {notice && !storageError && <Alert>{notice}</Alert>}{error && <Alert tone="red">{displayAgentError(error)}</Alert>}{storageError && <Alert tone="red">{storageError}</Alert>}
+    {retained && <><Alert tone="amber">操作结果待核实；保留结果 ID {retained.reference.resultId}。只读取原请求对应状态，不重复发送启停。</Alert><Button busy={busy} disabled={!!storageError} onClick={() => void change(retained.operation, true)}>读取本次可用性结果</Button></>}
     <Button variant="secondary" disabled={busy} onClick={() => { setSaved(undefined); setNotice(''); state.reload(); }}>重新读取可用性</Button>
   </Card>;
 }

@@ -12,9 +12,17 @@ export interface AgentEntryPolicy {
   test_audience_user_ids: string[]; channels: ('web' | 'h5')[];
 }
 export interface AgentTestAvailability {
-  revision: number; enabled: boolean; matches: boolean; configurationId: string;
+  revision: number; enabled: boolean; matches: boolean; configurationId: string; actorId: string;
   configurationRevision: number; configurationDigest: string; claimId: string; claimHash: string;
   resultId: string; resultHash: string; modelHash: string; hash: string;
+}
+export interface AgentDeploymentReference {
+  resultId: string;
+  lineage: { resultHash: string; claimId: string; claimHash: string; modelHash: string } | null;
+}
+export function agentDeploymentReference(configuration: AgentTestConfiguration, result: AgentTestReadback): AgentDeploymentReference {
+  if (result.state !== 'passed' || !result.matches || !result.resultId || !result.resultHash || result.claim.configurationId !== configuration.id || result.claim.configurationRevision !== configuration.revision || result.claim.configurationDigest !== configuration.digest || result.claim.versionId !== configuration.version.id) throw invalid();
+  return { resultId: platformId(result.resultId), lineage: { resultHash: hash(result.resultHash), claimId: platformId(result.claim.id), claimHash: hash(result.claim.hash), modelHash: hash(result.claim.modelHash) } };
 }
 export type AgentModelEvidence = 'test_adapter' | 'real_provider';
 export interface AgentTestClaim {
@@ -69,7 +77,7 @@ function decodeAvailability(value: unknown, configuration: AgentTestConfiguratio
   platformId(row.actor_id); platformId(row.trace_id);
   if (typeof row.changed_at !== 'string' || !Number.isFinite(Date.parse(row.changed_at))) throw invalid();
   const configurationRevision = revision(row.configuration_revision), configurationDigest = hash(row.configuration_digest);
-  return { configurationId: configuration.id, configurationRevision, configurationDigest,
+  return { configurationId: configuration.id, configurationRevision, configurationDigest, actorId: platformId(row.actor_id),
     revision: revision(row.revision), enabled: row.enabled,
     matches: configurationRevision === configuration.revision && configurationDigest === configuration.digest,
     claimId: platformId(row.claim_id), claimHash: hash(row.claim_hash), resultId: platformId(row.result_id), resultHash: hash(row.result_hash),
@@ -113,6 +121,25 @@ export class AgentRuntimeTestClient {
   async availability(configuration: AgentTestConfiguration): Promise<AgentTestAvailability | null> {
     const value = await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/availability');
     return value === null ? null : decodeAvailability(value, configuration);
+  }
+  private referencedDeploymentMatches(value: AgentTestAvailability, previousRevision: number, reference: AgentDeploymentReference, actorId: string) {
+    return value.enabled && value.matches && value.actorId === actorId && value.revision === previousRevision + 1 && value.resultId === reference.resultId &&
+      (!reference.lineage || value.resultHash === reference.lineage.resultHash && value.claimId === reference.lineage.claimId && value.claimHash === reference.lineage.claimHash && value.modelHash === reference.lineage.modelHash);
+  }
+  /** A result identifier is a reference, never client-supplied proof of a passed test. */
+  async deployReference(configuration: AgentTestConfiguration, previousRevision: number, reference: AgentDeploymentReference, actorId: string): Promise<AgentTestAvailability> {
+    if (!Number.isSafeInteger(previousRevision) || previousRevision < 0) throw invalid();
+    platformId(actorId);
+    const value = decodeAvailability(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/deploy', 'POST', { expected_configuration_revision: configuration.revision, expected_availability_revision: previousRevision, result_id: platformId(reference.resultId) }), configuration);
+    if (!this.referencedDeploymentMatches(value, previousRevision, reference, actorId)) throw invalid();
+    return value;
+  }
+  async recoverDeployReference(configuration: AgentTestConfiguration, previousRevision: number, reference: AgentDeploymentReference, actorId: string): Promise<AgentTestAvailability> {
+    platformId(actorId); platformId(reference.resultId);
+    if (!Number.isSafeInteger(previousRevision) || previousRevision < 0) throw invalid();
+    const value = await this.availability(configuration);
+    if (!value || !this.referencedDeploymentMatches(value, previousRevision, reference, actorId)) throw new DataError('conflict', '未读到原结果 ID 对应的精确启用状态；保留原请求，不重复启用。');
+    return value;
   }
   private deploymentMatches(value: AgentTestAvailability, previous: AgentTestAvailability | null, result: AgentTestReadback) {
     return value.enabled && value.matches && value.revision === (previous?.revision ?? 0) + 1 && value.resultId === result.resultId && value.resultHash === result.resultHash && value.claimId === result.claim.id && value.claimHash === result.claim.hash && value.modelHash === result.claim.modelHash;

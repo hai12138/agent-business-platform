@@ -4,11 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { accessToken } from '../data/access';
 import type { AccountLabel } from '../data/account-labels';
 import { type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { AgentRuntimeTestClient, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { AgentRuntimeTestClient, agentDeploymentReference, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { Alert, Button, Checkbox, Field, Select, Textarea } from '../ui/components';
-import { AvailabilityPanel, EntryEditor, RealAgentRuntimeTest, TestForm } from './RealAgentRuntimeTest';
+import { AvailabilityControls, AvailabilityPanel, EntryEditor, RealAgentRuntimeTest, TestForm } from './RealAgentRuntimeTest';
 import { displayAgentError, displayAgentModelEvidence, displayAgentTestState } from './agent-display';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void|(()=>void))[],data:null as unknown,error:undefined as string|undefined,reads:[] as (()=>Promise<unknown>)[],navigate:vi.fn(),reload:vi.fn(),labels:vi.fn<(ids:readonly string[],enabled?:boolean) => ReadonlyMap<string,AccountLabel>>()}));
@@ -32,13 +32,13 @@ const version:FrozenAgentVersion={id:uuid(2),agent_id:id,revision:2,integrity_ha
 const configuration:AgentTestConfiguration={id:uuid(3),revision:1,digest,version,channels:['web','h5'],policy:{access:{kind:'users',user_ids:[id]},test_audience_user_ids:[id],channels:['web','h5']}};
 const draft:AgentDraft={id,revision:2,configuration:version.configuration,created_by:id,created_at:version.frozen_at,updated_at:version.frozen_at};
 const evidence:AgentTestReadback={state:'passed',matches:true,resultId:uuid(5),resultHash:digest,coverage:'selected_query',claim:{id:uuid(4),hash:digest,configurationId:configuration.id,configurationRevision:1,configurationDigest:digest,versionId:version.id,actorId:id,traceId:id,modelHash:digest,modelEvidence:'test_adapter',channel:'h5',input:'Query 用户输入（虚构）',key:'test-original',capabilities:[]}};
-const availability:AgentTestAvailability={configurationId:configuration.id,configurationRevision:1,configurationDigest:digest,revision:1,enabled:true,matches:true,claimId:evidence.claim.id,claimHash:digest,resultId:evidence.resultId!,resultHash:digest,modelHash:digest,hash:digest};
+const availability:AgentTestAvailability={actorId:id,configurationId:configuration.id,configurationRevision:1,configurationDigest:digest,revision:1,enabled:true,matches:true,claimId:evidence.claim.id,claimHash:digest,resultId:evidence.resultId!,resultHash:digest,modelHash:digest,hash:digest};
 const pending={ownerId:id,versionId:version.id,configurationId:configuration.id,revision:1,digest,key:'test-original',channel:'h5' as const,inputHash:digest};
 const client=new AgentRuntimeTestClient({request:async()=>{throw new Error('unexpected transport');}}),saved=vi.fn(),close=vi.fn();
 function capture<T>(render:()=>T):T{h.capture=true;h.cursor=0;h.effects=[];try{return render();}finally{h.capture=false;}}
 const entry=()=>capture(()=>EntryEditor({version,initial:configuration,ownerId:id,client,onSaved:saved,onClose:close}));
 const form=(retainedId:string|null=null)=>capture(()=>TestForm({configuration,draft,ownerId:id,client,retainedId}));
-const panel=(result:AgentTestReadback|undefined=evidence)=>capture(()=>AvailabilityPanel({configuration,result,client}));
+const panel=(result:AgentTestReadback|undefined=evidence)=>capture(()=>AvailabilityControls({configuration,result,client,ownerId:id}));
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode),...elements(child.props.footer as ReactNode),...elements(child.props.actions as ReactNode)]:[]);}
 function find<T>(node:ReactNode,type:unknown,match:(props:T)=>boolean=()=>true):ReactElement<T>{const found=elements(node).find(element=>element.type===type&&match(element.props as T));if(!found)throw new Error('Expected actual component was not rendered');return found as ReactElement<T>;}
 const button=(node:ReactNode,label:string)=>find<Parameters<typeof Button>[0]>(node,Button,props=>props.children===label);
@@ -52,6 +52,7 @@ const suffixes=['；本次请求明确被拒绝，输入保留，可核对前置
 beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];h.data=null;h.error=undefined;h.reads=[];h.navigate.mockReset();h.reload.mockReset();saved.mockReset();close.mockReset();accessToken.accept('synthetic-runtime-only',600);const rows=new Map<string,string>();vi.stubGlobal('sessionStorage',{getItem:(key:string)=>rows.get(key)??null,setItem:(key:string,value:string)=>rows.set(key,value),removeItem:(key:string)=>rows.delete(key)});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
 beforeEach(()=>{h.labels.mockReset().mockReturnValue(new Map());});
+beforeEach(() => { const rows = new Map<string,string>(); vi.stubGlobal('localStorage', { getItem: (key:string) => rows.get(key) ?? null, setItem: (key:string,value:string) => rows.set(key,value), removeItem: (key:string) => rows.delete(key) }); });
 
 it.each([code,'__proto__','constructor','toString','agent.test:unknown-1'])('adds a neutral explanation to an opaque code %s',value=>{expect(displayAgentError(value)).toBe(explained(value));});
 it.each(suffixes)('explains only the code and preserves the complete existing suffix: %s',suffix=>{expect(displayAgentError(code+suffix)).toBe(explained(code)+suffix);});
@@ -66,7 +67,7 @@ it.each(states)('renders state %s while retaining exact claim/result facts and e
  for(const raw of [evidence.claim.id,version.id])expect(html).toContain(raw);if(state==='passed'){expect(html).toContain(evidence.resultId!);expect(html).toContain(digest);}
  expect(find<Parameters<typeof Alert>[0]>(tree,Alert,props=>props.title===label).props.tone).toBe(state==='passed'?'green':'amber');
  const availabilityElement=find<Parameters<typeof AvailabilityPanel>[0]>(tree,AvailabilityPanel);expect(availabilityElement.props.result).toEqual(result);
- h.slots=[];expect(button(capture(()=>AvailabilityPanel(availabilityElement.props)),'确认启用测试环境').props.disabled).toBe(state!=='passed');
+ h.slots=[];expect(button(capture(()=>AvailabilityControls(availabilityElement.props)),'确认启用测试环境').props.disabled).toBe(state!=='passed');
  expect(read).toHaveBeenCalledExactlyOnceWith(evidence.claim.id,configuration,id);expect(request).not.toHaveBeenCalled();expect(deploy).not.toHaveBeenCalled();expect(result).toEqual(before);
 });
 it.each([['real_provider','真实模型策略绑定（测试环境）；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。'],['constructor','constructor']])('renders model evidence %s without changing the readback',async(raw,label)=>{
@@ -138,9 +139,9 @@ it('formats availability read errors and keeps both writes disabled',()=>{
  h.error=code;const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);expect(button(tree,'确认停用测试环境').props.disabled).toBe(true);expect(h.error).toBe(code);
 });
 it('explains unknown availability writes, locks duplicate writes, and recovers using unchanged evidence',async()=>{
- const before=structuredClone(evidence),deploy=vi.spyOn(client,'deploy').mockRejectedValue(new DataError('network',code)),recover=vi.spyOn(client,'recoverDeploy').mockResolvedValue(availability);
+ const before=structuredClone(evidence),deploy=vi.spyOn(client,'deploy').mockRejectedValue(new DataError('network',code)),recover=vi.spyOn(client,'recoverDeployReference').mockResolvedValue(availability);
  panel();startEffects();click(panel(),'确认启用测试环境');await flush();const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);expect(button(tree,'确认停用测试环境').props.disabled).toBe(true);click(tree,'确认启用测试环境');await flush();expect(deploy).toHaveBeenCalledOnce();
- click(panel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,null,evidence);expect(renderToStaticMarkup(panel())).toContain('已读回匹配状态：测试环境启用 · 修订 1');expect(evidence).toEqual(before);
+ click(panel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,0,agentDeploymentReference(configuration,evidence),id);expect(renderToStaticMarkup(panel())).toContain('已读到匹配的当前状态：测试环境启用 · 修订 1');expect(evidence).toEqual(before);
 });
 
 function accountRows(): ReadonlyMap<string, AccountLabel> {
@@ -230,7 +231,7 @@ it('submits pinned knowledge for server admission and retains a definite source 
 
 it('still requires matching evidence for a knowledge Agent and preserves server deployment denial',async()=>{
  const pinned={...configuration,version:{...version,configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}}};
- const render=(result:AgentTestReadback|undefined)=>capture(()=>AvailabilityPanel({configuration:pinned,result,client}));
+ const render=(result:AgentTestReadback|undefined)=>capture(()=>AvailabilityControls({configuration:pinned,result,client,ownerId:id}));
  expect(button(render(undefined),'确认启用测试环境').props.disabled).toBe(true);
  expect(button(render({...evidence,matches:false}),'确认启用测试环境').props.disabled).toBe(true);
  const deploy=vi.spyOn(client,'deploy').mockRejectedValue(new HttpResponseError(409,'conflict','agent_knowledge_policy_unresolved'));
@@ -240,4 +241,87 @@ it('still requires matching evidence for a knowledge Agent and preserves server 
  const html=renderToStaticMarkup(render(evidence));
  expect(html).toContain('agent_knowledge_policy_unresolved');
  expect(html).not.toContain('已保存：测试环境启用');
+});
+
+const externalPanel = (ownerId=id, config=configuration) => capture(() => AvailabilityControls({ configuration:config, client, ownerId }));
+function externalConfirm() {
+ const tree=externalPanel();change(tree,'已有通过结果 ID',evidence.resultId!);
+ find<Parameters<typeof Checkbox>[0]>(externalPanel(),Checkbox).props.onChange?.({target:{checked:true}} as ChangeEvent<HTMLInputElement>);
+}
+it('requires an explicit external-result confirmation and submits no tester claim read',async()=>{
+ const deploy=vi.spyOn(client,'deployReference').mockResolvedValue(availability),read=vi.spyOn(client,'read');
+ externalPanel();startEffects();expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);
+ change(externalPanel(),'已有通过结果 ID',evidence.resultId!);expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);
+ externalConfirm();expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(false);
+ click(externalPanel(),'确认启用测试环境');click(externalPanel(),'确认启用测试环境');await flush();
+ expect(deploy).toHaveBeenCalledExactlyOnceWith(configuration,0,{resultId:evidence.resultId,lineage:null},id);expect(read).not.toHaveBeenCalled();
+ expect(renderToStaticMarkup(externalPanel())).toContain('已保存：测试环境启用');
+});
+it.each([403,409])('external result HTTP %s preserves the ID but resets consent and never claims success',async status=>{
+ const deploy=vi.spyOn(client,'deployReference').mockRejectedValue(new HttpResponseError(status,'conflict','explicit_rejection'));
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();
+ const tree=externalPanel();expect(field(tree,'已有通过结果 ID').props.value).toBe(evidence.resultId);
+ expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(false);expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
+ expect(renderToStaticMarkup(tree)).not.toContain('已保存：');expect(deploy).toHaveBeenCalledOnce();
+});
+it('unknown external POST survives reopen and empty/denied readback, then only GET recovers the exact result',async()=>{
+ const deploy=vi.spyOn(client,'deployReference').mockRejectedValue(new DataError('network','lost'));
+ const recover=vi.spyOn(client,'recoverDeployReference').mockRejectedValueOnce(new HttpResponseError(404,'not_found','missing')).mockRejectedValueOnce(new HttpResponseError(403,'permission','revoked')).mockResolvedValue(availability);
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();
+ for(let i=0;i<3;i++) {
+  h.slots=[];const tree=externalPanel();startEffects();expect(renderToStaticMarkup(tree)).toContain(evidence.resultId!);
+  expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);click(tree,'确认启用测试环境');click(tree,'读取本次可用性结果');await flush();
+ }
+ expect(deploy).toHaveBeenCalledOnce();expect(recover).toHaveBeenCalledTimes(3);
+ for(const args of recover.mock.calls)expect(args).toEqual([configuration,0,{resultId:evidence.resultId,lineage:null},id]);
+ expect(renderToStaticMarkup(externalPanel())).toContain('已读到匹配的当前状态：测试环境启用');
+});
+it('switching actor cannot expose or recover the previous actor result lock',async()=>{
+ vi.spyOn(client,'deployReference').mockRejectedValue(new DataError('network','lost'));const recover=vi.spyOn(client,'recoverDeployReference');
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();h.slots=[];
+ const tree=externalPanel(uuid(99));startEffects();expect(renderToStaticMarkup(tree)).not.toContain(evidence.resultId!);expect(field(tree,'已有通过结果 ID').props.value).toBe('');expect(recover).not.toHaveBeenCalled();
+ h.slots=[];expect(renderToStaticMarkup(externalPanel())).toContain('操作结果待核实');
+});
+it('version/configuration/actor changes remount the controls and discard unsubmitted result binding',()=>{
+ const original=AvailabilityPanel({configuration,ownerId:id,client});
+ for(const props of [{configuration:{...configuration,version:{...version,id:uuid(88)}},ownerId:id},{configuration:{...configuration,revision:2},ownerId:id},{configuration,ownerId:uuid(89)}]) {
+  expect(AvailabilityPanel({...props,client}).key).not.toBe(original.key);
+ }
+});
+it('a local failed result cannot be replaced with an external result reference',()=>{
+ const tree=panel({...evidence,state:'failed',resultId:undefined,resultHash:undefined});
+ expect(elements(tree).some(element=>element.type===Field&&element.props.label==='已有通过结果 ID')).toBe(false);
+ expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
+});
+it('corrupt recovery storage blocks all availability writes',()=>{
+ vi.stubGlobal('localStorage',{getItem:()=>'{broken',setItem:vi.fn(),removeItem:vi.fn()});
+ const deploy=vi.spyOn(client,'deployReference'),tree=externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');
+ expect(renderToStaticMarkup(tree)).toContain('无法安全核对启停恢复记录');expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);expect(deploy).not.toHaveBeenCalled();
+});
+it('late deploy settlement cannot erase another controller unknown disable lock',async()=>{
+ let resolve!:(value:AgentTestAvailability)=>void;
+ vi.spyOn(client,'deployReference').mockReturnValue(new Promise(done=>{resolve=done;}));
+ vi.spyOn(client,'recoverDeployReference').mockResolvedValue(availability);
+ vi.spyOn(client,'disable').mockRejectedValue(new DataError('network','disable_lost'));
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');const first=h.slots;
+ h.slots=[];externalPanel();startEffects();click(externalPanel(),'读取本次可用性结果');await flush();
+ click(externalPanel(),'确认停用测试环境');await flush();const second=h.slots;
+ h.slots=first;resolve(availability);await flush();h.slots=second;
+ expect(renderToStaticMarkup(externalPanel())).toContain('操作结果待核实');
+ expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);
+ const recover=vi.spyOn(client,'recoverDisable').mockResolvedValue({...availability,enabled:false,revision:2});
+ click(externalPanel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,availability);
+});
+
+it('a retained own failed claim cannot expose external-result entry while its refresh is pending or denied', async () => {
+ const failed={...evidence,state:'failed' as const,resultId:undefined,resultHash:undefined};
+ vi.spyOn(client,'read').mockResolvedValueOnce(failed).mockRejectedValueOnce(new HttpResponseError(403,'permission','revoked'));
+ form(evidence.claim.id);startEffects();await flush();
+ expect(find<Parameters<typeof AvailabilityPanel>[0]>(form(evidence.claim.id),AvailabilityPanel).props.externalReferenceAllowed).toBe(false);
+ click(form(evidence.claim.id),'读取测试证据');await flush();
+ const props=find<Parameters<typeof AvailabilityPanel>[0]>(form(evidence.claim.id),AvailabilityPanel).props;
+ expect(props.result).toBeUndefined();expect(props.externalReferenceAllowed).toBe(false);
+ h.slots=[];const tree=capture(()=>AvailabilityControls(props));
+ expect(elements(tree).some(element=>element.type===Field&&element.props.label==='已有通过结果 ID')).toBe(false);
+ expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
 });

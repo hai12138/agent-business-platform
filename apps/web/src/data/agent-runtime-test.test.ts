@@ -180,3 +180,34 @@ it('never treats server matches=true as current evidence when local revision or 
   const client = new AgentRuntimeTestClient({ request: async () => readbackRow });
   expect((await client.read(id, changed, id)).matches).toBe(false);
 });
+
+it('deploys a result reference from another tester without reading that owner claim', async () => {
+  const calls: unknown[] = [];
+  const client = new AgentRuntimeTestClient({ request: async (path, method, body) => { calls.push({ path, method, body }); return { ...availabilityRow, claim_id: other }; } });
+  const saved = await client.deployReference(configuration, 0, { resultId: id, lineage: null }, id);
+  expect(saved).toMatchObject({ actorId: id, claimId: other, resultId: id, enabled: true });
+  expect(calls).toEqual([{ path: '/agent-runtime-configurations/' + id + '/deploy', method: 'POST', body: { expected_configuration_revision: 2, expected_availability_revision: 0, result_id: id } }]);
+});
+it.each(['actor_id', 'result_id', 'configuration_id', 'agent_version_id', 'agent_hash', 'capabilities', 'configuration_digest', 'configuration_revision', 'revision', 'enabled'])('rejects a substituted external-result deployment: %s', async key => {
+  const row = { ...availabilityRow, [key]: key === 'capabilities' ? [] : key === 'enabled' ? false : key.endsWith('revision') ? 9 : key.endsWith('_id') ? other : 'cd'.repeat(32) };
+  await expect(new AgentRuntimeTestClient({ request: async () => row }).deployReference(configuration, 0, { resultId: id, lineage: null }, id)).rejects.toMatchObject({ code: 'validation' });
+});
+it.each([403, 409, 503])('keeps external result rejection %s distinct from a pass and never retries', async status => {
+  let posts = 0;
+  const client = new AgentRuntimeTestClient({ request: async () => { posts++; throw new HttpResponseError(status, 'conflict', 'denied'); } });
+  await expect(client.deployReference(configuration, 0, { resultId: id, lineage: null }, id)).rejects.toMatchObject({ status });
+  expect(posts).toBe(1);
+});
+it('lost external deployment uses only the original configuration availability and rejects absent, foreign or later state', async () => {
+  const methods: (string | undefined)[] = [];
+  let row: unknown = null;
+  const client = new AgentRuntimeTestClient({ request: async (path, method) => { expect(path).toMatch(/^\/agent-runtime-configurations\//); methods.push(method); if (method === 'POST') throw new DataError('network', 'lost'); return row; } });
+  const reference = { resultId: id, lineage: null };
+  await expect(client.deployReference(configuration, 0, reference, id)).rejects.toMatchObject({ code: 'network' });
+  for (row of [null, { ...availabilityRow, enabled: false }, { ...availabilityRow, revision: 2 }, { ...availabilityRow, actor_id: other }, { ...availabilityRow, result_id: other }]) {
+    await expect(client.recoverDeployReference(configuration, 0, reference, id)).rejects.toMatchObject({ code: 'conflict' });
+  }
+  row = availabilityRow;
+  expect((await client.recoverDeployReference(configuration, 0, reference, id)).resultId).toBe(id);
+  expect(methods).toEqual(['POST', undefined, undefined, undefined, undefined, undefined, undefined]);
+});

@@ -3,11 +3,11 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { accessToken } from '../data/access';
 import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { AgentRuntimeTestClient, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { AgentRuntimeTestClient, agentDeploymentReference, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { Button, Checkbox, Field } from '../ui/components';
-import { AvailabilityPanel, EntryEditor, TestForm } from './RealAgentRuntimeTest';
+import { AvailabilityControls, AvailabilityPanel, EntryEditor, TestForm } from './RealAgentRuntimeTest';
 import { AgentConfigurationEditor } from './AgentConfigurationEditor';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => void | (() => void))[], availability: null as unknown, navigate: vi.fn(), reload: vi.fn() }));
@@ -24,13 +24,13 @@ const version: FrozenAgentVersion = { id, agent_id: id, revision: 2, integrity_h
 const configuration: AgentTestConfiguration = { id, revision: 1, digest, version, channels: ['web'], policy: { access: { kind: 'users', user_ids: [id] }, test_audience_user_ids: [id], channels: ['web'] } };
 const draft: AgentDraft = { id, revision: 2, configuration: version.configuration, created_by: id, created_at: version.frozen_at, updated_at: version.frozen_at };
 const evidence: AgentTestReadback = { state: 'passed', matches: true, resultId: id, resultHash: digest, coverage: 'selected_query', claim: { id, hash: digest, configurationId: id, configurationRevision: 1, configurationDigest: digest, versionId: id, actorId: id, traceId: id, modelHash: digest, modelEvidence: 'test_adapter', channel: 'web', input: 'original', key: 'test-original', capabilities: [] } };
-const availability: AgentTestAvailability = { configurationId: id, configurationRevision: 1, configurationDigest: digest, revision: 1, enabled: true, matches: true, claimId: id, claimHash: digest, resultId: id, resultHash: digest, modelHash: digest, hash: digest };
+const availability: AgentTestAvailability = { actorId: id, configurationId: id, configurationRevision: 1, configurationDigest: digest, revision: 1, enabled: true, matches: true, claimId: id, claimHash: digest, resultId: id, resultHash: digest, modelHash: digest, hash: digest };
 const pending = { ownerId: id, versionId: id, configurationId: id, revision: 1, digest, key: 'test-original', channel: 'web' as const, inputHash: digest };
 const client = new AgentRuntimeTestClient({ request: async () => { throw new Error('unexpected transport'); } });
 const saved = vi.fn(), close = vi.fn();
 function render<T>(component: (props: T) => ReactNode, props: T) { h.cursor = 0; h.effects = []; return component(props); }
 const entry = () => render(EntryEditor, { version, initial: configuration, ownerId: id, client, onSaved: saved, onClose: close });
-const panel = (result: AgentTestReadback | undefined = evidence) => render(AvailabilityPanel, { configuration, result, client });
+const panel = (result: AgentTestReadback | undefined = evidence) => render(AvailabilityControls, { configuration, result, client, ownerId: id });
 const form = (retainedId: string | null = null) => render(TestForm, { configuration, draft, ownerId: id, client, retainedId });
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] { return Children.toArray(node).flatMap(child => isValidElement<Record<string, unknown>>(child) ? [child, ...elements(child.props.children as ReactNode), ...elements(child.props.footer as ReactNode), ...elements(child.props.actions as ReactNode)] : []); }
 function button(node: ReactNode, label: string) { const result = elements(node).find(element => element.type === Button && element.props.children === label); expect(result).toBeDefined(); return result!; }
@@ -41,6 +41,7 @@ async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 beforeEach(() => { h.slots = []; h.cursor = 0; h.effects = []; h.availability = null; h.navigate.mockReset(); saved.mockReset(); close.mockReset(); accessToken.accept('synthetic-test-only', 600); const rows = new Map<string, string>(); vi.stubGlobal('sessionStorage', { getItem: (key: string) => rows.get(key) ?? null, setItem: (key: string, value: string) => rows.set(key, value), removeItem: (key: string) => rows.delete(key) }); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); accessToken.clear(); });
+beforeEach(() => { const rows = new Map<string,string>(); vi.stubGlobal('localStorage', { getItem: (key:string) => rows.get(key) ?? null, setItem: (key:string,value:string) => rows.set(key,value), removeItem: (key:string) => rows.delete(key) }); });
 
 it('configuration save remains active after StrictMode cleanup/replay and single-flights writes', async () => {
   const late = deferred<AgentTestConfiguration>(), configure = vi.spyOn(client, 'configure').mockReturnValue(late.promise);
@@ -79,14 +80,14 @@ it('availability deploy survives StrictMode replay and does not enable on accept
 it('drifted historical availability still permits independently authorized disable without a passing result', async () => {
   h.availability = { ...availability, matches: false, configurationRevision: 2 };
   const disable = vi.spyOn(client, 'disable').mockResolvedValue({ ...availability, enabled: false, revision: 2 });
-  const node = render(AvailabilityPanel, { configuration, result: undefined, client }); strictEffects(); expect(button(node, '确认停用测试环境').props.disabled).toBe(false); click(node, '确认停用测试环境'); await flush(); expect(disable).toHaveBeenCalledOnce();
+  const node = render(AvailabilityControls, { configuration, result: undefined, client, ownerId: id }); strictEffects(); expect(button(node, '确认停用测试环境').props.disabled).toBe(false); click(node, '确认停用测试环境'); await flush(); expect(disable).toHaveBeenCalledOnce();
 });
 
 it('unknown deploy is never re-posted and recovery uses the original result and base revision', async () => {
   const deploy = vi.spyOn(client, 'deploy').mockRejectedValue(new DataError('network', 'lost'));
-  const recover = vi.spyOn(client, 'recoverDeploy').mockResolvedValue(availability);
+  const recover = vi.spyOn(client, 'recoverDeployReference').mockResolvedValue(availability);
   const node = panel(); strictEffects(); click(node, '确认启用测试环境'); await flush(); expect(button(panel(), '确认启用测试环境').props.disabled).toBe(true);
-  click(panel(), '读取本次可用性结果'); await flush(); expect(deploy).toHaveBeenCalledOnce(); expect(recover).toHaveBeenCalledExactlyOnceWith(configuration, null, evidence);
+  click(panel(), '读取本次可用性结果'); await flush(); expect(deploy).toHaveBeenCalledOnce(); expect(recover).toHaveBeenCalledExactlyOnceWith(configuration, 0, agentDeploymentReference(configuration, evidence), id);
 });
 
 it('late initial pass cannot overwrite a more recent denied evidence refresh', async () => {
