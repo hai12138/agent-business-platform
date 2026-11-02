@@ -325,3 +325,19 @@ it('a retained own failed claim cannot expose external-result entry while its re
  expect(elements(tree).some(element=>element.type===Field&&element.props.label==='已有通过结果 ID')).toBe(false);
  expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
 });
+
+it('successful unknown recovery replaces the old GET error, while a later explicit denied refresh closes controls again', async () => {
+ vi.spyOn(client,'deployReference').mockRejectedValue(new DataError('network','lost'));
+ const recover=vi.spyOn(client,'recoverDeployReference').mockResolvedValue(availability);
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();
+ h.slots=[];h.error='old_read_404';externalPanel();startEffects();
+ expect(renderToStaticMarkup(externalPanel())).toContain(explained('old_read_404'));
+ click(externalPanel(),'读取本次可用性结果');await flush();
+ const tree=externalPanel(),html=renderToStaticMarkup(tree);
+ expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,0,{resultId:evidence.resultId,lineage:null},id);
+ expect(html).toContain('保存的状态：已启用测试环境');expect(html).toContain('已读到匹配的当前状态：测试环境启用');
+ expect(html).not.toContain('old_read_404');expect(button(tree,'确认停用测试环境').props.disabled).toBe(false);
+ click(tree,'重新读取可用性');h.error='new_read_403';
+ const denied=externalPanel();expect(renderToStaticMarkup(denied)).toContain(explained('new_read_403'));
+ expect(renderToStaticMarkup(denied)).not.toContain('已读到匹配的当前状态：');expect(button(denied,'确认停用测试环境').props.disabled).toBe(true);
+});

@@ -205,7 +205,10 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
   const current = () => active.current && generation.current === accessToken.snapshot();
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const availability = saved ?? state.data;
-  const ready = !state.loading && !state.error && availability !== undefined && !storageError;
+  // A verified mutation/readback supersedes the earlier initial GET, including its error.
+  // Explicit refresh drops saved below, so a subsequent denial still closes both controls.
+  const loading = saved === undefined && state.loading, readError = saved === undefined ? state.error : undefined;
+  const ready = !loading && !readError && availability !== undefined && !storageError;
   const localPassed = result?.state === 'passed' && result.matches && !!result.resultId && !!result.resultHash;
   let validExternal = false;
   try { validExternal = platformId(externalId.trim()) === externalId.trim(); } catch { /* Unsaved input is not a result reference. */ }
@@ -244,7 +247,7 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
     } finally { inFlight.current = false; if (current()) setBusy(false); }
   }
   return <Card title="测试环境可用性"><p>启用必须引用本配置的通过证据，且服务端重新检查依赖与当前授权。</p>
-    {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试环境' : '已停用测试环境'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">保存的启用记录对应旧配置；不能证明当前入口可用。停用操作仍可执行。</Alert>}</> : <p>尚无测试环境启用记录</p>}
+    {loading ? <Skeleton /> : readError ? <Alert tone="red">{displayAgentError(readError)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试环境' : '已停用测试环境'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">保存的启用记录对应旧配置；不能证明当前入口可用。停用操作仍可执行。</Alert>}</> : <p>尚无测试环境启用记录</p>}
     <Alert>保存的启用状态不保证当前可进入；每次请求仍检查人员、受众、业务权限和全部依赖。测试环境不代表生产环境发布。</Alert>
     {!result && !retained && externalReferenceAllowed && <><Field label="已有通过结果 ID"><Input value={externalId} maxLength={36} disabled={busy || !!storageError} onChange={event => { setExternalId(event.target.value); setConfirmed(false); }} /></Field>
       <p>可填写测试者提供的结果 ID。此页不读取他人的测试申请；填写 ID 不代表测试通过。</p>
