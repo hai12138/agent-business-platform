@@ -109,6 +109,24 @@ against the current pre-installation snapshot confirms all other rows in the two
 tables are unchanged, without exposing other users' rows. This closes grant/member persistence
 verification only; ENFORCED execution and publication acceptance remain pending.
 
+## r26 multi-Human TEST publication — 2026-11-02
+
+The same r26 now has seven passed candidate tests and seven enabled revision 1 TEST publications.
+A actually started/submitted/queried the new work order; B claimed/submitted dispatch and claimed/
+completed handling. M published each exact persisted result through the normal UI. A bounded
+read-only observation at 08:27:46 UTC confirms all candidate/test/execution/publication associations,
+six succeeded commands and the new instance completed in both Business and workflow state.
+All three tasks are completed with no pending command. This is candidate testing (`admin_test`),
+not post-publication Agent conversation evidence; B still performs both dispatch and handling.
+
+C's authenticated candidate and instance pages show 403; matching current audit records deny those
+read operations. No C execution/command exists for this scope. Excluding this new instance and its
+tasks/participants, the three original runtime table projections match the pre-installation snapshot;
+the legacy knowledge-publication projection also matches. Both old completed orders and K@2 remain.
+Exact seven publication IDs, actors, commands and receipt hashes are in the active task. Same-Agent
+successor assembly/testing/deployment, post-publication natural-language tests and actual rc2
+qualification remain pending; original r14 evidence, K01's other checks and GATE-DEP-01 are not relabeled.
+
 Historical stop checkpoint (2026-10-27): Human requested that the current situation be merged into the task cards and work end. The separately approved additional S run remains `FAIL`, with zero public GETs. The corrected read-only diagnostic identified the Flowable empty port-list representation. The authorized failure close then stopped Flowable and PG once each, retained both containers/network/volume, and independently verified all 62 tables/328 rows, schema and other SQL against the original backup; target/R checks were unchanged at that checkpoint. Closeout is `PASS_WITH_LIMITATIONS` for failure handling only. Original failures, source artifacts, gates and acceptance criteria remain intact. Finish this documentation-only gated merge, then stop: no further implementation, diagnostics, runtime operations, S retries or K02. Target migration, real-account/grant changes, feature activation and Human acceptance remain outstanding; K01 is not complete. See the [latest task-card stop record](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). All checkpoints below are historical.
 
 Historical checkpoint (2026-10-26): K01-BPP-CLOSE-1 and CLOSE-2 are merged at `f360c58` and `2ec6f59`; the reviewed four-file consumer repair `04de7e2` is merged at implementation checkpoint `d43c929`. The original gate, exact failure baseline, independent review and isolated production-App/API/Flowable/worker/retention evidence remain valid within their recorded limits. Human-approved A database backups and R retained-environment recovery are complete; the two isolated environments remain reserved for Human acceptance. S engine-clone REST inspection is `FAIL`: the final continuation started only the clone PG and sent zero GETs, then completed the separately verified authorized failure close. Both clone containers are stopped, their data is retained, and the original target/R state is unchanged at that checkpoint. Target migration, real-account/grant changes and feature activation remain unauthorized and unperformed; Human acceptance and K01 closure are pending. No K02 or whole-platform V1 completion is implied. See the [current acceptance and authorization checklist](tasks/K01-BPP-IMPLEMENTATION-CARDS-20261023.md). This update consolidates completed work only; it does not authorize another S attempt or target operations.

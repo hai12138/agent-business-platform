@@ -1763,3 +1763,57 @@ updated_at 与配置前相同；这次没有通过改角色本身制造新的 fr
 `dispatcher-five-saved`、`handler-five-saved`、`a-two-members-saved`、`b-three-members-saved`；
 本次只读核验不替代它们各自的工具观察，也不新增人工视觉批准。
 同一 r26 的七候选测试/发布、Agent 后继和实际知识处理仍未由本段证明完成。
+
+
+### 2026-11-02 — r26 分主体真实候选测试与七项 TEST 发布
+
+在已恢复的 ENFORCED 当前服务与同一 Business 上，A 通过真实登录完成发起、提交与查询，
+B 完成调度认领/提交、处理认领/完成；M 随后消费已持久通过证据，逐项明确发布。
+`08:27:46 UTC` 的单次只读终态核验确认精确七候选、七条 passed 测试、七条 enabled/revision1
+发布；每项 candidate digest、test、execution、actor 及 publication 外键关联一致，全部发布者为 M。
+本版仍为 r26 / `ba7f1d1d-a5cb-43e6-bafa-7953358f624c`，部署
+`72d86077-8a2c-4951-9bca-0afeda177f6a`。没有替换旧 r14 发布或新建另一业务。
+
+| 能力 | 实际测试者 | TEST publication（均修订 1） | 实际执行 |
+| --- | --- | --- | --- |
+| 发起设备报修工单 | A | `f66d9141-6710-4233-b412-bb137eb8b8b3` | `8b2070b7-10be-4e76-855f-6c0fbce3c9c9` |
+| 提交设备报修申请 | A | `76673903-707a-48d6-a50c-8cf476db8e10` | `0fa1f7a7-3230-467a-903d-dad9e7ff93b3` |
+| 查询设备报修工单 | A | `36e9b18c-8005-4371-b1f2-d19a2a4ff5f2` | Query 返回 1 项，无写命令 |
+| 认领设备报修调度 | B | `d1630c48-1545-4ef7-875e-d10fe9836252` | `43fb18b0-bc84-4c21-8461-2625c4068016` |
+| 调度设备报修至处理 | B | `d2f10bf9-23be-4a8e-ad81-550ea8101975` | `93e6e476-7344-4527-84a7-fbc5b976fff5` |
+| 认领设备报修处理 | B | `f60362cd-9120-4dff-a227-8f78707b6223` | `7f077eb6-d48c-42b3-a6cc-bb42fb007fc6` |
+| 完成设备报修工单 | B | `faba2b35-8d96-414a-92f1-969ba917a8ba` | `238d4305-c6e8-4fa0-9626-0c1818e09447` |
+
+六条 Runtime command 均 succeeded、error_code=null，分别关联六条 Action execution；
+Query execution 由 A 执行，保留一项可见结果，不借查询制造写操作。
+新实例 `17244353-a116-4882-b444-c190fc786a23` 的 applicant 为 A、source=admin_test、revision=6，
+业务状态“已完成”、workflow_state=completed、integration_status=succeeded。
+提交任务 `49d2dc93-b3ee-402e-adfe-f55e0b4af665` 的原参与者为 A；
+调度任务 `7ba3a193-994f-45c7-8a08-34973e9eff2a` 和处理任务
+`8bcaf6f3-084e-461f-a515-50f3e838db0a` 的候选与原参与者均为 B。
+三个任务均 completed、pending_command_id=null，没有代理参与者。
+这证明申请人与处理人员分离；调度和处理仍是同一个 B，提交结果“转交处理人”不等于
+transfer 到另一个具体人员，本轮未执行 transfer 或新增第四账号。
+
+C 真实登录后访问同一 r26 候选页与新实例页，完整 AX 均包含 Human 前缀 29bf799d 与 403。
+精确只读 audit 同时记录 policy30 下本 Business 的 definition/read 拒绝及新实例的
+business_resource/read 拒绝，decision_code 均为 no_matching_allow；C 没有本版 execution
+或该实例命令。此处是读访问负例，不冒称 C 的真实写命令也已测试。
+
+服务端仅输出摘要：排除本次新实例及其任务/参与者后，instances、human_tasks、task_participants
+三表完整 canonical 投影均与本次安装前快照相同；两个旧完成单
+`6ee67082-49f2-4a04-80ba-f39ff9fa2c3b`、`3e93ca89-39ab-4a95-abf2-fac9a04bb868`
+仍 completed/succeeded。原 platform_content.publication 整表摘要也相同；K
+`2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@2` 保留 2026-10-31T07:26:40.828425Z 的原发布和两项 coverage。
+本轮未读取知识正文/凭据，未撤销或重做旧工单。
+
+| 新证据 | SHA-256 |
+| --- | --- |
+| `r26-terminal.json` | `96db34fe746f8b975d0dd0e78ad0d845a7abb16f57e303656904c053903feb53` |
+| 精确只读 SQL | `81fec44242c7b3492d2336bbb6120cf30d148a53e7b61eaa438903abf2581cca` |
+| C 候选拒绝完整 AX | `9655c03e5e2a147741ab057804bca5fb8bc12cfb323c4bb877e55265abd305d7` |
+| C 新实例拒绝完整 AX | `12dfe025e9d38c7cd5069289e830c5fb386998b3ee2771a625123adc9befead2` |
+
+本段关闭本版候选测试及 TEST 发布的分主体浏览器/持久事实核验；不是发布后 Agent 自然语言测试。
+同 Agent 后继装配/测试/启用与自然语言路径仍待完成；原 r14 的三段已通过测试不重做。
+没有新增模型调用、引擎准入或人工视觉批准。K01 其他矩阵和真实 rc2/GATE-DEP-01 仍保持各自未完成项。
