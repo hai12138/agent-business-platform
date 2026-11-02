@@ -386,6 +386,55 @@ def test_success_replay_and_restart_do_not_resolve_key_or_send_again(broker: Fix
     assert "credential" not in broker.lease.model_dump()
 
 
+@pytest.mark.parametrize("provider", ["阿里云百炼", "OpenAI Compatible", "e\u0301", "é"])
+def test_governed_provider_name_survives_admission_accounting_and_replay(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def reject(*args: object, **kwargs: object) -> None:
+        pytest.fail("provider-name regression attempted a real socket")
+
+    monkeypatch.setattr(socket, "create_connection", reject)
+    payload = material().model_dump()
+    admission = Admission.model_validate(
+        payload | {"provider": provider, "provider_egress": payload["engine_egress"]}
+    )
+    current = build(admission)
+    first = current.execute()
+    assert current.execute() == first
+    assert current.repository.admission(admission.id).provider == provider
+    assert Admission.model_validate_json(admission.model_dump_json()).provider == provider
+    completions = current.service.completed(
+        admission.context, subject=current.actor, trace_id=uuid4()
+    )
+    assert len(completions) == 1 and completions[0].usage is not None
+    assert completions[0].usage.total_tokens == 4
+    assert current.credentials.calls == current.transport.calls == 1
+
+
+@pytest.mark.parametrize("provider", ["", "供" * 101, 7, None])
+def test_provider_metadata_still_requires_a_bounded_string(provider: object) -> None:
+    with pytest.raises(ValidationError):
+        Admission.model_validate(material().model_dump() | {"provider": provider})
+
+
+@pytest.mark.parametrize("collision", ["egress_revision", "egress_digest", "credential", "model"])
+def test_shared_egress_does_not_allow_distinct_revisions_or_other_proof_collisions(
+    collision: str,
+) -> None:
+    payload = material().model_dump()
+    payload["provider_egress"] = dict(payload["engine_egress"])
+    if collision == "egress_revision":
+        payload["provider_egress"]["revision"] += 1
+    elif collision == "egress_digest":
+        payload["provider_egress"]["sha256"] = "b" * 64
+    elif collision == "credential":
+        payload["credential"] = dict(payload["engine_egress"])
+    else:
+        payload["model_qualification"] = dict(payload["network_proof"])
+    with pytest.raises(ValidationError, match="independent_proofs_required"):
+        Admission.model_validate(payload)
+
+
 @pytest.mark.parametrize("missing", ["authority", "credentials", "transport"])
 def test_default_missing_ports_never_reserve_or_send(broker: Fixture, missing: str) -> None:
     setattr(broker.service, missing, None)

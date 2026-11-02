@@ -27,6 +27,14 @@ engine artifact/instance, no-bypass network proof and a proven command-exclusive
 handle/binding. Neither the engine body nor a browser can create this authority. Shared engine
 model-token swapping is forbidden; unsupported query handle isolation keeps composition unavailable.
 
+The provider field retains the exact governed Model Registry provider name as a nonempty
+string of at most 100 Unicode characters, matching the qualified binding. It is metadata,
+not the engine wire model or a URL; spaces and Unicode are preserved without normalization.
+The independently constrained wire model, HTTPS endpoint and current exact binding checks remain.
+Engine and provider destinations may refer to the same complete immutable egress policy reference;
+each destination still requires its own current allow decision. Only this identical pair may share
+an ID. Different revisions/digests or collisions with any other evidence role remain invalid.
+
 `CurrentAuthority.require` must re-read all these facts under the platform security latch on
 admit, reserve, dispatch, result and cached read. Production composition additionally uses the
 original ModelCredentialService owner/read/use checks. The original provider Key never enters

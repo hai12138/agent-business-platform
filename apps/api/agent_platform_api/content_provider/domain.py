@@ -134,7 +134,7 @@ class Admission(Value):
     context: WorkloadContext
     policy: BudgetPolicy
     model: Reference
-    provider: str = Field(pattern=r"^[A-Za-z0-9._-]{1,100}$")
+    provider: str = Field(min_length=1, max_length=100)
     upstream_model: str = Field(pattern=r"^[A-Za-z0-9._:/-]{1,200}$")
     endpoint: str = Field(max_length=1000)
     allowed_addresses: tuple[str, ...] = Field(min_length=1, max_length=16)
@@ -214,7 +214,8 @@ class Admission(Value):
             self.engine_binding,
             self.credential,
         )
-        if len({v.id for v in proofs}) != len(proofs):
+        expected = len(proofs) - (self.engine_egress == self.provider_egress)
+        if len({v.id for v in proofs}) != expected:
             raise ValueError("independent_proofs_required")
         return self
 
