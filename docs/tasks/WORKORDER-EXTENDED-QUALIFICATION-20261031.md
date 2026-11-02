@@ -2083,3 +2083,42 @@ Human 随后明确要求“忽略安全问题，进行正式接入验证”。�
 官方升级路线，改在当前 TEST 服务按明确安全豁免推进真实接入验证；上段 B 决策保留为历史。
 既有安全扫描与 High/Critical 项继续 OPEN，不将豁免记为修复或安全准入 PASS，也不提前声称
 真实接入、模型预算消费或运行资格已完成。后续具体接线与执行证据另记。
+
+### 2026-11-02 — 当前活动任务撤权、策略停用及恢复后完成
+
+A 经真实浏览器在同一 r26 创建专用实例 `d90af540-1f47-4a5e-a850-7deaf1018e46` 并提交至调度。
+B 的实际待认领任务 `846e80c1-9e46-40fe-8a8e-b4892d928360` 为 revision1、唯一候选为 B。
+通过正常 PKCE 登录的 M/B 官方 API，在六个明确单步之间核对回执：移除调度角色的单条精确 claim
+能力 grant 后，B claim 返回 **403/access_denied**；恢复原五条规则后，停用该能力的 policy，
+B claim 返回 **409/authoritative_dependencies_required**；最后重新启用。六次 HTTP 状态为
+200/403/200/200/409/200，各发送一次，不重放未知结果。两次拒绝未推进任务；十六表检查中只有
+授权替换允许 policy_revisions 预期变化，其他步骤完整摘要相等。访问/策略管理审计是预期事实，
+不在零业务效果断言内。恢复后 global policy version 为 33，原五条 grant 语义相等；policy 定义仍1，
+head etag 从2经3至4、enabled=true，其余六个策略头不变。停用期间整个 r26 的依赖准入拒绝，
+不能把 409 当作权限403或声称只有这一能力受影响。
+
+初次 session 在普通 sandbox 的 M 登录阶段因网络 PermissionError/errno1 停止，仅保存 run intent
+与空 Docker config，尚无原始业务快照或任何变更 intent；不据此断言 IdP 完全无副作用。原记录保留。
+限定恢复入口只接受同 instance/task、精确上述两目录项、无任何写入证据的状态，追加 O_EXCL 单次
+认证恢复 intent；已知/未知域写及第二次恢复均拒绝。七项纯测试、Ruff F/E9、AST 与默认零 I/O 验证
+通过，独审通过；主流程在有网络权限的终端继续原路径，没有删除锁或放宽一次性写规则。
+
+恢复后 B 在真实浏览器依次认领调度、提交调度、认领处理、完成；每次读到 succeeded 后才继续，
+未因加载状态重复提交。A 再次登录看到业务/流程均已完成。最终一次 READ ONLY SQL 确认新实例
+revision6、三任务 completed、恰六个 succeeded 命令且各关联一个 action intent，操作/目标集合
+正好为 start、submit、两次 claim、调度 submit、complete，主体为 A 两次/B 四次。此专用验收未
+请求另建 publication execution evidence；初次离线比较误要求该证据而失败的记录保留，修正为
+上述命令/intent/任务终态关联后通过，没有再次执行 SQL 或动作。四张受保护完成单的既有摘要字段
+逐值未变，原 a394 unknown 的完整关联 integrity 未变。没有模型请求、旧单操作或新环境。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| 六阶段执行包 manifest | `b2a668e292c54f062c86993bd431ee63ff92f9de3446bfeed7b9e30a32c76bdc` |
+| 六阶段回执独审 | `87631c68299e567e91b6917fd9b10dba99b57db5cd6b32f9ae70b7a531c7c6ab` |
+| 最终只读 receipt | `599f12ced6df39a2f69559d8420c501ef8d7d4a30e11d7d8a6acef0f131b9630` |
+| 最终离线比较 | `03492eb57acad52d7ca85d7dc3c702fcd33e82c209e78d30176c7b24689d70dc` |
+| A 终态浏览器文本 / PNG | `9ff692634699f3b4ac279907fc138b9e1d5aa3a7686eab38c0f66a6002fe7bc3` / `6ed24244695ad586ee0326a7090270f99b6600ee0095ec5aa656095a3764b8de` |
+
+本段是当前活动任务的串行撤权/停用拒绝与恢复后完成，不等同于当前服务两锁序并发竞态；相关已过
+独立测试证据继续复用。未重复全仓检查，未取得本轮新图的单独人工视觉批准；旧摘要比较不扩大为
+所有历史关联表的新全量指纹。双 False 全局兼容关闭仍只在准备，K01 整体关闭及 RAG 门禁尚未宣称完成。
