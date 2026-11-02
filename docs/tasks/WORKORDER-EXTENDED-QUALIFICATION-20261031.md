@@ -1342,3 +1342,84 @@ successor remain pending. Frozen revision 14, its seven published capabilities, 
 Agent version and all old instances remain in place. This record does not repeat the passed
 natural-language path or claim K01/GATE-DEP-01 completion. No passed check was rerun for this
 documentation update.
+
+### 2026-11-02 — 管理授权、线程池修复及浏览器原路径复验
+
+本轮局部结论为 `PASS_WITH_LIMITATIONS`：API 故障已修复，原管理页面已在恢复后复验，七条独立策略完成创建、启用和能力引用；同一业务修订 26 已冻结、部署到 TEST 并准备七个候选。候选测试、能力发布、同一 Agent 后继版本及三账号正反例尚未完成，不据此关闭 K01 或 GATE-DEP-01。
+
+正常 UI 对专用管理角色 `6d634fcb-50ce-4d8c-8e99-b60df8cf29c4`（`k01-workorder-policy-manager-20261031`）一次保存五项权限，达到 `policy_version=12`；随后一次分配给管理者 M `fc3ba580-daed-46bb-aa23-47da8d49af98`，assignment 为 `316ee46f-07c1-456d-9da7-cb269bf41910`。有界只读回执确认 `business_policy_management/read/create/update/disable/enable` 恰有五条 allow，全部限定 TEST、explicit_resources 和业务 `99bf7c6b-81d1-4f41-a557-56d7e9c42a8e`；只有 M 一个 active assignee。对应 policy_replaced、assigned 事件各一次。多条读取/决策审计不代表重复写入，未重放这两次成功命令。
+
+随后 API 的 TCP/TLS 握手正常而 HTTP 响应超时，数据库记录到一个 idle-in-transaction 持锁者及大量 `platform_access.state` 锁等待。源码和确定性隔离复现证明，阻塞的鉴权事务入口可占满默认 AnyIO 线程池，使持锁请求的同步处理、退出及同步 health 都无法获得 worker。本次未采集旧进程逐线程运行栈，不把源码复现写成栈采样事实。
+
+本地检查点 `821e96adc7de96e083db067669a7eef0fb3db9ee` 只修改 `apps/api/agent_platform_api/authorization/http.py` 并新增 `apps/api/tests/test_access_http_threadpool.py`。鉴权事务进入改用每个事件循环独立的有界 limiter；admit、同步处理和事务退出仍使用默认池。取消先等待正在执行的工作结束，再清理同一 Context/事务，保留当前授权、共享安全锁、错误回滚及提交后发送响应的规则。未新增公开 API、权限、schema 或依赖。两提交 blob 与已审清单完全一致；20 个受保护文件的内容 hash 及原 node_modules 链接均保持不变。没有推送、PR 或合入 release/v1。
+
+验证保留旧实现同一路径的 **1 FAIL**；修复后专用组 **17 PASS**。较早相关离线组 **121 PASS / 21 PostgreSQL SKIP** 对应当时 14 项新增测试快照；最终独占 PostgreSQL 五模块组为 **71 PASS / 0 SKIP**，不能把这些组相加或把早期 skip 当通过。独占组覆盖真实事务、并发、当前授权及最后管理员撤销保护，输入 hash 前后一致、无 OOM；只精确移除本次新容器，历史资源未触碰。两文件 Ruff、strict mypy、diff check 通过，独立代码审阅无必修项。本次未重复全仓及全部其他集成套件。源码 hash：`http.py=858037dee56ab21a12f89c66b307cfb06378cec109416acff5d0889bfd3727ef`；测试 `d2e61fb815267d5540e84277dc52de3ce3d1b88fd3de0a880308251ff3bb0ab4`。
+
+运行恢复按精确进程身份进行：SIGTERM 等待 10 秒、SIGINT 再等待 10 秒均未退出，首个脚本止步；随后对核实的旧 API 使用 SIGKILL。短暂 defunct 导致再次止步，确认原 PID 消失后才向精确旧网关发送 SIGTERM。原监听与已登记的 43 个旧 PostgreSQL 会话均已消失。未执行数据库 cancel/terminate、重置库、修改历史实例或重发成功写入。停止前观察到 unclaimed_runtime_turns=0、原报修会话八轮均 completed；这不是全平台所有外部调用均无在途的证明。
+
+运行候选树仅叠加该 `http.py` 补丁，保留其既有未接入 `content_live` 的差异，运行 hash 为 `32043e04e497283144b0c11c7be304f051c77afd8a027838ab2c5ec35024c904`，并非工作树整文件复制。清单共 984 个运行 Python 文件，其余 983 个 hash 未变；`local_credential_server.py` 仍为 `e3fb4bd53d440e400292f213eaf85885033490fcb6167bcea16fda4bdd8bb3ef`，原 launcher prepared hashes 一致。沿原关闭环境 launcher 重启，没有额外 RAGFlow 配置或自动写入重试。恢复后 API health、Web 代理 health、realm discovery 均为 HTTP 200 且 TLS 校验成功。正常浏览器随后无需重新输入密码即恢复会话，同一角色页读回 policy12、五条精确规则和一个成员，Business Policy 原入口可用，之后完成以下七策略操作。
+
+取消发生在 commit 已开始后，仅等待真实结果，不能承诺回滚；强制结束进程也不能撤销已提交事务或已发出的外部请求。未知结果仍须按原标识回读，不能据请求取消测试推断所有强制退出事务的结果。
+
+### 2026-11-02 — 七策略精确引用、修订 26 冻结及 TEST 候选
+
+七份业务策略先通过正常页面创建为 disabled v1，分别读取启用影响并确认启用。它们是能力约束，不是给普通用户的执行授权；每份都限定 business_capability、explicit_resources 和对应原能力 ID，角色版本保持精确。
+
+| 策略 | 策略 ID（v1，已启用） | 专用 Business Role |
+| --- | --- | --- |
+| 查询设备报修工单策略（K01） | `2c3f4f67-8c08-48d0-9415-e71ac402d585` | 申请人、调度人、处理人 |
+| 发起设备报修工单策略（K01） | `6decc5bc-fc7f-40c6-89e7-297e87b7422e` | 申请人 |
+| 提交设备报修申请策略（K01） | `bd1685d1-d48b-4f10-a160-b10eedd44579` | 申请人 |
+| 认领设备报修调度策略（K01） | `b91c740f-857f-44c1-8f7f-37ba5f60649e` | 调度人 |
+| 调度设备报修至处理策略（K01） | `33a60006-a65e-4822-a6c9-9a8972dde691` | 调度人 |
+| 认领设备报修处理策略（K01） | `57414a3b-0537-49df-baf9-753754b74245` | 处理人 |
+| 完成设备报修工单策略（K01） | `6db9ccca-ccf7-4da5-8611-3ac9266e12fc` | 处理人 |
+
+从草稿 19 开始，七次显式选版提案逐次确认到修订 26；每次完整 before/after 能力数组均经审阅与精确比较，只替换目标能力的内联要求为对应 `authorization(resource_id, version="1")`。未调用 Analyst。独立有界只读 SQL 进一步确认 r20–r26 每步只变一项能力，最终整个蓝图精确等于这七处替换；五个需求、五个绑定、流程制品修订 3 及其他全部内容未变。七策略均为 enabled v1/etag2，各有一份创建与一份启用 command receipt。六个策略 definition 整体 JSON 与预期一致；Query 的原 JSON 比较保留 false，其唯一差异为 any_of_roles 数组顺序，补充查询证明三组 role ID/版本集合及其他全部字段精确相同，符合 any-of 无优先级语义。没有为比较而修改真实数据。M 的 policy12、五条规则、唯一 assignment 及对应事件仍各一次。
+
+真实概览显示修订 26、21/22 事实条目、设计就绪和 TEST 就绪；唯一未确认条目为 PROD 证据，没有进入 PROD，也未把条目数转换成业务完成度。正常浏览器冻结得到版本 `ba7f1d1d-a5cb-43e6-bafa-7953358f624c`（revision 26）。TEST 部署 `72d86077-8a2c-4951-9bca-0afeda177f6a` 随后显示“测试环境已就绪”，原请求为 `8db44ad4-7c8f-4981-ae13-fce2b1ed558b`，命令为 `cc6ff842-b8fa-4bef-9df7-31ec9f7b9ca8`。截图 `k01-r26-test-ready-20261102.png` 保留这组标识和状态。旧 revision 14 及其历史发布仍保留；冻结和部署就绪本身不构成能力发布或 Agent 发布。
+
+同一 r26 版本的七个候选均已通过正常浏览器准备，状态仅为 prepared。下表不代表测试结果；七项均**未执行候选测试、未发布**，未生成候选 PASS 回执。
+
+| 能力 | 候选 ID | 候选摘要 |
+| --- | --- | --- |
+| 查询设备报修工单 | `5e85e044-69fe-4201-aa72-04cb8f3b7c21` | `bf7f6400168ab26fe218b2639c1fe0462a74072e80eaf3e92f0a0e6f2c44f756` |
+| 发起设备报修工单 | `be096f7e-1602-41b0-a0e0-cd7e2c653bb6` | `92577a980aa6853b55592e92ba49bd4eb8566838c7a03fa788aa43fb84171c3b` |
+| 提交设备报修申请 | `20095b08-4508-4070-b801-aa61dd5070eb` | `d84bcacb743152a0bd1df89db70179dc1ebe7af5b0977be7697fed5446a14592` |
+| 认领设备报修调度 | `a9fdfffd-a4d6-4c28-bb5e-51568d5ae99e` | `9d50d5a22e4cd0857fe0c4f377ecfd674d836764e81563a035cf265e60409cde` |
+| 调度设备报修至处理 | `daa71145-6a9c-43cc-936f-78f25fae4c50` | `e09e853f813dbb4382928fc50b00ce835a3dcabfe7928be4313993a6d163a2a3` |
+| 认领设备报修处理 | `3f8bf6b0-ae91-4956-949a-e374cd31a4e0` | `a0f909ac3d79432251dc20aeaccbe2759c8515c9f96c399e2613ba4cc65cc7d2` |
+| 完成设备报修工单 | `9fccfdcb-4ed2-47d8-8b80-f6e8b955685d` | `e46cd93229a5b6178ea1ffe1b10ddcc66abd7809109bb37dc9b91ec4976f38fe` |
+
+原始浏览器记录 `k01-r26-seven-candidates-browser-20261102.json` SHA-256 为 `189b90cb914f9fc6ffdf075584b0d3542ff7f1ea13bba14b2a10921f3170b82c`。Query 行保留先前已观察的 ID/摘要而未复制 AX，其他六行保留完整 AX；没有补造缺失记录。`k01-r26-complete-candidate-prepared-20261102.png` 保留最后一个候选准备结果。上述截图不是新增 Human Visual Approval。
+
+当前未完成项是测试操作者的权限交集及普通账号的凭据/启用准备。独立源码审阅确认，候选 Query/Action 测试需要同一操作者同时满足 `business_publication/test`、当前能力的 Business Role/精确执行授权及原 S3 权限/状态。M 的准备/读取资格和管理权限不能替代这些条件，M 不是三个新 Business Role 的成员；已批准 A/B 运行及有限读取范围不包含 `business_publication/test`，当前没有已证实的完整测试权限交集。对应精确补充方案仍为 PROPOSED，未自动给 A/B 扩权或给 M 增加业务角色。契约允许 M 消费其他操作者对相同 r26 候选及摘要的 matching passed receipt 后发布，但当前不存在该通过回执，不能发布。分主体发布及未知回执恢复 UI 已按 CLOSE-3 C 的现有契约进入修复；测试账号额外业务级读取范围的精确方案仍待决定，不通过给 A/B publish 权限来绕过。
+
+因此，新的三账号正反例、r26 七候选测试/发布、同一 Agent 后继版本及其自然语言验收仍未完成。原已通过报修、知识问答、闲聊、撤回和取消证据保留各自原版本与范围；没有重做旧成功路径、重试旧 S FAIL、恢复暂停的 localhost/DSH 套件、进入 PROD 或宣称 RAGFlow 已准入。
+
+### 2026-11-02 — F4 容量维护方案的只读纠正
+
+固定源和安全 metadata 复核否定了“停止旧 rc2 后原 ID start 不会执行初始化或迁移”的早期假设。实际入口含 `--init-superuser`，Go 入口有条件迁移及默认管理员初始化路径，MySQL 参数含 `--init-file`，恢复后 ingestion/sync 消费者也可能继续工作。这是源码支持的启动副作用，未写成已经发生的运行写入。五卷仅证明存在、归属和挂载，不证明一致备份或恢复演练。公开 ingestor 停止入口的关键提交被注释，service stop/start 尚未实现，没有足够排空证据。
+
+因此正常停止/恢复旧服务的 A 方案当前不可执行；B 新独立环境仍缺具体资格与执行方案，整 VM 重启/扩容也未获保留历史资源的恢复证明。本轮未停止或启动旧 rc2、未新建备份、未改 VM、未安装新运行时、未重跑 F4；v8 在创建前拒绝的容量事实及未准入状态保留。这段只纠正已存事实，不扩大维护授权或关闭 GATE-DEP-01。
+
+### 本轮证据定位与剩余边界
+
+以下仅列安全回执标识与 SHA-256；正文不收入机器路径、日志原文、归档或凭据。此次文档复核只读既有文件、提交和 hash，没有另做运行 API/数据库/容器操作，也没有重复已通过测试。
+
+| 回执 | SHA-256 |
+| --- | --- |
+| `k01-manager-five-grants-readonly-21cdd0e5a90b4471b2ce28ef2994bcce.json` | `5c75ff7bd64e322c110fd6727d0caa1535ba8178a14dc4701bef007fcdeae93f` |
+| `access-http-pool-final-reviewed-manifest-20261102.json` | `8958273ad52dbd1cce2828ca7aa82d9f5ccee4eed600053cd5ad9d35868c6365` |
+| `access-pool-owned-ad19b622fa254e82b7b25da1835355d3/tests.xml` | `cb290e3b9d9ff40394983256415ecae8deab2601f93611dc7604b77d16399c07` |
+| `api-pool-recovery-20261102/stop-events.json` | `df22dda905430efc1790a1c3ba9d8db010cd152aa496e60db87f1c6f71c6899c` |
+| `api-pool-recovery-20261102/apply-receipt.json` | `f3eadec250bbe4e5b58296b3c6aee827c4ce46967b109842f371676aec46d63b` |
+| `api-pool-recovery-20261102/launch-receipt.json` | `cf123f0d80ab8da779b15ad16af7a99eeb0da45bad49ecff8f6e1b606004ab32` |
+| `api-pool-recovery-20261102/health-after.json` | `46c47f5ecebb3ef3091099358b9a6e1643376ab4180c7bc2a92934c0db747363` |
+| `k01-r19-r26-pre-freeze-verification-manifest-20261102.json` | `81ccb3ec5fce57b9de53d3fa7312800d612e03e7b386714faf5fde4461dbdd8c` |
+| `k01-reference-browser-proposals-20261102.json` | `b4f7d0823d64a5361ead6ba6cce60c3ac7d548adcd132eff15f5b93362435540` |
+| `k01-r26-seven-candidates-browser-20261102.json` | `189b90cb914f9fc6ffdf075584b0d3542ff7f1ea13bba14b2a10921f3170b82c` |
+| `browser/k01-r26-test-ready-20261102.png` | `5f89645d86a0d073a6d8992d6983529262ae6d6684ef8a9be6d3664133dbfd82` |
+| `browser/k01-r26-complete-candidate-prepared-20261102.png` | `d3e90de7cd3f3e8576b95059a231e29b1accb2c0720c2809efa7c97245304eb1` |
+
+F4 `RC2-STOP-START-SIDE-EFFECTS.md` SHA-256 为 `e9925c88c0a50a27ff0446ee620ddabd2a023b6ce3c260e327c0c24b85a4bca1`，`startup-audit.json` 为 `d15503e558f4f691802054e62c4fa02c7fbb75f6f77e49b47d34ae053e6f473b`。本段未重复 F4 调查操作。K01、真实 rc2 接入和整体 GATE-DEP-01 继续保持未完成。
