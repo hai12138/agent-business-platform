@@ -1,5 +1,23 @@
 # Project Status
 
+## Current retained rc2 evidence — 2026-11-03
+
+The current-service continuation has installed and loaded approved retained-window checkpoint
+`dd33efa`, preserving all 219 original table projections and adding one unregistered table.
+Original document processing is now verified through the same recovered request; the real
+RAGFlow query “报修单提交后由谁处理” succeeded. The retained ledger has three successful calls,
+41 tokens and CNY0.03 total, with no further query/document budget. The actual 116-byte source
+report preserves the original text and explicitly records the 114-byte Markdown extraction.
+
+The exact two-requirement report is ready for Human coverage/visual confirmation. Knowledge r3
+publication and the same Agent's successor are pending that decision; original r26 seven-capability
+publication and Agent r4 three-part acceptance remain intact. This does not mark the original
+GATE-DEP-01 passed: 68 findings remain OPEN under the approved scoped TEST acceptance. K01 current
+close/restore passed; paused localhost suites, historical S FAIL and earlier whole-suite limitations
+remain separately recorded. See the [active record](tasks/WORKORDER-EXTENDED-QUALIFICATION-20261031.md)
+for exact identities, hashes, failed attempts and test counts. Older entries below describe their
+own observation times and do not supersede this current evidence.
+
 ## Active local TEST continuation — 2026-10-31
 
 The Human resumed the same work-order Business and Agent through creation, TEST publication,

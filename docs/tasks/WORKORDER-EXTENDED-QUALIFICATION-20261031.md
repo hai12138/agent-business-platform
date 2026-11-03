@@ -2324,3 +2324,83 @@ sequences and all 17 object categories matched after rollback. Protected 20 modi
 byte-identical. The prepared installation compares an exact schema delta measured by up/down in
 the current rollback transaction, takes fresh opaque backups, and aborts before commit on any
 unexpected object/data difference. No new environment or backup restore is performed.
+
+
+## 2026-11-03 — retained window loaded and real rc2 query completed
+
+Local checkpoint `dd33efa` implements approved retained-window A–D. The one-table increment
+was installed on current TEST after the 21 rollback cases and exact schema up/down projection.
+The successful install has 220 tables; all 219 original table data/sequence projections and
+non-target objects match. Fresh opaque backups were fingerprinted, not restored here. Initial
+preparation failed under Python 3.9 before backup/write; the corrected Python 3.12 run is retained
+separately. Eight API and two Web production files were synchronized; 1022 other API paths, the
+credential-server BPP forwarding and private configuration were unchanged. Three health checks
+passed. No release merge, push, new environment or formal migration registration occurred.
+
+The first fresh public read was refused with 403 because the private observer omitted the existing
+required JSON Content-Type header. Adding that header preserved the edge rules; exact six-image
+identities, original provider/workload mapping, original token equality in memory, current source,
+model/credential/authority/egress and the original completed chunk then passed. No credential
+response was retained. Two read-only failures remain recorded, with no qualification import or
+model dispatch before the correction.
+
+Explicit window `c11bddef-fef8-42d0-a529-d2c03a5badea@1` was imported once, with seven fresh
+old-to-new proof pairs. Its exact digest is
+`412964b24eac8ae2a776617d25529a81bf2c23e7a9c9ad757311f1b9dee5cf3e` and expiry is
+2026-11-03 16:07:36.136945 UTC. Original incarnation, binding, document admission, credentials and
+two successful completions remain unchanged. The 68 OPEN/four accepted TEST security conditions
+remain explicit; this is not aggregate GATE-DEP-01 PASS.
+
+The legacy browser pending entry did not retain expected_revision. A one-time operator repair
+restored only revision 3 from the original revision-3 browser observation, original UI command
+construction and immutable configured generation. It preserved actor, generation, operation and
+original key `ac93b1d3-1c1b-4423-a234-4daec7adfb02`; it sent no command itself. Product behavior
+still rejects incomplete legacy entries. The browser then used the new explicit recovery CTA:
+original GET 404, exact same VerifyProcess body/key, no parse/model replay. Command
+`edebf6ca-7f36-4ede-a9a6-2fdf73f56689` completed, producing source validation
+`2d05c6bd-ae02-4bfd-a807-7e28e8ccab41` and completion
+`6b868def-51e2-4bb7-8973-1bb2000a950b`; one H-mapped source and two original provider completions.
+The browser displayed processing complete and verified.
+
+One remaining query-only ceiling was explicitly imported, preserving original provider history
+and the 3-request/CNY0.03 aggregate cap. Browser question **报修单提交后由谁处理** was confirmed once
+with one request/CNY0.01. Query command `144ea9cb-1936-4ab9-a357-caced1df95eb`, key
+`9b4c980f-d7d1-4815-a87a-a6a22902c5cd`, completed and recalled one actual engine passage:
+“# 设备报修处理说明\n报修单提交后，由调度人员转交给处理人。处理完成后关闭工单。”
+The third provider completion succeeded with 9 input/total tokens and one minor unit. Actual
+retained totals are three succeeded calls, 41 tokens, CNY0.03; no further query/doc budget remains.
+This is platform accounting, not a supplier billing statement. Retrieval remains explicitly
+engine-extracted and unverified as semantic coverage until the separate publication decision.
+
+A current-service two-session rollback-only check verified that the original incarnation row lock
+blocks a concurrent budget check; after release, the already consumed query allocation rejects
+another query. Provider fingerprints are unchanged and zero model calls occurred. This proves
+lock contention and retained-allocation denial, not two concurrent paid dispatches.
+
+Report command `de4d3776-0b1b-4cd5-a029-97ba323188c5` completed. Actual report
+`ebaa26f0-8d32-4a1f-8ff7-39998cb5945b`, digest
+`f3e7fc63fc798e9db3e022a369922bcef1b41bb949c0dbaba68fd1feddb615ef`, names the same Business r26
+and both original knowledge requirements. Original quote [0,116), SHA
+`66abf103c6b8a0c80e29d5406a0903ffe75e4dd0e9e97e0d612b4e92fdb4f825`, retains the title, blank
+line and terminal LF. H mapping is explicitly 116→114 bytes. Both quotes are prepared in the real
+browser, with confirmation checkboxes unchecked. Human semantic/visual confirmation was requested
+against this exact report; K@3 publication and same-Agent successor remain pending at this entry.
+No screenshot was fabricated: current window-capture enumeration returned no accessible window.
+
+| Private evidence relative path under retained-window-20261103 | SHA256 |
+| --- | --- |
+| install-r2/outcome.json | 6658ac11b27d2206897b87f81adb00ae598ddaf5e70c6ea558bb7818eaaee7b0 |
+| runtime-once/outcome.json | e6f9e922a94e58326b28c13569cebf05588aaa476ec8d54deea06f962da1b055 |
+| window-outcome.json | 6378e95ab2649d1d10a93acaedba13103d3af44350792e0933f1369d31e8020b |
+| query-outcome.json | d96cb81e398b9c177ee45b631f98d600fad4a9a2197509da718fc495ddbb2ee2 |
+| verification-completed-readback.json | b18b88922d466716383a1349f00de7732220f3d65e49c7cc717ece5bc6f2e90b |
+| real-report-before-human-confirmation.json | 137d203cfbb815ea8ba5b281b7defa11cbb9ae1d6bf130338b3e046dd02e488f |
+| current-query-lock-result.json | 45900a7dcf87df433312f5a1f418def3fdd02454b166db1e53387b25c84266dd |
+| real-query-final-readback.json | da2a07514c546f7d589fdc3382c518cb9132d12c5e0a6814fce9f5e3f8459a9e |
+
+The bounded execution did not rerun all repository/independent suites, restore current backups,
+restart after new retained facts, or complete the paused localhost lifecycle cases. Earlier
+full-suite failures/skips and historical S FAIL remain. Current supplemental source checks are
+518 focused API and 118 Web tests plus the separately overlapping 28/46 API groups, strict focused
+mypy/Ruff, worktree Web typecheck, focused ESLint, build, baseline and diff checks. They are not
+summed into a clean whole-repository claim. All 20 protected modified files remain untouched.
