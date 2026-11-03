@@ -1,6 +1,6 @@
 # CR — 保留已完成处理的 rc2 运行资格延续
 
-STATUS: APPROVED 2026-11-03，Human 明确回复“批准 A–D，继续当前服务同路径修复”。实现和验证进行中，批准不代表完成。延续当前 TEST、同一知识 / 业务 / Agent。
+STATUS: PASS_WITH_LIMITATIONS 2026-11-03。Human 已批准 A–D；实现、当前服务安装、原请求恢复、真实检索、Human 覆盖确认、知识 r3 发布和同一 Agent r5 后继复验已完成。精确证据见 [执行记录](WORKORDER-EXTENDED-QUALIFICATION-20261031.md)。本 CR 的有限 TEST 接受不关闭原 GATE-DEP-01、历史 S FAIL 或暂停套件；不扩大费用、不重放旧工单。
 
 ## 已确认的问题与规则冲突
 

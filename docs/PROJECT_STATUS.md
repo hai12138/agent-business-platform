@@ -1,6 +1,30 @@
 # Project Status
 
-## Current retained rc2 evidence — 2026-11-03
+## Current same-path TEST closure — 2026-11-03
+
+**PASS_WITH_LIMITATIONS** for the approved retained-window continuation. Human confirmed the
+actual report's two requirement mappings and visual presentation; knowledge r3 is formally
+published as `2c224c85-ec32-4488-b5fb-84ec834f2a53`. The same Agent's r5
+`91575eb5-8861-4f10-b3e3-2588b9e0b18c` retains all seven Business r26 publications and changes
+only the explicit knowledge reference 2→3. A fresh real-model Query test passed and M enabled
+the exact A/B web entry from that result. A's ordinary conversation returned the complete
+116-byte r3 original with citation, zero provider calls and zero Business actions. C has no
+portal entry and received 403 for that known conversation. Original completed instances remain.
+
+Checkpoint `9253871` fixes the Query consumer's too-short three-second default with an existing
+contract-bounded 15-second runtime / 20-second HTTP wait. It passed 98 focused tests, Ruff/mypy,
+minimum current-service loading and browser retest. The earlier TLS-before-send failure and
+Gateway timeout/late receipt remain as failed evidence. No old actions were replayed.
+
+This is not an aggregate GATE-DEP-01 or full-repository PASS: 68 findings/four accepted TEST
+conditions, paused localhost suites, historical S FAIL, broader suite failures/skips and
+the distinct-person transfer limitation remain. Original r4 six-action/knowledge/chat acceptance
+is retained; r5 reruns only the affected knowledge/entry/query paths, as explicitly approved.
+RAG totals remain three succeeded calls, 41 tokens, CNY0.03. No remaining embedding budget,
+PROD approval, release merge, push or PR. See the [active record](tasks/WORKORDER-EXTENDED-QUALIFICATION-20261031.md)
+for exact evidence, unrun checks and next-ready scope. The entries below are historical.
+
+## Earlier retained rc2 evidence — 2026-11-03
 
 The current-service continuation has installed and loaded approved retained-window checkpoint
 `dd33efa`, preserving all 219 original table projections and adding one unregistered table.

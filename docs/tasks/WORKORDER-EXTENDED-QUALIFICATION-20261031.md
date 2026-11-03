@@ -1,6 +1,8 @@
 # 设备报修扩展验证、K01 与 RAGFlow 准入 — 2026-10-31
 
-STATUS: IN PROGRESS. No new acceptance or admission claim.
+STATUS: PASS_WITH_LIMITATIONS for the latest explicitly approved same-path TEST continuation.
+Original whole-platform/dependency gates and the limitations recorded below remain open; this is
+not an aggregate GATE-DEP-01, full-suite or PROD pass. Stop after this handoff.
 BRANCH: `codex/workorder-publish-20261031`, starting at `c700a41`.
 
 ## Authorization and start gate
@@ -2440,3 +2442,117 @@ validation: 98 tests (44 forwarding profile, 15 callback deadline, 27 Agent publ
 12 published-source reads), Ruff and strict focused mypy passed. Actual loading and same-path
 browser retest are pending at this checkpoint. RAG embedding ledger remains three calls/CNY0.03;
 Agent intent accounting is separate. No further RAG calls or replay of passed work-order actions.
+
+## 2026-11-03 — final scoped handoff: published K@3 and available Agent r5
+
+**PASS_WITH_LIMITATIONS.** Task branch remains `codex/workorder-publish-20261031`; checkpoint
+`9253871` contains the bounded Query deadline fix and its initial evidence. Prior retained-window
+implementation `dd33efa` and evidence `dbd5f3d` remain. No new release merge/push/PR, schema change,
+dependency artifact, role/action, Business, Analyst message or paid RAG request occurred in this
+final continuation. Sources: P0 README/Execution/Architecture/DoD and active K01 C/retained-window
+A–D approvals; P2 content-live-v2, published-knowledge and existing DSH forwarding contracts;
+current code and actual browser/DB evidence. No new unresolved contract conflict was introduced.
+
+### Loaded repair and exact passing evidence
+
+The first reload preflight stopped before service shutdown because its older private preservation
+checker expected the pre-query two-call content ledger. A new, separately retained preflight
+checks the now completed three-call ledger and exact before/after evidence instead. Current-service
+reload r2 synchronized only `apps/api/agent_platform_api/agent/invocation_dispatch.py`, leaving
+1029 other API paths, private configuration and credential-server BPP forwarding unchanged.
+API/Web-proxy/Keycloak health all returned 200; retained content/provider facts and original
+unknown requests matched. No callback deadline, Gateway artifact or Web source was changed.
+
+Browser repeated the exact query **请查询我的设备报修工单，告诉我当前处理状态。** once after repair.
+Claim `c52b2532-6f09-45d8-b3ea-38be6de62a58` passed with result
+`3af77512-28de-4cd4-9667-e2aa541f1837`, hash
+`81c02ae744b3ae16195fa6b6f121a7b8897c33a4b3a6cb5b63b7a0f1ec5a4e14`.
+Gateway `cb39da45-9ed1-44cf-baff-5a90aff85dc6` is success/known, with receipt
+`37db2145-f027-4152-a472-f00dba7d4d8e`. All three returned instances belong to A and are completed.
+This is a fresh passing result, not a promotion/replay of either failed claim. Its real Agent
+intent call used 599 input/49 output tokens and one minor unit, separate from RAG accounting.
+
+M logged in independently and referenced that exact result through the existing page to enable
+configuration `273ee3f7-2ecd-423b-86c5-f155b16ce604@1`. Agent r5 availability revision1 is enabled,
+hash `28da04769107ac41cc81535df64db54aeade661c74b1321686d0010dc57fa5d6`; r4 availability is unchanged.
+A re-entered through the ordinary portal, which lists the exact r5 and its seven capabilities.
+Ordinary runtime Conversation `a32b928a-1cb8-4cba-8115-75ce97f9906d` is owner A, version r5,
+configuration273ee3f7@1, mode runtime/web. User message:
+
+> 请按知识库原文告诉我，报修单提交后由谁处理？
+
+Actual answer:
+
+```text
+以下为已发布知识《设备报修检索验证》修订 3 的原文：
+
+# 设备报修处理说明
+
+报修单提交后，由调度人员转交给处理人。处理完成后关闭工单。
+
+
+出处：设备报修检索验证 / 2cdabbdc-7a2f-4b72-8ec8-0f9cc77add89@3；来源：报修处理说明.md（报修处理说明.md）；SHA-256：66abf103c6b8a0c80e29d5406a0903ffe75e4dd0e9e97e0d612b4e92fdb4f825
+```
+
+Turn `c4802d18-3dda-48d2-afe8-834e3b07227e` completed/revision3; response
+`7213f39a-0ad4-49d5-8319-3d2860caa765`. Exact complete-string comparison passed, preserving all
+116 original bytes including the terminal LF. Query/Action invocation, Action offer and provider
+claim counts are all zero for this turn; no business effect was claimed. The response envelope's
+real-provider provenance is configuration metadata, not evidence of an actual call. This uses
+the approved published-original source path; it does not run a new live vector query per message.
+
+C independently logged in: ordinary portal has zero available Agents; directly opening A's known
+r5 conversation returns HTTP403 without its text. No r5 conversation was created for C. Browser
+was returned to A's verified r5 knowledge answer. No screenshot was invented; actual report Human
+visual approval is the explicit latest confirmation, while earlier synthetic approvals remain
+separately labelled. Background-tab menu exit animations needed presentation completion during
+Apple Events automation; this is not claimed as a product fix or Human visual evidence.
+
+### Preservation, checks and remaining limits
+
+- Database readback proves r4→r5 changes only `extra_knowledge` 2→3; same Agent, same r26 Business
+  and all seven publications. Entry remains exactly A/B/web. Source-reader policy34 retains eight
+  rules and two members; only existing exact Agent test read/test scopes append r5.
+- Final repeatable-read assertions preserve all four observed completed instances, including
+  original `6ee67082-49f2-4a04-80ba-f39ff9fa2c3b` and Agent work order
+  `a78dc309-52cd-4e7b-a215-14f91d2ee0e5`. Original r4 six actions and ordinary music chat remain
+  passed as recorded above. They were explicitly excluded from replay by retained-window B;
+  do not claim all six actions/music chat were rerun on r5.
+- Real RAG parse/readback/query/report/Human-confirmation/publication is complete for K@3. Its
+  three succeeded provider completions are byte-identical to the pre-Agent observation: 41 tokens,
+  CNY0.03, no remaining query/document budget. Formal r3 publication is in `live_publication`;
+  old legacy `publication` remains r2. Old workspace header/index wording is not an admission claim.
+- Ran 98 focused callback/forwarding/knowledge tests, Ruff, focused strict mypy, current-service
+  reload/hash/data/health checks, browser positive/negative acceptance and final baseline/diff
+  validation. Earlier 518 API/118 Web and current rollback/concurrency/fault/visual results remain
+  scoped evidence; overlapping counts are not summed. Withdrawal/cancellation and their Human
+  visual acceptance remain passed on their dedicated earlier instances.
+- Did not rerun all repository/independent suites, the paused 16 localhost entries/43 cases, the
+  complete 404-case BPP rerun, original K03 browser node, current-backup restore or full running-Web
+  typecheck. Earlier broad API1236 passed/14 failed/32 errors/64 skipped, later 169 focused passes,
+  and running-Web nine type errors do not amount to a clean full-suite pass. Historical S FAIL is
+  retained and was not retried. Current backups were fingerprinted, not restored here.
+- 68 dependency findings remain OPEN under the four accepted finite TEST conditions; original
+  GATE-DEP-01/LiteLLM and whole K01/V1 are not declared closed. No PROD admission. The finite
+  qualification window cannot renew itself. No SLA/external ticket integration, automatic workflow
+  knowledge lookup, or transfer to another specific handler is proved; B handled both dispatch
+  and processing. New TEST accounts/grants are retained as explicitly requested.
+- The temporary Chrome Apple-events JavaScript setting still showed enabled after attempted menu
+  cleanup. No disable success is claimed; manual closing remains a cleanup item, not a business
+  acceptance gate. No credentials, private artifacts or protected files enter Git.
+
+Next ready: review this scoped handoff; separate authorization/decisions would be needed to resume
+the paused/full dependency gates or change the remaining product scope. Do not automatically start
+another phase or replay passed work.
+
+| Final private evidence relative to retained-window-20261103 | SHA256 |
+| --- | --- |
+| knowledge-published-exact-receipt.json | 62b66337944971e44d530c0e41a6c8d423418ba7e765df779fec23eaafb32c18 |
+| query-deadline-runtime-r2/outcome.json | 7f46227bd975fa107bc90a1bd46f4ae2564cdfc53ddb86426eb853ba0710462f |
+| agent-v5-query-passed-browser.json | 9d87bfbe5fd29915ade62b70893502a5874951103ea13d115465373bdb445481 |
+| agent-v5-enabled-browser.json | 2f2ebf67ed87f5e22cf185e748d27af288fdf2ee4ccd81f95c2c65b67cbeb8e9 |
+| agent-v5-knowledge-real-browser.json | 81369cd994baef014a6fb4a564dd25dd745b163d94a086df5a37be075f3a1dea |
+| agent-v5-denied-conversation-browser.json | ba92d9125ea9469b796433eb72170302333736f79988078102ea1308e3de4c06 |
+| agent-v5-final-readback.json | 1916cf530fd5a78fa4673058f11e3958731f479270539ee8ee5d83e84771c72e |
+| knowledge-post-agent-readback.json | 10a1a70df7b3065c08d85b224721a8280532b1c8394b6987cce6b9dde3f2b54a |
+| final-assertions.json | ee90c9b78bdbc73f7bd9751e1525d68efb521baf6798ecfe3499bc8bdf08ff0d |
