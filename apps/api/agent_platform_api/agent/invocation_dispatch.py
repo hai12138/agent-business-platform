@@ -71,7 +71,13 @@ class AgentInvocationDispatcher:
         )
         # Both admission transactions have committed before network IO. The callback opens its
         # own transaction and repeats current Human/Agent/Business checks against retained IDs.
-        result = adapter.execute(request, execution_id=invocation.execution_id)
+        # The callback rechecks current Agent, knowledge and row-level Business authority.
+        # Give that real callback time to finish inside the existing bounded wire contract;
+        # the adapter's 3-second conformance default can expire before its retained receipt.
+        result = adapter.execute(
+            request, execution_id=invocation.execution_id,
+            runtime_timeout_ms=15000, request_timeout=20,
+        )
         if result.status == "success":
             receipt = self.service.receipt(
                 invocation.id,

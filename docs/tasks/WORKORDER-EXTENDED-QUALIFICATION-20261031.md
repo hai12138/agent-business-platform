@@ -2404,3 +2404,39 @@ full-suite failures/skips and historical S FAIL remain. Current supplemental sou
 518 focused API and 118 Web tests plus the separately overlapping 28/46 API groups, strict focused
 mypy/Ruff, worktree Web typecheck, focused ESLint, build, baseline and diff checks. They are not
 summed into a clean whole-repository claim. All 20 protected modified files remain untouched.
+
+## 2026-11-03 — Human-confirmed knowledge publication and Agent r5 continuation
+
+Human explicitly confirmed both requirement coverage and the actual report page for report
+`ebaa26f0-8d32-4a1f-8ff7-39998cb5945b` / digest
+`f3e7fc63fc798e9db3e022a369922bcef1b41bb949c0dbaba68fd1feddb615ef`.
+Browser publication command `186fc44e-56cd-4d00-b7b9-8a0638fbfbb5` completed once, producing
+formal knowledge r3 publication `2c224c85-ec32-4488-b5fb-84ec834f2a53`. The real source, mapped
+extraction and both exact Human-confirmed requirements remain in the immutable report.
+
+The same Agent was frozen at r5 `91575eb5-8861-4f10-b3e3-2588b9e0b18c`; database comparison
+confirmed its configuration differs from r4 only by the explicit knowledge reference 2→3.
+Seven Business r26 publications, interaction, model policy and old versions are preserved.
+Entry configuration `273ee3f7-2ecd-423b-86c5-f155b16ce604@1` selects only the existing A/B Humans
+and web. In continuation of approved K01 C exact successor configuration and retained-window B,
+the two existing A/B `agent_test_runtime/read,test` rules append this exact frozen version after
+readback. Policy34 retains all eight rules, the other six scopes, r4 and the same two members;
+no additional action, audience, Business authority or role was added.
+
+First r5 query claim `e377cf26-5417-4c75-9173-b86dd574a74e` failed at TLS before credential
+resolution/request send. Its provider completion is blocked, with no output or usage. A separate
+verified TLS-only probe succeeded without HTTP/credentials. Second explicit same-query claim
+`9979c6f4-b347-4535-ab70-9b90783020c7` produced a real-provider single Query match (599 input,
+49 output tokens, one minor unit). Gateway execution `8563c592-72f1-4e0f-9ee9-8b71863f7722`
+timed out at its inherited three-second default. The independently retained callback receipt
+later contains exactly A's three completed r26 instances. No Action or Business transition ran.
+The original timeout and late receipt are retained; neither is promoted to passing evidence.
+
+`agent/invocation_dispatch.py` now explicitly requests a bounded 15-second Query runtime and
+20-second HTTP wait, within the existing 30-second/60-second adapter limits. The current-authority
+callback and result/receipt matching remain intact, with no retry or relaxed acceptance. This
+repairs the consumer's conformance-sized deadline, not a wire/schema/dependency change. Focused
+validation: 98 tests (44 forwarding profile, 15 callback deadline, 27 Agent published knowledge,
+12 published-source reads), Ruff and strict focused mypy passed. Actual loading and same-path
+browser retest are pending at this checkpoint. RAG embedding ledger remains three calls/CNY0.03;
+Agent intent accounting is separate. No further RAG calls or replay of passed work-order actions.
