@@ -1,5 +1,19 @@
 # Project Status
 
+## UI copy cleanup — 2026-11-03
+
+**PASS_WITH_LIMITATIONS**: 86 Web/H5 components now use concise page/dialog copy, following 11
+representative formal Figma boards. Removed redundant development explanations and empty
+explanation cards; preserved actionable errors, unknown receipts and required consent/scope facts.
+The current local Web is updated, including preservation of its runtime-only binding control.
+Full Web tests: 4,051 passed; typecheck, lint and production build passed. Desktop/390px browser
+samples and unchanged interaction/guard checks passed. No backend or business-data changes.
+
+Human whole-product visual acceptance, all 169 board comparisons and backend/integration suites
+were not rerun for this copy-only task. Branch `codex/ui-copy-cleanup-20261103`; local checkpoint
+only, no release merge/push/PR. See the [cleanup record](tasks/UI-COPY-CLEANUP-20261103.md) for
+sources, files, evidence and limitations. The work-order sections below retain their earlier scope.
+
 ## Current same-path TEST closure — 2026-11-03
 
 **PASS_WITH_LIMITATIONS** for the approved retained-window continuation. Human confirmed the

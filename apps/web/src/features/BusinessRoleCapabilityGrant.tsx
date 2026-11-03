@@ -107,7 +107,7 @@ export function BusinessRoleCapabilityGrant({ role, onClose, onSaved }: { role: 
     try {
       const saved = await businessRolePolicies.save(role, review, addition(), available);
       if (!owns()) return;
-      setReceipt(saved); setOperation(businessRolePolicies.operation(role)); setNotice('业务权限已保存 · 策略版本 ' + saved.policy_version + '。实际执行仍由服务端重新判定。'); onSaved?.();
+      setReceipt(saved); setOperation(businessRolePolicies.operation(role)); setNotice('业务权限已保存 · 策略版本 ' + saved.policy_version + '。'); onSaved?.();
     } catch (error) {
       if (!owns()) return;
       setNotice(String(error)); setConfirmed(false);
@@ -155,7 +155,7 @@ export function BusinessRoleCapabilityGrant({ role, onClose, onSaved }: { role: 
   return <Modal open title="业务权限" width={1000} dismissible={!busy} onClose={close} footer={<Button variant="secondary" disabled={busy} onClick={close}>关闭</Button>}>
     <div className="stack">
       <p>{role.name} · {role.id}</p>
-      <Alert>只追加一条测试环境许可，限定所填业务与版本。原有完整规则保持原值，明确拒绝仍优先；保存策略不会分配角色成员，也不代表运行时检查已通过。</Alert>
+      <Alert>追加一条指定业务版本的 测试环境许可，保留已有规则与明确拒绝；不分配成员。</Alert>
       {notice && <Alert tone={receipt ? 'green' : 'amber'}>{notice}</Alert>}
       {paused && <Alert tone="amber">会话暂不可用或身份已改变；保存已停止，普通输入保留在本页。</Alert>}
       {operation?.restored && <Alert>已从本地待核实记录恢复原请求，基线版本 {operation.base.snapshot.policy_version}。未保存原规则正文与普通草稿；只有原精确下一版本和完整规则摘要均匹配，才会确认成功。</Alert>}
@@ -166,12 +166,12 @@ export function BusinessRoleCapabilityGrant({ role, onClose, onSaved }: { role: 
           <Field label="资源类型" required><Select value={resourceType} onChange={event => edit(() => { setResourceType(event.target.value); setAction(''); setScope(''); setResourceId(''); })}><option value="">请选择资源类型</option>{resources.map(resource => <option key={resource} value={resource}>{resourceLabel(resource)}</option>)}</Select></Field>
           <Field label="动作" required><Select value={action} disabled={!resourceType} onChange={event => edit(() => { setAction(event.target.value); setScope(''); setResourceId(''); })}><option value="">请选择业务动作</option>{actions.map(choice => <option key={choice.action} value={choice.action}>{actionLabel(choice.action)}</option>)}</Select></Field>
           <Field label="数据范围" required><Select value={scope} disabled={!action} onChange={event => edit(() => { setScope(event.target.value); setResourceId(''); })}><option value="">请选择数据范围</option>{scopes.map(value => <option key={value} value={value}>{adminScope(value)}</option>)}</Select></Field>
-          <p>环境固定为测试环境；业务 ID 与业务版本 ID 均为必填。</p>
+
           <Field label="业务 ID" required><Input value={businessId} onChange={event => edit(() => setBusinessId(event.target.value))}/></Field>
           <Field label="业务版本 ID" required><Input value={versionId} onChange={event => edit(() => setVersionId(event.target.value))}/></Field>
           {scope === 'explicit_resources' && <Field label={exactLabel} required><Input value={resourceId} onChange={event => edit(() => setResourceId(event.target.value))}/></Field>}
-          {scope === 'all' && <Alert>“当前策略边界内全部”仅覆盖所填业务与版本。任务候选、当前处理人等运行时条件仍须满足。</Alert>}
-          {scope === 'self_owned' && <Alert>仅允许当前主体所有的资源；任务操作仍检查申请人、当前处理人及节点允许的动作。</Alert>}
+          {scope === 'all' && <Alert>仅限所填业务与版本，仍须满足任务办理条件。</Alert>}
+          {scope === 'self_owned' && <Alert>仅限当前主体拥有的资源，仍须满足任务办理条件。</Alert>}
           <Button variant="secondary" onClick={preview}>预览权限变更</Button>
         </fieldset>
         {proposed && <Card title="完整保存预览"><PolicyTable caption="待保存业务角色策略" rules={proposed}/><Checkbox label="已核对角色、精确业务版本和完整规则" checked={confirmed} disabled={busy || paused || locked || !allowed} onChange={event => setConfirmed(event.target.checked)}/><Button disabled={!confirmed || locked || paused || !allowed} busy={busy} onClick={() => void save()}>保存业务权限</Button></Card>}

@@ -71,10 +71,10 @@ beforeEach(() => {
 
 it('renders Chinese portal labels and authorization explanations while preserving custom content', () => {
   const before = structuredClone(h.data), tree = view(), html = renderToStaticMarkup(tree);
-  for (const label of ['智能体门户', '选择当前可访问的智能体', '已关联平台用户', '可用智能体', '网页 / 移动端 · 版本',
-    '跨智能体聚合', '全局我的工作与各智能体的我的工作共用同一运行时任务 / 业务实例',
-    '部署受众', '智能体访问策略', '用户权限 / 渠道', '进入智能体', '平台用户：', '打开全局我的工作',
-    '智能体可见不等于业务能力授权；运行时会再次检查权限。']) expect(html).toContain(label);
+  for (const label of ['智能体门户', '选择智能体或继续办理待办', '已关联平台用户', '可用智能体', '网页 / 移动端 · 版本',
+    '跨智能体聚合', '最近活动',
+    '可用智能体', '待我处理', '平台用户：', '稳定主体 ID：', '平台用户：', '打开全局我的工作',
+    '查看申请对话']) expect(html).toContain(label);
   expect(table(tree).columns.map(column => column.title)).toEqual(['智能体 / 版本', '能力范围', '最近使用', '状态']);
   for (const original of ['Agent Human 人员名（虚构）', 'Agent Business TEST 名称（虚构）', 'Capability TEST 自定义说明（虚构）',
     'v1-TEST', 'v2-PROD', 'CASE-TEST-001']) expect(html).toContain(original);

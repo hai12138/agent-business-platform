@@ -43,7 +43,7 @@ it('localizes status options with explicit original values and filters the same 
  const pending=record('instances','pending-instance',{agent:'agent',applicant:'applicant',reference:'RAW-PENDING'},'pending'),failed=record('instances','failed-instance',{agent:'agent',applicant:'applicant',reference:'RAW-FAILED'},'failed'),facts=data([pending,failed]),before=structuredClone(facts);h.workspace.mockResolvedValue(facts);
  const view=()=>capture(()=>EndUserWork({}));let tree=await mount(view),select=find<Parameters<typeof Select>[0]>(tree,Select,props=>props['aria-label']==='业务状态');
  expect(Children.toArray(select.props.children).filter(isValidElement<{value?:string;children:ReactNode}>).map(option=>[option.props.value,option.props.children])).toEqual([['','全部状态'],['pending','待处理'],['failed','失败']]);
- let html=renderToStaticMarkup(tree);expect(html).toContain('全局我的工作');expect(html).toContain('同一组运行时任务和业务实例');expect(html).toContain('badge tone-blue">待处理');expect(html).toContain('badge tone-red">失败');
+ let html=renderToStaticMarkup(tree);expect(html).toContain('全局我的工作');expect(html).not.toContain('同一组运行时任务和业务实例');expect(html).toContain('badge tone-blue">待处理');expect(html).toContain('badge tone-red">失败');
  select.props.onChange?.({target:{value:'failed'}} as ChangeEvent<HTMLSelectElement>);tree=view();select=find(tree,Select,props=>props['aria-label']==='业务状态');expect(select.props.value).toBe('failed');html=renderToStaticMarkup(tree);expect(html).toContain('RAW-FAILED');expect(html).not.toContain('RAW-PENDING');expect(facts).toEqual(before);
 });
 it('maps workflow, integration and exact audit events only at display while retaining actors, trace names and descriptions',async()=>{

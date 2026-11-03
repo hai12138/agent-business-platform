@@ -37,7 +37,7 @@ function reviewDialog({draft,proposal,open,busy,error,onClose,onDecide,onRevise,
     <p className="muted">{draft.name} / 草稿 · 来自业务分析助手的修改建议</p>
     {pending ? <><StructuredReviewDiff review={review} statement={proposal.interview.statement} customer={!!onRevise}/>{review.reviewable&&onRevise&&<AnalystProposalRevision key={proposal.id} proposal={proposal} busy={busy||readRequired} onRevise={onRevise} onClose={onClose} onEditingChange={onEditingChange}/>}</>
       : <Alert tone={proposal.status === 'confirmed' ? 'green' : 'amber'}>{proposal.status === 'confirmed' ? '该提案已确认；当前草稿与历史均已保留。' : '该提案已拒绝；可继续描述修改要求，草稿保持不变。'}</Alert>}
-    <p className="muted spaced">接受后形成新的草稿修订。资源绑定、冻结、测试与发布仍是独立步骤。</p>
+    <p className="muted spaced">接受后保存为新的草稿修订。</p>
     {error && <Alert tone="red">{error}</Alert>}
   </Modal>;
 }

@@ -94,30 +94,30 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
   };
   const securityNotice=caps?.security_acceptance&&<Alert tone="amber" title="测试环境安全豁免">
     <p>{`${caps.security_acceptance.open_findings} 项安全发现未关闭；状态仍为 OPEN，仅限测试环境。`}</p>
-    {caps.current_publication&&<p>这是该发布记录保留的安全接受，不代表当前运行资格或安全问题已修复。</p>}
+    {caps.current_publication&&<p>发布时的风险接受记录；安全问题仍未修复，当前运行资格另行核验。</p>}
     <details><summary>安全接受记录摘要</summary><p style={{overflowWrap:'anywhere'}}>决定摘要 {caps.security_acceptance.decision_digest}<br/>扫描摘要 {caps.security_acceptance.scan_digest}</p></details>
   </Alert>;
-  return <Card title="检索与发布" description="处理并验证来源，核对原文与业务需求覆盖，再发布到测试环境。">
+  return <Card title="检索与发布" description="核验来源与原文，发布知识版本。">
     <div className="stack">
       {securityNotice}
-      {caps?.current_publication&&<Alert title="已有正式发布记录">知识修订 {caps.current_publication.source_revision} 已发布。当前草稿不自动替换该版本。</Alert>}
+      {caps?.current_publication&&<Alert title="已有正式发布记录">知识修订 {caps.current_publication.source_revision} 已发布，草稿变更需另行发布。</Alert>}
       {historical&&<Alert tone="amber">正在查看历史修订，仅可读取状态。</Alert>}
       {caps&&caps.source_revision!==revision&&<Alert tone="amber">知识修订已变化，请重新读取知识库。</Alert>}
       {!!caps?.blockers.length&&<Alert tone="amber" title="尚未满足的条件"><ul>{caps.blockers.map(code=><li key={code}>{messages[code]}</li>)}</ul></Alert>}
       {shown.error&&<Alert tone="red">{shown.error}</Alert>}
-      {shown.pending&&<Alert tone="amber" title="命令待核实">请先查询原命令结果。<Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.recover());}}>核实原命令</Button>{recoverableVerification&&<><p>若原回执仍不存在，可继续同一次来源核验；系统会先查询原回执并核对当前来源。</p><Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.continueVerification(assetId,revision));}}>继续原核验</Button></>}</Alert>}
+      {shown.pending&&<Alert tone="amber" title="命令待核实">请先查询原命令结果。<Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.recover());}}>核实原命令</Button>{recoverableVerification&&<><p>原回执不存在时，可继续同一次来源核验。</p><Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.continueVerification(assetId,revision));}}>继续原核验</Button></>}</Alert>}
       {shown.legacy&&<Alert tone="amber" title="原检索或发布命令待核实"><Button variant="secondary" disabled={shown.busy} onClick={()=>void run(async()=>{await service.legacy.recover();return null;})}>核实原版命令</Button></Alert>}
       {shown.receipt?.status==='blocked'&&<Alert tone="amber">本次命令未通过核验：{messages[shown.receipt.diagnostic_code??'live_execution_unavailable']}</Alert>}
-      {shown.receipt?.status==='completed'&&shown.receipt.operation==='publish'&&<Alert>知识版本发布完成；业务和智能体仍需明确装配该版本。</Alert>}
+      {shown.receipt?.status==='completed'&&shown.receipt.operation==='publish'&&<Alert>已发布，请在业务或智能体中装配此版本。</Alert>}
       {caps?.processing_state&&<p>来源处理状态：{processingLabels[caps.processing_state]}</p>}
-      {shown.receipt?.status==='completed'&&shown.receipt.operation==='process'&&<Alert tone="amber">来源已提交处理；解析已受理，请继续验证来源。当前回执不代表索引已完成。</Alert>}
-      {shown.receipt?.status==='completed'&&shown.receipt.operation==='verify_process'&&<Alert>来源处理已完成并核实，可以继续检索和原文验证。</Alert>}
+      {shown.receipt?.status==='completed'&&shown.receipt.operation==='process'&&<Alert tone="amber">解析已受理，索引尚待核实。请继续验证来源。</Alert>}
+      {shown.receipt?.status==='completed'&&shown.receipt.operation==='verify_process'&&<Alert>处理已完成，可继续检索和原文验证。</Alert>}
       <div className="row wrap"><Button disabled={baseLocked||!caps?.process_allowed||!!shown.budget} onClick={()=>void offer('process')}>查看来源处理条件</Button><Button variant="secondary" disabled={baseLocked||!caps?.verify_process_allowed||!!shown.budget} onClick={verifyProcess}>验证来源处理结果</Button></div>
       <form className="stack" onSubmit={event=>{event.preventDefault();void offer();}}>
         <Field label="验证问题" required><Input required maxLength={500} value={form.query} disabled={disabled||historical||shown.busy||shown.pending||shown.legacy||!!shown.budget} onChange={event=>updateForm({query:event.target.value})}/></Field>
         <Button type="submit" disabled={baseLocked||!caps?.retrieve_allowed||!form.query.trim()}>查看检索调用条件</Button>
       </form>
-      {observation&&<div className="stack"><h3>召回片段 · {observation.passages.length} 条</h3><p className="muted">引擎摘录未自动证明需求覆盖，也不代表知识版本已发布。</p>{observation.passages.map(item=><blockquote key={item.reference} style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.text}</blockquote>)}</div>}
+      {observation&&<div className="stack"><h3>召回片段 · {observation.passages.length} 条</h3>{observation.passages.map(item=><blockquote key={item.reference} style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.text}</blockquote>)}</div>}
       <div className="stack">
         <h3>生成发布报告</h3>
         <Field label="来源业务"><Select value={form.business} disabled={baseLocked||!caps?.prepare_publication_allowed} onChange={event=>updateForm({business:event.target.value,requirements:[]})}><option value="">请选择业务</option>{shown.businesses.map(item=><option value={item.business_id} key={item.business_id}>{item.business_name} · 修订 {item.business_revision}</option>)}</Select></Field>
@@ -127,7 +127,7 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
       </div>
       {report&&exactReport&&<section className="stack" aria-label="发布报告">
         <h3>原文验证报告</h3><p>{report.business_name} · 业务修订 {report.business_revision} · 知识修订 {report.source_revision}</p>
-        <Alert>服务端已核验来源与解析结果的对应关系。请逐条判断下列原文是否覆盖业务需求，再明确确认。</Alert>
+        <Alert>请逐项确认原文是否覆盖业务需求。</Alert>
         <div className="stack" aria-label="逐来源验证方式">{report.fidelity.map(proof=><div className="resource-note" key={proof.source_id}>
           <strong>{sourceLabel(report,proof.source_id)}</strong>
           {proof.kind==='exact_bytes'?<p>解析片段与原文逐字节一致。</p>:<><p>解析仅省略已核验的结构换行；下方引用仍来自原始文件。原文 {proof.original_bytes} 字节，解析结果 {proof.extracted_bytes} 字节。</p><details><summary>映射凭据</summary><p style={{overflowWrap:'anywhere'}}>格式规则 {proof.policy}<br/>映射摘要 {proof.mapping_digest}</p></details></>}
@@ -150,7 +150,7 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     </Modal>
     <Modal open={!!shown.budget} title={shown.budget?.offer.purpose==='document_embedding'?'确认本次来源处理':'确认本次检索调用'} onClose={()=>setState(value=>({...value,budget:null}))}>
       {shown.budget&&budgetBounds&&<div className="stack">
-        {shown.budget.offer.purpose==='document_embedding'?<p>将处理下列来源并调用向量模型。处理受理后还需核实完成结果。</p>:<p>问题：{shown.budget.offer.query}</p>}<p>模型：{shown.budget.offer.model.name} · {shown.budget.offer.model.provider} / {shown.budget.offer.model.model_id} · 修订 {shown.budget.offer.model.revision}</p>
+        {shown.budget.offer.purpose==='document_embedding'?<p>将处理以下来源并调用向量模型，随后核实处理结果。</p>:<p>问题：{shown.budget.offer.query}</p>}<p>模型：{shown.budget.offer.model.name} · {shown.budget.offer.model.provider} / {shown.budget.offer.model.model_id} · 修订 {shown.budget.offer.model.revision}</p>
         <p>数据类别：{shown.budget.offer.classification}。来源：{shown.budget.offer.sources.map(item=>item.name).join('、')}</p>
         <details><summary>本次出网目标</summary>{shown.budget.offer.destinations.map(item=><p key={item.purpose} style={{overflowWrap:'anywhere'}}>{item.purpose==='engine'?'知识引擎':'模型服务'}：{item.endpoint}</p>)}</details>
         <p>计费上限使用 {shown.budget.offer.currency} 的最小货币单位；每词元按 {shown.budget.offer.rate_numerator}/{shown.budget.offer.rate_denominator} 计费并向上取整。以下条件只能收紧。</p>

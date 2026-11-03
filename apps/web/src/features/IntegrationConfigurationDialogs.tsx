@@ -17,7 +17,7 @@ function Receipt({value,complete}:{value:ConfigurationReceipt;complete:boolean})
   {value.binding&&<p>绑定：{String(value.binding.id)} · 修订 {String(value.binding.revision)}</p>}
   {value.discovery&&<p>发现回执：{value.discovery.id} · {value.discovery.candidates.length} 项已发现</p>}
   {value.capability&&<p>候选：{value.capability.id} · {resourceDisplay(value.capability.status)}</p>}
-  <p>保存不代表连接验证、运行授权或已发布。已保存事实保留，不自动回滚；结果不明时先核查，不重复提交。</p>
+
  </Alert>;
 }
 
@@ -37,7 +37,7 @@ export function RealConnectionDialog({type,onClose,onSaved}:{type:string;onClose
   finally{setBusy(false);}
  }
  return <Modal open title={api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy}>
-  <p className="muted">独立测试环境接入，不关联业务；发现候选与契约审查、测试、发布分开。</p>
+  <p className="muted">仅限测试环境。</p>
   <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
    <div className="resource-form">
     <ConfigurationField name="name" label="数据源名称" {...shared}/>
@@ -62,7 +62,7 @@ export function RealConnectionDialog({type,onClose,onSaved}:{type:string;onClose
     <ConfigurationField name="schema_name" label="Schema 名称" {...shared}/><ConfigurationField name="table_name" label="表名称" {...shared}/>
     <ConfigurationField name="columns" label="列白名单" {...shared} hint="逗号分隔的明确列名；不使用星号或 SQL。"/>
    </div>}
-   <Alert tone="amber">仅保存受控引用和显式配置，不授予网络许可。真实连接需运维配置许可与凭据；数据库默认只读，不自动发现或授权写入。</Alert>
+   <Alert tone="amber">配置数据源连接；数据库默认只读。</Alert>
    {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
    <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||api&&!document}>{api?'保存候选能力':'保存数据源'}</Button></footer>
   </form>
@@ -76,7 +76,7 @@ export function RealEventDialog({onClose,onSaved}:{onClose:()=>void;onSaved:()=>
  async function save(){if(locked)return;setBusy(true);setError('');let current:ConfigurationIntent|undefined;try{current=integrationConfiguration.eventIntent(fields);setIntent(current);setReceipt(await current.confirm());setComplete(true);}catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}finally{setBusy(false);}}
  const close=()=>{if(receipt?.binding)onSaved();onClose();};
  return <Modal open title="配置外部事件接入" width={720} onClose={close} dismissible={!busy}>
-  <p className="muted">保存来源签名绑定与已发现候选；完整事件契约仍须独立配置、审查与测试。</p>
+  <p className="muted">保存回调来源与候选，事件契约需另行配置。</p>
   <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
    <div className="resource-form"><ConfigurationField name="name" label="事件名称" {...shared}/>
     <Field label="来源系统" required><Select aria-label="来源系统" required disabled={locked||sources.loading} value={fields.source??''} onChange={event=>change('source',event.target.value)}><option value="">选择已登记事件来源</option>{sources.rows.filter(row=>row.source==='api'&&row.fields.kind==='event'&&row.status==='enabled').map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</Select></Field>
@@ -89,7 +89,7 @@ export function RealEventDialog({onClose,onSaved}:{onClose:()=>void;onSaved:()=>
     <Field label="顺序与超时策略"><Input readOnly value="固定契约 / HMAC-SHA256 / 时间窗口与当前状态检查；冲突隔离"/></Field>
    </div>
    {sources.error&&<ErrorState message={resourceError(sources.error)} onRetry={sources.reload}/>}
-   <Alert>配置回执不代表主体准入或运行授权。未知主体、无签名凭据、关联冲突或缺少当前授权的回调不能推进流程。</Alert>
+
    {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
    <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||Boolean(sources.error)}>保存事件配置</Button></footer>
   </form>

@@ -63,7 +63,7 @@ const states=[['requested','测试已受理，等待后台执行器'],['accepted
 it.each(states)('renders state %s while retaining exact claim/result facts and enable guards',async(state,label)=>{
  const result={...evidence,state,...(state==='passed'?{}:{resultId:undefined,resultHash:undefined,coverage:undefined})},before=structuredClone(result),read=vi.spyOn(client,'read').mockResolvedValue(result),request=vi.spyOn(client,'request'),deploy=vi.spyOn(client,'deploy');
  form(evidence.claim.id);startEffects();await flush();const tree=form(evidence.claim.id),html=renderToStaticMarkup(tree);
- expect(html).toContain(label);if(state==='passed')expect(html).toContain('覆盖：所选查询；仅本次所选查询，不代表全部操作。');else expect(html).not.toContain('覆盖：所选查询；');expect(html).toContain('测试适配器；不代表真实模型质量。');
+ expect(html).toContain(label);if(state==='passed')expect(html).toContain("仅覆盖本次所选查询。");else expect(html).not.toContain('覆盖：所选查询；');expect(html).toContain('测试适配器；不代表真实模型质量。');
  for(const raw of [evidence.claim.id,version.id])expect(html).toContain(raw);if(state==='passed'){expect(html).toContain(evidence.resultId!);expect(html).toContain(digest);}
  expect(find<Parameters<typeof Alert>[0]>(tree,Alert,props=>props.title===label).props.tone).toBe(state==='passed'?'green':'amber');
  const availabilityElement=find<Parameters<typeof AvailabilityPanel>[0]>(tree,AvailabilityPanel);expect(availabilityElement.props.result).toEqual(result);

@@ -104,10 +104,10 @@ afterEach(() => { vi.restoreAllMocks(); });
 it('localizes the test environment and production gate explanations without adding routes or actions', () => {
   h.read.data = [];
   const tree = capture(RealRuntimeTest), html = renderToStaticMarkup(tree);
-  for (const text of ['测试环境调试 · 当前可见的精确版本部署', '测试环境部署列表', '暂无可见测试环境部署', '调试区', '启动回执、任务和时间线由真实运行时提供', '仅启动测试环境实例。', '生产就绪门禁', '测试环境启动和工作流结束不构成生产就绪']) expect(html).toContain(text);
+  for (const text of ['测试环境 · 工作流调试', '测试环境部署列表', '暂无可见测试环境部署', '调试区', '请选择部署', '将启动一张测试环境实例。', '生产就绪检查', '调试区']) expect(html).toContain(text);
   expect(find<Parameters<typeof Link>[0]>(tree, Link).props.href).toBe('/runtime');
   expect(html).toContain('未评估');
-  expect(html).toContain('此操作不是发布、回归用例执行或生产门禁通过。');
+  expect(html).toContain("将启动一张测试环境实例。");
   expect(elements(tree).filter(element => element.type === Button)).toHaveLength(1);
   find<Parameters<typeof Button>[0]>(tree, Button).props.onClick?.({} as never);
   expect(h.read.reload).toHaveBeenCalledOnce();

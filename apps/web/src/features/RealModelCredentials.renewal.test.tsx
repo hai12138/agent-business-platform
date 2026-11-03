@@ -78,7 +78,7 @@ it.each(['test','provision','revoke'] as const)('keeps an unknown %s fenced whil
   fetcher.mockResolvedValue(response({...state,test_admission:'synthetic'}));controls().onRead();await flush();
   expect(fetcher).toHaveBeenCalledTimes(3);click('执行一次合成连接测试');controls().onCommand('revoke');click('重新读取模型修订');expect(fetcher).toHaveBeenCalledTimes(3);expect(reload).not.toHaveBeenCalled();
   late.resolve(response({code:'denied'},403));await flush();click('执行一次合成连接测试');controls().onCommand('provision');expect(fetcher).toHaveBeenCalledTimes(3);
-  expect(JSON.stringify(view())).toContain('先前凭据操作的结果尚未确认');if(kind==='test')expect(JSON.stringify(view())).toContain('测试已提交或结果未知');expect(controls().busy).toBe(false);
+  expect(JSON.stringify(view())).toContain("操作结果待核实，仅可读取当前状态。");if(kind==='test')expect(JSON.stringify(view())).toContain('测试已提交或结果未知');expect(controls().busy).toBe(false);
 });
 it.each([['read',401],['read',403],['read',200],['provision',401],['provision',403],['provision',200]] as const)('preserves exact late %s HTTP %s meaning through the real credential client after healthy rotation',async(kind,status)=>{
   await mount();describe('ordinary note');write('SYNTHETIC_ONLY');const late=deferred();fetcher.mockReturnValueOnce(late.promise);if(kind==='read')controls().onRead();else controls().onCommand(kind);

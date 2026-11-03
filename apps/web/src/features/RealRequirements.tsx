@@ -44,13 +44,13 @@ export function RealRequirementsView(props: RealRequirementsViewProps) {
   const hasSuccessfulSource = sources.some(source => source.status === 'ok');
   const canNext = Number.isSafeInteger(offset) && offset <= Number.MAX_SAFE_INTEGER - REQUIREMENT_WINDOW_SIZE;
   return <>
-    <PageHeader title="知识需求" description="查看业务分析生成的知识需求及当前核验事实。" actions={<>
+    <PageHeader title="知识需求" description="查看知识需求与核验结果。" actions={<>
       <Button variant="secondary" disabled title="当前真实页面提供业务范围内的读取；匹配和绑定需在所属业务中核实。">批量匹配</Button>
       <Button disabled={busy} onClick={() => onUnmet(!unmet)}>{unmet ? '查看全部' : '查看未满足'}</Button>
     </>}/>
     {tabs}
     <div className="resource-layout"><div className="stack">
-      <Alert title="当前授权来源窗口">{sourceBusinessId ? '已定位一个来源业务。' : `正在查看来源行偏移 ${Number.isSafeInteger(offset) ? offset : '无效'} 的 ${REQUIREMENT_WINDOW_SIZE} 行窗口。`}窗口经过权限过滤，可能为空或不足 {REQUIREMENT_WINDOW_SIZE} 项；这不代表全部业务或全局需求数量。</Alert>
+      <Alert title="当前授权来源窗口">{sourceBusinessId ? '已定位一个来源业务。' : `正在查看来源行偏移 ${Number.isSafeInteger(offset) ? offset : '无效'} 的 ${REQUIREMENT_WINDOW_SIZE} 行窗口。`}窗口经过权限过滤，可能为空或不足 {REQUIREMENT_WINDOW_SIZE} 项，仅含当前读取范围。</Alert>
       <div className="metrics four-metrics requirement-metrics">{metrics.map(([label, value]) => <Card key={label}><small>{label}</small><p className="metric-value">{busy || failures.length > 0 && !hasSuccessfulSource ? '—' : value}</p></Card>)}</div>
       <Card>
         <div className="filter-bar">
@@ -64,16 +64,16 @@ export function RealRequirementsView(props: RealRequirementsViewProps) {
           <Button variant="secondary" disabled={loading} onClick={onReload}>重新读取</Button>
         </div>
         {loading ? <Skeleton/> : error ? <ErrorState message={error} onRetry={onReload}/> : data && <>
-          {failures.length > 0 && <Alert tone="amber" title="部分来源未读取成功">以下来源未计入需求指标，不能按空需求或已完成处理。</Alert>}
+          {failures.length > 0 && <Alert tone="amber" title="部分来源未读取成功">以下来源读取失败，未计入指标。</Alert>}
           {sources.map((source, index) => source.status !== 'ok' && <Alert key={source.businessId ?? index} tone={source.status === 'denied' ? 'amber' : 'red'} title={source.businessName}>{source.message}</Alert>)}
           {(hasSuccessfulSource || !failures.length) && <Table caption="当前已读取业务的知识需求" rows={filtered} rowKey={row => row.key} columns={[
             { key: 'name', title: '需求名称', render: row => <button className="link-button" onClick={() => onSelect(row.key)}>{row.description}</button> },
             { key: 'business', title: '来源业务', render: row => <Link href={'/businesses/' + row.businessId}>{row.businessName} · r{row.revision}</Link> },
-            { key: 'knowledge', title: '当前匹配', render: row => row.binding ? <span>固定引用 · {row.binding.version}<small className="muted">（匹配不等于已满足）</small></span> : '未绑定知识版本' },
+            { key: 'knowledge', title: '当前匹配', render: row => row.binding ? <span>固定引用 · {row.binding.version}<small className="muted">（尚待核验）</small></span> : '未绑定知识版本' },
             { key: 'status', title: '状态', render: row => <Badge tone={row.satisfied ? 'green' : row.state === 'Conflict' ? 'red' : 'amber'}>{requirementStateLabel(row)}</Badge> },
             { key: 'actions', title: '操作', render: row => <Button variant="ghost" onClick={() => onSelect(row.key)}>查看</Button> },
           ]}/>}
-          {!rows.length && (!failures.length || hasSuccessfulSource) && <p className="muted">当前成功读取的来源未返回知识需求。可继续读取下一来源窗口，或从业务页定位来源；没有全局结束或全部满足结论。</p>}
+          {!rows.length && (!failures.length || hasSuccessfulSource) && <p className="muted">当前来源未返回需求，可继续读取其他来源。</p>}
         </>}
         {!sourceBusinessId && <div className="pagination">
           <span className="muted">每次读取 {REQUIREMENT_WINDOW_SIZE} 个来源行；无全局总数。</span>
@@ -86,12 +86,12 @@ export function RealRequirementsView(props: RealRequirementsViewProps) {
         <Badge tone={selected.mandatory ? 'red' : 'blue'}>{selected.mandatory ? '必需知识' : '补充知识'}</Badge>
         <h3>来源说明</h3><div className="resource-note"><p>{selected.description}</p><small>来源：{selected.businessName} / {selected.sourceNode} · 修订 {selected.revision}</small><small>{selected.origin === 'blueprint_analysis' ? '业务蓝图分析生成' : '业务访谈生成'}；{selected.confirmed ? '需求本身已确认' : '需求本身待确认'}</small></div>
         <h3>当前匹配与核验</h3><Alert tone={selected.satisfied ? 'green' : 'amber'} title={requirementStateLabel(selected)}>{selected.detail}</Alert>
-        {selected.binding ? <div className="resource-note"><p>知识资源：{selected.binding.resourceId}</p><p>固定版本：{selected.binding.version}</p><small>此处仅展示业务持有的引用，不推断资源名称、当前可读权限或发布资格。</small></div> : <p>尚未绑定固定知识版本。</p>}
-        <small>证据来源：{selected.evidenceOrigin === 'authoritative' ? '服务端权威核验' : '合成证据，不能作为真实满足结论'}。需求确认、绑定与知识覆盖/有效性/访问核验分别记录。</small>
-        {binding && <Alert tone="amber">已定位待绑定需求。请进入所属业务核实候选和版本；本页未执行绑定，也未提交确认。</Alert>}
+        {selected.binding ? <div className="resource-note"><p>知识资源：{selected.binding.resourceId}</p><p>固定版本：{selected.binding.version}</p></div> : <p>尚未绑定固定知识版本。</p>}
+        <small>证据来源：{selected.evidenceOrigin === 'authoritative' ? '核验结果' : '合成证据，不能作为真实满足结论'}。需求确认、绑定与知识覆盖/有效性/访问核验分别记录。</small>
+        {binding && <Alert tone="amber">请进入所属业务绑定知识版本。</Alert>}
         <div className="actions"><Link href={'/businesses/' + selected.businessId}>查看所属业务</Link><Link href={'/businesses/' + selected.businessId + '/designer'}>打开业务设计器</Link><Link href="/resources/knowledge">查看知识资源</Link></div>
       </div> : <Empty title={selectedId ? '当前窗口无法定位该需求' : '请选择需求'} description={selectedId ? '该需求可能属于其他来源窗口，或当前无权读取。请通过所属业务定位，不能据此判定需求不存在。' : '从已读取的知识需求中选择一项，查看来源、固定引用和核验事实。'}/>}
-      <Alert tone="amber" title="匹配与检索边界">知识解析、检索与版本验证尚未开放；本页未执行自动推荐、验证或批量绑定。上传、需求确认与资源绑定均不自动证明知识需求已满足。</Alert>
+      <Alert tone="amber" title="匹配与检索边界">本页不支持知识验证与批量绑定。</Alert>
     </Card></aside></div>
   </>;
 }

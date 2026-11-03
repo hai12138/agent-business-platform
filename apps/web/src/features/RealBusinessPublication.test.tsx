@@ -131,7 +131,7 @@ it('does not send an Action if its page unmounts during fingerprint persistence'
 it('makes accepted Action distinct from succeeded receipt and independent evidence', async () => {
   const f = actionFixture(); await ready(f); click(f.view(), '确认提交操作测试');
   await vi.waitFor(() => expect(f.submit).toHaveBeenCalledOnce()); await flush();
-  let markup = renderToStaticMarkup(f.view()); expect(markup).toContain('已受理不代表执行通过'); expect(markup).not.toContain('记录匹配操作测试证据');
+  let markup = renderToStaticMarkup(f.view()); expect(markup).toContain("操作已受理，仍需记录测试结果。"); expect(markup).not.toContain('记录匹配操作测试证据');
   const receipt = vi.spyOn(f.client, 'receipt').mockResolvedValue({ id: id(32), state: 'succeeded', revision: 2, target_id: id(33), error_code: null });
   click(f.view(), '读取操作命令回执'); await flush();
   markup = renderToStaticMarkup(f.view()); expect(markup).toContain('记录匹配操作测试证据'); expect(f.evidence).not.toHaveBeenCalled(); expect(receipt).toHaveBeenCalledOnce();
@@ -173,7 +173,7 @@ it('does not automatically repeat unknown Query; permits only explicit server-ev
   const view = () => { h.cursor = 0; h.effects = []; return CandidateTest({ candidate: current, ownerId: owner, client, onChanged: vi.fn() }); };
   const initial = view(); mount(); click(initial, '执行查询测试'); await flush();
   const unknown = view(); expect(button(unknown, '执行查询测试').props.disabled).toBe(true); expect(query).toHaveBeenCalledOnce();
-  expect(renderToStaticMarkup(unknown)).toContain('当前合同没有测试证据读取接口');
+  expect(renderToStaticMarkup(unknown)).toContain("测试结果待核实，暂不支持读取证据或自动重跑。可请求发布，由系统核验已有测试结果。");
   expect(button(unknown, '确认测试环境发布').props.disabled).toBe(true); confirm(unknown); expect(button(view(), '确认测试环境发布').props.disabled).toBe(false); expect(publish).not.toHaveBeenCalled();
 });
 it('never renders success after a rejected or malformed publication response', async () => {
@@ -364,7 +364,7 @@ it.each([['passed', '已通过', 'green'], ['failed', '未通过', 'red']] as co
   const view = () => { h.cursor = 0; return CandidateTest({ candidate: current, ownerId: owner, client, onChanged: vi.fn() }); };
   const initial = view(); mount(); click(initial, '执行查询测试'); await flush();
   const tree = view(), alert = elements(tree).find(element => element.type === Alert && element.props.title === (state === 'passed' ? '匹配执行证据已记录' : '测试未通过'));
-  expect(alert?.props.tone).toBe(tone); expect(renderToStaticMarkup(tree)).toContain(' · ' + label + '。测试不自动发布。');
+  expect(alert?.props.tone).toBe(tone); expect(renderToStaticMarkup(tree)).toContain(' · ' + label + '。');
   expect(button(tree, '确认测试环境发布').props.disabled).toBe(true);
   confirm(tree); expect(button(view(), '确认测试环境发布').props.disabled).toBe(state !== 'passed');
   expect(publish).not.toHaveBeenCalled(); expect(query).toHaveBeenCalledOnce(); expect(evidence).toEqual(original);
@@ -441,7 +441,7 @@ async function requestPublication(f: ReturnType<typeof publicationFixture>) { co
 it('allows an explicitly confirmed publisher without local evidence to request server-retained tester evidence', async () => {
   const f = publicationFixture(), query = vi.spyOn(f.client, 'query');
   expect(button(f.open(), '确认测试环境发布').props.disabled).toBe(true);
-  expect(renderToStaticMarkup(f.view())).toContain('其他测试者已保存');
+  expect(renderToStaticMarkup(f.view())).toContain("可使用其他测试者已保存的匹配结果；发布前会核验结果、权限与依赖。");
   confirm(f.view()); click(f.view(), '确认测试环境发布'); await flush();
   expect(f.publish).toHaveBeenCalledExactlyOnceWith(f.current, true);
   expect(f.read).toHaveBeenCalledExactlyOnceWith({ id: f.pub.id, test_id: f.pub.test_id, revision: 1 }, f.current);

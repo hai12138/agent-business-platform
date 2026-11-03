@@ -40,7 +40,7 @@ afterEach(()=>{vi.restoreAllMocks();accessToken.clear();});
 
 it('renders the Chinese exact-version selector without translating names or exposing another Agent',()=>{
  const before=structuredClone(h.entries),tree=view(),html=renderToStaticMarkup(tree);
- expect(html).toContain('智能体装配版本');expect(html).toContain('请选择可用智能体版本');expect(html).toContain('没有可见版本时不会读取全局待办作为替代');
+ expect(html).toContain('智能体装配版本');expect(html).toContain('请选择可用智能体版本');expect(html).toContain("查看当前可进入的智能体与待办。");
  expect(html).toContain(entry.name+' · '+entry.versionId+' · 修订 4');expect(html).not.toContain('其他智能体（虚构）');
  expect(selector(tree).props.value).toBe('');expect(elements(tree).filter(element=>'entry' in element.props)).toEqual([]);expect(h.entries).toEqual(before);
 });

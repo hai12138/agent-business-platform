@@ -98,7 +98,7 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
   return <Modal open title="精细编辑权限策略" width={1000} dismissible={!busy} onClose={onClose}>
     {!sessionCurrent ? <Alert tone="amber">登录身份已改变；原策略草稿已隔离，请关闭后重新读取。</Alert> : <div className="stack">
       <p>{roleDisplay(role).name} · {role.id} · 策略版本 {review?.snapshot.policy_version ?? '待读取'}</p>
-      <Alert>逐条配置平台控制面权限。当前主体所有使用服务端所有者事实；组织成员身份不授予动作。允许与明确拒绝均完整保留，匹配的明确拒绝优先。保存不分配角色成员。</Alert>
+
       {error && <div ref={errorFocus} tabIndex={-1}><Alert tone="red">{adminError(error)}</Alert></div>}
       {loading ? <Skeleton/> : review ? <>
         {!allowed && <Alert tone="amber">当前会话未取得此角色的权限策略更新许可。</Alert>}
@@ -109,7 +109,7 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
           {rows.map((row, index) => <Card key={row.key} title={'策略 ' + (index + 1)} actions={<Button variant="secondary" aria-label={'移除策略 ' + (index + 1)} onClick={() => { setRows(rows.filter(item => item.key !== row.key)); setProposed(null); setConfirmed(false); }}>移除</Button>}>
             <div className="form-layout">
               <Field label={'资源与动作 ' + (index + 1)} required><Select value={row.resource_type + '/' + row.action} onChange={event => { const [resource_type, action] = event.target.value.split('/'); change(row.key, { resource_type, action }); }}>
-                <option value="/">请选择服务端动作目录中的精确操作</option>
+                <option value="/">请选择操作</option>
                 {!review.catalog.some(action => action.resource_type === row.resource_type && action.action === row.action) && row.action && <option value={row.resource_type + '/' + row.action}>{adminResource(row.resource_type)} / {adminAction(row.action)} · 目录中已不可用</option>}
                 {review.catalog.map(action => <option key={action.resource_type + '/' + action.action} value={action.resource_type + '/' + action.action}>{adminResource(action.resource_type)} / {adminAction(action.action)}</option>)}
               </Select></Field>
@@ -117,7 +117,7 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
                 <Field label={'效果 ' + (index + 1)}><Select value={row.effect} onChange={event => change(row.key, { effect: event.target.value as PolicyInput['effect'] })}><option value="allow">允许</option><option value="deny">明确拒绝</option></Select></Field>
                 <Field label={'数据范围 ' + (index + 1)}><Select value={row.scope} onChange={event => change(row.key, { scope: event.target.value as DataScope })}>{scopes.map(scope => <option key={scope.value} value={scope.value}>{scope.label}</option>)}</Select></Field>
               </div>
-              <Field label={'环境 ' + (index + 1)} required hint="精确匹配，区分大小写；测试环境使用 TEST，生产环境使用 PROD，默认环境使用 default，不自动合并。"><Input value={row.environment} maxLength={64} onChange={event => change(row.key, { environment: event.target.value })}/></Field>
+              <Field label={'环境 ' + (index + 1)} required hint="区分大小写：TEST 为测试环境，PROD 为生产环境，default 为默认环境。"><Input value={row.environment} maxLength={64} onChange={event => change(row.key, { environment: event.target.value })}/></Field>
               {(row.scope === 'explicit_resources' || row.resourceText) && <Field label={'精确资源 ID ' + (index + 1)} required={row.scope === 'explicit_resources'} hint="每行一个稳定平台 UUID；也可用逗号分隔。其他范围必须明确清空这些 ID。"><Textarea value={row.resourceText} onChange={event => change(row.key, { resourceText: event.target.value })}/></Field>}
             </div>
           </Card>)}
@@ -127,12 +127,12 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
         {proposed && <Card title="精确变更预览">
           <div className="stack"><h3>保存前 · {review.snapshot.policies.length} 条</h3><PolicyTable caption="保存前策略" rules={review.snapshot.policies}/>
             <h3>保存后 · {proposed.length} 条</h3><PolicyTable caption="保存后策略" rules={proposed}/>
-            <Alert tone="amber">保存会原子替换此角色的完整策略集。移除明确拒绝或扩大范围可能增加权限；空列表会移除当前全部策略。历史、审计与最后管理员保护由服务端保留。</Alert>
+            <Alert tone="amber">保存将替换全部策略。移除拒绝或扩大范围可能增加权限；空列表将移除全部策略。</Alert>
             <Checkbox label="已逐条确认资源、动作、效果、环境与数据范围" checked={confirmed} disabled={busy || blocked || !allowed} onChange={event => setConfirmed(event.target.checked)}/>
             <Button disabled={!confirmed || !allowed || blocked} busy={busy} onClick={() => void save()}>保存精确策略</Button>
           </div>
         </Card>}
-        {latest && <Card title={'服务端当前策略 · 版本 ' + latest.snapshot.policy_version}><PolicyTable caption="服务端当前策略" rules={latest.snapshot.policies}/></Card>}
+        {latest && <Card title={'当前策略 · 版本 ' + latest.snapshot.policy_version}><PolicyTable caption="当前策略" rules={latest.snapshot.policies}/></Card>}
         {blocked && <Alert tone="amber">草稿仍保留供比较，尚未自动合并或重试。请求失败可能涉及并发修改、最后管理员保护或结果不明；请先重新读取当前事实。</Alert>}
       </> : <Alert tone="amber">策略尚未成功读取，不能提交。</Alert>}
       {!loading && <><Checkbox label="放弃当前草稿并重新读取策略" checked={discard} disabled={busy} onChange={event => setDiscard(event.target.checked)}/><Button variant="secondary" disabled={!discard || busy} onClick={() => void reload()}>重新读取策略</Button></>}

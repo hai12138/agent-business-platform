@@ -70,11 +70,11 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
     }
   });
   return <div className="formal-workspace agent-assembly">
-    <PageHeader title={draft.configuration.name} description="以业务为入口，装配已发布业务能力，形成可测试、可发布的智能体。"
+    <PageHeader title={draft.configuration.name} description="装配已发布业务与知识。"
       actions={<><Button variant="secondary" disabled={busy} onClick={() => navigate('/testing?agent=' + id + '&revision=' + draft.revision)}>测试草稿</Button><Button variant="secondary" busy={busy} disabled={prerequisites.length > 0} onClick={() => void run(async () => { const version = await client.freeze(id, draft.revision); if (current()) navigate('/testing?agent=' + id + '&version=' + version.id); })}>冻结用于测试环境</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
     <AgentTabs id={id} view="builder" />
     {error && <Alert tone="red">{error}</Alert>}{notice && <Alert>{notice}</Alert>}
-    <Alert title={draft.configuration.name + ' · 草稿修订 ' + draft.revision}>{selected.length} 个业务 / {owned.size} 个已发布业务能力 · 业务歧义需澄清，知识与普通对话不执行业务</Alert>
+    <Alert title={draft.configuration.name + ' · 草稿修订 ' + draft.revision}>{selected.length} 个业务 / {owned.size} 个已发布业务能力</Alert>
     <div className="formal-three">
       <Card title="业务 / 能力选择"><Input aria-label="搜索已发布业务" placeholder="搜索已发布业务…" value={query} onChange={event => setQuery(event.target.value)} />
         <div className="stack spaced">{searched.map(group => <div className={'formal-choice ' + (selected.includes(group) ? '' : 'formal-business-unselected')} key={group.key}>
@@ -83,36 +83,35 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
         </div>)}</div><Button variant="secondary" className="spaced" disabled={busy} onClick={openBusiness}>添加已有业务</Button>
         <Button variant="secondary" className="spaced" busy={busy} onClick={() => void more()}>继续读取目录</Button>
       </Card>
-      <Card title="能力地图"><p className="muted">实际装配已发布业务能力；不会自动给最终用户授予任何权限。</p>
+      <Card title="能力地图">
         <div className="projection-root spaced">{draft.configuration.name}</div><div className="formal-map">{selected.map(group => <article key={group.key}><h3>{group.name}</h3>
           {group.capabilities.filter(capability => owned.has(capability.publicationId)).map(capability => <p key={capability.publicationId}>{capability.name} · {displayBusinessCapabilityKind(capability.kind)}</p>)}
           <small>业务版本 {group.versionId}</small></article>)}</div>
         {!owned.size && <Empty title="尚未装配业务" description="选择已发布业务与明确版本。" action={<Button disabled={busy} onClick={openBusiness}>添加已有业务</Button>} />}
-        <Card title="意图路由"><p>过滤智能体 / 渠道 / 权限 / 状态后，业务歧义进行最小必要澄清；知识与普通对话独立答复。</p><p className="muted spaced">写操作必须经过独立人员确认，模型文本不是业务事实。</p></Card>
+
         <h3 className="spaced">知识与模型</h3><p>交互指令：{draft.configuration.instruction || '尚未填写'}</p><Button variant="secondary" disabled={busy} onClick={() => setDialog('configuration')}>交互与固定引用</Button><p>补充知识固定引用 {draft.configuration.extra_knowledge.length} 项</p>
         <p>{draft.configuration.model_policy ? '固定模型策略 ' + draft.configuration.model_policy.resource_id + ' / ' + draft.configuration.model_policy.version : '模型策略尚未配置'}</p>
         <div className="actions spaced"><Button variant="secondary" onClick={() => navigate('/agents/' + id + '/model-policy')}>配置模型策略</Button><Button variant="secondary" onClick={() => navigate('/agents/' + id + '/capabilities')}>预览权限矩阵</Button></div>
       </Card>
-      <Card title="装配检查"><div className="stack">{prerequisites.map(issue => <Alert key={issue} tone="amber">{issue}</Alert>)}{!!draft.configuration.extra_knowledge.length && <Alert tone="amber">补充知识引用可保存与冻结；测试与启用由服务端核验精确发布版本、原文完整性和当前访问权限。</Alert>}
-        <Alert title="业务版本" tone={unknown.length ? 'amber' : 'green'}>{unknown.length ? unknown.length + ' 个引用待继续读取目录，禁止静默移除' : selected.length + ' 个精确业务版本；不使用 latest（最新版本别名）'}</Alert>
-        <Alert title="能力依赖" tone={selected.some(group => !group.selectable) ? 'amber' : 'blue'}>当前目录只代表读取时的可用性，冻结、测试环境与执行仍独立复核。</Alert>
-        <Alert title="知识依赖">业务必需知识由源业务管理，不在智能体覆盖。</Alert>
-        <Alert title="角色与权限">装配、冻结与测试均不自动授予业务执行权。</Alert>
-        <Alert title="意图冲突" tone="amber">多个业务候选必须明确选择，不猜第一个；知识与普通答复不代表执行业务。</Alert>
-        <p className="muted">草稿不是已启用入口；冻结与测试环境证据也不是生产环境发布。</p>
+      <Card title="装配检查"><div className="stack">{prerequisites.map(issue => <Alert key={issue} tone="amber">{issue}</Alert>)}{!!draft.configuration.extra_knowledge.length && <Alert tone="amber">补充知识需通过版本与访问验证。</Alert>}
+        <Alert title="业务版本" tone={unknown.length ? 'amber' : 'green'}>{unknown.length ? unknown.length + ' 个引用未读取，请继续读取目录' : selected.length + ' 个业务版本'}</Alert>
+
+        <Alert title="知识依赖">业务必需知识由源业务管理。</Alert>
+
+
       </div></Card>
     </div>
-    <Alert title="装配产物">能力、交互指令、补充知识、模型策略与依赖版本形成不可变智能体版本；修改草稿不会重写历史。</Alert>
+
     {dialog === 'configuration' && <AgentConfigurationEditor initial={draft} client={client} onClose={() => setDialog('')} onSaved={value => { if (current()) { setDraft(value); setDialog(''); setNotice('已保存当前修订 ' + value.revision + '；请重新冻结后测试。'); } }} />}
     <Modal open={dialog === 'business'} title="选择业务与版本" onClose={() => { if (!busy) setDialog(''); }} dismissible={!busy}
       footer={<><Button variant="secondary" disabled={busy} onClick={() => setDialog('')}>取消</Button><Button disabled={unknown.length > 0} busy={busy} onClick={() => void save([...selection])}>应用业务选择</Button></>}>
-      <p className="muted">以已发布业务为入口选择，并锁定其已发布业务能力版本；应用后更新当前智能体草稿。</p>
+      <p className="muted">选择已发布业务与版本。</p>
       <Alert title={'已选择 ' + selection.length + ' 个业务'}>{groups.filter(group => selection.includes(group.key)).map(group => group.name + ' / ' + group.versionId).join('、')}</Alert>
       <Input className="spaced" aria-label="搜索业务名称、业务ID、发布版本" placeholder="搜索业务名称、业务ID、发布版本…" value={query} disabled={busy} onChange={event => setQuery(event.target.value)} />
       <div className="stack spaced">{searched.map(group => <div className="formal-choice" key={group.key}><Checkbox label={group.name + ' / ' + group.versionId + ' · ' + group.capabilities.length + ' 项能力'}
         checked={selection.includes(group.key)} disabled={busy || !group.selectable} onChange={event => setSelection(previous => event.target.checked ? [...previous, group.key] : previous.filter(key => key !== group.key))} />
         {!group.selectable && <small>当前发布或依赖不可用，不能新增装配。</small>}</div>)}</div>
-      <Alert title="装配变更预览">整组选择固定版本能力；取消不保存；任何选择不会自动加角色或扩大权限。</Alert>
+
       {error && <Alert tone="red">{error}</Alert>}
     </Modal>
   </div>;

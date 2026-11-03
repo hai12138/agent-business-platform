@@ -33,7 +33,7 @@ afterEach(()=>{vi.restoreAllMocks();accessToken.clear();});
 it('shows Chinese TEST and key boundaries while preserving the exact model and revision',()=>{
  const f=fixture();click(f.view(),'启用模型');const html=renderToStaticMarkup(f.view());
  expect(html).toContain('演示模型（虚构） · 测试环境 · 修订 7');expect(html).toContain(id);
- expect(html).toContain('不会恢复 API 密钥');expect(html).toContain('启用后仍未验证、不可运行');
+ expect(html).toContain("启用后仍需验证模型连接。");
  expect(html).not.toContain(' · TEST · ');expect(html).not.toContain('API Key');
  expect(h.grants).toHaveBeenCalledWith({resource_type:'model_registry',action:'read',resource_id:id});
  expect(h.grants).toHaveBeenCalledWith({resource_type:'model_registry',action:'enable',resource_id:id});

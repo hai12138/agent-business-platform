@@ -24,11 +24,11 @@ export function CapabilityTestDialog({record,onClose}:{record:RecordModel;onClos
  return <Modal open title="测试环境契约测试确认" onClose={onClose} dismissible={!busy} width={720}>
   <div className="stack">
    <p>{record.name} / v{String(record.fields.version)} / 修订 {record.revision}</p>
-   <Alert tone="amber" title="这是真实测试环境调用，不是模拟预览">查询读取受控来源；操作可能改变测试系统状态。事件需另行提供可信签名证据。排队不等于验证通过，测试不自动审查、附加证据、发布或绑定业务。</Alert>
+   <Alert tone="amber" title="这是真实测试环境调用，不是模拟预览">操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。</Alert>
    <Field label="已确认的输入契约"><pre className="resource-code">{String(record.fields.input)}</pre></Field>
    <Field label="测试输入 JSON" required hint="仅填写契约定义的测试数据；不要输入凭据或真实客户数据。"><Textarea aria-label="测试输入 JSON" disabled={busy||intent!==null} value={input} onChange={event=>setInput(event.target.value)}/></Field>
    {intent&&<p className="muted">请求 ID：{intent.requestId}</p>}
-   {receipt&&<><p>回执：{receipt.id} · 修订 {receipt.revision}</p><Badge tone={resourceTone(receipt.state)}>{resourceDisplay(receipt.state)}</Badge><Alert title={receipt.state==='passed'?'测试环境已通过，尚未发布':'测试状态以服务端回执为准'}>未验证输出不会作为结果展示。未知或失败状态不得盲目重复调用。</Alert>{receipt.state==='passed'&&<pre className="resource-code">{JSON.stringify(receipt.output,null,2)}</pre>}</>}
+   {receipt&&<><p>回执：{receipt.id} · 修订 {receipt.revision}</p><Badge tone={resourceTone(receipt.state)}>{resourceDisplay(receipt.state)}</Badge><Alert title={receipt.state==='passed'?'测试环境已通过，尚未发布':'测试状态'}>未验证输出不会作为结果展示。未知或失败状态不得盲目重复调用。</Alert>{receipt.state==='passed'&&<pre className="resource-code">{JSON.stringify(receipt.output,null,2)}</pre>}</>}
    {error&&<Alert tone="red">{error}{intent&&!receipt&&'；未取得成功回执，请按请求 ID 核查后再处理，不要重复执行。'}</Alert>}
    <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{receipt?<Button busy={busy} onClick={()=>void execute(true)}>刷新测试回执</Button>:<Button busy={busy} disabled={intent!==null} onClick={()=>void execute()}>确认运行测试环境测试</Button>}</footer>
   </div>

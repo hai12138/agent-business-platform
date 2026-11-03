@@ -28,7 +28,7 @@ async function effects(){const cleanups=h.effects.map(effect=>effect());await se
 beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.generation=1;vi.clearAllMocks();});
 
 it('renders public metadata, formal list/detail regions and no installation or execution controls',()=>{
- const markup=html();for(const text of ['通用插件注册表','resource-layout','清单详情','清单 / 配置结构定义','保留的插件配置','当前修订 3','所查看修订 2','当前已停用','业务绑定','没有安装或执行操作'])expect(markup).toContain(text);
+ const markup=html();for(const text of ['通用插件注册表','resource-layout','清单详情','清单 / 配置结构定义','保留的插件配置','当前修订 3','所查看修订 2','当前已停用','插件配置','稳定 ID'])expect(markup).toContain(text);
  expect(markup).toContain('href="/resources/plugins/'+id+'"');expect(markup).not.toContain('安装插件');expect(markup).not.toContain('部署成功');
 });
 it('keeps a resource-scoped detail usable when directory authority is denied',()=>{
@@ -36,12 +36,12 @@ it('keeps a resource-scoped detail usable when directory authority is denied',()
 });
 it('labels revision history separately and never infers a published version from it',()=>{
  const markup=html({tab:'version',history:{state:'ready',value:{items:[record],next_offset:null}}});
- for(const text of ['不可变修订历史','历史说明','修订记录不是发布证明','精确发布版本'])expect(markup).toContain(text);
+ for(const text of ['不可变修订历史','历史说明','发布状态请查看精确版本','精确发布版本'])expect(markup).toContain(text);
  expect(markup).not.toContain('已发布清单 · 版本');expect(markup).not.toContain('结构定义：已验证');
 });
 it('keeps exact published schema evidence, disabled availability and blocked execution distinct',()=>{
  const markup=html({tab:'version',published:{state:'ready',value:publication}});
- for(const text of ['已发布清单 · 版本 2','已停用（适用于历史版本）','结构定义：已验证','执行仍被阻断','需要日历与运行时资格'])expect(markup).toContain(text);
+ for(const text of ['已发布清单 · 版本 2','已停用（适用于历史版本）','结构定义：已验证','执行仍被阻断','运行前需验证日历与执行资格'])expect(markup).toContain(text);
 });
 it('localizes every mechanism while keeping custom names and configuration values intact',()=>{
  for(const [mechanism,label] of [['sla','服务时限'],['calendar','日历'],['trigger','触发器'],['notification','通知']] as const){

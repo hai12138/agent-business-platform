@@ -15,13 +15,13 @@ export function BusinessCatalogPicker({kind,need,state,open,onClose}:{kind:Catal
   <Button variant="secondary" disabled={state.busy} onClick={onClose}>{state.pending?'关闭':'取消'}</Button>
   <Button disabled={blocked||state.phase!=='ready'||!state.choice} busy={state.phase==='saving'} onClick={()=>void state.confirm()}>确认绑定</Button>
  </>}><div className="business-catalog-binding">
-  <p>{need.description}</p><p className="muted">来源：平台资源目录。请选择精确修订；引用本身不授予调用或出域权限。</p>
+  <p>{need.description}</p><p className="muted">请选择平台资源及修订。</p>
   {!state.available&&<Alert tone="amber">会话暂不可用，选择已保留，请恢复登录后继续。</Alert>}
   <Field label={kind==='model'?'搜索模型名称':'搜索出域策略 ID'}><Input value={state.query} maxLength={160} disabled={blocked} onChange={event=>state.setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();void state.search();}}}/></Field>
   <Button variant="secondary" disabled={blocked} onClick={()=>void state.search()}>搜索已有资源</Button>
   {state.phase==='loading'&&<p role="status">正在读取当前资源与业务状态…</p>}
   {state.message&&<Alert tone={state.phase==='done'?'green':'amber'}>{state.message}</Alert>}
-  {state.phase==='ready'&&!state.rows.length&&<Empty title="暂无可选资源" description="没有匹配且可引用的当前资源。可修改搜索条件，或联系资源管理员核对启用状态和读取权限。"/>}
+  {state.phase==='ready'&&!state.rows.length&&<Empty title="暂无可选资源" description="暂无可用资源。请调整搜索条件或联系资源管理员。"/>}
   {!!state.rows.length&&<fieldset className="business-catalog-options" disabled={blocked}><legend>选择一个已有{label(kind)}（不默认选择）</legend>{state.rows.map(row=><div key={row.id} className="business-catalog-option"><Radio name={'resource-'+need.id} label={row.name+' · 修订 '+row.fields.version} checked={state.choice===row.id} onChange={()=>state.choose(row.id)}/><small className="formal-code">资源 ID：{row.id}</small></div>)}</fieldset>}
   {(state.pending||state.phase==='stale'||state.phase==='error')&&<Button variant="secondary" disabled={state.busy||!state.available} onClick={()=>void state.readCurrent()}>读取当前业务</Button>}
  </div></Modal>;
@@ -45,5 +45,5 @@ export function BusinessCatalogBindings({record,onSaved}:{record:RecordModel;onS
  if(record.source!=='api')return null;
  const blueprint=realBlueprint(record),needs=blueprint.requirements.filter((need):need is Requirement&{kind:CatalogKind}=>isCatalogKind(need.kind));
  if(!needs.length)return null;
- return <Card title="模型与出域策略依赖" description="绑定平台已有资源；准备状态由服务重新检查。" className="business-catalog-binding">{needs.map(need=><CatalogRequirement key={record.id+':'+need.id} record={record} need={need} binding={blueprint.bindings.find(binding=>binding.requirement_id===need.id)} onSaved={onSaved}/>)}</Card>;
+ return <Card title="模型与出域策略依赖" description="绑定已有平台资源。" className="business-catalog-binding">{needs.map(need=><CatalogRequirement key={record.id+':'+need.id} record={record} need={need} binding={blueprint.bindings.find(binding=>binding.requirement_id===need.id)} onSaved={onSaved}/>)}</Card>;
 }

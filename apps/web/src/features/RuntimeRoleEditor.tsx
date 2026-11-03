@@ -14,7 +14,7 @@ export function RuntimeRoleScopeForm({record,nodeId,roles,input,onChange,disable
 }
 export function RuntimeRoleProposalReview({proposal}:{proposal:RecordModel}){
  const definition=proposalDefinition(proposal);
- return <><p className="formal-code">提案 {proposal.id} · 基础修订 {proposal.revision}</p><Alert title="审阅完整服务端差异">{definition.interview.statement} 确认仅更新当前草稿；冻结、发布和人员授权仍分别办理。</Alert>{definition.diff.map((part,index)=><section key={part.section+':'+index}><h3>{part.section==='runtime_definition'?'任务运行定义':part.section==='workflow'?'流程工件定义':part.section}</h3><div className="formal-diff spaced"><div><h4>原定义</h4><pre className="formal-code" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{part.before}</pre></div><div><h4>变更后</h4><pre className="formal-code" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{part.after}</pre></div></div></section>)}</>;
+ return <><p className="formal-code">提案 {proposal.id} · 基础修订 {proposal.revision}</p><Alert title="审阅完整差异">{definition.interview.statement} 确认仅更新当前草稿；冻结、发布和人员授权仍分别办理。</Alert>{definition.diff.map((part,index)=><section key={part.section+':'+index}><h3>{part.section==='runtime_definition'?'任务运行定义':part.section==='workflow'?'流程工件定义':part.section}</h3><div className="formal-diff spaced"><div><h4>原定义</h4><pre className="formal-code" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{part.before}</pre></div><div><h4>变更后</h4><pre className="formal-code" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{part.after}</pre></div></div></section>)}</>;
 }
 export function RuntimeRoleEditor({business,nodeId,onClose,onSaved}:{business:RecordModel;nodeId:string;onClose:()=>void;onSaved:()=>void}){
  const identity=useSyncExternalStore(accessToken.subscribe,accessToken.sessionSnapshot,accessToken.sessionSnapshot);
@@ -32,7 +32,7 @@ function RuntimeRoleEditorSession({business,nodeId,onClose,onSaved}:{business:Re
  const node=realBlueprint(state.business).workflow?.nodes.find(node=>node.id===nodeId);
  return <Modal open title="节点运行候选与目标角色" width={850} dismissible={!state.busy} onClose={onClose} footer={<><Button variant="secondary" disabled={state.busy} onClick={onClose}>关闭</Button>{pendingProposal?<><Button variant="secondary" disabled={blocked||!state.rights?.confirm} onClick={()=>void controller.finish(false)}>拒绝运行角色提案</Button><Button disabled={blocked||state.conflict||!state.rights?.confirm||proposal.revision!==state.business.revision} onClick={()=>void controller.finish(true)}>确认运行角色变更</Button></>:<Button busy={state.busy} disabled={!canWrite||!state.rights?.propose} onClick={()=>void controller.propose(input)}>生成运行角色提案</Button>}</>}>
  <p>{state.business.name} · {node?.name??nodeId} · 草稿修订 {state.business.revision}</p><p className="formal-code">节点 {nodeId}</p>
- <Alert>现有范围逐项明确选择，不从需求绑定推导。组织、用户、选择规则、动作和其他节点保持；不会为用户分配角色或授予权限。</Alert>
+
  {state.message&&<Alert tone={state.saved?'green':'amber'}>{state.message}</Alert>}
  {!accessToken.isAvailable()&&<Alert tone="amber">会话暂不可用，输入保留。同一人员续期后可继续读取。</Alert>}
  <Button variant="secondary" disabled={state.busy||!accessToken.isAvailable()} onClick={()=>void controller.read()}>{state.pending?'读取原提案与确认结果':'读取当前草稿、角色与修订历史'}</Button>

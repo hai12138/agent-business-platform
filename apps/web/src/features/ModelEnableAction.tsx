@@ -26,7 +26,7 @@ export function ModelEnableAction({row,onChanged}:{row:MetadataRecord<ModelConfi
  {!allowed&&<p role="status">仅支持测试环境；请取得模型菜单权限或现有启用及读取授权。</p>}
  <Modal open={open} title="确认启用模型" dismissible={!busy} onClose={()=>{if(!busy){setOpen(false);if(submitted)onChanged();}}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>{setOpen(false);if(submitted)onChanged();}}>关闭</Button><Button busy={busy} disabled={!allowed||!confirmed||!reason.trim()||submitted} onClick={()=>void submit()}>确认启用</Button></>}>
   <p>{row.configuration.name} · {modelDisplay('TEST')} · 修订 {row.revision}</p><p className="muted">模型 ID：{row.id}</p>
-  <Alert>仅解除该模型的停用状态并新增修订。不会恢复 API 密钥、切换策略版本、授予出境或预算权限，也不会调用供应商。启用后仍未验证、不可运行。服务需已部署启用迁移。</Alert>
+  <Alert>启用后仍需验证模型连接。</Alert>
   <Field label="启用原因" required><Textarea value={reason} maxLength={500} disabled={busy||submitted} onChange={e=>setReason(e.target.value)}/></Field>
   <Checkbox label="我已核对上述模型与修订，确认启用" checked={confirmed} disabled={busy||submitted} onChange={e=>setConfirmed(e.target.checked)}/>
   {!allowed&&<Alert tone="amber">当前授权未允许启用，请关闭后核对权限。</Alert>}{error&&<Alert tone="red">{error}</Alert>}

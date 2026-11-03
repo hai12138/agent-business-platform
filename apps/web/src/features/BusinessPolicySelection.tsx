@@ -15,8 +15,8 @@ export function BusinessPolicySelection({record,controller,state,blocked,onSaved
   const result=await controller.modeling('propose',()=>controller.model.propose(record,{statement:'明确选择业务能力策略精确版本',operations:[{kind:'set_capabilities',value}]}));if(result)setProposal(result);
  };
  const complete=async(confirm:boolean)=>{if(!proposal)return;const result=await controller.modeling('confirm',()=>confirm?controller.model.confirm(record,proposal):controller.model.reject(record,proposal),proposal);if(result){setProposal(undefined);setChoice('');setSelected(undefined);setMessage(confirm?'已确认提案，业务引用已更新。':'提案已拒绝，原业务引用不变；拒绝审计保留。');onSaved();}};
- return <section className="business-policy-selection"><p>需求绑定用于记录准备情况；能力执行引用必须另行生成并确认提案。不会默认选择、自动升级或替换旧引用。</p>
- {!['4','5'].includes(blueprint.schema_version)&&<Alert tone="amber">当前蓝图不支持此能力选版入口；不会自动升级蓝图。</Alert>}
+ return <section className="business-policy-selection"><p>需求绑定后，仍需通过提案确认能力使用的策略版本。</p>
+ {!['4','5'].includes(blueprint.schema_version)&&<Alert tone="amber">当前蓝图不支持策略选版。</Alert>}
  {!proposal&&<><Button variant="secondary" disabled={blocked} onClick={()=>void controller.read(async()=>{setStored((await controller.model.proposals(record.id)).filter(p=>p.status==='Needs Confirmation'&&proposalDefinition(p).interview.operations.some(o=>o.kind==='set_capabilities')));return {};})}>读取已有选版提案</Button>{stored.map(p=><p key={p.id}>提案 {p.id} · 基础修订 {p.revision} <Button variant="secondary" disabled={blocked} onClick={()=>setProposal(p)}>审阅已存提案</Button></p>)}</>}
  {selected&&selectedRevision!==record.revision&&<Alert tone="amber">业务修订已变化，原选择保留供核对；请读取目录并重新选择后再提交。</Alert>}
  {!proposal?<><Field label="配置对象"><Select disabled={blocked} value={target} onChange={e=>{setTarget(e.target.value);setChoice('');setSelected(undefined);}}><option value="">请选择需求或已有业务能力</option>{needs.map(n=><option key={n.id} value={'need:'+n.id}>需求绑定 · {n.description}</option>)}{['4','5'].includes(blueprint.schema_version)&&capabilities.map(c=><option key={c.id} value={'cap:'+c.id}>能力执行引用 · {c.name}（{c.kind}）</option>)}</Select></Field>
@@ -26,7 +26,7 @@ export function BusinessPolicySelection({record,controller,state,blocked,onSaved
  <fieldset disabled={blocked||!target}><legend>选择精确版本（不默认选择）</legend>{state.candidates.map(item=><div key={item.id}><Radio name="business-policy-choice" label={item.name+' · 版本 '+String(item.fields.version)} checked={choice===item.id} onChange={()=>void choose(item.id)}/><small>{item.id}</small></div>)}{!state.candidates.length&&<p>暂无当前可用且可读的策略。</p>}</fieldset>
  {selected&&<p>已选：{selected.head.id} · 定义版本 {selected.selected.version} · {selected.selected.definition.action}</p>}
  <Button disabled={blocked||!selected||selectedRevision!==record.revision||!target||!(need?state.rights?.bind:state.rights?.propose)} onClick={()=>void submit()}>{need?'确认需求绑定':'生成选版提案'}</Button>
- </>:<><h3>明确确认以下变更</h3><p>旧版重选和内联替换都需要本次确认；已保存提案关闭后仍保留。</p>{proposalDefinition(proposal).diff.map((d,i)=><div key={i}><h4>{d.section}</h4><p>变更前：{d.before}</p><p>变更后：{d.after}</p></div>)}<p>提案 ID：{proposal.id} · 基础修订 {proposal.revision}</p><Button variant="secondary" disabled={blocked||!state.rights?.confirm} onClick={()=>void complete(false)}>拒绝此提案</Button><Button disabled={blocked||!state.rights?.confirm||record.revision!==proposal.revision} onClick={()=>void complete(true)}>确认执行引用变更</Button></>}
+ </>:<><h3>明确确认以下变更</h3><p>请确认本次版本选择。已保存提案关闭后仍保留。</p>{proposalDefinition(proposal).diff.map((d,i)=><div key={i}><h4>{d.section}</h4><p>变更前：{d.before}</p><p>变更后：{d.after}</p></div>)}<p>提案 ID：{proposal.id} · 基础修订 {proposal.revision}</p><Button variant="secondary" disabled={blocked||!state.rights?.confirm} onClick={()=>void complete(false)}>拒绝此提案</Button><Button disabled={blocked||!state.rights?.confirm||record.revision!==proposal.revision} onClick={()=>void complete(true)}>确认执行引用变更</Button></>}
  {message&&<Alert>{message}</Alert>}
  </section>;
 }

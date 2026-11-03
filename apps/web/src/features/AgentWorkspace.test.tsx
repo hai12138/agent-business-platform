@@ -68,7 +68,7 @@ it('selects only published business IDs and leaves capability input/output and v
  const apply=vi.spyOn(agentWorkspace,'selectBusinesses').mockResolvedValue(h.rows[0]);click(tree('builder'),'应用业务选择');expect(apply).toHaveBeenCalledExactlyOnceWith(h.rows[0],['business-published']);
  find<{className:string;onClick:()=>void}>(tree('builder'),'button',props=>props.className==='link-button').props.onClick();
  const contract=find<Parameters<typeof Modal>[0]>(tree('builder'),Modal,props=>props.open&&props.title==='已发布业务能力（只读）'),html=renderToStaticMarkup(<>{contract.props.children}</>);
- for(const value of ['1.2.3','&quot;Agent&quot;','exact input（虚构）','Business exact output（虚构）','不编辑流程、规则、权限、数据结构、服务时限或企业绑定'])expect(html).toContain(value);expect(h.rows).toEqual(original);
+ for(const value of ['1.2.3','&quot;Agent&quot;','exact input（虚构）','Business exact output（虚构）','输出'])expect(html).toContain(value);expect(h.rows).toEqual(original);
 });
 it('retains publication blockers and sends the original version record when publishing',()=>{
  const publish=vi.spyOn(platform,'publish').mockResolvedValue(h.rows[0]);expect(renderToStaticMarkup(tree('versions'))).toContain('不可变智能体版本');click(tree('versions'),'发布智能体版本');expect(publish).toHaveBeenCalledExactlyOnceWith(h.rows[0]);

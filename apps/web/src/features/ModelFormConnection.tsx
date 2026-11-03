@@ -219,8 +219,8 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     <Button variant="secondary" disabled={unavailable||busy||saving||row.disabled||heldOpen||(!dirty&&(waiting||!offerReady))} onClick={()=>void test()}>测试连接</Button>
     {dirty&&<p className="muted">当前输入尚未保存，旧测试结果不适用于本次输入。点击将先保存配置和 API 密钥；核对新版本的目标与费用后，再明确确认一次发送。</p>}
     {row.disabled&&<p className="muted">模型已停用，请先完成独立启用操作。</p>}
-    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):runtimeMessage||'连接测试已通过；业务调用条件尚未就绪，请查看具体原因'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API 密钥。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'当前为模拟证据，不证明供应商连通。':''}</p>}
-    {!dirty&&polling&&<p className="muted">正在只读核对本次测试；不会重新发送模型请求。</p>}
+    {visibleResult&&<p role="status">{visibleResult.status==='passed'?(eligible?(visibleResult.evidence_kind==='real_provider'?'测试通过，此配置可用于业务分析。':'模拟测试通过，此配置仅用于模拟业务验证。'):runtimeMessage||'连接测试已通过；业务调用条件尚未就绪，请查看具体原因'):visibleResult.status==='accepted'||unfinished(visibleResult)?'测试已受理，正在自动读取本次结果。':visibleResult.status==='blocked'?'测试被当前权限或安全条件阻止。':visibleResult.status==='failed'?'测试失败，请核对配置和 API 密钥。':'结果未知；不会自动重试。'} {visibleResult.evidence_kind==='synthetic_transport'?'模拟证据，未连接真实供应商。':''}</p>}
+    {!dirty&&polling&&<p className="muted">仅恢复读取，不重新调用模型。</p>}
     {!dirty&&currentState&&diagnostic&&<Alert tone="amber">{diagnostic}</Alert>}
     {heldOpen&&<Alert tone="amber">本次确认结果待核实。旧测试结果不能代替本次确认，不会自动重发，也不能再次发送。{held?.error} 重新打开配置只会读取状态。</Alert>}
     {held?.phase==='rejected'&&<Alert tone="amber">{held.error}。不会自动重发。</Alert>}

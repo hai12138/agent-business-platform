@@ -40,11 +40,11 @@ it('localizes database guidance and environment without changing the original co
  const confirm=vi.fn().mockResolvedValue({source,binding:{id:binding.id,revision:4}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn(),onClose=vi.fn();
  const view=()=>render(()=>RealConnectionDialog({type:'PostgreSQL',onSaved,onClose}));
  let node=view();const html=renderToStaticMarkup(node);
- expect(html).toContain('独立测试环境接入，不关联业务');expect(html).toContain('value="测试环境"');expect(html).toContain('value="PostgreSQL"');
+ expect(html).toContain("仅限测试环境。");expect(html).toContain('value="测试环境"');expect(html).toContain('value="PostgreSQL"');
  const values={name:'原始 source',host:'db.internal',port:'5432',database:'orders',username:'reader',credential_ref:'credential-id',approved_addresses:'192.0.2.1',schema_name:'public',table_name:'orders',columns:'order_id'};
  for(const [key,value] of Object.entries(values)){field(node,key,value);node=view();}
  submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',...values},'');expect(confirm).toHaveBeenCalledOnce();
- expect(renderToStaticMarkup(node)).toContain('绑定：binding-1');expect(renderToStaticMarkup(node)).toContain('保存不代表连接验证、运行授权或已发布');
+ expect(renderToStaticMarkup(node)).toContain('绑定：binding-1');expect(renderToStaticMarkup(node)).not.toContain('保存不代表连接验证、运行授权或已发布');
  expect(button(node,'保存数据源').props.disabled).toBe(true);submit(node);expect(intent).toHaveBeenCalledOnce();click(view(),'关闭');expect(onSaved).toHaveBeenCalledExactlyOnceWith(source);expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -76,7 +76,7 @@ it('localizes event guidance while preserving source filtering, fixed callback p
  h.rows['data-sources']=[{...source,id:'event-1',fields:{kind:'event'}},{...source,id:'disabled-event',status:'disabled',fields:{kind:'event'}},{...source,id:'mock-event',source:'mock',fields:{kind:'event'}},source];
  const confirm=vi.fn().mockResolvedValue({binding:{id:binding.id,revision:4},capability:{...capability,status:'Detected'}}),intent=vi.spyOn(integrationConfiguration,'eventIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn();
  const view=()=>render(()=>RealEventDialog({onClose:vi.fn(),onSaved}));let node=view();const html=renderToStaticMarkup(node);
- expect(html).toContain('保存来源签名绑定与已发现候选');expect(html).toContain('服务身份 ID');expect(html).toContain('不可使用人员 ID');expect(html).toContain('不能推进流程');
+ expect(html).toContain("保存回调来源与候选，事件契约需另行配置。");expect(html).toContain('服务身份 ID');expect(html).toContain('不可使用人员 ID');expect(html).not.toContain('不能推进流程');
  const values=elements(node).filter(e=>e.type===Input&&e.props.readOnly).map(e=>e.props.value);expect(values).toEqual(['测试环境','/v1/capability-invocations/{invocation_id}/callbacks','event_id（UUID）','invocation_id + 精确 capability / provider 版本','固定契约 / HMAC-SHA256 / 时间窗口与当前状态检查；冲突隔离']);
  const options=elements(elements(node).find(e=>e.type===Select)!.props.children as ReactNode).filter(e=>e.type==='option');expect(options.map(e=>e.props.value)).toEqual(['','event-1']);
  field(node,'name','Original Event');field(node,'service_identity_id','service-id');field(node,'signing_credential_ref','signing-id');select(view(),'来源系统','event-1');submit(view());await flush();node=view();
@@ -105,14 +105,14 @@ it.each([['Event','事件'],['REST API','REST API'],['PostgreSQL','PostgreSQL'],
 });
 it('localizes discovery kinds and lifecycle while retaining exact metadata, source and binding revision filtering',async()=>{
  const old={...run,id:'old-run',metadata:{...run.metadata!,revision:3},candidates:[{id:'old-detected',name:'old',kind:'Action' as const,locator:'/old'}]},view=await discovery([capability,{...capability,id:'unrelated',fields:{...capability.fields,provider:'other-source'}},{...capability,id:'old-capability',fields:{...capability.fields,capability_id:'old-detected'}}],[old,run]);
- const node=view(),html=renderToStaticMarkup(node);for(const value of ['真实测试环境发现记录','PostgreSQL · 测试环境','候选企业能力','查询 · 审查中','public.orders','order_id','int8','已发现不是完整契约'])expect(html).toContain(value);
+ const node=view(),html=renderToStaticMarkup(node);for(const value of ['查看测试环境元数据','PostgreSQL · 测试环境','候选企业能力','查询 · 审查中','public.orders','order_id','int8','发现结果用于后续契约配置'])expect(html).toContain(value);
  expect(elements(node).filter(e=>e.type===Checkbox)).toHaveLength(1);expect(html).not.toContain('old-capability');expect(source.fields.kind).toBe('postgresql');expect(capability.status).toBe('Review');expect(binding.revision).toBe(4);
  expect(button(node,'测试只读查询').props.disabled).toBe(true);const check=elements(node).find(e=>e.type===Checkbox)!;(check.props.onChange as (event:unknown)=>void)({target:{checked:true}});const selected=view();expect(button(selected,'测试只读查询').props.disabled).toBe(false);expect(button(selected,'提交 1 项候选契约审查').props.disabled).toBe(true);click(selected,'测试只读查询');expect(elements(view()).find(e=>e.type===CapabilityTestDialog)!.props.record).toBe(capability);
 });
 it('submits Candidate review with the unchanged record and action and does not admit Detected',async()=>{
  const candidate={...capability,status:'Candidate'},view=await discovery([candidate]),transition=vi.spyOn(platform.http.integrations,'transition').mockResolvedValue(candidate);
  (elements(view()).find(e=>e.type===Checkbox)!.props.onChange as (event:unknown)=>void)({target:{checked:true}});const node=view();expect(button(node,'提交 1 项候选契约审查').props.disabled).toBe(false);expect(button(node,'测试只读查询').props.disabled).toBe(true);click(node,'提交 1 项候选契约审查');await flush();expect(transition).toHaveBeenCalledExactlyOnceWith(candidate,'review');
- h.rows.capabilities=[{...candidate,status:'Detected'}];const detected=view();expect(button(detected,'提交 1 项候选契约审查').props.disabled).toBe(true);click(detected,'提交 1 项候选契约审查');await flush();expect(transition).toHaveBeenCalledOnce();expect(renderToStaticMarkup(view())).toContain('仅完整候选契约可提交审查');
+ h.rows.capabilities=[{...candidate,status:'Detected'}];const detected=view();expect(button(detected,'提交 1 项候选契约审查').props.disabled).toBe(true);click(detected,'提交 1 项候选契约审查');await flush();expect(transition).toHaveBeenCalledOnce();expect(renderToStaticMarkup(view())).toContain("请先通过契约 API 补齐候选定义，再提交审查。");
 });
 it('refreshes discovery through one exact intent and blocks a new scan after an unknown write',async()=>{
  const confirm=vi.fn().mockRejectedValue(Error('discovery_unknown')),refresh=vi.fn(),intent=vi.spyOn(integrationDiscovery,'intent').mockReturnValue({requestId:'request-1',confirm,refresh} as unknown as DiscoveryIntent),view=await discovery();
@@ -127,7 +127,7 @@ const testStates=[['queued','已排队','blue'],['dispatching','发送中','blue
 it.each(testStates)('localizes test receipt %s as %s and retains its original %s tone without exposing unverified output',async(state,label,tone)=>{
  const receipt:CapabilityTestReceipt={id:'test-1',requestId:'request-1',revision:2,capabilityId:capability.id,version:1,state,output:{verified_output:'only-if-passed'},updatedAt:'2026-10-18T00:00:00Z'},confirm=vi.fn().mockResolvedValue(receipt),refresh=vi.fn().mockResolvedValue(receipt),intent=vi.spyOn(integrationWorkspace,'testIntent').mockReturnValue({requestId:'request-1',confirm,refresh} as unknown as CapabilityTestIntent);
  const view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));let node=view();const input='{"property_name":7}';
- expect(renderToStaticMarkup(node)).toContain('测试环境契约测试确认');expect(renderToStaticMarkup(node)).toContain('查询读取受控来源；操作可能改变测试系统状态');expect(elements(node).find(e=>e.type==='pre')!.props.children).toBe(capability.fields.input);expect(intent).not.toHaveBeenCalled();
+ expect(renderToStaticMarkup(node)).toContain('测试环境契约测试确认');expect(renderToStaticMarkup(node)).toContain("操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。");expect(elements(node).find(e=>e.type==='pre')!.props.children).toBe(capability.fields.input);expect(intent).not.toHaveBeenCalled();
  (elements(node).find(e=>e.type===Textarea)!.props.onChange as (event:unknown)=>void)({target:{value:input}});click(view(),'确认运行测试环境测试');await flush();node=view();const html=renderToStaticMarkup(node);
  expect(html).toContain('class="badge tone-'+tone+'">'+label+'</span>');expect(html.includes('verified_output')).toBe(state==='passed');expect(intent).toHaveBeenCalledExactlyOnceWith(capability,{property_name:7});expect(elements(node).find(e=>e.type===Textarea)!.props.value).toBe(input);expect(elements(node).find(e=>e.type===Textarea)!.props.disabled).toBe(true);expect(receipt.state).toBe(state);
  click(node,'刷新测试回执');await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();expect(refresh).toHaveBeenCalledOnce();

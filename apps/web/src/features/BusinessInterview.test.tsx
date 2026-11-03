@@ -54,7 +54,7 @@ it('offers role mapping only for an active conversation with an existing node an
 it('explains missing usable roles without offering a dead mapping action',()=>{
  Object.assign(h.state,{draft:draftWithRoleNeed(),roles:[]});
  const html=renderToStaticMarkup(<BusinessInterview/>);
- expect(html).not.toContain('指定已有角色');expect(html).toContain('当前没有可绑定的已有角色');
+ expect(html).not.toContain('指定已有角色');expect(html).toContain("暂无可绑定角色，请联系管理员补充。草稿已保留。");
 });
 it.each([['unknown','本次调用结果未知'],['blocked','本次调用未完成'],['result_pending','调用回执已取得，但业务结果仍待核实']])('presents %s execution evidence ahead of a stale turn state without a spinner', (execution_state,message)=>{
  Object.assign(h.state,{turn:{status:'failed'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state,diagnostic_code:'timeout'}});
@@ -82,7 +82,7 @@ it('preserves the unknown receipt while explaining the explicitly ended lifecycl
 });
 it('allows composing unsent text during an unknown turn while submission remains disabled',()=>{
  Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,inputBlocked:false,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:null}});
- const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).not.toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);expect(html).toContain('可先整理补充说明');
+ const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).not.toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);expect(html).toContain("结果待核实，暂不能发送。可先在本页整理补充说明。");
 });
 it('keeps an archived conversation composer disabled independently of submission',()=>{
  Object.assign(h.state,{conversation:{status:'archived'},sendBlocked:true,inputBlocked:true});const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toMatch(/<textarea[^>]*disabled/);expect(html).not.toContain('可先整理补充说明');

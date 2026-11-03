@@ -60,7 +60,7 @@ it('localizes source fields while submitting the original faq kind and unchanged
 });
 it('localizes preview boundaries and terminal document states without changing status tone, names or raw records',()=>{
  const library=record('knowledge','library',{version:'raw-v1'}),doc=record('documents','doc',{knowledge:'library',content:'Original FAQ passage'},'passed'),before=structuredClone(doc);h.rows.knowledge=[library];h.rows.documents=[doc];
- const list=renderToStaticMarkup(workspace(Knowledge));expect(list).toContain('已发布知识版本内容不可变');expect(list).toContain('业务 / 智能体引用');
+ const list=renderToStaticMarkup(workspace(Knowledge));expect(list).toContain("新版本不修改历史引用。");expect(list).toContain('历史引用');
  h.states=[];const detail=renderToStaticMarkup(workspace(()=>KnowledgeDetail({id:'library'})));
  expect(detail).toContain('业务 / 智能体绑定');expect(detail).toContain('badge tone-blue">通过');expect(detail).toContain('Original FAQ passage');expect(detail).toContain('Original doc');expect(doc).toEqual(before);
 });
@@ -71,9 +71,9 @@ it.each([['file.create','上传文件'],['file.disable','停用文件'],['knowle
 });
 it('keeps authorized drafts readable when capabilities return 403 and keeps unadmitted processing controls disabled',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
- for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','检索与发布需满足当前知识库的独立权限和准入条件','常见问题的完整处理仍待准入验证'])expect(html).toContain(text);
+ for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','当前能力范围','暂不支持 PDF/DOCX、网页与常见问题的完整处理'])expect(html).toContain(text);
  for(const label of ['上传文档','添加网页 / 常见问题','解析并建立索引','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
- expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain('检索不会自动发布知识');expect(find(node,ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
+ expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain("选择知识库与版本。");expect(find(node,ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
 });
 it('retains the exact TEST command payload when creating an API draft',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');expect(button(view(),'创建知识库').props.disabled).toBe(false);await submit(view());await flush();

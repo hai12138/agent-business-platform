@@ -76,12 +76,12 @@ it('shows translated verification evidence while retaining the original capabili
 
 it('translates platform policy option descriptions without changing task keys, capability eligibility or selected IDs',()=>{
  const row=model();row.fields.verified_capabilities=JSON.stringify(['Reasoning','StructuredOutput','Vision']);h.rows.models=[row];h.rows.policies=[record('policies','policy',{scope:'platform',...Object.fromEntries(system.modelTasks.map(([key])=>[key,row.id]))})];
- const original=structuredClone(h.rows),tree=policy(),html=renderToStaticMarkup(tree);for(const text of ['选择已验证 推理 模型','选择已验证 结构化输出 模型','本地 / 测试环境','平台 → 环境 → 业务 / 智能体 → 部署 / 渠道','许可 / 使用资格'])expect(html).toContain(text);
+ const original=structuredClone(h.rows),tree=policy(),html=renderToStaticMarkup(tree);for(const text of ['选择已验证 推理 模型','选择已验证 结构化输出 模型','本地 / 测试环境','平台 → 环境 → 业务 / 智能体 → 部署 / 渠道','选择已验证的模型'])expect(html).toContain(text);
  for(const [,label] of system.modelTasks)expect(options(field(tree,label)).map(option=>option.props.value)).toEqual(['',row.id]);expect(h.rows).toEqual(original);
 });
 
 it('localizes gateway preview state and credential help without altering retained synchronization or credential references',()=>{
  const row=model(),history=record('revisions','sync-raw',{kind:'gateway-synchronization',count:1},'Previewed');h.rows={models:[row],revisions:[history]};const original=structuredClone(h.rows);
  expect(renderToStaticMarkup(<ModelGatewayStatus/>)).toContain('已预览');expect(renderToStaticMarkup(<ModelGatewayStatus/>)).toContain('模型注册表');
- const html=renderToStaticMarkup(<ModelCredentialPicker name={row.name} provider="OpenAI-compatible" environment="TEST" actorId="u1" currentReference="credential://demo/custom" onCancel={vi.fn()} onSelect={vi.fn()}/>);expect(html).toContain('API 密钥');expect(html).toContain('仅保存凭据 ID 与引用');expect(h.rows).toEqual(original);
+ const html=renderToStaticMarkup(<ModelCredentialPicker name={row.name} provider="OpenAI-compatible" environment="TEST" actorId="u1" currentReference="credential://demo/custom" onCancel={vi.fn()} onSelect={vi.fn()}/>);expect(html).toContain('选择已有凭据引用');expect(html).not.toContain('仅保存凭据 ID 与引用');expect(h.rows).toEqual(original);
 });

@@ -94,7 +94,7 @@ it('localizes the probe explanation while showing the exact offered content, pri
 });
 it('localizes unsupported-type guidance without admitting that configuration',()=>{
   const unsupported={...row,configuration:{...row.configuration,type:'Embedding' as const}};
-  expect(renderToStaticMarkup(view(true,state,unsupported))).toContain('非对话类型仅可保存配置，不能测试。');
+  expect(renderToStaticMarkup(view(true,state,unsupported))).toContain("当前配置不支持真实连接测试，仅可保存。真实测试适配器仅支持 DeepSeek deepseek-chat/1。");
   expect(supportsManualProbe(unsupported.configuration)).toBe(false);
 });
 it('localizes a real-provider receipt without treating it as intelligent-agent eligibility',async()=>{
@@ -102,6 +102,6 @@ it('localizes a real-provider receipt without treating it as intelligent-agent e
   (button(view(),'读取本次测试条件').props.onClick as ()=>void)();await flush();
   (elements(view()).find(e=>e.type==='input')!.props.onChange as (e:unknown)=>void)({target:{checked:true}});
   (button(view(),'确认并执行一次连接测试').props.onClick as ()=>void)();await flush();
-  const html=renderToStaticMarkup(view());expect(html).toContain('固定探针通过，不代表智能体或其他能力可运行');expect(html).toContain('供应商执行回执');expect(html).toContain('测试 ID：'+gen);
+  const html=renderToStaticMarkup(view());expect(html).toContain("固定探针通过");expect(html).toContain('供应商执行回执');expect(html).toContain('测试 ID：'+gen);
   expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);expect(button(view(),'确认并执行一次连接测试').props.disabled).toBe(true);
 });

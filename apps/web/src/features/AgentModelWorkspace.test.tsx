@@ -83,7 +83,7 @@ it.each([['fast','快速模型','Chat'],['reasoning','推理模型','Reasoning']
 it('renders translated limits while preserving actual option values, numeric fields and policy serialization input',async()=>{
  const {owner,policy}=setup(),original=structuredClone(owner),save=vi.spyOn(agentWorkspace,'saveModelPolicy').mockResolvedValue(owner);
  const render=()=>view(owner),html=renderToStaticMarkup(render());
- for(const text of ['最大输出词元数','每分钟请求数','每分钟词元数','最大上下文词元数','每日词元数','平台策略','智能体模型策略','部署覆盖','向量模型随知识索引版本锁定','用量 / 配额 / 费用策略'])expect(html).toContain(text);
+ for(const text of ['最大输出词元数','每分钟请求数','每分钟词元数','最大上下文词元数','每日词元数','平台策略','智能体模型策略','部署覆盖','向量模型随知识索引版本锁定','预算与配额'])expect(html).toContain(text);
  expect(html).toContain('priority.raw（虚构）');expect(html).toContain('1.2.3');
  expect(options(field(render(),'数据位置')).map(option=>option.props.value)).toEqual(['local','cloud']);
  expect(options(field(render(),'云端回退')).map(option=>option.props.value)).toEqual(['false','true']);
@@ -132,7 +132,7 @@ it('translates effective deployment environments without changing IDs, snapshot 
  expect(choices.map(option=>option.props.value)).toEqual(rows.slice(0,-1).map(row=>row.id));
  expect(renderToStaticMarkup(choices[0])).toContain(rows[0].name+' / 测试环境');expect(renderToStaticMarkup(choices[1])).toContain(rows[1].name+' / 生产环境');
  for(const unknown of ['constructor','__proto__','toString','future_environment'])expect(renderToStaticMarkup(choices.find(option=>option.props.value==='deployment-'+unknown))).toContain(' / '+unknown);
- for(const text of [' / 生效策略','平台默认 → 智能体模型策略 → 部署覆盖','智能体策略','推理能力验证','只能收紧智能体限制','每日词元数','智能体版本锁定模型策略与依赖快照'])expect(html).toContain(text);
+ for(const text of [' / 生效策略','平台默认 → 智能体模型策略 → 部署覆盖','智能体策略','推理能力验证','只能收紧智能体限制','每日词元数','模型资源池'])expect(html).toContain(text);
  click(render(),'验证生效策略');expect(renderToStaticMarkup(render())).toContain('核对通过；没有修改部署');
  select(render(),'部署快照','deployment-TEST');expect(find<Parameters<typeof Select>[0]>(field(render(),'部署快照'),Select).props.value).toBe('deployment-TEST');
  expect(renderToStaticMarkup(render())).not.toContain('核对通过；没有修改部署');

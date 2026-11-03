@@ -104,39 +104,39 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   };
   const editorFooter=<><Button variant="secondary" disabled={busy} onClick={()=>setModal('')}>取消</Button><Button busy={busy} onClick={()=>void save()}>{modal==='disable'?'确认停用':'保存配置'}</Button></>;
   const unavailable=()=>setNotice('真实模型验证和网关接入尚未启用；本页只保存配置。');
-  return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型配置和不可变修订；保存不会调用模型。" actions={<Button onClick={()=>open()}>新增模型</Button>}/><ModelSettingsNavigation/>
-    <Alert>在新增或编辑配置中填写可选 API 密钥，保存后点击“测试连接”。保存配置不会调用模型；只有精确配置的成功结果和当前安全条件均满足时才可调用。</Alert>{notice&&<Alert>{modelError(notice)}</Alert>}
-    {!gateway&&!selected&&!state.loading&&<Alert>{selectedId?'所选模型不可用或无权读取；请重新选择，不会自动切换到其他模型。':'请先点击模型名称或所在行选择模型，再操作详情、API 密钥和连接测试。'}</Alert>}
-    {gateway?<Card title="网关状态"><Alert>尚未接入真实网关；没有连通或健康证明。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
+  return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型与连接配置。" actions={<Button onClick={()=>open()}>新增模型</Button>}/><ModelSettingsNavigation/>
+    {notice&&<Alert>{modelError(notice)}</Alert>}
+    {!gateway&&!selected&&!state.loading&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
+    {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
     {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={modelError(revisions.error)} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
     <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
       <div className="model-config-form stack">
-      {modal==='disable'?<Alert>停用后当前引用不可用于后续执行。原配置、修订与引用记录保留；完整依赖统计尚未接入。</Alert>:<>
-        <p className="muted model-config-intro">保存配置后可在此测试；API 密钥可稍后补充。</p>
+      {modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。依赖统计尚未接入。</Alert>:<>
+
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
-        <Field label="协议" hint="仅此适配器已实现；供应商型号还须与批准的服务器配置精确匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
+        <Field label="协议" hint="型号须与已配置的适配器匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
-        <Field label="API 密钥（可选）" hint="更换输入框始终为空；留空保留服务端已保存的密钥，输入新值后旧测试结果立即失效。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
+        <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} saving={busy} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
-        {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击先保存并检查当前配置；显示目标和费用后，由您确认发送一次测试。</p></>}
+        {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">保存后将展示测试目标与费用，确认后发送一次测试。</p></>}
         <div className="model-config-summary"><span>{modelDisplay(form.environment)} · {form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>配置草稿 · 连接结果见测试状态</span></div>
         <Disclosure title="高级设置（环境、模型类型）">
           <div className="grid-2">
-            <Field label="运行环境" hint="创建后不可更改；临时 API 密钥仅适用于测试环境。"><Select disabled={!!editing} value={form.environment} onChange={e=>setForm({...form,environment:e.target.value as ModelConfiguration['environment']})}><option value="TEST">测试环境</option><option value="PROD">生产环境</option></Select></Field>
+            <Field label="运行环境" hint="创建后不可更改。临时密钥仅支持测试环境。"><Select disabled={!!editing} value={form.environment} onChange={e=>setForm({...form,environment:e.target.value as ModelConfiguration['environment']})}><option value="TEST">测试环境</option><option value="PROD">生产环境</option></Select></Field>
             <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
-            <Field label="模型类型" hint="此处仅声明类型，不代表能力已验证。"><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
+            <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
             {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
           </div>
-          <p className="muted">当前真实测试适配器仅有 deepseek-chat/1；选择其他供应商、模型类型或兼容协议不会新增支持。供应商、型号、预算与内容仍需独立准入。</p>
+          <p className="muted">当前真实测试仅支持 deepseek-chat/1。</p>
         </Disclosure>
         <Disclosure title="调用策略（已有默认值，可按需修改）">
-          <p className="muted">随配置保存并自动绑定当前版本。服务器批准的限额会进一步收紧这些参数；价格、付款预算和外发许可由部署统一配置。</p>
+          <p className="muted">参数随版本保存，并受部署限额约束。</p>
           <Field label="调用超时（秒）"><Input type="number" min={1} max={120} value={(form.call_settings??defaultModelCallSettings).timeout_seconds} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),timeout_seconds:Number(e.target.value)}})}/></Field>
           <Field label="最大输出词元数"><Input type="number" min={1} max={393216} value={(form.call_settings??defaultModelCallSettings).max_output_tokens} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),max_output_tokens:Number(e.target.value)}})}/></Field>
-          <p>当前适配器：非流式输出 · 自动重试 0 次。修改策略后需重新测试。</p>
+          <p>非流式输出，不自动重试；修改后需重新测试。</p>
         </Disclosure>
-        {form.environment==='PROD'&&<Alert tone="amber">生产环境仅保存配置草稿；不支持下一步测试环境临时 API 密钥。</Alert>}
+        {form.environment==='PROD'&&<Alert tone="amber">生产环境仅支持配置草稿，不支持临时密钥测试。</Alert>}
         {submitted&&advancedIssues.length>0&&<Alert tone="red">{advancedIssues.join('；')}</Alert>}
       </>}
       {modal==='disable'&&<Field label="变更说明" required error={(submitted||touched.reason)&&!reason.trim()?'请填写本次修改的原因':undefined}><Textarea maxLength={500} value={reason} onBlur={()=>touch('reason')} onChange={e=>setReason(e.target.value)}/></Field>}
@@ -153,10 +153,10 @@ export function ModelConnectionFields({form,onChange,errors={},onBlur=()=>{}}:{f
   const choice=modelProviderChoice(form.provider),help=modelProviderHelp(form.provider);
   return <>
     <Field label="模型供应商" required><Select value={choice} onChange={event=>onChange(applyModelProviderPreset(form,event.target.value))}>{modelProviderPresets.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}<option value={customModelProvider}>自定义 / 保留既有供应商</option></Select></Field>
-    {choice===customModelProvider&&<Field label="自定义供应商 / 兼容协议" required hint="保留既有标识；不会新增协议适配器。" error={errors.provider}><Input maxLength={80} autoComplete="off" value={form.provider} onBlur={()=>onBlur('provider')} onChange={event=>onChange({...form,provider:event.target.value})}/></Field>}
+    {choice===customModelProvider&&<Field label="自定义供应商 / 兼容协议" required hint="保留既有标识。" error={errors.provider}><Input maxLength={80} autoComplete="off" value={form.provider} onBlur={()=>onBlur('provider')} onChange={event=>onChange({...form,provider:event.target.value})}/></Field>}
     <Field label="模型 ID" required error={errors.model_id}><Input maxLength={200} autoComplete="off" placeholder={help.modelExample} value={form.model_id} onBlur={()=>onBlur('model_id')} onChange={event=>onChange({...form,model_id:event.target.value})}/></Field>
     <Field label="显示名称" required error={errors.name}><Input maxLength={160} value={form.name} onBlur={()=>onBlur('name')} onChange={event=>onChange({...form,name:event.target.value})}/></Field>
     <Field label="API 地址" required hint={help.hint} error={errors.endpoint}><Input type="url" maxLength={2048} autoComplete="off" placeholder={help.endpointExample} value={form.endpoint} onBlur={()=>onBlur('endpoint')} onChange={event=>onChange({...form,endpoint:event.target.value})}/></Field>
-    <details className="model-config-help"><summary>如何确认型号和地址？</summary><p>型号以供应商控制台为准；示例不是已选定型号，也不代表平台验证结果。地址不能包含 API 密钥、账号密码或查询参数。选择只记录配置声明，不授予连接或调用资格。自定义地址不会自动写入或覆盖。</p></details>
+    <details className="model-config-help"><summary>如何确认型号和地址？</summary><p>型号以供应商文档为准；地址请勿包含凭据或查询参数。</p></details>
   </>;
 }

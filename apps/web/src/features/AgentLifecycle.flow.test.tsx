@@ -150,11 +150,11 @@ it('translated channel controls preserve web/h5, exact references and local inpu
   const display=()=>render(AgentConfigurationEditor,{initial:local,client:assembly,onSaved:saved,onClose:close});
   const node=display();strictEffects();
   const choices=elements(node).filter(element=>element.type===Checkbox);
-  expect(choices.map(choice=>[choice.key,choice.props.label,choice.props.checked])).toEqual([['.9:$web','渠道意图 网页端',true],['.9:$h5','渠道意图 移动网页端',false]]);
+  expect(choices.map(choice=>[choice.key,choice.props.label,choice.props.checked])).toEqual([['.7:$web','渠道意图 网页端',true],['.7:$h5','渠道意图 移动网页端',false]]);
   (choices[1].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:true}});
   click(display(),'读取最新草稿并保留输入');await flush();expect(get).toHaveBeenCalledExactlyOnceWith(id);expect(save).not.toHaveBeenCalled();
   const html=renderToStaticMarkup(display());
-  for(const text of ['交互指令','补充知识精确引用','最新交互指令：remote instruction（虚构）','渠道：移动网页端','动态版本或通配引用 latest/current/*'])expect(html).toContain(text);
+  for(const text of ['交互指令','补充知识精确引用','最新交互指令：remote instruction（虚构）','渠道：移动网页端','模型策略版本'])expect(html).toContain(text);
   expect(value(display(),'交互指令').props.value).toBe('Agent / Business 指令（虚构）');
   click(display(),'以最新草稿修订重新确认');expect(save).not.toHaveBeenCalled();click(display(),'保存交互与引用');await flush();
   expect(save).toHaveBeenCalledExactlyOnceWith(id,3,{...latest.configuration,instruction:'Agent / Business 指令（虚构）',channel_intent:['web','h5']});

@@ -37,7 +37,7 @@ it('retains search text, result content, route and status while explaining only 
 });
 it('labels governance choices without changing stored options, draft payload or current effective policy',async()=>{
  h.policy=await setup().get('policies','governance1');const original=structuredClone(h.policy),domains=structuredClone(governanceDomains);const render=()=>capture(Governance);let tree=render();
- for(const text of ['策略与许可中心','平台 → 环境 → 业务 / 智能体 → 部署 / 渠道','生效策略领域','许可 / 使用额度治理','许可 ≠ 权限 ≠ 配额','认证移动端'])expect(html(tree)).toContain(text);
+ for(const text of ['策略与许可中心','子级仅可收紧父级约束','生效策略领域','许可 / 使用额度治理','许可 ≠ 权限 ≠ 配额','认证移动端'])expect(html(tree)).toContain(text);
  const domain=governanceDomains.find(d=>d.key==='channel_fallback')!;const field=find<Parameters<typeof Field>[0]>(tree,Field,p=>p.label===domain.label);
  const select=find<Parameters<typeof Select>[0]>(field.props.children,Select);const options=elements(select.props.children).filter(e=>e.type==='option');expect(options.map(e=>e.props.value)).toEqual(domain.options);expect(options.map(e=>e.props.children)).toEqual(['认证移动端','拒绝请求']);
  select.props.onChange?.({target:{value:'认证 H5'}} as ChangeEvent<HTMLSelectElement>);tree=render();expect(button(tree,'保存平台策略').props.disabled).toBe(true);expect(h.save).not.toHaveBeenCalled();

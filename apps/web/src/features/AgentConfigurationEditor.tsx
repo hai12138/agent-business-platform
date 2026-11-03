@@ -31,13 +31,13 @@ export function AgentConfigurationEditor({ initial, client, onClose, onSaved }: 
   }
   return <Modal open title="交互与固定引用" dismissible={!busy} onClose={onClose} footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button busy={busy} disabled={unknown} onClick={() => void run(save)}>保存交互与引用</Button></>}>
     <p>智能体草稿修订 {base.revision}。保存会新增草稿修订，已有冻结版本保持原内容。</p>
-    <Field label="交互指令" hint="只描述交互方式；不能替代业务规则、权限或人员确认。"><Textarea value={instruction} maxLength={16000} disabled={busy || unknown} onChange={event => setInstruction(event.target.value)} /></Field>
+    <Field label="交互指令" hint="用于引导智能体的表达与交互。"><Textarea value={instruction} maxLength={16000} disabled={busy || unknown} onChange={event => setInstruction(event.target.value)} /></Field>
     <div className="grid-2"><Field label="模型策略 ID"><Input value={modelId} disabled={busy || unknown} onChange={event => setModelId(event.target.value)} /></Field><Field label="模型策略版本"><Input value={modelVersion} maxLength={200} disabled={busy || unknown} onChange={event => setModelVersion(event.target.value)} /></Field></div>
-    <p className="muted">仅绑定已知的精确策略引用，不能使用动态版本或通配引用 latest/current/*。保存策略草稿或绑定引用不代表已接通模型，测试环境仍需服务端独立解析。</p>
+
     <h3 className="spaced">补充知识精确引用</h3>
     {knowledge.map((item, index) => <div className="stack spaced" key={index}><Field label={'知识资源 ID ' + (index + 1)}><Input value={item.resource_id} disabled={busy || unknown} onChange={event => setKnowledge(previous => previous.map((row, i) => i === index ? { ...row, resource_id: event.target.value } : row))} /></Field><Field label={'知识版本 ' + (index + 1)}><Input value={item.version} maxLength={200} disabled={busy || unknown} onChange={event => setKnowledge(previous => previous.map((row, i) => i === index ? { ...row, version: event.target.value } : row))} /></Field><Button variant="secondary" disabled={busy || unknown} onClick={() => setKnowledge(previous => previous.filter((_, i) => i !== index))}>移除补充引用 {index + 1}</Button></div>)}
     <Button variant="secondary" disabled={busy || unknown || knowledge.length >= 100} onClick={() => setKnowledge(previous => [...previous, { resource_id: '', version: '' }])}>添加补充知识引用</Button>
-    <Alert tone="amber">业务必需知识不能在此移除或覆盖。补充知识必须指向精确已发布版本，服务端逐次核验原文完整性和当前访问权限；引用保存不证明知识已发布、可访问或可检索。</Alert>
+
     <h3 className="spaced">冻结版本渠道意图</h3>{(['web', 'h5'] as const).map(channel => <Checkbox key={channel} label={'渠道意图 ' + displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || unknown} onChange={event => setChannels(previous => event.target.checked ? [...previous, channel] : previous.filter(item => item !== channel))} />)}
     {error && <Alert tone="red">{error}；输入已保留。</Alert>}
     {unknown && <Alert tone="amber">保存结果待核查；不能重复提交。读取最新草稿，与本地输入对比后再明确操作。</Alert>}

@@ -83,7 +83,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
     }catch(failure){if(current()){setReadinessRefresh(n=>n+1);setError(action==='quote'?'尚未生成测试确认，请查看上方就绪检查的具体缺项。未发起模型调用。':credentialError(failure).message);}}
     finally{lock.current=false;if(current())setBusy(false);}
   }
-  if(!supported)return <Alert tone="amber">此配置尚无真实连接测试适配器。当前仅实现 DeepSeek 的 deepseek-chat/1，固定官方接口及与批准配置精确匹配的型号；OpenAI 兼容、自定义地址及非对话类型仅可保存配置，不能测试。此限制不代表已完成供应商资格验证。</Alert>;
+  if(!supported)return <Alert tone="amber">当前配置不支持真实连接测试，仅可保存。真实测试适配器仅支持 DeepSeek deepseek-chat/1。</Alert>;
   return <div className="stack" aria-label="单次连接探针确认">
     <ModelProbeReadiness key={generation+':'+row.id+':'+row.revision} row={row} generation={generation} refreshKey={readinessRefresh}/>
     <p>读取确认内容不会调用模型。只有下方明确确认并点击，才提交一次固定探针；不会执行历史测试或业务分析助手任务。</p>
@@ -91,7 +91,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
     {quote&&<Alert><p>目标：{quote.offer.endpoint} · {quote.offer.model_id}</p><p>发送内容：{quote.offer.probe}（公开级别合成内容，附固定结构化响应要求）</p><p>费用上限：{quote.offer.max_cost_minor_units} 最小货币单位（{quote.offer.currency}）；最多 1 次，不自动重试。有效至 {quote.offer.expires_at}。</p><label><input type="checkbox" checked={confirmed} disabled={busy||submitted} onChange={e=>setConfirmed(e.target.checked)}/>我确认向上述目标发送固定探针，并接受本次费用上限。</label></Alert>}
     <Button disabled={!canStart||busy||submitted||!confirmed||!quote||Date.parse(quote.offer.expires_at)<=Date.now()} onClick={()=>void run('confirm')}>确认并执行一次连接测试</Button>
     {error&&<Alert tone="amber">{error}</Alert>}
-    {submitted&&!result&&<Alert tone="amber">请求已提交或结果未知。不要重复提交；请通过服务端保留记录核对。</Alert>}
-    {result&&<><p role="status">{({accepted:'已受理，请读取结果；刷新不会重新发送',passed:'固定探针通过，不代表智能体或其他能力可运行',failed:'探针失败',unknown:'结果未知；不自动重试，保留费用预留',blocked:'当前权限、配置或安全准入不允许完成本次探针'})[result.status]}</p><p>证据：{result.evidence_kind==='real_provider'?'供应商执行回执':result.evidence_kind==='synthetic_transport'?'合成传输（不证明真实连接）':'尚无成功证据'} · 测试 ID：{result.id}</p><Button variant="secondary" disabled={busy||!allowed} onClick={()=>void run('refresh')}>读取本次测试结果</Button></>}
+    {submitted&&!result&&<Alert tone="amber">结果待核实，请读取原记录，勿重复提交。</Alert>}
+    {result&&<><p role="status">{({accepted:'已受理，请读取结果；刷新不会重新发送',passed:'固定探针通过',failed:'探针失败',unknown:'结果未知；不自动重试，保留费用预留',blocked:'当前权限、配置或安全准入不允许完成本次探针'})[result.status]}</p><p>证据：{result.evidence_kind==='real_provider'?'供应商执行回执':result.evidence_kind==='synthetic_transport'?'合成测试，未连接真实供应商':'尚无成功证据'} · 测试 ID：{result.id}</p><Button variant="secondary" disabled={busy||!allowed} onClick={()=>void run('refresh')}>读取本次测试结果</Button></>}
   </div>;
 }

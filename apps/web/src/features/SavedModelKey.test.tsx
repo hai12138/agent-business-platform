@@ -35,7 +35,7 @@ it('labels saved credentials in Chinese while retaining an isolated read-only se
   const cleanup=mount();await flush();
   const node=render(),html=renderToStaticMarkup(node),nodes=elements(node);
   expect(html).toContain('已保存的 API 密钥');
-  expect(html).toContain('关闭配置不会删除或撤销');
+  expect(html).toContain("留空保留已保存的密钥。");
   const display=nodes.find(item=>item.props.role==='textbox');
   expect(display?.props).toMatchObject({'aria-label':'已保存密钥的只读显示','aria-readonly':'true',children:secret});
   expect(nodes.some(item=>item.type==='input')).toBe(false);
@@ -56,7 +56,7 @@ it('immediately hides a saved value for inactive, dirty, saving, revision and se
   for(const patch of [{active:false},{dirty:true},{saving:true},{generation:accessToken.snapshot()+1},{row:{...row,revision:8,selected_revision:8}},{row:{...row,selected_revision:6}}]){
     expect(renderToStaticMarkup(render(patch))).not.toContain(secret);
   }
-  expect(renderToStaticMarkup(render({dirty:true}))).toContain('旧密钥已暂时隐藏');
+  expect(renderToStaticMarkup(render({dirty:true}))).toContain("配置已修改，旧密钥已隐藏；重新打开可读取当前保存的密钥。");
   expect(renderToStaticMarkup(render({row:{...row,selected_revision:6}}))).toContain('测试环境当前修订');
   expect(reveal).toHaveBeenCalledOnce();cleanup();
 });

@@ -43,7 +43,7 @@ beforeEach(() => { h.slots = []; h.cursor = 0; h.effects = []; h.generation = 1;
 
 it('preserves the requirements structure, passed tabs, current-window metrics and provenance', () => {
   const html = render({ tabs: <nav>资源导航</nav> });
-  for (const text of ['知识需求', '资源导航', 'resource-layout', 'requirement-metrics', '当前窗口需求', '来源业务', '审核节点', '修订 3', '需求本身已确认', '缺少依赖', '知识解析、检索与版本验证尚未开放']) expect(html).toContain(text);
+  for (const text of ['知识需求', '资源导航', 'resource-layout', 'requirement-metrics', '当前窗口需求', '来源业务', '审核节点', '修订 3', '需求本身已确认', '缺少依赖', '本页不支持知识验证与批量绑定']) expect(html).toContain(text);
   expect(html).toContain('/businesses/' + businessId + '/designer');
   expect(html).not.toContain('Mock/Hybrid'); expect(html).not.toContain('新增知识需求');
   expect(html).not.toContain('已满足（当前核验）');
@@ -54,25 +54,25 @@ it('keeps next-window navigation enabled for sparse and empty pages without clai
   const view = RealRequirementsView(p), html = renderToStaticMarkup(view);
   const next = elements(view).find(element => element.type === Button && element.props.children === '下一来源窗口');
   expect(next?.props.disabled).toBe(false); (next?.props.onClick as () => void)(); expect(p.onOffset).toHaveBeenCalledWith(60);
-  expect(html).toContain('无全局总数'); expect(html).toContain('不代表全部业务'); expect(html).not.toContain('全部满足。');
+  expect(html).toContain('无全局总数'); expect(html).toContain('仅含当前读取范围'); expect(html).not.toContain('全部满足。');
 });
 
 it('shows denied sources and unknown metrics instead of pretending they have zero requirements', () => {
   const html = render({ data: { ...windowData(), businesses: [{ businessId, businessName: '受限来源', status: 'denied', message: '无权读取此业务（403）。' }] } });
-  expect(html).toContain('403'); expect(html).toContain('以下来源未计入需求指标');
+  expect(html).toContain('403'); expect(html).toContain("以下来源读取失败，未计入指标。");
   expect(html).toContain('metric-value">—'); expect(html).not.toContain('metric-value">0'); expect(html).not.toContain('暂无数据');
 });
 
 it('displays partial source failure independently beside readable requirement rows', () => {
   const data = windowData(); data.businesses.push({ businessName: '失败来源', status: 'stale', message: '业务修订已变化' });
-  const html = render({ data }); expect(html).toContain('作业指引'); expect(html).toContain('业务修订已变化'); expect(html).toContain('不能按空需求或已完成处理');
+  const html = render({ data }); expect(html).toContain('作业指引'); expect(html).toContain('业务修订已变化'); expect(html).toContain("以下来源读取失败，未计入指标。");
 });
 
 it('retains bindings without asserting resource names or synthetic satisfaction', () => {
   const value = { ...row(), state: 'Ready', evidenceOrigin: 'synthetic' as const, binding: { resourceId: subjectId, version: 'v7' } };
   const html = render({ data: windowData(value), binding: true });
   expect(html).toContain('待真实证据核验'); expect(html).toContain(subjectId); expect(html).toContain('v7');
-  expect(html).toContain('本页未执行绑定'); expect(html).not.toContain('已满足（当前核验）');
+  expect(html).toContain('请进入所属业务绑定知识版本'); expect(html).not.toContain('已满足（当前核验）');
   expect(requirementStateLabel({ ...value, evidenceOrigin: 'authoritative', satisfied: true })).toBe('已满足（当前核验）');
 });
 

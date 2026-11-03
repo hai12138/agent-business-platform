@@ -17,7 +17,7 @@ export function ConversationActionPanel({ view, values, comment, target, offer, 
   const action = view.action;
   const ids = offer ? [] : action?.eligible_target_ids ?? [];
   const labels = useAccountLabels(ids, ids.length > 0);
-  return <Card className="user-summary" title={view.kind === 'start' ? '发起前核对' : (action ? actionLabels[action.action] : '任务') + '前核对'} description={offer ? '请核对服务端保留的本次输入；确认前不执行业务动作。' : '字段来自当前业务版本与节点声明。'}>
+  return <Card className="user-summary" title={view.kind === 'start' ? '发起前核对' : (action ? actionLabels[action.action] : '任务') + '前核对'} description={offer ? '请核对本次输入后确认。' : '字段来自当前业务版本与节点声明。'}>
     {view.taskId && <p className="muted">人工任务 {view.taskId} · 修订 {view.expectedTaskRevision}</p>}
     <RuntimeFields fields={view.fields} values={offer?.request.fields ?? values} disabled={busy} onChange={offer ? undefined : onChange} />
     {!!action?.eligible_target_ids.length && (offer ? <p>处理人：{offer.request.target_user_id ?? '—'}</p> : <Field label="处理人" required><Select aria-label="处理人" disabled={busy} value={target} onChange={event => onTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{action.eligible_target_ids.map(id => <option key={id} value={id}>{accountName(id, labels)} · {id}</option>)}</Select></Field>)}

@@ -16,7 +16,7 @@ function picker(change:Partial<ReturnType<typeof useBusinessCatalogBinding>>={},
 }
 function draft(requirements:Requirement[]=[need]){return adaptBusiness({id:id(1),draft_id:id(2),owner_id:id(3),revision:2,created_at:'2026-10-23T00:00:00Z',updated_at:'2026-10-23T00:00:00Z',blueprint:{schema_version:'1',metadata:{name:'业务',purpose:'引用'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements,bindings:[{requirement_id:need.id,reference:{resource_id:row.id,version:'6'},confirmed_by:id(3),confirmed_at:'2026-10-23T00:00:00Z'}],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},capabilities:[],permission_policies:[]}});}
 it('shows source and exact IDs/revisions with no preselection or implicit write',()=>{
- const html=picker();expect(html).toContain('现有模型 · 修订 7');expect(html).toContain(row.id);expect(html).toContain('平台资源目录');
+ const html=picker();expect(html).toContain('现有模型 · 修订 7');expect(html).toContain(row.id);expect(html).toContain('请选择平台资源及修订');
  expect(html).not.toContain('checked=""');expect(html).toMatch(/<button[^>]*disabled=""[^>]*>确认绑定/);
  expect(html).not.toContain('<form');expect(html.match(/type="radio"/g)).toHaveLength(1);
  expect(html.match(/<button[^>]*>/g)?.every(tag=>tag.includes('type="button"'))).toBe(true);

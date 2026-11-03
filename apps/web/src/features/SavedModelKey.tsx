@@ -66,9 +66,9 @@ export function SavedModelKey({row,generation,active=true,dirty=false,saving=fal
   },[target,active,eligible,dirty,saving]);
   return <section className="saved-model-key stack" aria-label="已保存的 API 密钥">
     <h3>已保存的 API 密钥</h3>
-    {active&&!eligible?<p className="muted" role="status">当前配置不是可读取的测试环境当前修订，无法查看已保存密钥。</p>:active&&dirty?<p className="muted">配置或更换输入已修改，旧密钥已暂时隐藏；重新打开配置可读取服务端当前保存的密钥。</p>:active&&saving?<p className="muted">正在保存配置；完成后将重新读取已保存密钥。</p>:active&&!value&&!error?<p className="muted" role="status">正在核对并读取已保存密钥…</p>:null}
+    {active&&!eligible?<p className="muted" role="status">当前配置不是可读取的测试环境当前修订，无法查看已保存密钥。</p>:active&&dirty?<p className="muted">配置已修改，旧密钥已隐藏；重新打开可读取当前保存的密钥。</p>:active&&saving?<p className="muted">正在保存配置；完成后将重新读取已保存密钥。</p>:active&&!value&&!error?<p className="muted" role="status">正在核对并读取已保存密钥…</p>:null}
     {eligible&&!dirty&&!saving&&value?.status==='stored'?<>
-      <p>API 密钥已保存在服务端。重新打开配置会从服务端读取；关闭配置不会删除或撤销。下方更换输入框留空表示保留。</p>
+      <p>留空保留已保存的密钥。</p>
       {secret?<div ref={display} className="saved-model-key-value" role="textbox" aria-label="已保存密钥的只读显示" aria-readonly="true">{secret}</div>:null}
       {!value.feature_enabled?<p className="muted" role="status">当前服务尚未启用查看已保存密钥。</p>:!value.reveal_allowed?<p className="muted" role="status">当前账号无权查看已保存密钥。</p>:busy?<p className="muted" role="status">正在读取当前已保存密钥…</p>:!secret&&!error?<p className="muted" role="status">未取得完整密钥；请重新打开配置核对。</p>:null}
       <div className="actions"><Button variant="secondary" disabled={saving} onClick={onReplace}>更换密钥</Button></div>

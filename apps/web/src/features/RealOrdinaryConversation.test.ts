@@ -16,9 +16,9 @@ it('labels a pending receipt as unfinished', () => {
 it('keeps ordinary portal and conversation free of a candidate entry and a success claim', () => {
   const portal = renderToStaticMarkup(createElement(RealOrdinaryPortal));
   const conversation = renderToStaticMarkup(createElement(RealOrdinaryConversation));
-  expect(portal).toContain('候选测试会话不会出现');
+  expect(portal).not.toContain('候选测试会话不会出现');expect(portal).toContain('智能体门户');
   expect(portal).not.toContain('agent-test');
-  expect(conversation).toContain('待处理回执不是办理成功');
+  expect(conversation).toContain("业务操作需单独确认。");
   expect(conversation).not.toContain('当前回执已成功');
   expect(conversation).toContain('请从门户进入');
 });
@@ -50,7 +50,7 @@ afterEach(()=>{reset();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
 it('localizes the ordinary portal while keeping entry names, exact version and original open payload',async()=>{
  const runtime=client(),open=vi.spyOn(runtime,'open').mockResolvedValue({...saved,channel:'h5'}),original=structuredClone(entry),view=()=>capture(()=>RealOrdinaryPortal({mobile:true,client:runtime}));const tree=await mount(view),html=renderToStaticMarkup(tree);
- for(const text of ['智能体门户','当前平台用户','智能体 / 版本','能力范围','固定智能体版本','本智能体 · 我的工作','当前测试环境受众','部署受众','智能体访问策略','用户权限 / 渠道','同一组运行时任务和业务实例','Original Agent（虚构）','Original TEST purpose（虚构）','Original Query（虚构）',entry.versionId])expect(html).toContain(text);
+ for(const text of ['智能体门户','当前平台用户','智能体 / 版本','能力范围','固定智能体版本','本智能体 · 我的工作','打开全局我的工作','可用智能体','当前主体','Original Agent（虚构）','Original TEST purpose（虚构）','Original Query（虚构）',entry.versionId])expect(html).toContain(text);
  expect(runtime.entries).toHaveBeenCalledExactlyOnceWith('h5',100,0);expect(open).not.toHaveBeenCalled();await button(tree,'进入对话').props.onClick?.({} as never);await flush();
  expect(open).toHaveBeenCalledExactlyOnceWith({configurationId:entry.configurationId,channel:'h5',title:entry.name,idempotencyKey:expect.stringMatching(/^open-/)});expect(navigate).toHaveBeenCalledExactlyOnceWith('/h5?conversation='+saved.id);expect(entry).toEqual(original);
 });
@@ -65,7 +65,7 @@ it('shows retained task and receipt labels without changing facts or automatical
  const receipt:RuntimeActionReceipt={invocationId:uuid('7'),state:'pending'},retained={kind:'action' as const,offer,confirmationId:uuid('7'),confirmationKey:'original-confirm',receipt},before=structuredClone(retained);
  vi.mocked(runtime.messages).mockResolvedValue([{id:uuid('7'),turnId:uuid('9'),text:'Original message（虚构）'}]);vi.spyOn(runtime,'turnStatus').mockResolvedValue({id:uuid('9'),conversationId:saved.id,revision:3,turnRevision:2,status:'failed'});vi.spyOn(runtime,'operations').mockResolvedValue([retained]);const confirm=vi.spyOn(runtime,'confirm'),send=vi.spyOn(runtime,'send'),prepare=vi.spyOn(runtime,'prepareOffer');
  const view=()=>capture(()=>RealOrdinaryConversation({client:runtime})),tree=await mount(view),html=renderToStaticMarkup(tree);
- for(const text of ['人工任务 '+offer.taskId,'当前回执尚未成功：等待处理','Original message（虚构）','对话与查询不自动执行业务动作','平台用户：'+saved.ownerId,'打开我的工作','本轮回复失败，不会自动重试模型调用'])expect(html).toContain(text);
+ for(const text of ['人工任务 '+offer.taskId,'当前回执尚未成功：等待处理','Original message（虚构）','可用操作','平台用户：'+saved.ownerId,'打开我的工作','本轮回复失败，不会自动重试模型调用'])expect(html).toContain(text);
  expect(confirm).not.toHaveBeenCalled();expect(send).not.toHaveBeenCalled();expect(prepare).not.toHaveBeenCalled();expect(retained).toEqual(before);expect(button(tree,'确认执行').props.disabled).toBe(true);
 });
 

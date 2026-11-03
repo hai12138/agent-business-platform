@@ -161,12 +161,12 @@ it('shows only approved catalog actions/scopes, never selects a scope or retains
   choose('数据范围', 'self_owned');
   expect(nodes(view()).filter(node => node.type === Input).map(node => node.props.value)).toEqual([id(2), id(3)]);
   button('预览权限变更').props.onClick?.({} as never);
-  expect(renderToStaticMarkup(view())).toContain('当前处理人');
+  expect(renderToStaticMarkup(view())).toContain('任务办理条件');
   expect(button('保存业务权限').props.disabled).toBe(true);
   choose('资源类型', 'business_resource'); choose('动作', 'read');
   expect(options('数据范围').values).toEqual(['', 'self_owned', 'explicit_resources']);
   choose('动作', 'execute'); expect(options('数据范围')).toEqual({ value: '', values: ['', 'all'] });
-  choose('数据范围', 'all'); expect(renderToStaticMarkup(view())).toContain('仅覆盖所填业务与版本');
+  choose('数据范围', 'all'); expect(renderToStaticMarkup(view())).toContain("仅限所填业务与版本，仍须满足任务办理条件。");
 });
 it.each([['human_task', 'claim', 'all'], ['human_task', 'submit', 'self_owned'], ['human_task', 'transfer', 'self_owned'], ['business_resource', 'read', 'explicit_resources']])('confirms and submits exact %s/%s/%s with no default grant', async (resource, action, scope) => {
   base.catalog.push({ domain: 'business', resource_type: resource, action });

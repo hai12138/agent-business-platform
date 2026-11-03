@@ -76,12 +76,12 @@ it.each([
  ['pending','amber','等待处理','reread','重新读取'],['dispatching','amber','正在核实','correct_input','修正输入'],['succeeded','green','已确认','refresh_and_confirm','刷新后重新确认'],['failed','red','失败','repair_required','需要修复'],['outcome_unknown','amber','结果待核实','reconcile','核对已有执行结果'],
 ] as const)('keeps %s receipt tone and explains its recovery without claiming business completion',(state,tone,label,recovery,recoveryLabel)=>{
  const command={...receipt(state),failure:{...failure,recovery}},before=structuredClone(command),refresh=vi.fn(),tree=CommandReceipt({receipt:command,onRefresh:refresh}),html=renderToStaticMarkup(tree);
- expect(html).toContain('alert tone-'+tone);expect(html).toContain('回执 '+command.id+' · '+label);expect(html).toContain('操作未完成，请核对当前状态（错误码：'+failure.code+'） · 恢复建议：'+recoveryLabel);expect(html).toContain('动作结果不等于业务终态；以重新读取的业务事实为准。');expect(refresh).not.toHaveBeenCalled();click(tree,'读取处理回执');expect(refresh).toHaveBeenCalledOnce();expect(command).toEqual(before);
+ expect(html).toContain('alert tone-'+tone);expect(html).toContain('回执 '+command.id+' · '+label);expect(html).toContain('操作未完成，请核对当前状态（错误码：'+failure.code+'） · 恢复建议：'+recoveryLabel);expect(html).not.toContain('动作结果不等于业务终态；以重新读取的业务事实为准。');expect(refresh).not.toHaveBeenCalled();click(tree,'读取处理回执');expect(refresh).toHaveBeenCalledOnce();expect(command).toEqual(before);
 });
 it('explains a disabled action and retains the original Status label chain and custom field contents',async()=>{
  h.view!.actions[0]={...h.view!.actions[0],enabled:false,failure};const before=structuredClone(h.view),view=()=>capture(()=>RuntimeInteraction({taskId:id('1')}));let tree=await settle(view),html=renderToStaticMarkup(tree);
  expect(button(tree,'转交').props).toMatchObject({disabled:true,title:'操作未完成，请核对当前状态（错误码：'+failure.code+'）'});expect(html).toContain('badge tone-amber">待认领');for(const text of [h.view!.node_name,fields[0].label,'succeeded',String(fields[2].value),id('1')])expect(html).toContain(text);expect(posts()).toHaveLength(0);expect(h.view).toEqual(before);
- h.states={};h.effects=[];h.view!.task.state='completed';tree=await settle(view);html=renderToStaticMarkup(tree);expect(html).toContain('badge tone-green">已完成');expect(html).toContain('此任务已结束，历史记录保留；不代表业务必然成功。');
+ h.states={};h.effects=[];h.view!.task.state='completed';tree=await settle(view);html=renderToStaticMarkup(tree);expect(html).toContain('badge tone-green">已完成');expect(html).toContain("任务已结束，历史记录保留。");
 });
 it('keeps raw choices, target IDs and explicit confirmation, then reads an unknown receipt without resending',async()=>{
  const before=structuredClone(h.view),view=await open();let html=renderToStaticMarkup(view());expect(html).toContain('请选择当前允许的人员');expect(html).toContain(h.view!.summary.business_name);expect(html).toContain('任务修订 7 · 固定版本 '+id('4'));

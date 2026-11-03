@@ -56,14 +56,14 @@ it.each(['available','unavailable'] as const)('labels only the current Human cre
  expect(h.labels).toHaveBeenNthCalledWith(1,[],false);expect(h.labels).toHaveBeenLastCalledWith([actor],false);
  click(tree,'创建智能体');const current=dialog(view());
  expect(h.labels).toHaveBeenLastCalledWith([actor],true);
- expect(input(current,'归属管理员').props.value).toBe('当前创建者 '+(status==='available'?'Creator 账号（虚构）':'账号不可用 · '+actor.slice(0,8))+' · '+actor+'（不代表归属授权）');
+ expect(input(current,'归属管理员').props.value).toBe('当前创建者 '+(status==='available'?'Creator 账号（虚构）':'账号不可用 · '+actor.slice(0,8))+' · '+actor+'');
  expect(h.labels.mock.calls.flatMap(([ids])=>ids)).not.toContain(publication);expect(historic).toEqual(original);
  click(current,'取消');view();expect(h.labels).toHaveBeenLastCalledWith([actor],false);
 });
 
 it('renders translated centre tabs while retaining source names, reference versions and exact navigation',async()=>{
  const agent=draft(),catalogue=groups(),original=structuredClone({agent,catalogue}),tree=await loaded([agent],catalogue),html=renderToStaticMarkup(tree);
- for(const expected of ['智能体中心','管理智能体资产、版本、能力装配与发布状态。','搜索智能体名称、描述或标签…','智能体依赖关系','尚无已冻结智能体版本','补充知识引用','测试环境、可用性与当前渠道 / 受众需独立验证'])expect(html).toContain(expected);
+ for(const expected of ['智能体中心','管理智能体与版本。','搜索智能体名称、描述或标签…','智能体依赖关系','尚无已冻结智能体版本','补充知识引用','运行状态未读取'])expect(html).toContain(expected);
  for(const raw of [agent.configuration.name,agent.configuration.description,catalogue[0].name,versionId,agent.updated_at])expect(html).toContain(raw);
  const tabs=find<Parameters<typeof Tabs>[0]>(tree,Tabs);expect(tabs.props.tabs.map(tab=>[tab.id,tab.label])).toEqual([['overview','概览'],['business','关联业务'],['capability','能力'],['knowledge','知识'],['testing','测试'],['releases','发布']]);
  for(const [key,label,raw] of [['business','关联的已发布业务',versionId],['capability','已发布业务能力','cap.raw.3'],['knowledge','固定知识版本','knowledge.raw.2'],['releases','部署与渠道','读取该智能体的精确上下文']] as const){tabs.props.onChange(key);const markup=renderToStaticMarkup(view());expect(markup).toContain(label);expect(markup).toContain(raw);}
@@ -77,7 +77,7 @@ it('keeps creation inputs after cancel and sends the original closed configurati
  await loaded([]);click(view(),'创建智能体');click(dialog(view()),'创建并进入装配');
  expect(renderToStaticMarkup(dialog(view()))).toContain('智能体名称和用途说明必填');expect(create).not.toHaveBeenCalled();
  change(dialog(view()),'智能体名称','  New Agent 名称（虚构）  ');change(dialog(view()),'用途说明','  Original TEST 用途（虚构）  ');
- const creator=dialog(view());expect(input(creator,'默认交互').props.value).toBe('会话 + 动态业务表单（现有契约）');
+ const creator=dialog(view());expect(input(creator,'默认交互').props.value).toBe('会话 + 动态业务表单');
  for(const label of ['唯一标识','默认交互','归属管理员','模型策略来源','初始版本'])expect(input(creator,label).props.readOnly).toBe(true);
  click(creator,'取消');expect(dialog(view()).props.open).toBe(false);expect(create).not.toHaveBeenCalled();
  click(view(),'创建智能体');expect(input(dialog(view()),'智能体名称').props.value).toBe('  New Agent 名称（虚构）  ');
@@ -92,7 +92,7 @@ it('keeps an uncertain create locked across cancellation and reopening without r
  const create=vi.spyOn(AgentAssemblyClient.prototype,'create').mockRejectedValue(new DataError('network','网络结果未确认（虚构）'));
  await filled();click(dialog(view()),'创建并进入装配');await flush();
  expect(button(dialog(view()),'创建并进入装配').props.disabled).toBe(true);expect(input(dialog(view()),'智能体名称').props.disabled).toBe(true);
- expect(renderToStaticMarkup(dialog(view()))).toContain('创建结果尚未证明；为防止重复创建，不重发请求');
+ expect(renderToStaticMarkup(dialog(view()))).toContain("创建结果待核实。请关闭后刷新目录核查，避免重复创建。输入已保留。");
  click(dialog(view()),'取消');click(view(),'创建智能体');click(dialog(view()),'创建并进入装配');await flush();
  expect(create).toHaveBeenCalledExactlyOnceWith(createConfiguration);expect(navigate).not.toHaveBeenCalled();expect(input(dialog(view()),'用途说明').props.value).toBe('  Original TEST 用途（虚构）  ');
 });

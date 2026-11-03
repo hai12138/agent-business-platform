@@ -59,21 +59,21 @@ export function ContentLiveActions({assetId,revision,disabled=false,historical=f
   const caps=shown.caps,locked=!accessToken.isAvailable()||disabled||historical||shown.busy||shown.pending||!caps||caps.source_revision!==revision||!caps.generation_id;
   const observation=shown.receipt?.status==='completed'&&shown.receipt.result&&'retrieval' in shown.receipt.result?shown.receipt.result.retrieval:null;
   const publish=()=>{if(locked||!caps?.publish_allowed||!caps.generation_id)return;polls.current=0;void run(()=>service.submit(assetId,caps.generation_id!,{operation:'publish',expected_revision:revision,confirmed:true}));};
-  return <Card title="检索与发布" description="仅测试环境；每次操作重新核验版本、来源与独立权限。">
+  return <Card title="检索与发布" description="在测试环境检索知识。">
     <div className="stack">
-      {caps?.current_publication&&<Alert title="已有正式发布记录">知识修订 {caps.current_publication.source_revision} 已发布。记录来自平台；当前草稿不自动替换该版本。</Alert>}
+      {caps?.current_publication&&<Alert title="已有正式发布记录">知识修订 {caps.current_publication.source_revision} 已发布，草稿变更需另行发布。</Alert>}
       {historical&&<Alert tone="amber">正在查看历史修订，仅可读取状态。</Alert>}
       {caps&&caps.source_revision!==revision&&<Alert tone="amber">知识修订已变化，请重新读取知识库。</Alert>}
       {!!caps?.blockers.length&&<Alert tone="amber" title="尚未满足的条件"><ul>{caps.blockers.map(code=><li key={code}>{messages[code]}</li>)}</ul></Alert>}
       {shown.error&&<Alert tone="red">{shown.error}</Alert>}
       {shown.pending&&<Alert tone="amber" title="命令待核实">请先查询原命令结果；页面不会重复提交。<Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.recover());}}>核实检索或发布命令</Button></Alert>}
       {shown.receipt?.status==='blocked'&&<Alert tone="amber">本次命令未通过核验：{shown.receipt.diagnostic_code?messages[shown.receipt.diagnostic_code]:'请刷新当前条件'}</Alert>}
-      {shown.receipt?.status==='completed'&&shown.receipt.operation==='publish'&&<Alert>知识版本发布完成；业务和智能体仍需明确装配该版本。</Alert>}
+      {shown.receipt?.status==='completed'&&shown.receipt.operation==='publish'&&<Alert>已发布，请在业务或智能体中装配此版本。</Alert>}
       <form className="stack" onSubmit={event=>{event.preventDefault();if(locked||!caps?.retrieve_allowed||!caps.generation_id||!query.trim())return;polls.current=0;void run(()=>service.submit(assetId,caps.generation_id!,{operation:'retrieve',query,limit:5}));}}>
         <Field label="验证问题" required><Input required maxLength={500} value={query} disabled={disabled||historical||shown.busy||shown.pending} onChange={event=>setQuestion({target:draftTarget,value:event.target.value})} placeholder="输入要验证的知识问题"/></Field>
         <Button type="submit" disabled={locked||!caps?.retrieve_allowed||!query.trim()}>运行检索</Button>
       </form>
-      {observation&&<div className="stack"><h3>召回片段 · {observation.passages.length} 条</h3><p className="muted">以下为引擎摘录，尚未逐条核对原文；检索结果不代表知识版本已经发布。</p>{observation.passages.length?observation.passages.map(passage=><div className="resource-note" key={passage.reference}><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{passage.text}</p><details><summary>来源证据</summary><p style={{overflowWrap:'anywhere'}}>文件 {passage.file_id}<br/>摘要 {passage.sha256}</p></details></div>):<p>没有召回片段，请核对问题和已处理来源。</p>}</div>}
+      {observation&&<div className="stack"><h3>召回片段 · {observation.passages.length} 条</h3><p className="muted">引擎摘录，待核对原文。</p>{observation.passages.length?observation.passages.map(passage=><div className="resource-note" key={passage.reference}><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{passage.text}</p><details><summary>来源证据</summary><p style={{overflowWrap:'anywhere'}}>文件 {passage.file_id}<br/>摘要 {passage.sha256}</p></details></div>):<p>没有召回片段，请核对问题和已处理来源。</p>}</div>}
       <div className="actions"><Button variant="secondary" disabled={shown.busy} onClick={()=>void run(async()=>null)}>刷新检索与发布条件</Button><Button disabled={locked||!caps?.publish_allowed} onClick={()=>setState(value=>({...value,confirm:true}))}>发布知识版本</Button></div>
     </div>
     <Modal open={shown.confirm&&!locked} title="发布知识版本" onClose={()=>setState(value=>({...value,confirm:false}))}>

@@ -31,7 +31,7 @@ export function RuntimeEndUserFrame({ children, title, subjectId, subjectLabel, 
       <Link href={workHref + (mobile ? '&' : '?') + 'view=tasks'}><span>✓</span>{agentId ? '我的待办' : '需要关注'}</Link>
       <Link href={portalHref + '?view=history'}><span>◷</span>{agentId ? '历史会话' : '最近使用'}</Link>
     </nav><div className="user-recent"><small>最近会话</small>{recent.slice(0, 3).map(row => <Link key={row.id} href={conversationHref(row.id, row.agentId)}>{row.title}</Link>)}</div>
-      <footer><Link href={portalHref}>帮助与反馈</Link><small>当前身份 · 运行时实时校验</small></footer>
+      <footer><Link href={portalHref}>帮助与反馈</Link></footer>
     </aside><ContentLayout className="user-main">{children}</ContentLayout></div>
   </div>;
 }

@@ -71,7 +71,7 @@ export function RuntimeFields({fields,values,onChange,disabled=false,readOnly=fa
  })}</div>;
 }
 export function CommandReceipt({receipt,error,onRefresh}:{receipt?:RuntimeCommand;error?:string;onRefresh?:()=>void}){
- return <div className="stack">{error&&<Alert tone="red">{error}</Alert>}{receipt&&<Alert tone={receipt.state==='succeeded'?'green':receipt.state==='failed'?'red':'amber'} title={receipt.state==='succeeded'?'操作已执行':receipt.state==='failed'?'操作未执行':'命令已受理，等待核实'}><p>回执 {receipt.id} · {runtimeLabel(receipt.state)}</p>{receipt.failure&&<p>{userError(receipt.failure.code)} · 恢复建议：{runtimeRecoveryLabel(receipt.failure.recovery)}</p>}<p>动作结果不等于业务终态；以重新读取的业务事实为准。</p></Alert>}{onRefresh&&<Button variant="secondary" onClick={onRefresh}>读取处理回执</Button>}</div>;
+ return <div className="stack">{error&&<Alert tone="red">{error}</Alert>}{receipt&&<Alert tone={receipt.state==='succeeded'?'green':receipt.state==='failed'?'red':'amber'} title={receipt.state==='succeeded'?'操作已执行':receipt.state==='failed'?'操作未执行':'命令已受理，等待核实'}><p>回执 {receipt.id} · {runtimeLabel(receipt.state)}</p>{receipt.failure&&<p>{userError(receipt.failure.code)} · 恢复建议：{runtimeRecoveryLabel(receipt.failure.recovery)}</p>}</Alert>}{onRefresh&&<Button variant="secondary" onClick={onRefresh}>读取处理回执</Button>}</div>;
 }
 function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteraction;action:RuntimeActionName;onClose:()=>void}){
  const [view,setView]=useState(initialView),[needsRefresh,setNeedsRefresh]=useState(false);
@@ -135,7 +135,7 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
   <RuntimeFields fields={view.fields} values={values} disabled={busy||!!submission.current||paused} readOnly={paused} onChange={(id,value)=>setValues({...values,[id]:value})}/>
   {!!option?.eligible_target_ids.length&&<Field label="处理人" required><Select disabled={busy||!!submission.current||paused} value={target} onChange={event=>setTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{option.eligible_target_ids.map(id=><option key={id} value={id}>{accountName(id,labels)} · {id}</option>)}</Select></Field>}
   <Field label={option?.requires_reason?'处理原因':'处理意见'} required={option?.requires_reason}><Textarea value={comment} maxLength={500} readOnly={paused} disabled={!paused&&(busy||!!submission.current)} onChange={event=>setComment(event.target.value)}/></Field>
-  <Alert tone={action==='reject'?'red':action==='return'||action==='cancel'||action==='withdraw'?'amber':'blue'} title="提交前确认">仅提交当前节点声明的字段。权限、任务归属、修订与业务规则由服务端再次校验；历史事实和固定版本保持不变。</Alert>
+
   <Checkbox label={'我已核对并确认'+actionLabels[action]} checked={confirmed} disabled={busy||!!submission.current||paused} onChange={event=>setConfirmed(event.target.checked)}/>
   {expired&&<Alert tone="amber">会话已变化，请关闭后重新读取任务；本次输入未提交。</Alert>}
   {needsRefresh&&<Button variant="secondary" busy={busy} onClick={()=>void refreshTask()}>刷新任务并保留输入</Button>}
@@ -159,7 +159,7 @@ export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:
  const view=state.data;if(!view)return null;
  return <Card title={view.node_name} actions={<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><RuntimeFields fields={view.fields} values={{}}/>
   <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled||!accessToken.isAvailable()} title={option.failure?userError(option.failure.code):undefined} onClick={()=>select({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
-  {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>此任务已结束，历史记录保留；不代表业务必然成功。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
+  {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>任务已结束，历史记录保留。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
   <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}</div>
   {selection&&<TaskConfirmation view={selection.view} action={selection.action} onClose={close}/>}
  </Card>;

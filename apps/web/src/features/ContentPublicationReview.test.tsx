@@ -75,8 +75,8 @@ it('source processing shows its own budget consent then requires explicit readba
  const offered=processBudgetOffer(),offer=vi.spyOn(service,'processBudgetOffer').mockResolvedValue(offered),process=vi.spyOn(service,'process').mockResolvedValue(receipt({...pending,operation:'process'},'completed',{processing:{generation_id:generation,processing_state:'pending_verification',completion_id:null}})),verify=vi.spyOn(service,'submit').mockResolvedValue(receipt({...pending,operation:'verify_process'},'completed',{processing:{generation_id:generation,processing_state:'complete',completion_id:id(90)}}));
  await mount();click(view(),'查看来源处理条件');await flush();expect(offer).toHaveBeenCalledExactlyOnceWith(asset,generation,3);expect(process).not.toHaveBeenCalled();expect(text(view())).toContain('确认本次来源处理');
  vi.mocked(service.capabilities).mockResolvedValue({...caps,processing_state:'pending_verification',process_allowed:false,verify_process_allowed:true,retrieve_allowed:false,publish_allowed:false,prepare_publication_allowed:false});
- click(view(),'确认预算并处理来源');await flush();expect(process).toHaveBeenCalledExactlyOnceWith(offered.offer_digest,offered.offer.bounds);expect(text(view())).toContain('当前回执不代表索引已完成');expect(verify).not.toHaveBeenCalled();expect(button(view(),'验证原文并生成报告').props.disabled).toBe(true);
- vi.mocked(service.capabilities).mockResolvedValue(caps);click(view(),'验证来源处理结果');await flush();expect(verify).toHaveBeenCalledExactlyOnceWith(asset,generation,{operation:'verify_process',expected_revision:3});expect(text(view())).toContain('来源处理已完成并核实');expect(service.requirements).toHaveBeenCalledExactlyOnceWith(asset);
+ click(view(),'确认预算并处理来源');await flush();expect(process).toHaveBeenCalledExactlyOnceWith(offered.offer_digest,offered.offer.bounds);expect(text(view())).toContain("解析已受理，索引尚待核实。请继续验证来源。");expect(verify).not.toHaveBeenCalled();expect(button(view(),'验证原文并生成报告').props.disabled).toBe(true);
+ vi.mocked(service.capabilities).mockResolvedValue(caps);click(view(),'验证来源处理结果');await flush();expect(verify).toHaveBeenCalledExactlyOnceWith(asset,generation,{operation:'verify_process',expected_revision:3});expect(text(view())).toContain("处理已完成，可继续检索和原文验证。");expect(service.requirements).toHaveBeenCalledExactlyOnceWith(asset);
 });
 it('an unknown processing command locks both processing and verification',async()=>{
  vi.mocked(service.capabilities).mockResolvedValue({...caps,process_allowed:true,verify_process_allowed:true});vi.mocked(service.pending).mockReturnValue({...pending,operation:'process'});const submit=vi.spyOn(service,'submit'),offer=vi.spyOn(service,'processBudgetOffer');await mount();expect(button(view(),'查看来源处理条件').props.disabled).toBe(true);expect(button(view(),'验证来源处理结果').props.disabled).toBe(true);click(view(),'查看来源处理条件');click(view(),'验证来源处理结果');await flush();expect(submit).not.toHaveBeenCalled();expect(offer).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ it('shows TEST acceptance with OPEN findings beside the report and in the existi
 });
 it('retains the recorded acceptance on an already published revision without claiming current qualification',async()=>{
  vi.mocked(service.capabilities).mockResolvedValue({...caps,publish_allowed:false,prepare_publication_allowed:false,current_publication:{id:key,asset_id:asset,source_revision:3,generation_id:generation,source_digest:report.source_digest,report_id:report.id,report_digest:report.digest},security_acceptance:securityAcceptance});await mount();
- expect(text(view())).toContain('已有正式发布记录');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain('不代表当前运行资格');
+ expect(text(view())).toContain('已有正式发布记录');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain("发布时的风险接受记录；安全问题仍未修复，当前运行资格另行核验。");
 });
 it('does not invent acceptance for legacy capabilities or retain it after authority changes',async()=>{
  await mount();expect(text(view())).not.toContain('测试环境安全豁免');

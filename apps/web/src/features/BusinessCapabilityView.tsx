@@ -24,6 +24,6 @@ export function BusinessCapabilityView({business,capability,capabilities,onSelec
   <h3>数据与集成</h3><div className="stack">{detail.bindings.length?detail.bindings.map(row=><div className="business-contract-binding" key={row.id}><strong>{row.name}</strong><small>企业能力 v{String(row.fields.version??'未声明')}<br/>提供方绑定: {String(row.fields.provider??'未绑定')} · {displayBusinessState(row.status)}</small></div>):<p className="muted">未声明企业执行绑定</p>}</div>
   <h3>知识需求</h3>{detail.knowledge.length?detail.knowledge.map(row=><p key={row.id} className="muted">{row.name} v{String(row.fields.version)}</p>):<p className="muted">当前业务未声明必需知识</p>}
   <h3>使用情况</h3><p className="muted">{detail.agentCount} 个智能体 · {detail.deploymentCount} 个生产部署</p><p className="muted">替换版本需执行影响分析与回归。</p><Button variant="secondary" className="spaced" onClick={()=>navigate('/resources/dependencies?asset='+current.id)}>查看依赖影响</Button>
-  <p className="muted spaced">模型仅选择和填充能力参数；授权和业务规则由平台执行。</p>{detail.evidenceSource&&<small className="muted business-contract-source">合成契约来源：{detail.evidenceSource}；不代表生产执行或审核结果。</small>}
+  {detail.evidenceSource&&<small className="muted business-contract-source">合成契约来源：{detail.evidenceSource}；合成预览。</small>}
  </Card></div>;
 }

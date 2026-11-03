@@ -20,5 +20,5 @@ export function realCapabilityState(location:string,modes:Modes):CapabilityState
  return null;
 }
 export function RealCapabilityState({state}:{state:CapabilityState}){
- return <><PageHeader title={state.title}/><Card title="当前能力状态"><Alert tone="amber">{state.detail}</Alert>{state.query!==undefined&&<p>搜索词：{state.query||'未输入'}</p>}<p className="muted">您可以前往下方相关页面继续查看。</p><div className="actions">{state.links.map(link=><Link key={link.href} href={link.href} className="button button-secondary">{link.label}</Link>)}</div></Card></>;
+ return <><PageHeader title={state.title}/><Card title="当前能力状态"><Alert tone="amber">{state.detail}</Alert>{state.query!==undefined&&<p>搜索词：{state.query||'未输入'}</p>}<div className="actions">{state.links.map(link=><Link key={link.href} href={link.href} className="button button-secondary">{link.label}</Link>)}</div></Card></>;
 }

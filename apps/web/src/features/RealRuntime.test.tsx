@@ -45,13 +45,13 @@ it('localizes detail descriptions and node kinds without translating business la
  const detail:RuntimeDetail={summary:structuredClone(summary),fields:[],workflow_nodes:kinds.map((kind,index)=>({id:'node-'+index,name:kind+' 名称（虚构）',kind})),tasks:[task('unclaimed'),task('completed',1),task('cancelled',2)],next_task_cursor:null};
  const before=structuredClone(detail);h.data=detail;const read=vi.spyOn(runtimeClient,'detail').mockResolvedValue(detail);
  const render=()=>view(()=>RealRuntimeDetail({id:summary.id,endUser:true,mobile:true}));let tree=render();await h.reads.at(-1)!();expect(read).toHaveBeenCalledExactlyOnceWith(summary.id);
- expect(html(tree)).toContain('测试环境 · 固定版本 '+summary.version_id);expect(html(tree)).toContain(summary.business_name);expect(html(tree)).toContain('当前人员、任务关系');expect(html(tree)).toContain('/my-work?view=tasks&amp;channel=h5');
+ expect(html(tree)).toContain('测试环境 · 固定版本 '+summary.version_id);expect(html(tree)).toContain(summary.business_name);expect(html(tree)).not.toContain('当前人员、任务关系');expect(html(tree)).toContain('/my-work?view=tasks&amp;channel=h5');
  expect(elements(tree).filter(element=>element.type===RuntimeInteraction).map(element=>element.props.taskId)).toEqual(['task-0']);
  find<Parameters<typeof Tabs>[0]>(tree,Tabs).props.onChange('workflow');tree=render();const workflow=html(tree);
  for(const label of ['开始','结束','人工任务','企业能力','网关','定时等待'])expect(workflow).toContain(label+' · ');
  for(const kind of kinds)expect(workflow).toContain(kind+' 名称（虚构）');expect(workflow).toContain('constructor · ');
  find<Parameters<typeof Tabs>[0]>(tree,Tabs).props.onChange('tasks');const tasksHtml=html(render());expect(tasksHtml).toContain('badge tone-amber">待认领');expect(tasksHtml).toContain('badge tone-green">已完成');expect(tasksHtml).toContain('badge tone-blue">已取消');
- find<Parameters<typeof Tabs>[0]>(render(),Tabs).props.onChange('records');const records=html(render());expect(records).toContain('测试环境部署');expect(records).toContain('技术跟踪和审计需要独立授权');expect(records).toContain(summary.deployment_id);expect(detail).toEqual(before);
+ find<Parameters<typeof Tabs>[0]>(render(),Tabs).props.onChange('records');const records=html(render());expect(records).toContain('测试环境部署');expect(records).not.toContain('技术跟踪和审计需要独立授权');expect(records).toContain(summary.deployment_id);expect(detail).toEqual(before);
 });
 
 it('retains six raw task filter values, pagination, searches and the independently authorized read',async()=>{
@@ -59,7 +59,7 @@ it('retains six raw task filter values, pagination, searches and the independent
  const tasks=[...states.map((state,index)=>task(state,index)),...Array.from({length:4},(_,index)=>task('assigned',index+6))],before=structuredClone(tasks);h.data=tasks;
  const read=vi.spyOn(runtimeClient,'tasks').mockResolvedValue(tasks),render=()=>view(()=>RealWorkItems({businessId:summary.business_id,endUser:true,mobile:true}));let tree=render();await h.reads.at(-1)!();expect(read).toHaveBeenCalledExactlyOnceWith({businessId:summary.business_id});
  const select=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(select.props.children).map(option=>[option.props.value,option.props.children])).toEqual([['','全部状态'],['unclaimed','待认领'],['assigned','已分配'],['in_progress','处理中'],['completed','已完成'],['cancelled','已取消'],['intervention_required','需要介入']]);
- const markup=html(tree);for(const text of ['业务时间线','运行时任务','任何操作都重新校验权限、任务状态与业务规则。','业务筛选不授予访问权'])expect(markup).toContain(text);
+ const markup=html(tree);for(const text of ['业务时间线','工作事项','活动任务','任务状态'])expect(markup).toContain(text);
  find<Parameters<typeof Pagination>[0]>(tree,Pagination).props.onChange(2);tree=render();expect(find<Parameters<typeof Table<RuntimeTask>>[0]>(tree,Table).props.rows.map(row=>row.id)).toEqual(['task-8','task-9']);
  find<Parameters<typeof Select>[0]>(tree,Select).props.onChange?.({target:{value:'completed'}} as ChangeEvent<HTMLSelectElement>);tree=render();expect(find<Parameters<typeof Pagination>[0]>(tree,Pagination).props.page).toBe(1);expect(find<Parameters<typeof Table<RuntimeTask>>[0]>(tree,Table).props.rows.map(row=>row.state)).toEqual(['completed']);
  find<Parameters<typeof Select>[0]>(tree,Select).props.onChange?.({target:{value:''}} as ChangeEvent<HTMLSelectElement>);find<Parameters<typeof Input>[0]>(tree,Input).props.onChange?.({target:{value:'node-9'}} as ChangeEvent<HTMLInputElement>);tree=render();expect(find<Parameters<typeof Table<RuntimeTask>>[0]>(tree,Table).props.rows.map(row=>row.id)).toEqual(['task-9']);expect(html(tree)).toContain('/h5/instances/'+summary.id);expect(tasks).toEqual(before);
@@ -84,7 +84,7 @@ it('explains opaque read errors but preserves existing diagnostics and reload-on
 
 it('keeps instance names, version facts and route IDs unchanged in the Chinese list',async()=>{
  h.data=[summary];const readInstances=vi.fn().mockResolvedValue([summary]);const tree=view(()=>RealRuntimeList({readInstances,endUser:true,mobile:true}));await h.reads.at(-1)!();expect(readInstances).toHaveBeenCalledExactlyOnceWith();
- const markup=html(tree);expect(markup).toContain('测试环境 · 当前身份可读取的固定版本实例');expect(markup).toContain(summary.business_name);expect(markup).toContain('badge tone-blue">succeeded');expect(markup).toContain('/h5/instances/'+summary.id);
+ const markup=html(tree);expect(markup).toContain("测试环境 · 业务实例");expect(markup).toContain(summary.business_name);expect(markup).toContain('badge tone-blue">succeeded');expect(markup).toContain('/h5/instances/'+summary.id);
  find<Parameters<typeof Button>[0]>(find<Parameters<typeof PageHeader>[0]>(tree,PageHeader).props.actions,Button).props.onClick?.({} as never);expect(h.reload).toHaveBeenCalledOnce();expect(h.data).toEqual([summary]);
 });
 

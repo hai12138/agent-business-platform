@@ -24,7 +24,7 @@ export function AnalystQuestionCard({draft,readOnly,submitBlocked,busy,catalogRo
  return <section className="analyst-question-card" aria-label="业务分析问题">
   <p className="muted" aria-live="polite">{item?`第 ${page+1} / ${items.length} 题`:'回答汇总'} · 已答 {answered} / {items.length}</p>
   <h3 ref={heading} tabIndex={-1}>{item?item.question:'检查回答后，一次提交'}</h3>
-  {retired&&<p role="status">这组问题已结束回答，以下内容仅供查看，不会重复发送。</p>}
+  {retired&&<p role="status">已完成回答，以下内容仅供查看。</p>}
   {item?<>
    {!!item.options.length&&<fieldset disabled={locked}>
     <legend className="sr-only">选择推荐答案或自行填写</legend>
@@ -48,6 +48,6 @@ export function AnalystQuestionCard({draft,readOnly,submitBlocked,busy,catalogRo
    {!retired&&!message.ok&&<p role="status">{message.error}</p>}
    {!retired&&<Button type="button" busy={busy} disabled={locked||submitBlocked||!message.ok} onClick={()=>{if(!locked&&!submitBlocked&&message.ok)onSubmit();}}>提交全部回答</Button>}
   </>}
-  {!retired&&submitBlocked&&<p className="muted">当前暂不能提交，请先核实会话与分析状态。回答保留在当前页面。</p>}
+  {!retired&&submitBlocked&&<p className="muted">暂不能提交，请核实会话与分析状态。回答已保留。</p>}
  </section>;
 }

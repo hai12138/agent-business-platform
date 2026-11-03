@@ -37,7 +37,7 @@ export function ContentProcessingStatus({intent,disabled,onDenied,service=client
     <strong>{state?labels[state.state]:loading?'读取处理状态…':'尚未登记处理日志'} · 来源修订 {intent.generation.revision}</strong>
     <p>{state?.source_matches_current===false||!intent.current?'历史来源快照（非当前）':'当前来源快照'}</p>
     <small>请求 {intent.id} / 快照 {intent.generation.id}</small>
-    <p>{state?.state==='cancelled'?'取消已记录；来源文件与原始请求保留。':state?.cancel_requested?'已请求取消，结果待核实；这不表示引擎已经停止。':'引擎与模型尚未准入，处理日志不代表可执行或已发布。'}</p>
+    <p>{state?.state==='cancelled'?'取消已记录；来源文件与原始请求保留。':state?.cancel_requested?'已请求取消，结果待核实；这不表示引擎已经停止。':'引擎与模型尚未准入。'}</p>
     {error&&<Alert tone="red">{error}</Alert>}
     {ownsPending?<Alert tone="amber" title="命令待核实">仅查询已接受结果，不重发命令。<Button busy={busy} onClick={()=>void run(()=>service.recover(target))}>核实处理命令</Button></Alert>:pending?<Alert tone="amber">另一个处理请求待核实。<Link href={'/resources/knowledge/'+pending.asset}>打开对应知识库</Link></Alert>:null}
     <div className="actions spaced"><Button variant="secondary" disabled={loading||busy} onClick={()=>void run(()=>service.read(target))}>刷新处理状态</Button>

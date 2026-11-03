@@ -583,7 +583,7 @@ it.each([
   const cleanup = mount(render()); await flush();
   const html = renderToStaticMarkup(render());
   expect(html).toContain(message);
-  if (evidence_kind === 'synthetic_transport') expect(html).toContain('不证明供应商连通');
+  if (evidence_kind === 'synthetic_transport') expect(html).toContain("模拟证据，未连接真实供应商。");
   expect(posts(request)).toHaveLength(0);
   cleanup();
 });

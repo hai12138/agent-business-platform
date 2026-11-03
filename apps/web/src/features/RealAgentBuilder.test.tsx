@@ -43,7 +43,7 @@ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();})
 
 it('renders translated assembly facts and capability kinds while preserving user instructions and exact source values',async()=>{
  const {draft,groups}=fixture(),original=structuredClone({draft,groups}),html=renderToStaticMarkup(await loaded(draft,groups));
- for(const expected of ['以业务为入口，装配已发布业务能力，形成可测试、可发布的智能体。','业务 / 能力选择','冻结用于测试环境','交互指令：','补充知识固定引用','补充知识引用可保存与冻结','服务端核验精确发布版本、原文完整性和当前访问权限','业务必需知识由源业务管理，不在智能体覆盖','冻结与测试环境证据也不是生产环境发布','不使用 latest（最新版本别名）'])expect(html).toContain(expected);
+ for(const expected of ['装配已发布业务与知识。','业务 / 能力选择','冻结用于测试环境','交互指令：','补充知识固定引用','补充知识需通过版本与访问验证','装配检查','业务必需知识由源业务管理','草稿修订','个业务版本'])expect(html).toContain(expected);
  for(const capability of groups[0].capabilities)expect(html).toContain(capability.name+' · '+(capability.kind==='Query'?'查询':'操作'));
  for(const raw of [draft.configuration.name,draft.configuration.instruction,groups[0].versionId,draft.configuration.model_policy!.resource_id,'policy.raw.1'])expect(html).toContain(raw);
  expect({draft,groups}).toEqual(original);
@@ -53,7 +53,7 @@ it('cancels without saving and applies original group keys, publication IDs and 
  const {draft,groups}=fixture(),original=structuredClone({draft,groups});await loaded(draft,groups);
  const choose=vi.spyOn(AgentAssemblyClient.prototype,'selectBusinesses'),save=vi.spyOn(AgentAssemblyClient.prototype,'save').mockImplementation(async(_id,_revision,configuration)=>({...draft,revision:8,configuration}));
  click(view(),'添加已有业务');let chooser=dialog(view());expect(chooser.props.open).toBe(true);
- expect(renderToStaticMarkup(chooser)).toContain('以已发布业务为入口选择，并锁定其已发布业务能力版本；应用后更新当前智能体草稿');
+ expect(renderToStaticMarkup(chooser)).toContain("选择已发布业务与版本。");
  expect(find<Parameters<typeof Checkbox>[0]>(chooser,Checkbox,props=>props.label.startsWith(groups[2].name)).props.disabled).toBe(true);
  check(chooser,groups[0],false);check(dialog(view()),groups[1],true);click(dialog(view()),'取消');expect(save).not.toHaveBeenCalled();expect(choose).not.toHaveBeenCalled();
  click(view(),'添加已有业务');chooser=dialog(view());expect(find<Parameters<typeof Checkbox>[0]>(chooser,Checkbox,props=>props.label.startsWith(groups[0].name)).props.checked).toBe(true);

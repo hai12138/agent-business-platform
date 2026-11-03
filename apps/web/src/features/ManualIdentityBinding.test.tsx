@@ -26,7 +26,7 @@ function setup(){
 beforeEach(()=>{h.slots=[];h.cursor=0;h.read={loading:false,data:{items:[source,{...source,id,name:'Disabled source',status:'disabled'}],next_offset:null},error:undefined};});
 it('shows manual provenance, exact read-only tuple, only subject input and independent confirmation',async()=>{
  const f=setup();await f.controller.load();f.controller.select(source);f.controller.subject('case-sensitive sub');const node=f.view(),html=renderToStaticMarkup(node);
- expect(html).toContain('由操作者核对外部账号');expect(html).toContain('不提供机器身份核验');expect(html).toContain(user.id);expect(html).toContain(source.id);expect(html).toContain(source.issuer);expect(html).not.toContain('Disabled source');
+ expect(html).toContain("请核对身份源、外部标识与目标人员后确认绑定。");expect(html).toContain(user.id);expect(html).toContain(source.id);expect(html).toContain(source.issuer);expect(html).not.toContain('Disabled source');
  expect(by(node,Input)).toHaveLength(1);expect(by(node,Input)[0].props.value).toBe('case-sensitive sub');expect(by(node,Input)[0].props.autoComplete).toBe('off');expect(by(node,Checkbox)[0].props.checked).toBe(false);
  const submit=by(node,Button).find(row=>row.props.children==='确认绑定到平台用户')!;expect(submit.props.disabled).toBe(true);
  (by(node,Checkbox)[0].props.onChange as (event:unknown)=>void)({target:{checked:true}});expect(f.controller.snapshot().confirmed).toBe(true);

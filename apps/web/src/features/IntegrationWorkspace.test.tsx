@@ -89,7 +89,7 @@ it('translates preview environment options while preserving the exact saved conn
  h.states=[];const view=()=>capture(()=>(preview.type as (props:typeof preview.props)=>ReactElement)(preview.props));
  const environment=()=>find<Parameters<typeof Select>[0]>(view(),Select);
  expect(options(environment())).toEqual([['TEST','测试环境'],['PROD','生产环境']]);
- expect(renderToStaticMarkup(view())).toContain('新数据源默认不关联任何业务');
+ expect(renderToStaticMarkup(view())).toContain("创建独立数据源。");
  for(const [label,value] of [['数据源名称','Original PostgreSQL'],['主机 / 端口','db.example.test:5432'],['数据库名称','raw_database'],['发现范围','public.raw_table'],['凭据引用','credential://preview/raw']]){
   const field=find<Parameters<typeof Field>[0]>(view(),Field,props=>props.label===label);find<Parameters<typeof Input>[0]>(field,Input).props.onChange?.({target:{value}} as ChangeEvent<HTMLInputElement>);
  }
@@ -110,7 +110,7 @@ it('localizes mapping guidance and result labels while retaining raw schemas, pa
  const mapping=[{source:'data.status',target:'raw_status',required:true,type:'string',transform:'保持原值'}],row=record('capabilities','capability',{scope:'enterprise',kind:'Query',version:'raw-v1',input:'id: string',mapping:JSON.stringify(mapping),sample:JSON.stringify({data:{status:'ready'}})});h.rows.capabilities=[row];const before=structuredClone(row),checks=[{name:'正常响应字段映射',result:'PASS'},{name:'缺少必要来源字段',result:'预期拒绝 PASS'}];
  const save=vi.spyOn(registry,'saveEnterpriseMapping').mockResolvedValue(row);vi.spyOn(registry,'validateEnterpriseMapping').mockResolvedValue({output:{raw_status:'ready'},checks});
  const view=()=>capture(()=>MappingEditor({id:row.id})),html=renderToStaticMarkup(view());
- for(const text of ['企业能力契约的编辑与验证','候选草稿','审查 / 测试 / 发布','id: string','data.status','raw_status','string'])expect(html).toContain(text);
+ for(const text of ['编辑能力与字段映射','候选草稿','完成审查与测试后发布','id: string','data.status','raw_status','string'])expect(html).toContain(text);
  click(view(),'运行映射验证');await flush();const result=renderToStaticMarkup(view());
  expect(result).toContain('正常响应字段映射：通过；缺少必要来源字段：预期拒绝通过');
  expect(save).toHaveBeenCalledExactlyOnceWith(row,mapping,{data:{status:'ready'}});expect(checks[0].result).toBe('PASS');expect(checks[1].result).toBe('预期拒绝 PASS');expect(row).toEqual(before);

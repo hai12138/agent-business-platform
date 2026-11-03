@@ -16,7 +16,7 @@ function PreviewDashboard(){
   const actorId=usePreviewActorId();const [data,setData]=useState<DashboardView|null>(null);const [error,setError]=useState('');const [reload,setReload]=useState(0);
   useEffect(()=>{let active=true;dashboard.load(actorId).then(result=>{if(active)setData(result);}).catch(reason=>{if(active)setError(String(reason));});return()=>{active=false;};},[actorId,reload]);
   return <>
-    <PageHeader title="工作台" icon="/assets/dashboard-grid.svg" description="查看待办事项、业务进展与平台运行概况。" actions={<><Link className="button button-secondary" href="/businesses/new">创建业务</Link><Link className="button button-secondary" href="/agents?create=1">创建智能体</Link><Link className="button button-secondary" href="/resources/knowledge">上传知识</Link></>}/>
+    <PageHeader title="工作台" icon="/assets/dashboard-grid.svg" description="查看待办与业务概况。" actions={<><Link className="button button-secondary" href="/businesses/new">创建业务</Link><Link className="button button-secondary" href="/agents?create=1">创建智能体</Link><Link className="button button-secondary" href="/resources/knowledge">上传知识</Link></>}/>
     {error?<ErrorState message={adminError(error)} onRetry={()=>{setError('');setReload(value=>value+1);}}/>:!data?<Skeleton rows={8}/>:<div className="f9-dashboard">
       <div className="metrics">{data.metrics.map((metric,index)=><Card key={metric.label}><span className={'dashboard-metric-icon tone-'+['blue','amber','purple','green','red'][index]}><img src={'/assets/'+metric.icon+'.svg'} alt=""/></span><div><Link href={metric.path} className="muted">{metric.label}</Link><p className="metric-value">{metric.value}</p><small className="muted">{metric.detail}</small></div></Card>)}</div>
       <div className="dashboard-main">
@@ -27,7 +27,7 @@ function PreviewDashboard(){
           {data.businesses.slice(0,3).map(({record,readiness,facts,associations})=><div className="dashboard-business" key={record.id}>
             <div className="inline"><span className={'dashboard-metric-icon tone-'+(record.fields.dashboard_icon==='doc-purple'?'purple':'blue')}><img src={'/assets/dashboard-'+(['cart','wrench','doc-purple'].includes(String(record.fields.dashboard_icon))?String(record.fields.dashboard_icon):'doc')+'.svg'} alt=""/></span><div><Link href={'/businesses/'+record.id}>{record.name}</Link><p className="muted" title={record.description}>{record.description}</p></div><Status value={record.status}/></div>
             <div className="dashboard-readiness"><Status value={readiness}/><small className="muted" title={facts.filter(fact=>fact.state!=='Confirmed'&&fact.state!=='Not Applicable').map(fact=>fact.label).join('、')}>{facts.filter(fact=>fact.state!=='Confirmed'&&fact.state!=='Not Applicable').map(fact=>fact.label).slice(0,2).join('、')||'关键事实已确认'}</small></div>
-            <small className="muted dashboard-business-footer"><span>角色 {associations.roles}</span><span title="尚未记录数据集引用；业务字段不等于数据集">数据集 {associations.datasets??'—'}</span><span>关联智能体 {associations.agents}</span><span>· {new Date(record.updatedAt).toLocaleDateString()} 更新</span></small>
+            <small className="muted dashboard-business-footer"><span>角色 {associations.roles}</span><span title="尚未记录数据集引用">数据集 {associations.datasets??'—'}</span><span>关联智能体 {associations.agents}</span><span>· {new Date(record.updatedAt).toLocaleDateString()} 更新</span></small>
           </div>)}
         </Card>
         <div className="stack">
