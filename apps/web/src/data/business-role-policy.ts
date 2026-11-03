@@ -64,6 +64,7 @@ export const businessPolicyAdditions = [
   { resourceType: 'human_task', action: 'claim', scopes: ['all', 'explicit_resources'] },
   { resourceType: 'human_task', action: 'submit', scopes: ['self_owned'] },
   { resourceType: 'human_task', action: 'complete', scopes: ['self_owned'] },
+  { resourceType: 'human_task', action: 'transfer', scopes: ['self_owned'] },
 ] as const;
 export function businessPolicyChoices(catalog: readonly AccessAction[]) {
   return businessPolicyAdditions.filter(option => catalog.some(row => row.domain === 'business' &&

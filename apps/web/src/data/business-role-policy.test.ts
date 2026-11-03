@@ -10,7 +10,7 @@ const catalog: AccessAction[] = [
   { domain: 'business', resource_type: 'business_capability', action: 'query' },
   { domain: 'business', resource_type: 'business_capability', action: 'action' },
   { domain: 'business', resource_type: 'human_task', action: 'approve' },
-  ...(['read', 'claim', 'submit', 'complete'] as const).map(action => ({ domain: 'business' as const, resource_type: 'human_task', action })),
+  ...(['read', 'claim', 'submit', 'complete', 'transfer'] as const).map(action => ({ domain: 'business' as const, resource_type: 'human_task', action })),
   ...(['read', 'execute'] as const).map(action => ({ domain: 'business' as const, resource_type: 'business_resource', action })),
   { domain: 'platform', resource_type: 'permission_policy', action: 'update' },
 ];
@@ -193,6 +193,7 @@ describe('bounded runtime permission additions under the existing complete-polic
     ['business_resource', 'read', 'self_owned'], ['business_resource', 'read', 'explicit_resources'], ['business_resource', 'execute', 'all'],
     ['human_task', 'read', 'self_owned'], ['human_task', 'read', 'all'], ['human_task', 'read', 'explicit_resources'],
     ['human_task', 'claim', 'all'], ['human_task', 'claim', 'explicit_resources'], ['human_task', 'submit', 'self_owned'], ['human_task', 'complete', 'self_owned'],
+    ['human_task', 'transfer', 'self_owned'],
   ];
   it.each(allowed)('saves %s/%s/%s with the original deny and fields unchanged', async (resource, action, scope) => {
     const f = setup(), base = await f.service.load(role), input = runtimeAddition(resource, action, scope, scope === 'explicit_resources' ? id(4) : '');
@@ -204,6 +205,7 @@ describe('bounded runtime permission additions under the existing complete-polic
   it.each([
     ['human_task', 'approve', 'self_owned'], ['human_task', 'claim', 'self_owned'], ['human_task', 'submit', 'all'],
     ['human_task', 'complete', 'all'], ['human_task', 'submit', 'explicit_resources'], ['human_task', 'complete', 'explicit_resources'],
+    ['human_task', 'transfer', 'all'], ['human_task', 'transfer', 'explicit_resources'],
     ['business_resource', 'read', 'all'], ['business_resource', 'execute', 'self_owned'], ['business_resource', 'execute', 'explicit_resources'],
     ['business_capability', 'query', 'all'], ['human_task', 'read', 'organization_subtree'], ['file', 'read', 'all'],
   ])('rejects %s/%s/%s even if an adjacent catalog entry exists', (resource, action, scope) => {
@@ -211,7 +213,8 @@ describe('bounded runtime permission additions under the existing complete-polic
   });
   it('intersects the closed menu with current Business catalog entries and deduplicates entries', () => {
     const choices = businessPolicyChoices([...catalog, catalog[0], { domain: 'platform', resource_type: 'human_task', action: 'cancel' }]);
-    expect(choices).toHaveLength(8); expect(choices.some(choice => (choice.action as string) === 'approve')).toBe(false);
+    expect(choices).toHaveLength(9); expect(choices.some(choice => (choice.action as string) === 'approve')).toBe(false);
+    expect(businessPolicyChoices(catalog.filter(row => row.action !== 'transfer')).some(choice => choice.action === 'transfer')).toBe(false);
     expect(businessPolicyChoices([{ domain: 'platform', resource_type: 'human_task', action: 'read' }])).toEqual([]);
   });
   it.each(['', 'not-a-uuid'])('requires exact resource IDs and Business/version UUIDs (%s)', invalid => {

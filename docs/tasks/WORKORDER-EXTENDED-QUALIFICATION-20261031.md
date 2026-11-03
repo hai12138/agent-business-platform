@@ -2633,3 +2633,95 @@ Paused DSH paths, security findings, original S FAIL, whole GATE-DEP-01/LiteLLM/
 K03 browser/artifact-specific checks remain as previously bounded. No full repository/all-independent
 aggregate PASS is claimed. Chrome's Apple-events JavaScript toggle still reads enabled after menu
 attempts; no successful disable is claimed. Protected 20 tracked paths and release/v1 remain unchanged.
+
+## 2026-11-03 — approved distinct-person transfer: entry repaired, exact conflict retained
+
+**FAIL for this additional transfer acceptance; earlier passed Business/Agent results remain.**
+Human approved [the same-r26 supplement](CR-K01-DISTINCT-TRANSFER-20261103.md). This continuation
+uses the same current manual services and task branch, with no new Business/Agent/version, API
+restart, migration, model/RAG call, release merge, push or PR. Sources: baseline README,
+Context/Project Status, Execution Protocol, Product/Domain/Architecture/Access/UI/Frozen UI/DoD,
+O02/O04/O07/O11 mappings, workflow-runtime v1 and the approved supplement. P0→P4 order remains.
+
+Normal browser administration created recipient D `test-workorder-recipient-20261103`, Keycloak
+subject `cc441198-a20a-4960-a7d0-9dda5fcae18b`, Platform Human
+`edd3e1a1-cd87-4434-b6bf-e93e22296f93`, binding
+`41ee1b58-455e-458d-baeb-89c10d4ffcd2` to the existing exact provider/issuer. Creation was followed
+by immediate disable; enable happened only after binding and the two approved role assignments.
+Credentials remained in memory only. Keycloak's password submission returned 204/success while
+its credentials list remained empty; actual password authentication subsequently succeeded.
+Full platform login has **not** succeeded: VERIFY_PROFILE requires email/first/last name, contrary
+to this supplement's no-email clause. Proposed fictional values and the pending Human decision
+are recorded in the CR. No profile fields were submitted. The existing separate Platform Human
+profile projection still returns 503; no profile table or unrelated migration was added.
+
+D's only two Business memberships are handler `aaa9145b-cebc-41c5-917f-f7018ecd4120` and new
+`workorder-transfer-recipient-20261103`, ID `b2fdb968-b3f4-4eeb-8384-2576f28021d7`. No Platform Role,
+Agent entry, source-reader, applicant or dispatcher membership was added. Normal complete-set
+policy forms produced revisions35/36/37: D's self-owned submit, handler exact-new-instance read,
+and B's dispatcher self-owned transfer. Readback compares **all 174 policy34 rules** to policy37:
+all preserved, exactly those three rules added, each exact TEST/Business/r26. A/B/C grants remain;
+C has no Business membership. The new role's catalog name/code is the explicit test code; no
+invented human-profile success or display name is claimed.
+
+### Loaded repair and browser results
+
+The existing finite U editor omitted transfer. Under the approved transfer scope it now includes
+only `human_task/transfer/self_owned`, intersected with the current Business catalog. The label is
+“转交”; exact Business/version, TEST, existing denies, complete-set preview, confirmation and unknown
+locks are unchanged. Tests cover the exact grant, preservation, absent catalog and rejection of all/
+explicit-resource transfer scopes. Changed code is `business-role-policy.ts` and
+`BusinessRoleCapabilityGrant.tsx`, with their existing tests; owning UI baselines record the bounded
+approval. No backend guard was removed.
+
+Source Web: **91 focused PASS; 4051 full PASS / zero skips; typecheck, ESLint, build PASS**.
+Baseline validator and diff checks PASS. Running Web: full typecheck/build and the same91 tests PASS.
+Only four exact source/test files were synced; one runtime test was an older known committed
+revision and was backed up before updating. Other **505 source files** match their before hashes.
+The initial HEAD-match preflight stopped before sync; the initial npm build wrapper failed because
+its runtime `.bin/tsc` was absent, then the existing fixed toolchain ran both checks successfully.
+These operational failures are retained, not counted as product passes. Existing chunk-size warning
+remains. API/Web/Keycloak TLS health all200; credential-server and API source were untouched.
+
+The **only** new instance is `816f112f-fd04-4cea-b568-dddaae5743ba`, r26
+`ba7f1d1d-a5cb-43e6-bafa-7953358f624c`, titled “跨人转交复验 20261103”. Normal Runtime UI:
+
+- A start command `05096cad-264a-48c3-8929-c46411b6d6c3` succeeded.
+- A submit `46d85136-810f-43cf-bc37-c73c9b82ca7e` succeeded; original submit task completed.
+- B claim `028fa962-e65e-466b-9c65-2694264d1106` succeeded. Dispatch task
+  `faa2c0cd-7c72-4079-aed7-52015b0f9c5d` is assigned/revision3, current participant B.
+- Before transfer grant: disabled button/access_denied and actual audit
+  `ef8033c1-634a-4324-8e18-9a46efb49b5d`, policy36, `deny/no_matching_allow`.
+- After browser saves policy37: transfer is still disabled, now `target_human_not_eligible`.
+  `task_action_service.eligible_targets()` requires both the target scope and the **current node
+  Role**; `validate()` requires that Role again for D's later submit. The supplement overlooked
+  this existing frozen boundary. No transfer command was sent, no task assignment changed and no
+  engine effect is claimed. A temporary third membership with exact inherited scope and explicit
+  removal after this test is proposed in the CR, **not applied**.
+- C's independent login/direct-open of the new instance returns403, without its business fields.
+  Commands remain exactly the three succeeded requests above. No assertion says this is a new
+  Agent natural-language test.
+
+One read-only diagnostic queried the existing Flowable task table and observed B as assignee;
+this is **not public-adapter acceptance evidence** and is not used to claim that boundary passed.
+No engine data was mutated. Further engine-private diagnostics were stopped; the remaining
+positive transfer needs the normal platform/public-adapter execution and correlation evidence.
+
+### Preservation, unrun and next ready
+
+Readonly snapshots preserve four completed old instances including original `6ee67082…`, formal
+knowledge publication, provider completion ledger, Agent versions and availability. Three paid
+RAG calls remain consumed; no new call or renewal. All20 protected tracked hashes and release/v1
+`8282895` match; protected untracked work is not staged or cleaned. Private evidence and rollback
+copies live under `distinct-transfer-20261103`, outside Git.
+
+Unrun: D full login/transfer/submit/handling completion and transfer-positive browser acceptance,
+new Human visual confirmation, full repository/all-independent aggregate and the paused DSH suites.
+The complete BPP single-run, original K03/artifact-specific checks and prior explicit exclusions
+remain. Security68 OPEN, old S FAIL, GATE-DEP-01/LiteLLM and whole K01/V1 stay unclosed. Existing
+withdraw/cancel and earlier Agent natural-language results remain passed, not replayed. Chrome's
+Apple-events JavaScript setting remains enabled; no cleanup success is claimed.
+
+Next ready is **only** the two concrete CR decisions (D's mandatory fictional profile and temporary
+current-node membership). Keep this same instance/task and all receipts; do not create another
+instance, repeat start/submit/claim, weaken eligibility or treat elapsed time as approval.

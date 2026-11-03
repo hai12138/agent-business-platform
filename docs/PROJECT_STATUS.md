@@ -727,3 +727,22 @@ or new-host disaster recovery. BPP's historical 404 green nodes are combined evi
 full-suite rerun. Different-person transfer awaits the explicit identity/permission supplement
 [CR-K01-DISTINCT-TRANSFER](tasks/CR-K01-DISTINCT-TRANSFER-20261103.md). No admission or overall V1
 completion claim follows; details and preserved failures are in the active work-order record.
+
+## 2026-11-03 — same-r26 distinct-person transfer continuation
+
+Additional transfer acceptance is **FAIL / awaiting two concrete scope decisions**; previously passed
+Business r26, knowledge r3 and Agent r5 evidence is preserved. The approved normal-browser setup
+created D and exactly two memberships, one role and three TEST/r26 policies; all174 prior rules
+are retained. Web transfer permission entry was repaired and loaded: 4051 full tests,91 focused,
+typecheck/lint/build and current-Web typecheck/build all pass. Other505 running source files and
+20 protected tracked paths remain unchanged; no API restart, schema or paid call.
+
+New instance816f112f completed A start/submit and B claim. B's no-grant transfer denial was recorded;
+after the approved grant, target eligibility still rejects D because the frozen current-node Role
+is also required. D's password passes authentication but VERIFY_PROFILE requires an email excluded
+by this supplement. Neither condition was bypassed. The original approved plan missed the node-role
+requirement; the [concrete CR supplement](tasks/CR-K01-DISTINCT-TRANSFER-20261103.md) requests only
+fictional profile values and temporary dispatcher membership, removed after this test. Neither is
+applied. C sees403/no fields; no transfer command has been sent. Continue this exact task after the
+Human decision. Details, preserved operational failures, limitations and unrun checks are in the
+[active record](tasks/WORKORDER-EXTENDED-QUALIFICATION-20261031.md).

@@ -8,7 +8,7 @@ import { Alert, Button, Card, Checkbox, Field, Input, Modal, Select, Skeleton, T
 import { useRuntimeRead } from './RuntimeInteraction';
 
 const resourceLabel = (resource: string) => ({ business_capability: '业务能力', business_resource: '业务实例', human_task: '人工任务' }[resource] ?? adminResource(resource));
-const actionLabel = (action: string) => ({ query: '查询', action: '操作', execute: '执行', claim: '认领', submit: '提交', complete: '完成' }[action] ?? adminAction(action));
+const actionLabel = (action: string) => ({ query: '查询', action: '操作', execute: '执行', claim: '认领', submit: '提交', complete: '完成', transfer: '转交' }[action] ?? adminAction(action));
 
 function PolicyTable({ rules, caption, retained }: { rules: PolicyInput[]; caption: string; retained?: number }) {
   return <Table caption={caption} rows={rules.map((rule, index) => ({ ...rule, index }))} rowKey={row => String(row.index)} columns={[

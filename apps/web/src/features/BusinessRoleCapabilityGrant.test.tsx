@@ -148,7 +148,7 @@ it('shows only approved catalog actions/scopes, never selects a scope or retains
   await mount();
   expect(options('资源类型')).toEqual({ value: '', values: ['', 'business_capability', 'business_resource', 'human_task'] });
   fill(); choose('资源类型', 'human_task');
-  expect(options('动作')).toEqual({ value: '', values: ['', 'read', 'claim', 'submit', 'complete'] });
+  expect(options('动作')).toEqual({ value: '', values: ['', 'read', 'claim', 'submit', 'complete', 'transfer'] });
   expect(nodes(view()).some(node => node.type === Button && node.props.children === '保存业务权限')).toBe(false);
   choose('动作', 'claim'); expect(options('数据范围')).toEqual({ value: '', values: ['', 'all', 'explicit_resources'] });
   choose('数据范围', 'explicit_resources');
@@ -156,6 +156,8 @@ it('shows only approved catalog actions/scopes, never selects a scope or retains
   expect(find<Parameters<typeof Input>[0]>(field, Input).props.value).toBe('');
   find<Parameters<typeof Input>[0]>(field, Input).props.onChange?.({ target: { value: id(8) } } as ChangeEvent<HTMLInputElement>);
   choose('动作', 'submit'); expect(options('数据范围')).toEqual({ value: '', values: ['', 'self_owned'] });
+  choose('动作', 'transfer'); expect(options('数据范围')).toEqual({ value: '', values: ['', 'self_owned'] });
+  expect(renderToStaticMarkup(view())).toContain('转交');
   choose('数据范围', 'self_owned');
   expect(nodes(view()).filter(node => node.type === Input).map(node => node.props.value)).toEqual([id(2), id(3)]);
   button('预览权限变更').props.onClick?.({} as never);
@@ -166,7 +168,7 @@ it('shows only approved catalog actions/scopes, never selects a scope or retains
   choose('动作', 'execute'); expect(options('数据范围')).toEqual({ value: '', values: ['', 'all'] });
   choose('数据范围', 'all'); expect(renderToStaticMarkup(view())).toContain('仅覆盖所填业务与版本');
 });
-it.each([['human_task', 'claim', 'all'], ['human_task', 'submit', 'self_owned'], ['business_resource', 'read', 'explicit_resources']])('confirms and submits exact %s/%s/%s with no default grant', async (resource, action, scope) => {
+it.each([['human_task', 'claim', 'all'], ['human_task', 'submit', 'self_owned'], ['human_task', 'transfer', 'self_owned'], ['business_resource', 'read', 'explicit_resources']])('confirms and submits exact %s/%s/%s with no default grant', async (resource, action, scope) => {
   base.catalog.push({ domain: 'business', resource_type: resource, action });
   await mount(); fill(); choose('资源类型', resource); choose('动作', action); choose('数据范围', scope);
   if (scope === 'explicit_resources') {

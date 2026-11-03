@@ -286,6 +286,11 @@ Human Task actions/scopes named in U, always TEST and exact Business/version; re
 old rule set, explicit denies, version conflicts, separate confirmation and unknown-result locks.
 This supersedes K03's capability-only input limit, not its authority or recovery requirements.
 
+The approved [distinct-person transfer supplement](../tasks/CR-K01-DISTINCT-TRANSFER-20261103.md)
+adds only the existing `human_task/transfer` with `self_owned` to that same finite editor.
+It requires a current Business catalog entry, exact TEST Business/version and separate full-set
+confirmation. It does not grant membership, advance a task or change any backend permission.
+
 The existing human-task node editor may explicitly select current readable role IDs for existing
 assignment/target scopes through the typed runtime-definition proposal. Other runtime fields
 remain unchanged. The same proposal declares the next workflow artifact revision using the

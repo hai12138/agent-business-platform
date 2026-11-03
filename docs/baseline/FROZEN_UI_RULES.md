@@ -182,6 +182,10 @@ remain mandatory. No new navigation, Figma board, backend contract, implicit gra
 creation or Analyst request follows. Unknown writes stay locked and current actor/authority/version
 checks remain. The owning UI baseline and CR specify limits; approval is not browser or visual PASS.
 
+The approved [distinct-person transfer supplement](../tasks/CR-K01-DISTINCT-TRANSFER-20261103.md)
+also permits the existing transfer action with self-owned scope in this editor, retaining its
+current-catalog intersection and exact TEST Business/version. All other finite input limits remain.
+
 ## Same-request knowledge verification exception — 2026-11-03
 
 [Retained-window CR C](../tasks/CR-RAGFLOW-RC2-RETAINED-WINDOW-20261103.md) explicitly permits
