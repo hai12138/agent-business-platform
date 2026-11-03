@@ -144,3 +144,17 @@ needs the exact persisted parent. Reading an existing admission does not create 
 evidence. Until both stages have a trusted concrete issuer, live composition remains unavailable.
 The command-exclusive wire model handle also requires proof that the engine's public dataset/model
 reference resolves to that exact binding; equality is not inferred from a model name.
+
+## Dedicated successful-document evidence read
+
+The original `current`, `completed`, cached response, reserve and dispatch expiry requirements
+above remain unchanged. A separate `/2` document-only evidence reader returns exact immutable
+Completion references, never provider response bytes or vectors. It requires every admitted
+source envelope exactly once, a durable dispatch claim and succeeded measured usage within its
+original reservation and aggregate budget. Missing, unknown, cancelled, excess or mismatched
+facts reject. This read cannot create reservations, issue leases, change budgets or send requests.
+Its current authority phase may inspect successful evidence after the original admission, internal
+lease and immutable dispatch-parent time windows elapsed; revocation and all current source,
+Human, credential, model, egress and actual qualification checks still apply. Query workloads and
+new or cached provider calls cannot use this phase. The original process qualification remains
+exactly bound and revocable even after a fresh verification qualification has been issued.

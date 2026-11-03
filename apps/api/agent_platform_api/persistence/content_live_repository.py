@@ -12,6 +12,7 @@ from agent_platform_api.content.live_domain import (
     LiveOperation,
     LivePublication,
     LiveQualification,
+    LiveQualificationMaterial,
     OperationKind,
     OperationResult,
 )
@@ -66,6 +67,43 @@ class PostgresLiveContentRepository(PostgresConfiguredProcessingRepository):
                 "AND q.expires_at>clock_timestamp() "
                 "AND NOT EXISTS(SELECT 1 FROM platform_content.live_qualification_revocation r "
                 "WHERE r.qualification_id=q.id)",
+                (identity,),
+            ).fetchone()
+        if row is None:
+            raise ContentError("live_qualification_unavailable")
+        return LiveQualification.model_validate(row[0])
+
+    def existing_document_evidence_qualification(
+        self, generation: UUID, actor: UUID, material: LiveQualificationMaterial
+    ) -> LiveQualification | None:
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                "SELECT q.payload,q.digest,EXISTS(SELECT 1 FROM "
+                "platform_content.live_qualification_revocation r WHERE r.qualification_id=q.id) "
+                "FROM platform_content.live_qualification q "
+                "WHERE q.generation_id=%s AND q.actor_id=%s AND q.payload->'material'=%s "
+                "ORDER BY q.created_at,q.id LIMIT 1",
+                (generation, actor, Jsonb(material.model_dump(mode="json"))),
+            ).fetchone()
+        if row is None:
+            return None
+        result = LiveQualification.model_validate(row[0])
+        if (
+            row[2]
+            or digest(row[0]) != row[1]
+            or result.material != material
+            or result.actor_id != actor
+        ):
+            raise ContentError("live_qualification_unavailable")
+        return self.qualification(result.id)
+
+    def qualification_for_document_evidence(self, identity: UUID) -> LiveQualification:
+        """Original immutable identity for dedicated successful-document verification only."""
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                "SELECT q.payload FROM platform_content.live_qualification q WHERE q.id=%s "
+                "AND q.issued_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM "
+                "platform_content.live_qualification_revocation r WHERE r.qualification_id=q.id)",
                 (identity,),
             ).fetchone()
         if row is None:

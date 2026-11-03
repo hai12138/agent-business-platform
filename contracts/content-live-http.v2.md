@@ -182,3 +182,14 @@ The existing review card and publication dialog display “TEST 安全豁免” 
 findings without a further approval prompt. A published record explicitly labels the acceptance
 as historical. No display implies repaired vulnerabilities, PROD permission or full dependency
 admission; unaccepted legacy content receives no invented acceptance label.
+
+### Retained successful document verification
+
+The existing `verify_process` command may continue after its already-consumed execution window,
+using only exact succeeded document accounting references and current independent authority.
+It issues/reuses a current verification qualification through the existing normal persistence
+service, preserving the original process/parse qualification and all historical rows. Public
+readback is still a bounded GET matched to the same dataset/document mappings; no parsing,
+uploading or provider request is replayed. Actual H fidelity, completion, report and Human source
+confirmation remain required. Capability reads introduce no qualification write. HTTP shapes,
+permissions and schema are unchanged; query execution/cached response expiry rules remain strict.

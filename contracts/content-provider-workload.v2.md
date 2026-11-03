@@ -109,3 +109,21 @@ insert, and adds closed first-measurement provenance guards. Its replacement of 
 changes only provenance acceptance and the explicit H declaration predicate; all other original
 guards remain. Down refuses any acceptance or pre-dispatch history, preserving facts; operational
 rollback disables entry instead. Retained installation and actual execution evidence are separate.
+
+## Successful document verification after execution deadlines
+
+This extension distinguishes retained document evidence from current provider execution/replay.
+Only a complete succeeded document envelope set may enter `document_evidence`. It rechecks the
+original consent, immutable process/claim revision/attempt/fence, original unrevoked processing
+qualification, permanent ownership and current pending/complete state. Revocation, cancellation,
+changed source/configuration/model/credential/egress, or expired engine/network/model/transform/
+readback/tariff/source qualifications still deny. Original budget, admission and lease rows are
+neither extended nor replaced. Their elapsed execution deadlines cannot authorize another send.
+
+The existing explicit VerifyProcess command may issue a new normal LiveQualification for that
+read-only evidence scope. It retains the original consent and expired budget reference verbatim;
+its deterministic expiry is the minimum of current binding, incarnation and exact required
+qualification deadlines, including the existing TEST acceptance deadline. The old qualification
+is preserved and checked for revocation. Repeated verification reuses the exact unrevoked current
+material; an explicitly revoked equivalent qualification cannot be silently reissued. New query
+or document execution continues to require its original unexpired independent consent and budget.

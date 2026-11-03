@@ -68,6 +68,7 @@ from .g_domain import (
     envelope_match_digest,
     security_waiver_for,
 )
+from .g_evidence import successful_document_evidence
 from .g_repository import PostgresWorkloadLedger
 from .g_service import GWorkloadBroker
 from .ports import Phase
@@ -191,6 +192,8 @@ class TrustedWorkloadIssuer:
         ceiling: OperatorCeiling,
         actor: Subject,
         trace: UUID,
+        *,
+        document_evidence: bool = False,
     ) -> tuple[
         QualifiedBinding,
         WorkloadIncarnation,
@@ -203,7 +206,8 @@ class TrustedWorkloadIssuer:
         now = self.repository.now()
         if (
             self.repository.disabled(ceiling.id)
-            or not ceiling.issued_at <= now < ceiling.bounds.expires_at
+            or ceiling.issued_at > now
+            or (not document_evidence and now >= ceiling.bounds.expires_at)
         ):
             raise BrokerError("content_provider_expired")
         current = self.configurations.read(generation.asset_id, generation.id, actor, trace)
@@ -560,20 +564,38 @@ class TrustedWorkloadIssuer:
             return consent.policy
 
     def material(
-        self, consent_id: UUID, generation: ConfiguredGeneration, actor: Subject, trace: UUID
+        self,
+        consent_id: UUID,
+        generation: ConfiguredGeneration,
+        actor: Subject,
+        trace: UUID,
+        *,
+        document_evidence: bool = False,
     ) -> LiveQualificationMaterial:
         with self.repository.transaction():
             consent = self.repository.read(OwnerConsent, consent_id)
-            policy = self.policy(
-                generation,
-                actor,
-                trace,
-                purpose=consent.offer.purpose,
-                command_key=consent.offer.command_key,
-                request_digest=consent.offer.request_digest,
-            )
+            if document_evidence:
+                admission = self.repository.document_admission(consent.id)
+                if (
+                    admission.context.generation_id != generation.id
+                    or admission.context.actor_id != actor.id
+                ):
+                    raise BrokerError("content_provider_denied")
+                self.require(admission, actor, trace, phase="document_evidence")
+                policy = consent.policy
+            else:
+                policy = self.policy(
+                    generation,
+                    actor,
+                    trace,
+                    purpose=consent.offer.purpose,
+                    command_key=consent.offer.command_key,
+                    request_digest=consent.offer.request_digest,
+                )
             ceiling = self.repository.exact(OperatorCeiling, consent.offer.ceiling)
-            binding, incarnation, profile, _, _ = self._current(generation, ceiling, actor, trace)
+            binding, incarnation, profile, _, _ = self._current(
+                generation, ceiling, actor, trace, document_evidence=document_evidence
+            )
             return LiveQualificationMaterial(
                 security_waiver=self.repository.exact(
                     QualificationReceipt, incarnation.qualification
@@ -603,7 +625,7 @@ class TrustedWorkloadIssuer:
                 egress=binding.engine_egress,
                 issued_at=consent.created_at,
                 expires_at=min(
-                    policy.expires_at,
+                    binding.expires_at if document_evidence else policy.expires_at,
                     binding.expires_at,
                     incarnation.expires_at,
                     self._review_deadline(binding, incarnation, ceiling),
@@ -616,11 +638,16 @@ class TrustedWorkloadIssuer:
         if admission.profile != "content-embedding-broker/2":
             raise BrokerError("content_provider_denied")
         consent, binding, manifest, lease = self.repository.link(admission.id)
+        evidence = phase == "document_evidence"
+        if evidence:
+            successful_document_evidence(self.repository, admission, lease.id)
         generation = self.configurations.read(
             admission.context.asset_id, admission.context.generation_id, subject, trace_id
         )
         ceiling = self.repository.exact(OperatorCeiling, consent.offer.ceiling)
-        current, incarnation, _, _, files = self._current(generation, ceiling, subject, trace_id)
+        current, incarnation, _, _, files = self._current(
+            generation, ceiling, subject, trace_id, document_evidence=evidence
+        )
         if (
             current != binding
             or admission.expires_at > self._review_deadline(binding, incarnation, ceiling)
@@ -674,10 +701,13 @@ class TrustedWorkloadIssuer:
             or admission.network_proof != incarnation.network_proof
             or lease.admission_id != admission.id
             or self.repository.revoked(lease.id)
-            or not lease.issued_at <= self.repository.now() < lease.expires_at
+            or lease.issued_at > self.repository.now()
+            or (not evidence and self.repository.now() >= lease.expires_at)
         ):
             raise BrokerError("content_provider_denied")
-        self.repository.parent(admission.context, consent, admitting=False)
+        self.repository.parent(
+            admission.context, consent, admitting=False, document_evidence=evidence
+        )
         for envelope in admission.envelopes:
             key = envelope_match_digest(
                 incarnation.id, binding.wire_model, binding.dimensions, envelope.digest
@@ -946,8 +976,37 @@ class GQualifiedEvidence:
                 self.issuer.content.download(source.file_id, actor, trace)
             consent = self.issuer.repository.exact(OwnerConsent, material.issuer)
             producer = Subject(kind=SubjectKind.HUMAN, id=consent.offer.actor_id)
-            current = self.issuer.material(consent.id, generation, producer, trace)
+            current = self.issuer.material(
+                consent.id,
+                generation,
+                producer,
+                trace,
+                document_evidence=material.expires_at > consent.policy.expires_at,
+            )
             if current != material:
+                raise BrokerError("content_provider_denied")
+            return current
+
+    def read_document_evidence(
+        self,
+        generation: ConfiguredGeneration,
+        actor: Subject,
+        trace: UUID,
+        original: LiveQualificationMaterial,
+    ) -> LiveQualificationMaterial:
+        with self.issuer.repository.transaction():
+            self.issuer.configurations.read(generation.asset_id, generation.id, actor, trace)
+            for source in generation.sources:
+                self.issuer.content.download(source.file_id, actor, trace)
+            consent = self.issuer.repository.exact(OwnerConsent, original.issuer)
+            producer = Subject(kind=SubjectKind.HUMAN, id=consent.offer.actor_id)
+            current = self.issuer.material(
+                consent.id, generation, producer, trace, document_evidence=True
+            )
+            if (
+                current.model_copy(update={"expires_at": original.expires_at}) != original
+                or current.expires_at < original.expires_at
+            ):
                 raise BrokerError("content_provider_denied")
             return current
 
@@ -969,7 +1028,7 @@ class GQualifiedEvidence:
             ):
                 raise BrokerError("content_provider_denied")
             admission = self.issuer.repository.current_admission(context)
-            self.issuer.require(admission, actor, trace, phase="read")
+            self.issuer.require(admission, actor, trace, phase="document_evidence")
             consent, binding, manifest, _ = self.issuer.repository.link(admission.id)
             if (
                 consent.reference() != qualification.material.issuer
@@ -1006,7 +1065,11 @@ class GExecutionGuard:
         from agent_platform_api.content.live_provider import BrokerExecutionGuard
 
         with self.broker.repository.transaction():
-            value = self.broker.current(context, subject=actor, trace_id=trace)
+            value = (
+                self.broker.evidence_admission(context, subject=actor, trace_id=trace)
+                if completed and context.purpose == "document_embedding"
+                else self.broker.current(context, subject=actor, trace_id=trace)
+            )
             BrokerExecutionGuard._match(value, context, generation, qualification, actor)
             consent, binding, manifest, lease = self.broker.workloads.link(value.id)
             if (
@@ -1016,5 +1079,8 @@ class GExecutionGuard:
             ):
                 raise BrokerError("content_provider_denied")
             if completed:
-                self.broker.completed(context, subject=actor, trace_id=trace)
+                if context.purpose == "document_embedding":
+                    self.broker.completion_evidence(context, subject=actor, trace_id=trace)
+                else:
+                    self.broker.completed(context, subject=actor, trace_id=trace)
             return binding.dataset_tenant_model_ref

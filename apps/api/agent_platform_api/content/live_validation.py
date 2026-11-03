@@ -77,10 +77,10 @@ class LiveExactTextValidator:
             raise ContentError("parse_acknowledgement_unavailable")
         context = document_context(generation, parse, actor)
         self.live.provider.require(context, generation, qualification, actor, trace, completed=True)
-        values = self.broker.completed(context, subject=actor, trace_id=trace)
+        values = self.broker.completion_evidence(context, subject=actor, trace_id=trace)
         if not values:
             raise ContentError("live_provider_completion_unavailable")
-        return tuple(value.reference() for value in values)
+        return values
 
     def _sources(
         self, generation: ConfiguredGeneration, actor: Subject, trace: UUID

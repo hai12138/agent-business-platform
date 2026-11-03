@@ -5,9 +5,13 @@ from uuid import UUID
 from fastapi import FastAPI, Request
 from pydantic import SecretStr
 
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.content.configuration import ExactConfigurationReference as Reference
+
 from . import codec
-from .domain import BrokerError, InternalWorkloadLease, canonical, sha
+from .domain import Admission, BrokerError, InternalWorkloadLease, WorkloadContext, canonical, sha
 from .g_domain import envelope_match_digest
+from .g_evidence import successful_document_evidence
 from .g_repository import PostgresWorkloadLedger
 from .http import create_broker_app
 from .ports import CurrentAuthority, EmbeddingTransport, SecretResolver
@@ -38,6 +42,30 @@ class GWorkloadBroker(ContentProviderBroker):
             repository, authority=authority, credentials=credentials, transport=transport
         )
         self.workloads = repository
+
+    def evidence_admission(
+        self, context: WorkloadContext, *, subject: Subject, trace_id: UUID
+    ) -> Admission:
+        with self.repository.transaction():
+            admission = self.repository.current_admission(context)
+            if subject.kind is not SubjectKind.HUMAN or subject.id != context.actor_id:
+                raise BrokerError("content_provider_denied")
+            _, _, _, lease = self.workloads.link(admission.id)
+            if self.repository.revoked(lease.id) or lease.admission_id != admission.id:
+                raise BrokerError("content_provider_denied")
+            successful_document_evidence(self.repository, admission, lease.id)
+            if self.authority is None:
+                raise BrokerError("content_provider_denied")
+            self.authority.require(admission, subject, trace_id, phase="document_evidence")
+            return admission
+
+    def completion_evidence(
+        self, context: WorkloadContext, *, subject: Subject, trace_id: UUID
+    ) -> tuple[Reference, ...]:
+        with self.repository.transaction():
+            admission = self.evidence_admission(context, subject=subject, trace_id=trace_id)
+            _, _, _, lease = self.workloads.link(admission.id)
+            return successful_document_evidence(self.repository, admission, lease.id)
 
     def execute(
         self, token: SecretStr | InternalWorkloadLease, engine: UUID, raw: bytes, trace_id: UUID

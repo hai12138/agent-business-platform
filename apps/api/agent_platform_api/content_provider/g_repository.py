@@ -259,13 +259,34 @@ class PostgresWorkloadLedger(PostgresContentProviderLedger):
             ).fetchone()
         return self.admission(row[0]) if row else None
 
+    def document_admission(self, consent_id: UUID) -> Admission:
+        with platform_connection(self.dsn) as c:
+            rows = c.execute(
+                "SELECT admission_id FROM platform_content_provider.g_admission_link "
+                "WHERE consent_id=%s",
+                (consent_id,),
+            ).fetchall()
+        if len(rows) != 1:
+            raise BrokerError("content_provider_denied")
+        result = self.admission(rows[0][0])
+        if result.context.purpose != "document_embedding":
+            raise BrokerError("content_provider_denied")
+        return result
+
     def parent(
-        self, context: WorkloadContext, consent: OwnerConsent, *, admitting: bool
+        self,
+        context: WorkloadContext,
+        consent: OwnerConsent,
+        *,
+        admitting: bool,
+        document_evidence: bool = False,
     ) -> datetime:
         """Validate original immutable parent. Dispatch uses F current_parent as well."""
 
         from agent_platform_api.content.processing import ProcessingState
 
+        if document_evidence and (admitting or context.purpose != "document_embedding"):
+            raise BrokerError("content_provider_denied")
         with platform_connection(self.dsn) as c:
             if context.command_id is not None:
                 row = c.execute(
@@ -302,7 +323,8 @@ class PostgresWorkloadLedger(PostgresContentProviderLedger):
                     raise BrokerError("content_provider_denied")
                 return consent.policy.expires_at
             process = c.execute(
-                "SELECT q.id FROM platform_content.live_publication_command q JOIN "
+                "SELECT q.id,q.qualification_id FROM "
+                "platform_content.live_publication_command q JOIN "
                 "platform_content.live_publication_claim x ON x.command_id=q.id WHERE "
                 "q.actor_id=%s AND q.asset_id=%s AND q.generation_id=%s AND q.command_key=%s "
                 "AND q.request_digest=%s AND q.operation='process'",
@@ -345,6 +367,70 @@ class PostgresWorkloadLedger(PostgresContentProviderLedger):
                 or not isinstance(state.lease_until, datetime)
             ):
                 raise BrokerError("content_provider_denied")
-            if state.lease_until <= self.now():
+            if document_evidence:
+                from agent_platform_api.content.domain import digest
+                from agent_platform_api.content.live_domain import LiveQualification
+
+                origin_row = c.execute(
+                    "SELECT q.payload,q.digest,EXISTS(SELECT 1 FROM "
+                    "platform_content.live_qualification_revocation r "
+                    "WHERE r.qualification_id=q.id) "
+                    "FROM platform_content.live_processing_admission a JOIN "
+                    "platform_content.live_qualification q ON q.id=a.qualification_id "
+                    "WHERE a.target_id=%s AND a.state_revision=%s",
+                    (context.target_id, context.state_revision),
+                ).fetchone()
+                if origin_row is None or origin_row[2] or digest(origin_row[0]) != origin_row[1]:
+                    raise BrokerError("content_provider_denied")
+                origin = LiveQualification.model_validate(origin_row[0])
+                if (
+                    origin.id != process[0][1]
+                    or origin.actor_id != context.actor_id
+                    or origin.material.issuer != consent.reference()
+                    or origin.material.issued_at > self.now()
+                    or (
+                        origin.material.asset_id,
+                        origin.material.generation_id,
+                        origin.material.source_revision,
+                        origin.material.source_digest,
+                        origin.material.configuration_digest,
+                    )
+                    != (
+                        context.asset_id,
+                        context.generation_id,
+                        context.source_revision,
+                        context.source_digest,
+                        context.configuration_digest,
+                    )
+                ):
+                    raise BrokerError("content_provider_denied")
+                latest_row = c.execute(
+                    "SELECT state FROM platform_content.processing_journal WHERE intent_id=%s "
+                    "ORDER BY state_revision DESC LIMIT 1",
+                    (context.target_id,),
+                ).fetchone()
+                if latest_row is None:
+                    raise BrokerError("content_provider_denied")
+                latest = ProcessingState.model_validate(latest_row[0])
+                if (
+                    latest.state not in ("pending_verification", "complete")
+                    or latest.cancel_requested
+                    or (
+                        latest.generation_id,
+                        latest.asset_id,
+                        latest.source_revision,
+                        latest.attempt_id,
+                        latest.fence,
+                    )
+                    != (
+                        state.generation_id,
+                        state.asset_id,
+                        state.source_revision,
+                        state.attempt_id,
+                        state.fence,
+                    )
+                ):
+                    raise BrokerError("content_provider_denied")
+            elif state.lease_until <= self.now():
                 raise BrokerError("content_provider_expired")
             return state.lease_until

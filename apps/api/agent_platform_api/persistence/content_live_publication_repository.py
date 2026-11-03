@@ -259,7 +259,9 @@ class PostgresPublicationRepository(PostgresLiveCommandRepository):
                 ),
             )
 
-    def processing_qualification(self, target: UUID, revision: int) -> LiveQualification:
+    def processing_qualification(
+        self, target: UUID, revision: int, *, document_evidence: bool = False
+    ) -> LiveQualification:
         with platform_connection(self.dsn) as c:
             row = c.execute(
                 "SELECT qualification_id FROM platform_content.live_processing_admission "
@@ -268,7 +270,11 @@ class PostgresPublicationRepository(PostgresLiveCommandRepository):
             ).fetchone()
         if row is None:
             raise ContentError("live_qualification_unavailable")
-        return self.qualification(row[0])
+        return (
+            self.qualification_for_document_evidence(row[0])
+            if document_evidence
+            else self.qualification(row[0])
+        )
 
     def publication_report(self, publication: UUID) -> tuple[UUID, str] | None:
         with platform_connection(self.dsn) as c:

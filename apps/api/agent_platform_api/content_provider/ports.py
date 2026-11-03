@@ -12,7 +12,7 @@ from agent_platform_api.authorization.domain import Subject
 
 from .domain import Admission, BudgetPolicy, Completion, Lease, Reservation, WorkloadContext
 
-Phase = Literal["admit", "reserve", "dispatch", "read"]
+Phase = Literal["admit", "reserve", "dispatch", "read", "document_evidence"]
 
 
 class CurrentAuthority(Protocol):

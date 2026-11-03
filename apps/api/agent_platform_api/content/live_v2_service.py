@@ -245,10 +245,12 @@ class LiveV2Service(LivePublicationService):
                 state = self.state(record.id)
                 if state is None or state.state != "pending_verification":
                     raise ContentError("live_verification_not_pending")
-                qualification = self.repository.processing_qualification(
-                    state.intent_id, state.state_revision
+                original = self.repository.processing_qualification(
+                    state.intent_id, state.state_revision, document_evidence=True
                 )
-                self.live._qualify(record, qualification.id, actor, trace)
+                qualification = self.live.issue_document_evidence_qualification(
+                    record, original, actor, trace
+                )
             value = PublicationCommand(
                 id=uuid4(),
                 asset_id=asset,

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from pydantic import SecretStr
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.content.configuration import ExactConfigurationReference as Reference
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 from . import codec
@@ -81,6 +82,15 @@ class ContentProviderBroker:
             ):
                 raise BrokerError("content_provider_unknown")
             return tuple(r for r in results if r is not None)
+
+    def completion_evidence(
+        self, context: WorkloadContext, *, subject: Subject, trace_id: UUID
+    ) -> tuple[Reference, ...]:
+        """The default /1 reader retains all original completion-expiry checks."""
+        return tuple(
+            value.reference()
+            for value in self.completed(context, subject=subject, trace_id=trace_id)
+        )
 
     def issue_lease(
         self, admission_id: UUID, actor: Subject, trace_id: UUID, *, seconds: int = 300

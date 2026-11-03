@@ -237,6 +237,52 @@ class LiveRc2Service:
             raise ContentError("live_qualification_changed")
         return qualification
 
+    def issue_document_evidence_qualification(
+        self, record: ConfiguredGeneration, original: LiveQualification, actor: Subject, trace: UUID
+    ) -> LiveQualification:
+        reader = getattr(self.evidence, "read_document_evidence", None)
+        if reader is None:
+            return self._qualify(record, original.id, actor, trace)
+        self._authorize(record.asset_id, record.id, actor, trace)
+        retained = self.repository.qualification_for_document_evidence(original.id)
+        if retained != original or original.actor_id != actor.id:
+            raise ContentError("live_qualification_changed")
+        material = self._validate_material(record, reader(record, actor, trace, original.material))
+        existing = self.repository.existing_document_evidence_qualification(
+            record.id, actor.id, material
+        )
+        if existing is not None:
+            return existing
+        return self.repository.save_qualification(
+            LiveQualification(
+                id=uuid4(),
+                material=material,
+                actor_id=actor.id,
+                trace_id=trace,
+                created_at=self.repository.clock(),
+            )
+        )
+
+    def document_evidence_origin(
+        self,
+        record: ConfiguredGeneration,
+        original: LiveQualification,
+        current: LiveQualification,
+        actor: Subject,
+        trace: UUID,
+    ) -> None:
+        retained = self.repository.qualification_for_document_evidence(original.id)
+        reader = getattr(self.evidence, "read_document_evidence", None)
+        if (
+            reader is None
+            or retained != original
+            or original.actor_id != actor.id
+            or current.actor_id != actor.id
+            or reader(record, actor, trace, original.material) != current.material
+        ):
+            raise ContentError("live_qualification_changed")
+        self._qualify(record, current.id, actor, trace)
+
     def register(
         self, asset: UUID, generation: UUID, actor: Subject, trace: UUID, key: UUID
     ) -> ProcessingState:

@@ -2190,3 +2190,89 @@ original/current/restored guard body SHA
 All 20 protected dirty paths remained byte-identical. Actual retained installation, source sync,
 real TLS/rc2/provider execution, source coverage publication and browser revalidation remain
 pending and are not inferred from these tests.
+
+
+# 2026-11-02 当前 TEST rc2 接入追加记录（当日收尾状态）
+
+本段记录当日收尾事实，不改写前次记录。依据为本轮私有回执与本地提交；没有重新调用服务或读取凭据。分支为 `codex/workorder-publish-20261031`。同一知识 K 修订3、generation `1417d686-acf8-4d4c-b0bf-de341a742bf7` 继续当前 TEST 路径。K@3 尚未正式发布，同 Agent 的 K3 后继验收尚未完成。
+
+## 已安装的修复与保留边界
+
+- `bdb439a465a402f576f3e9597eeb7f86329439ea` 实现有限 TEST 安全接受及首次执行前声明。当前库实际 `EXACT_TEST_INCREMENT_INSTALLED`、`committed=true`；只更新五函数、六 BEFORE INSERT trigger、一 CHECK。219 表数据/序列与17类非目标对象相等，原四份 proposal 保持。原68条安全发现仍 OPEN，未宣称已修复、未把整体 GATE-DEP-01 写为 PASS。此处未再次做备份恢复验证。
+- `873ff3a57b4c6e236fe697c24dc20cb2d991082f` 修正合法受控中文 provider 名的 ASCII 误拒，以及双目的地共用完整相同 egress ref 的误拒；每个目的地的授权和其余证明仍独立校验。120项定向测试通过（12新例）。
+- `84f432fd3581e81533f05b464b3832b21073218c` 只读恢复原入场失败：原命令 `cf3d0635-4afe-4f5f-bdd7-737267847da9` 的存储仍为 pending_verification/live_dispatch_unknown/null；精确无持久入场事实成立时有效读取为 blocked。原行摘要保持，不重放命令。88项定向测试通过（36新例）。上述五生产路径已同步当前服务，运行候选其余1023路径、BPP转发、旧未知请求和ledger保持。
+- `815d28e78de77179866a5853d38e1793633fdcf6` 修正对应单函数 SQL 的 CASE 括号。当前库回滚验证6项正负案例通过、0提交，219表/17类对象不变；随后一次安装为 `EXACT_SHARED_EGRESS_INSTALLED`、`committed=true`，仅目标函数变化，其他对象及数据/序列相等。没有重建环境、恢复卷或重放历史命令。
+
+原 metadata_command_failed、projection_bounds、DDL编译失败以及只读诊断的失败均保留；修正后的成功不覆盖它们。各组测试有重叠，不累计为全仓总数。
+
+## 两次真实文档调用与当前卡点
+
+原未使用 ceiling 过期且该 generation 七类入场/外发事实全0后，12:42:10.852369Z 正常一次签发 document/query 两份 ceiling，共同到期12:57:10.852369Z；仍为2+1请求和2+1分，旧 ceiling 与历史 consent 保留。后续 owner 正常确认后，处理命令 `1fa2ce3d-39df-42a2-acb2-99ce1764a7b8` 完成。
+
+实际 admission `da26f0d6-abbf-4d2b-9eb8-f50e7a719020` 下两次 document_embedding 均已单次 dispatch 并 succeeded：标题3 tokens、正文29 tokens；平台账本分别结算1分，合计32 tokens、两次、CNY0.02。此为账本记账，不冒充供应商账单结算。剩余仅一次 query、最多CNY0.01；不能重置已用文档预算或重新解析以重复付费。
+
+实际 dataset `6538d27444c64dfb935d7c9617536dc3`、document `c8586ddfc7e74d80b987aeaa4029fb05` 的精确只读回读为 HTTP200/code0、1片段、114 UTF-8 bytes、COMPLETED/progress1.0；原116字节文件不变。片段文本摘要为 `d621eb713e351f3e5cf45354cf9c5435aa294ac445f734fbc4f3089944a8ad4b`。首次 VerifyProcess `877d2ec6-aa53-4557-ac20-69ca3bc13d13` 因 `_index`/`doc_type_kwd` 元数据被严格 codec 误拒，实际 blocked/live_response_unverified。此观察尚不能替代平台 source validation、H映射、报告或发布通过。
+
+只读观察器回执的 model_calls=0 仅表示观察器自身没有模型调用；不能抹去 ledger 中已发生的两次真实调用。
+
+## 已提交但尚待部署的 codec 修复
+
+- `1bf48463a3313e95ee277da4fb779c2445df9f34` 接受固定 rc2 文本回读的精确元数据形态，仍拒绝正文增强或错来源。156项定向测试通过（27新例），Ruff、单生产文件严格 mypy、baseline/diff通过。
+- `bd813905e96a9b93ed6c5b227e3b0ffdccc9ed22` 同步固定 rc2 retrieval 返回的有限元数据兼容；136项定向测试通过（27新例），Ruff、单生产文件严格 mypy、baseline/diff通过。尚未实际调用唯一剩余 query，不能把静态契约对照写成真实检索通过。
+
+## 尚未应用的证据阶段修复
+
+元数据修复期间，原5分钟执行租约于12:47:40Z、15分钟消费资格于12:57:10.852369Z过期。私有补丁将历史成功文档证据与新模型消费分开：只读精确原 dispatch/completion/usage，引入既有 VerifyProcess 派生核验资格；新资格保留原 issuer/预算引用，期限来自仍有效 binding/incarnation/精确资格，不新增或续期模型消费。原资格的缺失、撤销及错 actor/source/configuration 持续阻断，query/new dispatch/原 cached response 的到期拒绝规则不变。
+
+完整补丁为17路径（12生产、2测试、3契约），无SQL/schema/新HTTP/权限。私有源码206测试通过（30新例）、Ruff及12个修改文件 focused严格mypy通过；原执行守卫AST逐项相同。完整传递mypy另有4个未改文件9条已有错误，未宣称全仓类型检查通过。新增文件Git打包格式修正后，目标树 `git apply --check` 通过，17候选字节不变。
+
+首次生产应用被自动审批拒绝，实际未执行；本稿时点具体补丁批准仍待答复。私有候选未应用到工作树或运行副本，未因此再调用模型。下一步是批准后应用精确补丁、统一当前API同步，再用浏览器核验原已成功处理、唯一剩余查询、K@3报告与发布及同Agent后继；不重做已通过业务或原已完成工单。
+
+## 验证与剩余限制
+
+本轮没有重新运行全部仓库、全部独立套件或人工视觉。元数据/证据阶段修复尚未完成当前服务浏览器复验；K@3 source validation、coverage report、human acceptance、publication 与新 Agent 自然语言链均未据此完成。原68 OPEN、安全TEST接受、暂停的localhost独立生命周期套件、历史S FAIL及运行副本tsc既有9项FAIL保持原记录；不将局部通过合并为K01/GATE整体完成。
+
+下表为私有证据根下的相对文件名及实际SHA256；不包含凭据、机器绝对路径、归档正文或原始响应正文。
+
+| 私有证据相对路径 | SHA256 |
+| --- | --- |
+| `rc2-test-security-waiver-review-20261102/install-current-prepared/install-outcome.json` | `31ce8e7d9e7e945424f2cf01539570036d9d072d733ad58af66f404fee366cec` |
+| `rc2-formal-current-prepared-20261102/provider-egress-fix/rollback-r2/rollback-outcome.json` | `95e602fcf0b91c2d7e9a1ed39ac28aab0dff315dee6ae72cb689d4989afe9de1` |
+| `rc2-formal-current-prepared-20261102/provider-egress-fix/install-current-prepared/install-outcome.json` | `d9823c6f9cdbb17d67613d8840ae056f0db922564c608a0fddd9ff7606d948a9` |
+| `rc2-formal-current-prepared-20261102/first-process-fix-reload/execution-once/outcome.json` | `9a11f6bf5caa316a9a475a39a5f5d1bee9a9b644242a2c43c3dd3b08f83c7b64` |
+| `rc2-formal-current-prepared-20261102/original-process-readonly-once/outcome.json` | `e334efd126320104fa9150b400913da0e1b43b6e8d32ad8ddda4b56ec5b99d3e` |
+| `rc2-formal-current-prepared-20261102/expired-ceiling-extension/execution-once/outcome.json` | `1826570685353dbeda38098cd6d25072348762ecc03af10416ab5ccae856f9fb` |
+| `rc2-formal-current-prepared-20261102/generation-outcome-read-24513efb4dbe4acd87cb77cce7fc0fb5.json` | `db13cf68ed9183c5399ec27d007b8627fa581d3c36155f4c43e80957285dfc78` |
+| `rc2-formal-current-prepared-20261102/exact-readback-diagnostic-0f2d59d18e1343d7a082dbb08870e81b.json` | `99771cab4eb84f43cea1fd4dda985fa9efc7df9d81eafa3251eb3122a9e45c47` |
+| `rc2-readback-metadata-fix-20261102/manifest.json` | `15033e0e64e3a8497ef4d1ea116889c47a26f5fa9fc21ee0dce126a86d53d887` |
+| `rc2-readback-metadata-fix-20261102/validation.json` | `bad35b0f4f99187991c3f5907939ff676544317cd1a78c459220f2a5fd0770fb` |
+| `rc2-readback-metadata-fix-20261102/retrieval-manifest.json` | `5cb72bf4dc69f01c8c07e02d4f5ab7063257c5023988ad494011d2fa96081388` |
+| `rc2-readback-metadata-fix-20261102/retrieval-validation.json` | `34e42c67241d1b500c3adf5dc556d79938bd3dedadabfc85ba61624c33398b1d` |
+| `rc2-formal-current-prepared-20261102/document-evidence-review/manifest.json` | `182a9ee04fab80b527f2d5570801a4e162b3aa0aeae5923fe317e7f920d632ce` |
+| `rc2-formal-current-prepared-20261102/document-evidence-review/document-evidence.patch` | `b2cfaff6b07bffc5dea9518b507207b807fab027e50cb4fb37aa6e818ac60ff7` |
+| `rc2-formal-current-prepared-20261102/document-evidence-review/private-final.xml` | `3ed74cf1445edc6e6e8c44873087d7c95c0f1cf56131b9eb262aaa34e2ece5c6` |
+| `rc2-formal-current-prepared-20261102/document-evidence-review/unchanged-execution-guards.json` | `fbe43675423102c881a1928932698d494f2642975e00148b2c104cb97d6459ad` |
+
+
+## 2026-11-03 — continued exact historical-document verification repair
+
+After the concrete 17-path review and current-service compatibility-window questions, the Human
+asked to continue. This continuation applies that reviewed document-evidence patch unchanged;
+it does not authorize a wider expiry bypass or reset spent embedding budgets. The source patch
+SHA is `b2cfaff6b07bffc5dea9518b507207b807fab027e50cb4fb37aa6e818ac60ff7`;
+the reviewed manifest is `182a9ee04fab80b527f2d5570801a4e162b3aa0aeae5923fe317e7f920d632ce`.
+All 17 after hashes match and all 20 protected modified paths remain byte-identical. No SQL,
+permission, HTTP DTO or endpoint change is included.
+
+The applied worktree passed the same 206 focused tests, 0 failures/errors/skips. XML SHA: `a65f68b729605145e25633998df15ae89bf43036d134b464988342286eb39c84`.
+The prior private tests and independent review remain evidence, not a substitute for real reload
+and browser verification. This source checkpoint does not itself publish K@3 or enable a new Agent.
+
+Fresh current-database READ ONLY observation at 2026-11-03 01:47:25 UTC confirms the two original
+succeeded document requests and their exact 32 tokens/two-minor-unit accounting remain, no query
+has entered, and processing remains pending verification. Receipt SHA:
+`f30d5f4e3f13eb20352dd76ba0741c4ed97d384991cbd9eda04e8dc8c55a5ec9`.
+The original workload incarnation, binding and qualification deadline was 2026-11-02 19:16:53 UTC
+and is now expired. The new historical completion path intentionally retains that independent
+current qualification requirement. No existing qualification is rewritten or clock changed;
+retained-window continuation requires separate current evidence and a supported contract.

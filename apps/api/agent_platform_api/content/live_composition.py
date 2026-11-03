@@ -262,10 +262,12 @@ class _CommittedCurrent:
             and not state.cancel_requested
             and state.attempt_id is not None
             and state.fence is not None
-            and self.repository.processing_qualification(state.intent_id, state.state_revision)
-            == qualification
         )
         if isinstance(body, ProcessLive):
+            _require(
+                self.repository.processing_qualification(state.intent_id, state.state_revision)
+                == qualification
+            )
             _require(
                 value.request_digest == LiveV2Service.process_digest(value.asset_id, body)
                 and (
@@ -287,6 +289,13 @@ class _CommittedCurrent:
                 and consent.offer.purpose == "document_embedding"
                 and state.state == "pending_verification"
             )
+            original = self.repository.processing_qualification(
+                state.intent_id, state.state_revision, document_evidence=True
+            )
+            if original != qualification:
+                self.live.document_evidence_origin(
+                    record, original, qualification, actor, value.trace_id
+                )
             self._readback(wire, qualification, value, actor, record, state)
 
     def _write(
@@ -375,7 +384,14 @@ class _CommittedCurrent:
         )
         _require(parse is not None)
         assert parse is not None
-        self._operation(parse, qualification, actor, record, state)
+        original = qualification
+        if parse.qualification != qualification.reference():
+            original = self.repository.qualification_for_document_evidence(parse.qualification.id)
+            _require(original.reference() == parse.qualification)
+            self.live.document_evidence_origin(
+                record, original, qualification, actor, value.trace_id
+            )
+        self._operation(parse, original, actor, record, state)
         result = self.repository.operation_result(parse.id)
         _require(
             parse.kind == "parse_documents"
