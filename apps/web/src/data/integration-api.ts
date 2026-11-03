@@ -16,6 +16,14 @@ export interface CapabilityTestReceipt {
 /** Platform-owned catalog; versioned view keys are not platform resource identifiers. */
 export class IntegrationRepository {
  constructor(private readonly http:Transport) {}
+ async bindings(sourceId:string):Promise<Record<string,unknown>[]> {
+  const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/bindings');if(!Array.isArray(rows))throw invalid();
+  const keys=new Set<string>();
+  return rows.map(value=>{const row=object(value),key=platformId(row.id)+'@'+positive(row.revision);
+   if(row.source_id!==sourceId||row.environment!=='TEST'||typeof row.enabled!=='boolean'||keys.has(key))throw invalid();
+   choice(row.kind,['rest','postgresql','event']);keys.add(key);return row;
+  });
+ }
  async discoveryBindings(sourceId:string):Promise<DiscoveryBinding[]>{
   const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/bindings');if(!Array.isArray(rows))throw invalid();
   const latest=new Map<string,Record<string,unknown>>();

@@ -21,10 +21,18 @@ function Receipt({value,complete}:{value:ConfigurationReceipt;complete:boolean})
  </Alert>;
 }
 
+function connectionFields(api:boolean,source?:RecordModel,binding?:Record<string,unknown>):Record<string,string>{
+ const fields:Record<string,string>={kind:api?'rest':'postgresql',environment:'TEST',...(source?{name:source.name}:{}),...(api?{configure_binding:binding?'true':'false'}:{})};
+ if(binding)for(const key of api?['origin','path','method','authentication','credential_ref','approved_addresses']:['host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns']){
+  const value=binding[key];fields[key]=Array.isArray(value)?value.join(','):value==null?'':String(value);
+ }
+ return fields;
+}
+
 /** CR-S4-002: bounded fields in the existing I02/I04 modal, no backend contract extension. */
-export function RealConnectionDialog({type,onClose,onSaved}:{type:string;onClose:()=>void;onSaved:(source:RecordModel)=>void}){
+export function RealConnectionDialog({type,onClose,onSaved,source,binding}:{type:string;onClose:()=>void;onSaved:(source:RecordModel)=>void;source?:RecordModel;binding?:Record<string,unknown>}){
  const api=type==='REST API';
- const [fields,setFields]=useState<Record<string,string>>(()=>({kind:api?'rest':'postgresql',environment:'TEST',...(api?{configure_binding:'false'}:{})}));
+ const [fields,setFields]=useState<Record<string,string>>(()=>connectionFields(api,source,binding));
  const [document,setDocument]=useState(''),[filename,setFilename]=useState(''),[candidates,setCandidates]=useState<Candidate[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[intent,setIntent]=useState<ConfigurationIntent|null>(null),[receipt,setReceipt]=useState<ConfigurationReceipt|null>(null),[complete,setComplete]=useState(false);
  const locked=busy||intent!==null,change=(key:string,value:string)=>setFields(current=>({...current,[key]:value}));
@@ -32,20 +40,20 @@ export function RealConnectionDialog({type,onClose,onSaved}:{type:string;onClose
  const close=()=>{if(receipt?.source)onSaved(receipt.source);onClose();};
  async function save(){
   if(locked)return;setBusy(true);setError('');let current:ConfigurationIntent|undefined;
-  try{current=integrationConfiguration.sourceIntent(fields,document);setIntent(current);const result=await current.confirm();setReceipt(result);setComplete(true);}
+  try{current=source?integrationConfiguration.sourceIntent(fields,document,source,binding):integrationConfiguration.sourceIntent(fields,document);setIntent(current);const result=await current.confirm();setReceipt(result);setComplete(true);}
   catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}
   finally{setBusy(false);}
  }
- return <Modal open title={api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy}>
-  <p className="muted">仅限测试环境。</p>
+ return <Modal open title={source?(api?'编辑 API 接口':'编辑数据库配置'):api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy}>
+  <p className="muted">{source?'保存为新配置修订，已发布业务保持原绑定。':'仅限测试环境。'}</p>
   <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
    <div className="resource-form">
-    <ConfigurationField name="name" label="数据源名称" {...shared}/>
+    <ConfigurationField name="name" label="数据源名称" {...shared} locked={locked||!!source}/>
     <Field label={api?'连接类型':'数据库类型'}><Input readOnly value={api?'REST API':'PostgreSQL'}/></Field>
     <Field label="运行环境"><Input aria-label="运行环境" readOnly value="测试环境"/></Field>
    </div>
    {api?<>
-    <Field label="OpenAPI JSON / YAML 文档" required hint="本地解析，不访问远程引用；只上传脱敏测试文档。"><Input aria-label="OpenAPI JSON / YAML 文档" type="file" required disabled={locked} accept=".json,.yaml,.yml" onChange={async event=>{const file=event.target.files?.[0];setDocument('');setFilename('');setCandidates([]);if(!file)return;setBusy(true);setError('');try{const parsed=await readApiDocumentFile(file);setDocument(parsed.text);setFilename(file.name);setCandidates(parsed.candidates);}catch(reason){setError(message(reason));}finally{setBusy(false);}}}/></Field>
+    <Field label="OpenAPI JSON / YAML 文档" required={!source} hint="本地解析，不访问远程引用；只上传脱敏测试文档。"><Input aria-label="OpenAPI JSON / YAML 文档" type="file" required={!source} disabled={locked} accept=".json,.yaml,.yml" onChange={async event=>{const file=event.target.files?.[0];setDocument('');setFilename('');setCandidates([]);if(!file)return;setBusy(true);setError('');try{const parsed=await readApiDocumentFile(file);setDocument(parsed.text);setFilename(file.name);setCandidates(parsed.candidates);}catch(reason){setError(message(reason));}finally{setBusy(false);}}}/></Field>
     {filename&&<><div className="resource-note"><strong>{filename} · OpenAPI 文档</strong><p>以下是本地解析候选，不是已登记或已验证能力。</p></div><Table rows={candidates} rowKey={row=>row.name} columns={[{key:'name',title:'能力名称',render:row=>row.name},{key:'kind',title:'接口 / 类型',render:row=>(row.endpoint??'待确认')+' · '+resourceDisplay(row.kind)},{key:'state',title:'状态',render:()=> '待提交发现'}]}/></>}
     <Checkbox label="同时保存明确审核的 REST 绑定" checked={fields.configure_binding==='true'} disabled={locked} onChange={event=>setFields((current):Record<string,string>=>event.target.checked?{...current,configure_binding:'true'}:{name:current.name,kind:'rest',environment:'TEST',configure_binding:'false'})}/>
     {fields.configure_binding==='true'&&<div className="resource-form">
@@ -64,7 +72,7 @@ export function RealConnectionDialog({type,onClose,onSaved}:{type:string;onClose
    </div>}
    <Alert tone="amber">配置数据源连接；数据库默认只读。</Alert>
    {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
-   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||api&&!document}>{api?'保存候选能力':'保存数据源'}</Button></footer>
+   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||api&&!document&&(!source||fields.configure_binding!=='true')}>{source?'保存配置':api?'保存候选能力':'保存数据源'}</Button></footer>
   </form>
  </Modal>;
 }

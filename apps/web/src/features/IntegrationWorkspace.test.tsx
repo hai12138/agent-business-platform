@@ -17,6 +17,7 @@ vi.mock('react',async original=>{
  }};
 });
 vi.mock('../data/hooks',()=>({useRecords:(module:Module)=>({rows:h.rows[module]??[],loading:false,error:'',reload:vi.fn()})}));
+vi.mock('../ui/router',async original=>({...await original<typeof import('../ui/router')>(),useLocation:()=>'/resources/data-sources'+window.location.search}));
 function record(module:Module,id:string,fields:RecordModel['fields']={},status='Draft'):RecordModel{return {module,id,name:'Custom '+id,description:'Original description',status,revision:2,updatedAt:'2026-10-18T00:00:00Z',source:'mock',fields,links:[]};}
 function capture(render:()=>ReactElement){h.capture=true;h.cursor=0;try{return render();}finally{h.capture=false;}}
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...['children','footer','actions'].flatMap(key=>elements(child.props[key] as ReactNode))]:[]);}

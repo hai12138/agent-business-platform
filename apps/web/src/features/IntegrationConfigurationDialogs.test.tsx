@@ -36,6 +36,18 @@ let cleanups:(()=>void)[]=[];
 beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.rows={};h.errors={};h.reload.mockReset();h.readFile.mockReset();});
 afterEach(()=>{cleanups.forEach(cleanup=>cleanup());cleanups=[];vi.restoreAllMocks();});
 
+it('prefills the selected API binding and saves its exact identity without requiring a new document',async()=>{
+ const api={...source,fields:{kind:'rest',type:'REST API'}},configuration={id:'binding-1',revision:4,origin:'https://example.invalid',path:'/old',method:'GET',authentication:'none',approved_addresses:['192.0.2.1']};
+ const confirm=vi.fn().mockResolvedValue({source:api,binding:{...configuration,revision:5}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent);
+ const view=()=>render(()=>RealConnectionDialog({type:'REST API',source:api,binding:configuration,onClose:vi.fn(),onSaved:vi.fn()}));let node=view();
+ expect(renderToStaticMarkup(node)).toContain('编辑 API 接口');
+ expect(elements(node).find(e=>e.props.name==='name')?.props.locked).toBe(true);
+ expect(elements(node).find(e=>e.type===Input&&e.props.type==='file')?.props.required).toBe(false);
+ field(node,'path','/new');node=view();expect(button(node,'保存配置').props.disabled).toBe(false);submit(node);await flush();
+ expect(intent).toHaveBeenCalledWith(expect.objectContaining({name:api.name,path:'/new',origin:'https://example.invalid',configure_binding:'true'}),'',api,configuration);
+ expect(button(view(),'保存配置').props.disabled).toBe(true);
+});
+
 it('localizes database guidance and environment without changing the original configuration fields',async()=>{
  const confirm=vi.fn().mockResolvedValue({source,binding:{id:binding.id,revision:4}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn(),onClose=vi.fn();
  const view=()=>render(()=>RealConnectionDialog({type:'PostgreSQL',onSaved,onClose}));

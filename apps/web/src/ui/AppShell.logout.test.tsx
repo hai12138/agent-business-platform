@@ -78,6 +78,15 @@ it('exits through native logout without depending on preview storage',()=>{
   h.preview.mockImplementation(()=>{throw Error('preview storage unavailable');});h.begin.mockImplementation(()=>{});
   exit();expect(h.preview).not.toHaveBeenCalled();expect(h.begin).toHaveBeenCalledOnce();expect(window.location.replace).not.toHaveBeenCalled();
 });
+it('exposes source and API configuration through the resource submenu with a single current selection',()=>{
+ h.location='/resources/data-sources?type=rest';render();
+ const menu=elements(h.tree).find(node=>node.props['aria-label']==='资源中心菜单')!;
+ const links=elements(menu).filter(node=>node.props.href);
+ expect(links.find(node=>node.props.href==='/resources/data-sources')?.props.children).toBe('数据源');
+ expect(links.filter(node=>node.props['aria-current']==='page').map(node=>node.props.children)).toEqual(['API 接口']);
+ h.location='/resources/data-sources/source-1';render();
+ expect(elements(h.tree).filter(node=>node.props['aria-current']==='page').map(node=>node.props.children)).toEqual(['数据源']);
+});
 it('leaves failed provider initiation at a local logout state without claiming completion',()=>{
   h.begin.mockImplementation(()=>{throw Error('private error');});exit();
   expect(h.navigate).toHaveBeenCalledWith('/login?reason=logout',true);expect(window.location.replace).not.toHaveBeenCalled();

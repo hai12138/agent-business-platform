@@ -9,6 +9,44 @@ const credentialId='a4400000-0000-4000-8000-000000000012';
 const source={id:sourceId,name:'Explicit metadata source',kind:'postgresql',enabled:true,revision:1,updated_at:'2026-09-23T00:00:00Z'};
 const database={name:source.name,kind:'postgresql',host:'db.example.invalid',port:'5432',database:'external_fixture',username:'metadata_reader',credential_ref:credentialId,approved_addresses:'192.0.2.10',schema_name:'catalog',table_name:'records',columns:'id,name',environment:'TEST'};
 
+it.each(['postgresql','rest'])('edits %s under the same source and binding, retaining pinned mapping and request configuration',async kind=>{
+ const binding={id:credentialId,revision:3,source_id:sourceId,environment:'TEST',kind,enabled:true,...(kind==='postgresql'?{operation:'select',row_limit:12,filters:[]}:{request_mapping:{fields:[]}}),response_mapping:{fields:[{source:['id'],target:'id',required:true,transform:'identity'}]}};
+ const writes:{path:string;body:Record<string,unknown>}[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  const path=String(input);if(init?.body){const body=JSON.parse(String(init.body));writes.push({path,body});return Response.json(body);}
+  return Response.json(path.endsWith('/bindings')?[binding]:{...source,kind});
+ }),'mock',{'data-sources':'api',capabilities:'api'});
+ const record=await platform.get('data-sources',sourceId);
+ const fields:Record<string,string>=kind==='postgresql'?{...database,host:'new.example.invalid'}:{name:source.name,kind,environment:'TEST',configure_binding:'true',origin:'https://new.example.invalid',path:'/changed',method:'GET',authentication:'none',approved_addresses:'192.0.2.11'};
+ const intent=new IntegrationConfigurationService(platform).sourceIntent(fields,'',record,binding);
+ await Promise.all([intent.confirm(),intent.confirm()]);
+ expect(writes).toHaveLength(1);expect(writes[0].path).toBe('/api/v1/data-sources/'+sourceId+'/bindings');
+ expect(writes[0].body).toMatchObject({...binding,revision:4,...(kind==='rest'?{path:'/changed',origin:'https://new.example.invalid'}:{host:'new.example.invalid'})});
+ expect(intent.snapshot().source?.id).toBe(sourceId);expect(intent.snapshot().discovery).toBeUndefined();
+ expect(binding.revision).toBe(3);
+});
+
+it.each(['stale','disabled','denied','lost'])('does not recreate sources or repeat writes after %s edit failure',async failure=>{
+ const binding={id:credentialId,revision:1,source_id:sourceId,environment:'TEST',kind:'postgresql',operation:'select',enabled:true};let writes=0;
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  if(init?.body){writes++;if(failure==='lost')throw new TypeError('lost');return Response.json({detail:'forbidden'},{status:403});}
+  return Response.json(String(input).endsWith('/bindings')?[binding,...(failure==='stale'?[{...binding,revision:2}]:failure==='disabled'?[{...binding,revision:2,enabled:false}]:[])]:source);
+ }),'mock',{'data-sources':'api'});
+ const record=await platform.get('data-sources',sourceId),intent=new IntegrationConfigurationService(platform).sourceIntent(database,'',record,binding);
+ await expect(intent.confirm()).rejects.toThrow();await expect(intent.confirm()).rejects.toThrow();
+ expect(writes).toBe(['denied','lost'].includes(failure)?1:0);expect(intent.snapshot().binding).toBeUndefined();
+});
+
+it('adds an initial connection to an existing API without creating another source',async()=>{
+ const writes:string[]=[];
+ const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async(input,init)=>{
+  if(init?.body){writes.push(String(input));return Response.json(JSON.parse(String(init.body)));}return Response.json({...source,kind:'rest'});
+ }),'mock',{'data-sources':'api'});
+ const record=await platform.get('data-sources',sourceId);
+ await new IntegrationConfigurationService(platform).sourceIntent({name:source.name,kind:'rest',environment:'TEST',configure_binding:'true',origin:'https://api.example.invalid',path:'/lookup',method:'GET',authentication:'none',approved_addresses:'192.0.2.10'},'',record).confirm();
+ expect(writes).toEqual(['/api/v1/data-sources/'+sourceId+'/bindings']);
+});
+
 it('reports Chinese configuration diagnostics without admitting production or unused bindings',()=>{
  const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
  const service=new IntegrationConfigurationService(platform),fields={name:'Untranslated source',kind:'rest',environment:'TEST',configure_binding:'true',origin:'not-a-url',path:'/lookup'};

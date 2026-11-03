@@ -1,5 +1,14 @@
 # Project Status
 
+## Independent resource configuration — 2026-11-03
+
+**PASS_WITH_LIMITATIONS**: Resource Center now exposes data-source/API menu entries and an
+existing-source TEST connection editor. Current-service browser creation, revision 2 persistence,
+reload, API filtering, selected-source links and desktop/390px layouts passed. Full Web tests:
+4,060 passed; lint/typecheck/build and scoped F9 observation passed. No backend/schema/permission
+change. Source name/kind remain immutable; external connectivity and Human visual acceptance are
+not claimed. See the [resource configuration record](tasks/RESOURCE-CENTER-CONFIG-20261103.md).
+
 ## Designer history scrolling — 2026-11-03
 
 **PASS_WITH_LIMITATIONS**: left-side change history is bounded at 320px with internal scrolling;

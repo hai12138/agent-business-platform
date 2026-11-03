@@ -30,29 +30,48 @@ export class IntegrationConfigurationService {
    receipts.capability=await this.data.http.integrations.detect(sourceId,name,'Event');
   });
  }
- sourceIntent(fields:Record<string,string>,documentText?:string):ConfigurationIntent{
+ sourceIntent(fields:Record<string,string>,documentText?:string,source?:RecordModel,binding?:Record<string,unknown>):ConfigurationIntent{
   if(this.data.modeFor('data-sources')!=='api')throw new DataError('validation','真实配置需要 API 数据源模式');
   const name=required(fields.name,'数据源名称',160),kind=fields.kind;
+  if(binding&&!source)throw new DataError('validation','配置修订缺少所属数据源');
+  if(source&&(source.source!=='api'||source.module!=='data-sources'||source.status!=='enabled'||source.name!==name||source.fields.kind!==kind))throw new DataError('conflict','数据源已停用或名称、类型不匹配，请重新读取');
+  if(binding&&(binding.source_id!==source?.id||binding.kind!==kind||binding.environment!=='TEST'||binding.enabled!==true||(kind==='postgresql'&&binding.operation!=='select')))throw new DataError('unsupported','当前绑定不支持此配置编辑');
+  const saveBinding=async(receipts:ConfigurationReceipt,configuration:Record<string,unknown>)=>{
+   if(!receipts.source)throw new DataError('validation','未取得数据源回执');
+   if(binding){
+    const rows=await this.data.http.integrations.bindings(receipts.source.id),latest=rows.filter(row=>row.id===binding.id).sort((a,b)=>Number(b.revision)-Number(a.revision))[0];
+    if(!latest||latest.revision!==binding.revision||latest.enabled!==true)throw new DataError('conflict','连接已有更新修订，请关闭后重新读取');
+    configuration={...binding,...configuration,id:binding.id,revision:Number(binding.revision)+1};
+   }
+   receipts.binding=await this.data.http.integrations.bind(receipts.source.id,{...configuration,source_id:receipts.source.id});
+  };
+  const readSource=async()=>{
+   if(!source)return this.data.http.integrations.createSource(name,kind as 'rest'|'postgresql');
+   const current=await this.data.get('data-sources',source.id);
+   if(current.revision!==source.revision||current.status!=='enabled'||current.fields.kind!==kind)throw new DataError('conflict','数据源已变化，请关闭后重新读取');
+   return current;
+  };
   closed(fields,kind==='rest'?['name','kind','environment','configure_binding','origin','path','method','authentication','credential_ref','approved_addresses']:['name','kind','environment','host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns']);
   if(kind==='rest'){
    if(fields.environment!=='TEST'||!['true','false'].includes(fields.configure_binding))throw new DataError('unsupported','请明确文档导入范围');
    if(fields.configure_binding==='false'&&['origin','path','method','authentication','credential_ref','approved_addresses'].some(key=>fields[key]?.trim()))throw new DataError('validation','仅导入文档时不得携带未使用的绑定配置');
-   const document=readOpenApiDocument(documentText??'');
-   supportedDiscoveryDocument(document);
-   if(this.data.modeFor('capabilities')!=='api')throw new DataError('validation','真实发现需要 API 能力目录模式');
-   const binding=fields.configure_binding==='true'?restConfiguration(fields):undefined;
+   const document=documentText?.trim()?readOpenApiDocument(documentText):undefined;
+   if(!document&&(!source||fields.configure_binding!=='true'))throw new DataError('validation','请选择 OpenAPI 文档或填写连接配置');
+   if(document)supportedDiscoveryDocument(document);
+   if(document&&this.data.modeFor('capabilities')!=='api')throw new DataError('validation','真实发现需要 API 能力目录模式');
+   const configuration=fields.configure_binding==='true'?restConfiguration(fields):undefined;
    return new ConfigurationIntent(async receipts=>{
-    receipts.source=await this.data.http.integrations.createSource(name,'rest');
-    if(binding)receipts.binding=await this.data.http.integrations.bind(receipts.source.id,{...binding,source_id:receipts.source.id});
-    receipts.discovery=await this.data.http.integrations.discoverOpenApi(receipts.source.id,document);
+    receipts.source=await readSource();
+    if(configuration)await saveBinding(receipts,configuration);
+    if(document)receipts.discovery=await this.data.http.integrations.discoverOpenApi(receipts.source.id,document);
    });
   }
   if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确测试环境数据库');
   const port=Number(fields.port);if(!Number.isInteger(port)||port<1||port>65535)throw new DataError('validation','端口必须为 1–65535');
   const configuration={id:crypto.randomUUID(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),operation:'select',enabled:true};
   return new ConfigurationIntent(async receipts=>{
-   receipts.source=await this.data.http.integrations.createSource(name,'postgresql');
-   receipts.binding=await this.data.http.integrations.bind(receipts.source.id,{...configuration,source_id:receipts.source.id});
+   receipts.source=await readSource();
+   await saveBinding(receipts,configuration);
   });
  }
 }
