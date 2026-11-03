@@ -746,3 +746,25 @@ fictional profile values and temporary dispatcher membership, removed after this
 applied. C sees403/no fields; no transfer command has been sent. Continue this exact task after the
 Human decision. Details, preserved operational failures, limitations and unrun checks are in the
 [active record](tasks/WORKORDER-EXTENDED-QUALIFICATION-20261031.md).
+
+## 2026-11-03 — same-instance transfer and temporary membership cleanup
+
+The Human approved D's required fictional profile and temporary dispatcher membership, with removal
+on completion. The same instance816f112f now completes B transfer → D dispatch submit → D handle
+claim → D completion through normal browser actions; all seven retained commands succeed and all
+three tasks, Business and workflow are completed. The original dispatch task is preserved, with B's
+participant closed and D's participant taking over. No passed precondition was replayed.
+
+Temporary assignment44d7db37 is now revoked, with retained disabled/Outbox facts. The existing UI
+has no revoke control; normal administrator PKCE authentication and the existing formal role API
+performed this exact authorized cleanup once. Browser readback shows only B in the dispatcher role;
+D keeps exactly the two originally approved memberships. All174 original policies plus the three
+approved additions remain, C has no Business membership, and four original completed instances,
+knowledge publication, provider ledger and Agent versions/availability are unchanged.
+
+Scoped result: **PASS_WITH_LIMITATIONS**. No new product-code change or service restart in this
+continuation; previous87a6f74 validation remains. Fresh browser/receipt/audit/Outbox/preservation/TLS
+checks pass. There is no separately captured public Flowable assignee GET or new Human visual
+approval. Original paused suites, dependency security exclusions, old S FAIL and broader unclosed
+K01/GATE-DEP-01/V1 claims remain. The active record distinguishes this Runtime test from the earlier
+same-Agent natural-language acceptance; it does not claim a new r5 six-action replay.

@@ -2725,3 +2725,100 @@ Apple-events JavaScript setting remains enabled; no cleanup success is claimed.
 Next ready is **only** the two concrete CR decisions (D's mandatory fictional profile and temporary
 current-node membership). Keep this same instance/task and all receipts; do not create another
 instance, repeat start/submit/claim, weaken eligibility or treat elapsed time as approval.
+
+## 2026-11-03 — 同一实例跨人转交完成，临时调度关系已撤销
+
+**PASS_WITH_LIMITATIONS**，范围为获批的 CR-K01-DISTINCT-TRANSFER 及其两项精确补充。
+Human 明确允许丁填写约定虚构资料，并允许临时调度关系、要求完成后移除；前一节的待决定
+状态已被这一决定解决。此前失败和限制保留为历史，不把它们改写成成功。
+
+任务分支 `codex/workorder-publish-20261031`，此前代码检查点87a6f74，运行源码继续使用原
+候选树/Web副本。来源为 baseline README、CONTEXT、Project Status、Execution Protocol、
+Architecture/Access/UI/Frozen UI/DoD、workflow-runtime v1、role-catalog v1、获批 CR 和实际
+页面/正式 API/平台只读记录；保持 P0→P4 次序。本段只补执行记录，无新产品代码、迁移、依赖、
+角色策略、业务、Agent、Analyst、服务重启或真实模型请求。原20个受保护文件及未跟踪工作保留。
+
+### 已完成的同路径操作
+
+丁在 Keycloak 的正常 VERIFY_PROFILE 表单提交获批的 example.test 虚构邮箱、名和姓后，
+真实进入平台，Human ID仍为`edd3e1a1-cd87-4434-b6bf-e93e22296f93`。M 正常页面临时将丁
+加入现有调度角色，assignment=`44d7db37-d46f-486f-8b90-57ff59dee12d`，创建时间
+`2026-11-03T06:50:40.855628Z`。没有修改 realm 规则、Agent 受众或丁的其他角色。
+
+继续原实例`816f112f-fd04-4cea-b568-dddaae5743ba`，固定 r26、原部署。已通过的 A 启动/提交、
+B 认领三个回执原样保留，不再执行。四个新增操作均由对应真实登录人在浏览器确认一次：
+
+| 主体 / 操作 | 命令 | 实际结果 |
+| --- | --- | --- |
+| B / 转交调度给丁 | `4bbfee0f-382e-40d8-934f-79f7cb694685` | succeeded；原任务修订3→5，未推进节点 |
+| D / 提交调度 | `e6c78ad9-acd3-4ba7-a49c-691ba1dde2c0` | succeeded；调度修订7/completed，进入处理 |
+| D / 认领处理 | `8bba3d54-2c68-43fb-93d8-e904bc370605` | succeeded；处理修订3/assigned |
+| D / 完成处理 | `82c61e03-f3b4-4c5c-aeec-0236008baee7` | succeeded；处理修订5/completed，业务/流程完成 |
+
+转交后的即时只读快照确认：调度 task仍为`faa2c0cd-7c72-4079-aed7-52015b0f9c5d`，
+engine task仍为`7e1ab864-d74d-11f1-9c6a-b63c28c5b895`；乙参与人210f247d变为closed，
+丁参与人50cbe175为active/order1。命令 payload=`engine_action:assign`，engine_user_id为丁，
+trace=`9d77c5bb-0cee-4e47-bf73-d00708a2513f`，对应 policy37 的 allow/allowed 审计及
+`任务已转交`事件`25ffe26f-2fc1-4a9a-95df-11e2403c93aa`。运行适配器通过既有公开 REST
+执行 assign；成功回执和实际后续办理已验证。未额外采集独立 Flowable assignee GET，故不宣称
+独立引擎读回证明；没有再次直接查询引擎私有表。
+
+终态实例revision6，business_status_id=`d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f04`，
+workflow_state=completed，integration_status=succeeded。三个任务completed、无active参与人，
+七个命令均succeeded/error_code=null；D实际页面显示业务及流程“已完成”、无可见活动任务。
+处理任务为`9a06ab24-55f5-4139-ba42-429bac153a21`。这属于正常 Runtime 验收，不冒称Agent自然语言测试。
+
+### 临时关系清理与保留验证
+
+现有真实角色 UI 没有撤销成员控件，既有 `roleAdministration.revoke`/正式角色DELETE接口可用。
+按用户已明确批准的撤销对象，通过同一 realm/client 的正常管理员 Authorization Code + PKCE
+登录（内存凭据、TLS校验、无浏览器令牌提取），先确认M主体、实例终态和精确assignment，再对
+`/v1/business-roles/1f8dd685-5159-4906-bb59-251fb6f1b2b9/assignments/44d7db37-d46f-486f-8b90-57ff59dee12d`
+发出唯一DELETE。没有直接SQL写入、密码grant、权限绕过或未知请求重发。此操作方式差异如实保留。
+
+返回原记录status=disabled、revoked_at=`2026-11-03T06:57:31.139949Z`，正式GET精确一致。
+对应Outbox事件c405f7e4为assigned，e7b4a4aa为revoked；历史记录保留。随后M真实浏览器角色页
+仅显示B，policy37六条策略仍完整。丁仅保留handler及专用submit两个active关系；丙无Business
+成员且此前同实例403不重放。两项资料/角色冲突已解决，未删除节点角色检查。
+
+最终只读断言通过：全部174条policy34规则保留，恰增加此前批准的三条TEST/本业务/r26规则；
+四个原完成实例、知识live_publication、provider completion、Agent versions/availability及其
+revisions共六组内容逐值或原摘要不变。RAG仍只有原三次/¥0.03，没有新请求或续期。
+20个protected路径摘要、release/v1=`8282895`均未变；未暂存私有证据、node_modules或旧工作区内容。
+API/Web/Keycloak三个TLS健康读取均HTTP200。
+
+私有证据目录标签`distinct-transfer-20261103`（不提交生成物）：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| final.json | `d3ae27b55515d5620fa4ad169fd5e0386e7e595851f335cf731606a8e36ca6ae` |
+| final-scope-verification.json | `e74c1618b29cd045e76ffaa4276497facb94a164f5e274993d77608b8807eac8` |
+| after-transfer.json | `64765938f9999e037941fd2bb08f1b9705ecc7c59512dc2680d0b36014b34166` |
+| temporary-revoke-receipt.json | `3f44a76e93d6ddab0196804b88d0443096b79f8b097b209c7d39dd271c757d58` |
+| recipient-terminal.json | `f04a871d2c198d8ed2740e9ec2c52e6e07b03d55b6bb77937655e32e00855cf2` |
+| dispatcher-cleanup-readback.json | `5e8669025d78f139c697a904d4a9fb18d737c3680dc4d6d42aa3c76a74c801fd` |
+
+本轮私有脚本预检曾因相对argv与绝对__file__比较而停止在登录前；规范化路径后通过，之前未发
+请求。最终比对脚本最初误把仅含两项前置的before-transfer快照当作三项；改为同时精确比较该
+两项与after-negative中的三项后通过，没有修改真实数据或放宽断言。几个导航后即时点击发生
+DOM未就绪/目标是链接的错误，均未发送业务命令，重新读取页面后正常操作。没有重复写入。
+
+### 验证范围、版本与剩余限制
+
+- 当前新增浏览器转交/丁完整办理、七回执/参与人/审计、精确成员撤销/Outbox、原数据和TLS检查通过。
+  本轮只有文档变更，运行baseline validator和diff检查；不重跑无新代码的全Web套件或重启API。
+- 前一代码检查点87a6f74的91定向、4051全Web、类型/lint/build及运行副本类型/build仍保留；
+  5a4dced的Python mypy957文件、Ruff/65纯helper及当前库220表168658行实际恢复验证仍保留。
+- 已发布Business r26/七能力、同一Agent`14f13701-c336-4728-a5a6-ced0bbbd9d1d`的r5
+  `91575eb5-8861-4f10-b3e3-2588b9e0b18c`及K@3不变。r4的六项自然语言办理和音乐闲聊、r5的
+  查询与知识原文验证分别保持此前精确范围；八轮原话及实际回复在2026-11-02自然语言验收节，
+  r5原文在2026-11-03同Agent发布节。未将旧r4动作伪装成r5重跑。
+- 未运行：暂停的DSH16入口/43案例，全仓/全部独立套件统一干净跑次、完整BPP404单跑、原K03
+  浏览器及artifact专项、独立Flowable assignee GET、新Human视觉确认。已批准的旧视觉、撤回/取消、
+  网络故障注入保留原范围。角色撤销页面入口仍缺失，当前清理已通过正式API完成。
+- 安全68项OPEN及旧S FAIL保留，不重开处理；GATE-DEP-01、LiteLLM、整套K01与全平台V1未关闭。
+  没有PROD、外部工单或SLA新验收，流程自动读取知识仍未证明。Chrome Apple Events JavaScript
+  开关仍启用，不宣称已关闭。旧账户标签/个人资料投影限制仍保留。
+
+Next ready：此批准补充的办理和临时关系清理已完成，停止该任务；任何未关闭总门禁仍按已记录
+范围管理，不自动启动下一阶段、合入release、推送或开PR。
