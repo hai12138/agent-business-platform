@@ -127,3 +127,37 @@ qualification deadlines, including the existing TEST acceptance deadline. The ol
 is preserved and checked for revocation. Repeated verification reuses the exact unrevoked current
 material; an explicitly revoked equivalent qualification cannot be silently reissued. New query
 or document execution continues to require its original unexpired independent consent and budget.
+
+## Explicit retained-workload revalidation — approved 2026-11-03
+
+[CR A–D](../docs/tasks/CR-RAGFLOW-RC2-RETAINED-WINDOW-20261103.md) permits an append-only
+`WorkloadRevalidation` for an already successful document workload in the same TEST generation.
+It names the original incarnation, binding, document Admission and complete successful completion
+set, exact actor/asset/source/configuration, seven old-to-new qualification references and finite
+aggregate request/cost limits. Every new proof preserves original subject, check meaning, token
+bounds and measured versus pre-dispatch provenance. The operator supplies approved digests and
+artifact bytes through the existing internal import; no HTTP, ENV or automatic signer is added.
+A window is at most 24 hours, cannot outlive any fresh proof, and cannot overlap another unrevoked
+window for the same original incarnation. Reads validate the stored exact reference, never extend it.
+
+Original engine identity/token, wire model, dataset/document, model/credential and all historical
+facts retain their original canonical bytes. Optional exact `revalidation` on a query ceiling,
+Admission and LiveQualification is omitted when absent, preserving old hashes. Without it the
+original expiry rules remain. Successful-document metadata may select the one explicitly retained
+current window, after rechecking the original processing parent and all completions. Once issued,
+LiveQualification consumption uses its exact window reference. Original document sends and cached
+execution responses remain expired; no document ceiling/admission may use this extension.
+
+Query admission serializes on the original incarnation and examines every admission for the same
+generation across all windows. Any prior additional admission, including unknown or expired, holds
+its allocation. Actual successful document spend plus the new query policy must fit the original
+aggregate cap; the new query ceiling allows one request. The current approved workload remains two
+succeeded documents and at most one query, total CNY 0.03. No reset, reparse or fresh identity is a
+budget workaround. Existing current authority, source, revocation and SQL side-fact guards remain.
+
+`content_workload_revalidation.up/down.sql` is one unregistered increment adding only
+`g_revalidation` and its related constraints/functions. SQL independently checks exact references,
+seven proof semantics, complete document evidence, original processing state, immutable history,
+overlap and aggregate query allocation. Down refuses retained window/reference facts. Operational
+rollback disables the new entry while retaining its evidence. The scoped TEST security acceptance
+remains explicit and OPEN; this extension does not pass the original dependency gate.

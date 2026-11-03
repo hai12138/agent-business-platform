@@ -21,6 +21,7 @@ from .g_domain import (
     SourceManifest,
     WorkloadIncarnation,
 )
+from .g_revalidation import WorkloadRevalidation, validate_revalidated_proof
 from .repository import PostgresContentProviderLedger
 
 T = TypeVar("T", bound=Referenced)
@@ -31,10 +32,151 @@ TABLES = {
     OperatorCeiling: "g_ceiling",
     OwnerConsent: "g_consent",
     SourceManifest: "g_manifest",
+    WorkloadRevalidation: "g_revalidation",
 }
 
 
 class PostgresWorkloadLedger(PostgresContentProviderLedger):
+    def revalidation_for(
+        self, incarnation: UUID, *, actor: UUID | None = None, generation: UUID | None = None
+    ) -> WorkloadRevalidation | None:
+        """One explicit retained window, never mint or select a latest expired successor."""
+        with platform_connection(self.dsn) as c:
+            # Old installations keep their previous default-off behavior before the increment.
+            installed = c.execute(
+                "SELECT to_regclass('platform_content_provider.g_revalidation')"
+            ).fetchone()
+            if installed is None or installed[0] is None:
+                return None
+            rows = c.execute(
+                "SELECT id FROM platform_content_provider.g_revalidation WHERE "
+                "payload#>>'{incarnation,id}'=%s AND "
+                "(payload->>'issued_at')::timestamptz<=clock_timestamp() AND "
+                "(payload->>'expires_at')::timestamptz>clock_timestamp() AND NOT EXISTS "
+                "(SELECT 1 FROM platform_content_provider.g_revocation r "
+                "WHERE r.fact_id=g_revalidation.id)",
+                (str(incarnation),),
+            ).fetchall()
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise BrokerError("content_provider_denied")
+        value = self.read(WorkloadRevalidation, rows[0][0])
+        if (actor is not None and value.actor_id != actor) or (
+            generation is not None and value.generation_id != generation
+        ):
+            raise BrokerError("content_provider_denied")
+        self.validate_revalidation(value)
+        return value
+
+    def validate_revalidation(self, value: WorkloadRevalidation) -> None:
+        from .g_evidence import successful_document_evidence
+
+        now = self.now()
+        if self.disabled(value.id) or not value.issued_at <= now < value.expires_at:
+            raise BrokerError("content_provider_expired")
+        incarnation = self.exact(WorkloadIncarnation, value.incarnation)
+        binding = self.exact(QualifiedBinding, value.binding)
+        admission = self.admission(value.document_admission.id)
+        consent, retained_binding, _, lease = self.link(admission.id)
+        ceiling = self.exact(OperatorCeiling, consent.offer.ceiling)
+        if (
+            admission.reference() != value.document_admission
+            or admission.engine_binding != value.binding
+            or binding != retained_binding
+            or binding.incarnation != value.incarnation
+            or admission.revalidation is not None
+            or self.revoked(lease.id)
+            or self.disabled(consent.id)
+            or (
+                admission.context.actor_id,
+                admission.context.asset_id,
+                admission.context.generation_id,
+                admission.context.source_digest,
+                admission.context.configuration_digest,
+            )
+            != (
+                value.actor_id,
+                value.asset_id,
+                value.generation_id,
+                value.source_digest,
+                value.configuration_digest,
+            )
+            or admission.policy.currency != value.currency
+            or admission.issued_at >= value.issued_at
+        ):
+            raise BrokerError("content_provider_denied")
+        completed = successful_document_evidence(self, admission, lease.id)
+        if set(completed) != set(value.completions):
+            raise BrokerError("content_provider_denied")
+        self.parent(admission.context, consent, admitting=False, document_evidence=True)
+        references = (
+            incarnation.qualification,
+            incarnation.network_proof,
+            binding.model_qualification,
+            binding.transform_qualification,
+            binding.configuration_readback,
+            ceiling.tariff_qualification,
+            ceiling.reviewed_evidence,
+        )
+        if tuple(p.original for p in value.proofs) != references:
+            raise BrokerError("content_provider_denied")
+        for proof in value.proofs:
+            validate_revalidated_proof(
+                value,
+                proof,
+                self.exact(QualificationReceipt, proof.original),
+                self.exact(QualificationReceipt, proof.current),
+                now,
+            )
+        from .g_domain import security_waiver_for
+
+        security_waiver_for(
+            self.exact(QualificationReceipt, value.proofs[0].current),
+            self.exact(QualificationReceipt, value.proofs[1].current),
+            incarnation,
+        )
+        if len(admission.envelopes) + 1 > value.max_total_requests:
+            raise BrokerError("content_provider_budget_exhausted")
+        spent = 0
+        for completion in completed:
+            result = self.completion(completion.id)
+            if result is None or result.usage is None:
+                raise BrokerError("content_provider_unknown")
+            spent += result.usage.cost_minor
+        if spent >= value.max_total_cost_minor:
+            raise BrokerError("content_provider_budget_exhausted")
+
+    def require_revalidation_query_budget(
+        self, value: WorkloadRevalidation, context: WorkloadContext, policy_cost: int
+    ) -> None:
+        """Serialize against the original identity, including earlier windows and unknowns."""
+        self.validate_revalidation(value)
+        if context.purpose != "query_embedding" or (
+            context.actor_id,
+            context.asset_id,
+            context.generation_id,
+        ) != (value.actor_id, value.asset_id, value.generation_id):
+            raise BrokerError("content_provider_denied")
+        with platform_connection(self.dsn) as c:
+            self.read(WorkloadIncarnation, value.incarnation.id, lock=True)
+            rows = c.execute(
+                "SELECT id FROM platform_content_provider.admission WHERE generation_id=%s",
+                (value.generation_id,),
+            ).fetchall()
+        # A retained admission, even with no dispatch or an expired lease, holds allocation.
+        if {row[0] for row in rows} != {value.document_admission.id}:
+            raise BrokerError("content_provider_budget_exhausted")
+        original = self.admission(value.document_admission.id)
+        cost = 0
+        for reservation in self.reservations(original.id):
+            result = self.completion(reservation.id)
+            if result is None or result.usage is None or result.disposition != "succeeded":
+                raise BrokerError("content_provider_unknown")
+            cost += result.usage.cost_minor
+        if cost + policy_cost > value.max_total_cost_minor:
+            raise BrokerError("content_provider_budget_exhausted")
+
     def read(self, kind: type[T], identity: UUID, *, lock: bool = False) -> T:
         table = TABLES[kind]
         with platform_connection(self.dsn) as c:
@@ -122,7 +264,9 @@ class PostgresWorkloadLedger(PostgresContentProviderLedger):
         if len(rows) != 1:
             raise BrokerError("content_provider_denied")
         result = self.read(WorkloadIncarnation, rows[0][0])
-        if self.disabled(result.id) or not result.issued_at <= self.now() < result.expires_at:
+        if self.disabled(result.id) or result.issued_at > self.now():
+            raise BrokerError("content_provider_denied")
+        if self.now() >= result.expires_at and self.revalidation_for(result.id) is None:
             raise BrokerError("content_provider_denied")
         return result
 

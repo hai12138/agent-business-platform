@@ -5,11 +5,20 @@ import ipaddress
 import json
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from agent_platform_api.content.configuration import ExactConfigurationReference as Reference
 
@@ -128,6 +137,7 @@ class BudgetPolicy(Value):
 
 class Admission(Value):
     id: UUID
+    revalidation: Reference | None = None
     profile: Literal["content-embedding-broker/1", "content-embedding-broker/2"] = (
         "content-embedding-broker/1"
     )
@@ -159,6 +169,11 @@ class Admission(Value):
 
     @model_validator(mode="after")
     def closed_scope(self) -> Self:
+        if self.revalidation is not None and (
+            self.profile != "content-embedding-broker/2"
+            or self.context.purpose != "query_embedding"
+        ):
+            raise ValueError("revalidation_cannot_admit_document")
         p, c = self.policy, self.context
         if (p.owner_id, p.asset_id, p.generation_id, p.purpose) != (
             c.actor_id,
@@ -218,6 +233,13 @@ class Admission(Value):
         if len({v.id for v in proofs}) != expected:
             raise ValueError("independent_proofs_required")
         return self
+
+    @model_serializer(mode="wrap")
+    def unchanged_original_shape(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.revalidation is None:
+            data.pop("revalidation", None)
+        return data
 
     def reference(self) -> Reference:
         return Reference(

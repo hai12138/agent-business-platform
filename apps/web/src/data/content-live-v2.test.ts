@@ -1,7 +1,8 @@
 import {describe,it,expect,vi} from 'vitest';
 import {MemoryAccessToken} from './access';
+import {HttpResponseError} from './contracts';
 import {ContentLiveClient} from './content-live';
-import {ContentLiveV2Client,LIVE_V2_PENDING_KEY,readCapabilitiesV2,readCoverageReport,readReceiptV2,readBudgetOffer,validateTightening,type PendingV2} from './content-live-v2';
+import {ContentLiveV2Client,LIVE_V2_PENDING_KEY,storedV2,readCapabilitiesV2,readCoverageReport,readReceiptV2,readBudgetOffer,validateTightening,type PendingV2} from './content-live-v2';
 import {actor,asset,generation,key,id,report,mappedReport,mappedHeading,mappedSource,caps,pending,receipt,prepare,budgetOffer,processBudgetOffer} from '../../tests/fixtures/content-v2';
 function storage(initial:Record<string,string>={}){const values=new Map(Object.entries(initial));return {getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);},values};}
 function deferred(){let resolve!:(value:unknown)=>void;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};}
@@ -217,4 +218,39 @@ describe('explicit TEST security acceptance display projection',()=>{
   expect(readCapabilitiesV2({...caps,security_acceptance:acceptance},asset)).toEqual({...caps,security_acceptance:acceptance});
  });
  it.each([null,{...acceptance,extra:true},{...acceptance,environment:'PROD'},{...acceptance,finding_status:'CLOSED'},{...acceptance,disposition:'admitted'},{...acceptance,open_findings:0},{...acceptance,open_findings:true},{...acceptance,open_findings:1.5},{...acceptance,open_findings:10001},{...acceptance,decision_digest:'invalid'},{...acceptance,scan_digest:acceptance.decision_digest},{...acceptance,waived_checks:[]},{...acceptance,waived_checks:['unknown']},{...acceptance,waived_checks:['no_unresolved_security_gate','no_unresolved_security_gate']},{...acceptance,waived_checks:['engine_only_broker']}])('rejects an unverified acceptance projection %#',value=>expect(()=>readCapabilitiesV2({...caps,security_acceptance:value},asset)).toThrow());
+});
+
+describe('same-key retained verification continuation',()=>{
+ const original:PendingV2={...pending,operation:'verify_process',expected_revision:3};
+ const caps={schema_version:'content-live/2',asset_id:asset,environment:'TEST',generation_id:generation,source_revision:3,processing_state:'pending_verification',retrieve_allowed:false,publish_allowed:false,process_allowed:false,verify_process_allowed:true,prepare_publication_allowed:false,blockers:[],current_publication:null};
+ const setup=()=>{const saved=storage({[LIVE_V2_PENDING_KEY]:JSON.stringify([original])});return {saved,request:vi.fn(),token:new MemoryAccessToken()};};
+ it('reads first and continues the original complete body exactly once after explicit 404',async()=>{
+  const {saved,request,token}=setup();request.mockResolvedValueOnce(human).mockResolvedValueOnce(caps);
+  const client=new ContentLiveV2Client({request},token,saved);await client.capabilities(asset);
+  request.mockResolvedValueOnce(human).mockRejectedValueOnce(new HttpResponseError(404,'not_found','missing')).mockResolvedValueOnce(human).mockResolvedValueOnce(caps).mockResolvedValueOnce(receipt(original));
+  await client.continueVerification(asset,3);
+  expect(request.mock.calls.filter(c=>c[1]==='POST')).toEqual([['/knowledge-assets/'+asset+'/live-v2/commands','POST',{operation:'verify_process',expected_revision:3,generation_id:generation,idempotency_key:key}]]);
+  expect(client.pending()).toEqual(original);
+ });
+ it('returns an existing receipt without sending again',async()=>{
+  const {saved,request,token}=setup();request.mockResolvedValueOnce(human).mockResolvedValueOnce(caps);const client=new ContentLiveV2Client({request},token,saved);await client.capabilities(asset);
+  request.mockResolvedValueOnce(human).mockResolvedValueOnce(receipt(original));await client.continueVerification(asset,3);expect(request.mock.calls.some(c=>c[1]==='POST')).toBe(false);
+ });
+ it.each([new TypeError('offline'),new HttpResponseError(403,'permission','denied'),new HttpResponseError(409,'conflict','conflict'),new Error('404')])('keeps the lock for an ambiguous or rejected read',async error=>{
+  const {saved,request,token}=setup();request.mockResolvedValueOnce(human).mockResolvedValueOnce(caps);const client=new ContentLiveV2Client({request},token,saved);await client.capabilities(asset);
+  request.mockResolvedValueOnce(human).mockRejectedValueOnce(error);await expect(client.continueVerification(asset,3)).rejects.toThrow();expect(client.pending()).toEqual(original);expect(request.mock.calls.some(c=>c[1]==='POST')).toBe(false);
+ });
+ it.each([{generation_id:id(90)},{source_revision:4},{verify_process_allowed:false}])('refuses changed generation or current conditions',async change=>{
+  const {saved,request,token}=setup();request.mockResolvedValueOnce(human).mockResolvedValueOnce(caps);const client=new ContentLiveV2Client({request},token,saved);await client.capabilities(asset);
+  request.mockResolvedValueOnce(human).mockRejectedValueOnce(new HttpResponseError(404,'not_found','missing')).mockResolvedValueOnce(human).mockResolvedValueOnce({...caps,...change});await expect(client.continueVerification(asset,3)).rejects.toThrow();expect(client.pending()).toEqual(original);expect(request.mock.calls.some(c=>c[1]==='POST')).toBe(false);
+ });
+ it('refuses a replacement actor and simultaneous continuation',async()=>{
+  const {saved,request,token}=setup();request.mockResolvedValueOnce(human).mockResolvedValueOnce(caps);const client=new ContentLiveV2Client({request},token,saved);await client.capabilities(asset);
+  const lookup=deferred();request.mockReturnValueOnce(lookup.promise);const first=client.continueVerification(asset,3);await expect(client.continueVerification(asset,3)).rejects.toThrow('仍在提交');lookup.resolve({subject_id:id(91),subject_type:'human'});await expect(first).rejects.toThrow();expect(request.mock.calls.some(c=>c[1]==='POST')).toBe(false);expect(storedV2(saved)).toEqual([original]);
+ });
+ it('does not guess a missing legacy request body or allow another operation',async()=>{
+  for(const value of [{...pending,operation:'verify_process'},pending]){
+   const saved=storage({[LIVE_V2_PENDING_KEY]:JSON.stringify([value])}),request=vi.fn().mockResolvedValueOnce(human).mockResolvedValueOnce(caps),client=new ContentLiveV2Client({request},new MemoryAccessToken(),saved);await client.capabilities(asset);await expect(client.continueVerification(asset,3)).rejects.toThrow('完整原核验');expect(request.mock.calls.some(c=>c[1]==='POST')).toBe(false);
+  }
+ });
 });

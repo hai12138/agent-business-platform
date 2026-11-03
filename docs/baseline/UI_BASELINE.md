@@ -295,3 +295,13 @@ before a new Draft revision. No Analyst call, inferred binding-to-runtime author
 Figma edit, public API, permission catalog or schema change is authorized. R uses three dedicated
 empty roles and preserves all prior role/member/policy/version/instance facts. Source, browser,
 actual grants and Human visual acceptance remain separately evidenced.
+
+## Existing knowledge VerifyProcess continuation — 2026-11-03
+
+Human approved [retained-window CR C](../tasks/CR-RAGFLOW-RC2-RETAINED-WINDOW-20261103.md).
+Within the existing knowledge pending-command area, `继续原核验` first reads the original receipt,
+then only on exact HTTP 404 and unchanged actor/source/generation/current eligibility submits the
+complete stored VerifyProcess request with its original key. Incomplete legacy metadata cannot be
+inferred or silently unlocked. There is no automatic POST, process/retrieve/publish retry, new page,
+navigation or Figma change. Server idempotency and current authority remain authoritative; failed
+or unknown continuation retains the pending record. Browser and Human visual results are separate.

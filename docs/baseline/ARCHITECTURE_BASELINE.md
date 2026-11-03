@@ -355,3 +355,16 @@ proof. Reports carry one strict fidelity value per configured/measured source, i
 report digest. H may revise only the unactivated v2 DTO and unregistered proposal SQL. Old
 v1 histories, registered migrations, current Agent original-source answers and actual dependency
 admission are unchanged. Retained activation and real model spend still need their concrete plan.
+
+## Retained TEST content workload window — 2026-11-03
+
+Human approved [CR A–D](../tasks/CR-RAGFLOW-RC2-RETAINED-WINDOW-20261103.md): one additive
+`WorkloadRevalidation` fact/table and optional exact evidence references allow current qualification
+of original successful document metadata and one remaining query. No original identity, token,
+source, model, credential, dispatch, completion or spend fact changes. Seven fresh bounded proofs
+retain original semantics/provenance; current authority and revocation still apply. Aggregate spend
+and unknown allocations are checked across the generation under the original identity lock. No
+implicit renewal, new public signer, permission, additional document dispatch or budget reset.
+The contract is `contracts/content-provider-workload.v2.md`. Current-service backup, rollback
+validation, the one unregistered increment and minimal restart are approved; implementation evidence
+is recorded separately and does not imply original dependency-gate completion.

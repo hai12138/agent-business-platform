@@ -13,6 +13,7 @@ from .domain import Admission, BrokerError, InternalWorkloadLease, WorkloadConte
 from .g_domain import envelope_match_digest
 from .g_evidence import successful_document_evidence
 from .g_repository import PostgresWorkloadLedger
+from .g_revalidation import WorkloadRevalidation
 from .http import create_broker_app
 from .ports import CurrentAuthority, EmbeddingTransport, SecretResolver
 from .service import ContentProviderBroker
@@ -83,7 +84,7 @@ class GWorkloadBroker(ContentProviderBroker):
             binding = self.workloads.binding_for_wire(incarnation.id, value["model"])
             if (
                 binding.incarnation != incarnation.reference()
-                or not binding.issued_at <= self.repository.now() < binding.expires_at
+                or binding.issued_at > self.repository.now()
             ):
                 raise BrokerError("content_provider_denied")
             if "dimensions" in value and (
@@ -114,6 +115,17 @@ class GWorkloadBroker(ContentProviderBroker):
                 raise BrokerError("content_provider_denied")
             consent, current_binding, manifest, lease = self.workloads.link(owned.admission_id)
             admission = self.repository.admission(owned.admission_id)
+            if self.repository.now() >= binding.expires_at:
+                if admission.revalidation is None:
+                    raise BrokerError("content_provider_denied")
+                window = self.workloads.exact(WorkloadRevalidation, admission.revalidation)
+                self.workloads.validate_revalidation(window)
+                if (
+                    window.incarnation != incarnation.reference()
+                    or window.binding != binding.reference()
+                    or admission.context.purpose != "query_embedding"
+                ):
+                    raise BrokerError("content_provider_denied")
             if (
                 (owned.consent_id, owned.lease_id) != (consent.id, lease.id)
                 or current_binding != binding

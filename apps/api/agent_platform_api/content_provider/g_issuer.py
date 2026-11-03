@@ -70,6 +70,7 @@ from .g_domain import (
 )
 from .g_evidence import successful_document_evidence
 from .g_repository import PostgresWorkloadLedger
+from .g_revalidation import WorkloadRevalidation
 from .g_service import GWorkloadBroker
 from .ports import Phase
 
@@ -159,8 +160,16 @@ class TrustedWorkloadIssuer:
         )
         self.profiles = tuple(Rc2Descriptor.model_validate(p.model_dump()) for p in profiles)
 
-    def _review(self, ref: Reference, kind: str, subject_digest: str) -> QualificationReceipt:
+    def _review(
+        self,
+        ref: Reference,
+        kind: str,
+        subject_digest: str,
+        window: WorkloadRevalidation | None = None,
+    ) -> QualificationReceipt:
         value = self.repository.exact(QualificationReceipt, ref)
+        if window is not None:
+            value = self.repository.exact(QualificationReceipt, window.current_reference(ref))
         if (
             value.kind != kind
             or value.subject_digest != subject_digest
@@ -170,7 +179,11 @@ class TrustedWorkloadIssuer:
         return value
 
     def _review_deadline(
-        self, binding: QualifiedBinding, incarnation: WorkloadIncarnation, ceiling: OperatorCeiling
+        self,
+        binding: QualifiedBinding,
+        incarnation: WorkloadIncarnation,
+        ceiling: OperatorCeiling,
+        window: WorkloadRevalidation | None = None,
     ) -> datetime:
         # Immutable expiry only: repeated reads must not re-sign or extend qualification.
         references = (
@@ -182,6 +195,16 @@ class TrustedWorkloadIssuer:
             ceiling.tariff_qualification,
             ceiling.reviewed_evidence,
         )
+        if window is not None:
+            return min(
+                window.expires_at,
+                *(
+                    self.repository.exact(
+                        QualificationReceipt, window.current_reference(ref)
+                    ).expires_at
+                    for ref in references
+                ),
+            )
         return min(
             self.repository.exact(QualificationReceipt, ref).expires_at for ref in references
         )
@@ -194,12 +217,14 @@ class TrustedWorkloadIssuer:
         trace: UUID,
         *,
         document_evidence: bool = False,
+        revalidation: Reference | None = None,
     ) -> tuple[
         QualifiedBinding,
         WorkloadIncarnation,
         Rc2Descriptor,
         ModelConfiguration,
         tuple[tuple[FileRecord, bytes], ...],
+        WorkloadRevalidation | None,
     ]:
         if actor.kind is not SubjectKind.HUMAN or actor.id != ceiling.actor_id:
             raise BrokerError("content_provider_denied")
@@ -233,10 +258,37 @@ class TrustedWorkloadIssuer:
         )
         binding = self.repository.exact(QualifiedBinding, ceiling.binding)
         incarnation = self.repository.exact(WorkloadIncarnation, binding.incarnation)
-        if (
-            not binding.issued_at <= now < binding.expires_at
-            or not incarnation.issued_at <= now < incarnation.expires_at
+        window = None
+        ref = revalidation or ceiling.revalidation
+        if ref is not None:
+            window = self.repository.exact(WorkloadRevalidation, ref)
+            self.repository.validate_revalidation(window)
+        elif document_evidence and (now >= binding.expires_at or now >= incarnation.expires_at):
+            window = self.repository.revalidation_for(
+                incarnation.id, actor=actor.id, generation=generation.id
+            )
+        if window is not None and (
+            window.binding != binding.reference()
+            or window.incarnation != incarnation.reference()
+            or (
+                window.actor_id,
+                window.asset_id,
+                window.generation_id,
+                window.source_digest,
+                window.configuration_digest,
+            )
+            != (
+                actor.id,
+                generation.asset_id,
+                generation.id,
+                generation.source_digest,
+                generation.configuration_digest,
+            )
+            or (not document_evidence and ceiling.revalidation != window.reference())
         ):
+            raise BrokerError("content_provider_denied")
+        deadline = window.expires_at if window else min(binding.expires_at, incarnation.expires_at)
+        if binding.issued_at > now or incarnation.issued_at > now or now >= deadline:
             raise BrokerError("content_provider_expired")
         if (
             binding.model,
@@ -256,7 +308,7 @@ class TrustedWorkloadIssuer:
         if profile is None:
             raise BrokerError()
         engine_review = self._review(
-            incarnation.qualification, "engine", incarnation.engine_artifact.sha256
+            incarnation.qualification, "engine", incarnation.engine_artifact.sha256, window
         )
         network_review = self._review(
             incarnation.network_proof,
@@ -270,6 +322,7 @@ class TrustedWorkloadIssuer:
                     }
                 )
             ),
+            window,
         )
         waiver = security_waiver_for(engine_review, network_review, incarnation)
         if waiver is not None:
@@ -282,9 +335,14 @@ class TrustedWorkloadIssuer:
                 engine_instance=incarnation.engine_instance,
                 engine_artifact=incarnation.engine_artifact,
             )
-        model_review = self._review(binding.model_qualification, "model", model_subject(binding))
+        model_review = self._review(
+            binding.model_qualification, "model", model_subject(binding), window
+        )
         transform_review = self._review(
-            binding.transform_qualification, "transform", transform_subject(binding, incarnation)
+            binding.transform_qualification,
+            "transform",
+            transform_subject(binding, incarnation),
+            window,
         )
         if waiver is None and any(
             r.provenance == "operator_reviewed_pre_dispatch"
@@ -305,6 +363,7 @@ class TrustedWorkloadIssuer:
                     }
                 )
             ),
+            window,
         )
         self._review(
             ceiling.tariff_qualification,
@@ -318,6 +377,7 @@ class TrustedWorkloadIssuer:
                     }
                 )
             ),
+            window,
         )
         model = self.models.get("registry", binding.model.id, actor, trace)
         config = model.configuration
@@ -377,7 +437,13 @@ class TrustedWorkloadIssuer:
                 raise BrokerError("content_provider_denied")
             files.append((file, raw))
         # Exact reviewed source/classification, no caller downgrade to Public.
-        reviewed = self.repository.exact(QualificationReceipt, ceiling.reviewed_evidence)
+        reviewed_ref = (
+            window.current_reference(ceiling.reviewed_evidence)
+            if window
+            else ceiling.reviewed_evidence
+        )
+        self.repository.exact(QualificationReceipt, ceiling.reviewed_evidence)
+        reviewed = self.repository.exact(QualificationReceipt, reviewed_ref)
         if (
             reviewed.kind != "source"
             or not reviewed.issued_at <= now < reviewed.expires_at
@@ -394,7 +460,7 @@ class TrustedWorkloadIssuer:
             )
         ):
             raise BrokerError("content_provider_denied")
-        return binding, incarnation, profile, config, tuple(files)
+        return binding, incarnation, profile, config, tuple(files), window
 
     def offer(
         self,
@@ -412,7 +478,9 @@ class TrustedWorkloadIssuer:
             self.repository.transaction(),
         ):
             ceiling = self.repository.ceiling(actor.id, generation.asset_id, generation.id, purpose)
-            binding, incarnation, _, model, files = self._current(generation, ceiling, actor, trace)
+            binding, incarnation, _, model, files, _ = self._current(
+                generation, ceiling, actor, trace
+            )
             if (purpose == "query_embedding") != (query is not None):
                 raise BrokerError("content_provider_invalid_request")
             previous = self.repository.command_consent(actor.id, command_key)
@@ -571,6 +639,7 @@ class TrustedWorkloadIssuer:
         trace: UUID,
         *,
         document_evidence: bool = False,
+        revalidation: Reference | None = None,
     ) -> LiveQualificationMaterial:
         with self.repository.transaction():
             consent = self.repository.read(OwnerConsent, consent_id)
@@ -581,7 +650,9 @@ class TrustedWorkloadIssuer:
                     or admission.context.actor_id != actor.id
                 ):
                     raise BrokerError("content_provider_denied")
-                self.require(admission, actor, trace, phase="document_evidence")
+                self.require(
+                    admission, actor, trace, phase="document_evidence", revalidation=revalidation
+                )
                 policy = consent.policy
             else:
                 policy = self.policy(
@@ -593,12 +664,18 @@ class TrustedWorkloadIssuer:
                     request_digest=consent.offer.request_digest,
                 )
             ceiling = self.repository.exact(OperatorCeiling, consent.offer.ceiling)
-            binding, incarnation, profile, _, _ = self._current(
-                generation, ceiling, actor, trace, document_evidence=document_evidence
+            binding, incarnation, profile, _, _, window = self._current(
+                generation,
+                ceiling,
+                actor,
+                trace,
+                document_evidence=document_evidence,
+                revalidation=revalidation,
             )
             return LiveQualificationMaterial(
-                security_waiver=self.repository.exact(
-                    QualificationReceipt, incarnation.qualification
+                revalidation=window.reference() if window else None,
+                security_waiver=self._review(
+                    incarnation.qualification, "engine", incarnation.engine_artifact.sha256, window
                 ).security_waiver,
                 issuer=consent.reference(),
                 generation_id=generation.id,
@@ -623,17 +700,26 @@ class TrustedWorkloadIssuer:
                     dimensions=binding.dimensions,
                 ),
                 egress=binding.engine_egress,
-                issued_at=consent.created_at,
+                issued_at=window.issued_at if window else consent.created_at,
                 expires_at=min(
-                    binding.expires_at if document_evidence else policy.expires_at,
-                    binding.expires_at,
-                    incarnation.expires_at,
-                    self._review_deadline(binding, incarnation, ceiling),
+                    (window.expires_at if window else binding.expires_at)
+                    if document_evidence
+                    else policy.expires_at,
+                    window.expires_at
+                    if window
+                    else min(binding.expires_at, incarnation.expires_at),
+                    self._review_deadline(binding, incarnation, ceiling, window),
                 ),
             )
 
     def require(
-        self, admission: Admission, subject: Subject, trace_id: UUID, *, phase: Phase
+        self,
+        admission: Admission,
+        subject: Subject,
+        trace_id: UUID,
+        *,
+        phase: Phase,
+        revalidation: Reference | None = None,
     ) -> None:
         if admission.profile != "content-embedding-broker/2":
             raise BrokerError("content_provider_denied")
@@ -645,12 +731,23 @@ class TrustedWorkloadIssuer:
             admission.context.asset_id, admission.context.generation_id, subject, trace_id
         )
         ceiling = self.repository.exact(OperatorCeiling, consent.offer.ceiling)
-        current, incarnation, _, _, files = self._current(
-            generation, ceiling, subject, trace_id, document_evidence=evidence
+        current, incarnation, _, _, files, window = self._current(
+            generation,
+            ceiling,
+            subject,
+            trace_id,
+            document_evidence=evidence,
+            revalidation=revalidation or admission.revalidation,
         )
         if (
             current != binding
-            or admission.expires_at > self._review_deadline(binding, incarnation, ceiling)
+            or (
+                window is not None
+                and evidence
+                and window.document_admission != admission.reference()
+            )
+            or (not evidence and admission.revalidation != ceiling.revalidation)
+            or admission.expires_at > self._review_deadline(binding, incarnation, ceiling, window)
             or self.repository.disabled(consent.id)
             or admission.policy != consent.policy
             or admission.source_manifest != manifest.reference()
@@ -675,7 +772,7 @@ class TrustedWorkloadIssuer:
         ):
             raise BrokerError("content_provider_denied")
         if manifest != self._manifest(
-            generation, consent, binding, incarnation, files, identity=manifest.id
+            generation, consent, binding, incarnation, files, identity=manifest.id, window=window
         ):
             raise BrokerError("content_provider_denied")
         for name in (
@@ -739,14 +836,18 @@ class TrustedWorkloadIssuer:
         files: tuple[tuple[FileRecord, bytes], ...],
         *,
         identity: UUID | None = None,
+        window: WorkloadRevalidation | None = None,
     ) -> SourceManifest:
         # Candidates never acquire authority from observed engine requests. Current measured
         # transform + token-bound receipts, scoped to the exact incarnation, are prerequisite.
         transform = self._review(
-            binding.transform_qualification, "transform", transform_subject(binding, incarnation)
+            binding.transform_qualification,
+            "transform",
+            transform_subject(binding, incarnation),
+            window,
         )
         mapped_sources: tuple[MappedSourceDeclaration, ...] = ()
-        model = self._review(binding.model_qualification, "model", model_subject(binding))
+        model = self._review(binding.model_qualification, "model", model_subject(binding), window)
         assert model.tokens_per_byte is not None and model.tokens_per_item is not None
         if consent.offer.purpose == "query_embedding":
             if consent.offer.query is None:
@@ -767,7 +868,9 @@ class TrustedWorkloadIssuer:
                 and (transform.mapped_markdown_qualified or transform.mapped_markdown_prepared)
                 and not candidate.predicted_original_fidelity
             ):
-                declaration = derive_markdown_mapping(raw, f.sha256, transform.reference())
+                declaration = derive_markdown_mapping(
+                    raw, f.sha256, binding.transform_qualification
+                )
                 extracted = mapped_extraction(raw, declaration)
                 if candidate.predicted_readback != (
                     extracted.decode("utf-8"),
@@ -861,17 +964,24 @@ class TrustedWorkloadIssuer:
                     raise BrokerError("content_provider_conflict")
                 return existing
             ceiling = self.repository.exact(OperatorCeiling, consent.offer.ceiling)
-            binding, incarnation, _, _, files = self._current(generation, ceiling, actor, trace)
+            binding, incarnation, _, _, files, window = self._current(
+                generation, ceiling, actor, trace
+            )
+            if window is not None:
+                self.repository.require_revalidation_query_budget(
+                    window, context, consent.policy.max_cost_minor
+                )
             parent_until = self.repository.parent(context, consent, admitting=True)
-            manifest = self._manifest(generation, consent, binding, incarnation, files)
+            manifest = self._manifest(
+                generation, consent, binding, incarnation, files, window=window
+            )
             now = self.repository.now()
             expires = min(
                 now + timedelta(seconds=300),
-                self._review_deadline(binding, incarnation, ceiling),
+                self._review_deadline(binding, incarnation, ceiling, window),
                 parent_until,
                 consent.policy.expires_at,
-                binding.expires_at,
-                incarnation.expires_at,
+                window.expires_at if window else min(binding.expires_at, incarnation.expires_at),
             )
             if expires <= now:
                 raise BrokerError("content_provider_expired")
@@ -879,6 +989,7 @@ class TrustedWorkloadIssuer:
             admission = Admission(
                 id=identity,
                 profile="content-embedding-broker/2",
+                revalidation=window.reference() if window else None,
                 context=context,
                 policy=consent.policy,
                 **{
@@ -976,13 +1087,23 @@ class GQualifiedEvidence:
                 self.issuer.content.download(source.file_id, actor, trace)
             consent = self.issuer.repository.exact(OwnerConsent, material.issuer)
             producer = Subject(kind=SubjectKind.HUMAN, id=consent.offer.actor_id)
-            current = self.issuer.material(
-                consent.id,
-                generation,
-                producer,
-                trace,
-                document_evidence=material.expires_at > consent.policy.expires_at,
-            )
+            if material.revalidation is None:
+                current = self.issuer.material(
+                    consent.id,
+                    generation,
+                    producer,
+                    trace,
+                    document_evidence=material.expires_at > consent.policy.expires_at,
+                )
+            else:
+                current = self.issuer.material(
+                    consent.id,
+                    generation,
+                    producer,
+                    trace,
+                    document_evidence=material.expires_at > consent.policy.expires_at,
+                    revalidation=material.revalidation,
+                )
             if current != material:
                 raise BrokerError("content_provider_denied")
             return current
@@ -1003,8 +1124,15 @@ class GQualifiedEvidence:
             current = self.issuer.material(
                 consent.id, generation, producer, trace, document_evidence=True
             )
+            changes: dict[str, object] = {"expires_at": original.expires_at}
+            if current.revalidation is not None:
+                changes.update(
+                    issued_at=original.issued_at,
+                    security_waiver=original.security_waiver,
+                    revalidation=original.revalidation,
+                )
             if (
-                current.model_copy(update={"expires_at": original.expires_at}) != original
+                current.model_copy(update=changes) != original
                 or current.expires_at < original.expires_at
             ):
                 raise BrokerError("content_provider_denied")

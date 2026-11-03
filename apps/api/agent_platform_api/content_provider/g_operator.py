@@ -30,6 +30,7 @@ from .g_domain import (
     security_waiver_for,
 )
 from .g_repository import PostgresWorkloadLedger
+from .g_revalidation import WorkloadRevalidation
 
 
 def plan_digest(plan: ProvisioningPlan) -> str:
@@ -94,14 +95,22 @@ class ReviewedOperatorImport:
     ) -> Reference:
         if (
             not isinstance(
-                fact, (QualificationReceipt, WorkloadIncarnation, QualifiedBinding, OperatorCeiling)
+                fact,
+                (
+                    QualificationReceipt,
+                    WorkloadIncarnation,
+                    QualifiedBinding,
+                    OperatorCeiling,
+                    WorkloadRevalidation,
+                ),
             )
             or fact.reference().sha256 not in self.approved
         ):
             raise BrokerError("content_provider_denied")
-        if isinstance(fact, QualificationReceipt):
+        if isinstance(fact, (QualificationReceipt, WorkloadRevalidation)):
             if (
-                fact.reviewer_id != self.operator.id
+                (fact.reviewer_id if isinstance(fact, QualificationReceipt) else fact.actor_id)
+                != self.operator.id
                 or artifacts is None
                 or set(artifacts) != set(fact.artifact_digests)
                 or any(
@@ -116,6 +125,9 @@ class ReviewedOperatorImport:
             event_context(actor_id=self.operator.id, actor_kind="human", trace_id=self.trace),
             self.repository.transaction(),
         ):
+            if isinstance(fact, WorkloadRevalidation):
+                self.repository.read(WorkloadIncarnation, fact.incarnation.id, lock=True)
+                self.repository.validate_revalidation(fact)
             self.repository.retain(fact, self.operator.id, self.trace)
         return fact.reference()
 

@@ -36,6 +36,7 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
   const shown=state.target===target?state:initial(target),form=draft.target===draftTarget?draft:{target:draftTarget,business:'',requirements:[],query:''};
   const caps=shown.caps,report=shown.report,reviewTarget=draftTarget+':'+(report?.digest??''),choices=review.target===reviewTarget?review.choices:{};
   const flags=()=>{try{return {pending:service.pending()!==null,legacy:service.legacyPending()};}catch{return {pending:true,legacy:false};}};
+  const recoverableVerification=(()=>{try{return !disabled&&!historical&&service.canContinueVerification(assetId,revision);}catch{return false;}})();
   const baseLocked=!accessToken.isAvailable()||disabled||historical||shown.busy||shown.pending||shown.legacy||!caps||caps.source_revision!==revision||!caps.generation_id;
   const exactReport=!!report&&report.source_revision===revision&&report.generation_id===caps?.generation_id;
   const allConfirmed=exactReport&&report!.requirements.every(item=>choices[item.id]?.confirmed&&choices[item.id].quotes.length>0);
@@ -104,7 +105,7 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
       {caps&&caps.source_revision!==revision&&<Alert tone="amber">知识修订已变化，请重新读取知识库。</Alert>}
       {!!caps?.blockers.length&&<Alert tone="amber" title="尚未满足的条件"><ul>{caps.blockers.map(code=><li key={code}>{messages[code]}</li>)}</ul></Alert>}
       {shown.error&&<Alert tone="red">{shown.error}</Alert>}
-      {shown.pending&&<Alert tone="amber" title="命令待核实">请先查询原命令结果；页面不会重复提交。<Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.recover());}}>核实原命令</Button></Alert>}
+      {shown.pending&&<Alert tone="amber" title="命令待核实">请先查询原命令结果。<Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.recover());}}>核实原命令</Button>{recoverableVerification&&<><p>若原回执仍不存在，可继续同一次来源核验；系统会先查询原回执并核对当前来源。</p><Button variant="secondary" disabled={shown.busy} onClick={()=>{polls.current=0;void run(()=>service.continueVerification(assetId,revision));}}>继续原核验</Button></>}</Alert>}
       {shown.legacy&&<Alert tone="amber" title="原检索或发布命令待核实"><Button variant="secondary" disabled={shown.busy} onClick={()=>void run(async()=>{await service.legacy.recover();return null;})}>核实原版命令</Button></Alert>}
       {shown.receipt?.status==='blocked'&&<Alert tone="amber">本次命令未通过核验：{messages[shown.receipt.diagnostic_code??'live_execution_unavailable']}</Alert>}
       {shown.receipt?.status==='completed'&&shown.receipt.operation==='publish'&&<Alert>知识版本发布完成；业务和智能体仍需明确装配该版本。</Alert>}

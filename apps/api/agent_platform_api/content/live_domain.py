@@ -65,6 +65,7 @@ class LiveQualificationMaterial(Definition):
     """Read only from a trusted deployment-owned current evidence source, never HTTP input."""
 
     security_waiver: TestSecurityWaiver | None = None
+    revalidation: ExactConfigurationReference | None = None
     issuer: ExactConfigurationReference
     generation_id: UUID
     asset_id: UUID
@@ -124,6 +125,8 @@ class LiveQualificationMaterial(Definition):
         data: dict[str, Any] = handler(self)
         if self.security_waiver is None:
             data.pop("security_waiver", None)
+        if self.revalidation is None:
+            data.pop("revalidation", None)
         return data
 
 

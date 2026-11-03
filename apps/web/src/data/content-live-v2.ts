@@ -1,5 +1,5 @@
 import {accessToken, platformId, type MemoryAccessToken} from './access';
-import {DataError} from './contracts';
+import {DataError,HttpResponseError} from './contracts';
 import {ContentLiveClient, readLiveCapabilities, readLiveReceipt, type LiveCapabilities, type LivePublication, type LiveRetrieval} from './content-live';
 
 export interface CoverageRequirement {id:string;description:string}
@@ -18,7 +18,7 @@ export interface LiveCapabilitiesV2 extends Omit<LiveCapabilities,'schema_versio
   schema_version:'content-live/2';process_allowed:boolean;verify_process_allowed:boolean;prepare_publication_allowed:boolean;blockers:string[];current_publication:PublicationV2|null;security_acceptance?:SecurityAcceptance;
 }
 export type OperationV2 = 'prepare_publication'|'publish'|'retrieve'|'process'|'verify_process';
-export interface PendingV2 {actor:string;key:string;asset:string;generation:string;operation:OperationV2}
+export interface PendingV2 {actor:string;key:string;asset:string;generation:string;operation:OperationV2;expected_revision?:number}
 export interface ReceiptV2 {
   schema_version:'content-live/2';id:string;asset_id:string;generation_id:string;operation:OperationV2;idempotency_key:string;
   status:'accepted'|'pending_verification'|'completed'|'blocked';diagnostic_code:string|null;
@@ -177,7 +177,7 @@ export function storedV2(storage:Storage):PendingV2[] {
   try{
     const raw=storage.getItem(LIVE_V2_PENDING_KEY);if(!raw)return [];
     const value:unknown=JSON.parse(raw);if(!Array.isArray(value)||value.length>20)throw invalid();
-    const rows=value.map(item=>{const row=closedV2(item,['actor','key','asset','generation','operation']);for(const key of ['actor','key','asset','generation'])platformId(row[key]);if(!['retrieve','prepare_publication','publish','process','verify_process'].includes(String(row.operation))||typeof row.operation!=='string')throw invalid();return row as unknown as PendingV2;});
+    const rows=value.map(item=>{const hasRevision=!!item&&typeof item==='object'&&Object.hasOwn(item,'expected_revision');const row=closedV2(item,['actor','key','asset','generation','operation',...(hasRevision?['expected_revision']:[])]);for(const key of ['actor','key','asset','generation'])platformId(row[key]);if(!['retrieve','prepare_publication','publish','process','verify_process'].includes(String(row.operation))||typeof row.operation!=='string')throw invalid();if(hasRevision){if(row.operation!=='verify_process')throw invalid();integer(row.expected_revision);}return row as unknown as PendingV2;});
     if(new Set(rows.map(row=>row.actor)).size!==rows.length)throw invalid();return rows;
   }catch{throw new DataError('validation','待核实命令记录无法读取，请保留记录并联系管理员');}
 }
@@ -222,6 +222,26 @@ export class ContentLiveV2Client {
   async requirements(asset:string,offset=0){integer(offset,0);return readRequirementsPage(await this.read(this.base(asset)+'/publication-requirements?limit=50&offset='+offset));}
   private settle(value:unknown,pending:PendingV2){const result=readReceiptV2(value,pending);if(result.status==='completed'&&pending.operation==='prepare_publication'){if(!this.storage)throw invalid();const raw=JSON.stringify(pending);this.storage.setItem(REPORT_KEY,raw);if(this.storage.getItem(REPORT_KEY)!==raw)throw invalid();}if(result.status==='completed'||result.status==='blocked')this.save(this.entries().filter(row=>row.actor!==pending.actor||row.key!==pending.key));return result;}
   async recover(){const actor=await this.identify(),pending=this.entries().find(row=>row.actor===actor);if(!pending)return null;return this.settle(await this.read(this.base(pending.asset)+'/command-receipts/'+pending.key),pending);}
+  canContinueVerification(asset:string,revision:number):boolean {
+    const pending=this.pending();return !!pending&&pending.operation==='verify_process'&&pending.asset===asset&&pending.expected_revision===revision;
+  }
+  /** Explicit same-key continuation of the original read-only verification. */
+  async continueVerification(asset:string,revision:number):Promise<ReceiptV2> {
+    platformId(asset);integer(revision);const stamp=this.stamp();this.check(stamp);
+    if(this.flight&&this.flightStamp===stamp)throw new DataError('conflict','上一条命令仍在提交，请先核实');
+    const remembered=this.pending();
+    if(!remembered||!this.canContinueVerification(asset,revision))throw new DataError('conflict','没有可恢复的完整原核验请求');
+    const flight=Symbol();this.flight=flight;this.flightStamp=stamp;
+    try {
+      const actor=await this.identify();this.check(stamp);
+      if(actor!==remembered.actor||JSON.stringify(this.pending())!==JSON.stringify(remembered)||this.legacyPending())throw new DataError('permission','原核验人员或请求已变化');
+      try {return this.settle(await this.read(this.base(asset)+'/command-receipts/'+remembered.key),remembered);}
+      catch(error){if(!(error instanceof HttpResponseError)||error.status!==404)throw error;}
+      const caps=await this.capabilities(asset);this.check(stamp);
+      if(caps.generation_id!==remembered.generation||caps.source_revision!==remembered.expected_revision||!caps.verify_process_allowed||JSON.stringify(this.pending())!==JSON.stringify(remembered))throw new DataError('conflict','原核验的来源或当前条件已变化');
+      return this.settle(await this.read(this.base(asset)+'/commands','POST',{operation:'verify_process',expected_revision:remembered.expected_revision,generation_id:remembered.generation,idempotency_key:remembered.key}),remembered);
+    } finally {if(this.flight===flight)this.flight=null;}
+  }
   async restoreReport(asset:string):Promise<CoverageReport|null>{
     const actor=await this.identify(),raw=this.storage?.getItem(REPORT_KEY);if(!raw)return null;
     const remembered=storedV2({getItem:()=>JSON.stringify([JSON.parse(raw)]),setItem:()=>{}})[0];
@@ -256,7 +276,7 @@ export class ContentLiveV2Client {
   private async dispatch(asset:string,generation:string,input:PublicationCommand|{operation:'process';expected_revision:number;budget:SpendBounds&{offer_digest:string}}|{operation:'retrieve';query:string;limit:number;budget:SpendBounds&{offer_digest:string}},key:string):Promise<ReceiptV2>{
     const stamp=this.stamp();this.check(stamp);if(this.flight&&this.flightStamp===stamp)throw new DataError('conflict','上一条命令仍在提交，请先核实');
     const flight=Symbol();this.flight=flight;this.flightStamp=stamp;
-    try{const actor=await this.identify(),rows=this.entries();this.check(stamp);if(rows.some(row=>row.actor===actor)||this.legacyPending())throw new DataError('conflict','上一条命令待核实，不能再次提交');const pending:PendingV2={actor,key,asset,generation,operation:input.operation};this.save([...rows,pending]);return this.settle(await this.read(this.base(asset)+'/commands','POST',{...input,generation_id:generation,idempotency_key:key}),pending);}
+    try{const actor=await this.identify(),rows=this.entries();this.check(stamp);if(rows.some(row=>row.actor===actor)||this.legacyPending())throw new DataError('conflict','上一条命令待核实，不能再次提交');const pending:PendingV2={actor,key,asset,generation,operation:input.operation,...(input.operation==='verify_process'?{expected_revision:input.expected_revision}:{})};this.save([...rows,pending]);return this.settle(await this.read(this.base(asset)+'/commands','POST',{...input,generation_id:generation,idempotency_key:key}),pending);}
     finally{if(this.flight===flight)this.flight=null;}
   }
 }

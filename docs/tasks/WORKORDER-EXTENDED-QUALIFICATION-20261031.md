@@ -2276,3 +2276,51 @@ The original workload incarnation, binding and qualification deadline was 2026-1
 and is now expired. The new historical completion path intentionally retains that independent
 current qualification requirement. No existing qualification is rewritten or clock changed;
 retained-window continuation requires separate current evidence and a supported contract.
+
+## 2026-11-03 — current-service compatibility and approved retained window
+
+The exact 14-path readback/evidence runtime reload completed, preserving the other 1015 Python
+files, BPP forwarding, old unknown result and provider ledger; three health checks passed with zero
+provider calls. Receipt SHA `1d45514d82b3937cb0055ecf20aea9bf164aa0f78d0a7f5fb975134324777f7e`.
+
+K01 close/restore r3 passed on the current service in 9.217 seconds, after two retained failures:
+r1 expected the generic 404 body; r2 incorrectly inferred 403 from another route. The exact closed
+policy route returns 404 `policy_not_found`, rewritten by its existing policy response middleware.
+r3 checks this exact response, the unchanged Frozen GET, and action denial
+`authoritative_dependencies_required`; 26 retained and 35 content projections remain unchanged,
+zero provider calls, three restored health checks. Its 20 focused pure tests passed after correcting
+the source import path; the failed initial import run remains. The 219-table opaque backup was
+verified as an archive, not restored in this current environment. r3 receipt SHA
+`a39cc1644396af3f31203d39130100b5290dba183d5c905261782f67f4d3e6de`;
+probe SHA `07d6333904ee44eac8c337e825cd1942de06df77b5104bf25acb4c955630770d`.
+
+Browser control resumed through the Human-enabled Chrome Apple Events path. The original
+VerifyProcess returned 409 before journaling because the independent qualifications had expired;
+its exact GET returned 404. The pending key was preserved and no provider send occurred. The r26
+capability page still shows all seven publications. Pending-page evidence SHA
+`cf60d2721f4b5e7706c1569758a8baf72262d50ed6d1b3c7adb53c87ad4c07ad`.
+
+The Human explicitly approved A–D of `CR-RAGFLOW-RC2-RETAINED-WINDOW-20261103.md`, including one
+new table, current-service rollback validation/backup/install/restart and same-request UI recovery.
+Implementation preserves original consumed document budget and identities, adds seven exact fresh
+proof mappings and a bounded operator window, and checks the one remaining query across complete
+historical allocations. The UI retains complete VerifyProcess metadata and only continues the
+same key after exact 404/current checks. Incomplete legacy metadata stays locked, without guesses.
+
+Source validation so far: 232 focused API tests (27 new retained-window cases), 116 focused Web tests,
+Ruff and focused strict mypy for eight production files passed. The first Web invocation failed from
+a wrong test import; the corrected rerun passed. Initial strict mypy found three new typing issues,
+which were fixed. A wrong TypeScript project filename was not a completed typecheck. In the current
+DB, 21 rollback-only positive/negative cases passed, including new live qualification and query
+ceiling, old document rejection and total budget. Separate up/down validation preserved all 219
+original data/sequence projections and exactly restored all 17 schema/object categories. These
+results are not retained installation, actual revalidation signing, K@3 publication, new Agent
+availability, browser revalidation or Human visual approval; those remain to execute on this path.
+
+Installation preparation additionally passed 518 focused API tests, 118 Web tests, worktree Web
+TypeScript, focused ESLint, and the Vite production build (existing large-chunk warning). The
+21 current DB cases were repeated with complete before/after projections: all 219 original tables,
+sequences and all 17 object categories matched after rollback. Protected 20 modified files remained
+byte-identical. The prepared installation compares an exact schema delta measured by up/down in
+the current rollback transaction, takes fresh opaque backups, and aborts before commit on any
+unexpected object/data difference. No new environment or backup restore is performed.

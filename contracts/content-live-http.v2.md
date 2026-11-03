@@ -193,3 +193,16 @@ readback is still a bounded GET matched to the same dataset/document mappings; n
 uploading or provider request is replayed. Actual H fidelity, completion, report and Human source
 confirmation remain required. Capability reads introduce no qualification write. HTTP shapes,
 permissions and schema are unchanged; query execution/cached response expiry rules remain strict.
+
+## Explicit continuation of an original VerifyProcess — 2026-11-03
+
+Approved retained-window CR C adds `继续原核验` in the existing pending-command area.
+This is a client action using existing GET receipt and POST command endpoints; no HTTP DTO changes.
+The browser retains `expected_revision` alongside actor/asset/generation/key/operation only for
+VerifyProcess, enough to reconstruct that complete closed request without source text or secrets.
+On explicit continuation it first reads the original key. Existing receipts are displayed; only a
+structured HTTP 404 allows a current actor/source/generation/verify-authority check and the exact
+original POST. The key and body cannot change. In-flight, permission/conflict/network errors retain
+the lock. There is no automatic POST loop, no such recovery for process/retrieve/publish, and no
+inference of missing request fields from a newly selected revision. Legacy incomplete pending
+metadata remains readable but is not eligible for this continuation action.

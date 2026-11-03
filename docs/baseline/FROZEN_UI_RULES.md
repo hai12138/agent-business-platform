@@ -181,3 +181,12 @@ revision metadata through the existing typed proposal; full server diff and sepa
 remain mandatory. No new navigation, Figma board, backend contract, implicit grant, scope/action
 creation or Analyst request follows. Unknown writes stay locked and current actor/authority/version
 checks remain. The owning UI baseline and CR specify limits; approval is not browser or visual PASS.
+
+## Same-request knowledge verification exception — 2026-11-03
+
+[Retained-window CR C](../tasks/CR-RAGFLOW-RC2-RETAINED-WINDOW-20261103.md) explicitly permits
+`继续原核验` only for a fully retained VerifyProcess body and key in the existing pending area.
+Read the original receipt first; only structured 404 plus current same actor/source/generation
+allows an explicit same-body POST. Unknown and permission errors remain locked. No other command,
+new key, automatic retry, new route or Figma edit is covered. See the owning UI baseline and
+`contracts/content-live-http.v2.md` for the full boundary.

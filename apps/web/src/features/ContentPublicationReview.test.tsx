@@ -139,3 +139,17 @@ it('does not invent acceptance for legacy capabilities or retain it after author
  vi.mocked(service.capabilities).mockResolvedValue({...caps,security_acceptance:securityAcceptance});click(view(),'刷新检索与发布条件');await flush();expect(text(view())).toContain('TEST 安全豁免');
  vi.mocked(service.capabilities).mockRejectedValue(new Error('403'));click(view(),'刷新检索与发布条件');await flush();expect(text(view())).not.toContain('TEST 安全豁免');
 });
+
+it('offers explicit same-request continuation only for complete original verification metadata',async()=>{
+ vi.mocked(service.pending).mockReturnValue({...pending,operation:'verify_process',expected_revision:3});
+ const resume=vi.spyOn(service,'continueVerification').mockResolvedValue(receipt({...pending,operation:'verify_process'}));
+ await mount();expect(button(view(),'继续原核验').props.disabled).toBe(false);expect(resume).not.toHaveBeenCalled();
+ click(view(),'继续原核验');await flush();expect(resume).toHaveBeenCalledExactlyOnceWith(asset,3);
+});
+it('keeps unknown continuation locked and hides it for a different revision or incomplete metadata',async()=>{
+ vi.mocked(service.pending).mockReturnValue({...pending,operation:'verify_process',expected_revision:3});
+ vi.spyOn(service,'continueVerification').mockRejectedValue(new Error('lost'));
+ await mount();click(view(),'继续原核验');await flush();expect(text(view())).toContain('命令待核实');expect(button(view(),'验证来源处理结果').props.disabled).toBe(true);
+ vi.mocked(service.pending).mockReturnValue({...pending,operation:'verify_process'});expect(text(view())).not.toContain('继续原核验');
+ vi.mocked(service.pending).mockReturnValue({...pending,operation:'verify_process',expected_revision:4});expect(text(view())).not.toContain('继续原核验');
+});

@@ -114,6 +114,7 @@ class SpendBounds(Value):
 class OperatorCeiling(Referenced):
     """Operator-controlled retained approval; never accepted from a content HTTP request."""
 
+    revalidation: Reference | None = None
     actor_id: UUID
     asset_id: UUID
     generation_id: UUID
@@ -130,9 +131,20 @@ class OperatorCeiling(Referenced):
 
     @model_validator(mode="after")
     def finite(self) -> Self:
+        if self.revalidation is not None and (
+            self.purpose != "query_embedding" or self.bounds.max_requests != 1
+        ):
+            raise ValueError("revalidation_cannot_replenish_document")
         if not timedelta(0) < self.bounds.expires_at - self.issued_at <= timedelta(hours=24):
             raise ValueError("bounded_operator_ceiling_required")
         return self
+
+    @model_serializer(mode="wrap")
+    def unchanged_original_shape(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.revalidation is None:
+            data.pop("revalidation", None)
+        return data
 
 
 class BudgetModelSummary(Value):
