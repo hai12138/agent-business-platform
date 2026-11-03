@@ -1,3 +1,4 @@
+import {ResourceTabs as KnowledgeTabs} from './ResourceTabs';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
 import { ContentClient, type ContentAsset, type ContentCapabilities, type ContentIntent, type KnowledgeModelPin } from '../data/content';
@@ -8,7 +9,7 @@ import { HttpResponseError, type RecordModel } from '../data/contracts';
 import { useRecords } from '../data/hooks';
 import { platform } from '../data/service';
 import { addDocument, bindKnowledgeRequirement, confirmKnowledgeVerification, createKnowledgeLibrary, processDocument, rebuildKnowledgeIndex, retrieve, reviseKnowledge, saveKnowledgeSettings, type KnowledgeConfirmation, type RetrievalHit } from '../data/resources';
-import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Pagination, Radio, Select, Skeleton, Status, Table, Tabs } from '../ui/components';
+import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Pagination, Radio, Select, Skeleton, Status, Table } from '../ui/components';
 import { Link, navigate } from '../ui/router';
 import { KnowledgeSources } from './KnowledgeSources';
 import { ContentProcessingStatus } from './ContentProcessingStatus';
@@ -17,8 +18,8 @@ import { RealRequirements } from './RealRequirements';
 import { contentOperationDisplay, resourceDisplay, resourceError, resourceTone } from './resource-display';
 import './resources.css';
 
-const tabs=[{id:'knowledge',label:'知识库'},{id:'requirements',label:'知识需求'},{id:'retrieval',label:'检索测试'}];
-export function KnowledgeTabs({value,detail=false}:{value:string;detail?:boolean}) { return <Tabs tabs={detail||value==='requirements'?tabs.filter(tab=>tab.id!=='retrieval'):value==='retrieval'?tabs.filter(tab=>tab.id!=='knowledge'):tabs} value={value} onChange={id=>navigate('/resources/'+id)}/>; }
+export {ResourceTabs as KnowledgeTabs} from './ResourceTabs';
+
 const message=(reason:unknown)=>reason instanceof Error?reason.message:'操作失败，请重试';
 const confirmation:KnowledgeConfirmation={coverage:false,validity:false,access:false};
 const content=new ContentClient(platform.http,accessToken,typeof window==='undefined'?undefined:window.sessionStorage);

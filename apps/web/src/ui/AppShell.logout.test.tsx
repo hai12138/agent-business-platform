@@ -78,14 +78,12 @@ it('exits through native logout without depending on preview storage',()=>{
   h.preview.mockImplementation(()=>{throw Error('preview storage unavailable');});h.begin.mockImplementation(()=>{});
   exit();expect(h.preview).not.toHaveBeenCalled();expect(h.begin).toHaveBeenCalledOnce();expect(window.location.replace).not.toHaveBeenCalled();
 });
-it('exposes source and API configuration through the resource submenu with a single current selection',()=>{
+it('keeps Resource Center as one sidebar destination without secondary menus',()=>{
  h.location='/resources/data-sources?type=rest';render();
- const menu=elements(h.tree).find(node=>node.props['aria-label']==='资源中心菜单')!;
- const links=elements(menu).filter(node=>node.props.href);
- expect(links.find(node=>node.props.href==='/resources/data-sources')?.props.children).toBe('数据源');
- expect(links.filter(node=>node.props['aria-current']==='page').map(node=>node.props.children)).toEqual(['API 接口']);
- h.location='/resources/data-sources/source-1';render();
- expect(elements(h.tree).filter(node=>node.props['aria-current']==='page').map(node=>node.props.children)).toEqual(['数据源']);
+ expect(elements(h.tree).some(node=>node.props['aria-label']==='资源中心菜单')).toBe(false);
+ const links=elements(h.tree).filter(node=>String(node.props.href??'').startsWith('/resources/'));
+ expect(links.map(node=>node.props.href)).toEqual(['/resources/knowledge']);
+ expect(links[0].props.className).toContain('active');
 });
 it('leaves failed provider initiation at a local logout state without claiming completion',()=>{
   h.begin.mockImplementation(()=>{throw Error('private error');});exit();

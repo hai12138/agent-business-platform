@@ -67,19 +67,25 @@ export function Empty({ title = '暂无数据', description = '当前条件下�
 export function Skeleton({ rows = 4 }: { rows?: number }) { return <div className="skeleton" aria-label="正在加载" role="status">{Array.from({ length: rows }, (_, i) => <div key={i} />)}</div>; }
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) { return <Empty title="暂时无法加载" description={message} action={onRetry && <Button onClick={onRetry}>重新加载</Button>} />; }
 export function PermissionState() { return <Empty title="暂无访问权限" description="请联系管理员确认当前账号的访问范围。" />; }
-export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string; disabled?: boolean }[]; value: string; onChange: (id: string) => void }) {
+export function Tabs({ tabs, value, onChange, revealSelection = false }: { tabs: { id: string; label: string; disabled?: boolean }[]; value: string; onChange: (id: string) => void; revealSelection?: boolean }) {
   const ref = useRef<HTMLDivElement>(null); const indicator = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const root = ref.current, line = indicator.current; if (!root || !line) return;
     const update = () => {
       const selected = root.querySelector<HTMLElement>('[aria-selected=true]');
-      if (selected) line.style.transform = 'translateX(' + selected.offsetLeft + 'px) scaleX(' + selected.offsetWidth + ')';
+      if (selected) {
+        line.style.transform = 'translateX(' + selected.offsetLeft + 'px) scaleX(' + selected.offsetWidth + ')';
+        if (revealSelection) {
+          if (selected.offsetLeft < root.scrollLeft) root.scrollLeft = selected.offsetLeft;
+          else if (selected.offsetLeft + selected.offsetWidth > root.scrollLeft + root.clientWidth) root.scrollLeft = selected.offsetLeft + selected.offsetWidth - root.clientWidth;
+        }
+      }
     };
     update();
     const observer = new ResizeObserver(update); observer.observe(root);
     root.querySelectorAll('button').forEach(button => observer.observe(button));
     return () => observer.disconnect();
-  }, [value]);
+  }, [value, revealSelection]);
   return <div ref={ref} className="tabs" role="tablist">{tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={value === tab.id} disabled={tab.disabled} tabIndex={value === tab.id ? 0 : -1} onClick={() => onChange(tab.id)} onKeyDown={event => {
     if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();

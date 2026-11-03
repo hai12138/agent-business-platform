@@ -1,3 +1,4 @@
+import {ResourceTabs as IntegrationTabs} from './ResourceTabs';
 import { useEffect, useState } from 'react';
 import type { Module, RecordModel } from '../data/contracts';
 import { useRecords } from '../data/hooks';
@@ -21,8 +22,7 @@ export async function rediscoverSource(source:RecordModel){
 }
 const errorMessage=(reason:unknown)=>resourceError(reason instanceof Error?reason.message:'操作失败');
 function ResourceStatus({value}:{value:string}){return <Badge tone={resourceTone(value)}>{resourceDisplay(value)}</Badge>;}
-const integrationTabs=[{id:'data-sources',label:'数据源'},{id:'capabilities',label:'能力目录'}];
-function IntegrationTabs({value}:{value:string}){return <Tabs tabs={integrationTabs} value={value} onChange={kind=>navigate('/resources/'+kind)}/>;}
+
 function ConnectionModal({type,onClose,onSaved}:{type:string;onClose:()=>void;onSaved:(row:RecordModel)=>void}){
  if(platform.modeFor('data-sources')==='api')return <RealConnectionDialog type={type} onClose={onClose} onSaved={onSaved}/>;
  return <PreviewConnectionModal type={type} onClose={onClose} onSaved={onSaved}/>;

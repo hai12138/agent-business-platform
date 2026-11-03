@@ -125,8 +125,7 @@ function readVisiblePage() {
       name: name(element), disabled: element.disabled === true || element.getAttribute('aria-disabled') === 'true',
       editable: ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) && !element.readOnly && !element.disabled || element.isContentEditable,
     })),
-    // Secondary resource links are not additional top-level destinations.
-    navigation: [...document.querySelectorAll('nav[aria-label="主导航"] a.nav-item')].filter(visible).map(element => ({ name: name(element), path: new URL(element.href).pathname })),
+    navigation: [...document.querySelectorAll('nav[aria-label="主导航"] a')].filter(visible).map(element => ({ name: name(element), path: new URL(element.href).pathname })),
   };
 }
 

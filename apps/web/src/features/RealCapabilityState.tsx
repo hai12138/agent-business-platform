@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import { Alert, Card, PageHeader } from '../ui/components';
 import { Link } from '../ui/router';
 
@@ -19,6 +20,6 @@ export function realCapabilityState(location:string,modes:Modes):CapabilityState
  if(path==='/security/audit')return state('审计记录','审计记录查询与导出尚未开放；本页暂无审计统计。',roleLinks);
  return null;
 }
-export function RealCapabilityState({state}:{state:CapabilityState}){
- return <><PageHeader title={state.title}/><Card title="当前能力状态"><Alert tone="amber">{state.detail}</Alert>{state.query!==undefined&&<p>搜索词：{state.query||'未输入'}</p>}<div className="actions">{state.links.map(link=><Link key={link.href} href={link.href} className="button button-secondary">{link.label}</Link>)}</div></Card></>;
+export function RealCapabilityState({state,tabs}:{state:CapabilityState;tabs?:ReactNode}){
+ return <><PageHeader title={state.title}/>{tabs}<Card title="当前能力状态"><Alert tone="amber">{state.detail}</Alert>{state.query!==undefined&&<p>搜索词：{state.query||'未输入'}</p>}<div className="actions">{state.links.map(link=><Link key={link.href} href={link.href} className="button button-secondary">{link.label}</Link>)}</div></Card></>;
 }

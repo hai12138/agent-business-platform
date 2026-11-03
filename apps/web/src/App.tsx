@@ -32,6 +32,7 @@ import {RealSecurityDirectories} from './features/RealSecurityDirectories';
 import { Businesses, BusinessInterview, BusinessDetail } from './features/Business';
 import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
+import { ResourceTabs } from './features/ResourceTabs';
 
 export function App() {
   const path=useLocation().split('?')[0];
@@ -47,7 +48,7 @@ function ProductRoutes() {
   if(!isProductRoute(path) && !(import.meta.env.DEV && path==='/design-system')) return <AppShell><Empty title="页面不存在" description="请从导航进入对应功能。"/></AppShell>;
   if(path==='/login') return <Login/>;
   const capability=realCapabilityState(location,{real:realAccessEnabled,runtime:realRuntimeEnabled(),agents:platform.modeFor('agents')==='api'});
-  if(capability)return <AppShell><RealCapabilityState state={capability}/></AppShell>;
+  if(capability)return <AppShell><RealCapabilityState state={capability} tabs={path.startsWith('/resources/')?<ResourceTabs/>:undefined}/></AppShell>;
   if(realAccessEnabled&&path==='/security/users') return <AppShell><RealSecurityDirectories view="users"/></AppShell>;
   if(realAccessEnabled&&user) return <AppShell><RealSecurityDirectories view="user" id={user.id}/></AppShell>;
   if(realAccessEnabled&&path==='/security/organizations') return <AppShell><RealSecurityDirectories view="organizations"/></AppShell>;

@@ -1,5 +1,14 @@
 # Project Status
 
+## Resource Center top tabs — 2026-11-03
+
+**PASS_WITH_LIMITATIONS**: Human placement correction replaces the resource sidebar submenu
+with one shared top tab row, including Data Sources/API and unavailable resource states. The
+sidebar again has only eight primary entries. Current-service desktop/390px navigation, active-tab
+scrolling and retained add/edit entry checks passed; 4,067 Web tests, lint/type/build and scoped F9
+passed. No data mutation or API change. Human visual and backend suites were not rerun. See the
+[top-tabs record](tasks/RESOURCE-CENTER-TABS-20261103.md); the prior placement is superseded.
+
 ## Independent resource configuration — 2026-11-03
 
 **PASS_WITH_LIMITATIONS**: Resource Center now exposes data-source/API menu entries and an
