@@ -1,5 +1,15 @@
 # Project Status
 
+## Release Center completion request — 2026-11-03
+
+Implementation awaits the concrete [A–D decision](tasks/CR-RELEASE-CENTER-COMPLETION-20261103.md).
+Current real-mode release routes are unavailable; preview commands are not persisted release
+operations, and TEST publication/local-notification contracts do not supply PROD or conversation
+channel management. The later release-line D2 decision retained old S7 commits as reference only.
+This checkpoint prepares real overview, promotion/routing rollback, channel and compatibility
+scope; it changes no product code, grants, schema or running service. The user's no-PROD boundary
+remains. Existing UI and work-order validation below retains its original scope.
+
 ## Resource Center top tabs — 2026-11-03
 
 **PASS_WITH_LIMITATIONS**: Human placement correction replaces the resource sidebar submenu
