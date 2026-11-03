@@ -92,8 +92,8 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     try{const page=await service.requirements(assetId,shown.next);if(page.next_offset!==null&&page.next_offset<=shown.next)throw new DataError('validation','需求分页无法核实');if(active(target,seq))setState(value=>({...value,businesses:[...value.businesses.filter(item=>!page.items.some(next=>next.business_id===item.business_id)),...page.items],next:page.next_offset,busy:false}));}
     catch(error){if(active(target,seq))setState(value=>({...value,busy:false,error:explain(error)}));}finally{if(active(target,seq))flight.current=false;}
   };
-  const securityNotice=caps?.security_acceptance&&<Alert tone="amber" title="TEST 安全豁免">
-    <p>{`${caps.security_acceptance.open_findings} 项安全发现未关闭；状态仍为 OPEN，仅限 TEST。`}</p>
+  const securityNotice=caps?.security_acceptance&&<Alert tone="amber" title="测试环境安全豁免">
+    <p>{`${caps.security_acceptance.open_findings} 项安全发现未关闭；状态仍为 OPEN，仅限测试环境。`}</p>
     {caps.current_publication&&<p>这是该发布记录保留的安全接受，不代表当前运行资格或安全问题已修复。</p>}
     <details><summary>安全接受记录摘要</summary><p style={{overflowWrap:'anywhere'}}>决定摘要 {caps.security_acceptance.decision_digest}<br/>扫描摘要 {caps.security_acceptance.scan_digest}</p></details>
   </Alert>;

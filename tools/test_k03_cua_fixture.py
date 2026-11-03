@@ -528,8 +528,8 @@ def test_capacity_missing_or_invalid_stats_zero_create(
         ]
     )
     monkeypatch.setattr(cua, "_docker", docker)
-    monkeypatch.setattr(cua, "closed_environment", lambda: {})
-    monkeypatch.setattr(cua, "source_inputs", lambda: {})
+    monkeypatch.setattr(cua, "closed_environment", dict)
+    monkeypatch.setattr(cua, "source_inputs", dict)
     monkeypatch.setattr(
         sys, "argv", ["k03_cua_fixture", "--start-owned", "--evidence-dir", str(output)]
     )

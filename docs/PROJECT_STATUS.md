@@ -709,3 +709,21 @@ unchanged. Earlier a394 outcome-unproven evidence remains retained without repla
 the three r26 Agent acceptance paths; the remaining K01 matrix, actual rc2 qualification and
 GATE-DEP-01 remain open. No new environment, grant, dependency admission or Human visual approval
 is inferred from this record.
+
+## 2026-11-03 — remaining validation continuation
+
+Human retained the DSH/security exclusions. A fresh Web regression exposed two untranslated TEST
+labels; their scoped repair passes all **4047 Web tests**, lint, typecheck and build. The running
+Web's nine stale-test/private-callback type errors are resolved without committing private buttons;
+its typecheck/build and **175 focused tests** pass, and the actual K@3 page was revisited read-only.
+Current CI Python mypy passes **957 files**; two helper lint findings were fixed, with CI Ruff and
+**65 pure helper tests** passing.
+
+A current platform backup was actually restored in a dedicated database on the existing PostgreSQL
+service: **220 tables / 168658 rows**, sequences and schema matched, with only five exact equivalent
+AND-parenthesis forms normalized. The source database is unchanged; the retained verification
+DB has connections disabled. Same-cluster proof does not cover global-role/credential/engine-volume
+or new-host disaster recovery. BPP's historical 404 green nodes are combined evidence, not a clean
+full-suite rerun. Different-person transfer awaits the explicit identity/permission supplement
+[CR-K01-DISTINCT-TRANSFER](tasks/CR-K01-DISTINCT-TRANSFER-20261103.md). No admission or overall V1
+completion claim follows; details and preserved failures are in the active work-order record.

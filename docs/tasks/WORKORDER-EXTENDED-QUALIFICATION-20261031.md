@@ -2556,3 +2556,80 @@ another phase or replay passed work.
 | agent-v5-final-readback.json | 1916cf530fd5a78fa4673058f11e3958731f479270539ee8ee5d83e84771c72e |
 | knowledge-post-agent-readback.json | 10a1a70df7b3065c08d85b224721a8280532b1c8394b6987cce6b9dde3f2b54a |
 | final-assertions.json | ee90c9b78bdbc73f7bd9751e1525d68efb521baf6798ecfe3499bc8bdf08ff0d |
+
+## 2026-11-03 — resumed remaining checks on current services
+
+Human asked to complete remaining work, then explicitly retained the paused DSH suites and the
+instruction not to address dependency security findings. The previous scoped stop is superseded
+only for this continuation. No new Business/Agent, Analyst message, paid model request, permission,
+source schema change, release merge, push or PR was made.
+
+Fresh full Web testing at source base `577c6e7` found **4046 PASS / 1 FAIL**: the existing Chinese
+UI regression correctly rejected two untranslated TEST labels in ContentPublicationReview.
+The production fix translates those two environment labels; OPEN findings and TEST-only meaning
+are preserved. Existing publication/permission/no-auto-confirmation assertions remain. The final
+full Web run passes **4047/4047, zero skips**, with full typecheck, ESLint and build passing.
+
+The running Web's nine type errors were reproduced. Three old test files were selectively synced
+from the task source, the missing shared parity JSON and content fixture/glossary were supplied,
+and the private one-time BusinessWorkspace callback now returns false on its early guard and true
+after successful readback, as required by its existing wrapper. That callback remains private;
+no business-specific test button enters Git. The only loaded product change is the two translated
+labels. Runtime typecheck and build pass; **175 focused runtime-copy tests** pass. Intermediate
+missing-fixture/glossary failures remain recorded; no tests were dropped. Runtime source hashes
+outside the exact file list remained unchanged. No API restart was needed.
+
+The actual existing knowledge page in the browser displays the translated notice, 68 OPEN findings,
+formal knowledge r3 publication and completed source processing. This was a read-only revisit;
+no publish/processing/retrieval operation was repeated. Prior Human layout/content approval is
+retained; this observation is not a new Human visual approval. Legacy processing/header projections
+still differ from formal publication and are not used as admission facts.
+
+Current CI Python mypy passes **957 files**. CI Ruff identified two PIE807 test-helper lambdas;
+replacing them with `dict` preserves fresh-object semantics. CI Ruff and **65 pure K03 helper tests**
+then pass, with no Docker/browser/database operation from those helper tests. This does not run the
+original K03 owned-browser node or revive a paused DSH suite.
+
+### Current-service platform restore
+
+Approved K01 D backup/restore continued within the already running PostgreSQL container. A fresh
+snapshot-consistent custom archive was restored once into the uniquely named verification database
+`local_acceptance_restore_verify_20261103`; the retained platform database was never a restore target.
+No new container, port, service, role/grant or volume was created, and no original schema or data was
+rewritten. The verified database is retained with connections disabled after verification; no
+runtime configuration points to it.
+
+All **220 tables / 168658 rows**, sequence values and called flags match the captured source. The
+first schema byte comparison failed on five PostgreSQL-reconstructed AND associations: four
+`*_key_check` constraints and `role_dependencies_role_version_check`. The original mismatch is
+preserved. A bounded comparator accepts only those exact nested-versus-flat AND forms with the
+same operand order, bounds, regex and identifiers; every other schema byte must match. Each exact
+predicate pair also agrees for 14 boundary/NULL inputs, and five comparator negatives reject changed
+bounds, regex, operand or constraint name. No database constraint was changed. Current source data,
+sequences and original schema bytes remain identical; initial role/database metadata checks also
+passed. Result: **PASS_WITH_LIMITATIONS** for this same-cluster restore. This does not prove recreation
+of global roles, credential recovery, engine volumes or disaster recovery on another host.
+
+Archive SHA256: `7e5f4c39d3a8ca50d3dd03a84bcff377f1b2710668643141bbf3a9507610ef21`.
+Normalized schema SHA256: `580e512478c06ada6970517cd1505473adc0f04bc0d6005eb0cf42fbb57b10e7`.
+Private evidence is under `remaining-completion-20261103`; opaque backups/schema dumps and all
+machine-specific files stay outside Git.
+
+### Evidence correction and remaining boundary
+
+BPP's previous “404 PASS” is the **union of 403 passes from the original 404-case run and the later
+three-case migration repair run**, not a clean full 404-case invocation. The original one failure
+remains in its XML. Likewise the earlier 1236/14/32/64 aggregate is the S1 integration grouping,
+not a current clean broad API run. Individual repaired witnesses are retained without relabeling
+historical aggregates or restarting already-passed independent suites.
+
+The remaining different-person transfer requires new identity/membership and transfer authority
+explicitly excluded by the prior three-account plan. The concrete proposed supplement is
+[CR-K01-DISTINCT-TRANSFER](CR-K01-DISTINCT-TRANSFER-20261103.md); none of its writes have occurred.
+Source inspection confirms transfer changes the current task assignee; submission/completion is
+still required to advance a node. Existing B-only submission must not be called a cross-person transfer.
+
+Paused DSH paths, security findings, original S FAIL, whole GATE-DEP-01/LiteLLM/V1 and the original
+K03 browser/artifact-specific checks remain as previously bounded. No full repository/all-independent
+aggregate PASS is claimed. Chrome's Apple-events JavaScript toggle still reads enabled after menu
+attempts; no successful disable is claimed. Protected 20 tracked paths and release/v1 remain unchanged.
