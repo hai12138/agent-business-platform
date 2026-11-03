@@ -1,5 +1,14 @@
 # Project Status
 
+## Designer history scrolling — 2026-11-03
+
+**PASS_WITH_LIMITATIONS**: left-side change history is bounded at 320px with internal scrolling;
+related change/proposal/version dialogs use a viewport-bounded 680px frame with fixed header/footer.
+All 26 current revisions remain readable. Current-service desktop/narrow/short-window checks passed;
+the 1440px page height fell from 9,877px to 1,350px. Existing Web tests: 4,051 passed; lint,
+typecheck and build passed. No backend/business-data changes or release merge. Human visual and
+physical keyboard acceptance are not claimed. See the [scrolling record](tasks/DESIGNER-HISTORY-SCROLL-20261103.md).
+
 ## UI copy cleanup — 2026-11-03
 
 **PASS_WITH_LIMITATIONS**: 86 Web/H5 components now use concise page/dialog copy, following 11

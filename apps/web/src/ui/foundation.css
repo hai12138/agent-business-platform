@@ -204,6 +204,16 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .modal > .card-header > .button { min-width:90px; border:1px solid var(--line); color:var(--ink); background:var(--surface); }
 .modal-body { gap: var(--section-gap); }
 .modal-footer { margin-top: var(--space-4); }
+.modal.modal-scroll-body[open] {
+  display: flex; flex-direction: column;
+  height: min(680px, calc(100dvh - 48px)); overflow: hidden;
+}
+.modal-scroll-body > .card-header, .modal-scroll-body > .modal-footer { flex: 0 0 auto; }
+.modal-scroll-body > .modal-body {
+  flex: 1 1 auto; min-height: 0; min-width: 0; align-content: start; grid-auto-rows: max-content;
+  overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+}
+
 .drawer { padding: 24px; min-height: 100dvh; max-height: 100dvh; border-radius: 16px 0 0 16px; }
 .menu { box-shadow: var(--shadow-menu); padding: 6px; }
 .menu button { color: var(--ink); line-height: var(--line-label); font-size: var(--text-body); }
@@ -223,3 +233,7 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
   .page-header > .actions { flex-shrink: 1; }
   .enduser-content .card { --card-padding: 16px; }
 }
+
+.modal-scroll-body > .modal-body::-webkit-scrollbar { width: 8px; height: 8px; }
+.modal-scroll-body > .modal-body::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 8px; }
+.modal-scroll-body > .modal-body::-webkit-scrollbar-track { background: var(--canvas); border-radius: 8px; }
