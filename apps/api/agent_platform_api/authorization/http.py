@@ -123,6 +123,7 @@ class AccessMiddleware:
             or re.fullmatch(r"/v1/knowledge-assets/[^/]+/live-[^/]+(?:/[^/]+)?", path) is not None
             or re.fullmatch(r"/v1/knowledge-assets/[^/]+/live-v2(?:/[^/]+){1,2}", path) is not None
             or is_directory_read(scope.get("method", ""), path)
+            or path.startswith("/v1/release-center/")
             or _maintenance_path(path)
         ):
             original_send = send
@@ -755,6 +756,30 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/(?:workflow-deployments|runtime-commands|business-instances)/[^/]+", path
+    ):
+        return _Route(None)
+    # Release services authorize stored objects; exact routes only, never prefix admission.
+    if method == "GET" and (
+        path == "/v1/release-center/test-versions"
+        or re.fullmatch(
+            r"/v1/release-center/records/(?:candidate|deployment|channel)(?:/[^/]+)?", path
+        )
+        or re.fullmatch(r"/v1/release-center/history/(?:deployment|channel)/[^/]+", path)
+        or re.fullmatch(r"/v1/release-center/preflights/[^/]+", path)
+        or re.fullmatch(
+            r"/v1/release-center/receipts/(?:capture|preflight|promote|pause|resume|disable|rollback|"
+            r"channel_create|channel_update|channel_verify|channel_bind)/[^/]+",
+            path,
+        )
+    ):
+        return _Route(None)
+    if method == "POST" and (
+        path in ("/v1/release-center/candidates", "/v1/release-center/channels")
+        or re.fullmatch(r"/v1/release-center/candidates/[^/]+/(?:preflight|promote)", path)
+        or re.fullmatch(r"/v1/release-center/deployments/[^/]+/(?:pause|resume|disable)", path)
+        or re.fullmatch(
+            r"/v1/release-center/channels/[^/]+/(?:configuration|verify|bind|rollback)", path
+        )
     ):
         return _Route(None)
     # Exact S5 routes authenticate here; application services enforce independent TEST grants.

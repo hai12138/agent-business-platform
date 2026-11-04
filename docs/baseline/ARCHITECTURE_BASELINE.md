@@ -368,3 +368,18 @@ implicit renewal, new public signer, permission, additional document dispatch or
 The contract is `contracts/content-provider-workload.v2.md`. Current-service backup, rollback
 validation, the one unregistered increment and minimal restart are approved; implementation evidence
 is recorded separately and does not imply original dependency-gate completion.
+
+
+## Approved release center completion — 2026-11-04
+
+Human approved [A–D](../tasks/CR-RELEASE-CENTER-COMPLETION-20261103.md) for a real release overview,
+immutable candidate/preflight/deployment/receipt and routing lifecycle, separately governed
+conversation channel configuration and shared runtime admission. Independent `agent_release`
+read/capture/preflight/promote/rollback/pause/resume/disable and `conversation_channel_binding`
+read/create/update/verify use current Human authority and target environment; no automatic grants.
+TEST and PROD retain identical immutable content with separately qualified environment bindings.
+Rollback changes future entry routing only; old conversations, tasks and facts remain pinned.
+Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute preview facts.
+This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation
+and actual grants require their concrete review; actual PROD, external delivery and paid calls
+remain excluded. Approval is not implementation, dependency admission or real integration evidence.

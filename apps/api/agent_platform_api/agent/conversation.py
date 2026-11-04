@@ -50,6 +50,8 @@ class ConversationService:
                 if previous.request_hash != request_hash:
                     raise AgentError("conversation_idempotency_conflict")
                 return self.get(previous.id, subject=subject, trace_id=trace_id)
+            if mode == "runtime":
+                self.entry.require_new_admission(admission, subject, trace_id)
             now = datetime.now(UTC)
             conversation = Conversation(
                 id=uuid4(),

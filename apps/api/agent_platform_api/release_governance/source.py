@@ -1,0 +1,159 @@
+"""Read exact platform facts; no provider requests or release qualification from client flags."""
+
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import UUID
+
+from agent_platform_api.agent.assembly import AgentAssemblyService
+from agent_platform_api.agent.errors import AgentError, PublicationError
+from agent_platform_api.agent.runtime_composition import AgentRuntimeServices
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+
+from .domain import (
+    Candidate,
+    Channel,
+    Check,
+    ReleaseError,
+    Source,
+    TestReleaseItem,
+    TestReleasePage,
+)
+
+
+class PlatformReleaseSource:
+    def __init__(self, assembly: AgentAssemblyService, runtime: AgentRuntimeServices) -> None:
+        self.assembly, self.runtime = assembly, runtime
+
+    def capture(self, configuration: UUID, subject: Subject, trace: UUID) -> Source:
+        admin = self.runtime.availability.administration
+        config = admin.read(configuration, subject=subject, trace_id=trace)
+        version = self.assembly.version(
+            config.agent_id, config.agent_version_id, subject=subject, trace_id=trace
+        )
+        state = self.runtime.availability.read(config.id, subject=subject, trace_id=trace)
+        if state is None or not state.enabled:
+            raise ReleaseError("release_source_not_enabled")
+        self.runtime.availability.require(config)
+        return Source(version=version, configuration=config, availability=state)
+
+    def require_agent(self, agent: UUID, subject: Subject, trace: UUID) -> None:
+        self.assembly.get(agent, subject=subject, trace_id=trace)
+
+    def inspect(self, candidate: Candidate) -> tuple[Check, ...]:
+        source = candidate.source
+        checks = [
+            Check(code="immutable_content", passed=source.content_hash == candidate.content_hash)
+        ]
+        availability = self.runtime.availability
+        try:
+            config = availability.administration.repository.get(source.configuration.id)
+            state = availability.repository.find(config.id)
+            matches = config == source.configuration and state == source.availability
+            if matches:
+                availability.require(config)
+            checks.append(
+                Check(
+                    code="test_availability_current",
+                    passed=matches,
+                    source_id=config.id,
+                    source_hash=source.availability.integrity_hash,
+                )
+            )
+        except (AgentError, PublicationError, AccessDeniedError):
+            checks.append(Check(code="test_availability_current", passed=False))
+        publications = availability.publications
+        for reference in source.version.capabilities:
+            try:
+                mapping = publications.resolve_available(reference.publication_id)
+                test = publications.repository.passing_test(mapping.id, mapping.digest)
+                valid = bool(test and mapping.digest == reference.digest and test.state == "passed")
+                checks.append(
+                    Check(
+                        code="capability_execution",
+                        passed=valid,
+                        source_id=reference.publication_id,
+                        source_hash=reference.digest,
+                    )
+                )
+            except (AgentError, PublicationError, AccessDeniedError):
+                checks.append(
+                    Check(
+                        code="capability_execution",
+                        passed=False,
+                        source_id=reference.publication_id,
+                    )
+                )
+        # Existing entry, workload and dispatcher graph is TEST-only. Never relabel those grants.
+        checks.append(Check(code="environment_runtime", passed=candidate.environment == "TEST"))
+        return tuple(checks)
+
+    def verify_channel(self, channel: Channel) -> tuple[Check, ...]:
+        kind = channel.configuration.settings.kind
+        return (
+            Check(code="environment_runtime", passed=channel.environment == "TEST"),
+            Check(code="channel_adapter", passed=kind in ("web", "h5")),
+        )
+
+    def test_page(self, subject: Subject, trace: UUID, limit: int, offset: int) -> TestReleasePage:
+        admin = self.runtime.availability.administration
+        with admin.repository.transaction():
+            principal = admin.authority.directory.principal(subject)
+            if (
+                subject.kind != SubjectKind.HUMAN
+                or not principal.enabled
+                or not principal.facts_complete
+            ):
+                raise AccessDeniedError()
+            visible: list[TestReleaseItem] = []
+            scanned = 0
+            finished = False
+            while len(visible) < offset + limit + 1:
+                if scanned >= 10000:
+                    raise ReleaseError("release_directory_scan_limit")
+                batch = admin.repository.list_configurations(100, scanned)
+                scanned += len(batch)
+                for config in batch:
+                    try:
+                        admin.read(config.id, subject=subject, trace_id=trace)
+                        version = self.assembly.version(
+                            config.agent_id,
+                            config.agent_version_id,
+                            subject=subject,
+                            trace_id=trace,
+                        )
+                    except AccessDeniedError:
+                        continue
+                    availability = self.runtime.availability.repository.find(config.id)
+                    state: Literal["enabled", "disabled", "stale", "unavailable"] = "unavailable"
+                    if availability is not None:
+                        if not availability.enabled:
+                            state = "disabled"
+                        elif (
+                            availability.configuration_revision,
+                            availability.configuration_digest,
+                        ) != (config.revision, config.digest):
+                            state = "stale"
+                        else:
+                            state = "enabled"
+                    visible.append(
+                        TestReleaseItem(
+                            configuration=config,
+                            version=version,
+                            availability=availability,
+                            state=state,
+                        )
+                    )
+                if len(batch) < 100:
+                    finished = True
+                    break
+            items = tuple(visible[offset : offset + limit])
+            return TestReleasePage(
+                items=items,
+                next_offset=offset + limit
+                if len(visible) > offset + limit or not finished
+                else None,
+                observed_at=datetime.now(UTC),
+                enabled_count=sum(item.state == "enabled" for item in items),
+                version_count=len(items),
+            )

@@ -89,7 +89,7 @@ function decodeDraft(value: unknown): AgentDraft {
   return { id: platformId(row.id), revision: revision(row.revision), configuration: decodeAgentConfiguration(row.configuration),
     created_by: platformId(row.created_by), created_at: date(row.created_at), updated_at: date(row.updated_at) };
 }
-function decodeVersion(value: unknown): FrozenAgentVersion {
+export function decodeVersion(value: unknown): FrozenAgentVersion {
   const row = object(value);
   return { id: platformId(row.id), agent_id: platformId(row.agent_id), revision: revision(row.revision),
     configuration: decodeAgentConfiguration(row.configuration), capabilities: array(row.capabilities, value => {

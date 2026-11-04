@@ -1,3 +1,4 @@
+import { RealReleaseCenter } from './features/RealReleaseCenter';
 import {type ReactElement} from 'react';
 import {beforeEach,expect,it,vi} from 'vitest';
 import {App} from './App';
@@ -17,7 +18,7 @@ vi.mock('./ui/session',()=>({usePreviewActorId:()=>''}));
 vi.mock('./data/runtime-client',async original=>({...await original<typeof import('./data/runtime-client')>(),realRuntimeEnabled:()=>h.runtime}));
 function content(){const entry=App().props.children as ReactElement;const routes=(entry.type as ()=>ReactElement)();return (routes.props as {children:ReactElement}).children;}
 beforeEach(()=>{h.runtime=true;});
-it.each(['/testing/regression','/releases','/runtime/traces','/settings/policy','/security/audit','/search?q=a'])('routes %s to a visible status before legacy component mount',path=>{
+it.each(['/testing/regression','/runtime/traces','/settings/policy','/security/audit','/search?q=a'])('routes %s to a visible status before legacy component mount',path=>{
  h.location=path;expect(content().type).toBe(RealCapabilityState);
 });
 it.each([
@@ -31,3 +32,5 @@ it.each([
 it.each([['/testing',RealRuntimeTest],['/testing?agent=id',RealAgentRuntimeTest],['/runtime',RealRuntimeList],['/agents',Agents],['/agents/id/builder',AgentDetail],['/agents/id',AgentDetail],['/agents/id/capabilities',AgentDetail],['/agents/id/knowledge',AgentDetail],['/agents/id/versions',AgentDetail],['/resources/plugins',ResourceCatalog],['/resources/plugins/id',ResourceDetail],['/settings/models',Models],['/settings/model-policy',ModelPolicy],['/resources/data-sources',ResourceCatalog],['/resources/capabilities',ResourceCatalog],['/security/platform-roles',Roles]] as const)('keeps the exact supported dispatch for %s',(path,component)=>{
  h.location=path;expect(content().type).toBe(component);
 });
+
+it.each(['/releases','/releases/versions','/releases/channels'])('mounts the typed release center at %s',path=>{h.location=path;expect(content().type).toBe(RealReleaseCenter);});

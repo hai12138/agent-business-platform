@@ -300,3 +300,18 @@ is introduced. U exposes existing exact-version capability/task/instance rules i
 N declares explicit existing runtime role scopes independently from requirement bindings. Runtime
 current authority, candidate eligibility and immutable capability requirements still intersect.
 All actual grants require the reviewed exact target version/instance and retain audit/history.
+
+
+## Approved release center completion — 2026-11-04
+
+Human approved [A–D](../tasks/CR-RELEASE-CENTER-COMPLETION-20261103.md) for a real release overview,
+immutable candidate/preflight/deployment/receipt and routing lifecycle, separately governed
+conversation channel configuration and shared runtime admission. Independent `agent_release`
+read/capture/preflight/promote/rollback/pause/resume/disable and `conversation_channel_binding`
+read/create/update/verify use current Human authority and target environment; no automatic grants.
+TEST and PROD retain identical immutable content with separately qualified environment bindings.
+Rollback changes future entry routing only; old conversations, tasks and facts remain pinned.
+Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute preview facts.
+This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation
+and actual grants require their concrete review; actual PROD, external delivery and paid calls
+remain excluded. Approval is not implementation, dependency admission or real integration evidence.

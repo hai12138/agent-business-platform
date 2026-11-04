@@ -659,3 +659,12 @@ node context to explicitly select existing candidate/target role IDs. No Figma f
 page is changed. Complete policy preservation, typed proposal/full diff/independent confirmation,
 current authority, conflict/unknown recovery and narrow layouts must be verified. Implementation,
 synthetic browser checks, actual same-path operations and Human visual review are pending.
+
+## Approved release center implementation — 2026-11-04
+
+CR-RELEASE-CENTER-COMPLETION A–D reopens P01/P03/P05–P08 on the existing release routes.
+`RealReleaseCenter` uses the shared shell, three top tabs, metric/list/detail layout, bounded
+comparison/history and existing scrollable modal. Figma 9:7, 131:612 and 131:912 were read with
+screenshots. Real TEST counts and unavailable reads replace preview data. Governed writes use
+`release-center.v1`; the legacy preview workspace stays separate. Current-service browser and
+human visual evidence is pending; external adapters and PROD runtime are not claimed complete.

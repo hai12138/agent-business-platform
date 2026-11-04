@@ -310,3 +310,18 @@ complete stored VerifyProcess request with its original key. Incomplete legacy m
 inferred or silently unlocked. There is no automatic POST, process/retrieve/publish retry, new page,
 navigation or Figma change. Server idempotency and current authority remain authoritative; failed
 or unknown continuation retains the pending record. Browser and Human visual results are separate.
+
+
+## Approved release center completion — 2026-11-04
+
+Human approved [A–D](../tasks/CR-RELEASE-CENTER-COMPLETION-20261103.md) for a real release overview,
+immutable candidate/preflight/deployment/receipt and routing lifecycle, separately governed
+conversation channel configuration and shared runtime admission. Independent `agent_release`
+read/capture/preflight/promote/rollback/pause/resume/disable and `conversation_channel_binding`
+read/create/update/verify use current Human authority and target environment; no automatic grants.
+TEST and PROD retain identical immutable content with separately qualified environment bindings.
+Rollback changes future entry routing only; old conversations, tasks and facts remain pinned.
+Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute preview facts.
+This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation
+and actual grants require their concrete review; actual PROD, external delivery and paid calls
+remain excluded. Approval is not implementation, dependency admission or real integration evidence.

@@ -57,6 +57,7 @@ class AgentEntryDiscovery:
                     admitted = self.entry.require_entry(
                         configuration.id, channel, subject=subject, trace_id=trace_id
                     )
+                    self.entry.require_new_admission(admitted, subject, trace_id)
                     labels: list[AgentRuntimeEntryLabel] = []
                     for reference in admitted.version.capabilities:
                         candidate = self.publications.resolve_available(reference.publication_id)

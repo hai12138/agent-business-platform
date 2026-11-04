@@ -11,6 +11,7 @@ import {RealUserRuntime} from './features/RealUserRuntime';
 import {RealRuntimeTest} from './features/RealRuntimeTest';
 import {RealAgentRuntimeTest} from './features/RealAgentRuntimeTest';
 import {platform} from './data/service';
+import { RealReleaseCenter } from './features/RealReleaseCenter';
 import { ReleaseWorkspace as Releases } from './features/ReleaseWorkspace';
 import { TestingWorkspace as Testing } from './features/TestingWorkspace';
 import { Models, ModelPolicy } from './features/System';
@@ -72,7 +73,7 @@ function ProductRoutes() {
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
   if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;
   if(path==='/testing'||path==='/testing/regression') return <AppShell>{path==='/testing'&&realRuntimeEnabled()?<RealRuntimeTest/>:<Testing regression={path.endsWith('regression')}/>}</AppShell>;
-  if(path.startsWith('/releases')) return <AppShell><Releases channels={path.endsWith('channels')} versions={path.endsWith('versions')}/></AppShell>;
+  if(path.startsWith('/releases')) return <AppShell>{realAccessEnabled?<RealReleaseCenter view={path.endsWith('channels')?'channels':path.endsWith('versions')?'versions':'overview'}/>:<Releases channels={path.endsWith('channels')} versions={path.endsWith('versions')}/>}</AppShell>;
   if(path==='/runtime/approvals'||path==='/my-work') return <AppShell>{realRuntimeEnabled()?<RealWorkItems/>:<MyWork actorId={actorId}/>}</AppShell>;
   const runtimeDetail=matchRoute('/runtime/:id',path);
   if(runtimeDetail&&runtimeDetail.id!=='traces')return <AppShell>{realRuntimeEnabled()?<RealRuntimeDetail id={runtimeDetail.id}/>:<RuntimeDetail id={runtimeDetail.id} actorId={actorId}/>}</AppShell>;

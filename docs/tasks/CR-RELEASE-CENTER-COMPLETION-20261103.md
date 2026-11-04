@@ -1,8 +1,9 @@
 # 发布与运行补齐方案
 
-状态：**PROPOSED，等待本方案 A–D 的范围决定**。任务分支
+状态：**APPROVED A–D（2026-11-04），实现与本地验证进行中**。任务分支
 `codex/release-center-20261103`，起点 `5d03f1d`。当前请求是完善发布与运行功能；
-尚未修改产品代码、权限、数据库或服务，不能据此宣称生产发布可用。
+已实现产品代码、权限目录与 SQL，并按单独批准的清单安装当前库；浏览器写路径仍在
+验证，不能据此宣称生产发布可用。下方准备期记录保留当时事实。
 
 ## 当前事实与冲突报告
 
@@ -127,3 +128,45 @@ Architecture/Access/UI 基线、契约、Figma 映射及测试记录，不修改
 未运行产品单元/集成/浏览器/视觉及生产检查，因为尚无产品实现变化；旧结果不作为
 本轮通过证据。整体请求状态为 **FAIL（尚未完成，范围决定待确认）**，不是已实现
 功能的测试失败。下一步仅为取得 A–D 或较小范围决定后执行对应实现。
+
+## 2026-11-04 执行授权
+
+Human 明确回复“批准 A–D，继续实现与本地验证”。该决定替代本文件所列 S7 范围
+等待状态；上文准备期 FAIL 只描述批准前检查点。实际当前库安装、账号授权及生产/
+外部发送仍按 D 的明确边界执行。起点 ff7684e，原 20 个修改及 node_modules 继续保护。
+
+### Implementation checkpoint (not acceptance)
+
+Real source overview, fixed-snapshot comparison, typed persisted command service, channel forms
+and request recovery are implemented. Eight-table SQL is prepared, not installed. A separate exact
+current-database execution review was presented; no inherited SQL/grant approval was reused.
+The TEST new-entry hook is default off until explicit composition. Original availability and old
+conversations remain separate. PROD runtime and external receive/send/identity adapters are still
+outstanding; their missing checks remain blocking. Tests/status are in PROJECT_STATUS.
+
+### Retained storage execution approval and outcome
+
+Human approved the exact current TEST eight-table installation review. SQL SHA-256
+`76a7579ccb3ad279bc6ee3f51156b7ac7826d71299107b7cedd2692298fa670f` passed its current
+rollback transaction, then committed eight empty tables. Original 220 table counts/ordered data
+summaries match. A protected pg_dump archive passed pg_restore --list; no full restore was executed.
+Original credential-server forwarding and closed launch environment remain. Explicit TEST release
+composition was installed; API/gateway health passed, provider calls zero. No permissions granted.
+Live overview read five TEST configurations and four enabled records; full write-path acceptance
+remains pending the precise normal-UI grant draft.
+
+### Current-service continuation
+
+Human approved the normal-UI draft for the 12 release/channel permissions and exactly one local
+administrator member. Their subsequent correction makes all 12 actions `all` within TEST, replacing
+the draft's owner-only mutation scope; it does not remove authentication or change existing grants.
+At this checkpoint the grant is still unsubmitted. Reload exposed an untrusted localhost certificate;
+the Human approved local certificate trust repair, and macOS confirmation is pending.
+
+Additional PostgreSQL probes generated 15 command writes from the implemented repository and
+forced deferred constraints after each; immutable history, duplicate command, revision jump,
+disabled-terminal and missing-receipt negatives were rejected. The whole transaction rolled back
+and all eight release table row counts are unchanged. These used synthetic command authority and
+the existing immutable r5 source, so they do not replace browser/authentication validation. The first
+probe preparation hit the expected audience-widening guard before any SQL write; corrected probe
+audience uses an existing declared test user. Nine focused Python tests now pass in total.

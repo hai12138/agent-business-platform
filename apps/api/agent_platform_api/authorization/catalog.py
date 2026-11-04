@@ -59,6 +59,20 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
             ("business_publication", ("read", "test", "publish", "disable")),
             ("agent_definition", ("read", "create", "update", "freeze")),
             ("agent_test_runtime", ("read", "test", "deploy", "disable")),
+            (
+                "agent_release",
+                (
+                    "read",
+                    "capture",
+                    "preflight",
+                    "promote",
+                    "rollback",
+                    "pause",
+                    "resume",
+                    "disable",
+                ),
+            ),
+            ("conversation_channel_binding", ("read", "create", "update", "verify")),
             ("data_source", ("read", "create", "update", "disable", "discover")),
             (
                 "enterprise_capability",

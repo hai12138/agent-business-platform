@@ -1,6 +1,33 @@
 # Project Status
 
-## Release Center completion request — 2026-11-03
+## Release Center approved implementation — 2026-11-04
+
+A–D was approved. Task branch `codex/release-center-20261103` now contains a real TEST
+source reader, immutable release governance/receipts, lifecycle and Web/H5 admission hook,
+typed channel configuration and the three real release tabs. These are implementation facts,
+not full acceptance: the separately approved eight-table schema is installed, with all 220 original
+table data summaries unchanged. The protected backup passed archive listing and the DDL passed
+a rollback transaction; a full restore was not executed. Explicit TEST runtime composition is
+active and the three service health checks pass. Actual grants remain a concrete, unsubmitted
+normal-UI draft. PROD execution and external channel
+adapters remain explicitly blocked; their complete bridges are outstanding.
+
+Validation so far: 4,075 Web tests, Web lint/type/build, nine relevant Python tests, focused
+strict typing/lint and baseline validation pass. Twenty DB-backed Access tests skipped without
+an owned test DSN; an additional Access application run produced five fixture setup errors because
+that suite requires the missing isolated DSN (no manual database was substituted), and one entry
+test skipped; no independent or paused DSH suites were run. Recursive Python typing reports
+11 pre-existing errors in five unrelated files; focused new-module checking passes. Build retains
+the existing large-chunk warning. Current-service browser/database verification remains in progress.
+Rollback-only PostgreSQL probes exercised 15 command writes and five rejecting storage guards;
+all release table row counts were unchanged after rollback. Command authority in these probes was
+synthetic; this is storage evidence, not authenticated browser acceptance. A separate real
+ConversationService unit test confirms paused admission preserves old reads/replays while original
+entry revocation still denies both. The Human approved the 12 TEST permissions and sole local
+administrator member, then broadened all 12 to TEST `all` scope. They remain unsubmitted while the
+browser's local certificate trust issue is being repaired with the Human's approval.
+
+## Release Center completion request — 2026-11-03 (superseded preparation)
 
 Implementation awaits the concrete [A–D decision](tasks/CR-RELEASE-CENTER-COMPLETION-20261103.md).
 Current real-mode release routes are unavailable; preview commands are not persisted release

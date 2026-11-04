@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -131,6 +131,16 @@ class AgentRuntimeAdministration:
             return self.repository.history(identifier)
 
 
+class NewEntryAdmission(Protocol):
+    def require_new_entry(
+        self,
+        configuration: AgentRuntimeConfiguration,
+        channel_kind: str,
+        subject: Subject,
+        trace: UUID,
+    ) -> None: ...
+
+
 class AgentEntryService:
     """Current Human/selector intersection; an entry is never a Business execution grant."""
 
@@ -143,6 +153,15 @@ class AgentEntryService:
     ) -> None:
         self.administration, self.availability = administration, availability
         self.knowledge = knowledge
+        self.new_admission: NewEntryAdmission | None = None
+
+    def require_new_admission(
+        self, context: AgentEntryContext, subject: Subject, trace: UUID
+    ) -> None:
+        if self.new_admission is not None:
+            self.new_admission.require_new_entry(
+                context.configuration, context.channel, subject, trace
+            )
 
     def require_entry(
         self,
