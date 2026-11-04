@@ -399,3 +399,56 @@ The existing bundle-size advisory remains. All twenty protected files retain the
 An additional compatibility refinement keeps legacy source format/size eligibility on the original
 reader while only normal publication origins admit the new projections; its two changed runtime
 files will be synchronized with the next local increment after targeted checks.
+
+## Explicit task-node knowledge evidence (in progress)
+
+The existing Human-confirmed knowledge requirements and exact ResourceBindings now drive an explicit
+read action in the task panel. It returns complete bound originals with positions and retains actor,
+trace, immutable Business/version/node and source digests in an additive record; no task/instance
+state or model/engine call is made. Original receipt recovery rechecks current task/source authority
+and works after task progression without recording another read. The contract is
+`contracts/task-knowledge.v1.md`; one proposed table is prepared for the existing service.
+
+Thirteen selected API cases passed. Three current-database tests applied the new schema inside
+rollback-only transactions, verified atomic evidence/Outbox, task preservation, source guards,
+immutability and empty reversal; nothing committed. Web test setup initially queued an extra fake
+session response, then expected the wrong message after `token.clear()`; those fixture assertions
+are corrected to the actual unavailable-session contract. The 65 existing RuntimeInteraction cases
+passed on both attempts; full selected final checks and current-service browser verification follow.
+The earlier four-page L04 Human visual approval remains valid. New node/webpage visuals and paid
+normal processing/Agent evidence are still outstanding, with the L04 fee question pending.
+
+The additive table is installed in the current manual service: full readable PostgreSQL archive,
+up/down rollback, one new empty table, and all 241 original table digests unchanged at installation.
+Ten exact API/Web files loaded, closed-launcher restart and three health checks passed; normal
+budget/command/dispatch remain zero. Compatibility reader changes from the previous checkpoint are
+now loaded. No private credential launcher was overwritten.
+
+Actual browser reads on existing task `e640a546-695f-4a82-a635-0fc2d1673fee` show the complete old
+knowledge r2 original bound by its immutable Business version. The first injected failure used the
+wrong API prefix and did not intercept; it counts as normal read only. Corrected interception dropped
+HTTP201 after commit. Refresh preserved the pending lock; GET recovery displayed original receipt
+`5c05030c-f0fa-402a-b272-8da80dd75a86`, then another refresh restored that same receipt. No third read
+was created. At 390px and desktop the complete text and expanded identity/digest details do not
+overflow. The unknown state now hides the prior successful receipt so it cannot look like the new
+read's result. Original Runtime and Business rows remain unchanged; only read evidence, content
+Outbox and authorization audit changed. Native screenshots still fail, so this is DOM verification,
+not new Human visual approval.
+
+The browser exposed an existing shared UI issue: a hidden document suspends exit animations,
+leaving modal-close and logout actions stuck. `ui/motion.ts` now finishes an exit immediately in a
+hidden document or on backgrounding, with one completion and cancellation cleanup. Four new cases
+and 54 related component/session/logout cases pass. The initial test creation used the wrong cwd and
+wrote nothing; corrected files and the actual new tests passed. The loaded browser now closes the
+same knowledge dialog while hidden and completes normal logout/login. Current scoped totals before
+this shared fix: 68 API, 76 Web, three current-database rollback tests; Python typing, lint, Web typing,
+build and baseline checks pass, with the existing large-chunk advisory retained.
+
+The existing non-admin handler B also completed the actual read on r26 task
+`8931ee5c-d299-437b-8679-555394ad480f`, receipt `df088634-1838-4209-aff6-9ded84987e22`.
+Its immutable r26 binding still pins knowledge r2; the newer publication is not silently substituted.
+The original Markdown file hash is `66abf103c6b8a0c80e29d5406a0903ffe75e4dd0e9e97e0d612b4e92fdb4f825`.
+B's separate instance timeline remains denied under its existing permissions; task/source read is
+allowed and no grant was added. The original completed task remains revision5/completed. This is
+an explicit post-completion knowledge read, not a replay of prior handling or a new completion claim.
+L04 implementation and paid verification remain distinguished; the pending fee batch is not consumed.

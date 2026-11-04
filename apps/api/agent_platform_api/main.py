@@ -168,6 +168,7 @@ from .runtime.authorization import RuntimeAuthorization
 from .runtime.local_runtime import WorkflowRuntimeConfiguration, install_workflow_runtime
 from .runtime.service import RuntimeService
 from .runtime.task_action_service import TaskActionService
+from .runtime.task_knowledge_api import router as task_knowledge_router
 from .runtime.task_service import HumanTaskService
 from .security_directory.api import router as security_directory_router
 from .security_directory.service import SecurityDirectory
@@ -296,6 +297,7 @@ def create_app(
     application.include_router(security_maintenance_router)
     application.include_router(modeling_router)
     application.include_router(runtime_router)
+    application.include_router(task_knowledge_router)
     application.include_router(integration_router)
     application.include_router(capability_router)
     application.include_router(capability_runtime_router)
