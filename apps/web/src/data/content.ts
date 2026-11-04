@@ -36,13 +36,22 @@ export class ContentClient {
     try{const value=storage?.getItem(UPLOAD_KEY);if(value){const p=object(JSON.parse(value));platformId(p.actor);platformId(p.asset_id);if(p.file_id!==null)platformId(p.file_id);if(p.association_key!==null)platformId(p.association_key);positive(p.revision);if(Object.keys(p).length!==5||p.association_key!==null&&p.file_id===null)throw invalid();this.sourceUpload=p as unknown as SourceUpload;}}catch{storage?.setItem(UPLOAD_KEY,'');}
   }
   private async read(path:string,method='GET',body?:unknown){const generation=this.token.snapshot();const value=await this.transport.request(path,method,body);if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，请重新读取');return value;}
-  async capabilities():Promise<ContentCapabilities>{const row=object(await this.read('/content-capabilities'));if(row.processing_available!==false||row.retrieval_available!==false||row.publication_available!==false||!Array.isArray(row.media_types)||!row.media_types.every(t=>t==='text/plain'||t==='text/markdown')||!Array.isArray(row.blockers)||!row.blockers.every(t=>typeof t==='string'))throw invalid();for(const k of ['file_max_bytes','request_max_bytes','stored_bytes_limit','max_sources'])positive(row[k]);return row as unknown as ContentCapabilities;}
+  async capabilities():Promise<ContentCapabilities>{const row=object(await this.read('/content-capabilities'));if(row.processing_available!==false||row.retrieval_available!==false||row.publication_available!==false||!Array.isArray(row.media_types)||!row.media_types.every(t=>['text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(String(t)))||!Array.isArray(row.blockers)||!row.blockers.every(t=>typeof t==='string'))throw invalid();for(const k of ['file_max_bytes','request_max_bytes','stored_bytes_limit','max_sources'])positive(row[k]);return row as unknown as ContentCapabilities;}
   async page(offset=0):Promise<{items:ContentAsset[];next_offset:number|null}>{const row=object(await this.read('/knowledge-assets?limit=50&offset='+offset));if(!Array.isArray(row.items)||row.items.length>50||row.next_offset!==null&&positive(row.next_offset)<=offset)throw invalid();return {items:row.items.map(asset),next_offset:row.next_offset as number|null};}
   async asset(id:string,revision?:number){const row=asset(await this.read('/knowledge-assets/'+platformId(id)+(revision?'/revisions/'+positive(revision):'')));if(row.id!==id||revision&&row.selected_revision!==revision)throw invalid();return row;}
   async file(id:string):Promise<ContentFile>{const row=object(await this.read('/files/'+platformId(id)));if(row.id!==id||typeof row.disabled!=='boolean'||typeof row.name!=='string'||typeof row.media_type!=='string'||typeof row.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(row.sha256))throw invalid();positive(row.byte_length);platformId(row.owner_id);return row as unknown as ContentFile;}
-  async sourceText(source:ContentSource):Promise<{file:ContentFile;text:string}>{
+  async sourceText(source:ContentSource):Promise<{file:ContentFile;text:string;locations?:{kind:string;number:number;start:number;end:number}[];derived?:boolean}>{
     const session=this.token.snapshot(),file=await this.file(source.file_id);
-    if(file.disabled||file.sha256!==source.sha256||file.byte_length>2097152||!['text/plain','text/markdown'].includes(file.media_type))throw invalid();
+    if(file.disabled||file.sha256!==source.sha256||file.byte_length>2097152)throw invalid();
+    if(!['text/plain','text/markdown'].includes(file.media_type)){
+      const row=object(await this.read('/files/'+platformId(file.id)+'/text'));
+      if(row.file_id!==file.id||row.source_sha256!==source.sha256||row.profile!=='platform-document-text/1;pypdf=6.21.4'||row.original_bytes!==false||typeof row.text!=='string'||!Array.isArray(row.locations)||row.locations.length>10000)throw invalid();
+      const raw=new TextEncoder().encode(row.text),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+      if(raw.length!==row.byte_length||raw.length>2097152||digest!==row.text_sha256)throw invalid();
+      let end=0;const locations=row.locations.map(value=>{const item=object(value);if(!['page','paragraph'].includes(String(item.kind))||!Number.isSafeInteger(item.number)||Number(item.number)<1||!Number.isSafeInteger(item.start)||!Number.isSafeInteger(item.end)||Number(item.start)<end||Number(item.end)<Number(item.start)||Number(item.end)>raw.length)throw invalid();end=Number(item.end);return item as unknown as {kind:string;number:number;start:number;end:number};});
+      if(!this.token.checkAvailability()||this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
+      return {file,text:row.text,locations,derived:true};
+    }
     const body=await this.transport.request('/files/'+platformId(file.id)+'/content','GET',undefined,'blob');
     if(!(body instanceof Blob)||body.size!==file.byte_length)throw invalid();
     const bytes=await body.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
@@ -113,8 +122,8 @@ export class ContentClient {
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
   async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD',key:string=crypto.randomUUID()){
-    const type=file.name.toLowerCase().endsWith('.md')?'text/markdown':'text/plain';
-    if(!(/\.(txt|md)$/i).test(file.name)||!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation','当前有限验证范围只接受符合容量边界的 TXT / Markdown；PDF/DOCX 等待引擎准入');
+    const extension=file.name.toLowerCase().split('.').pop()??'',type=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'} as Record<string,string>)[extension];
+    if(!type||!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation','请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');
     const generation=this.token.snapshot();const data=new Uint8Array(await file.arrayBuffer());if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');let binary='';for(const value of data)binary+=String.fromCharCode(value);
     return this.command('file.create',null,{name:file.name,media_type:type,environment,content_base64:btoa(binary)},key);
   }

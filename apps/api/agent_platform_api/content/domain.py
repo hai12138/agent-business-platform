@@ -50,7 +50,10 @@ class Command(Definition):
 
 class Upload(Command):
     name: str = Field(min_length=1, max_length=160)
-    media_type: Literal["text/plain", "text/markdown"]
+    media_type: Literal[
+        "text/plain", "text/markdown", "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ]
     environment: Environment
     content_base64: str = Field(repr=False)
 
@@ -226,7 +229,10 @@ class CommandReceipt(Definition):
 
 
 class Capabilities(Definition):
-    media_types: tuple[str, ...] = ("text/plain", "text/markdown")
+    media_types: tuple[str, ...] = (
+        "text/plain", "text/markdown", "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
     file_max_bytes: int
     request_max_bytes: int
     stored_bytes_limit: int
@@ -252,11 +258,23 @@ def decode_file(body: Upload, settings: ContentSettings) -> bytes:
         raise ContentError("file_too_large", 413)
     try:
         data = base64.b64decode(body.content_base64, validate=True)
-        value = data.decode("utf-8", errors="strict")
+
     except (binascii.Error, UnicodeError, ValueError):
         raise ContentError("invalid_utf8_content", 422) from None
     if not data or len(data) > settings.file_max_bytes:
         raise ContentError("invalid_file_size", 413)
+    if body.media_type == "application/pdf":
+        if not data.startswith(b"%PDF-"):
+            raise ContentError("document_parse_failed", 422)
+        return data
+    if body.media_type.endswith("wordprocessingml.document"):
+        if not data.startswith(b"PK\x03\x04"):
+            raise ContentError("document_parse_failed", 422)
+        return data
+    try:
+        value = data.decode("utf-8", errors="strict")
+    except UnicodeError:
+        raise ContentError("invalid_utf8_content", 422) from None
     if any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in value):
         raise ContentError("invalid_text_control", 422)
     return data

@@ -6,6 +6,20 @@ policy:
   candidates_may_not_be_consumed_by_production_code: true
 
 components:
+  - name: pypdf
+    status: approved_bounded
+    version: 6.21.4
+    license: BSD-3-Clause
+    source: https://pypi.org/project/pypdf/6.21.4/
+    wheel_sha256: 33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c
+    sdist_sha256: c8817e3f888d47a087872ded69812c1ef30cacb871d6e053e0c00bbaf0bc2163
+    resolved_artifacts: apps/api/uv.lock
+    evidence: docs/tasks/LOCAL-SYSTEM-L04-20261104.md
+    constraints:
+      - Approved local completion plan L04; text PDF extraction only, no OCR or decryption.
+      - No optional extras or Python 3.12 transitive runtime dependencies.
+      - Original PDF bytes remain retained; page text is an attributed derived projection.
+
   - name: PyCA cryptography
     status: approved_bounded
     version: 50.0.2

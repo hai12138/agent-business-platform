@@ -28,6 +28,7 @@ from .domain import (
     UpdateAsset,
     Upload,
 )
+from .extraction import DocumentText, extract_document
 from .ragflow_index import RagflowIndexService
 from .service import ContentService
 
@@ -133,6 +134,15 @@ def download(identity: UUID, service: Service, actor: Actor) -> Response:
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/v1/files/{identity}/text", response_model=DocumentText)
+def document_text(
+    identity: UUID, service: Service, actor: Actor, response: Response
+) -> DocumentText:
+    record, data = service.download(identity, actor, uuid4())
+    response.headers["Cache-Control"] = "no-store"
+    return extract_document(record, data)
 
 
 @router.post("/v1/files/{identity}/disable", response_model=CommandReceipt)

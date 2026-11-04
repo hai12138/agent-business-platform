@@ -31,6 +31,15 @@ export function contentOperationDisplay(value:string):string{
 export function resourceTone(value:string){
  return /^(Ready|Confirmed|Published|enabled|active|success|通过|已发布|运行中|已完成|启用)$/.test(value)?'green':/Conflict|Error|failed|失败|异常/.test(value)?'red':/Missing|Needs|Draft|Pending|待|草稿/.test(value)?'amber':/disabled|archived|inactive|停用/.test(value)?'muted':'blue';
 }
+const documentErrors:Readonly<Record<string,string>>={
+ document_text_unavailable:'未提取到文字；扫描件暂不支持 OCR，请提供文本版文件。',
+ document_password_required:'文件已加密，请上传无需密码的文本版本。',
+ document_parse_failed:'无法解析此文档；原文件仍保留，请检查文件格式。',
+ document_page_limit:'文档超过单次预览范围（最多 100 页）。',
+ document_text_limit:'提取文字超过当前容量范围。',
+ document_original_changed:'原文件摘要不一致，请重新读取。',
+};
 export function resourceError(value:string):string{
+ if(Object.prototype.hasOwnProperty.call(documentErrors,value))return documentErrors[value];
  return /^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(value)?'资源操作未完成，请核对当前状态（错误码：'+value+'）':value;
 }

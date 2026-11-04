@@ -711,3 +711,10 @@ L04 additionally uses the existing knowledge detail card/Field/Select/Button lay
 processing selection and read-only capture recovery. This is an approved local-plan extension,
 not a Figma-board change. Current-service desktop/390px capture and lost-response recovery passed;
 actual processing and consolidated Human visual approval remain separate.
+
+
+L04 text PDF/DOCX extends the same original-preview modal with PDF page / DOCX main-body paragraph
+labels and scrollable extracted text. The normal upload input accepts the two formats; saving is
+kept distinct from parsing/indexing/publication. Real current-service PDF and DOCX previews and
+dropped-read recovery passed, including 390px without horizontal overflow. New Human visual
+confirmation remains pending; no Figma-board edit was made.

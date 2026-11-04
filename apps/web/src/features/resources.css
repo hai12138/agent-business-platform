@@ -81,3 +81,5 @@
 .api-candidate-state{color:var(--amber)}
 
 .knowledge-source-original { max-height: min(50dvh, 420px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; }
+
+.knowledge-source-original section pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; margin:.5rem 0 1rem; }

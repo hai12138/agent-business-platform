@@ -6,7 +6,9 @@
 selection now work in the current service, including original receipt recovery after dropped
 responses. Three sources are retained at one test knowledge r4; one exact processing generation
 was captured with no model call or schema change. Original published knowledge r3 is preserved.
-Reusable rc2 processing, extended formats, online Agent retrieval and node evidence are still
+PDF/DOCX originals and attributed text preview are also loaded after backup/rollback checks;
+230 retained table digests were unchanged at installation. Reusable rc2 processing, web sources,
+online Agent retrieval and node evidence are still
 being implemented. See [L04 evidence](tasks/LOCAL-SYSTEM-L04-20261104.md).
 
 

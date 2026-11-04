@@ -40,3 +40,12 @@ LiteLLM and RAGFlow are recorded only as `candidate_pin`. No version, commit, ar
 ## Release procedure
 
 Before distribution, collect the exact upstream LICENSE/NOTICE files for the promoted dependency snapshot, generate npm/Python/container SBOMs, compare them with `LICENSE_INVENTORY.md`, and attach the results to the release evidence. A mirror must copy artifacts by digest without rewriting them.
+
+
+## Current-local document extraction
+
+The approved local completion plan L04 uses **pypdf 6.21.4**, BSD-3-Clause, from
+[the upstream PyPI release](https://pypi.org/project/pypdf/6.21.4/). Preserve its distributed
+LICENSE and copyright notice when packaging. The exact wheel and source hashes are recorded
+in the manifest and Python lock. No optional extra, OCR, password decryption, or upstream
+modification is included; Python 3.12 needs no additional runtime dependency for this package.

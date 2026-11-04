@@ -165,3 +165,14 @@ describe('retained source text',()=>{
     expect(request.mock.calls.every(call=>call[1]==='GET')).toBe(true);
   });
 });
+
+describe('binary source text projection',()=>{
+ it.each([false,true])('checks extraction provenance and hash; tampered=%s',async tampered=>{
+  const text='处理完成后关闭工单。',raw=new TextEncoder().encode(text),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+  const file={id,owner_id:id,name:'原文.pdf',media_type:'application/pdf',byte_length:123,sha256:'a'.repeat(64),disabled:false},ref={id,file_id:id,sha256:file.sha256,label:file.name,position:0};
+  const projection={file_id:id,source_sha256:file.sha256,profile:'platform-document-text/1;pypdf=6.21.4',text,text_sha256:tampered?'b'.repeat(64):digest,byte_length:raw.length,locations:[{kind:'page',number:1,start:0,end:raw.length}],original_bytes:false};
+  const request=vi.fn().mockResolvedValueOnce(file).mockResolvedValueOnce(projection),result=new ContentClient({request}).sourceText(ref);
+  if(tampered)await expect(result).rejects.toThrow();else expect(await result).toEqual({file,text,locations:projection.locations,derived:true});
+  expect(request.mock.calls[1]).toEqual(['/files/'+id+'/text','GET',undefined]);
+ });
+});

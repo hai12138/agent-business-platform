@@ -104,3 +104,37 @@ checks passed, credential forwarding and original ledgers were preserved. No sch
 model fee or original published-knowledge mutation occurred. Whole-repository and destructive
 integration fixtures remain reserved/excluded as recorded in the plan. Human L04 visual review
 will be consolidated; L03 approval does not cover these new screens.
+
+
+## Document-format increment (in implementation)
+
+The approved L04 extension adds retained PDF/DOCX originals and a read-only attributed text route;
+see `contracts/content-document-text.v1.md`. pypdf 6.21.4 and its exact wheel/source SHA-256 values
+were verified against upstream PyPI metadata; BSD-3-Clause notice is recorded. Python 3.12 uses
+no optional extras or additional package closure. The online lock resolver timed out on unrelated
+existing packages, and offline resolution lacked old simpleeval cache metadata. The existing lock
+was therefore minimally extended from verified release metadata (11 added lines); `uv lock --check
+--offline` passed with 35 packages, preserving all prior pins.
+
+Parser tests found inherited whitespace stripping removed the final newline; the document DTO now
+explicitly preserves text, and the same exact-byte test passes. PDF page locations, DOCX main-body
+paragraph/table order and Unicode offsets, encrypted/blank/corrupt documents, and original-hash
+mismatch are tested. This is an original/read projection, not engine processing acceptance.
+
+Current storage was backed up with a readable custom pg_dump archive. Up/down rollback verification
+and actual constraint expansion preserved all 230 original table digests. First code startup
+preflight failed because the service uses a separate Python environment from the test interpreter;
+original source and service were automatically restored. The exact pypdf package was then installed
+in the actual service environment, without upgrading existing packages; same-path reload continues.
+
+
+The corrected reload passed all three service health checks, preserved credential forwarding and
+provider ledger counts, and loaded the reviewed API/Web/lock files. Browser upload retained a
+1,059-byte two-page PDF at source r5 and a 455-byte DOCX at r6 (actual stored bytes/digests verified
+against the prepared originals; size readback is authoritative). PDF preview shows each original
+page separately. DOCX preview's successful read response was deliberately dropped; the same file's
+read-only reload recovered without a new upload or association. SQL down correctly refuses removal
+while binary originals are retained. No old source or publication was replaced, and no model call
+was made. 61 selected API checks, 56 selected Web checks, scoped Python typing/ruff, Web lint/build
+and baseline validation pass. Existing bundle warnings remain; OCR/encrypted PDF and full engine
+processing are not claimed.
