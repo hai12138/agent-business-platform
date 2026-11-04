@@ -134,3 +134,34 @@ describe('content public transport boundary',()=>{
     await expect(client.uploadSource(file,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow();await expect(client.associateUploaded()).rejects.toThrow();expect(client.hasUpload()).toBe(true);expect(uploads).toBe(1);expect(updates).toBe(0);
   });
 });
+
+describe('retained source text',()=>{
+  async function source(){
+    const text='问题：\n提交后由谁处理？\n\n答案：\n调度人员转交。',body=new Blob([text]);
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await body.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    const file={id,owner_id:id,name:'原文.txt',media_type:'text/plain',byte_length:body.size,sha256:hash,disabled:false};
+    return {text,body,file,ref:{id,file_id:id,sha256:hash,label:'原文.txt',position:0}};
+  }
+  it('reads exact original bytes through independent file authority without an engine call',async()=>{
+    const s=await source(),request=vi.fn().mockResolvedValueOnce(s.file).mockResolvedValueOnce(s.body);
+    expect(await new ContentClient({request}).sourceText(s.ref)).toEqual({file:s.file,text:s.text});
+    expect(request.mock.calls).toEqual([['/files/'+id,'GET',undefined],['/files/'+id+'/content','GET',undefined,'blob']]);
+  });
+  it.each(['changed digest','disabled','invalid UTF8','wrong byte length','changed session','revoked content read'])('does not expose source for %s',async failure=>{
+    const s=await source(),token=new MemoryAccessToken();
+    if(failure==='changed digest')s.ref.sha256='0'.repeat(64);
+    if(failure==='disabled')s.file.disabled=true;
+    if(failure==='wrong byte length')s.body=new Blob(['other']);
+    if(failure==='invalid UTF8'){
+      s.body=new Blob([new Uint8Array([255,254])]);s.file.byte_length=s.body.size;
+      s.file.sha256=s.ref.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await s.body.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    }
+    const request=vi.fn().mockResolvedValueOnce(s.file).mockImplementationOnce(async()=>{
+      if(failure==='changed session')token.clear();
+      if(failure==='revoked content read')throw new HttpResponseError(403,'permission','denied');
+      return s.body;
+    });
+    await expect(new ContentClient({request},token).sourceText(s.ref)).rejects.toThrow();
+    expect(request.mock.calls.every(call=>call[1]==='GET')).toBe(true);
+  });
+});

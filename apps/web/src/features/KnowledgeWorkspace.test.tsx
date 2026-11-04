@@ -71,8 +71,8 @@ it.each([['file.create','上传文件'],['file.disable','停用文件'],['knowle
 });
 it('keeps authorized drafts readable when capabilities return 403 and keeps unadmitted processing controls disabled',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
- for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限','当前能力范围','暂不支持 PDF/DOCX、网页与常见问题的完整处理'])expect(html).toContain(text);
- for(const label of ['上传文档','添加网页 / 常见问题','解析并建立索引','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
+ for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限'])expect(html).toContain(text);
+ for(const label of ['上传文档','添加常见问题','添加网页','解析并建立索引','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
  expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain("选择知识库与版本。");expect(find(node,ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
 });
 it('retains the exact TEST command payload when creating an API draft',async()=>{
@@ -90,4 +90,23 @@ it('does not issue engine reads or writes when the authoritative capabilities re
 });
 it('uses the independently guarded live component and never calls legacy engine retrieval on selection',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);expect(find(view(),ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
+});
+
+function fillText(node:ReactNode,label:string,value:string){find<Parameters<typeof Textarea>[0]>(field(node,label),Textarea).props.onChange?.({target:{value}} as ChangeEvent<HTMLTextAreaElement>);}
+it('saves FAQ source through the real upload/association path, preserving input and avoiding automatic processing',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockResolvedValue(receipt('knowledge_asset.update')),command=vi.spyOn(ContentClient.prototype,'command'),preview=vi.spyOn(resources,'createKnowledgeSource'),view=()=>workspace(()=>KnowledgeDetail({id}));
+ await mount(view);click(view(),'添加常见问题');expect(button(view(),'保存常见问题').props.disabled).toBe(true);
+ fill(view(),'来源名称',' 报修流程 ');fillText(view(),'问题','  提交后谁处理？  ');fillText(view(),'答案','调度人员转交。\n处理后关闭。');await submit(view());await flush();
+ expect(upload).toHaveBeenCalledOnce();const [file,limits,target]=upload.mock.calls[0];expect(file.name).toBe('报修流程.txt');expect(file.type).toBe('text/plain');expect(await file.text()).toBe('问题：\n  提交后谁处理？  \n\n答案：\n调度人员转交。\n处理后关闭。');expect(limits).toBe(caps);expect(target).toBe(id);
+ expect(command).not.toHaveBeenCalled();expect(preview).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).toContain('常见问题已保存并关联');
+});
+it('retains a lost FAQ upload and recovers its original receipt without resubmitting text',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');let pending=false;vi.mocked(ContentClient.prototype.pending).mockImplementation(()=>pending);const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockImplementation(async()=>{pending=true;throw new Error('CONTENT_RESULT_UNKNOWN');}),recover=vi.spyOn(ContentClient.prototype,'recover').mockImplementation(async()=>{pending=false;return receipt('file.create');}),view=()=>workspace(()=>KnowledgeDetail({id}));
+ await mount(view);click(view(),'添加常见问题');fill(view(),'来源名称','待核实来源');fillText(view(),'问题','原问题');fillText(view(),'答案','原答案');await submit(view());await flush();expect(button(view(),'保存常见问题').props.disabled).toBe(true);expect(find<Parameters<typeof Textarea>[0]>(field(view(),'答案'),Textarea).props.value).toBe('原答案');
+ click(view(),'核实命令');await flush();expect(upload).toHaveBeenCalledOnce();expect(recover).toHaveBeenCalledOnce();expect(renderToStaticMarkup(view())).toContain('已核实 上传文件');
+});
+it('clears FAQ text after current authority is denied and does not treat saved drafts as unpublished facts',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockRejectedValue(new HttpResponseError(403,'permission','denied')),view=()=>workspace(()=>KnowledgeDetail({id}));
+ await mount(view);click(view(),'添加常见问题');fill(view(),'来源名称','来源');fillText(view(),'问题','保密问题');fillText(view(),'答案','保密答案');await submit(view());await flush();expect(upload).toHaveBeenCalledOnce();expect(h.states).not.toContain('保密问题');expect(h.states).not.toContain('保密答案');expect(renderToStaticMarkup(view())).not.toContain('保密答案');
+ h.states=[];h.effects=[];const list=()=>workspace(Knowledge);await mount(list);expect(renderToStaticMarkup(list())).not.toContain('草稿 · 未发布');
 });

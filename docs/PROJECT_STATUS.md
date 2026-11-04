@@ -3,7 +3,7 @@
 
 ## Current-local L03 model execution — 2026-11-04
 
-**PASS_WITH_LIMITATIONS for the configured TEST Agent path; Human visual pending.** Exact policy
+**PASS_WITH_LIMITATIONS for the configured TEST Agent path; Human visual approved.** Exact policy
 revisions, parent/child quotas and call metadata now enter execution. The pinned LiteLLM worker
 completed three real calls on the same work-order Agent: query, ordinary dialogue, and original-turn
 recovery after a lost response. Total recorded CNY0.03; this three-call batch is exhausted. Web routes

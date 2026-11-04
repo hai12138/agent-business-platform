@@ -694,3 +694,14 @@ authority or rendering facts. Actual H5 knowledge/pause/resume/denial checks pas
 Human explicitly confirmed “人工视觉通过” for `h5-r6-bound-desktop.png` and
 `h5-knowledge-fixed-390.png`. This closes the two new H5 visual items and preserves the earlier
 three release-screen approvals; it does not approve unshown pages or complete PROD/external work.
+
+
+### Current-local L04 source entry (2026-11-04, in progress)
+
+The approved ordered local completion plan connects K15 FAQ entry to the normal API File upload
+and knowledge-source association flow. K07 file names open original text with existing File
+read/download authority and byte/digest checks. The modal uses bounded scrolling at desktop/390px;
+normal save, dropped association response and original receipt recovery passed in the current
+service. Preview-mode source behavior is unchanged. Web/PDF/DOCX processing and generic rc2 execution
+remain tracked in `../tasks/LOCAL-SYSTEM-L04-20261104.md`; no engine or visual acceptance is inferred
+from source storage. The Figma file itself is unchanged.

@@ -1,6 +1,6 @@
 # Current-local L03: model policy execution
 
-Status: PASS_WITH_LIMITATIONS for the current-local configured Agent path. Human visual review is pending. Authority: approved ordered current-local plan L03; preceding checkpoint
+Status: PASS_WITH_LIMITATIONS for the current-local configured Agent path. Human visual review passed on 2026-11-04. Authority: approved ordered current-local plan L03; preceding checkpoint
 `e3cf757` completes L02. No additional gate/CR approval is required for this local implementation.
 
 ## Intended implementation and acceptance
@@ -68,8 +68,8 @@ cases then passed. Focused strict mypy and Ruff passed. Existing invalid-fixture
 remain. Web typecheck/lint/build and 110 targeted tests passed before this gateway-only increment.
 
 Browser policy read, deliberate lost GET, original read recovery and 390px no-horizontal-overflow
-checks passed. Screenshots await a consolidated Human visual decision. No new Human approval is
-inferred from automation. A candidate read assertion ran before the asynchronous promotion response
+checks passed. The Human approved all four actual desktop/390px policy-history and query-recovery screenshots
+on 2026-11-04. A candidate read assertion ran before the asynchronous promotion response
 settled; a subsequent read confirmed the original promotion receipt/deployment, with no repeated POST.
 
 The first approved real query passed through `litellm-deepseek-agent-intent` /
@@ -115,7 +115,7 @@ retained unknown outcomes unchanged. Worker source differs from the paid-call co
 boundary annotation; exact updated source and component pin are loaded. Twenty protected file hashes
 remain unchanged. Final ledger read: three successful provider claims, total CNY0.03, one invocation
 for the original third query. Screenshots cover actual policy/cost history and desktop/390px recovery;
-Human visual approval is not inferred. No horizontal document overflow at 390px.
+Human visual approval was explicitly received for these four screenshots. No horizontal document overflow at 390px.
 
 ## Scope limits and next ready
 

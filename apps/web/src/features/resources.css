@@ -79,3 +79,5 @@
 .api-discovery-table th:nth-child(2){width:45%}
 .api-discovery-table td{overflow-wrap:anywhere}
 .api-candidate-state{color:var(--amber)}
+
+.knowledge-source-original { max-height: min(50dvh, 420px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; }

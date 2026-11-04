@@ -10,7 +10,7 @@ export interface ContentFile {id:string;owner_id:string;environment:'TEST'|'PROD
 export interface ContentIntent {id:string;state:'blocked';state_revision:1;attempt:0;blockers:string[];current:boolean;current_revision:number;created_at:string;published:false;runtime_eligible:false;generation:{id:string;asset_id:string;revision:number;sources:ContentSource[];input_digest:string;adapter_profile:'ragflow0272.pending_admission.v1';engine_source_commit:string;engine_image_digest:string;processing_configuration:'unconfigured';model_configuration:'unconfigured';created_at:string}}
 export type ContentOperation='file.create'|'file.disable'|'knowledge_asset.create'|'knowledge_asset.update'|'knowledge_asset.ingest'|'knowledge_asset.disable';
 export interface ContentReceipt {idempotency_key:string;operation:ContentOperation;resource_id:string;target_id:string;accepted_revision:number|null;event_id:string;created_at:string}
-interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
+interface Transport {request(path:string,method?:string,body?:unknown,responseType?:'json'|'blob'):Promise<unknown>}
 interface Pending {actor:string;key:string;operation:ContentOperation;scope:string}
 interface SourceUpload {actor:string;asset_id:string;file_id:string|null;revision:number;association_key:string|null}
 interface ReceiptStorage extends StoragePort {removeItem?(key:string):void}
@@ -40,6 +40,17 @@ export class ContentClient {
   async page(offset=0):Promise<{items:ContentAsset[];next_offset:number|null}>{const row=object(await this.read('/knowledge-assets?limit=50&offset='+offset));if(!Array.isArray(row.items)||row.items.length>50||row.next_offset!==null&&positive(row.next_offset)<=offset)throw invalid();return {items:row.items.map(asset),next_offset:row.next_offset as number|null};}
   async asset(id:string,revision?:number){const row=asset(await this.read('/knowledge-assets/'+platformId(id)+(revision?'/revisions/'+positive(revision):'')));if(row.id!==id||revision&&row.selected_revision!==revision)throw invalid();return row;}
   async file(id:string):Promise<ContentFile>{const row=object(await this.read('/files/'+platformId(id)));if(row.id!==id||typeof row.disabled!=='boolean'||typeof row.name!=='string'||typeof row.media_type!=='string'||typeof row.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(row.sha256))throw invalid();positive(row.byte_length);platformId(row.owner_id);return row as unknown as ContentFile;}
+  async sourceText(source:ContentSource):Promise<{file:ContentFile;text:string}>{
+    const session=this.token.snapshot(),file=await this.file(source.file_id);
+    if(file.disabled||file.sha256!==source.sha256||file.byte_length>2097152||!['text/plain','text/markdown'].includes(file.media_type))throw invalid();
+    const body=await this.transport.request('/files/'+platformId(file.id)+'/content','GET',undefined,'blob');
+    if(!(body instanceof Blob)||body.size!==file.byte_length)throw invalid();
+    const bytes=await body.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(hash!==source.sha256)throw invalid();
+    let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw invalid();}
+    if(this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
+    return {file,text};
+  }
   async intents(id:string):Promise<ContentIntent[]>{const row=object(await this.read('/knowledge-assets/'+platformId(id)+'/ingestions'));if(!Array.isArray(row.items)||row.items.length>100)throw invalid();return row.items.map(v=>{const i=facts(v),g=object(i.generation);platformId(i.id);platformId(g.id);if(g.asset_id!==id||i.state!=='blocked'||i.attempt!==0||i.state_revision!==1||g.adapter_profile!=='ragflow0272.pending_admission.v1'||g.processing_configuration!=='unconfigured'||g.model_configuration!=='unconfigured'||typeof i.current!=='boolean'||!Array.isArray(i.blockers)||!i.blockers.every(b=>typeof b==='string'))throw invalid();positive(g.revision);sources(g.sources);return i as unknown as ContentIntent;});}
   pending(){return this.pendingWrite!==null;}
   hasUpload(){return this.sourceUpload!==null;}
