@@ -20,7 +20,14 @@ export class RoleAdministrationService {
     }
     this.access.token.recheck();return results;
   }
-  async revoke(role:RecordModel,assignmentId:string){const module=roleModule(role);await this.access.require({resource_type:resource(module)+'_assignment',action:'revoke',resource_id:role.id});const result=await this.http.revokeRole(module,role.id,assignmentId);this.access.token.recheck();return result;}
+  async revoke(role:RecordModel,assignmentId:string){
+    const module=roleModule(role),generation=this.access.token.sessionSnapshot();
+    const current=()=>{if(generation!==this.access.token.sessionSnapshot()||!this.access.token.read())throw new DataError('permission','登录身份已改变，请重新核对成员关系');};
+    current();await this.access.require({resource_type:resource(module)+'_assignment',action:'revoke',resource_id:role.id});current();
+    const result=await this.http.revokeRole(module,role.id,assignmentId);current();
+    if(result.id!==assignmentId||result.status!=='disabled'||!result.revoked_at)throw new DataError('validation','撤销回执不匹配，请读取成员关系核实');
+    this.access.token.recheck();return result;
+  }
   async policyMatrix(role:RecordModel){
     if(roleModule(role)!=='platform-roles')throw new DataError('unsupported','业务策略必须绑定明确的业务与版本');
     const [snapshot,catalog]=await Promise.all([this.access.rolePolicies('platform',role.id),this.access.catalog()]);

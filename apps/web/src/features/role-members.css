@@ -1,0 +1,10 @@
+.role-members .table-scroll,
+.role-references .table-scroll {
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.role-references td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

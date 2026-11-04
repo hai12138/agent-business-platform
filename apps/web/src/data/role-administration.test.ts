@@ -89,3 +89,25 @@ it.each(['decision','read','write'])('does not continue or claim success after s
   vi.mocked(method).mockImplementation((async(...args:unknown[])=>{const response=await (original as (...args:unknown[])=>Promise<unknown>)(...args);f.token.clear();f.token.accept('new-synthetic',60);return response;}) as never);
   await expect(f.service.saveMatrix(role,matrix.snapshot,{'security.edit':true},'reviewed')).rejects.toMatchObject({code:'permission'});if(stage!=='write')expect(f.access.replaceRolePolicies).not.toHaveBeenCalled();expect(f.token.read()).toBe('new-synthetic');
 });
+
+it.each(['decision','write'])('does not continue or report revocation success after identity change at %s',async stage=>{
+  const f=environmentFixture(),assignmentId='3d560017-b933-4fd8-91fa-58b5e284961b';
+  const receipt={id:assignmentId,role_kind:'platform' as const,platform_user_id:actorId,role_id:roleId,status:'disabled' as const,created_at:'',updated_at:'',revoked_at:'2026-11-04T00:00:00Z'};
+  const write=vi.spyOn(f.service.http,'revokeRole').mockResolvedValue(receipt);
+  if(stage==='decision')vi.mocked(f.access.require).mockImplementation(async()=>{f.token.clear();f.token.accept('other',60);return {} as never;});
+  else write.mockImplementation(async()=>{f.token.clear();f.token.accept('other',60);return receipt;});
+  await expect(f.service.revoke(role,assignmentId)).rejects.toMatchObject({code:'permission'});
+  if(stage==='decision')expect(write).not.toHaveBeenCalled();
+});
+it.each(['wrong-id','active','missing-time'])('requires the exact terminal revocation receipt: %s',async kind=>{
+  const f=environmentFixture(),id='3d560017-b933-4fd8-91fa-58b5e284961b';
+  vi.spyOn(f.service.http,'revokeRole').mockResolvedValue({id:kind==='wrong-id'?actorId:id,role_kind:'platform',platform_user_id:actorId,role_id:roleId,status:kind==='active'?'active':'disabled',created_at:'',updated_at:'',revoked_at:kind==='missing-time'?null:'2026-11-04T00:00:00Z'});
+  await expect(f.service.revoke(role,id)).rejects.toMatchObject({code:'validation'});
+});
+it('allows same-person credential renewal while revoking the exact assignment',async()=>{
+  const f=environmentFixture(),id='3d560017-b933-4fd8-91fa-58b5e284961b';
+  vi.mocked(f.access.require).mockImplementation(async()=>{f.token.rotate('renewed',60,f.token.credentialSnapshot());return {} as never;});
+  const receipt={id,role_kind:'platform' as const,platform_user_id:actorId,role_id:roleId,status:'disabled' as const,created_at:'',updated_at:'',revoked_at:'2026-11-04T00:00:00Z'};
+  vi.spyOn(f.service.http,'revokeRole').mockResolvedValue(receipt);
+  await expect(f.service.revoke(role,id)).resolves.toEqual(receipt);
+});

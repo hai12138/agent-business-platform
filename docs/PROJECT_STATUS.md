@@ -1,5 +1,21 @@
 # Project Status
 
+## Current-local L00 / L01 implementation — 2026-11-04
+
+**PASS for the current-local environment baseline and personnel/role slice**, with Human visual
+approval. Existing migration 0065 was missing in manual; it is now installed after backup and
+rollback validation, and the real profile page saves/reads revision 2. Both role catalogs expose
+member revocation/history and exact read-only recovery. Current/frozen Business role references
+and disable impact are live, including the work-order r26. Normal revoke, reassignment, dropped
+200 reply, reload/readback and dedicated test-role disable passed in the current service.
+
+Web 4,102 tests, typecheck, lint and build pass; 272 related Python tests pass, four owned-PG
+composition cases remain skipped. All 20 protected files, original role memberships and 123
+Business/runtime/Agent/content/release table fingerprints are unchanged. Seven reviewed Web files
+are loaded; no API code/restart or new migration was required. See the
+[implementation record](tasks/LOCAL-SYSTEM-L00-L01-20261104.md). L02–L11 remain open under the
+approved ordered plan; no release/v1 merge, push or PR.
+
 ## Current-local system completion plan — 2026-11-04
 
 The Human requested an ordered plan for all remaining system work in the existing local service,
