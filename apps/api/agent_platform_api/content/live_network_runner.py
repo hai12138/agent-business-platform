@@ -28,6 +28,7 @@ class ContentLocalNetwork:
     certificate: Path = field(repr=False)
     private_key: Path = field(repr=False)
     provisioning: ProvisioningPlan | None = None
+    allow_normal_readback: bool = False
 
 
 def _services(
@@ -76,16 +77,23 @@ def _services(
             raise ValueError
         services = (
             LocalTlsService(
-                "content_broker", configuration.broker_origin, runtime.broker_app,
-                configuration.certificate, configuration.private_key,
+                "content_broker",
+                configuration.broker_origin,
+                runtime.broker_app,
+                configuration.certificate,
+                configuration.private_key,
             ),
             LocalTlsService(
-                "rc2_edge", configuration.engine_origin,
+                "rc2_edge",
+                configuration.engine_origin,
                 Rc2LocalEdge(
-                    configuration.engine_origin, allow_data=True,
+                    configuration.engine_origin,
+                    allow_data=True,
                     provisioning=configuration.provisioning,
+                    allow_normal_readback=configuration.allow_normal_readback,
                 ),
-                configuration.certificate, configuration.private_key,
+                configuration.certificate,
+                configuration.private_key,
             ),
         )
         ports = [primary.config.port] + [service.port() for service in services]

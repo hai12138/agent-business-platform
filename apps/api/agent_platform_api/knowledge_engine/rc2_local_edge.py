@@ -17,6 +17,7 @@ from starlette.types import Receive, Scope, Send
 
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
+from .normal_rc2_transport import normal_read_allowed
 from .rc2_provisioning import ProvisioningPlan
 
 _ID = r"[A-Za-z0-9_-]{1,128}"
@@ -108,7 +109,12 @@ class Rc2LocalEdge:
     """Finite infrastructure edge, never a source of execution or provisioning authority."""
 
     def __init__(
-        self, origin: str, *, allow_data: bool, provisioning: ProvisioningPlan | None = None
+        self,
+        origin: str,
+        *,
+        allow_data: bool,
+        provisioning: ProvisioningPlan | None = None,
+        allow_normal_readback: bool = False,
     ) -> None:
         parsed = urlsplit(origin)
         try:
@@ -119,6 +125,7 @@ class Rc2LocalEdge:
                 and 1024 <= parsed.port <= 65535
                 and origin == f"https://localhost:{parsed.port}"
                 and type(allow_data) is bool
+                and type(allow_normal_readback) is bool
                 and (allow_data or provisioning is not None)
             )
         except ValueError:
@@ -129,10 +136,18 @@ class Rc2LocalEdge:
             provisioning.validate()
         self.origin, self.host = origin, origin.removeprefix("https://")
         self.allow_data, self.provisioning = allow_data, provisioning
+        self.allow_normal_readback = allow_normal_readback
         self._slot = asyncio.Semaphore(1)
 
     def _limit(self, method: str, path: str, content_type: str) -> int:
         if self.allow_data:
+            if (
+                self.allow_normal_readback
+                and method == "GET"
+                and content_type == "application/json"
+                and normal_read_allowed(path)
+            ):
+                return 0
             if method == "GET" and _READ.fullmatch(path) and content_type == "application/json":
                 return 0
             if method == "POST" and _JSON.fullmatch(path) and content_type == "application/json":
