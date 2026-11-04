@@ -2,7 +2,7 @@ import { DataError } from './contracts';
 import { platformId } from './access';
 import { HttpRepository } from './http';
 
-export const observationSources = ['access','identity','role','business','agent','release','runtime','command','instance','task','invocation'] as const;
+export const observationSources = ['access','identity','role','business','agent','release','runtime','command','instance','task','invocation','model'] as const;
 export type ObservationKind = 'audit' | 'runtime';
 export interface Observation {
   id: string; source: typeof observationSources[number]; occurred_at: string; actor_id: string|null;

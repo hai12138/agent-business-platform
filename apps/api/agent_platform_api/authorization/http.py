@@ -125,6 +125,7 @@ class AccessMiddleware:
             or is_directory_read(scope.get("method", ""), path)
             or path.startswith("/v1/release-center/")
             or path.startswith("/v1/operations/")
+            or re.fullmatch(r"/v1/model-policies/[^/]+/revisions/[1-9][0-9]*/execution", path)
             or _maintenance_path(path)
         ):
             original_send = send
@@ -683,6 +684,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/model-policies/[^/]+/constraint-projection", path
     ):
         return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/model-policies/[^/]+/revisions/[1-9][0-9]*/execution", path
+    ):
+        return _Route(None)  # Current policy/Agent read authority, no provider invocation.
     if method == "POST" and re.fullmatch(
         r"/v1/data-sources/[^/]+/discovery/postgresql", path
     ):

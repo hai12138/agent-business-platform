@@ -106,7 +106,7 @@ class ConversationOperationRecovery:
                             RetainedAction(offer=offer, confirmation=confirmation, receipt=receipt)
                         )
                     else:
-                        invocation = self.queries.get(
+                        invocation, query_receipt = self.queries.read_retained(
                             reference.id, subject=subject, trace_id=trace_id
                         )
                         if (invocation.conversation_id, invocation.turn_id) != (
@@ -114,11 +114,6 @@ class ConversationOperationRecovery:
                             turn_id,
                         ):
                             raise AgentError("invocation_source_mismatch")
-                        query_receipt = None
-                        if self.queries.repository.receipt(invocation.id) is not None:
-                            query_receipt = self.queries.receipt(
-                                invocation.id, subject=subject, trace_id=trace_id
-                            )
                         items.append(RetainedQuery(invocation=invocation, receipt=query_receipt))
                 except AccessDeniedError:
                     # Retained history never discloses a now-ineligible operation.

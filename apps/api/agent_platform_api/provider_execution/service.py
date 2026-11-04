@@ -30,6 +30,7 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.model_governance.domain import ModelConfiguration, PolicyConfiguration
+from agent_platform_api.model_governance.execution import resolve_policy
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.model_governance_repository import (
@@ -58,6 +59,7 @@ from .observer import (
     exception_class,
     observing,
 )
+from .policy_limits import PolicyUsageRepository
 from .repository import ProviderExecutionRepository
 from .transport import ClaimExecutionTransport, ExecutionTransport
 
@@ -83,10 +85,12 @@ class ProviderExecutionService:
         transport: ExecutionTransport | ClaimExecutionTransport | None = None,
         configuration_bindings: ConfigurationBindings | None = None,
         observer: ProviderObserver | None = None,
+        policy_usage: PolicyUsageRepository | None = None,
     ) -> None:
         self.repository, self.credentials, self.access = repository, credentials, access
         self.configuration_bindings = configuration_bindings
         self._observer = observer
+        self.policy_usage = policy_usage
         self.metadata, self.egress, self.admitted_ids, self.transport = (
             metadata,
             egress,
@@ -129,7 +133,11 @@ class ProviderExecutionService:
             if self.configuration_bindings and not agent_profile
             else None
         )
-        policy = internal or self.metadata.get("policy", admission.policy_id)
+        policy = internal or self.metadata.get(
+            "policy",
+            admission.policy_id,
+            admission.policy_revision if agent_profile and self.policy_usage is not None else None,
+        )
         config, selected = registry.configuration, policy.configuration
         accepted_types = (
             ("Chat", "Embedding", "Vision", "Reranker")
@@ -142,7 +150,12 @@ class ProviderExecutionService:
             or registry.disabled
             or policy.disabled
             or config.environment != "TEST"
-            or policy.revision != admission.policy_revision
+            or (
+                policy.selected_revision
+                if agent_profile and self.policy_usage is not None
+                else policy.revision
+            )
+            != admission.policy_revision
             or selected.environment != "TEST"
             or config.endpoint != admission.configuration.endpoint
             or config.provider != admission.provider_name
@@ -218,6 +231,33 @@ class ProviderExecutionService:
 
     def _agent_policy(self, admission: ProviderAdmission, selected: PolicyConfiguration) -> None:
         """Exact Agent policy and platform parent; limits this path cannot enforce deny."""
+        if self.policy_usage is not None:
+            effective = resolve_policy(
+                self.metadata, admission.configuration.evidence.policy, "fast"
+            )
+            if (
+                effective.model != admission.configuration.evidence.model
+                or effective.policy.configuration.scope != "agent"
+                or effective.policy.configuration.pool != "agent_runtime"
+                or effective.policy.configuration.environment != "TEST"
+            ):
+                raise ExecutionError("provider_policy_unqualified")
+            # Aggregate ceilings are checked once immediately before the atomic claim insert.
+            # Rechecking capacity after insertion would count this same claim twice.
+            from agent_platform_api.model_governance.domain import Limits
+
+            from .policy_limits import PolicyUsage, check_limits
+
+            check_limits(
+                Limits(
+                    timeout_seconds=effective.limits.timeout_seconds,
+                    max_output_tokens=effective.limits.max_output_tokens,
+                    context_tokens=effective.limits.context_tokens,
+                ),
+                PolicyUsage(),
+                admission,
+            )
+            return
         parent_reference = selected.parent_policy
         if (
             selected.scope != "agent"
@@ -375,6 +415,15 @@ class ProviderExecutionService:
                 created_at=datetime.now(UTC),
                 trace_id=trace,
             )
+            if source == "agent_intent" and self.policy_usage is not None:
+                # This transaction holds the same platform latch used by reserve().
+                # An existing claim is never a second request, even after a policy change.
+                if self.repository.claim(claim.id) is not None:
+                    raise ExecutionError("provider_already_claimed")
+                effective = resolve_policy(
+                    self.metadata, admission.configuration.evidence.policy, "fast"
+                )
+                self.policy_usage.check(effective, admission)
             if not self.repository.reserve(claim):
                 raise ExecutionError("provider_already_claimed")
 

@@ -77,6 +77,16 @@ SELECT inv.id,'invocation',inv.created_at,inv.owner_id,inv.mode,'agent_invocatio
  inv.id,'recorded',inv.trace_id::text,inv.business_id,inv.target_instance_id,NULL,
  v.agent_id,NULL,inv.target_task_id
  FROM platform_agent.invocations inv JOIN platform_agent.versions v ON v.id=inv.agent_version_id
+UNION ALL
+SELECT c.id,'model',COALESCE(f.completed_at,c.created_at),c.owner_id,c.source,'model_call',
+ c.id,COALESCE(f.status,'pending'),c.trace_id::text,c.business_id,NULL,NULL,
+ av.agent_id,f.payload->>'diagnostic_code',NULL
+ FROM platform_provider_execution.claim c
+ JOIN platform_provider_execution.admission a ON a.id=c.admission_id
+ LEFT JOIN platform_provider_execution.completion f ON f.claim_id=c.id
+ LEFT JOIN platform_conversation.routing_claims rc
+ ON c.source='agent_intent' AND rc.id=c.source_id
+ LEFT JOIN platform_agent.versions av ON av.id=rc.agent_version_id
 """
 
 
@@ -92,7 +102,7 @@ def predicate(query: ObservationQuery, as_of: datetime) -> tuple[sql.Composed, l
         parts.append(
             sql.SQL(
                 "(error_code IS NOT NULL OR outcome IN "
-                "('failed','outcome_unknown','intervention_required'))"
+                "('failed','outcome_unknown','intervention_required','unknown','blocked'))"
             )
         )
     if query.from_time:

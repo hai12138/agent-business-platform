@@ -1,5 +1,6 @@
 """Explicit TEST model composition; not an S6 registry, grant or model-quality claim."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -107,15 +108,17 @@ class AgentTestModelPolicies:
         bindings: tuple[AgentTestModelBinding, ...],
         *,
         knowledge: AgentKnowledge | None = None,
+        resolver: Callable[[ResourceReference], AgentTestModelBinding | None] | None = None,
     ) -> None:
         self._bindings = tuple(bindings)
         self._knowledge = knowledge
+        self._resolver = resolver
         references = {(binding.policy.resource_id, binding.policy.version) for binding in bindings}
         if len(references) != len(self._bindings):
             raise AgentError("duplicate_agent_model_binding")
 
     def with_knowledge(self, knowledge: AgentKnowledge | None) -> "AgentTestModelPolicies":
-        return AgentTestModelPolicies(self._bindings, knowledge=knowledge)
+        return AgentTestModelPolicies(self._bindings, knowledge=knowledge, resolver=self._resolver)
 
     def resolve(
         self, policy: ResourceReference | None, *, pool: str, task: str, environment: str
@@ -125,4 +128,10 @@ class AgentTestModelPolicies:
         for binding in self._bindings:
             if binding.policy == policy:
                 return _ResolvedAgentTestModel(binding, self._knowledge)
+        if policy is not None and self._resolver is not None:
+            selected = self._resolver(policy)
+            if selected is not None:
+                if selected.policy != policy:
+                    raise AgentError("agent_model_policy_context_mismatch")
+                return _ResolvedAgentTestModel(selected, self._knowledge)
         raise AgentError("agent_model_policy_unresolved")

@@ -161,6 +161,15 @@ class AgentInvocationService:
     def receipt(
         self, identifier: UUID, *, subject: Subject, trace_id: UUID
     ) -> AgentInvocationReceipt:
+        _, result = self.read_retained(identifier, subject=subject, trace_id=trace_id)
+        if result is None:
+            raise AgentError("invocation_receipt_unavailable")
+        return result
+
+    def read_retained(
+        self, identifier: UUID, *, subject: Subject, trace_id: UUID
+    ) -> tuple[AgentInvocation, AgentInvocationReceipt | None]:
+        """Read the original invocation and receipt under one current-authority check."""
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
@@ -168,10 +177,9 @@ class AgentInvocationService:
             invocation = self.repository.get(identifier)
             current = self._current(invocation, subject, trace_id, active=False)
             result = self.repository.receipt(identifier)
-            if result is None:
-                raise AgentError("invocation_receipt_unavailable")
-            self._visible(result, current, subject)
-            return result
+            if result is not None:
+                self._visible(result, current, subject)
+            return invocation, result
 
     def _current(
         self, invocation: AgentInvocation, subject: Subject, trace_id: UUID, *, active: bool
@@ -250,8 +258,15 @@ class AgentInvocationService:
         # The receipt remains immutable; a denied row denies its read rather than rewriting it.
         data = receipt.result.data
         if isinstance(data, InstancePage) and isinstance(current, InstancePage):
+            # `_current` just built this page under current instance-read authority in
+            # the same transaction. Reuse that evidence for summary-only receipts;
+            # loading every instance's fields and tasks here duplicates unrelated work.
+            visible = {(item.id, item.business_id, item.version_id) for item in current.items}
             for summary in data.items:
-                self.queries.queries.instance_detail(summary.id, subject)
+                if (summary.id, summary.business_id, summary.version_id) not in visible:
+                    # A row may have moved outside the current page, or lost access.
+                    # Absence never grants historical visibility.
+                    self.queries.queries.instance_detail(summary.id, subject)
             return
         if not isinstance(data, (InstanceDetail, TaskInteraction)) or type(data) is not type(
             current

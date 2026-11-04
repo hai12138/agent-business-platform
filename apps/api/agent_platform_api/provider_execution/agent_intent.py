@@ -24,6 +24,7 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
 from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_governance.domain import ModelConfiguration
+from agent_platform_api.model_governance.execution import resolve_policy
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
@@ -35,6 +36,7 @@ from agent_platform_api.provider_boundary import (
 
 from .configured_model import ConfiguredModelRuntime, ModelExecutionPolicy
 from .domain import ExecutionError, ProviderAdmission
+from .policy_limits import PolicyUsageRepository
 from .probe_confirmation import ConfirmConnectionProbe, confirmed_admission
 from .probe_policy_file import read_private_json
 from .service import ProviderExecutionService
@@ -132,10 +134,12 @@ class RealAgentIntentProvider:
         operator: Callable[[], AgentIntentOperatorConfiguration | None],
         *,
         transport: ExecutionTransport | None = None,
+        policy_usage: PolicyUsageRepository | None = None,
     ) -> None:
         self.runtime, self.operator = runtime, operator
         self.transport: ExecutionTransport = transport or AdmittedHTTPStransport()
         self._slot = Lock()
+        self.policy_usage = policy_usage
 
     def classify(self, context: LayeredContext) -> IntentClassification:
         require_standalone_dispatch()
@@ -151,6 +155,10 @@ class RealAgentIntentProvider:
         operator = self.operator()
         if operator is None or context.layers[1].model_policy != operator.agent_policy:
             raise AgentError("agent_intent_unconfigured")
+        if self.policy_usage is not None:
+            effective = resolve_policy(self.runtime.metadata, operator.agent_policy, "fast")
+            if effective.policy.configuration.agent_id != context.layers[1].agent_id:
+                raise AgentError("agent_model_policy_context_mismatch")
         prompt = intent_prompt(context)
         actor = Subject(operator.credential_owner_id, SubjectKind.HUMAN)
         with self._slot:
@@ -231,6 +239,12 @@ class RealAgentIntentProvider:
         if settings is not None:
             max_tokens = min(max_tokens, settings.max_output_tokens)
             timeout = min(timeout, settings.timeout_seconds)
+        if self.policy_usage is not None:
+            effective = resolve_policy(runtime.metadata, operator.agent_policy, "fast")
+            if effective.model != value.configuration.evidence.model:
+                raise ExecutionError("provider_policy_unqualified")
+            max_tokens = min(max_tokens, effective.limits.max_output_tokens or max_tokens)
+            timeout = min(timeout, effective.limits.timeout_seconds or timeout)
         # Reservation is the conservative full-context accounting bound, not a user budget.
         estimate = (
             CONTEXT_TOKEN_CEILING * options.input_minor_units_per_million
@@ -273,6 +287,7 @@ class RealAgentIntentProvider:
         _, execution = runtime._execution()
         execution.transport = self.transport
         execution.configuration_bindings = None
+        execution.policy_usage = self.policy_usage
         execution.admitted_ids = frozenset({admission.id})
         execution._current(admission, actor, trace, "agent_intent", None)
         return policy, admission, execution

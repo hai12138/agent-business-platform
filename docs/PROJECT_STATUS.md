@@ -1,5 +1,21 @@
 # Project Status
 
+
+## Current-local L03 model execution — 2026-11-04
+
+**PASS_WITH_LIMITATIONS for the configured TEST Agent path; Human visual pending.** Exact policy
+revisions, parent/child quotas and call metadata now enter execution. The pinned LiteLLM worker
+completed three real calls on the same work-order Agent: query, ordinary dialogue, and original-turn
+recovery after a lost response. Total recorded CNY0.03; this three-call batch is exhausted. Web routes
+to Agent r8, H5 remains r6, historical versions and the original work order are preserved.
+
+The lost query-result path now has read-only recovery and avoids duplicate current-authority work;
+the same original invocation recovered without another paid request. Selected Web 180 tests,
+lint/type/build and selected API checks pass. Full repository/integration checks were not rerun;
+existing annotation/build warnings, non-fast model composition and dependency findings remain open.
+See [L03 evidence and limits](tasks/LOCAL-SYSTEM-L03-20261104.md). L04–L11 remain in progress under
+the approved plan. No release/v1 merge, push or PR.
+
 ## Current-local L02 operations and audit — 2026-11-04
 
 **PASS_WITH_LIMITATIONS for the current-local L02 slice**, with Human visual approval. Audit and

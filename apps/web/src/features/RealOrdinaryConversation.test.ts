@@ -92,6 +92,26 @@ function accountView(page:string,mobile:boolean,runtime:ConversationRuntimeClien
  h.location=page==='portal'?(mobile?'/h5':'/portal'):(mobile?'/h5':'/conversation/'+saved.agentId)+'?conversation='+saved.id;
  return ()=>capture(()=>page==='portal'?RealOrdinaryPortal({mobile,client:runtime}):RealOrdinaryConversation({mobile,client:runtime}));
 }
+it('recovers a lost query result through retained reads without resending the message or query',async()=>{
+ h.location='/conversation/'+saved.agentId+'?conversation='+saved.id;
+ const runtime=client(),turn={id:uuid('9'),conversationId:saved.id,revision:3,turnRevision:2,status:'completed' as const};
+ const projection={kind:'instances' as const,value:{items:[],next_cursor:null}};
+ vi.mocked(runtime.messages).mockResolvedValue([{id:uuid('7'),turnId:turn.id,text:'Original query（虚构）'}]);
+ vi.spyOn(runtime,'turnStatus').mockResolvedValue(turn);
+ const operations=vi.spyOn(runtime,'operations').mockResolvedValue([]);
+ vi.spyOn(runtime,'interactionView').mockResolvedValue({response:{id:uuid('7'),conversationId:saved.id,turnId:turn.id,text:'Original response（虚构）',outcome:'single_match',clarification:null,evidenceKind:'test_adapter'},choices:[{...entry.capabilities[0],description:'Original query（虚构）',projections:[projection]}]});
+ const prepare=vi.spyOn(runtime,'prepareQuery').mockResolvedValue({id:uuid('8'),executionId:uuid('0')}),send=vi.spyOn(runtime,'send');
+ const receipt=vi.spyOn(runtime,'awaitQueryReceipt').mockRejectedValue(new Error('Synthetic result read lost'));
+ const view=()=>capture(()=>RealOrdinaryConversation({client:runtime}));let tree=await mount(view);
+ const query=elements(tree).find(element=>element.type===Button&&renderToStaticMarkup(element).includes('Original Query（虚构） · 查询记录'));
+ expect(query).toBeDefined();await (query?.props.onClick as ()=>void)();await flush();tree=await mount(view);
+ expect(renderToStaticMarkup(tree)).toContain('Synthetic result read lost');
+ const retained={kind:'query' as const,id:uuid('8'),executionId:uuid('0'),result:projection};operations.mockResolvedValue([retained]);
+ await button(tree,'重新读取本轮记录').props.onClick?.({} as never);await flush();tree=await mount(view);
+ const html=renderToStaticMarkup(tree);expect(html).toContain('已保留的查询');expect(html).toContain('当前授权范围内没有记录');expect(html).not.toContain('Synthetic result read lost');
+ expect(operations).toHaveBeenCalledTimes(2);expect(operations).toHaveBeenLastCalledWith(saved.id,turn.id,saved.ownerId);
+ expect(prepare).toHaveBeenCalledOnce();expect(receipt).toHaveBeenCalledOnce();expect(send).not.toHaveBeenCalled();
+});
 it.each(['portal','conversation'].flatMap(page=>[false,true].flatMap(mobile=>[true,false].map(available=>({page,mobile,available})))))('shows only the verified account for $page mobile=$mobile available=$available without duplicate Frame reads',async({page,mobile,available})=>{
  const label:AccountLabel=available?{platform_user_id:saved.ownerId,status:'available',username:'Synthetic current account'}:{platform_user_id:saved.ownerId,status:'unavailable',username:null};
  h.labels.mockReturnValue(new Map([[saved.ownerId,label]]));

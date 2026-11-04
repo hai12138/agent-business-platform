@@ -10,7 +10,7 @@ from pydantic import Field, field_validator
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
-from agent_platform_api.business.domain import Definition
+from agent_platform_api.business.domain import Definition, ResourceReference
 
 from .domain import (
     ConstraintProjection,
@@ -21,6 +21,7 @@ from .domain import (
     ModelConfiguration,
     PolicyConfiguration,
 )
+from .execution_read import ModelExecutionRead, execution_read
 from .service import ModelGovernanceService
 
 
@@ -201,6 +202,32 @@ def policy_revision(
     identity: UUID, revision: int, service: Service, actor: Actor
 ) -> MetadataRecord:
     return service.get("policy", identity, actor, uuid4(), revision)
+
+
+@router.get(
+    "/v1/model-policies/{identity}/revisions/{revision}/execution",
+    response_model=ModelExecutionRead,
+)
+def execution_projection(
+    identity: UUID, revision: int, request: Request, service: Service, actor: Actor
+) -> ModelExecutionRead:
+    from agent_platform_api.provider_execution.governed_agent import GovernedAgentPolicyResolver
+
+    row = service.get("policy", identity, actor, uuid4(), revision)
+    assert isinstance(row.configuration, PolicyConfiguration)
+    resolver = getattr(request.app.state, "governed_agent_policy_resolver", None)
+    bound = (
+        (lambda reference: resolver(reference) is not None)
+        if isinstance(resolver, GovernedAgentPolicyResolver)
+        else None
+    )
+    return execution_read(
+        service.repository.dsn,
+        service.repository,
+        ResourceReference(resource_id=identity, version=str(row.selected_revision)),
+        row.configuration,
+        bound,
+    )
 
 
 @router.get(

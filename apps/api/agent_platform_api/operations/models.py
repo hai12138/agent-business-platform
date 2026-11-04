@@ -20,6 +20,7 @@ Source = Literal[
     "instance",
     "task",
     "invocation",
+    "model",
 ]
 
 
@@ -97,6 +98,7 @@ def decode_cursor(value: str) -> tuple[datetime, str, UUID]:
             "instance",
             "task",
             "invocation",
+            "model",
         ):
             raise ValueError()
         return stamp.astimezone(UTC), parts[1], UUID(parts[2])
