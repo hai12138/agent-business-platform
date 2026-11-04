@@ -666,5 +666,7 @@ CR-RELEASE-CENTER-COMPLETION A–D reopens P01/P03/P05–P08 on the existing rel
 `RealReleaseCenter` uses the shared shell, three top tabs, metric/list/detail layout, bounded
 comparison/history and existing scrollable modal. Figma 9:7, 131:612 and 131:912 were read with
 screenshots. Real TEST counts and unavailable reads replace preview data. Governed writes use
-`release-center.v1`; the legacy preview workspace stays separate. Current-service browser and
+`release-center.v1`; the legacy preview workspace stays separate. P06–P08 modal contexts and
+screenshots (139:662, 139:707, 139:752) were also inspected; typed fields use the existing shared
+Field/Modal components rather than importing generated styles. Current-service browser and
 human visual evidence is pending; external adapters and PROD runtime are not claimed complete.

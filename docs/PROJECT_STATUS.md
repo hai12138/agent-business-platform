@@ -12,7 +12,7 @@ active and the three service health checks pass. Actual grants remain a concrete
 normal-UI draft. PROD execution and external channel
 adapters remain explicitly blocked; their complete bridges are outstanding.
 
-Validation so far: 4,075 Web tests, Web lint/type/build, nine relevant Python tests, focused
+Validation so far: 4,075 Web tests, Web lint/type/build, ten relevant Python tests, focused
 strict typing/lint and baseline validation pass. Twenty DB-backed Access tests skipped without
 an owned test DSN; an additional Access application run produced five fixture setup errors because
 that suite requires the missing isolated DSN (no manual database was substituted), and one entry
@@ -26,6 +26,11 @@ ConversationService unit test confirms paused admission preserves old reads/repl
 entry revocation still denies both. The Human approved the 12 TEST permissions and sole local
 administrator member, then broadened all 12 to TEST `all` scope. They remain unsubmitted while the
 browser's local certificate trust issue is being repaired with the Human's approval.
+Local checkpoint `4cee0a7` records the initial implementation. A follow-up splits the preflight into
+per-Query/Action, current-Human knowledge/source and exact model-evidence checks, without provider
+execution; it is loaded in the current service with three healthy endpoints and zero provider calls.
+The Human broadened the requested local trust scope, but macOS still awaits its own confirmation;
+no trust installation, actual permission save or browser write-path success is claimed.
 
 ## Release Center completion request — 2026-11-03 (superseded preparation)
 

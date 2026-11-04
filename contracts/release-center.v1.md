@@ -42,9 +42,12 @@ No command accepts an actor, authority decision, passed flag, state or arbitrary
 
 - Capture: `configuration_id`, expected configuration/availability revision, target environment.
   Server captures the exact version, source configuration and enabled availability revision.
-- Preflight: common command only. Result retains per-capability execution evidence and current
-  source checks. An aggregate TEST availability check includes the existing model/dependency
-  validation; it does not claim every Agent intent or external channel has been exercised.
+- Preflight: common command only. Result retains each Query/Action's execution evidence, current
+  exact extra-knowledge/source checks under the command Human, and model binding/test-evidence
+  digest checks. These checks perform no provider call. The aggregate TEST availability check
+  additionally validates existing dependencies; no check claims every Agent intent or external
+  channel has been exercised. Publish/resume/bind repeat these checks under the current Human;
+  ordinary new-entry checks use the entering Human, never the historical deployer's grants.
 - Promote: original `preflight_id`. Both original and fresh checks must pass for the same candidate
   digest. Creates an active, **unrouted** deployment; it does not automatically move an entry.
 - Lifecycle: `expected_revision`; disabled is terminal. Resume rechecks current dependencies;

@@ -76,4 +76,4 @@ export class ReleaseJournal {
   begin(p: Pending) { if (this.read(p.actor)) throw new DataError('conflict', '请先核实原请求'); const raw = JSON.stringify(p); this.storage.setItem(this.key(p.actor), raw); if (this.storage.getItem(this.key(p.actor)) !== raw) throw invalid(); }
   clear(p: Pending) { const current = this.read(p.actor); if (!current || current.actor !== p.actor || current.key !== p.key || current.operation !== p.operation || current.hash !== p.hash || current.target !== p.target) throw invalid(); this.storage.removeItem(this.key(p.actor)); }
 }
-export const checkLabels: Record<string, string> = { immutable_content: '版本内容摘要', test_availability_current: '测试启用与依赖', capability_execution: '能力执行证据', environment_runtime: '目标环境运行链', channel_adapter: '渠道适配器' };
+export const checkLabels: Record<string, string> = { immutable_content: '版本内容摘要', test_availability_current: '测试启用与依赖', capability_execution: '能力执行证据', capability_query_execution: '查询执行证据', capability_action_execution: '操作执行证据', knowledge_publication: '已发布知识与来源', model_binding: '模型绑定与测试证据', environment_runtime: '目标环境运行链', channel_adapter: '渠道适配器' };

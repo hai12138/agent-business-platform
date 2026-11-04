@@ -38,7 +38,7 @@ class Authority(Protocol):
 class Sources(Protocol):
     def require_agent(self, agent: UUID, subject: Subject, trace: UUID) -> None: ...
     def capture(self, configuration: UUID, subject: Subject, trace: UUID) -> Source: ...
-    def inspect(self, candidate: Candidate) -> tuple[Check, ...]: ...
+    def inspect(self, candidate: Candidate, subject: Subject, trace: UUID) -> tuple[Check, ...]: ...
     def verify_channel(self, channel: Channel) -> tuple[Check, ...]: ...
 
 
@@ -201,7 +201,7 @@ class ReleaseService:
                         id=uuid4(),
                         candidate_id=candidate.id,
                         content_hash=candidate.content_hash,
-                        checks=self.sources.inspect(candidate),
+                        checks=self.sources.inspect(candidate, subject, trace),
                         checked_at=now,
                     )
                     self.repository.add_preflight(result)
@@ -214,7 +214,7 @@ class ReleaseService:
                         candidate.content_hash,
                     ):
                         raise ReleaseError("release_preflight_mismatch")
-                    current = self.sources.inspect(candidate)
+                    current = self.sources.inspect(candidate, subject, trace)
                     if (
                         not preflight.passed
                         or not current
@@ -245,7 +245,7 @@ class ReleaseService:
                 if operation == "resume":
                     if deployment.state != "paused":
                         raise ReleaseError("release_state_conflict")
-                    self.qualified(deployment)
+                    self.qualified(deployment, subject, trace)
                 elif operation == "pause" and deployment.state != "active":
                     raise ReleaseError("release_state_conflict")
                 state = {"pause": "paused", "resume": "active", "disable": "disabled"}[operation]
@@ -300,7 +300,7 @@ class ReleaseService:
                             raise ReleaseError("release_channel_unbound")
                         target = self.repository.deployment(result.deployment_id)
                         require(self.target("agent_release", "read", target))
-                        self.binding_ready(result, target)
+                        self.binding_ready(result, target, subject, trace)
                 elif operation == "channel_verify":
                     changes.update(
                         verification_checks=self.sources.verify_channel(channel),
@@ -325,7 +325,7 @@ class ReleaseService:
                         old.deployment_id for old in self.repository.channel_history(channel.id)
                     }:
                         raise ReleaseError("release_rollback_target_not_in_history")
-                    self.binding_ready(channel, target)
+                    self.binding_ready(channel, target, subject, trace)
                     changes.update(deployment_id=target.id, enabled=True)
                     result = Channel.model_validate({**channel.model_dump(), **changes})
                 self.repository.save_channel(result, channel.revision)
@@ -346,7 +346,7 @@ class ReleaseService:
             self.repository.record(receipt)
             return receipt
 
-    def qualified(self, deployment: Deployment) -> Candidate:
+    def qualified(self, deployment: Deployment, subject: Subject, trace: UUID) -> Candidate:
         candidate = self.repository.candidate(deployment.candidate_id)
         if (
             deployment.agent_id,
@@ -360,12 +360,14 @@ class ReleaseService:
             candidate.environment,
         ):
             raise ReleaseError("release_source_mismatch")
-        checks = self.sources.inspect(candidate)
+        checks = self.sources.inspect(candidate, subject, trace)
         if not checks or not all(check.passed for check in checks):
             raise ReleaseError("release_preflight_blocked")
         return candidate
 
-    def binding_ready(self, channel: Channel, deployment: Deployment) -> Candidate:
+    def binding_ready(
+        self, channel: Channel, deployment: Deployment, subject: Subject, trace: UUID
+    ) -> Candidate:
         if deployment.state != "active" or (channel.agent_id, channel.environment) != (
             deployment.agent_id,
             deployment.environment,
@@ -379,7 +381,7 @@ class ReleaseService:
             or not all(check.passed for check in (*checks, *channel.verification_checks))
         ):
             raise ReleaseError("release_channel_unverified")
-        candidate = self.qualified(deployment)
+        candidate = self.qualified(deployment, subject, trace)
         if not set(channel.configuration.audience_user_ids) <= set(
             candidate.source.configuration.policy.test_audience_user_ids
         ):
@@ -410,7 +412,7 @@ class ReleaseService:
                 raise AccessDeniedError()
             deployment = self.repository.deployment(channel.deployment_id)
             try:
-                candidate = self.binding_ready(channel, deployment)
+                candidate = self.binding_ready(channel, deployment, subject, trace)
             except ReleaseError as error:
                 raise AccessDeniedError() from error
             if candidate.source.configuration.id != configuration.id:

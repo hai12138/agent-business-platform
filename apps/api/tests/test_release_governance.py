@@ -156,7 +156,7 @@ class Sources:
         assert configuration == self.source.configuration.id
         return self.source
 
-    def inspect(self, candidate: Candidate) -> tuple[Check, ...]:
+    def inspect(self, candidate: Candidate, subject: Subject, trace: UUID) -> tuple[Check, ...]:
         return (
             Check(code="dependencies", passed=self.healthy),
             Check(code="environment_runtime", passed=candidate.environment == "TEST"),
@@ -532,3 +532,88 @@ def test_conversation_replay_and_existing_reads_survive_release_pause_but_not_re
     with pytest.raises(AccessDeniedError):
         conversations.create(request, subject=s.actor, trace_id=uuid4())
     assert rows[old.id] == old
+
+
+def test_preflight_checks_each_current_knowledge_and_model_source_without_provider_call() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from agent_platform_api.agent.assembly import AgentAssemblyService
+    from agent_platform_api.agent.availability import AgentRuntimeAvailability
+    from agent_platform_api.agent.model_policy import AgentTestModelEvidence
+    from agent_platform_api.agent.runtime_composition import AgentRuntimeServices
+    from agent_platform_api.business.domain import ResourceReference
+    from agent_platform_api.release_governance.source import PlatformReleaseSource
+
+    s = Scenario()
+    reference = ResourceReference(resource_id=uuid4(), version="2")
+    policy = ResourceReference(resource_id=uuid4(), version="1")
+    evidence = AgentTestModelEvidence(policy=policy, adapter_id="synthetic", adapter_version="1")
+    version = s.source.version.model_copy(
+        update={
+            "configuration": (
+                s.source.version.configuration.model_copy(
+                    update={"extra_knowledge": (reference,), "model_policy": policy}
+                )
+            )
+        }
+    )
+    version = version.model_copy(
+        update={"integrity_hash": snapshot_hash(version.model_dump(mode="json"))}
+    )
+    configuration = s.source.configuration.model_copy(update={"agent_hash": version.integrity_hash})
+    state = s.source.availability.model_copy(
+        update={
+            "agent_hash": version.integrity_hash,
+            "model_evidence_hash": snapshot_hash(evidence.model_dump(mode="json")),
+        }
+    )
+    source = Source(version=version, configuration=configuration, availability=state)
+    candidate = Candidate(
+        id=uuid4(),
+        owner_id=s.actor.id,
+        environment="TEST",
+        source=source,
+        content_hash=source.content_hash,
+        captured_at=datetime.now(UTC),
+    )
+    runtime = Mock(spec=AgentRuntimeServices)
+    availability = Mock(spec=AgentRuntimeAvailability)
+    runtime.availability = availability
+    availability.administration = Mock()
+    availability.administration.repository.get.return_value = configuration
+    availability.repository = Mock()
+    availability.repository.find.return_value = state
+    availability.publications = Mock()
+    availability.publications.resolve_available.return_value = SimpleNamespace(
+        id=source.version.capabilities[0].candidate_id,
+        digest=source.version.capabilities[0].digest,
+        declaration=SimpleNamespace(kind="Query"),
+    )
+    availability.publications.repository.passing_test.return_value = SimpleNamespace(state="passed")
+    availability.knowledge = Mock()
+    availability.model_policies = Mock()
+    model = Mock()
+    model.evidence = evidence
+    availability.model_policies.resolve.return_value = model
+    reader = PlatformReleaseSource(Mock(spec=AgentAssemblyService), runtime)
+    current_actor = Subject(uuid4(), SubjectKind.HUMAN)
+    trace = uuid4()
+    passed = reader.inspect(candidate, current_actor, trace)
+    assert all(check.passed for check in passed)
+    assert {check.code for check in passed} >= {
+        "knowledge_publication",
+        "model_binding",
+        "capability_query_execution",
+    }
+    availability.knowledge.validate.assert_called_once_with(
+        (reference,), subject=current_actor, trace_id=trace
+    )
+    availability.knowledge.validate.side_effect = AccessDeniedError()
+    model.evidence = evidence.model_copy(update={"adapter_version": "2"})
+    failed = reader.inspect(candidate, current_actor, uuid4())
+    assert {check.code for check in failed if not check.passed} == {
+        "knowledge_publication",
+        "model_binding",
+    }
+    model.classify.assert_not_called()

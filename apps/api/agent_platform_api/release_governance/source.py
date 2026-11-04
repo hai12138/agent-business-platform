@@ -9,6 +9,7 @@ from agent_platform_api.agent.errors import AgentError, PublicationError
 from agent_platform_api.agent.runtime_composition import AgentRuntimeServices
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.version import snapshot_hash
 
 from .domain import (
     Candidate,
@@ -40,7 +41,7 @@ class PlatformReleaseSource:
     def require_agent(self, agent: UUID, subject: Subject, trace: UUID) -> None:
         self.assembly.get(agent, subject=subject, trace_id=trace)
 
-    def inspect(self, candidate: Candidate) -> tuple[Check, ...]:
+    def inspect(self, candidate: Candidate, subject: Subject, trace: UUID) -> tuple[Check, ...]:
         source = candidate.source
         checks = [
             Check(code="immutable_content", passed=source.content_hash == candidate.content_hash)
@@ -70,7 +71,9 @@ class PlatformReleaseSource:
                 valid = bool(test and mapping.digest == reference.digest and test.state == "passed")
                 checks.append(
                     Check(
-                        code="capability_execution",
+                        code="capability_query_execution"
+                        if mapping.declaration.kind == "Query"
+                        else "capability_action_execution",
                         passed=valid,
                         source_id=reference.publication_id,
                         source_hash=reference.digest,
@@ -84,6 +87,44 @@ class PlatformReleaseSource:
                         source_id=reference.publication_id,
                     )
                 )
+        # Publish/resume/bind use the actual command Human; entry uses the entering Human.
+        # Validate exact knowledge independently of the historical TEST deployer's authority.
+        for knowledge_reference in source.version.configuration.extra_knowledge:
+            valid = False
+            try:
+                if availability.knowledge is not None:
+                    availability.knowledge.validate(
+                        (knowledge_reference,), subject=subject, trace_id=trace
+                    )
+                    valid = True
+            except (AgentError, AccessDeniedError):
+                pass
+            checks.append(
+                Check(
+                    code="knowledge_publication",
+                    passed=valid,
+                    source_id=knowledge_reference.resource_id,
+                )
+            )
+        policy = source.version.configuration.model_policy
+        model_valid = False
+        try:
+            model = availability.model_policies.resolve(
+                policy, pool="agent_runtime", task="intent_classification", environment="TEST"
+            )
+            model_valid = snapshot_hash(model.evidence.model_dump(mode="json")) == (
+                source.availability.model_evidence_hash
+            )
+        except AgentError:
+            pass
+        checks.append(
+            Check(
+                code="model_binding",
+                passed=model_valid,
+                source_id=policy.resource_id if policy else None,
+                source_hash=source.availability.model_evidence_hash,
+            )
+        )
         # Existing entry, workload and dispatcher graph is TEST-only. Never relabel those grants.
         checks.append(Check(code="environment_runtime", passed=candidate.environment == "TEST"))
         return tuple(checks)

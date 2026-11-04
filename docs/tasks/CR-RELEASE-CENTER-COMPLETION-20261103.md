@@ -170,3 +170,22 @@ and all eight release table row counts are unchanged. These used synthetic comma
 the existing immutable r5 source, so they do not replace browser/authentication validation. The first
 probe preparation hit the expected audience-widening guard before any SQL write; corrected probe
 audience uses an existing declared test user. Nine focused Python tests now pass in total.
+
+### Preflight dependency follow-up
+
+Checkpoint `4cee0a7` retains the initial implementation. The follow-up reports each Query/Action
+separately, validates each pinned extra knowledge/source under the current Human and compares the
+current model binding with the saved test-evidence digest. Publish, resume and binding recheck the
+actual command Human; new entry uses the entering Human. No model/provider request is made.
+Ten relevant Python tests and focused strict typing/lint pass; the client typecheck and six tests pass.
+The exact two API files and one Web client were synchronized and the original closed launcher was
+restarted; health checks passed, retained unknowns and credential forwarding remain unchanged.
+The storage probes were repeated after this change and still rolled back with unchanged counts.
+
+Browser reload now reports NET::ERR_CERT_AUTHORITY_INVALID. The presented localhost certificate
+has a valid signature and hostname, but no local trust. Human explicitly authorized local trust
+repair and all 12 TEST permission scopes; the OS confirmation is still pending. Until it completes,
+normal-UI policy/member save, authenticated publication/lifecycle/routing tests, current visual and
+network-fault browser checks remain unrun. PROD bridge and external adapters are unfinished code,
+separately from the intentionally unexecuted PROD and real external delivery. No original work order,
+Agent version, paused DSH suite, dependency gate, release/v1 branch or remote was changed.
