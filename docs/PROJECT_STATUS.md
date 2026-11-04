@@ -1,5 +1,23 @@
 # Project Status
 
+## Current-local system completion plan — 2026-11-04
+
+The Human requested an ordered plan for all remaining system work in the existing local service,
+without security/admission gates blocking local progress. The
+[current-local completion plan](tasks/LOCAL-SYSTEM-COMPLETION-PLAN-20261104.md) records this scoped
+execution amendment and stages L00–L11: runtime baseline, identity/role UI, operations/audit,
+effective model policy, live knowledge, generic automation, integrations, resource governance,
+release/channel bridges, regression/UX, unified business acceptance and repeatable local delivery.
+Current-service implementation and verification are the default; no new isolated stack is planned.
+Functional correctness and retained data remain part of the work. Historical gate results are
+not relabeled, and unavailable real external apps remain distinct from local protocol verification.
+
+This checkpoint contains planning documents only, starting at `a790643` on
+`codex/local-system-plan-20261104`. No product code, runtime, grant, schema, provider call or
+release/v1 merge changes. The existing 20 protected modifications and untracked work remain.
+Implementation starts with L00 then L01; the previous Web/H5 acceptance below remains valid in
+its original scope. Product tests and browser journeys were not rerun for this plan.
+
 ## Release Center local Web/H5 completion — 2026-11-04
 
 **PASS_WITH_LIMITATIONS for the Human-selected local portion.** The Human approved the exact
