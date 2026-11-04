@@ -131,6 +131,15 @@ class NormalKnowledgeBroker:
                 }
             )
             request_digest = sha(upstream)
+            origin = repo.embedding_origin(command, budget, request_digest)
+            if origin is not None:
+                # Exact installed configuration + ordered input is global across commands.
+                # A stale engine callback can only read its retained original, never charge
+                # the current command for the same request a second time.
+                reused_body = repo.reuse_embedding(command, origin.id)
+                if decode(reused_body, 8 * 1024 * 1024).get("model") != self.model_handle:
+                    raise ExecutionError("knowledge_embedding_binding_changed")
+                return reused_body
             draft = DispatchPlan(
                 id=uuid4(),
                 command_id=command.id,

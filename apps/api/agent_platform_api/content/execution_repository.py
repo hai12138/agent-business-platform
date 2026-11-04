@@ -214,12 +214,14 @@ class PostgresKnowledgeExecution:
                 active = self.active(command.engine_id)
                 if active and active.id != identity:
                     raise ExecutionError("knowledge_engine_busy")
-            if status in ("completed", "failed"):
+            if status in ("completed", "failed") or before.status == "unknown":
                 unresolved = c.execute(
                     f"SELECT 1 FROM {SCHEMA}.dispatch d "
                     f"JOIN {SCHEMA}.claim cl ON cl.dispatch_id=d.id "
                     f"LEFT JOIN {SCHEMA}.result r ON r.dispatch_id=d.id WHERE d.command_id=%s "
-                    "AND (r.dispatch_id IS NULL OR r.payload->>'disposition'='unknown') LIMIT 1",
+                    "AND (r.dispatch_id IS NULL OR r.payload->>'disposition'='unknown') "
+                    f"AND NOT EXISTS (SELECT 1 FROM {SCHEMA}.engine_recovery er "
+                    "WHERE er.dispatch_id=d.id) LIMIT 1",
                     (identity,),
                 ).fetchone()
                 if unresolved:
@@ -278,6 +280,84 @@ class PostgresKnowledgeExecution:
         if row is None:
             raise ExecutionError("knowledge_dispatch_not_found")
         return DispatchPlan.model_validate(row[0]), bytes(row[1])
+
+    def embedding_origin(
+        self, command: ExecutionCommand, budget: ExecutionBudget, request_digest: str
+    ) -> DispatchPlan | None:
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                f"SELECT d.payload FROM {SCHEMA}.embedding_origin o "
+                f"JOIN {SCHEMA}.dispatch d ON d.id=o.dispatch_id "
+                "WHERE o.engine_id=%s AND o.model=%s AND o.request_digest=%s",
+                (command.engine_id, Jsonb(budget.model.model_dump(mode="json")), request_digest),
+            ).fetchone()
+        return DispatchPlan.model_validate(row[0]) if row else None
+
+    def reuse_embedding(self, command: ExecutionCommand, origin: UUID) -> bytes:
+        """Retain attribution without a new provider reservation, claim or charge."""
+        with platform_connection(self.dsn) as c:
+            plan, _ = self.dispatch(origin)
+            previous = self.command(plan.command_id)
+            if (
+                plan.kind != "embedding"
+                or previous.engine_id != command.engine_id
+                or self.budget(previous.budget_id).model != self.budget(command.budget_id).model
+            ):
+                raise ExecutionError("knowledge_embedding_origin_mismatch")
+            retained = self.result(origin)
+            if not retained or retained[0].disposition != "succeeded" or retained[1] is None:
+                raise ExecutionError("knowledge_dispatch_unknown")
+            if (
+                previous.id != command.id
+                and not c.execute(
+                    f"SELECT 1 FROM {SCHEMA}.embedding_reuse "
+                    "WHERE command_id=%s AND dispatch_id=%s",
+                    (command.id, origin),
+                ).fetchone()
+            ):
+                c.execute(
+                    f"INSERT INTO {SCHEMA}.embedding_reuse(command_id,dispatch_id,event_id) "
+                    "VALUES (%s,%s,%s)",
+                    (command.id, origin, self._event("embedding_reused", command)),
+                )
+            return retained[1]
+
+    def engine_response(self, identity: UUID) -> bytes | None:
+        plan, _ = self.dispatch(identity)
+        if plan.kind != "engine":
+            raise ExecutionError("knowledge_recovery_kind")
+        result = self.result(identity)
+        if result and result[0].disposition in ("succeeded", "acknowledged"):
+            return result[1]
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                f"SELECT recovered_response FROM {SCHEMA}.engine_recovery WHERE dispatch_id=%s",
+                (identity,),
+            ).fetchone()
+        return bytes(row[0]) if row else None
+
+    def recover_engine(self, identity: UUID, observation: bytes, response: bytes) -> bytes:
+        """Called only after exact public readback has proven the original engine effect."""
+        if not observation or not response or max(len(observation), len(response)) > 1048576:
+            raise ExecutionError("knowledge_recovery_size")
+        with platform_connection(self.dsn) as c:
+            plan, _ = self.dispatch(identity)
+            command = self.command(plan.command_id)
+            row = c.execute(
+                f"SELECT observation,recovered_response FROM {SCHEMA}.engine_recovery "
+                "WHERE dispatch_id=%s",
+                (identity,),
+            ).fetchone()
+            if row:
+                if bytes(row[1]) != response:
+                    raise ExecutionError("knowledge_idempotency_conflict")
+                return bytes(row[1])
+            c.execute(
+                f"INSERT INTO {SCHEMA}.engine_recovery "
+                "(dispatch_id,observation,recovered_response,event_id) VALUES (%s,%s,%s,%s)",
+                (identity, observation, response, self._event("engine_recovered", command)),
+            )
+        return response
 
     def reserve(self, value: DispatchPlan, request: bytes) -> DispatchPlan:
         if len(request) > 3 * 1024 * 1024 or sha256(request).hexdigest() != value.request_digest:

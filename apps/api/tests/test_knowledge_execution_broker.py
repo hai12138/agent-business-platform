@@ -37,6 +37,7 @@ class Ledger:
         self.plans: dict[str, DispatchPlan] = {}
         self.claims: set[UUID] = set()
         self.results: dict[UUID, tuple[DispatchResult, bytes | None]] = {}
+        self.reuses: set[tuple[UUID, UUID]] = set()
         self.depth = 0
         self.lock = RLock()
 
@@ -69,6 +70,18 @@ class Ledger:
 
     def result(self, identity: UUID) -> tuple[DispatchResult, bytes | None] | None:
         return self.results.get(identity)
+
+    def embedding_origin(
+        self, command: ExecutionCommand, budget: ExecutionBudget, request_digest: str
+    ) -> DispatchPlan | None:
+        return self.plans.get(request_digest)
+
+    def reuse_embedding(self, command: ExecutionCommand, origin: UUID) -> bytes:
+        result = self.result(origin)
+        if not result or result[0].disposition != "succeeded" or result[1] is None:
+            raise ExecutionError("knowledge_dispatch_unknown")
+        self.reuses.add((command.id, origin))
+        return result[1]
 
     def claim(self, identity: UUID) -> bool:
         if identity in self.claims:
@@ -203,6 +216,31 @@ def test_competing_request_during_send_cannot_send_again() -> None:
 
     f.transport.during_send = duplicate
     f.execute()
+    assert f.transport.calls == 1
+
+
+def test_repeated_input_in_following_command_uses_original_charge() -> None:
+    f = Fixture()
+    response = f.execute()
+    original = next(iter(f.ledger.plans.values()))
+    f.ledger.request = f.ledger.request.model_copy(
+        update={"id": uuid4(), "idempotency_key": uuid4()}
+    )
+    assert f.execute() == response
+    assert (f.ledger.request.id, original.id) in f.ledger.reuses
+    assert f.transport.calls == len(f.ledger.claims) == 1
+
+
+def test_old_unknown_input_cannot_charge_following_command() -> None:
+    f = Fixture()
+    f.transport.lose = True
+    with pytest.raises(BrokerError, match="unknown"):
+        f.execute()
+    f.ledger.request = f.ledger.request.model_copy(
+        update={"id": uuid4(), "idempotency_key": uuid4()}
+    )
+    with pytest.raises(BrokerError, match="unknown"):
+        f.execute()
     assert f.transport.calls == 1
 
 

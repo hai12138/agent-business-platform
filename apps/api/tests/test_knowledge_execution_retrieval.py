@@ -1,0 +1,175 @@
+from types import SimpleNamespace
+from typing import cast
+from uuid import uuid4
+
+import pytest
+from test_knowledge_execution_processor import Fixture
+
+from agent_platform_api.content.execution_domain import ExecutionError, ExecutionState
+from agent_platform_api.content.execution_processor import (
+    NormalKnowledgeProcessor,
+    ProcessingReport,
+)
+from agent_platform_api.content.execution_publication import NormalKnowledgePublications
+from agent_platform_api.content.execution_repository import PostgresKnowledgeExecution
+from agent_platform_api.content.execution_retrieval import (
+    KnowledgeRetrieval,
+    NormalKnowledgeRetrieval,
+    retrieval_hits,
+    retrieval_request,
+)
+from agent_platform_api.content_provider.domain import canonical
+from agent_platform_api.knowledge_engine.domain import KnowledgeEngineError
+from agent_platform_api.knowledge_engine.rc2_codec import Rc2WireResponse
+
+
+def data(report, text):
+    source = report.sources[0]
+    return {
+        "total": 1,
+        "chunks": [
+            {
+                "id": source.chunk_ids[0],
+                "document_id": source.document_id,
+                "dataset_id": report.dataset_id,
+                "content": text,
+            }
+        ],
+    }
+
+
+def test_retrieval_quotes_retained_original_not_engine_reformatted_text() -> None:
+    f = Fixture()
+    report = ProcessingReport.model_validate(f.run().result)
+    text = f.authority.documents[0].text.replace("\n", "")
+    wire = Rc2WireResponse(200, canonical({"code": 0, "data": data(report, text)}))
+    hits = retrieval_hits(report, 5, wire)
+    assert hits[0].citation.quote == f.authority.documents[0].text
+    assert "\n" in hits[0].citation.quote
+    assert (
+        retrieval_hits(
+            report,
+            5,
+            Rc2WireResponse(200, canonical({"code": 0, "data": {"total": 0, "chunks": []}})),
+        )
+        == ()
+    )
+    request = retrieval_request(report, "谁处理？", 5)
+    assert request.path == "/api/v1/retrieval" and report.dataset_id.encode() in request.body
+
+
+@pytest.mark.parametrize("change", ["dataset", "document", "chunk", "text", "duplicate", "total"])
+def test_query_response_cannot_introduce_unpublished_or_changed_citations(change: str) -> None:
+    f = Fixture()
+    report = ProcessingReport.model_validate(f.run().result)
+    body = data(report, f.authority.documents[0].text.replace("\n", ""))
+    chunk = body["chunks"][0]
+    if change in ("dataset", "document"):
+        chunk[change + "_id"] = "foreign"
+    elif change == "chunk":
+        chunk["id"] = "foreign"
+    elif change == "text":
+        chunk["content"] = "伪造回答"
+    elif change == "duplicate":
+        body["chunks"].append(chunk.copy())
+        body["total"] = 2
+    else:
+        body["total"] = True
+    with pytest.raises(KnowledgeEngineError):
+        retrieval_hits(report, 5, Rc2WireResponse(200, canonical({"code": 0, "data": body})))
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_query_result_and_no_hit_are_durable_without_repeat_request(empty: bool) -> None:
+    f = Fixture()
+    completed = f.run()
+    report = ProcessingReport.model_validate(completed.result)
+    original = f.repo.request
+    publication = SimpleNamespace(id=uuid4(), command_id=original.id)
+    f.repo.budget_value = f.repo.budget_value.model_copy(update={"kind": "retrieve"})
+    f.repo.request = original.model_copy(
+        update={
+            "id": uuid4(),
+            "kind": "retrieve",
+            "query": "谁处理？",
+            "publication_id": publication.id,
+            "idempotency_key": uuid4(),
+        }
+    )
+    f.repo.current = ExecutionState(
+        command_id=f.repo.request.id, revision=1, status="queued", created_at=f.repo.now()
+    )
+    state = f.repo.state
+    f.repo.state = lambda identity: completed if identity == original.id else state(identity)
+    publications = SimpleNamespace(
+        repository=f.repo, require=lambda command: None, by_id=lambda identity: publication
+    )
+    responses = []
+
+    class Transport:
+        def send(self, request, *, current):
+            current()
+            responses.append(request)
+            body = (
+                {"total": 0, "chunks": []}
+                if empty
+                else data(report, f.authority.documents[0].text.replace("\n", ""))
+            )
+            return Rc2WireResponse(200, canonical({"code": 0, "data": body}))
+
+    processor = NormalKnowledgeProcessor(
+        cast(PostgresKnowledgeExecution, f.repo),
+        f.authority,
+        Transport(),
+        tenant_model="normal-installed",
+    )
+    service = NormalKnowledgeRetrieval(processor, cast(NormalKnowledgePublications, publications))
+    result = service.advance(f.repo.request.id)
+    assert result.status == "completed"
+    assert bool(KnowledgeRetrieval.model_validate(result.result).hits) is not empty
+    assert service.advance(f.repo.request.id) == result
+    assert len(responses) == 1
+
+
+def test_unknown_query_has_no_fabricated_readback_or_second_engine_send() -> None:
+    f = Fixture()
+    completed = f.run()
+    original = f.repo.request
+    publication = SimpleNamespace(id=uuid4(), command_id=original.id)
+    f.repo.budget_value = f.repo.budget_value.model_copy(update={"kind": "retrieve"})
+    f.repo.request = original.model_copy(
+        update={
+            "id": uuid4(),
+            "kind": "retrieve",
+            "query": "谁处理？",
+            "publication_id": publication.id,
+            "idempotency_key": uuid4(),
+        }
+    )
+    f.repo.current = ExecutionState(
+        command_id=f.repo.request.id, revision=1, status="queued", created_at=f.repo.now()
+    )
+    state = f.repo.state
+    f.repo.state = lambda identity: completed if identity == original.id else state(identity)
+    publications = SimpleNamespace(
+        repository=f.repo, require=lambda command: None, by_id=lambda identity: publication
+    )
+    calls = []
+
+    class Transport:
+        def send(self, request, *, current):
+            current()
+            calls.append(request)
+            raise TimeoutError("synthetic query response lost")
+
+    processor = NormalKnowledgeProcessor(
+        cast(PostgresKnowledgeExecution, f.repo),
+        f.authority,
+        Transport(),
+        tenant_model="normal-installed",
+    )
+    service = NormalKnowledgeRetrieval(processor, cast(NormalKnowledgePublications, publications))
+    for _ in range(2):
+        with pytest.raises(ExecutionError, match="unknown"):
+            service.advance(f.repo.request.id)
+    assert len(calls) == 1 and f.repo.current.status == "unknown"

@@ -17,7 +17,8 @@ def publication_relation(connection: psycopg.Connection[Any]) -> str | None:
         cursor.execute(
             "SELECT to_regclass('platform_content.publication'), "
             "to_regclass('platform_content.live_publication'), "
-            "to_regclass('platform_content.live_coverage_acceptance')"
+            "to_regclass('platform_content.live_coverage_acceptance'), "
+            "to_regclass('platform_knowledge_execution.publication')"
         )
         tables = cursor.fetchone()
     assert tables is not None
@@ -45,6 +46,11 @@ def publication_relation(connection: psycopg.Connection[Any]) -> str | None:
                 "SELECT asset_id,source_revision AS revision,'[]'::jsonb AS coverage,"
                 "'live_rc2'::text AS origin FROM platform_content.live_publication"
             )
+    if tables[3] is not None:
+        sources.append(
+            "SELECT asset_id,source_revision AS revision,coverage,'normal_rc2'::text AS origin "
+            "FROM platform_knowledge_execution.publication"
+        )
     if not sources:
         return None
     return (

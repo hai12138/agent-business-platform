@@ -1,4 +1,4 @@
-"""Opt-in current DB checks: each case creates six tables and facts inside one rollback.
+"""Opt-in current DB checks: each case creates proposed tables and facts inside one rollback.
 
 No reset, committed schema/data, transport or provider call.
 Never import destructive owned fixtures.
@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import psycopg
@@ -17,6 +19,7 @@ from psycopg.types.json import Jsonb
 from test_knowledge_execution import budget, command, plan
 
 from agent_platform_api.content.execution_domain import (
+    DispatchPlan,
     DispatchResult,
     ExecutionBudget,
     ExecutionCommand,
@@ -56,12 +59,15 @@ def pg() -> Iterator[tuple[PostgresKnowledgeExecution, ExecutionCommand]]:
         ).fetchone()
         assert row is not None
         original = budget()
+        clock = repo.now()
         value = ExecutionBudget.model_validate(
             {
                 **original.model_dump(),
                 "owner_id": row[1],
                 "generation_id": row[0],
                 "configuration_digest": row[5],
+                "created_at": clock,
+                "expires_at": clock + timedelta(hours=1),
                 "model": {**original.model.model_dump(), "owner_id": row[1]},
             }
         )
@@ -167,6 +173,245 @@ def test_claim_without_result_also_stays_unresolved(
     assert repo.claim(dispatch.id)
     with pytest.raises(ExecutionError, match="unresolved_dispatch"):
         repo.transition(pg[1].id, 2, "completed")
+
+
+def test_cross_command_embedding_reuse_is_durable_and_does_not_charge(
+    pg: tuple[PostgresKnowledgeExecution, ExecutionCommand],
+) -> None:
+    repo = start(pg)
+    origin = repo.reserve(plan(pg[1]), b"synthetic")
+    repo.claim(origin.id)
+    repo.finish(
+        DispatchResult(
+            dispatch_id=origin.id,
+            disposition="succeeded",
+            response_sha256=sha256(b"{}").hexdigest(),
+            actual_tokens=2,
+            actual_cost_minor=1,
+            created_at=repo.now(),
+        ),
+        b"{}",
+    )
+    repo.transition(pg[1].id, 2, "completed")
+    following = pg[1].model_copy(update={"id": uuid4(), "idempotency_key": uuid4()})
+    repo.enqueue(following)
+    repo.transition(following.id, 1, "running")
+    fresh = PostgresKnowledgeExecution(repo.dsn)
+    assert (
+        fresh.embedding_origin(following, fresh.budget(following.budget_id), origin.request_digest)
+        == origin
+    )
+    assert fresh.reuse_embedding(following, origin.id) == b"{}"
+    assert fresh.reuse_embedding(following, origin.id) == b"{}"
+    assert fresh.usage(following.budget_id).requests == 1
+    assert fresh.usage(following.budget_id).cost_minor == 1
+    with platform_connection(repo.dsn) as c:
+        assert c.execute(
+            "SELECT count(*) FROM platform_knowledge_execution.embedding_reuse"
+        ).fetchone() == (1,)
+        with pytest.raises(psycopg.errors.UniqueViolation), c.transaction():
+            fresh.reserve(plan(following), b"synthetic")
+
+
+def test_engine_unknown_readback_retains_original_result_and_releases_workload(
+    pg: tuple[PostgresKnowledgeExecution, ExecutionCommand],
+) -> None:
+    repo = start(pg)
+    engine = DispatchPlan.model_validate(
+        {
+            **plan(pg[1]).model_dump(),
+            "kind": "engine",
+            "step": "dataset",
+            "input_bytes": 0,
+            "max_tokens": 0,
+            "max_cost_minor": 0,
+        }
+    )
+    repo.reserve(engine, b"synthetic")
+    repo.claim(engine.id)
+    repo.finish(
+        DispatchResult(dispatch_id=engine.id, disposition="unknown", created_at=repo.now()), None
+    )
+    repo.transition(pg[1].id, 2, "unknown")
+    with pytest.raises(ExecutionError, match="unresolved_dispatch"):
+        repo.transition(pg[1].id, 3, "waiting_engine")
+    repo.recover_engine(engine.id, b'{"observed":"exact-original"}', b'{"id":"original"}')
+    fresh = PostgresKnowledgeExecution(repo.dsn)
+    assert fresh.engine_response(engine.id) == b'{"id":"original"}'
+    assert fresh.result(engine.id)[0].disposition == "unknown"
+    assert fresh.transition(pg[1].id, 3, "waiting_engine").status == "waiting_engine"
+    assert fresh.transition(pg[1].id, 4, "completed").status == "completed"
+    with platform_connection(repo.dsn) as c:
+        with pytest.raises(psycopg.Error, match="immutable"), c.transaction():
+            c.execute("DELETE FROM platform_knowledge_execution.engine_recovery")
+
+
+def test_embedding_unknown_cannot_be_resolved_with_engine_readback(
+    pg: tuple[PostgresKnowledgeExecution, ExecutionCommand],
+) -> None:
+    repo = start(pg)
+    embedding = repo.reserve(plan(pg[1]), b"synthetic")
+    repo.claim(embedding.id)
+    repo.finish(
+        DispatchResult(dispatch_id=embedding.id, disposition="unknown", created_at=repo.now()), None
+    )
+    with platform_connection(repo.dsn) as c:
+        with pytest.raises(psycopg.Error, match="recovery_unavailable"), c.transaction():
+            repo.recover_engine(embedding.id, b"{}", b"{}")
+
+
+def publication_fixture(pg):
+    """Synthetic authorization/source views; real publication journal and union queries."""
+    from test_knowledge_execution_sources import document
+
+    from agent_platform_api.content.execution_processor import ProcessedSource, ProcessingReport
+    from agent_platform_api.content.execution_publication import NormalKnowledgePublications
+    from agent_platform_api.content.execution_sources import attribute_chunks
+    from agent_platform_api.persistence.content_configuration_repository import (
+        PostgresConfigurationRepository,
+    )
+
+    repo, request = pg
+    start(pg)
+    generation = PostgresConfigurationRepository(repo.dsn).generation(request.generation_id)
+    sources = []
+    for index, source in enumerate(generation.sources):
+        text = document("synthetic source")
+        text = text.model_copy(update={"file_id": source.file_id, "source_sha256": source.sha256})
+        sources.append(
+            ProcessedSource(
+                file_id=source.file_id,
+                source_sha256=source.sha256,
+                text_sha256=text.text_sha256,
+                document_id=f"document{index}",
+                chunk_ids=(f"chunk{index}",),
+                citations=attribute_chunks(text, (text.text,)).citations,
+                readback_sha256=("e" * 64,),
+            )
+        )
+    report = ProcessingReport(
+        command_id=request.id,
+        generation_id=request.generation_id,
+        source_digest=request.source_digest,
+        configuration_digest=request.configuration_digest,
+        dataset_id="synthetic-dataset",
+        dataset_readback_sha256="e" * 64,
+        sources=tuple(sources),
+    )
+    repo.transition(request.id, 2, "completed", result=report.model_dump(mode="json"))
+    asset = SimpleNamespace(
+        revision=request.source_revision,
+        selected_revision=request.source_revision,
+        disabled=False,
+        environment="TEST",
+    )
+    content = SimpleNamespace(
+        repository=SimpleNamespace(
+            dsn=repo.dsn,
+            asset=Mock(return_value=asset),
+            published_coverage=repo.content.published_coverage,
+            event=repo.content.event,
+        ),
+        asset=Mock(return_value=asset),
+        require=Mock(),
+    )
+    configurations = SimpleNamespace(
+        repository=SimpleNamespace(dsn=repo.dsn, generation=Mock(return_value=generation)),
+        content=content,
+        read=Mock(return_value=generation),
+    )
+    return NormalKnowledgePublications(configurations, repo), report
+
+
+def test_normal_publication_survives_replay_and_projects_no_invented_coverage(pg) -> None:
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.content.execution_publication import PublishKnowledge
+
+    service, report = publication_fixture(pg)
+    actor = Subject(pg[1].actor_id, SubjectKind.HUMAN)
+    body = PublishKnowledge(
+        command_id=pg[1].id,
+        report_digest=report.digest(),
+        expected_revision=pg[1].source_revision,
+        idempotency_key=uuid4(),
+    )
+    published = service.publish(pg[1].asset_id, body, actor, uuid4())
+    assert service.publish(pg[1].asset_id, body, actor, uuid4()) == published
+    assert service.receipt(pg[1].asset_id, body.idempotency_key, actor, uuid4()) == published
+    assert pg[0].content.published_coverage(pg[1].asset_id, pg[1].source_revision) == ()
+    changed = body.model_copy(update={"report_digest": "d" * 64})
+    with pytest.raises(ExecutionError, match="idempotency_conflict"):
+        service.publish(pg[1].asset_id, changed, actor, uuid4())
+    with pytest.raises(ExecutionError, match="already_published"):
+        service.publish(
+            pg[1].asset_id, body.model_copy(update={"idempotency_key": uuid4()}), actor, uuid4()
+        )
+    with platform_connection(pg[0].dsn) as c:
+        with pytest.raises(psycopg.Error, match="immutable"), c.transaction():
+            c.execute("DELETE FROM platform_knowledge_execution.publication")
+
+
+def test_normal_publication_requires_matching_report_and_current_publish_authority(pg) -> None:
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.content.execution_publication import PublishKnowledge
+
+    service, report = publication_fixture(pg)
+    actor = Subject(pg[1].actor_id, SubjectKind.HUMAN)
+    body = PublishKnowledge(
+        command_id=pg[1].id,
+        report_digest="d" * 64,
+        expected_revision=pg[1].source_revision,
+        idempotency_key=uuid4(),
+    )
+    with pytest.raises(ExecutionError, match="report_changed"):
+        service.publish(pg[1].asset_id, body, actor, uuid4())
+    service.content.require.side_effect = ExecutionError("synthetic_publish_denied")
+    with pytest.raises(ExecutionError, match="publish_denied"):
+        service.publish(
+            pg[1].asset_id,
+            body.model_copy(update={"report_digest": report.digest()}),
+            actor,
+            uuid4(),
+        )
+    assert service.by_version(pg[1].asset_id, pg[1].source_revision) is None
+
+
+def test_human_coverage_uses_current_requirement_and_retained_quote_only(pg) -> None:
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.content.execution_publication import CoverageDecision, PublishKnowledge
+
+    service, report = publication_fixture(pg)
+    actor = Subject(pg[1].actor_id, SubjectKind.HUMAN)
+    business, requirement = uuid4(), uuid4()
+    service.requirements.read = Mock(
+        return_value=(
+            SimpleNamespace(
+                requirements=(SimpleNamespace(id=requirement, description="synthetic requirement"),)
+            ),
+            "f" * 64,
+        )
+    )
+    choice = CoverageDecision(
+        business_id=business, business_revision=1, requirement_id=requirement, quote_ids=("d" * 64,)
+    )
+    body = PublishKnowledge(
+        command_id=pg[1].id,
+        report_digest=report.digest(),
+        expected_revision=pg[1].source_revision,
+        decisions=(choice,),
+        idempotency_key=uuid4(),
+    )
+    with pytest.raises(ExecutionError, match="quote_mismatch"):
+        service.publish(pg[1].asset_id, body, actor, uuid4())
+    choice = choice.model_copy(update={"quote_ids": (next(iter(service.quote_ids(report))),)})
+    published = service.publish(
+        pg[1].asset_id, body.model_copy(update={"decisions": (choice,)}), actor, uuid4()
+    )
+    assert published.coverage[0].description == "synthetic requirement"
+    assert published.coverage[0].business_digest == "f" * 64
+    assert pg[0].content.published_coverage(pg[1].asset_id, pg[1].source_revision) == (
+        "synthetic requirement",
+    )
 
 
 def test_parent_budget_counts_reservations_across_commands(

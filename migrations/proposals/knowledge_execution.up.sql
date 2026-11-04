@@ -136,6 +136,147 @@ CREATE TABLE platform_knowledge_execution.result (
 CREATE TRIGGER immutable_result BEFORE UPDATE OR DELETE ON platform_knowledge_execution.result
 FOR EACH ROW EXECUTE FUNCTION platform_content.immutable();
 
+-- Exact installed model (including credential owner/generation) and ordered request share one
+-- possible supplier dispatch across workloads. This is not a cross-owner vector cache.
+CREATE TABLE platform_knowledge_execution.embedding_origin (
+    engine_id uuid NOT NULL,
+    model jsonb NOT NULL,
+    model_digest text NOT NULL CHECK (model_digest ~ '^[0-9a-f]{64}$'),
+    request_digest text NOT NULL,
+    dispatch_id uuid NOT NULL UNIQUE REFERENCES platform_knowledge_execution.dispatch(id),
+    PRIMARY KEY(engine_id,model_digest,request_digest)
+);
+CREATE TRIGGER immutable_embedding_origin BEFORE UPDATE OR DELETE
+ON platform_knowledge_execution.embedding_origin
+FOR EACH ROW EXECUTE FUNCTION platform_content.immutable();
+CREATE FUNCTION platform_knowledge_execution.embedding_origin_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN
+  NEW.model_digest := encode(sha256(convert_to(NEW.model::text,'UTF8')),'hex');
+  IF NOT EXISTS (SELECT 1 FROM platform_knowledge_execution.dispatch d
+    JOIN platform_knowledge_execution.command c ON c.id=d.command_id
+    JOIN platform_knowledge_execution.budget b ON b.id=c.budget_id
+    WHERE d.id=NEW.dispatch_id AND d.kind='embedding' AND c.engine_id=NEW.engine_id
+      AND b.payload->'model'=NEW.model AND d.request_digest=NEW.request_digest)
+  THEN RAISE EXCEPTION 'knowledge_embedding_origin_mismatch'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard_embedding_origin BEFORE INSERT ON platform_knowledge_execution.embedding_origin
+FOR EACH ROW EXECUTE FUNCTION platform_knowledge_execution.embedding_origin_guard();
+CREATE FUNCTION platform_knowledge_execution.retain_embedding_origin() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN
+  INSERT INTO platform_knowledge_execution.embedding_origin(engine_id,model,request_digest,dispatch_id)
+  SELECT c.engine_id,b.payload->'model',NEW.request_digest,NEW.id
+  FROM platform_knowledge_execution.command c
+  JOIN platform_knowledge_execution.budget b ON b.id=c.budget_id WHERE c.id=NEW.command_id;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER retain_embedding_origin AFTER INSERT ON platform_knowledge_execution.dispatch
+FOR EACH ROW WHEN (NEW.kind='embedding')
+EXECUTE FUNCTION platform_knowledge_execution.retain_embedding_origin();
+
+CREATE TABLE platform_knowledge_execution.embedding_reuse (
+    command_id uuid NOT NULL REFERENCES platform_knowledge_execution.command(id),
+    dispatch_id uuid NOT NULL REFERENCES platform_knowledge_execution.dispatch(id),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    event_id uuid NOT NULL UNIQUE REFERENCES platform_content.outbox(id),
+    PRIMARY KEY(command_id,dispatch_id)
+);
+CREATE TRIGGER immutable_embedding_reuse BEFORE UPDATE OR DELETE
+ON platform_knowledge_execution.embedding_reuse
+FOR EACH ROW EXECUTE FUNCTION platform_content.immutable();
+CREATE FUNCTION platform_knowledge_execution.embedding_reuse_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM platform_knowledge_execution.command current
+    JOIN platform_knowledge_execution.budget cb ON cb.id=current.budget_id
+    JOIN platform_knowledge_execution.dispatch d ON d.id=NEW.dispatch_id
+    JOIN platform_knowledge_execution.command origin ON origin.id=d.command_id
+    JOIN platform_knowledge_execution.budget ob ON ob.id=origin.budget_id
+    JOIN platform_knowledge_execution.result r ON r.dispatch_id=d.id
+    WHERE current.id=NEW.command_id AND current.id<>origin.id
+      AND current.status IN ('running','waiting_engine') AND current.engine_id=origin.engine_id
+      AND cb.payload->'model'=ob.payload->'model'
+      AND clock_timestamp()<(cb.payload->>'expires_at')::timestamptz
+      AND d.kind='embedding' AND r.payload->>'disposition'='succeeded')
+  THEN RAISE EXCEPTION 'knowledge_embedding_reuse_unavailable'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard_embedding_reuse BEFORE INSERT ON platform_knowledge_execution.embedding_reuse
+FOR EACH ROW EXECUTE FUNCTION platform_knowledge_execution.embedding_reuse_guard();
+
+CREATE TABLE platform_knowledge_execution.engine_recovery (
+    dispatch_id uuid PRIMARY KEY REFERENCES platform_knowledge_execution.dispatch(id),
+    observation bytea NOT NULL CHECK (octet_length(observation) BETWEEN 1 AND 1048576),
+    observation_sha256 text GENERATED ALWAYS AS (encode(sha256(observation),'hex')) STORED,
+    recovered_response bytea NOT NULL CHECK (octet_length(recovered_response) BETWEEN 1 AND 1048576),
+    recovered_sha256 text GENERATED ALWAYS AS (encode(sha256(recovered_response),'hex')) STORED,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    event_id uuid NOT NULL UNIQUE REFERENCES platform_content.outbox(id)
+);
+CREATE TRIGGER immutable_engine_recovery BEFORE UPDATE OR DELETE
+ON platform_knowledge_execution.engine_recovery
+FOR EACH ROW EXECUTE FUNCTION platform_content.immutable();
+CREATE FUNCTION platform_knowledge_execution.engine_recovery_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM platform_knowledge_execution.dispatch d
+    JOIN platform_knowledge_execution.claim cl ON cl.dispatch_id=d.id
+    JOIN platform_knowledge_execution.command c ON c.id=d.command_id
+    LEFT JOIN platform_knowledge_execution.result r ON r.dispatch_id=d.id
+    WHERE d.id=NEW.dispatch_id AND d.kind='engine'
+      AND c.status IN ('running','waiting_engine','unknown')
+      AND (r.dispatch_id IS NULL OR r.payload->>'disposition'='unknown'))
+  THEN RAISE EXCEPTION 'knowledge_engine_recovery_unavailable'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard_engine_recovery BEFORE INSERT ON platform_knowledge_execution.engine_recovery
+FOR EACH ROW EXECUTE FUNCTION platform_knowledge_execution.engine_recovery_guard();
+
+CREATE TABLE platform_knowledge_execution.publication (
+    id uuid PRIMARY KEY,
+    asset_id uuid NOT NULL,
+    source_revision integer NOT NULL CHECK (source_revision>0),
+    generation_id uuid NOT NULL REFERENCES platform_content.configured_generation(id),
+    command_id uuid NOT NULL REFERENCES platform_knowledge_execution.command(id),
+    actor_id uuid NOT NULL REFERENCES platform_identity.platform_users(id),
+    idempotency_key uuid NOT NULL,
+    payload jsonb NOT NULL,
+    report jsonb NOT NULL,
+    coverage jsonb NOT NULL CHECK (jsonb_typeof(coverage)='array'),
+    event_id uuid NOT NULL UNIQUE REFERENCES platform_content.outbox(id),
+    UNIQUE(asset_id,source_revision),
+    UNIQUE(asset_id,actor_id,idempotency_key),
+    CHECK (payload ?& ARRAY['id','asset_id','source_revision','generation_id','command_id',
+      'actor_id','trace_id','idempotency_key','report_digest','request_digest','coverage','created_at']),
+    CHECK ((payload->>'id')::uuid IS NOT DISTINCT FROM id),
+    CHECK ((payload->>'asset_id')::uuid IS NOT DISTINCT FROM asset_id),
+    CHECK ((payload->>'source_revision')::integer IS NOT DISTINCT FROM source_revision),
+    CHECK ((payload->>'generation_id')::uuid IS NOT DISTINCT FROM generation_id),
+    CHECK ((payload->>'command_id')::uuid IS NOT DISTINCT FROM command_id),
+    CHECK ((payload->>'actor_id')::uuid IS NOT DISTINCT FROM actor_id),
+    CHECK ((payload->>'idempotency_key')::uuid IS NOT DISTINCT FROM idempotency_key),
+    CHECK (payload->>'report_digest' ~ '^[0-9a-f]{64}$'),
+    CHECK (jsonb_typeof(payload->'coverage')='array')
+);
+CREATE TRIGGER immutable_publication BEFORE UPDATE OR DELETE ON platform_knowledge_execution.publication
+FOR EACH ROW EXECUTE FUNCTION platform_content.immutable();
+CREATE FUNCTION platform_knowledge_execution.publication_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE descriptions jsonb;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM platform_knowledge_execution.command c
+    JOIN platform_knowledge_execution.state s ON s.command_id=c.id AND s.revision=c.revision
+    WHERE c.id=NEW.command_id AND c.status='completed' AND c.payload->>'kind'='process'
+      AND c.asset_id=NEW.asset_id AND c.generation_id=NEW.generation_id
+      AND (c.payload->>'source_revision')::integer=NEW.source_revision
+      AND s.payload->'result'=NEW.report)
+  THEN RAISE EXCEPTION 'knowledge_publication_requires_completion'; END IF;
+  SELECT coalesce(jsonb_agg(value->'description' ORDER BY position),'[]'::jsonb)
+    INTO descriptions FROM jsonb_array_elements(NEW.payload->'coverage') WITH ORDINALITY item(value,position);
+  IF descriptions<>NEW.coverage THEN RAISE EXCEPTION 'knowledge_coverage_projection'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard_publication BEFORE INSERT ON platform_knowledge_execution.publication
+FOR EACH ROW EXECUTE FUNCTION platform_knowledge_execution.publication_guard();
+
 CREATE FUNCTION platform_knowledge_execution.command_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE b jsonb; g platform_content.configured_generation;
@@ -149,11 +290,13 @@ BEGIN
         (OLD.status='waiting_engine' AND NEW.status IN ('running','unknown','completed','failed')) OR
         (OLD.status='unknown' AND NEW.status IN ('waiting_engine','completed','failed'))
       ) THEN RAISE EXCEPTION 'knowledge_state_conflict'; END IF;
-    IF NEW.status IN ('completed','failed') AND EXISTS (
+    IF (NEW.status IN ('completed','failed') OR OLD.status='unknown') AND EXISTS (
       SELECT 1 FROM platform_knowledge_execution.dispatch d
       JOIN platform_knowledge_execution.claim cl ON cl.dispatch_id=d.id
       LEFT JOIN platform_knowledge_execution.result r ON r.dispatch_id=d.id
       WHERE d.command_id=NEW.id AND (r.dispatch_id IS NULL OR r.payload->>'disposition'='unknown')
+        AND NOT EXISTS (SELECT 1 FROM platform_knowledge_execution.engine_recovery er
+          WHERE er.dispatch_id=d.id)
     ) THEN RAISE EXCEPTION 'knowledge_unresolved_dispatch'; END IF;
     RETURN NEW;
   END IF;

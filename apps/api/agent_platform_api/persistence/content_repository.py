@@ -128,6 +128,8 @@ class PostgresContentRepository:
         coverage = row[0]
         if row[1] == "live_rc2":
             return ()  # Publication does not manufacture requirement coverage.
+        if row[1] == "normal_rc2" and coverage == []:
+            return ()  # A general published index may have no Business coverage claim.
         if (
             not isinstance(coverage, list) or not coverage
             or any(not isinstance(value, str) or not value.strip() for value in coverage)

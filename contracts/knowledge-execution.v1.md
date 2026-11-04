@@ -73,7 +73,8 @@ engine/Agent/visual acceptance is recorded separately after the normal implement
 
 ## Journal implementation boundary
 
-`platform_knowledge_execution` contains budget, command, state, dispatch, claim and result tables.
+`platform_knowledge_execution` contains budget, command, state, dispatch, claim, result,
+embedding_origin, embedding_reuse, engine_recovery and publication tables.
 The command's current state is only a projection of its immutable revision history. PostgreSQL
 enforces one active command per engine, exact generation/budget context, immutable dispatch bodies,
 parent-budget reservations and one claim/result per dispatch. Every mutation has an atomic content
@@ -83,5 +84,46 @@ Successful embedding outcomes retain actual measured usage, including an overrun
 or failed outcomes keep the reserved amount; an unclaimed cancellation alone releases token/cost
 reservation (request/input allowances remain consumed). A command with any unresolved claimed
 dispatch cannot release engine ownership as completed/failed. These records do not themselves prove
-engine completion or allow publication. The initial core has no operator reconciliation route for an
-unknown external write; that readback path must be composed before actual processing acceptance.
+engine completion or allow publication. Original unknown results stay immutable. Exact dataset-name,
+document-name and parse-status readbacks append separate recovery observations and reconstructed
+acknowledgements; absent or ambiguous originals cannot unlock a repeated write. SQL checks that
+recovery is an engine fact and cannot clear an unknown supplier charge.
+
+An exact installed model/credential/owner/configuration and ordered embedding input has one global
+origin per engine. Later commands reuse successful bytes with an independent attribution event and
+no new charge; unknown origins are never resent. Wire model names include the immutable configuration
+digest, separating changed configurations and retained F/G calls. Source/reader authority is checked
+before reuse; no cross-owner or changed-model cache reuse is inferred.
+
+Normal publication references the exact completed report and source generation. A general index may
+publish without a Business coverage claim. Any such claim additionally retains current Business
+revision/digest, requirement identity/description and explicit Human-selected original quote IDs.
+The common publication read union recognizes this distinct origin and still rejects ambiguous
+multi-origin versions. Historical origins are neither rewritten nor given invented coverage.
+
+Normal retrieval filters the exact published dataset/documents and accepts only measured chunk IDs
+and unchanged engine text hashes. Answers use retained original quotations/locations, including
+explicit PDF/DOCX projection provenance. Empty hits are a successful result. A lost platform HTTP
+response can read the retained command; a lost engine retrieval response currently has no original
+rc2 receipt endpoint and stays unknown without an automatic second query. This limitation must be
+shown accurately until a separate concrete recovery behavior is implemented.
+
+## Text projection and selected-engine readback
+
+Normal processing uploads `platform-document-text/1;pypdf=6.21.4` text projections as UTF-8 TXT,
+with stable file-ID filenames, retaining the original format/hash and projection digest separately.
+For TXT/MD the text bytes are the original UTF-8 bytes; Markdown is indexed literally rather than
+silently removing formatting syntax. For text PDF/DOCX the platform extracts page/main-body text;
+this is not a claim that rc2 parsed the original binary or that OCR/headers/footers are supported.
+
+The new `whitespace-only/1` mapping ignores whitespace only for comparison, retaining exact source
+quotations and UTF-8 ranges in the original text/projection. Repeated passages map to distinct
+positions before overlap is reused. Full processing coverage requires all non-whitespace characters
+to be covered by attributed engine chunks; missing words, punctuation or repeated passages do not
+become complete. This measured fidelity is still separate from Human semantic requirement coverage.
+
+Normal dataset names bind the immutable command, upload names bind retained File IDs, and public
+document/chunk reads bind exact engine identities. Chunk reads page at 20 records, bounded at 1,000
+per source. Terminal status and exact count are checked independently of parse acknowledgements.
+The original finite transport/edge defaults stay unchanged; an explicit normal-readback composition
+adds bounded document and chunk-page GETs on the existing localhost edge, without another port.

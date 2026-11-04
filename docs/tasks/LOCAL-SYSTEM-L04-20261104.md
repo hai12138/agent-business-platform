@@ -181,3 +181,76 @@ budget accounting/overrun and SQL-level immutable/retained-rollback guards. Engi
 concrete authority, normal routes/UI, publication and online Agent/node composition remain pending.
 No new HTTP product entry, actual engine/provider request, schema installation or API restart is
 claimed for this core checkpoint. Actual current-service browser processing is still required.
+
+## Normal source attribution and engine wire adapters (not activated)
+
+Normal ingestion retains originals and uploads the versioned text projection to rc2 as TXT, including
+PDF/DOCX page/paragraph provenance. This keeps actual original storage separate from engine parsing
+and avoids claiming binary/OCR support. Source comparison explicitly ignores whitespace only;
+quotes still contain original whitespace. Unordered/overlapping chunks, repeated paragraphs,
+missing text and corrupt/unattributed projections are covered. Original one-shot H mapping remains
+unchanged. Actual normal engine bytes/readback still need the later composed current-service run.
+
+The normal codec binds dataset names to command IDs, upload names to File IDs, and document/status/
+chunk pages to exact dataset/document IDs. The selected rc2 commit is still
+`ac29b4b29928ca65d3efca19b6cfae3f86069b81`; public handler/constant source was checked for list queries,
+upload field names and CREATED/SCHEDULED/RUNNING/STOPPING/COMPLETED/FAILED/STOPPED observations.
+One broad sparse-checkout git search stalled while fetching missing objects and was interrupted;
+exact already-cached source reads supplied the needed evidence instead.
+
+A normal transport reuses the existing localhost TLS socket primitive, bounds one send, and returns
+a received response for durable accounting before later disclosure authorization. Existing edge
+and runner retain their defaults; normal document/paginated-chunk reads are explicit opt-in on the
+same service. The combined 180 selected normal-source/wire/transport and old-edge/readback/network
+checks passed before the additional dataset-name assertion. This increment has no live activation,
+paid request or new browser page. Remaining composition must also distinguish the normal model wire
+binding from legacy F/G requests, handle repeated cross-command input without misattributing stale
+callbacks, and reconcile unknown external writes by exact readback before releasing engine ownership.
+
+## Normal execution composition increment (still not activated)
+
+The source adapter now validates dataset configuration by public readback before uploads/parse,
+retains exact multi-source chunk citations and only completes after every document is COMPLETED
+and fully attributable. The coordinator can be recreated between calls; original dataset/upload/
+parse writes remain once-only. Lost acknowledgements recover by exact named dataset/document and
+parse-status reads, with append-only observations rather than rewriting original unknown facts.
+
+Global exact embedding origins and reuse facts prevent a repeated callback from charging another
+command. Normal wire names include the full installed model/configuration digest. Current authority
+resolves caller source rights separately from the budget owner's model/credential/egress rights;
+shared query budgets do not grant either party new resource access. Old source revisions can still
+be queried through their exact publication after a new draft; processing requires the current draft.
+
+Normal publication has a separate journal and joins the existing publication read union. It accepts
+general knowledge without inventing Business coverage; explicit coverage decisions bind actual
+current requirement descriptions and measured quote IDs. Published query results retain original
+citations or a successful empty hit list, rejecting foreign/changed chunks. A lost engine retrieval
+response remains unknown (the selected rc2 has no original query-receipt endpoint); no automatic
+second query is claimed. Platform receipt recovery and the product integration still need wiring.
+
+The proposal now contains ten new tables, all still uninstalled. An intermediate generated model
+hash expression was rejected by PostgreSQL because its conversion function was not immutable;
+the hash is now derived by the immutable-row insert trigger. The same current-PG rollback suite
+passes, including reuse, engine recovery and publication/coverage; no committed mutation occurred.
+Synthetic transports cover multi-source pending/completed/failed states, exact original recovery,
+read failures, foreign text, current revocation, query hits/no-hit and unknown no-resend behavior.
+Actual current-service engine/provider/browser acceptance is not implied by these checks.
+
+Remaining before L04 closure: normal budget/command HTTP and UI, installed broker routing and worker
+composition, current backup/install/reload, prepared new fee batch, actual multi-source/no-hit and
+normal publication, Agent online retrieval and explicit node evidence, web capture and new visual
+confirmation. Existing sources and four Human-approved preview pages remain loaded and unchanged.
+
+Review also found and repaired two boundary cases: one failed document cannot release the engine
+while another document still runs, and a new draft's File permissions cannot prevent reading an
+older exact published revision. Current disable metadata is checked separately from selected
+source authorization. Mixed terminal/running and older-publication source checks cover these fixes.
+
+Validation for this composition: 461 selected normal/legacy unit and protocol checks passed;
+the final boundary refinements passed 31 affected processor/retrieval/authority cases.
+Nineteen current-PostgreSQL rollback cases pass. One intermediate rerun exposed a fixture clock
+race (host-created timestamp slightly ahead of database time); fixtures now use the same database
+clock as the actual service, retaining the original future/expired-budget assertions. Nine new/
+changed Python implementation modules pass strict scoped typing and lint; baseline and diff checks
+pass. All twenty protected files remain byte-for-byte unchanged. Source adapters are checkpoint
+`84cc87b`; the normal composition remains unactivated, with no committed schema or paid request.
