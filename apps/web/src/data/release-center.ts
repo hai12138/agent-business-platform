@@ -1,7 +1,7 @@
 import { platformId } from './access';
 import { decodeVersion, type FrozenAgentVersion } from './agent-assembly';
 import { decodeAgentEntryPolicy, type AgentEntryPolicy } from './agent-runtime-test';
-import { DataError } from './contracts';
+import { DataError, HttpResponseError, type ReleaseConflictCode } from './contracts';
 
 export type Environment = 'TEST' | 'PROD';
 export type Operation = 'capture' | 'preflight' | 'promote' | 'pause' | 'resume' | 'disable' | 'rollback' | 'channel_create' | 'channel_update' | 'channel_verify' | 'channel_bind';
@@ -77,3 +77,23 @@ export class ReleaseJournal {
   clear(p: Pending) { const current = this.read(p.actor); if (!current || current.actor !== p.actor || current.key !== p.key || current.operation !== p.operation || current.hash !== p.hash || current.target !== p.target) throw invalid(); this.storage.removeItem(this.key(p.actor)); }
 }
 export const checkLabels: Record<string, string> = { immutable_content: '版本内容摘要', test_availability_current: '测试启用与依赖', capability_execution: '能力执行证据', capability_query_execution: '查询执行证据', capability_action_execution: '操作执行证据', knowledge_publication: '已发布知识与来源', model_binding: '模型绑定与测试证据', environment_runtime: '目标环境运行链', channel_adapter: '渠道适配器' };
+
+const conflictMessages: Record<ReleaseConflictCode, string> = {
+  release_channel_not_declared: '该版本未声明此渠道。请在智能体版本及测试入口配置中声明后重新发布。',
+  release_channel_unverified: '渠道配置尚未验证，请先验证当前配置。',
+  release_audience_widening: '渠道受众超出该版本的测试受众，请调整渠道受众。',
+  release_preflight_blocked: '版本依赖或验证记录已变化，请重新预检并处理未通过项。',
+  release_revision_conflict: '记录已变化或已停用，请刷新后查看当前状态。',
+  release_source_revision_conflict: '来源配置已变化，请刷新后重新准备候选。',
+  release_channel_target_mismatch: '目标部署当前不可用或与渠道不匹配，请选择可用的同一智能体部署。',
+  release_channel_exists: '该智能体已配置此渠道，请编辑现有渠道。',
+  release_channel_unbound: '渠道尚未绑定发布版本，请先绑定可用版本。',
+  release_rollback_target_not_in_history: '只能回滚到该渠道历史中使用过的部署。',
+};
+export function releaseErrorMessage(error: unknown): string {
+  if (error instanceof HttpResponseError) {
+    if (error.status === 409 && error.reasonCode && Object.hasOwn(conflictMessages, error.reasonCode)) return conflictMessages[error.reasonCode as ReleaseConflictCode];
+    if (error.status === 503) return '发布管理尚未配置。测试版本仍可查看。';
+  }
+  return error instanceof Error ? error.message : '读取失败，请重试';
+}

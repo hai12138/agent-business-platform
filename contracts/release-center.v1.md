@@ -3,7 +3,8 @@
 Authority: approved [CR A–D](../docs/tasks/CR-RELEASE-CENTER-COMPLETION-20261103.md).
 This additive contract preserves existing TEST entry, publication and notification contracts.
 Implementation status: TEST release governance and retained installation are implemented; current
-runtime write-path verification is ongoing. PROD and external adapter execution are unavailable,
+runtime Web write-path verification is recorded in the local acceptance task. H5 success is pending.
+PROD and external adapter execution are unavailable,
 never inferred from TEST.
 
 ## Resources and routes
@@ -104,3 +105,9 @@ Operational rollback disables composition and restores compatible code; retained
 Pure state/HTTP and typed-client tests cover lifecycle, replay, conflict, current authorization,
 unknown response recovery, environment blocking and source preservation. This is not retained
 PostgreSQL, browser, external channel or production acceptance; those results are recorded separately.
+
+
+The Web client interprets only finite release-center 409 codes as specific conflict explanations;
+unknown or malformed response content retains a generic status error. Client copy does not change
+server authority, state or replay semantics. Actual retained verification is recorded in
+[the current-service task](../docs/tasks/RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md).

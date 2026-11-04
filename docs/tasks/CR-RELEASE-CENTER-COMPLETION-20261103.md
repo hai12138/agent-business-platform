@@ -189,3 +189,19 @@ normal-UI policy/member save, authenticated publication/lifecycle/routing tests,
 network-fault browser checks remain unrun. PROD bridge and external adapters are unfinished code,
 separately from the intentionally unexecuted PROD and real external delivery. No original work order,
 Agent version, paused DSH suite, dependency gate, release/v1 branch or remote was changed.
+
+
+### Actual browser continuation — 2026-11-04
+
+The Human completed the macOS confirmation. Local SSL trust and the normal-UI TEST/all policy
+revision 38 with the sole administrator member are now applied; earlier pending statements above
+retain their historical scope. The existing Chrome insecure indicator remains separately noted.
+
+Actual Web candidate/preflight/release, lifecycle, channel switch/rollback, pinned old/new
+conversations, denied identity and three lost-response/receipt-404 recoveries passed. Six retained
+historical table fingerprints match. UI fixes and 4,081 passing Web tests are documented in the
+[current-service acceptance record](RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md).
+
+A–D remains unfinished: PROD bridge and external adapters are missing implementation, H5 has only
+its correct undeclared-channel negative, and the latest actual visual approval is pending. No
+additional provider call, production operation, external delivery or release-line merge occurred.

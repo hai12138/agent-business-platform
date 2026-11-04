@@ -76,3 +76,17 @@ it('does not wait indefinitely for a 403 response body',async()=>{
   const error=await pending;checkedFailure(error);expect(error.status).toBe(403);expect(error.reasonCode).toBeUndefined();expect(cancelled).toBe(true);
  }finally{vi.useRealTimers();}
 });
+
+it('retains a release conflict code only on the release 409 boundary', async () => {
+ const http = new HttpRepository('/api', async () => Response.json({code:'release_channel_not_declared',detail:'UNTRUSTED_PRIVATE_DETAIL'}, {status:409}));
+ const error = await http.request('/release-center/channels/synthetic/bind','POST',{}).catch(reason=>reason);
+ checkedFailure(error);expect(error.reasonCode).toBe('release_channel_not_declared');expect(JSON.stringify(error)).not.toContain('UNTRUSTED');
+ const unrelated = await http.request('/other-resource').catch(reason=>reason);
+ checkedFailure(unrelated);expect(unrelated.reasonCode).toBeUndefined();
+});
+it.each(['unknown code','oversized','wrong content type','wrong status'])('drops unsupported release error evidence: %s',async fault=>{
+ const body=JSON.stringify({code:fault==='unknown code'?'release_PRIVATE':'release_channel_not_declared',detail:'PRIVATE'+(fault==='oversized'?'x'.repeat(1100):'')});
+ const http=new HttpRepository('/api',async()=>new Response(body,{status:fault==='wrong status'?403:409,headers:{'Content-Type':fault==='wrong content type'?'text/html':'application/json'}}));
+ const error=await http.request('/release-center/channels/synthetic/bind','POST',{}).catch(reason=>reason);
+ checkedFailure(error);expect(error.reasonCode).toBeUndefined();expect(JSON.stringify(error)).not.toContain('PRIVATE');
+});

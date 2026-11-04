@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decodeChannel, decodeDeployment, decodeReceipt, decodeTestPage, ReleaseCenterClient, ReleaseJournal, requestHash, type Pending } from './release-center';
+import { HttpResponseError } from './contracts';
+import { releaseErrorMessage, decodeChannel, decodeDeployment, decodeReceipt, decodeTestPage, ReleaseCenterClient, ReleaseJournal, requestHash, type Pending } from './release-center';
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const digest = 'a'.repeat(64), now = '2026-11-04T00:00:00Z';
 const version = { id: id(2), agent_id: id(1), revision: 4, configuration: { name: '设备报修', description: '', instruction: '', model_policy: null, publication_ids: [], extra_knowledge: [], channel_intent: ['web', 'h5'], router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' } }, capabilities: [], integrity_hash: digest, actor_id: id(3), trace_id: id(4), frozen_at: now };
@@ -43,4 +44,10 @@ describe('lost response recovery', () => {
     const p = { ...pending, hash: expected }; const client = new ReleaseCenterClient({ request: async () => receipt });
     await expect(client.submit(p, { ...body, reason: 'Changed' })).rejects.toThrow();
   });
+});
+
+it('explains the real binding rejection without treating a status alone as that reason', () => {
+ expect(releaseErrorMessage(new HttpResponseError(409,'conflict','服务请求失败（409）','release_channel_not_declared'))).toContain('该版本未声明此渠道');
+ expect(releaseErrorMessage(new HttpResponseError(409,'conflict','服务请求失败（409）'))).toBe('服务请求失败（409）');
+ expect(releaseErrorMessage(new HttpResponseError(403,'permission','服务请求失败（403）','release_channel_not_declared'))).toBe('服务请求失败（403）');
 });

@@ -670,3 +670,14 @@ screenshots. Real TEST counts and unavailable reads replace preview data. Govern
 screenshots (139:662, 139:707, 139:752) were also inspected; typed fields use the existing shared
 Field/Modal components rather than importing generated styles. Current-service browser and
 human visual evidence is pending; external adapters and PROD runtime are not claimed complete.
+
+
+### Release Center actual-service UI follow-up — 2026-11-04
+
+The three real tabs were exercised on desktop and 390px, including actual lifecycle/routing,
+failed H5 binding and original-request recovery after lost response/404. Names/revisions replace
+opaque version IDs; finite server conflict reasons provide actionable copy; pending and processing
+states are distinct. Release modals fit content within viewport height, preserving internal scroll
+and the fixed-height Designer history rules. No Figma or navigation change. See the
+[local acceptance record](../tasks/RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md); the latest Human
+visual approval remains pending. PROD and external adapter completeness is not claimed.

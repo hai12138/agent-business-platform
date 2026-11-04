@@ -1,11 +1,12 @@
 import { BusinessModelingRepository } from './business-api';
 import { IntegrationRepository } from './integration-api';
-import { DataError, HttpResponseError, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
+import { DataError, HttpResponseError, releaseConflictCodes, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
 import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
 /** A refusal reason is optional evidence, not unbounded server text. */
-async function denialReason(response:Response):Promise<HttpReasonCode|undefined>{
-  if(response.status!==403||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
+async function denialReason(response:Response,path:string):Promise<HttpReasonCode|undefined>{
+  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===409&&path.startsWith('/release-center/')?releaseConflictCodes:[];
+  if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
   const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return undefined;
   const reader=response.body.getReader();let timer:ReturnType<typeof setTimeout>|undefined;
   const read=async():Promise<HttpReasonCode|undefined>=>{
@@ -13,7 +14,7 @@ async function denialReason(response:Response):Promise<HttpReasonCode|undefined>
       for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>1024)return undefined;text+=decoder.decode(next.value,{stream:true});}
       text+=decoder.decode();const value:unknown=JSON.parse(text);
       if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'code'))return undefined;
-      const code=(value as Record<string,unknown>).code;return code==='analyst_scope_denied'||code==='access_denied'?code:undefined;
+      const code=(value as Record<string,unknown>).code;return typeof code==='string'&&allowed.includes(code)?code as HttpReasonCode:undefined;
     }catch{return undefined;}
   };
   try{return await Promise.race([read(),new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),200);})]);}
@@ -33,7 +34,7 @@ export class HttpRepository implements Repository {
     if(!bearer&&!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
-    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',await denialReason(response));}
+    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',await denialReason(response,path));}
     const result=response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();
     if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
     return result;
