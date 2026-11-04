@@ -9,6 +9,8 @@ from uuid import UUID
 from fastapi import FastAPI, Request
 from pydantic import SecretStr
 
+from agent_platform_api.agent.knowledge import ConfiguredAgentKnowledge, LocalAgentKnowledge
+from agent_platform_api.agent.online_knowledge import OnlineAgentKnowledge
 from agent_platform_api.content_provider.domain import BrokerError, sha
 from agent_platform_api.content_provider.g_service import (
     GWorkloadBroker,
@@ -19,6 +21,7 @@ from agent_platform_api.content_provider.transport import DirectEmbeddingTranspo
 from agent_platform_api.knowledge_engine.normal_rc2_transport import NormalRc2Transport
 from agent_platform_api.knowledge_engine.rc2_transport import LocalRc2HttpsTransport
 
+from .agent_retrieval import AgentKnowledgeRetrieval
 from .execution_authority import InstalledKnowledgeExecution, NormalExecutionAuthority
 from .execution_broker import NormalKnowledgeBroker
 from .execution_processor import NormalKnowledgeProcessor
@@ -28,6 +31,7 @@ from .execution_retrieval import NormalKnowledgeRetrieval
 from .execution_service import NormalKnowledgeService
 from .execution_worker import NormalKnowledgeWorker
 from .live_runtime import ContentLiveRuntime
+from .published_knowledge import PlatformPublishedKnowledge
 from .web_capture import WebCaptureService, WebSourceTransport
 
 
@@ -130,6 +134,17 @@ def install_normal_knowledge_execution(
     state.knowledge_execution_service = service
     state.knowledge_execution_publications = publications
     state.knowledge_execution_runtime = runtime
+    online = OnlineAgentKnowledge(
+        LocalAgentKnowledge(PlatformPublishedKnowledge(configurations.content)),
+        AgentKnowledgeRetrieval(service, publications),
+        PlatformPublishedKnowledge(configurations.content, documents=True),
+    )
+    # Existing assembly/entry/runtime/model-policy graphs all retain this same startup port.
+    port = getattr(state, "agent_knowledge", None)
+    if isinstance(port, ConfiguredAgentKnowledge):
+        port.delegate = online
+    else:
+        state.agent_knowledge = ConfiguredAgentKnowledge(online)
     state.web_capture_service = WebCaptureService(
         configurations.content, WebSourceTransport(configuration.tls_context).fetch
     )

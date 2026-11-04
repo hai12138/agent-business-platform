@@ -18,7 +18,7 @@ from .agent.entry import AgentEntryService, AgentRuntimeAdministration
 from .agent.entry_api import router as agent_entry_router
 from .agent.errors import AgentError, PublicationError
 from .agent.invocation_api import router as agent_invocation_router
-from .agent.knowledge import LocalAgentKnowledge
+from .agent.knowledge import ConfiguredAgentKnowledge, LocalAgentKnowledge
 from .agent.model_policy import AgentTestModelPolicies
 from .agent.operations_api import router as conversation_operations_router
 from .agent.publication_api import publication_error
@@ -399,8 +399,8 @@ def create_app(
                 access_application,
                 content_settings,
             )
-            application.state.agent_knowledge = LocalAgentKnowledge(
-                PlatformPublishedKnowledge(application.state.content_service)
+            application.state.agent_knowledge = ConfiguredAgentKnowledge(
+                LocalAgentKnowledge(PlatformPublishedKnowledge(application.state.content_service))
             )
             token_file = _local_ragflow_token()
             if token_file is not None and model_credentials is not None:

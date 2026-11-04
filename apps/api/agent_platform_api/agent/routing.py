@@ -86,7 +86,8 @@ class ConversationRouting:
         # No platform transaction/security latch spans model latency. A prior durable claim
         # prevents a second worker silently repeating a potentially billed request.
         try:
-            # Knowledge stays on-platform. A proven source answer performs no model call.
+            # Source text stays on-platform. Online search may use its own bounded embedding
+            # budget; a proven quote does not call the Agent intent model.
             knowledge_text = self.router.knowledge_answer(
                 context, subject=subject, trace_id=claim.trace_id
             )

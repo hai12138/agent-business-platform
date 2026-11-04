@@ -10,6 +10,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import ResourceReference
 
 from .domain import ContentError
+from .extraction import DocumentText, extract_document
 from .service import ContentService
 
 MAX_ORIGINAL_CHARACTERS = 12000
@@ -22,6 +23,7 @@ class PublishedSource:
     label: str
     sha256: str
     text: str
+    projection: DocumentText | None = None
 
 
 @dataclass(frozen=True)
@@ -43,8 +45,9 @@ class PublishedKnowledgeReader(Protocol):
 class PlatformPublishedKnowledge:
     """Every read takes the shared platform latch and the current Human's source grants."""
 
-    def __init__(self, content: ContentService) -> None:
+    def __init__(self, content: ContentService, *, documents: bool = False) -> None:
         self.content = content
+        self.documents = documents
 
     def transaction(self) -> AbstractContextManager[None]:
         return self.content.repository.transaction()
@@ -81,16 +84,19 @@ class PlatformPublishedKnowledge:
                     or file.sha256 != source.sha256
                     or sha256(raw).hexdigest() != source.sha256
                     or file.byte_length != len(raw)
-                    or file.media_type not in ("text/plain", "text/markdown")
+                    or (
+                        not self.documents
+                        and file.media_type not in ("text/plain", "text/markdown")
+                    )
                 ):
                     raise ContentError("knowledge_published_source_unavailable")
-                try:
-                    text = raw.decode("utf-8", errors="strict")
-                except UnicodeError as error:
-                    raise ContentError("knowledge_original_text_unavailable") from error
-                if not text.strip() or len(text) > MAX_ORIGINAL_CHARACTERS:
+                projection = extract_document(file, raw)
+                text = projection.text
+                if not text.strip() or (not self.documents and len(text) > MAX_ORIGINAL_CHARACTERS):
                     raise ContentError("knowledge_original_text_unavailable")
                 sources.append(
-                    PublishedSource(file.id, file.name, source.label, source.sha256, text)
+                    PublishedSource(
+                        file.id, file.name, source.label, source.sha256, text, projection
+                    )
                 )
             return PublishedKnowledge(reference, asset.name, coverage, tuple(sources))

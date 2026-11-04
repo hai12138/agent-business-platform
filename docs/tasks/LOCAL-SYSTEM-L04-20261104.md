@@ -350,3 +350,52 @@ window screenshot capture currently fails, so this new webpage/processing visual
 unconfirmed; the user's four earlier L04 visual approvals are preserved. No paid processing,
 publication, Agent online retrieval or node evidence is claimed yet. The pending L04 fee batch,
 normal index execution, normal/legacy status integration and remaining L04 work continue.
+
+
+## Agent online wiring and exact-version page recovery (implementation)
+
+Normal knowledge now has an Agent adapter that queues the ordinary retrieval command and reads
+its retained original result. Routing revalidation uses the same actor/publication/question/trace
+key. Shared retrieval funding must be explicit and uniquely active for the generation; owner-only
+budgets are not spent automatically. No-hit is not replaced with a local match for the same normal
+source. Legacy references still return their original lexical source answers. Current File access,
+original/extraction hashes, exact quotation ranges and page/paragraph positions are rechecked.
+The normal installation uses a shared startup knowledge port so assembly, entry, model policies
+and actual conversation workers all receive the same resolver, preserving old object references.
+
+The detail page keeps explicit processing selection in its URL and restores the exact normal
+publication after refresh. The standalone retrieval page selects source revisions and opens the
+normal published generation in query mode. Old index state is hidden for selected normal work;
+new publication refreshes the status. Historical source revisions permit generation selection,
+report reads and queries, with process/publish still unavailable for historical drafts.
+
+The pending L04 fee batch has no response yet; no budget or supplier call was created by this
+increment. Current-service load/browser evidence follows after relevant checks. Initial checks:
+58 selected API cases and 41 Web cases passed; scoped Python typing passed. Lint exposed only
+format/import issues, repaired without changing assertions. One test command referenced a nonexistent
+runtime-composition file and collected nothing; the corrected selected run is recorded below.
+A test-edit command used the Web cwd with repository-relative paths and failed before any edit;
+the exact patch was then applied from the correct worktree. No protected file was touched.
+
+Remaining limitations include paid real multi-source processing/publication/Agent validation,
+explicit Business-node evidence and new visual confirmation. An Agent worker waits up to 45 seconds
+for a normal query; late/unknown results remain inspectable as original knowledge commands, but
+failed Agent turns are not automatically resumed. Existing rc2 lost-query-response limitations and
+paused DSH/security decisions remain unchanged. This is not L04 completion.
+
+Current-service increment: eleven API/Web files loaded through the closed launcher, no schema
+change; original credential forwarding and retained unknown/provider counts preserved, all three
+HTTP checks passed. The browser captured r7 generation `f99f1686-6e44-4ad7-9965-3e184a0997ed`
+for all six sources, selected it, refreshed and retained the exact selection. Existing r6 generation
+`913eec1a-ec80-432a-a5aa-25784d84eaeb` was selectable with processing/publication disabled; current
+r7 was restored afterward. At 390px neither verified page had horizontal overflow. SQL readback
+shows zero normal budgets, commands and dispatches. These are current-browser DOM checks, not a
+real retrieval or human visual result. Native screenshot capture still fails to create an image.
+
+Final selected checks before loading: 81 API cases passed, seven isolated-database routing-security
+cases skipped without supplying a destructive fixture DSN; 41 Web cases passed. Scoped strict
+Python checks (five modules), targeted lint, Web typecheck/build and baseline validator passed.
+The existing bundle-size advisory remains. All twenty protected files retain their initial hashes.
+An additional compatibility refinement keeps legacy source format/size eligibility on the original
+reader while only normal publication origins admit the new projections; its two changed runtime
+files will be synchronized with the next local increment after targeted checks.

@@ -30,6 +30,24 @@ class AgentKnowledge(Protocol):
     ) -> str | None: ...
 
 
+class ConfiguredAgentKnowledge:
+    """One port shared by admission and all runtime services during startup composition."""
+
+    def __init__(self, delegate: AgentKnowledge) -> None:
+        self.delegate = delegate
+
+    def validate(
+        self, references: tuple[ResourceReference, ...], *, subject: Subject, trace_id: UUID
+    ) -> None:
+        self.delegate.validate(references, subject=subject, trace_id=trace_id)
+
+    def answer(
+        self, references: tuple[ResourceReference, ...], text: str, *,
+        subject: Subject, trace_id: UUID,
+    ) -> str | None:
+        return self.delegate.answer(references, text, subject=subject, trace_id=trace_id)
+
+
 # Language-only retrieval cues, never Business names, workflow actions or permission rules.
 _QUESTION = re.compile(
     r"[?？]|谁|如何|怎么|什么|何时|哪里|为何|为什么|方式|原文|知识|说明|解释|资料|"
@@ -86,6 +104,10 @@ def _terms(text: str) -> set[str]:
     return terms - _STOP
 
 
+def is_knowledge_question(text: str) -> bool:
+    return not _ACTION_REQUEST.search(text) and bool(_QUESTION.search(text))
+
+
 class LocalAgentKnowledge:
     """Lexical source selection, never semantic answer generation or a RAG admission claim."""
 
@@ -126,7 +148,7 @@ class LocalAgentKnowledge:
     ) -> str | None:
         with self.reader.transaction():
             assets = self._read(references, subject, trace_id)
-            if _ACTION_REQUEST.search(text) or not _QUESTION.search(text):
+            if not is_knowledge_question(text):
                 return None
             terms = _terms(text)
             if not terms:

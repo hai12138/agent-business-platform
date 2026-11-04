@@ -8,6 +8,9 @@ import * as resources from '../data/resources';
 import {Button,Field,Input,Select,Textarea} from '../ui/components';
 import {Knowledge,KnowledgeDetail,NewKnowledge,Retrieval} from './KnowledgeWorkspace';
 import {KnowledgeSources} from './KnowledgeSources';
+import {KnowledgeExecutionClient} from '../data/knowledge-execution';
+import {KnowledgeExecutionPanel} from './KnowledgeExecutionPanel';
+import {ContentConfigurationPanel} from './ContentConfigurationPanel';
 import {ContentPublicationReview} from './ContentPublicationReview';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],effects:[] as (()=>void)[],cleanups:[] as (()=>void)[],rows:{} as Partial<Record<Module,RecordModel[]>>}));
@@ -39,7 +42,7 @@ async function submit(node:ReactNode){await find<{onSubmit:(event:{preventDefaul
 async function flush(){for(let i=0;i<12;i++)await Promise.resolve();}
 async function mount(render:()=>ReactElement){const node=render();for(const effect of h.effects.splice(0))effect();await flush();return node;}
 beforeEach(()=>{
- h.capture=false;h.cursor=0;h.states=[];h.effects=[];h.cleanups=[];h.rows={};vi.spyOn(platform,'modeFor').mockReturnValue('mock');vi.stubGlobal('window',{location:{search:''}});
+ h.capture=false;h.cursor=0;h.states=[];h.effects=[];h.cleanups=[];h.rows={};vi.spyOn(platform,'modeFor').mockReturnValue('mock');vi.stubGlobal('window',{location:{search:'',pathname:'/resources/knowledge/'+id},history:{replaceState:vi.fn()}});vi.spyOn(KnowledgeExecutionClient.prototype,'publication').mockResolvedValue(null);
  vi.spyOn(ContentClient.prototype,'capabilities').mockResolvedValue(caps);vi.spyOn(ContentClient.prototype,'page').mockResolvedValue({items:[asset],next_offset:null});vi.spyOn(ContentClient.prototype,'asset').mockResolvedValue(asset);vi.spyOn(ContentClient.prototype,'intents').mockResolvedValue([]);vi.spyOn(ContentClient.prototype,'pending').mockReturnValue(false);vi.spyOn(ContentClient.prototype,'hasUpload').mockReturnValue(false);
 });
 afterEach(()=>{for(const cleanup of h.cleanups)cleanup?.();vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -89,7 +92,7 @@ it('does not issue engine reads or writes when the authoritative capabilities re
  vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const command=vi.spyOn(ContentClient.prototype,'command');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);click(view(),'解析并建立索引');await flush();expect(button(view(),'解析并建立索引').props.disabled).toBe(true);expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
 });
 it('uses the independently guarded live component and never calls legacy engine retrieval on selection',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);expect(find(view(),ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);await mount(view);expect(find(view(),ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
 });
 
 function fillText(node:ReactNode,label:string,value:string){find<Parameters<typeof Textarea>[0]>(field(node,label),Textarea).props.onChange?.({target:{value}} as ChangeEvent<HTMLTextAreaElement>);}
@@ -109,4 +112,37 @@ it('clears FAQ text after current authority is denied and does not treat saved d
  vi.mocked(platform.modeFor).mockReturnValue('api');const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockRejectedValue(new HttpResponseError(403,'permission','denied')),view=()=>workspace(()=>KnowledgeDetail({id}));
  await mount(view);click(view(),'添加常见问题');fill(view(),'来源名称','来源');fillText(view(),'问题','保密问题');fillText(view(),'答案','保密答案');await submit(view());await flush();expect(upload).toHaveBeenCalledOnce();expect(h.states).not.toContain('保密问题');expect(h.states).not.toContain('保密答案');expect(renderToStaticMarkup(view())).not.toContain('保密答案');
  h.states=[];h.effects=[];const list=()=>workspace(Knowledge);await mount(list);expect(renderToStaticMarkup(list())).not.toContain('草稿 · 未发布');
+});
+
+it('retains an explicit normal processing selection in the URL and hides obsolete engine state',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);
+ find<Parameters<typeof ContentConfigurationPanel>[0]>(view(),ContentConfigurationPanel).props.onSelect(other);
+ const next=view(),panel=find<Parameters<typeof KnowledgeExecutionPanel>[0]>(next,KnowledgeExecutionPanel);
+ expect(panel.props).toMatchObject({assetId:id,revision:3,generationId:other});
+ expect(window.history.replaceState).toHaveBeenCalledWith(null,'','/resources/knowledge/'+id+'?processing='+other);
+ const html=renderToStaticMarkup(next);expect(html).not.toContain('向量模型：未配置');expect(html).not.toContain('尚未解析 / 建立索引');
+});
+it('reloads a chosen processing generation without selecting another draft generation',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?processing='+other;
+ const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);
+ expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props.generationId).toBe(other);
+});
+it('opens the exact normal publication after reload and exposes its original report',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(KnowledgeExecutionClient.prototype.publication).mockResolvedValue({id:other,asset_id:id,source_revision:3,generation_id:other,command_id:other,report_digest:'a'.repeat(64),actor_id:other,idempotency_key:other,created_at:'2026-11-04T00:00:00Z'});
+ const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);await mount(view);
+ expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props).toMatchObject({assetId:id,revision:3,generationId:other});
+ expect(renderToStaticMarkup(view())).toContain('已发布修订 3');
+});
+it('standalone retrieval opens exact published normal generation in query mode without dispatch',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?library='+id+'&revision=3';
+ vi.mocked(KnowledgeExecutionClient.prototype.publication).mockResolvedValue({id:other,asset_id:id,source_revision:3,generation_id:other,command_id:other,report_digest:'a'.repeat(64),actor_id:other,idempotency_key:other,created_at:'2026-11-04T00:00:00Z'});
+ const start=vi.spyOn(KnowledgeExecutionClient.prototype,'start'),view=()=>workspace(Retrieval);await mount(view);await mount(view);
+ expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props).toMatchObject({assetId:id,revision:3,generationId:other,historical:true,initialOperation:'retrieve'});expect(start).not.toHaveBeenCalled();
+});
+it('publication read failure never falls through to a legacy retrieval write path',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?library='+id;
+ vi.mocked(KnowledgeExecutionClient.prototype.publication).mockRejectedValue(new Error('synthetic publication read failure'));
+ const view=()=>workspace(Retrieval);await mount(view);await mount(view);
+ expect(renderToStaticMarkup(view())).toContain('synthetic publication read failure');
+ expect(elements(view()).some(element=>element.type===ContentPublicationReview||element.type===KnowledgeExecutionPanel)).toBe(false);
 });

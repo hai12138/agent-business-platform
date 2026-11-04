@@ -77,3 +77,14 @@ Local rollout uses only the authorized environment, exact minimal source overlay
 compatible original startup path. Register exact Agent/publication identities while
 retaining old registrations. Operational rollback pauses new admission and preserves
 all versions, publications, conversations, commands, evidence and business instances.
+
+
+## Approved local L04 extension — 2026-11-04
+
+The ordered local-system plan extends the optional normal runtime with published online retrieval,
+text PDF/DOCX/HTML projections and retained citation locations. The preceding TXT/Markdown lexical
+contract remains the default and continues for historical publication origins. Normal publication
+queries instead follow [knowledge-execution /1](knowledge-execution.v1.md#agent-online-source-answers-l04),
+including explicit shared retrieval funding and same-routing-request readback. Online queries can
+spend their confirmed embedding budget; quoted source text is not sent to the intent model. This
+extension does not label a local original-text answer as an online query or alter old publications.

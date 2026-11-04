@@ -165,3 +165,40 @@ back to it. Construction performs no DDL, secret resolution, network request or 
 Normal startup begins only the journal worker. Operator provisioning uses the selected rc2 public
 provider-instance codec and a separate explicit once-only intent; secret-bearing readbacks remain
 ephemeral, and a model registration is not supplier execution or a successful connection test.
+
+
+## Agent online source answers (L04)
+
+The normal runtime installs one shared knowledge port before startup. Existing assembly, entry,
+model-policy, historical-read and conversation services retain that port; this avoids loading a
+new resolver only into a state field while the actual workers still hold the legacy resolver.
+Default installations retain the local TXT/MD path. The normal installation also validates text
+PDF/DOCX and captured HTML projections; original source hashes, exact revisions and current File
+rights remain necessary. Source projections stay within the existing extraction bounds.
+
+A language question over an exact normal publication creates an ordinary retrieve command using
+exactly one unexpired, owner-confirmed shared query budget for its published generation. Shared
+confirmation explicitly includes the reader's Agent searches. Missing or overlapping live shared
+budgets reject execution instead of silently selecting a different funding source. Owner-only
+budgets are never automatically spent by Agent queries. Retrieval still checks caller/source rights
+and the budget owner's model rights independently. Commands and ordinary greetings do not query.
+
+The actor, publication, exact question and routing trace determine the original command key.
+Routing's second authority check reads that same completed result, including after budget expiry;
+it does not enqueue, wake a worker or spend again. A queue-response loss also reads the same receipt.
+The initial routing worker waits at most 45 seconds outside platform transactions. A pending or
+unknown result retains its command and returns a technical failure, never a fabricated no-hit or
+a second query. Current limitation: a late result can be read through the command, but a failed
+Agent routing turn is not automatically resumed. No engine-query loss recovery is claimed.
+
+Hits quote source slices rechecked against the retained extraction digest and exact byte range,
+with file label/name/hash, page/paragraph, source revision and command receipt. Quotes are not sent
+to the Agent intent model. A normal empty hit list does not fall back to lexical matching of that
+same source; existing legacy references keep their original local selector. No-hit can continue
+ordinary intent/dialogue routing under its own model budget. Citations never cause Business writes.
+
+The existing detail and retrieval pages resolve exact normal publications on reload. Explicit
+unpublished generation selections are kept in the URL; no unique old generation is silently
+converted to a normal execution selection. Historical revisions allow read/query selection while
+processing and publication remain current-draft commands. Selected normal processing hides obsolete
+legacy index/model state. New publication updates the same page's status from the actual readback.

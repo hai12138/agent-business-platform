@@ -24,12 +24,19 @@ def test_installer_composes_without_io_and_keeps_same_retained_listeners(graph):
         engine_token=secret,
         tls_context=graph.config.tls_context,
     )
+    from agent_platform_api.agent.knowledge import ConfiguredAgentKnowledge
+    from agent_platform_api.agent.online_knowledge import OnlineAgentKnowledge
+    port = ConfiguredAgentKnowledge(Mock())
+    graph.app.state.agent_knowledge = port
+    retained_consumer = Mock(knowledge=port)
     routes = list(graph.app.routes)
     runtime = install_normal_knowledge_execution(graph.app, configuration)
     current = graph.app.state.content_live_runtime
     assert current.composition is previous.composition
     assert current.broker_app is not previous.broker_app
     assert graph.app.routes == routes
+    assert graph.app.state.agent_knowledge is retained_consumer.knowledge
+    assert isinstance(port.delegate, OnlineAgentKnowledge)
     assert runtime.worker._thread is None
     assert runtime.processor.repository is runtime.publications.repository
     assert runtime.service.authority is runtime.broker.authority
