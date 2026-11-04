@@ -22,6 +22,12 @@ remains. Ten relevant Python tests and focused strict checks passed earlier; pau
 full backup restore and real PROD/external delivery remain unrun. Existing unrelated Python errors
 and missing-owned-DSN fixture limitations are retained. Local SSL trust installation completed after
 Human system confirmation and curl validation passes; the existing Chrome insecure indicator remains.
+Checkpoint `2295423` retains the actual Web fixes. Same-Agent r6 is now frozen with only H5
+added to channel intent; all old versions and capability/knowledge/model references remain intact.
+Its A/B entry and exact tester-rule drafts plus one real Query execution await the
+[concrete H5 execution decision](tasks/RELEASE-CENTER-H5-EXECUTION-20261104.md). Twelve release
+regressions, including Web/H5 independence and old-conversation revocation behavior, now pass;
+focused strict typing and lint pass. r6 is not configured, tested, enabled or deployed yet.
 See the [current-service record](tasks/RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md) for exact
 versions, files, preserved facts, failed attempts and unrun checks. No release/v1 merge, push or PR.
 

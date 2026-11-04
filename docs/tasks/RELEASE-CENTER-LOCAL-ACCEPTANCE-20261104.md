@@ -128,3 +128,26 @@ preserved all 220 original table summaries; pg_dump archive listing passed. No f
 
 Next ready: continue the same A–D task with an H5 successor/test execution plan and environment /
 external bridge implementation. This checkpoint neither starts a new business nor closes A–D.
+
+
+## Same-Agent H5 preparation after the Web checkpoint
+
+Checkpoint `2295423` retains the Web fixes and actual-service evidence above. Under approved C,
+the same Agent is now frozen at r6 `e8a8de34-9ca4-4a95-925a-cd37d1290321`. Only channel intent
+changes from Web to Web/H5; read-back confirms all seven capabilities and every other configuration
+field match r5. Excluding this one new version, the full historical Agent-version fingerprint is
+unchanged. Web remains routed to r5; r6 has no saved entry configuration and no provider call.
+
+The browser contains an unsaved r6 entry draft for the same A/B users. The exact two existing
+TEST read/test rules and one H5 Query call are prepared in the
+[H5 execution review](RELEASE-CENTER-H5-EXECUTION-20261104.md). Its approval is pending because
+the parent D reserves actual grants for review and excludes paid execution. Do not submit that
+draft or a model request based only on elapsed time. No RAGFlow budget is renewed.
+
+The release regression suite now parameterizes lifecycle and real ConversationService replay /
+revocation behavior for Web and H5, and separately verifies that pausing Web leaves H5 admission
+active without admitting an outsider. All 12 tests pass, Ruff passes, and strict focused mypy
+passes for nine source files. An initial mypy invocation from the repository root produced
+20 import-untyped setup errors; rerunning from the API package with the real module paths resolves
+them. This is local code verification and does not replace the pending real H5 execution.
+No additional product code, API restart or current-database installation accompanied these tests.

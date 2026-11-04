@@ -259,7 +259,7 @@ class Scenario:
             "promote", Promote(**base(), preflight_id=preflight.result_id), candidate.result_id
         )
 
-    def channel(self) -> Channel:
+    def channel(self, kind: Literal["web", "h5"] = "web") -> Channel:
         receipt = self.run(
             "channel_create",
             CreateChannel(
@@ -267,8 +267,8 @@ class Scenario:
                 agent_id=self.source.version.agent_id,
                 environment="TEST",
                 configuration=ChannelConfiguration(
-                    name="Web",
-                    settings=BrowserSettings(kind="web"),
+                    name=kind.upper(),
+                    settings=BrowserSettings(kind=kind),
                     audience_user_ids=(self.actor.id,),
                 ),
             ),
@@ -287,10 +287,13 @@ def base() -> BaseCommand:
     return {"idempotency_key": uuid4(), "reason": "Synthetic verification", "confirmed": True}
 
 
-def test_lifecycle_blocks_new_entry_but_keeps_original_sources_and_old_receipt() -> None:
+@pytest.mark.parametrize("kind", ("web", "h5"))
+def test_lifecycle_blocks_new_entry_but_keeps_original_sources_and_old_receipt(
+    kind: Literal["web", "h5"],
+) -> None:
     s = Scenario()
     original = s.source.model_dump_json()
-    deployment, channel = s.publish(), s.channel()
+    deployment, channel = s.publish(), s.channel(kind)
     binding = BindChannel(
         **base(),
         expected_revision=2,
@@ -298,14 +301,14 @@ def test_lifecycle_blocks_new_entry_but_keeps_original_sources_and_old_receipt()
         expected_deployment_revision=1,
     )
     bound = s.run("channel_bind", binding, channel.id)
-    s.service.require_new_entry(s.source.configuration, "web", s.actor, uuid4())
+    s.service.require_new_entry(s.source.configuration, kind, s.actor, uuid4())
     s.run("pause", Lifecycle(**base(), expected_revision=1), deployment.result_id)
     with pytest.raises(AccessDeniedError):
-        s.service.require_new_entry(s.source.configuration, "web", s.actor, uuid4())
+        s.service.require_new_entry(s.source.configuration, kind, s.actor, uuid4())
     assert s.run("channel_bind", binding, channel.id) == bound
     assert s.repo.deployment(deployment.result_id).state == "paused"
     s.run("resume", Lifecycle(**base(), expected_revision=2), deployment.result_id)
-    s.service.require_new_entry(s.source.configuration, "web", s.actor, uuid4())
+    s.service.require_new_entry(s.source.configuration, kind, s.actor, uuid4())
     s.sources.healthy = False
     s.run("disable", Lifecycle(**base(), expected_revision=3), deployment.result_id)
     with pytest.raises(ReleaseError):
@@ -467,7 +470,10 @@ def test_routes_are_registered_but_closed_without_graph(monkeypatch: pytest.Monk
     )
 
 
-def test_conversation_replay_and_existing_reads_survive_release_pause_but_not_revocation() -> None:
+@pytest.mark.parametrize("kind", ("web", "h5"))
+def test_conversation_replay_and_existing_reads_survive_release_pause_but_not_revocation(
+    kind: Literal["web", "h5"],
+) -> None:
     """Exercise the real ConversationService hook order, including its existing authority check."""
     from contextlib import nullcontext
     from unittest.mock import Mock
@@ -492,7 +498,7 @@ def test_conversation_replay_and_existing_reads_survive_release_pause_but_not_re
     repository.save.side_effect = lambda row, expected: rows.update({row.id: row})
     entry = Mock(spec=AgentEntryService)
     entry.require_entry.return_value = AgentEntryContext(
-        s.source.configuration, s.source.version, s.actor, "web", "runtime"
+        s.source.configuration, s.source.version, s.actor, kind, "runtime"
     )
     entry.require_new_admission.side_effect = lambda context, actor, trace: (
         s.service.require_new_entry(context.configuration, context.channel, actor, trace)
@@ -500,12 +506,12 @@ def test_conversation_replay_and_existing_reads_survive_release_pause_but_not_re
     conversations = ConversationService(repository, entry)
     request = ConversationRequest(
         configuration_id=s.source.configuration.id,
-        channel="web",
+        channel=kind,
         title="Retained conversation",
         idempotency_key="before-release-binding",
     )
     old = conversations.create(request, subject=s.actor, trace_id=uuid4())
-    deployment, channel = s.publish(), s.channel()
+    deployment, channel = s.publish(), s.channel(kind)
     s.run(
         "channel_bind",
         BindChannel(
@@ -617,3 +623,30 @@ def test_preflight_checks_each_current_knowledge_and_model_source_without_provid
         "model_binding",
     }
     model.classify.assert_not_called()
+
+
+def test_web_and_h5_routes_are_independent_and_never_accept_another_channels_audience() -> None:
+    s = Scenario()
+    web_deployment, h5_deployment = s.publish(), s.publish()
+    web, h5 = s.channel("web"), s.channel("h5")
+    for channel, deployment in ((web, web_deployment), (h5, h5_deployment)):
+        s.run(
+            "channel_bind",
+            BindChannel(
+                **base(),
+                expected_revision=2,
+                deployment_id=deployment.result_id,
+                expected_deployment_revision=1,
+            ),
+            channel.id,
+        )
+    s.run("pause", Lifecycle(**base(), expected_revision=1), web_deployment.result_id)
+    with pytest.raises(AccessDeniedError):
+        s.service.require_new_entry(s.source.configuration, "web", s.actor, uuid4())
+    s.service.require_new_entry(s.source.configuration, "h5", s.actor, uuid4())
+    outsider = Subject(uuid4(), SubjectKind.HUMAN)
+    with pytest.raises(AccessDeniedError):
+        s.service.require_new_entry(s.source.configuration, "h5", outsider, uuid4())
+    assert s.repo.channel(h5.id).deployment_id == h5_deployment.result_id
+    assert s.repo.deployment(h5_deployment.result_id).state == "active"
+    assert len(s.repo.channel_history(h5.id)) == 3
