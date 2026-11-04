@@ -138,3 +138,13 @@ async def channel_error(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=404 if code.endswith("_not_found") else 409, content={"code": code}
     )
+
+
+@router.get("/v1/notification-channel-creation-receipts/{key}")
+def creation_receipt(key: UUID, service: Service, actor: Actor) -> ChannelReceipt:
+    with service.repository.transaction():
+        service.require(actor, "create", None, uuid4())
+        found = service.repository.receipt(actor.id, "create", key)
+        if found is None:
+            raise HTTPException(404, "creation receipt not found")
+        return service.receipt(found[1].channel_id, "create", key, actor, uuid4())

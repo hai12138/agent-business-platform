@@ -56,9 +56,15 @@ function roleId(role: RecordModel): string {
 }
 /** Closed UI additions over existing Business actions; catalog presence never grants authority. */
 export const businessPolicyAdditions = [
+  { resourceType: 'plugin_runtime', action: 'read', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'plugin_runtime', action: 'activate', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'plugin_runtime', action: 'suspend', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'plugin_runtime', action: 'resume', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'plugin_runtime', action: 'reconcile', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'notification_intent', action: 'read', scopes: ['self_owned', 'all', 'explicit_resources'] },
   { resourceType: 'business_capability', action: 'query', scopes: ['explicit_resources'] },
   { resourceType: 'business_capability', action: 'action', scopes: ['explicit_resources'] },
-  { resourceType: 'business_resource', action: 'read', scopes: ['self_owned', 'explicit_resources'] },
+  { resourceType: 'business_resource', action: 'read', scopes: ['self_owned', 'explicit_resources', 'all'] },
   { resourceType: 'business_resource', action: 'execute', scopes: ['all'] },
   { resourceType: 'human_task', action: 'read', scopes: ['self_owned', 'all', 'explicit_resources'] },
   { resourceType: 'human_task', action: 'claim', scopes: ['all', 'explicit_resources'] },

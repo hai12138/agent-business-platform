@@ -45,3 +45,16 @@
   .topbar-end { gap: 6px; }
   .enduser-content .metrics { gap: var(--space-2); }
 }
+
+.notification-bell { width: 36px; min-width: 36px; padding: 0; flex-shrink: 0; }
+.notification-bell > img { width: 22px; height: 22px; }
+@media (max-width: 760px) {
+  .notification-bell { width: 44px; min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .topbar .brand { min-width: 0; flex: 1; overflow: hidden; }
+  .topbar .brand img { flex-shrink: 0; }
+  .topbar .brand > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-end { flex-shrink: 0; }
+  .topbar-end > .user-avatar { display: none; }
+}

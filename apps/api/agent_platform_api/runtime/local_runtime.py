@@ -181,14 +181,17 @@ class WorkflowRuntime:
             raise ValueError("workflow_runtime_engine_unavailable")
 
     def _deployment_supported(self, deployment: WorkflowDeployment) -> bool:
-        # TaskDispatcher has no plugin gate of its own. Never dispatch or observe v5 here.
         version = self.service.versions.version(deployment.business_id, deployment.version_id)
-        return deployment.environment == "TEST" and version.blueprint.schema_version in (
-            "1",
-            "2",
-            "3",
-            "4",
-        )
+        if deployment.environment != "TEST":
+            return False
+        if version.blueprint.schema_version in ("1", "2", "3", "4"):
+            return True
+        if self.dispatcher.plugin_admission is None:
+            return False
+        # Pausing notifications stops their consumer, not an already running Human task.
+        # Exact current dependencies remain required; start commands also require activation.
+        self.dispatcher.plugin_admission.admit(deployment, start=False)
+        return True
 
     def _instance_supported(self, instance: BusinessInstance) -> bool:
         deployment = self.repository.deployment(instance.deployment_id)

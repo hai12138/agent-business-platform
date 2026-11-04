@@ -164,7 +164,7 @@ it('shows only approved catalog actions/scopes, never selects a scope or retains
   expect(renderToStaticMarkup(view())).toContain('任务办理条件');
   expect(button('保存业务权限').props.disabled).toBe(true);
   choose('资源类型', 'business_resource'); choose('动作', 'read');
-  expect(options('数据范围').values).toEqual(['', 'self_owned', 'explicit_resources']);
+  expect(options('数据范围').values).toEqual(['', 'self_owned', 'explicit_resources', 'all']);
   choose('动作', 'execute'); expect(options('数据范围')).toEqual({ value: '', values: ['', 'all'] });
   choose('数据范围', 'all'); expect(renderToStaticMarkup(view())).toContain("仅限所填业务与版本，仍须满足任务办理条件。");
 });

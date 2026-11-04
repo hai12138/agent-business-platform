@@ -6,7 +6,7 @@ from starlette.types import Message, Send
 def is_directory_read(method: str, path: str) -> bool:
     """Classify exact read routes, including malformed parent IDs for error privacy."""
     return method == "GET" and (
-        path in ("/v1/identity-providers", "/v1/organizations")
+        path in ("/v1/identity-providers", "/v1/organizations", "/v1/service-identities")
         or re.fullmatch(
             r"/v1/(?:platform-users/[^/]+/identity-bindings|organizations/[^/]+/units)", path
         )

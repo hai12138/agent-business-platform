@@ -12,6 +12,8 @@ const catalog: AccessAction[] = [
   { domain: 'business', resource_type: 'human_task', action: 'approve' },
   ...(['read', 'claim', 'submit', 'complete', 'transfer'] as const).map(action => ({ domain: 'business' as const, resource_type: 'human_task', action })),
   ...(['read', 'execute'] as const).map(action => ({ domain: 'business' as const, resource_type: 'business_resource', action })),
+  ...(['read', 'activate', 'suspend', 'resume', 'reconcile'] as const).map(action => ({ domain: 'business' as const, resource_type: 'plugin_runtime', action })),
+  { domain: 'business', resource_type: 'notification_intent', action: 'read' },
   { domain: 'platform', resource_type: 'permission_policy', action: 'update' },
 ];
 const addition = () => businessCapabilityInput('query', id(2), id(3), id(4), catalog);
@@ -189,6 +191,9 @@ const runtimeAddition = (resource: string, action: string, scope: string, resour
   businessPolicyAdditionInput(resource, action, scope, id(2), id(3), resourceId, catalog);
 describe('bounded runtime permission additions under the existing complete-policy contract', () => {
   const allowed = [
+    ['business_resource', 'read', 'all'],
+    ...['read','activate','suspend','resume','reconcile'].flatMap(action=>['all','explicit_resources'].map(scope=>['plugin_runtime',action,scope])),
+    ...['self_owned','all','explicit_resources'].map(scope=>['notification_intent','read',scope]),
     ['business_capability', 'query', 'explicit_resources'], ['business_capability', 'action', 'explicit_resources'],
     ['business_resource', 'read', 'self_owned'], ['business_resource', 'read', 'explicit_resources'], ['business_resource', 'execute', 'all'],
     ['human_task', 'read', 'self_owned'], ['human_task', 'read', 'all'], ['human_task', 'read', 'explicit_resources'],
@@ -206,14 +211,14 @@ describe('bounded runtime permission additions under the existing complete-polic
     ['human_task', 'approve', 'self_owned'], ['human_task', 'claim', 'self_owned'], ['human_task', 'submit', 'all'],
     ['human_task', 'complete', 'all'], ['human_task', 'submit', 'explicit_resources'], ['human_task', 'complete', 'explicit_resources'],
     ['human_task', 'transfer', 'all'], ['human_task', 'transfer', 'explicit_resources'],
-    ['business_resource', 'read', 'all'], ['business_resource', 'execute', 'self_owned'], ['business_resource', 'execute', 'explicit_resources'],
+    ['business_resource', 'read', 'organization'], ['business_resource', 'execute', 'self_owned'], ['business_resource', 'execute', 'explicit_resources'],
     ['business_capability', 'query', 'all'], ['human_task', 'read', 'organization_subtree'], ['file', 'read', 'all'],
   ])('rejects %s/%s/%s even if an adjacent catalog entry exists', (resource, action, scope) => {
     expect(() => runtimeAddition(resource, action, scope, scope === 'explicit_resources' ? id(4) : '')).toThrow();
   });
   it('intersects the closed menu with current Business catalog entries and deduplicates entries', () => {
     const choices = businessPolicyChoices([...catalog, catalog[0], { domain: 'platform', resource_type: 'human_task', action: 'cancel' }]);
-    expect(choices).toHaveLength(9); expect(choices.some(choice => (choice.action as string) === 'approve')).toBe(false);
+    expect(choices).toHaveLength(15); expect(choices.some(choice => (choice.action as string) === 'approve')).toBe(false);
     expect(businessPolicyChoices(catalog.filter(row => row.action !== 'transfer')).some(choice => choice.action === 'transfer')).toBe(false);
     expect(businessPolicyChoices([{ domain: 'platform', resource_type: 'human_task', action: 'read' }])).toEqual([]);
   });

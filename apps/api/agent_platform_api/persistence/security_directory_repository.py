@@ -8,6 +8,7 @@ from agent_platform_api.identity.domain import (
     IdentityBinding,
     IdentityProvider,
     LifecycleStatus,
+    ServiceIdentity,
 )
 from agent_platform_api.organization.domain import (
     Organization,
@@ -49,7 +50,9 @@ class PostgresSecurityDirectoryRepository:
 
     def read_page(
         self, target: DirectoryTarget, projection: IdProjection, limit: int, offset: int
-    ) -> tuple[IdentityProvider | IdentityBinding | Organization | OrganizationUnit, ...]:
+    ) -> tuple[
+        IdentityProvider | IdentityBinding | Organization | OrganizationUnit | ServiceIdentity, ...
+    ]:
         """LIMIT/OFFSET apply only after the exact, current authorization projection."""
         if type(limit) is not int or not 1 <= limit <= 101:
             raise ValueError("invalid directory internal limit")
@@ -60,6 +63,7 @@ class PostgresSecurityDirectoryRepository:
         _validate_ids(projection.exceptions)
         table, boundary, parameters = _scope(target)
         columns = {
+            "service_identity": "id, name, status, created_at, updated_at",
             "identity_provider": "id, name, issuer, status, created_at, updated_at",
             "identity_binding": (
                 "id, platform_user_id, identity_provider_id, subject, status, "
@@ -77,6 +81,12 @@ class PostgresSecurityDirectoryRepository:
             f"AND {negation}(id = ANY(%s::uuid[])) ORDER BY id LIMIT %s OFFSET %s"
         )
         arguments = (*parameters, list(projection.exceptions), limit, offset)
+        if target.resource == "service_identity":
+            with platform_connection(self._dsn, row_factory=class_row(ServiceIdentity)) as services:
+                return tuple(
+                    replace(row, status=LifecycleStatus(row.status))
+                    for row in services.execute(statement, arguments).fetchall()
+                )
         if target.resource == "identity_provider":
             with platform_connection(
                 self._dsn, row_factory=class_row(IdentityProvider)
@@ -174,6 +184,8 @@ def _validate_ids(ids: tuple[UUID, ...]) -> None:
 
 
 def _scope(target: DirectoryTarget) -> tuple[str, str, tuple[UUID, ...]]:
+    if target.resource == "service_identity" and target.parent_id is None:
+        return "platform_identity.service_identities", "TRUE", ()
     if target.resource == "identity_provider" and target.parent_id is None:
         return "platform_identity.identity_providers", "TRUE", ()
     if target.resource == "organization" and target.parent_id is None:

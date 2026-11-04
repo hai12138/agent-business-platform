@@ -208,6 +208,7 @@ def create_app(
     agent_runtime_services: AgentRuntimeServices | None = None,
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
+    notification_runtime_enabled: bool = False,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
@@ -608,6 +609,12 @@ def create_app(
         install_workflow_runtime(application, workflow_runtime, access_application)
     if content_live_runtime is not None:
         install_content_live_runtime(application, content_live_runtime, access_application)
+    if type(notification_runtime_enabled) is not bool:
+        raise ValueError("notification activation must be explicit boolean")
+    if notification_runtime_enabled:
+        from .plugin_runtime.composition import install_notifications
+
+        install_notifications(application, os.environ["PLATFORM_DATABASE_URL"], access_application)
     return application
 
 
@@ -663,6 +670,7 @@ def create_production_app(
     model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
+    notification_runtime_enabled: bool = False,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
@@ -684,6 +692,7 @@ def create_production_app(
         model_credential_reveal_enabled=model_credential_reveal_enabled,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         release_management_enabled=release_management_enabled,
+        notification_runtime_enabled=notification_runtime_enabled,
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
@@ -701,6 +710,7 @@ def create_development_app(
     model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
+    notification_runtime_enabled: bool = False,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
@@ -722,6 +732,7 @@ def create_development_app(
         model_credential_reveal_enabled=model_credential_reveal_enabled,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         release_management_enabled=release_management_enabled,
+        notification_runtime_enabled=notification_runtime_enabled,
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
@@ -738,6 +749,7 @@ def _create_authenticated_app(
     model_credential_reveal_enabled: bool = False,
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
+    notification_runtime_enabled: bool = False,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
@@ -767,6 +779,7 @@ def _create_authenticated_app(
         workflow_runtime=workflow_runtime,
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         release_management_enabled=release_management_enabled,
+        notification_runtime_enabled=notification_runtime_enabled,
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
     )

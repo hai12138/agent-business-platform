@@ -11,7 +11,7 @@ import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
@@ -78,6 +78,10 @@ def verify_server_tls(origin: str, certificate: str, private_key: str) -> int:
     raise ValueError("local_tls_verification_incomplete")
 
 
+class _NotificationOptions(TypedDict, total=False):
+    notification_runtime_enabled: bool
+
+
 def configured_server(
     origin: str,
     certificate: str,
@@ -85,6 +89,7 @@ def configured_server(
     *,
     provider_runtime: "ProviderRuntimeConfiguration | None" = None,
     workflow_runtime: "WorkflowRuntimeConfiguration | None" = None,
+    notification_runtime_enabled: bool = False,
     connection_probe_policy: Path | None = None,
     model_execution_policy: Path | None = None,
     credential_master_key_file: Path | None = None,
@@ -92,6 +97,11 @@ def configured_server(
     development_platform_access: bool = False,
     dsh_artifact: "DshArtifactConfiguration | None" = None,
 ) -> uvicorn.Server:
+    if type(notification_runtime_enabled) is not bool:
+        raise ValueError("invalid_notification_runtime_enabled")
+    notification_options: _NotificationOptions = (
+        {"notification_runtime_enabled": True} if notification_runtime_enabled else {}
+    )
     if type(development_platform_access) is not bool:
         raise ValueError("invalid_development_platform_access")
     if model_credential_reveal_enabled and credential_master_key_file is None:
@@ -119,6 +129,7 @@ def configured_server(
             agent_runtime_management_enabled=True,
             provider_runtime=provider_runtime,
             workflow_runtime=workflow_runtime,
+            **notification_options,
             model_credential_reveal_enabled=model_credential_reveal_enabled,
         )
     else:
@@ -127,6 +138,7 @@ def configured_server(
             agent_runtime_management_enabled=True,
             provider_runtime=provider_runtime,
             workflow_runtime=workflow_runtime,
+            **notification_options,
             model_credential_reveal_enabled=model_credential_reveal_enabled,
         )
     if credential_master_key_file is not None:

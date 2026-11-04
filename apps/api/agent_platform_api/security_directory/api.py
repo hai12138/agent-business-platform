@@ -5,7 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
-from agent_platform_api.identity.api import IdentityBindingResponse, IdentityProviderResponse
+from agent_platform_api.identity.api import (
+    IdentityBindingResponse,
+    IdentityProviderResponse,
+    ServiceIdentityResponse,
+)
 from agent_platform_api.organization.api import OrganizationResponse, OrganizationUnitResponse
 
 from .service import SecurityDirectory, Window
@@ -94,6 +98,17 @@ def root_units(
     return DirectoryPage(
         items=[
             OrganizationUnitResponse.model_validate(row, from_attributes=True) for row in page.items
+        ],
+        next_offset=page.next_offset,
+    )
+
+
+@router.get("/service-identities", response_model=DirectoryPage[ServiceIdentityResponse])
+def services(directory: Directory, window: PageWindow) -> DirectoryPage[ServiceIdentityResponse]:
+    page = directory.services(window)
+    return DirectoryPage(
+        items=[
+            ServiceIdentityResponse.model_validate(row, from_attributes=True) for row in page.items
         ],
         next_offset=page.next_offset,
     )

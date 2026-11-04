@@ -7,8 +7,8 @@ import { useAccessGrant } from '../ui/access';
 import { Alert, Button, Card, Checkbox, Field, Input, Modal, Select, Skeleton, Table } from '../ui/components';
 import { useRuntimeRead } from './RuntimeInteraction';
 
-const resourceLabel = (resource: string) => ({ business_capability: '业务能力', business_resource: '业务实例', human_task: '人工任务' }[resource] ?? adminResource(resource));
-const actionLabel = (action: string) => ({ query: '查询', action: '操作', execute: '执行', claim: '认领', submit: '提交', complete: '完成', transfer: '转交' }[action] ?? adminAction(action));
+const resourceLabel = (resource: string) => ({ business_capability: '业务能力', business_resource: '业务实例', human_task: '人工任务', plugin_runtime: '自动化执行', notification_intent: '站内通知' }[resource] ?? adminResource(resource));
+const actionLabel = (action: string) => ({ query: '查询', action: '操作', execute: '执行', claim: '认领', submit: '提交', complete: '完成', transfer: '转交', activate: '启用', suspend: '暂停', resume: '恢复', reconcile: '消费事件' }[action] ?? adminAction(action));
 
 function PolicyTable({ rules, caption, retained }: { rules: PolicyInput[]; caption: string; retained?: number }) {
   return <Table caption={caption} rows={rules.map((rule, index) => ({ ...rule, index }))} rowKey={row => String(row.index)} columns={[
@@ -147,7 +147,7 @@ export function BusinessRoleCapabilityGrant({ role, onClose, onSaved }: { role: 
   const resources = [...new Set(choices.map(choice => choice.resourceType))];
   const actions = choices.filter(choice => choice.resourceType === resourceType);
   const scopes = actions.find(choice => choice.action === action)?.scopes ?? [];
-  const exactLabel = resourceType === 'business_capability' ? '业务能力 ID' : resourceType === 'human_task' ? '人工任务 ID' : '业务实例 ID';
+  const exactLabel = resourceType === 'business_capability' ? '业务能力 ID' : resourceType === 'human_task' ? '人工任务 ID' : resourceType === 'plugin_runtime' ? '工作流部署 ID' : resourceType === 'notification_intent' ? '通知 ID' : '业务实例 ID';
   const close = () => { if (!running.current) onClose(); };
   if (generation !== identity.current.generation || role.id !== identity.current.roleId) {
     return <Modal open title="业务权限" onClose={onClose}><Alert>登录身份或角色已改变，原有输入和结果已隔离。请关闭后重新读取。</Alert></Modal>;

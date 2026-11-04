@@ -21,7 +21,9 @@ from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 
 DIRECTORY_EXCEPTION_LIMIT = 10_000
-Resource = Literal["identity_provider", "identity_binding", "organization", "organization_unit"]
+Resource = Literal[
+    "identity_provider", "identity_binding", "organization", "organization_unit", "service_identity"
+]
 
 
 def _utcnow() -> datetime:
@@ -36,6 +38,7 @@ class DirectoryTarget:
     def __post_init__(self) -> None:
         if self.resource not in (
             "identity_provider",
+            "service_identity",
             "identity_binding",
             "organization",
             "organization_unit",
@@ -126,7 +129,9 @@ class DirectoryProjection:
             access.environment,
             administrative_lifecycle=True,
         )
-        if target.resource == "identity_binding":
+        if target.resource == "service_identity":
+            expected = replace(expected, owner=Subject(identity, SubjectKind.SERVICE))
+        elif target.resource == "identity_binding":
             assert target.parent_id is not None
             expected = replace(expected, owner=Subject(target.parent_id, SubjectKind.HUMAN))
         elif target.resource in ("organization", "organization_unit"):

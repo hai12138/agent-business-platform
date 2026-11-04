@@ -126,3 +126,9 @@ it.each(['generation','cleanup'] as const)('discards synchronous failures after 
  const cleanups=h.effects.map(effect=>effect());if(change==='generation')h.generation++;else cleanups.forEach(cleanup=>cleanup?.());
  await settle();expect(component(source).detail.state).toBe('loading');
 });
+
+it('directs a published notification manifest to explicit deployment activation',()=>{
+ const value={...publication,disabled:false,configuration:{...publication.configuration,mechanism:'notification' as const,timer_semantics:'none' as const}};
+ const markup=html({tab:'version',published:{state:'ready',value}});
+ expect(markup).toContain('在业务版本的测试部署中启用通知');expect(markup).not.toContain('执行仍被阻断');expect(markup).not.toContain('通知已启用');
+});

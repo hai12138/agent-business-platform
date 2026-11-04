@@ -675,6 +675,14 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     # CR-S6-C5-003: authenticate closed Channel routes; ChannelService owns current
     # Human permissions and resource facts under the same security transaction latch.
+    from agent_platform_api.plugin_runtime.api import is_notification_route
+
+    if method == "GET" and re.fullmatch(
+        r"/v1/(?:plugin-manifest|notification-channel)-creation-receipts/[^/]+", path
+    ):
+        return _Route(None)
+    if is_notification_route(method, path):
+        return _Route(None)  # Current activation/recipient authority is owned by the service.
     if method in ("GET", "POST") and path == "/v1/notification-channels":
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/notification-channels/[^/]+", path):

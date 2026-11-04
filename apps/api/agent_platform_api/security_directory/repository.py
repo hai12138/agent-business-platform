@@ -1,7 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from agent_platform_api.identity.domain import IdentityBinding, IdentityProvider
+from agent_platform_api.identity.domain import IdentityBinding, IdentityProvider, ServiceIdentity
 from agent_platform_api.organization.domain import Organization, OrganizationUnit
 
 from .projection import DirectoryTarget, IdProjection
@@ -16,7 +16,9 @@ class SecurityDirectoryRepository(Protocol):
 
     def read_page(
         self, target: DirectoryTarget, projection: IdProjection, limit: int, offset: int
-    ) -> tuple[IdentityProvider | IdentityBinding | Organization | OrganizationUnit, ...]: ...
+    ) -> tuple[
+        IdentityProvider | IdentityBinding | Organization | OrganizationUnit | ServiceIdentity, ...
+    ]: ...
 
     def providers(self, limit: int, offset: int) -> tuple[IdentityProvider, ...]: ...
 

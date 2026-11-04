@@ -3,7 +3,7 @@ from typing import cast
 from uuid import UUID
 
 from agent_platform_api.authorization.application import AccessApplication, Operation
-from agent_platform_api.identity.domain import IdentityBinding, IdentityProvider
+from agent_platform_api.identity.domain import IdentityBinding, IdentityProvider, ServiceIdentity
 from agent_platform_api.organization.domain import Organization, OrganizationUnit
 
 from .projection import DirectoryProjection, DirectoryTarget
@@ -28,7 +28,9 @@ class Page[T]:
     next_offset: int | None
 
 
-DirectoryRow = IdentityProvider | IdentityBinding | Organization | OrganizationUnit
+DirectoryRow = (
+    IdentityProvider | IdentityBinding | Organization | OrganizationUnit | ServiceIdentity
+)
 
 
 class SecurityDirectory:
@@ -36,6 +38,9 @@ class SecurityDirectory:
 
     def __init__(self, access: AccessApplication, repository: SecurityDirectoryRepository) -> None:
         self.access, self.repository = access, repository
+
+    def services(self, window: Window) -> Page[ServiceIdentity]:
+        return cast(Page[ServiceIdentity], self._page(DirectoryTarget("service_identity"), window))
 
     def providers(self, window: Window) -> Page[IdentityProvider]:
         return cast(

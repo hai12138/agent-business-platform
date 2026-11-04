@@ -10,7 +10,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
-from agent_platform_api.runtime.admission import DispatchAdmission
+from agent_platform_api.runtime.admission import DispatchAdmission, PluginRuntimeAdmission
 from agent_platform_api.runtime.domain import BusinessStart, CommandReceipt, RuntimeConflict
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.task_action_service import TaskActionService
@@ -31,6 +31,8 @@ class BusinessCapabilityActions:
         publications: BusinessPublicationService,
         tasks: TaskActionService,
         authorization: BusinessCapabilityAuthorization,
+        *,
+        plugin_admission: PluginRuntimeAdmission | None = None,
     ) -> None:
         self.repository, self.publications, self.tasks, self.authorization = (
             repository,
@@ -39,6 +41,7 @@ class BusinessCapabilityActions:
             authorization,
         )
         self.runtime = tasks.human.runtime
+        self.plugin_admission = plugin_admission
 
     def enqueue_test(
         self,
@@ -66,7 +69,9 @@ class BusinessCapabilityActions:
             # Namespace internal S3 idempotency without allowing clients to nominate a command ID.
             key = "bc-test:" + snapshot_hash({"key": request.idempotency_key})
             if isinstance(request, StartActionInput):
-                command = RuntimeService(self.runtime, self.tasks.human.versions).start(
+                command = RuntimeService(
+                    self.runtime, self.tasks.human.versions, plugin_admission=self.plugin_admission
+                ).start(
                     BusinessStart(
                         deployment_id=request.deployment_id,
                         source="admin_test",

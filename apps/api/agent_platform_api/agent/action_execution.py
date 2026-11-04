@@ -12,7 +12,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
-from agent_platform_api.runtime.admission import DispatchAdmission
+from agent_platform_api.runtime.admission import DispatchAdmission, PluginRuntimeAdmission
 from agent_platform_api.runtime.domain import BusinessStart, CommandReceipt
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.tasks import TaskActionRequest
@@ -42,9 +42,11 @@ class ConversationActionExecution:
         confirmations: ConversationActions,
         *,
         test_admission: ActionTestAdmission | None = None,
+        plugin_admission: PluginRuntimeAdmission | None = None,
     ) -> None:
         self.repository, self.confirmations = repository, confirmations
         self.test_admission = test_admission
+        self.plugin_admission = plugin_admission
         self.projections = confirmations.projections
         self.runtime = self.projections.queries.human.runtime
         # Trusted graph wiring only; the same current-authority boundary serves recovery.
@@ -104,7 +106,9 @@ class ConversationActionExecution:
                     )
                     if isinstance(offer.request, StartActionPreparation):
                         command = RuntimeService(
-                            self.runtime, self.projections.queries.human.versions
+                            self.runtime,
+                            self.projections.queries.human.versions,
+                            plugin_admission=self.plugin_admission,
                         ).start_from_conversation(
                             BusinessStart(
                                 deployment_id=offer.request.target.deployment_id,

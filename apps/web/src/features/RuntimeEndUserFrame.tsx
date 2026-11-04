@@ -4,6 +4,7 @@ import { ContentLayout, Input } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
 import { agentWorkHref, globalWorkHref } from '../ui/runtime-navigation';
 import './user-side.css';
+import {NotificationBell} from './LocalNotifications';
 
 /** Formal user chrome with explicit current API read models, never a preview actor lookup. */
 export function RuntimeEndUserFrame({ children, title, subjectId, subjectLabel, agentId, mobile = false, recent = [], backHref }: {
@@ -20,7 +21,7 @@ export function RuntimeEndUserFrame({ children, title, subjectId, subjectLabel, 
       <form className="user-global-search" onSubmit={event => { event.preventDefault(); navigate(portalHref + '?search=' + encodeURIComponent(search)); }}>
         <img src="/assets/search.svg" alt="" /><Input aria-label="搜索智能体与我的工作" placeholder="搜索智能体与我的工作…" value={search} onChange={event => setSearch(event.target.value)} />
       </form>
-      <div className="user-topbar-account"><Link href={workHref + (mobile ? '&' : '?') + 'view=tasks'} aria-label="我的待办通知"><img src="/assets/bell.svg" alt="" /></Link>
+      <div className="user-topbar-account"><NotificationBell/>
         <img className="user-photo" src="/assets/avatar.png" alt="" /><div className="runtime-account"><strong title={subjectId}>{subjectId ? subjectLabel ?? accountName(subjectId, new Map()) : '身份核验中'}</strong><small>平台用户{subjectId && ' · ' + subjectId.slice(0, 8)}</small></div>
       </div>
     </header>

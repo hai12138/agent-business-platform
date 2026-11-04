@@ -1,15 +1,28 @@
 # Project Status
 
+## Current-local L05 notification execution — 2026-11-05
+
+**PASS_WITH_LIMITATIONS for the local task-completion notification slice; L05 remains in progress.**
+The same work-order Business r27 has an explicit published-plugin/channel binding and TEST activation.
+Two new applicant/handler work orders completed: normal inbox delivery, lost read-response recovery,
+pause while the workflow completes, current API restart retaining pause, resume of the original event,
+and lost resume-response recovery. Real-event duplicate consumption produced no duplicate intent.
+Existing versions and the original completed work order remain unchanged; no provider cost occurred.
+
+Selected Web 184 tests and API 21 tests pass; current rollback-only PostgreSQL checks pass 5 with one
+installed-schema down check skipped. Types/lint/build pass; large bundle warning remains. New-page
+Human visual is pending because system window capture is unavailable. Calendar, SLA and triggers,
+full regression, external sends and PROD are not claimed. See [L05](tasks/LOCAL-SYSTEM-L05-20261104.md).
+
 ## Current-local L04 knowledge sources — 2026-11-04
 
-**IN_PROGRESS.** Normal FAQ upload, original-byte preview and explicit processing-generation
-selection now work in the current service, including original receipt recovery after dropped
-responses. Three sources are retained at one test knowledge r4; one exact processing generation
-was captured with no model call or schema change. Original published knowledge r3 is preserved.
-PDF/DOCX originals and attributed text preview are also loaded after backup/rollback checks;
-230 retained table digests were unchanged at installation. Reusable rc2 processing, web sources,
-online Agent retrieval and node evidence are still
-being implemented. See [L04 evidence](tasks/LOCAL-SYSTEM-L04-20261104.md).
+**IN_PROGRESS; source-page Human visual approved.** File/FAQ/web originals, PDF/DOCX text preview,
+processing configuration and original receipt recovery are loaded in the current service. The normal
+multi-source knowledge has six sources at r7. Reusable rc2 processing and Agent online retrieval code
+are connected; actual multi-source processing and Agent verification await the separate paid batch.
+Explicit node knowledge reads passed on retained r26 under the handler account. Original published
+knowledge r3 remains preserved. See [L04 evidence](tasks/LOCAL-SYSTEM-L04-20261104.md).
+
 
 
 ## Current-local L03 model execution — 2026-11-04
