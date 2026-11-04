@@ -320,3 +320,33 @@ Four current-database rollback cases pass for real File/receipt/origin storage, 
 changed-URL conflict, post-fetch authority change and empty-page rejection. No facts remain from
 those tests. Static parser/transport checks and affected Web cases pass; final scoped checks and
 same-service load/browser verification continue.
+
+Web checkpoint `f2c8ca1` was backed up and loaded into the current service. The one-table HTML
+increment passed up/down reversal, readable archive validation and preservation of all 240 prior
+table digests. Browser verification found two actual failures: the read-only GET incorrectly used
+an external-write transaction guard, then localhost selected an unavailable IPv6 listener before
+IPv4. The GET now respects the authenticated request transaction and falls back among resolved
+addresses only before sending its single HTTP request. Current authority checks still surround
+capture; provider/write dispatch guards are unchanged. Twenty affected parser/transport cases,
+scoped typing and lint pass. An additional attempted source resolved to the SPA because the current
+Vite configuration has publicDir disabled; its empty text was correctly rejected without saving.
+The same test URL was then served from the current Vite root, without changing server configuration.
+
+Actual successful capture of the static current-local webpage retained 626 response bytes, File
+`f1c81bf2-1857-4f3e-b66e-0de5a582824a`, digest
+`b0869e74f250170e16f27b7d03490a42364d0db163e414f2122dfc13a2898088`.
+The response includes Vite's development script insertion, so its byte digest differs from the
+375-byte authored fixture. The retained HTML projection excludes scripts/head and reproduces the
+three visible text paragraphs exactly. The success response was deliberately lost, original File
+receipt recovery passed, and after a page reload explicit association produced the same knowledge
+asset r7 with six sources. SQL confirms one capture and the exact original bytes/digest; the prior
+failed attempts left no Files/origins. Original knowledge and completed work orders remain untouched.
+
+The first fault injection ran in Apple Events' isolated JavaScript world and did not intercept the
+page fetch; it is not counted. The corrected main-page instrumentation observed HTTP 201 and dropped
+one successful response. Recovery used GET and association did not repeat capture. The 390px original
+preview shows URL/time and all three paragraphs without page/dialog horizontal overflow. Native
+window screenshot capture currently fails, so this new webpage/processing visual review remains
+unconfirmed; the user's four earlier L04 visual approvals are preserved. No paid processing,
+publication, Agent online retrieval or node evidence is claimed yet. The pending L04 fee batch,
+normal index execution, normal/legacy status integration and remaining L04 work continue.

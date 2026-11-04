@@ -16,10 +16,7 @@ from pydantic import Field, model_validator
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.events.context import event_context
-from agent_platform_api.persistence.connection import (
-    platform_connection,
-    require_standalone_dispatch,
-)
+from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
 from .domain import Command, CommandReceipt, ContentError, FileRecord, Upload, digest
@@ -78,7 +75,9 @@ class WebSourceTransport:
         self.context = context or ssl.create_default_context()
 
     def fetch(self, url: str, maximum: int) -> bytes:
-        require_standalone_dispatch()
+        # The authenticated HTTP boundary owns the current-authority transaction.
+        # This bounded, credential-free GET reads a source; it is not a provider
+        # dispatch or an external write and needs no dispatch-claim transaction.
         parsed = urlsplit(web_url(url))
         host = parsed.hostname
         assert host is not None
@@ -92,10 +91,18 @@ class WebSourceTransport:
             )
             if not addresses:
                 raise OSError
-            family, kind, protocol, _, address = addresses[0]
-            raw = socket.socket(family, kind, protocol)
-            deadline.track(raw)
-            raw.connect(address)
+            for family, kind, protocol, _, address in addresses:
+                raw = socket.socket(family, kind, protocol)
+                deadline.track(raw)
+                try:
+                    raw.connect(address)
+                    break
+                except OSError:
+                    raw.close()
+                    deadline.remaining()
+            else:
+                raise OSError("web_source_connection_unavailable")
+            # Address fallback happens only before any HTTP request is sent.
             if parsed.scheme == "https":
                 secured = self.context.wrap_socket(
                     raw, server_hostname=host, do_handshake_on_connect=False

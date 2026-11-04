@@ -105,6 +105,32 @@ def test_transport_single_get_without_credentials_subresources_or_redirects(tran
     transport.deadline.close.assert_called_once()
 
 
+def test_readonly_capture_can_use_the_authenticated_request_transaction(transport):
+    from agent_platform_api.persistence.connection import _active
+
+    token = _active.set(("synthetic-authenticated-request", Mock()))
+    try:
+        assert transport.service.fetch("http://localhost:19443/page", 100)
+    finally:
+        _active.reset(token)
+    assert transport.connection.request.call_count == 1
+
+
+def test_address_fallback_precedes_the_only_http_get(transport, monkeypatch):
+    import agent_platform_api.content.web_capture as module
+
+    refused = Mock()
+    refused.connect.side_effect = ConnectionRefusedError()
+    monkeypatch.setattr(module.socket, "getaddrinfo", lambda *args, **kw: [
+        (10, 1, 6, "", ("::1", 19443, 0, 0)),
+        (2, 1, 6, "", ("localhost", 19443)),
+    ])
+    monkeypatch.setattr(module.socket, "socket", Mock(side_effect=[refused, transport.sock]))
+    assert transport.service.fetch("http://localhost:19443/page", 100)
+    refused.close.assert_called_once()
+    assert transport.connection.request.call_count == 1
+
+
 @pytest.mark.parametrize("failure", ["redirect", "oversize", "encoding", "type", "gzip", "lost"])
 def test_transport_failure_never_saves_partial_or_redirected_page(transport, failure):
     if failure == "redirect":
