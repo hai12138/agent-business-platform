@@ -292,3 +292,31 @@ shown or committed. The finite new fee batch is separately prepared in
 [L04 paid execution](LOCAL-SYSTEM-L04-PAID-EXECUTION-20261104.md); L03's exhausted budget is not reused.
 After source review/build, the current service will receive backup/install/reload and browser checks.
 Agent online retrieval, explicit node evidence and web capture remain part of unfinished L04.
+
+## Normal execution loaded in the current service
+
+Checkpoint `0f2ba0a` and its preceding normal-execution commits are now loaded through the existing
+closed launcher. A fresh readable custom backup, up/down transaction reversal, and the actual
+10-table installation preserved all 230 prior table digests. API, proxied Web health, Keycloak and
+both existing local knowledge listeners passed health/TLS verification. The candidate credential
+server and original provider facts/counts are unchanged. No provider call or budget was created.
+The first private preparation used the system Python and rejected Python 3.12 syntax before any
+service change; the pinned actual service Python prepared and loaded the same source successfully.
+
+The normal provider instance was explicitly registered using the existing rc2 public API and its
+new opaque platform-broker identity. Exact instance/model readback passed; provider verification
+remains `unknown`, with no supplier call. The same service/ports and old instance/data remain.
+Browser capture selected the current r6 five-source generation and read the real model/rate budget
+offer. No budget save or process dispatch has been performed; the L04 paid batch remains pending.
+
+## Web source increment (in implementation)
+
+`contracts/content-web-source.v1.md` adds explicit static page capture, retained original HTML and
+URL/time provenance, attributed text paragraphs, normal File receipt recovery and explicit source
+association. The existing current-local execution scope covers this addition. No user-specific
+resource ID, credential or localhost test fixture is added to product code. One additive provenance
+table/constraint increment is prepared; no actual installation or browser capture is claimed yet.
+Four current-database rollback cases pass for real File/receipt/origin storage, original-key recovery,
+changed-URL conflict, post-fetch authority change and empty-page rejection. No facts remain from
+those tests. Static parser/transport checks and affected Web cases pass; final scoped checks and
+same-service load/browser verification continue.

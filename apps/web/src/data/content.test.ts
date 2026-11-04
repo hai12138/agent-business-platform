@@ -176,3 +176,33 @@ describe('binary source text projection',()=>{
   expect(request.mock.calls[1]).toEqual(['/files/'+id+'/text','GET',undefined]);
  });
 });
+
+describe('normal web source capture',()=>{
+ it('recovers the original captured File then associates it without another capture',async()=>{
+  const values=new Map<string,string>(),storage={getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>{values.set(k,v);},removeItem:(k:string)=>{values.delete(k);}};
+  const fileId='a6600000-0000-4000-8000-000000000003';let key='',captures=0;
+  const accepted=(operation:string,k:string,resource:string)=>({idempotency_key:k,operation,resource_id:resource,target_id:resource,accepted_revision:operation==='file.create'?null:2,event_id:id,created_at:'now'});
+  const request=vi.fn(async(path:string,method?:string,body?:unknown):Promise<unknown>=>{
+   if(path==='/access/session')return {subject_id:id,subject_type:'human'};
+   if(path==='/knowledge-assets/'+id&&method!=='PUT')return asset;
+   if(path==='/web-source-captures'){captures++;expect(body).toMatchObject({url:'https://localhost:19443/source.html',name:'网页说明',environment:'TEST'});key=(body as {idempotency_key:string}).idempotency_key;throw new DataError('network','lost capture reply');}
+   if(path.startsWith('/content-command-receipts/'))return accepted('file.create',key,fileId);
+   if(path==='/files/'+fileId)return {id:fileId,owner_id:id,name:'网页说明',media_type:'text/html',byte_length:20,sha256:'a'.repeat(64),disabled:false};
+   if(method==='PUT'){expect(body).toMatchObject({sources:[{file_id:fileId,label:'网页说明'}]});return accepted('knowledge_asset.update',(body as {idempotency_key:string}).idempotency_key,id);}
+   throw Error('unexpected request');
+  });
+  await expect(new ContentClient({request},new MemoryAccessToken(),storage).captureWebSource('https://localhost:19443/source.html','网页说明',id)).rejects.toThrow('lost capture reply');
+  const restored=new ContentClient({request},new MemoryAccessToken(),storage);await restored.recover();await restored.associateUploaded();expect(captures).toBe(1);expect(restored.hasUpload()).toBe(false);expect(values.size).toBe(0);
+ });
+ it.each(['javascript:alert(1)','https://u:p@localhost:19443/page','https://localhost:19443/#fragment'])('rejects invalid capture URL before a write: %s',async url=>{
+  const request=vi.fn();await expect(new ContentClient({request}).captureWebSource(url,'网页',id)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+ });
+ it('reads HTML projection and its exact capture origin without rendering HTML',async()=>{
+  const text='报修完成后关闭工单。',bytes=new TextEncoder().encode(text),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  const file={id,owner_id:id,name:'网页',media_type:'text/html',byte_length:100,sha256:'a'.repeat(64),disabled:false},source={id,file_id:id,sha256:file.sha256,label:file.name,position:0};
+  const origin={file_id:id,url:'https://localhost:19443/page',captured_at:'2026-11-04T00:00:00Z',response_status:200,media_type:'text/html',encoding:'utf-8'};
+  const projection={file_id:id,source_sha256:file.sha256,profile:'platform-html-text/1',text,text_sha256:hash,byte_length:bytes.length,locations:[{kind:'paragraph',number:1,start:0,end:bytes.length}],original_bytes:false};
+  const request=vi.fn().mockResolvedValueOnce(file).mockResolvedValueOnce(projection).mockResolvedValueOnce(origin);
+  expect(await new ContentClient({request}).sourceText(source)).toMatchObject({text,derived:true,origin});expect(request).toHaveBeenLastCalledWith('/files/'+id+'/web-origin','GET',undefined);
+ });
+});

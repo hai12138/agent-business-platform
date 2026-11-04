@@ -31,6 +31,7 @@ from .domain import (
 from .extraction import DocumentText, extract_document
 from .ragflow_index import RagflowIndexService
 from .service import ContentService
+from .web_capture import CaptureWebSource, WebCaptureService, WebOrigin
 
 
 class ContentRoute(APIRoute):
@@ -105,6 +106,32 @@ class PublishKnowledge(BaseModel):
 Service = Annotated[ContentService, Depends(get_service)]
 Index = Annotated[RagflowIndexService, Depends(get_index)]
 Actor = Annotated[Subject, Depends(get_subject)]
+
+
+def get_web_capture(request: Request) -> WebCaptureService:
+    get_access(request)
+    service = getattr(request.app.state, "web_capture_service", None)
+    if not isinstance(service, WebCaptureService):
+        raise HTTPException(503, "web capture is not configured")
+    return service
+
+
+@router.post("/v1/web-source-captures", response_model=CommandReceipt, status_code=201)
+def capture_web(
+    body: CaptureWebSource,
+    service: Annotated[WebCaptureService, Depends(get_web_capture)],
+    actor: Actor,
+) -> CommandReceipt:
+    return service.capture(body, actor, uuid4())
+
+
+@router.get("/v1/files/{identity}/web-origin", response_model=WebOrigin)
+def web_origin(
+    identity: UUID, service: Annotated[WebCaptureService, Depends(get_web_capture)], actor: Actor,
+    response: Response,
+) -> WebOrigin:
+    response.headers["Cache-Control"] = "no-store"
+    return service.origin(identity, actor, uuid4())
 
 
 @router.get("/v1/content-capabilities", response_model=Capabilities)

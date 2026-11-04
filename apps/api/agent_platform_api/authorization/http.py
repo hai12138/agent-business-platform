@@ -613,9 +613,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     # environment/resource grants and every selected File under the same security latch.
     if method == "GET" and path == "/v1/content-capabilities":
         return _Route(None)
-    if method == "POST" and path == "/v1/files":
+    if method == "POST" and path in ("/v1/files", "/v1/web-source-captures"):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/files/[^/]+(?:/(?:content|text))?", path):
+    if method == "GET" and re.fullmatch(r"/v1/files/[^/]+(?:/(?:content|text|web-origin))?", path):
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/files/[^/]+/disable", path):
         return _Route(None)

@@ -28,6 +28,7 @@ from .execution_retrieval import NormalKnowledgeRetrieval
 from .execution_service import NormalKnowledgeService
 from .execution_worker import NormalKnowledgeWorker
 from .live_runtime import ContentLiveRuntime
+from .web_capture import WebCaptureService, WebSourceTransport
 
 
 class CombinedKnowledgeBroker:
@@ -129,4 +130,7 @@ def install_normal_knowledge_execution(
     state.knowledge_execution_service = service
     state.knowledge_execution_publications = publications
     state.knowledge_execution_runtime = runtime
+    state.web_capture_service = WebCaptureService(
+        configurations.content, WebSourceTransport(configuration.tls_context).fetch
+    )
     return runtime

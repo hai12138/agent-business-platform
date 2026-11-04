@@ -33,7 +33,7 @@ class DocumentText(Definition):
 
     file_id: UUID
     source_sha256: str
-    profile: Literal["platform-document-text/1;pypdf=6.21.4"] = PROFILE
+    profile: Literal["platform-document-text/1;pypdf=6.21.4", "platform-html-text/1"] = PROFILE
     text: str
     text_sha256: str
     byte_length: int
@@ -111,6 +111,10 @@ def extract_document(file: FileRecord, data: bytes) -> DocumentText:
         parts = _pdf(data)
     elif file.media_type == DOCX:
         parts = _docx(data)
+    elif file.media_type == "text/html":
+        from .html_text import html_parts
+
+        parts = html_parts(data)
     elif not binary:
         try:
             parts = [(data.decode("utf-8", errors="strict"), "original", 1)]
@@ -139,4 +143,5 @@ def extract_document(file: FileRecord, data: bytes) -> DocumentText:
     return DocumentText(
         file_id=file.id, source_sha256=file.sha256, text=text, text_sha256=sha256(raw).hexdigest(),
         byte_length=len(raw), locations=tuple(locations), original_bytes=not binary,
+        profile="platform-html-text/1" if file.media_type == "text/html" else PROFILE,
     )

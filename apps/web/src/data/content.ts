@@ -6,6 +6,7 @@ export interface ContentCapabilities {media_types:string[];file_max_bytes:number
 export interface ContentSource {id:string;file_id:string;sha256:string;label:string;position:number}
 export interface KnowledgeModelPin {id:string;revision:number}
 export interface ContentAsset {id:string;owner_id:string;environment:'TEST'|'PROD';revision:number;selected_revision:number;name:string;description:string;sources:ContentSource[];disabled:boolean;created_at:string;actor_id:string;trace_id:string;reason:string;embedding_model?:KnowledgeModelPin|null;reranker_model?:KnowledgeModelPin|null;published:false;runtime_eligible:false}
+export interface WebSourceOrigin {file_id:string;url:string;captured_at:string;response_status:200;media_type:'text/html';encoding:'utf-8'}
 export interface ContentFile {id:string;owner_id:string;environment:'TEST'|'PROD';name:string;media_type:string;byte_length:number;sha256:string;disabled:boolean;created_at:string;trace_id:string}
 export interface ContentIntent {id:string;state:'blocked';state_revision:1;attempt:0;blockers:string[];current:boolean;current_revision:number;created_at:string;published:false;runtime_eligible:false;generation:{id:string;asset_id:string;revision:number;sources:ContentSource[];input_digest:string;adapter_profile:'ragflow0272.pending_admission.v1';engine_source_commit:string;engine_image_digest:string;processing_configuration:'unconfigured';model_configuration:'unconfigured';created_at:string}}
 export type ContentOperation='file.create'|'file.disable'|'knowledge_asset.create'|'knowledge_asset.update'|'knowledge_asset.ingest'|'knowledge_asset.disable';
@@ -40,17 +41,19 @@ export class ContentClient {
   async page(offset=0):Promise<{items:ContentAsset[];next_offset:number|null}>{const row=object(await this.read('/knowledge-assets?limit=50&offset='+offset));if(!Array.isArray(row.items)||row.items.length>50||row.next_offset!==null&&positive(row.next_offset)<=offset)throw invalid();return {items:row.items.map(asset),next_offset:row.next_offset as number|null};}
   async asset(id:string,revision?:number){const row=asset(await this.read('/knowledge-assets/'+platformId(id)+(revision?'/revisions/'+positive(revision):'')));if(row.id!==id||revision&&row.selected_revision!==revision)throw invalid();return row;}
   async file(id:string):Promise<ContentFile>{const row=object(await this.read('/files/'+platformId(id)));if(row.id!==id||typeof row.disabled!=='boolean'||typeof row.name!=='string'||typeof row.media_type!=='string'||typeof row.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(row.sha256))throw invalid();positive(row.byte_length);platformId(row.owner_id);return row as unknown as ContentFile;}
-  async sourceText(source:ContentSource):Promise<{file:ContentFile;text:string;locations?:{kind:string;number:number;start:number;end:number}[];derived?:boolean}>{
+  async sourceText(source:ContentSource):Promise<{file:ContentFile;text:string;locations?:{kind:string;number:number;start:number;end:number}[];derived?:boolean;origin?:WebSourceOrigin}>{
     const session=this.token.snapshot(),file=await this.file(source.file_id);
     if(file.disabled||file.sha256!==source.sha256||file.byte_length>2097152)throw invalid();
     if(!['text/plain','text/markdown'].includes(file.media_type)){
       const row=object(await this.read('/files/'+platformId(file.id)+'/text'));
-      if(row.file_id!==file.id||row.source_sha256!==source.sha256||row.profile!=='platform-document-text/1;pypdf=6.21.4'||row.original_bytes!==false||typeof row.text!=='string'||!Array.isArray(row.locations)||row.locations.length>10000)throw invalid();
+      if(row.file_id!==file.id||row.source_sha256!==source.sha256||row.profile!==(file.media_type==='text/html'?'platform-html-text/1':'platform-document-text/1;pypdf=6.21.4')||row.original_bytes!==false||typeof row.text!=='string'||!Array.isArray(row.locations)||row.locations.length>10000)throw invalid();
       const raw=new TextEncoder().encode(row.text),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
       if(raw.length!==row.byte_length||raw.length>2097152||digest!==row.text_sha256)throw invalid();
       let end=0;const locations=row.locations.map(value=>{const item=object(value);if(!['page','paragraph'].includes(String(item.kind))||!Number.isSafeInteger(item.number)||Number(item.number)<1||!Number.isSafeInteger(item.start)||!Number.isSafeInteger(item.end)||Number(item.start)<end||Number(item.end)<Number(item.start)||Number(item.end)>raw.length)throw invalid();end=Number(item.end);return item as unknown as {kind:string;number:number;start:number;end:number};});
       if(!this.token.checkAvailability()||this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
-      return {file,text:row.text,locations,derived:true};
+      let origin:WebSourceOrigin|undefined;if(file.media_type==='text/html'){const value=object(await this.read('/files/'+file.id+'/web-origin'));if(value.file_id!==file.id||typeof value.url!=='string'||!/^https?:\/\//.test(value.url)||typeof value.captured_at!=='string'||value.response_status!==200||value.media_type!=='text/html'||value.encoding!=='utf-8')throw invalid();origin=value as unknown as WebSourceOrigin;}
+      if(!this.token.checkAvailability()||this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
+      return {file,text:row.text,locations,derived:true,...(origin?{origin}:{})};
     }
     const body=await this.transport.request('/files/'+platformId(file.id)+'/content','GET',undefined,'blob');
     if(!(body instanceof Blob)||body.size!==file.byte_length)throw invalid();
@@ -75,7 +78,8 @@ export class ContentClient {
   }
   private clear(){this.pendingWrite=null;if(this.storage?.removeItem)this.storage.removeItem(KEY);else this.storage?.setItem(KEY,'');}
   private async actor(){const session=object(await this.read('/access/session'));if(session.subject_type!=='human')throw new DataError('permission','内容操作需要当前人员');return platformId(session.subject_id);}
-  async command(operation:ContentOperation,id:string|null,body:object,key:string=crypto.randomUUID()):Promise<ContentReceipt>{
+  async command(operation:ContentOperation,id:string|null,body:object,key:string=crypto.randomUUID()):Promise<ContentReceipt>{return this.write(operation,id,body,key);}
+  private async write(operation:ContentOperation,id:string|null,body:object,key:string,web=false):Promise<ContentReceipt>{
     if(this.pendingWrite)throw new DataError('conflict','先核实上一条未知写入，不能直接重试');
     const saved=this.sourceUpload;
     if(saved&&!(operation==='file.create'&&saved.file_id===null)&&!(operation==='knowledge_asset.update'&&id===saved.asset_id&&key===saved.association_key))throw new DataError('conflict','先完成已保存文件的关联核实，不能重复上传或覆盖恢复状态');
@@ -84,7 +88,7 @@ export class ContentClient {
     if(saved&&actor!==saved.actor){this.rememberUpload(null);throw new DataError('permission','当前会话不是文件上传的发起者');}
     const pending={actor,key:platformId(key),operation,scope};this.pendingWrite=pending;
     try{this.storage?.setItem(KEY,JSON.stringify(pending));}catch{this.pendingWrite=null;throw new DataError('validation','无法保留命令核实标识，未发送写入');}
-    const path=operation==='file.create'?'/files':operation==='knowledge_asset.create'?'/knowledge-assets':operation==='file.disable'?'/files/'+scope+'/disable':'/knowledge-assets/'+scope+(operation.endsWith('.update')?'':operation.endsWith('.ingest')?'/ingestions':'/disable');
+    const path=operation==='file.create'?(web?'/web-source-captures':'/files'):operation==='knowledge_asset.create'?'/knowledge-assets':operation==='file.disable'?'/files/'+scope+'/disable':'/knowledge-assets/'+scope+(operation.endsWith('.update')?'':operation.endsWith('.ingest')?'/ingestions':'/disable');
     try{const result=receipt(await this.read(path,operation.endsWith('.update')?'PUT':'POST',{...body,idempotency_key:key}));if(result.operation!==operation||result.idempotency_key!==key||scope!==INSTALLATION&&result.resource_id!==scope)throw invalid();this.accepted(result);this.clear();return result;}
     catch(error){if(this.pendingWrite===pending&&error instanceof HttpResponseError&&error.status<500)this.clear();throw error;}
   }
@@ -95,7 +99,12 @@ export class ContentClient {
     try{const result=receipt(await this.read('/content-command-receipts/'+p.key+'?operation='+p.operation+'&scope_id='+p.scope));if(this.pendingWrite!==p||this.token.snapshot()!==generation)throw new DataError('permission','会话或待核实命令已变化');if(result.idempotency_key!==p.key||result.operation!==p.operation||p.scope!==INSTALLATION&&result.resource_id!==p.scope)throw invalid();this.accepted(result);this.clear();return result;}
     catch(error){if(this.pendingWrite===p&&this.token.snapshot()===generation&&error instanceof HttpResponseError&&error.status===404){if(this.sourceUpload){if(p.operation==='file.create')this.rememberUpload(null);else if(p.key===this.sourceUpload.association_key)this.rememberUpload({...this.sourceUpload,association_key:null});}this.clear();}throw error;}
   }
-  async uploadSource(file:File,caps:ContentCapabilities,assetId:string){
+  async uploadSource(file:File,caps:ContentCapabilities,assetId:string){return this.saveSource(assetId,environment=>this.upload(file,caps,environment));}
+  async captureWebSource(url:string,name:string,assetId:string){
+    const target=new URL(url);if(!['http:','https:'].includes(target.protocol)||target.username||target.password||target.hash||url.length>2000)throw new DataError('validation','请输入完整的 HTTP 或 HTTPS 网页地址');
+    return this.saveSource(assetId,environment=>this.write('file.create',null,{url,name,environment},crypto.randomUUID(),true));
+  }
+  private async saveSource(assetId:string,save:(environment:'TEST'|'PROD')=>Promise<ContentReceipt>){
     if(this.pendingWrite||this.sourceUpload)throw new DataError('conflict','先核实已有上传或关联，不能重复上传');
     const generation=this.token.snapshot(),actor=await this.actor(),current=await this.asset(assetId);
     if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');
@@ -104,7 +113,7 @@ export class ContentClient {
     const saved:SourceUpload={actor,asset_id:current.id,file_id:null,revision:current.revision,association_key:null};
     this.rememberUpload(saved);
     let uploaded=false;
-    try{await this.upload(file,caps,current.environment);uploaded=true;return await this.associateUploaded();}
+    try{await save(current.environment);uploaded=true;return await this.associateUploaded();}
     catch(error){if(!this.pendingWrite&&!uploaded&&this.sourceUpload===saved)this.rememberUpload(null);throw error;}
   }
   async associateUploaded():Promise<ContentReceipt|null>{
