@@ -705,3 +705,9 @@ normal save, dropped association response and original receipt recovery passed i
 service. Preview-mode source behavior is unchanged. Web/PDF/DOCX processing and generic rc2 execution
 remain tracked in `../tasks/LOCAL-SYSTEM-L04-20261104.md`; no engine or visual acceptance is inferred
 from source storage. The Figma file itself is unchanged.
+
+
+L04 additionally uses the existing knowledge detail card/Field/Select/Button layout for exact
+processing selection and read-only capture recovery. This is an approved local-plan extension,
+not a Figma-board change. Current-service desktop/390px capture and lost-response recovery passed;
+actual processing and consolidated Human visual approval remain separate.

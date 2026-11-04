@@ -254,3 +254,10 @@ describe('same-key retained verification continuation',()=>{
   }
  });
 });
+
+it('requests the explicitly selected generation and rejects a different returned generation',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(human).mockResolvedValueOnce(caps).mockResolvedValueOnce({...caps,generation_id:id(99)}),client=new ContentLiveV2Client({request},new MemoryAccessToken(),storage());
+ expect((await client.capabilities(asset,generation)).generation_id).toBe(generation);
+ expect(request.mock.calls[1][0]).toBe('/knowledge-assets/'+asset+'/live-v2/capabilities?generation_id='+generation);
+ await expect(client.capabilities(asset,generation)).rejects.toThrow();
+});

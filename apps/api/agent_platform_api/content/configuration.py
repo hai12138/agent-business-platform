@@ -52,6 +52,9 @@ class LocalKnowledgeCatalog:
                 return item
         raise ContentError("knowledge_configuration_unavailable")
 
+    def entries(self, environment: Environment) -> tuple[LocalKnowledgeConfiguration, ...]:
+        return tuple(item for item in self._configurations if item.environment == environment)
+
 
 class CaptureConfiguredGeneration(Definition):
     expected_revision: int = Field(ge=1, strict=True)

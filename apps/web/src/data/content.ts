@@ -48,7 +48,7 @@ export class ContentClient {
     const bytes=await body.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
     if(hash!==source.sha256)throw invalid();
     let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw invalid();}
-    if(this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
+    if(!this.token.checkAvailability()||this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
     return {file,text};
   }
   async intents(id:string):Promise<ContentIntent[]>{const row=object(await this.read('/knowledge-assets/'+platformId(id)+'/ingestions'));if(!Array.isArray(row.items)||row.items.length>100)throw invalid();return row.items.map(v=>{const i=facts(v),g=object(i.generation);platformId(i.id);platformId(g.id);if(g.asset_id!==id||i.state!=='blocked'||i.attempt!==0||i.state_revision!==1||g.adapter_profile!=='ragflow0272.pending_admission.v1'||g.processing_configuration!=='unconfigured'||g.model_configuration!=='unconfigured'||typeof i.current!=='boolean'||!Array.isArray(i.blockers)||!i.blockers.every(b=>typeof b==='string'))throw invalid();positive(g.revision);sources(g.sources);return i as unknown as ContentIntent;});}

@@ -26,8 +26,8 @@ function sourceLabel(report:CoverageReport,sourceId:string){
   return index<0?'来源未核实':`来源 ${index+1} · ${report.fidelity[index].kind==='exact_bytes'?'原字节验证':'映射验证'}`;
 }
 
-export function ContentPublicationReview({assetId,revision,disabled=false,historical=false,service=defaultClient}:{assetId:string;revision:number;disabled?:boolean;historical?:boolean;service?:ContentLiveV2Client}) {
-  const session=useSyncExternalStore(accessToken.subscribe,snapshot,snapshot),target=assetId+':'+revision+':'+session+':'+disabled+':'+historical,draftTarget=assetId+':'+revision+':'+accessToken.sessionSnapshot();
+export function ContentPublicationReview({assetId,revision,disabled=false,historical=false,generationId,service=defaultClient}:{assetId:string;revision:number;disabled?:boolean;historical?:boolean;generationId?:string;service?:ContentLiveV2Client}) {
+  const session=useSyncExternalStore(accessToken.subscribe,snapshot,snapshot),target=assetId+':'+revision+':'+session+':'+disabled+':'+historical+':'+(generationId??''),draftTarget=assetId+':'+revision+':'+accessToken.sessionSnapshot();
   const [state,setState]=useState(()=>initial(target));
   const [draft,setDraft]=useState({target:draftTarget,business:'',requirements:[] as string[],query:''});
   const [review,setReview]=useState({target:'',choices:{} as Record<string,Choice>});
@@ -48,7 +48,7 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     if(flight.current||current.current!==target||snapshot()!==session)return;
     flight.current=true;const seq=++sequence.current;setState(value=>({...value,target,busy:true,error:'',publishOpen:false,budget:null}));
     try{
-      const observed=await action(),receipt=observed?.asset_id===assetId?observed:null,updated=await service.capabilities(assetId);
+      const observed=await action(),receipt=observed?.asset_id===assetId?observed:null,updated=await (generationId?service.capabilities(assetId,generationId):service.capabilities(assetId));
       const page=updated.prepare_publication_allowed?await service.requirements(assetId):null;
       if(active(target,seq))setState(value=>({...value,target,caps:updated,businesses:page?.items??[],next:page?.next_offset??null,receipt,report:receipt?.status==='completed'&&receipt.result&&'report' in receipt.result?receipt.result.report:value.report,...flags(),busy:false}));
     }catch(error){if(active(target,seq))setState(value=>({...value,target,caps:null,report:null,receipt:null,...flags(),busy:false,error:explain(error)}));}
@@ -58,10 +58,10 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     if(flight.current||current.current!==target||snapshot()!==session)return;
     flight.current=true;const seq=++sequence.current;setState({...initial(target),busy:true});
     try{
-      const nextCaps=await service.capabilities(assetId);
+      const nextCaps=await (generationId?service.capabilities(assetId,generationId):service.capabilities(assetId));
       const nextReport=await service.restoreReport(assetId);
       const page=nextCaps.prepare_publication_allowed?await service.requirements(assetId):null;
-      if(active(target,seq))setState({...initial(target),caps:nextCaps,report:nextReport?.source_revision===revision?nextReport:null,businesses:page?.items??[],next:page?.next_offset??null,...flags()});
+      if(active(target,seq))setState({...initial(target),caps:nextCaps,report:nextReport?.source_revision===revision&&(!generationId||nextReport.generation_id===generationId)?nextReport:null,businesses:page?.items??[],next:page?.next_offset??null,...flags()});
     }catch(error){if(active(target,seq))setState({...initial(target),...flags(),error:explain(error)});}
     finally{if(active(target,seq))flight.current=false;}
   };

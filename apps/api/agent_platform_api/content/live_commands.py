@@ -112,7 +112,9 @@ class LiveCommandService:
             original = self.repository.qualification(completion.material.qualification.id)
             self.live._validate_material(record, reader(record, actor, trace, original.material))
 
-    def capabilities(self, asset: UUID, actor: Subject, trace: UUID) -> LiveCapabilities:
+    def capabilities(
+        self, asset: UUID, actor: Subject, trace: UUID, *, generation_id: UUID | None = None
+    ) -> LiveCapabilities:
         with self.content.repository.transaction():
             current = self._asset(asset, actor, trace)
             publication = self.repository.current_publication(asset, current.revision)
@@ -124,15 +126,21 @@ class LiveCommandService:
                     visible_publication = PublicationSummary.from_record(publication)
                 except (AccessDeniedError, ContentError):
                     blockers.append("live_source_unavailable")
-            identities = self.repository.generation_ids(asset, current.revision)
+            identities = (generation_id,) if generation_id is not None else (
+                self.repository.generation_ids(asset, current.revision)
+            )
             matching = []
             for identity in identities:
                 candidate = self.live.configurations.repository.generation(identity)
+                if (candidate.asset_id, candidate.source_revision) != (asset, current.revision):
+                    raise ContentError("configured_generation_not_found", 404)
                 try:
                     self.live.configurations.catalog.resolve(candidate.configuration.reference())
                 except ContentError:
                     continue
                 matching.append(candidate)
+            if generation_id is not None and not matching:
+                raise ContentError("configured_generation_not_found", 404)
             record = matching[0] if len(matching) == 1 else None
             state = None
             retrieve_allowed = publish_allowed = False

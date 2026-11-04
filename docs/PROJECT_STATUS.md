@@ -1,5 +1,14 @@
 # Project Status
 
+## Current-local L04 knowledge sources — 2026-11-04
+
+**IN_PROGRESS.** Normal FAQ upload, original-byte preview and explicit processing-generation
+selection now work in the current service, including original receipt recovery after dropped
+responses. Three sources are retained at one test knowledge r4; one exact processing generation
+was captured with no model call or schema change. Original published knowledge r3 is preserved.
+Reusable rc2 processing, extended formats, online Agent retrieval and node evidence are still
+being implemented. See [L04 evidence](tasks/LOCAL-SYSTEM-L04-20261104.md).
+
 
 ## Current-local L03 model execution — 2026-11-04
 

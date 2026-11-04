@@ -46,6 +46,23 @@ class ConfiguredGenerationService:
             raise ContentError("knowledge_asset_disabled")
         return record
 
+    def options(
+        self, asset: UUID, actor: Subject, trace: UUID
+    ) -> tuple[int, tuple[LocalKnowledgeConfiguration, ...]]:
+        with self.content.repository.transaction():
+            record = self._ingest(asset, actor, trace)
+            self.content.source_access(record, actor, trace)
+            return record.revision, self.catalog.entries(record.environment)
+
+    def page(
+        self, asset: UUID, revision: int, actor: Subject, trace: UUID,
+        *, limit: int = 20, offset: int = 0,
+    ) -> tuple[tuple[ConfiguredGeneration, ...], int | None]:
+        with self.content.repository.transaction():
+            record = self.content.asset(asset, actor, trace, revision)
+            self.content.source_access(record, actor, trace)
+            return self.repository.page(asset, revision, limit, offset)
+
     def read(
         self,
         asset: UUID,

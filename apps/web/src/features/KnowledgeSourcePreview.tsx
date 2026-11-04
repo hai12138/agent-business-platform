@@ -4,9 +4,11 @@ import type {ContentClient,ContentSource} from '../data/content';
 import {Button,ErrorState,Modal,Skeleton} from '../ui/components';
 import {resourceError} from './resource-display';
 
+const sessionSnapshot=()=>accessToken.snapshot()+':'+accessToken.availabilitySnapshot();
+
 export function KnowledgeSourcePreview({source,client,onClose}:{source:ContentSource;client:ContentClient;onClose:()=>void}){
-  const session=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
-  const [state,setState]=useState<{session:number;text:string;bytes:number;error:string}|null>(null);
+  const session=useSyncExternalStore(accessToken.subscribe,sessionSnapshot,sessionSnapshot);
+  const [state,setState]=useState<{session:string;text:string;bytes:number;error:string}|null>(null);
   const [tick,setTick]=useState(0);
   useEffect(()=>{let active=true;client.sourceText(source).then(result=>{
     if(active)setState({session,text:result.text,bytes:result.file.byte_length,error:''});

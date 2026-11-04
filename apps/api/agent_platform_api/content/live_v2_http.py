@@ -134,6 +134,8 @@ class LiveV2Route(APIRoute):
                 {"limit", "offset"}
                 if request.method == "GET"
                 and request.url.path.endswith("/publication-requirements")
+                else {"generation_id"}
+                if request.method == "GET" and request.url.path.endswith("/capabilities")
                 else set()
             )
             if set(request.query_params) - allowed or any(
@@ -171,7 +173,8 @@ V2Service = Annotated[LivePublicationService, Depends(get_v2)]
 
 @router.get(BASE + "/capabilities", response_model=LiveCapabilitiesV2)
 def capabilities(
-    asset_id: UUID, request: Request, content: Service, actor: Actor
+    asset_id: UUID, request: Request, content: Service, actor: Actor,
+    generation_id: UUID | None = None,
 ) -> LiveCapabilitiesV2:
     service = getattr(request.app.state, "content_live_v2_service", None)
     trace = uuid4()
@@ -193,7 +196,10 @@ def capabilities(
                 blockers=("live_unconfigured",),
                 current_publication=None,
             )
-        base = service.commands.capabilities(asset_id, actor, trace)
+        base = (
+            service.commands.capabilities(asset_id, actor, trace, generation_id=generation_id)
+            if generation_id is not None else service.commands.capabilities(asset_id, actor, trace)
+        )
         blockers: list[V2Blocker] = list(base.blockers)
         summary = None
         security = None
@@ -213,7 +219,10 @@ def capabilities(
                 or publication.source_revision != current.revision
                 or publication.generation_id != base.current_publication.generation_id
                 or publication.source_digest != base.current_publication.source_digest
-                or base.generation_id not in (None, publication.generation_id)
+                or (
+                    generation_id is None
+                    and base.generation_id not in (None, publication.generation_id)
+                )
             ):
                 raise ContentError("live_publication_unavailable")
             qualification = service.repository.qualification_history(publication.qualification)

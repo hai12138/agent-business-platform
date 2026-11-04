@@ -80,6 +80,22 @@ class PostgresConfigurationRepository:
             ).fetchone()
             return None if row is None else self.generation(row[0])
 
+    def page(
+        self, asset: UUID, revision: int, limit: int, offset: int
+    ) -> tuple[tuple[ConfiguredGeneration, ...], int | None]:
+        if not 1 <= limit <= 50 or not 0 <= offset <= 100000:
+            raise ContentError("invalid_configuration_page", 422)
+        with platform_connection(self.dsn) as connection:
+            rows = connection.execute(
+                "SELECT id FROM platform_content.configured_generation "
+                "WHERE asset_id=%s AND source_revision=%s ORDER BY created_at,id "
+                "LIMIT %s OFFSET %s", (asset, revision, limit + 1, offset),
+            ).fetchall()
+        return (
+            tuple(self.generation(row[0]) for row in rows[:limit]),
+            offset + limit if len(rows) > limit else None,
+        )
+
     def capture(
         self,
         asset: AssetRecord,

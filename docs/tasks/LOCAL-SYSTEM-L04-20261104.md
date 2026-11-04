@@ -74,3 +74,33 @@ Human visual confirmation for this new increment remains pending until the conso
 Remaining L04 work: generic generation configuration and reusable rc2 budgets/execution, text
 PDF/DOCX/web extraction, multi-source processing and no-hit, online Agent retrieval, explicit node
 read evidence, and same-object publication/version acceptance. FAQ storage is not claimed processed.
+
+
+## Processing-selection increment (still IN_PROGRESS)
+
+The normal knowledge page now lists installed exact processing configurations, captures an immutable
+source/configuration generation, pages retained generations, and explicitly selects the generation
+for live-v2 checks. The new routes reuse existing read/ingest/File authority and the installed 0054
+journal. A missing, stale or foreign selected generation cannot fall back to a different record.
+Selection remains separate from publication and does not run parsing, supplier calls or migrations.
+The contract is `contracts/content-source-processing.v1.md`. Original preview text also disappears
+on session expiry, including expiry while the original-byte request is in flight.
+
+Actual current-service validation initially found a missing authentication-middleware route
+registration (403 before the service). The four exact routes and response privacy classification
+were added; the same browser page then read the available configuration. A targeted successful
+capture response was dropped. Save remained locked, and read-only receipt recovery selected
+`f43eccfb-fab2-42dc-bf73-5d1a2f01818c`, source r4 with all three files. Database readback confirms
+exactly one capture for this asset/revision and original key
+`cd3448b4-e6f1-4b6e-b261-e7b8c4cc0ad7`. Desktop and 390px selection/recovery have no horizontal
+overflow. This is generation capture only; the page correctly reports processing not yet verified.
+
+118 selected API cases passed before the middleware fix; the 49 affected cases passed afterward
+(including the added route-registration case). 165 selected Web cases, lint, typecheck/build,
+strict scoped Python typing and ruff passed. The first route assertion used the wrong internal
+dataclass field and was corrected before the passing run; no product assertion was removed.
+Reviewed API/Web files were backed up and loaded through the established closed launcher; health
+checks passed, credential forwarding and original ledgers were preserved. No schema, role grant,
+model fee or original published-knowledge mutation occurred. Whole-repository and destructive
+integration fixtures remain reserved/excluded as recorded in the plan. Human L04 visual review
+will be consolidated; L03 approval does not cover these new screens.

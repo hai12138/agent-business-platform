@@ -66,6 +66,7 @@ from .content.api import content_error
 from .content.api import router as content_router
 from .content.attachment_api import router as attachment_router
 from .content.configuration import LocalKnowledgeConfiguration
+from .content.configuration_api import router as content_configuration_router
 from .content.configuration_service import build_configured_generation_service
 from .content.configured_processing import ConfiguredProcessingService
 from .content.domain import ContentError, ContentSettings
@@ -317,6 +318,7 @@ def create_app(
     application.include_router(model_governance_router)
     application.include_router(model_credential_router)
     application.include_router(content_router)
+    application.include_router(content_configuration_router)
     application.include_router(content_live_router)
     application.include_router(content_processing_router)
     application.include_router(attachment_router)
