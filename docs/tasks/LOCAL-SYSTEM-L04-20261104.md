@@ -138,3 +138,46 @@ while binary originals are retained. No old source or publication was replaced, 
 was made. 61 selected API checks, 56 selected Web checks, scoped Python typing/ruff, Web lint/build
 and baseline validation pass. Existing bundle warnings remain; OCR/encrypted PDF and full engine
 processing are not claimed.
+
+## Reusable execution direction
+
+The normal path will retain its own command, budget and per-dispatch journal, using the existing
+installed engine identity and public rc2 APIs. It will not extend old one-shot qualification windows
+or overwrite F/G/H records. `contracts/knowledge-execution.v1.md` records source/version binding,
+exclusive engine-workload attribution, finite cost delegation, original-response recovery and
+separate source-readback/publication. Actual processing/retrieval fees remain unspent pending a
+prepared execution batch. The implementation continues under the existing local plan approval.
+
+Human confirmed “人工视觉通过” for the four consolidated L04 source/configuration previews
+(FAQ desktop, configuration recovery 390px, PDF desktop, DOCX recovery 390px). This closes only
+those new visual items; processing, web capture, online Agent/node evidence remain in progress.
+
+## Reusable execution journal and broker core (not activated)
+
+The normal path now has independently typed budgets/commands, six additive journal tables, an
+exclusive active engine workload, append-only state/dispatch/claim/result facts and atomic content
+Outbox events. Original actor/key receipts do not create new commands or silently extend budgets.
+The repository serializes shared budget reservations; unknown dispatches retain their reservation
+and engine ownership. Cancellation can release a reservation only before its durable claim. Actual
+provider usage overruns remain recorded and prevent new spend. No old F/G/H record is repurposed.
+
+The normal embedding broker validates the installed engine identity, attributes input through a
+current-authority port and commits a claim before transport. Completed duplicates read original
+response bytes; lost/invalid responses stay unknown without another send. Revocation after an
+actual reply retains the usage but prevents response disclosure. Existing strict response decoding
+and direct HTTPS transport were factored for reuse without changing the retained one-shot protocol.
+
+Current-local PostgreSQL checks create the proposed tables/facts only within rolled-back transactions;
+no schema or test fact has been installed/committed. The first fixture reported its intentional
+Rollback exception as teardown failure; cleanup now explicitly rolls back the connection and all
+original assertions pass. A private runner's first attempt to obtain the DSN from the closed launcher
+environment also stopped before connecting (that environment intentionally has no DSN); the runner
+now uses the existing service configuration resolver in memory and explicitly connects via localhost.
+No credential value is printed or saved. The source remains independent of machine paths.
+
+The 175 selected value/broker/old-provider compatibility checks and scoped strict typing/ruff pass.
+Thirteen current-PG checks cover receipts, exclusive engines, claim-before-result, unknown retention, cancellation,
+budget accounting/overrun and SQL-level immutable/retained-rollback guards. Engine coordinator,
+concrete authority, normal routes/UI, publication and online Agent/node composition remain pending.
+No new HTTP product entry, actual engine/provider request, schema installation or API restart is
+claimed for this core checkpoint. Actual current-service browser processing is still required.

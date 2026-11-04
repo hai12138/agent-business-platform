@@ -5,6 +5,7 @@ import math
 import socket
 import time
 from collections.abc import Callable
+from typing import Protocol
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr
@@ -13,13 +14,24 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 from agent_platform_api.provider_execution.destination import PinnedHTTPSConnection
 
-from .domain import Admission, BrokerError
+from .domain import BrokerError
+
+
+class EmbeddingDestination(Protocol):
+    @property
+    def endpoint(self) -> str: ...
+
+    @property
+    def allowed_addresses(self) -> tuple[str, ...]: ...
+
+    @property
+    def deadline_seconds(self) -> int: ...
 
 
 class DirectEmbeddingTransport:
     def send(
         self,
-        admission: Admission,
+        admission: EmbeddingDestination,
         body: bytes,
         secret: SecretStr,
         *,

@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -89,11 +90,31 @@ class EmbeddingResponse:
 
 
 def response(raw: bytes, admission: Admission, items: int) -> EmbeddingResponse:
+    return validated_response(
+        raw,
+        upstream_model=admission.upstream_model,
+        dimensions=admission.dimensions,
+        engine_model=admission.engine_model_handle,
+        items=items,
+        cost=admission.policy.cost,
+    )
+
+
+def validated_response(
+    raw: bytes,
+    *,
+    upstream_model: str,
+    dimensions: int,
+    engine_model: str,
+    items: int,
+    cost: Callable[[int], int],
+) -> EmbeddingResponse:
+    """Shared wire validation; each execution protocol retains its own authority/accounting."""
     try:
         value = decode(raw, 4194304)
         if set(value) - {"object", "data", "model", "usage", "id"}:
             raise ValueError
-        if value.get("object") != "list" or value.get("model") != admission.upstream_model:
+        if value.get("object") != "list" or value.get("model") != upstream_model:
             raise ValueError
         data, usage = value["data"], value["usage"]
         if not isinstance(data, list) or len(data) != items or not isinstance(usage, dict):
@@ -114,7 +135,7 @@ def response(raw: bytes, admission: Admission, items: int) -> EmbeddingResponse:
             ):
                 raise ValueError
             vector = row["embedding"]
-            if not isinstance(vector, list) or len(vector) != admission.dimensions:
+            if not isinstance(vector, list) or len(vector) != dimensions:
                 raise ValueError
             if any(type(v) not in (int, float) or not math.isfinite(v) for v in vector):
                 raise ValueError
@@ -129,13 +150,13 @@ def response(raw: bytes, admission: Admission, items: int) -> EmbeddingResponse:
         measured = Usage(
             input_tokens=usage["total_tokens"],
             total_tokens=usage["total_tokens"],
-            cost_minor=admission.policy.cost(usage["total_tokens"]),
+            cost_minor=cost(usage["total_tokens"]),
             provider_request_id=request_id,
         )
         # Return only validated bounded vectors, no upstream metadata or credential-bearing errors.
         exposed = {
             "object": "list",
-            "model": admission.engine_model_handle,
+            "model": engine_model,
             "data": data,
             "usage": {
                 "prompt_tokens": usage["total_tokens"],
