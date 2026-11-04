@@ -70,6 +70,7 @@ from .content.configuration_api import router as content_configuration_router
 from .content.configuration_service import build_configured_generation_service
 from .content.configured_processing import ConfiguredProcessingService
 from .content.domain import ContentError, ContentSettings
+from .content.execution_api import router as knowledge_execution_router
 from .content.instance_attachment_api import router as instance_attachment_router
 from .content.live_http import router as content_live_router
 from .content.live_runtime import (
@@ -319,6 +320,7 @@ def create_app(
     application.include_router(model_credential_router)
     application.include_router(content_router)
     application.include_router(content_configuration_router)
+    application.include_router(knowledge_execution_router)
     application.include_router(content_live_router)
     application.include_router(content_processing_router)
     application.include_router(attachment_router)

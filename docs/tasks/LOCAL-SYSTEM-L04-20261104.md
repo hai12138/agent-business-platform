@@ -254,3 +254,41 @@ clock as the actual service, retaining the original future/expired-budget assert
 changed Python implementation modules pass strict scoped typing and lint; baseline and diff checks
 pass. All twenty protected files remain byte-for-byte unchanged. Source adapters are checkpoint
 `84cc87b`; the normal composition remains unactivated, with no committed schema or paid request.
+
+## Normal HTTP, worker and page increment (not yet loaded)
+
+Checkpoint `9ae6ebf` retains the processing/publication/retrieval composition. The next increment
+adds actual normal HTTP budget/command/report/publication endpoints, strict authentication route
+registration and original actor/key receipts. Offers bind the complete installed configuration digest;
+budget receipts remain readable after expiry without extending authorization. Shared readers see
+budget availability and limits, not model endpoints or credential metadata. A completed publication
+prevents spending on another processing command for the same source revision.
+
+The single normal worker discovers committed work after restart. Read-only requests never wake it;
+unknown work requires an explicit original-command continuation. Normal and retained G credentials
+route on the same broker listener without fallback. The installed normal graph is an explicit option
+of the existing runtime configuration; default construction remains unchanged and does no I/O.
+
+The existing knowledge detail page now selects the normal processing/publishing panel when a
+processing generation is explicitly selected. Its source-report dialog and budget dialog use bounded
+scrolling. The legacy publication panel remains available without a normal selection, preserving
+historical facts. Normal writes retain a session receipt before POST; unknown/404/foreign-response
+recovery keeps the original lock. Expired budgets do not renew, and reading a completed empty hit
+list displays no hit. Report quotes remain literal, with original/projected UTF-8 ranges and locations.
+
+Validation so far: 44 new application/HTTP/worker/runtime cases passed, followed by 202 affected
+processor/retrieval/authority and legacy broker/runtime compatibility cases. The explicit parent
+runtime option and operator transport received additional focused checks. Twenty-one current-PG
+rollback cases pass, including actual SQL budget/command receipts, Outbox read-only recovery and
+worker selection. Twenty-one selected client checks and six component interaction cases pass;
+Web typecheck and scoped lint pass. Fixtures initially used an incorrect helper field/header argument,
+and construction-only socket guards also blocked asyncio's local self-pipe; HTTP dispatch checks
+are now in their own module while constructor no-I/O assertions remain unchanged.
+
+Current-service activation is still pending. No new schema has been installed and no normal engine
+or provider request has run. Prepared private configuration pins the existing model r2, credential
+generation, current engine/catalog and a distinct normal broker identity; no credential values are
+shown or committed. The finite new fee batch is separately prepared in
+[L04 paid execution](LOCAL-SYSTEM-L04-PAID-EXECUTION-20261104.md); L03's exhausted budget is not reused.
+After source review/build, the current service will receive backup/install/reload and browser checks.
+Agent online retrieval, explicit node evidence and web capture remain part of unfinished L04.

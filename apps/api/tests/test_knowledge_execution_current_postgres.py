@@ -106,6 +106,96 @@ def test_atomic_receipt_and_replay_survive_repository_recreation(
         fresh.enqueue(request.model_copy(update={"source_digest": "f" * 64}))
 
 
+def test_worker_selection_preserves_active_owner_and_queued_identity(pg) -> None:
+    repo, request = pg
+    assert PostgresKnowledgeExecution(repo.dsn).next_queued(request.engine_id) == request
+    other = request.model_copy(
+        update={"id": uuid4(), "idempotency_key": uuid4(), "created_at": repo.now()}
+    )
+    repo.enqueue(other)
+    assert repo.next_queued(request.engine_id) == request
+    repo.transition(request.id, 1, "running")
+    assert repo.active(request.engine_id) == request
+    assert repo.next_queued(request.engine_id) == other
+
+
+def test_normal_service_commits_one_budget_command_and_recovers_by_original_key(pg) -> None:
+    from test_knowledge_execution_authority import Fixture as AuthorityFixture
+
+    from agent_platform_api.authorization.domain import Subject, SubjectKind
+    from agent_platform_api.content.execution_service import (
+        ConfirmKnowledgeBudget,
+        NormalKnowledgeService,
+        StartKnowledgeCommand,
+    )
+    from agent_platform_api.persistence.content_configuration_repository import (
+        PostgresConfigurationRepository,
+    )
+
+    repo, request = pg
+    original = repo.budget(request.budget_id)
+    generation = PostgresConfigurationRepository(repo.dsn).generation(request.generation_id)
+    installed = AuthorityFixture().installed.model_copy(
+        update={"model": original.model, "engine_id": request.engine_id}
+    )
+    asset = SimpleNamespace(disabled=False, environment="TEST")
+    content = SimpleNamespace(
+        human=Mock(),
+        require=Mock(),
+        asset=Mock(return_value=asset),
+        repository=SimpleNamespace(
+            asset=Mock(return_value=asset), published_coverage=Mock(return_value=None)
+        ),
+    )
+    authority = SimpleNamespace(
+        installed=installed,
+        repository=repo,
+        content=content,
+        require=Mock(),
+        publications=Mock(),
+        configurations=SimpleNamespace(repository=PostgresConfigurationRepository(repo.dsn)),
+    )
+    launch = Mock()
+    service = NormalKnowledgeService(authority, launch)
+    actor = Subject(request.actor_id, SubjectKind.HUMAN)
+    body = ConfirmKnowledgeBudget(
+        generation_id=generation.id,
+        kind="process",
+        offer_digest=service._offer(generation, "process").digest(),
+        limit=installed.ceiling,
+        expires_at=repo.now() + timedelta(hours=1),
+        idempotency_key=uuid4(),
+    )
+    confirmed = service.confirm_budget(request.asset_id, body, actor, uuid4())
+    assert service.confirm_budget(request.asset_id, body, actor, uuid4()) == confirmed
+    launch.assert_not_called()
+    command_body = StartKnowledgeCommand(
+        generation_id=generation.id, budget_id=confirmed.id, kind="process", idempotency_key=uuid4()
+    )
+    accepted = service.start(request.asset_id, command_body, actor, uuid4())
+    assert service.start(request.asset_id, command_body, actor, uuid4()) == accepted
+    launch.assert_called_once_with(accepted.command.id)
+    reconstructed = NormalKnowledgeService(authority, Mock())
+    with platform_connection(repo.dsn) as c:
+        before = c.execute("SELECT count(*) FROM platform_content.outbox").fetchone()
+    assert (
+        reconstructed.receipt(request.asset_id, command_body.idempotency_key, actor, uuid4())
+        == accepted
+    )
+    assert (
+        reconstructed.budget_receipt(request.asset_id, body.idempotency_key, actor, uuid4())
+        == confirmed
+    )
+    with platform_connection(repo.dsn) as c:
+        assert c.execute("SELECT count(*) FROM platform_content.outbox").fetchone() == before
+        assert c.execute(
+            "SELECT count(*) FROM platform_knowledge_execution.command"
+        ).fetchone() == (2,)
+        assert c.execute("SELECT count(*) FROM platform_knowledge_execution.budget").fetchone() == (
+            2,
+        )
+
+
 def test_exclusive_engine_and_terminal_release(
     pg: tuple[PostgresKnowledgeExecution, ExecutionCommand],
 ) -> None:

@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import SecretStr
 
 from .domain import BrokerError
-from .service import ContentProviderBroker
 
 
 class EngineIdentity(Protocol):
@@ -17,9 +16,11 @@ class EngineIdentity(Protocol):
         ...
 
 
-def create_broker_app(
-    service: ContentProviderBroker, identity: EngineIdentity | None = None
-) -> FastAPI:
+class EmbeddingBroker(Protocol):
+    def execute(self, token: SecretStr, engine: UUID, raw: bytes, trace_id: UUID) -> bytes: ...
+
+
+def create_broker_app(service: EmbeddingBroker, identity: EngineIdentity | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.post("/v1/embeddings")

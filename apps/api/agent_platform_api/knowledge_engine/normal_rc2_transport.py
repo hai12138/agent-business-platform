@@ -14,6 +14,7 @@ from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
 from .domain import KnowledgeEngineError
 from .rc2_codec import Rc2WireRequest, Rc2WireResponse
+from .rc2_provisioning import ProvisioningPlan, ProvisioningRequest
 from .rc2_transport import _LocalConnection
 
 _ID = r"[A-Za-z0-9_-]{1,128}"
@@ -90,6 +91,34 @@ class NormalRc2Transport:
         require_standalone_dispatch()
         if not normal_request_allowed(request):
             raise KnowledgeEngineError("rc2_wire_request_denied")
+        return self._send(request, current=current)
+
+    def provision(
+        self, plan: ProvisioningPlan, request: ProvisioningRequest, *, current: Callable[[], None]
+    ) -> Rc2WireResponse:
+        """Explicit operator use of the selected provisioning codec, never a knowledge command.
+
+        The operator owns durable once-only create intent and keeps secret-bearing readbacks
+        ephemeral. No caller can reach this method through the ordinary knowledge HTTP routes.
+        """
+        require_standalone_dispatch()
+        plan.validate()
+        base = f"/api/v1/providers/{plan.provider_id}/instances"
+        detail = base + "/" + plan.instance_name
+        if not (
+            request.method == "GET"
+            and not request.body
+            and request.path in (base, detail, detail + "/models", "/api/v1/models?type=embedding")
+            or request.method == "POST"
+            and request.path == base
+            and 0 < len(request.body) <= 16384
+        ):
+            raise KnowledgeEngineError("rc2_provisioning_plan_denied")
+        return self._send(
+            Rc2WireRequest(request.method, request.path, request.body), current=current
+        )
+
+    def _send(self, request: Rc2WireRequest, *, current: Callable[[], None]) -> Rc2WireResponse:
         current()
         deadline = NetworkDeadline(20)
         connection = None

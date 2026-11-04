@@ -78,11 +78,17 @@ class NormalKnowledgePublications:
         *,
         publish: bool,
         latest: bool | None = None,
+        read_only: bool = False,
     ) -> None:
         selected = self.content.asset(asset, actor, trace, revision)
         current = self.content.repository.asset(asset)
         self.content.require(
-            actor, "knowledge_asset", "publish" if publish else "retrieve", asset, "TEST", trace
+            actor,
+            "knowledge_asset",
+            "read" if read_only else "publish" if publish else "retrieve",
+            asset,
+            "TEST",
+            trace,
         )
         if (
             current.disabled
@@ -94,10 +100,23 @@ class NormalKnowledgePublications:
             raise ExecutionError("knowledge_publication_context_changed")
 
     def report(
-        self, command: UUID, actor: Subject, trace: UUID, *, publish: bool = True
+        self,
+        command: UUID,
+        actor: Subject,
+        trace: UUID,
+        *,
+        publish: bool = True,
+        read_only: bool = False,
     ) -> ProcessingReport:
         request = self.repository.command(command)
-        self._asset(request.asset_id, request.source_revision, actor, trace, publish=publish)
+        self._asset(
+            request.asset_id,
+            request.source_revision,
+            actor,
+            trace,
+            publish=publish,
+            read_only=read_only,
+        )
         state = self.repository.state(command)
         if request.kind != "process" or state.status != "completed" or state.result is None:
             raise ExecutionError("knowledge_processing_not_completed")

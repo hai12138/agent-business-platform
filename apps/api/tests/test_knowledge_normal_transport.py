@@ -1,6 +1,7 @@
 import socket
 from collections.abc import Callable
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from pydantic import SecretStr
@@ -12,6 +13,10 @@ from agent_platform_api.knowledge_engine.normal_rc2_transport import (
 )
 from agent_platform_api.knowledge_engine.rc2_codec import Rc2WireRequest
 from agent_platform_api.knowledge_engine.rc2_local_edge import EdgeError, Rc2LocalEdge
+from agent_platform_api.knowledge_engine.rc2_provisioning import (
+    ProvisioningPlan,
+    ProvisioningRequest,
+)
 
 
 @pytest.fixture
@@ -117,3 +122,48 @@ def test_normal_readback_is_opt_in_and_old_edge_routes_remain_closed(path: str) 
 )
 def test_readback_page_contract_does_not_expand_to_arbitrary_lists(path: str) -> None:
     assert not normal_read_allowed(path)
+
+
+def test_normal_operator_provisioning_is_distinct_from_ordinary_command_transport(boundary):
+    transport, seen, _, current = boundary
+    plan = ProvisioningPlan(
+        uuid4(), "tenant", "provider", "normal-model", "https://localhost:19449/v1", 8192
+    )
+    path = "/api/v1/providers/provider/instances"
+    with pytest.raises(KnowledgeEngineError, match="wire_request_denied"):
+        transport.send(Rc2WireRequest("POST", path, b"{}"), current=current)
+    assert not seen
+    assert (
+        transport.provision(plan, ProvisioningRequest("POST", path, b"{}"), current=current).status
+        == 200
+    )
+    assert seen.count("send") == 1
+
+
+def test_operator_unknown_create_is_not_retried_by_transport(boundary):
+    transport, seen, options, current = boundary
+    options["fail"] = True
+    plan = ProvisioningPlan(
+        uuid4(), "tenant", "provider", "normal-model", "https://localhost:19449/v1", 8192
+    )
+    with pytest.raises(KnowledgeEngineError, match="transport_unverified"):
+        transport.provision(
+            plan,
+            ProvisioningRequest("POST", "/api/v1/providers/provider/instances", b"{}"),
+            current=current,
+        )
+    assert seen.count("send") == 1
+
+
+def test_operator_transport_does_not_read_preexisting_instance_details(boundary):
+    transport, seen, _, current = boundary
+    plan = ProvisioningPlan(
+        uuid4(), "tenant", "provider", "normal-model", "https://localhost:19449/v1", 8192
+    )
+    with pytest.raises(KnowledgeEngineError, match="plan_denied"):
+        transport.provision(
+            plan,
+            ProvisioningRequest("GET", "/api/v1/providers/provider/instances/other"),
+            current=current,
+        )
+    assert not seen

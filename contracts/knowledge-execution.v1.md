@@ -127,3 +127,41 @@ document/chunk reads bind exact engine identities. Chunk reads page at 20 record
 per source. Terminal status and exact count are checked independently of parse acknowledgements.
 The original finite transport/edge defaults stay unchanged; an explicit normal-readback composition
 adds bounded document and chunk-page GETs on the existing localhost edge, without another port.
+
+## Normal HTTP and worker composition
+
+The authenticated TEST surface is `/v1/knowledge-assets/{asset_id}/execution`:
+
+| Method / suffix | Behavior |
+| --- | --- |
+| GET `offer?generation_id=…&kind=process\|retrieve` | Exact installed binding digest, model/rate, source and finite ceilings; no dispatch |
+| POST `budgets` | Confirm offer digest, smaller/equal limits, absolute expiry and owner/shared-query audience, with original key |
+| GET `budgets?generation_id=…&kind=…&limit=…&offset=…` | Owner or explicitly shared reader budgets, paginated; no credential/endpoint disclosure |
+| GET `budget-receipts/{key}` | Original owner receipt, including expired budgets without extending them |
+| POST `commands` | Queue exact generation/budget/kind and, for retrieve, publication/query/limit |
+| GET `commands/{id}` / `receipts/{key}` | Original actor result only; no worker wake or engine/provider call |
+| POST `commands/{id}/resume` with `{}` | Explicitly wake the same nonterminal command after current checks; no new identity |
+| GET `reports/{id}` | Completed original-source report and digest under current source read permission |
+| POST `publications` | Exact report/revision and optional explicit requirement decisions |
+| GET `publication-receipts/{key}` | Original publication response, including after a newer draft |
+| GET `publications?revision=…` | Exact version publication metadata under source read permission |
+
+Only documented parameters are accepted; duplicate query keys and unknown payload fields are
+rejected. Command/publication writes and Outbox share the HTTP transaction. A worker in a fresh
+transaction context observes only committed commands. An HTTP response lost after commit can
+recover by its original GET receipt. No different key is generated to resolve an unknown result.
+An already-published source revision cannot start another processing command; an exact old command
+still reads its original receipt. A new processing configuration requires an unpublished revision.
+
+The normal worker owns one in-process loop and discovers durable queued/running/waiting work after
+restart. SQL still arbitrates the engine across processes. Unknown work retains ownership and waits
+for an explicit same-command resume; a lost retrieval reply never launches a second engine query.
+Failed current checks on an unstarted command stop it before network use. Current checks or readback
+failures during active work retain unknown ownership, because the engine may still be running.
+
+The existing local broker listener dispatches a distinct normal engine credential to the normal
+broker. Legacy credentials retain the original G identity/budget path; a normal failure never falls
+back to it. Construction performs no DDL, secret resolution, network request or budget creation.
+Normal startup begins only the journal worker. Operator provisioning uses the selected rc2 public
+provider-instance codec and a separate explicit once-only intent; secret-bearing readbacks remain
+ephemeral, and a model registration is not supplier execution or a successful connection test.

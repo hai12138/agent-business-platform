@@ -196,6 +196,15 @@ class PostgresKnowledgeExecution:
             ).fetchone()
         return ExecutionCommand.model_validate(row[0]) if row else None
 
+    def next_queued(self, engine_id: UUID) -> ExecutionCommand | None:
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                f"SELECT payload FROM {SCHEMA}.command WHERE engine_id=%s AND status='queued' "
+                "ORDER BY payload->>'created_at',id LIMIT 1",
+                (engine_id,),
+            ).fetchone()
+        return ExecutionCommand.model_validate(row[0]) if row else None
+
     def transition(
         self,
         identity: UUID,

@@ -4,9 +4,12 @@ The broker remains a separate internal ASGI application. It must be served by a 
 configured localhost TLS listener, never mounted through the ordinary Human API middleware.
 """
 
+from __future__ import annotations
+
 import ssl
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -33,6 +36,9 @@ from .live_composition import LiveRc2Composition, compose_live_rc2
 from .live_domain import LiveQualification, Rc2Descriptor
 from .service import ContentService
 
+if TYPE_CHECKING:
+    from .execution_runtime import NormalKnowledgeRuntimeConfiguration
+
 
 @dataclass(frozen=True)
 class ContentLiveRuntimeConfiguration:
@@ -40,6 +46,7 @@ class ContentLiveRuntimeConfiguration:
     target: LocalRc2Target
     resolve_engine_token: Callable[[LiveQualification], SecretStr] = field(repr=False)
     tls_context: ssl.SSLContext = field(repr=False)
+    normal: NormalKnowledgeRuntimeConfiguration | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -48,10 +55,11 @@ class ContentLiveRuntime:
 
     composition: LiveRc2Composition
     access: AccessApplication = field(repr=False)
+    normal_broker_app: FastAPI | None = field(default=None, repr=False)
 
     @property
     def broker_app(self) -> FastAPI:
-        return self.composition.broker_app
+        return self.normal_broker_app or self.composition.broker_app
 
     def capture(
         self, asset: UUID, body: CaptureConfiguredGeneration, trace: UUID
@@ -146,4 +154,11 @@ def install_content_live_runtime(
     state.content_live_service = composition.commands
     state.content_live_v2_service = composition.publication
     state.content_live_runtime = runtime
+    if configuration.normal is not None:
+        from .execution_runtime import install_normal_knowledge_execution
+
+        install_normal_knowledge_execution(application, configuration.normal)
+        installed = state.content_live_runtime
+        assert isinstance(installed, ContentLiveRuntime)
+        return installed
     return runtime

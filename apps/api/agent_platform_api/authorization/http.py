@@ -130,6 +130,8 @@ class AccessMiddleware:
             or re.fullmatch(
                 r"/v1/knowledge-assets/[^/]+/source-processing(?:/[^/]+){1,2}", path
             ) is not None
+            or re.fullmatch(r"/v1/knowledge-assets/[^/]+/execution(?:/[^/]+){1,3}", path)
+            is not None
         ):
             original_send = send
 
@@ -538,6 +540,19 @@ def _content_configuration_route(method: str, path: str) -> bool:
     )
 
 
+def _knowledge_execution_route(method: str, path: str) -> bool:
+    root = r"/v1/knowledge-assets/[^/]+/execution"
+    return (
+        method == "GET" and re.fullmatch(
+            root + r"/(?:offer|budgets|publications|(?:commands|reports|receipts|"
+            r"budget-receipts|publication-receipts)/[^/]+)", path
+        ) is not None
+        or method == "POST" and re.fullmatch(
+            root + r"/(?:budgets|commands|publications|commands/[^/]+/resume)", path
+        ) is not None
+    )
+
+
 def _processing_control_path(path: str) -> bool:
     # Independent response privacy classification; credential body limits stay separate.
     return re.fullmatch(
@@ -559,6 +574,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)  # D1 service owns current exact target/source authority.
     if _content_configuration_route(method, path):
         return _Route(None)  # Existing capture service owns current ingest/source authority.
+    if _knowledge_execution_route(method, path):
+        return _Route(None)  # Normal execution owns exact source/action/budget authority.
     if is_policy_read(method, path) or is_policy_write(method, path):
         return _Route(None)  # Dedicated policy services enforce current parent/action authority.
     # Authenticate first; the dedicated service applies exact Human and target gates.
