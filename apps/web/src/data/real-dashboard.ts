@@ -1,3 +1,4 @@
+import { operations, type OperationsSummary } from './operations-observation';
 import { access, accessToken, platformId, type AccessSession } from './access';
 import { AgentAssemblyClient, type AgentDraft } from './agent-assembly';
 import { realBlueprint } from './business-api';
@@ -10,6 +11,7 @@ export type DashboardRead<T> = { status: 'ok'; value: T } | { status: 'denied' |
 export interface DashboardPorts {
   session(): Promise<AccessSession>;
   generation(): number;
+  operations?(): Promise<OperationsSummary>;
   businesses(): Promise<RecordModel[]>;
   agents(): Promise<AgentDraft[]>;
   tasks(): Promise<RuntimePage<RuntimeTask>>;
@@ -22,6 +24,7 @@ export interface DashboardBusiness {
 }
 export interface RealDashboardData {
   subjectId: string;
+  operations?: DashboardRead<OperationsSummary>;
   businesses: DashboardRead<DashboardBusiness[]>;
   agents: DashboardRead<AgentDraft[]>;
   tasks: DashboardRead<RuntimePage<RuntimeTask>>;
@@ -57,12 +60,15 @@ export class RealDashboardService {
       read(() => this.ports.tasks()), read(() => this.ports.instances()), read(() => this.ports.deployments()),
     ]);
     current();
-    return { subjectId, businesses, agents, tasks, instances, deployments };
+    const operations = this.ports.operations ? await read(() => this.ports.operations!()) : undefined;
+    current();
+    return { subjectId, businesses, agents, tasks, instances, deployments, operations };
   }
 }
 const http = new HttpRepository(import.meta.env.VITE_API_BASE_URL ?? '/api');
 const agents = new AgentAssemblyClient(http), runtime = new RuntimeRepository(http);
 export const realDashboard = new RealDashboardService({
+  operations: () => operations.summary(),
   session: () => access.session(), generation: accessToken.snapshot,
   businesses: () => http.businesses.list(), agents: () => agents.list(100, 0),
   tasks: () => runtime.tasks(), instances: () => runtime.instances(), deployments: () => runtime.deployments(),

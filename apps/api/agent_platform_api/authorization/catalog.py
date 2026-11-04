@@ -55,6 +55,8 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
     + tuple(
         ActionDefinition(PermissionDomain.PLATFORM, resource_type, action)
         for resource_type, actions in (
+            ("audit_event", ("read", "export")),
+            ("runtime_observation", ("read", "export")),
             ("business_policy_management", ("read", "create", "update", "disable", "enable")),
             ("business_publication", ("read", "test", "publish", "disable")),
             ("agent_definition", ("read", "create", "update", "freeze")),

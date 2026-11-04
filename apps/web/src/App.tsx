@@ -28,6 +28,7 @@ import { Users, UserDetail, Organizations, IdentityBindings } from './features/S
 import { Catalog } from './features/Catalog';
 import { catalogs } from './features/catalog-config';
 import { Empty } from './ui/components';
+import { RealOperations } from './features/RealOperations';
 import {RealCapabilityState,realCapabilityState} from './features/RealCapabilityState';
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
 import { Businesses, BusinessInterview, BusinessDetail } from './features/Business';
@@ -56,6 +57,8 @@ function ProductRoutes() {
   if(realAccessEnabled&&path==='/security/identity-providers') return <AppShell><RealSecurityDirectories view="providers"/></AppShell>;
   if(realAccessEnabled&&path==='/security/identity-bindings') return <AppShell><RealSecurityDirectories view="bindings"/></AppShell>;
   if(path==='/security/platform-roles'||path==='/security/business-roles') return <AppShell><Roles key={path} business={path.endsWith('business-roles')} actorId={actorId}/></AppShell>;
+  if(realAccessEnabled&&path==='/security/audit')return <AppShell><RealOperations key={location} kind="audit"/></AppShell>;
+  if(realAccessEnabled&&path==='/runtime/traces')return <AppShell><RealOperations key={location} kind="runtime"/></AppShell>;
   if(path==='/security/audit') return <AppShell><Audit actorId={actorId}/></AppShell>;
   if(path==='/security/identity-bindings') return <AppShell><IdentityBindings/></AppShell>;
   if(path==='/portal') return realRuntimeEnabled()?<RealOrdinaryPortal/>:<Portal/>;

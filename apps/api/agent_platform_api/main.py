@@ -106,6 +106,8 @@ from .notification_channels.api import router as channel_router
 from .notification_channels.domain import ChannelError
 from .notification_channels.modeling_catalog import ChannelModelingResourceCatalog
 from .notification_channels.service import ChannelService
+from .operations.api import router as operations_router
+from .operations.repository import OperationsRepository
 from .organization.api import router as organization_router
 from .organization.errors import (
     OrganizationConflictError,
@@ -307,6 +309,7 @@ def create_app(
     application.include_router(conversation_action_router)
     application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
+    application.include_router(operations_router)
     application.include_router(release_center_router)
     application.add_exception_handler(ReleaseError, release_error)
     application.include_router(channel_router)
@@ -327,6 +330,7 @@ def create_app(
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
     if database_url:
+        application.state.operations_repository = OperationsRepository(database_url)
         application.state.egress_repository = PostgresEgressRepository(database_url)
         application.state.capability_registry = CapabilityRegistry(
             PostgresCapabilityRepository(database_url)

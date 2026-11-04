@@ -1,5 +1,21 @@
 # Project Status
 
+## Current-local L02 operations and audit — 2026-11-04
+
+**PASS_WITH_LIMITATIONS for the current-local L02 slice**, with Human visual approval. Audit and
+execution-chain routes now expose actual metadata, correlated Business/Agent/task/instance/command
+records, bounded paging/filters and exact-page CSV. Homepage activity/release counts are real.
+Current DB and browser checks passed, including 409 export consistency, dropped-read recovery and
+normal unprivileged-account 403 with no record/count disclosure. No schema, grant, model or workflow
+mutation was needed; original domain fingerprints and protected work remain unchanged.
+
+235 Web files / 4,112 tests, type/lint/build and 50 selected API tests pass. Eighteen attempted
+owned-PG cases stopped at missing-DSN fixture setup and remain unrun; full/paused suites are not
+claimed. Current mutable observations are not historical MVCC snapshots; no failed current command
+was manufactured. See the [L02 record](tasks/LOCAL-SYSTEM-L02-20261104.md) and
+[read/export contract](../contracts/operations-observation.v1.md). L03 is next in the approved local
+plan; L03–L11 are still open. No release/v1 merge, push or PR.
+
 ## Current-local L00 / L01 implementation — 2026-11-04
 
 **PASS for the current-local environment baseline and personnel/role slice**, with Human visual

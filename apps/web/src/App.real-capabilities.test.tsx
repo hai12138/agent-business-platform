@@ -1,3 +1,4 @@
+import { RealOperations } from './features/RealOperations';
 import { RealReleaseCenter } from './features/RealReleaseCenter';
 import {type ReactElement} from 'react';
 import {beforeEach,expect,it,vi} from 'vitest';
@@ -18,7 +19,7 @@ vi.mock('./ui/session',()=>({usePreviewActorId:()=>''}));
 vi.mock('./data/runtime-client',async original=>({...await original<typeof import('./data/runtime-client')>(),realRuntimeEnabled:()=>h.runtime}));
 function content(){const entry=App().props.children as ReactElement;const routes=(entry.type as ()=>ReactElement)();return (routes.props as {children:ReactElement}).children;}
 beforeEach(()=>{h.runtime=true;});
-it.each(['/testing/regression','/runtime/traces','/settings/policy','/security/audit','/search?q=a'])('routes %s to a visible status before legacy component mount',path=>{
+it.each(['/testing/regression','/settings/policy','/search?q=a'])('routes %s to a visible status before legacy component mount',path=>{
  h.location=path;expect(content().type).toBe(RealCapabilityState);
 });
 it.each([
@@ -34,3 +35,5 @@ it.each([['/testing',RealRuntimeTest],['/testing?agent=id',RealAgentRuntimeTest]
 });
 
 it.each(['/releases','/releases/versions','/releases/channels'])('mounts the typed release center at %s',path=>{h.location=path;expect(content().type).toBe(RealReleaseCenter);});
+
+it.each([['/runtime/traces','runtime'],['/security/audit','audit']])('mounts the real observation service at %s',(path,kind)=>{h.location=path;expect(content().type).toBe(RealOperations);expect(content().props).toEqual({kind});});

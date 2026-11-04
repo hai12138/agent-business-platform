@@ -124,6 +124,7 @@ class AccessMiddleware:
             or re.fullmatch(r"/v1/knowledge-assets/[^/]+/live-v2(?:/[^/]+){1,2}", path) is not None
             or is_directory_read(scope.get("method", ""), path)
             or path.startswith("/v1/release-center/")
+            or path.startswith("/v1/operations/")
             or _maintenance_path(path)
         ):
             original_send = send
@@ -533,6 +534,14 @@ def _processing_control_path(path: str) -> bool:
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    if (
+        method == "GET"
+        and path in ("/v1/operations/summary", "/v1/operations/audit", "/v1/operations/runtime")
+    ) or (
+        method == "POST"
+        and path in ("/v1/operations/audit/export", "/v1/operations/runtime/export")
+    ):
+        return _Route(None)  # Endpoint requires current observation read/export authority.
     if _content_live_route(method, path):
         return _Route(None)  # D1 service owns current exact target/source authority.
     if is_policy_read(method, path) or is_policy_write(method, path):

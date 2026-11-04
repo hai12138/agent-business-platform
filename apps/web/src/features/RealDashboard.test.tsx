@@ -13,8 +13,9 @@ function task(node: string, candidate: string, state: RuntimeTask['state'] = 'un
 it('retains the formal regions with explicit unavailable aggregate metrics and bounded windows', () => {
   const html = render(); for (const title of ['工作台', '我的待办', '业务进展', '智能体概况', '运行概况', '最近变更', '待接入数据需求', '知识需求提醒']) expect(html).toContain(title);
   for (const style of ['f9-dashboard', 'dashboard-main', 'dashboard-bottom', 'metrics']) expect(html).toContain(style);
-  expect(html).toContain('最多 100 条'); expect(html).toContain('仅统计本页可见记录'); expect(html).toContain('全局告警查询尚未开放'); expect(html).toContain('发布统计暂不可用'); expect(html).not.toContain('良好');
-  expect(html).toContain("仅统计本页可见记录，无法获取时显示“—”。"); expect(html).toContain('整体健康状态：暂无法获取');
+  expect(html).toContain('最多 100 条'); expect(html).toContain('活动任务'); expect(html).toContain('异常命令');
+  expect(html).toContain('活动发布'); expect(html).not.toContain('良好');
+  expect(html).not.toMatch(/全局告警查询尚未开放|发布统计暂不可用|整体健康状态/);
   expect(html).not.toMatch(/授权读取窗口|不作推断|真实发布汇总|API Contract|Mock|Hybrid|待接入与验收/);
 });
 it('makes denial visible in its region without replacing it with an empty success or hiding other regions', () => {
@@ -55,4 +56,10 @@ it('does not convert runtime read errors into zero activity or health', () => {
 it.each([['unclaimed','待领取'],['assigned','已分配'],['in_progress','处理中'],['intervention_required','需人工介入']] as const)('labels visible task state %s without changing ownership or tone', (state,label)=>{
  const value=data();const item=task('TEST Draft 节点（虚构）',actor,state);item.participants=[{id:actor,user_id:actor,placement:'original',state:'active',delegate_id:null,delegated_outcome:null,outcome:null,order:0}];value.tasks={status:'ok',value:{items:[item],next_cursor:null}};const before=structuredClone(value);
  const result=render(value);expect(result).toContain('badge tone-blue">'+label);expect(result).toContain(item.node_id);expect(result).toContain('href="/my-work"');expect(value).toEqual(before);
+});
+
+it('uses complete current environment counts and distinguishes failed statistics from zero',()=>{
+ const value=data();value.operations={status:'ok',value:{instances:21,active_instances:2,active_tasks:5,command_exceptions:7,intervention_instances:1,active_releases:2,bound_channels:2,published_agents:1}};
+ const html=render(value);expect(html).toContain('metric-value">7');expect(html).toContain('metric-value">5');expect(html).toContain('当前需要介入的实例：1');
+ value.operations={status:'denied',message:'统计读取拒绝'};const denied=render(value);expect(denied).toContain('统计读取拒绝');expect(denied).not.toContain('metric-value">7');
 });
