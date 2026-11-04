@@ -16,8 +16,9 @@ All 4,084 Web tests, typecheck, lint and build pass. Six historical fingerprints
 files remain unchanged (only the approved r6 availability is excluded from the old-state hash).
 No API restart, new migration or additional permission was required for these fixes.
 
-New H5 screenshots are submitted for Human visual review; approval is pending. Full A–D/V1 is
-not complete: PROD bridge and external adapters are unfinished. Full backend/independent suites,
+Human explicitly approved both actual H5 screenshots on 2026-11-04: r6/Web r5 binding and the
+repaired 390px original-answer/composer layout. The local visual pending item is closed.
+Full A–D/V1 is not complete: PROD bridge and external adapters are unfinished. Full backend/independent suites,
 paused DSH, full backup restore, live grant/CAS races and H5 action/chat flows were not rerun.
 Dependency gates and Chrome's insecure indicator remain. See the
 [H5 execution](tasks/RELEASE-CENTER-H5-EXECUTION-20261104.md) and

@@ -690,5 +690,7 @@ release and ordinary H5 components. No Figma file, navigation, field or permissi
 the follow-up repair: the H5 composer retains its existing input/send row and moves the retained
 hint to a full-width second row, resolving a vertical squeeze at 390px (106px total height, no
 horizontal overflow). Web/H5 portal reads now avoid abandoned queued requests without changing
-authority or rendering facts. Actual H5 knowledge/pause/resume/denial checks pass. New binding and
-repaired H5 screenshots are submitted for Human review; that approval remains pending.
+authority or rendering facts. Actual H5 knowledge/pause/resume/denial checks pass. On 2026-11-04
+Human explicitly confirmed “人工视觉通过” for `h5-r6-bound-desktop.png` and
+`h5-knowledge-fixed-390.png`. This closes the two new H5 visual items and preserves the earlier
+three release-screen approvals; it does not approve unshown pages or complete PROD/external work.

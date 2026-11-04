@@ -222,8 +222,9 @@ and squeezed screenshot are retained as historical evidence, not final visual ap
   two channels/eight revisions, 24 receipts and 24 Outbox rows. Provider claims increase by one
   (91→92); content-provider completions remain three. No extra RAGFlow budget or Analyst call.
 - Human visual passes the earlier desktop rollback, narrow version comparison and H5 negative
-  dialog. New r6 binding and repaired 390px answer/composer screenshots are submitted; their Human
-  visual approval remains pending until explicitly received.
+  dialog. On 2026-11-04 Human explicitly confirmed “人工视觉通过” for the actual r6/Web r5
+  binding (`h5-r6-bound-desktop.png`) and repaired 390px answer/composer
+  (`h5-knowledge-fixed-390.png`). These two pending visual items are closed.
 - Not rerun: whole backend/independent suites, live grant-revocation/CAS races, full backup restore,
   paused DSH, historical failed S, H5 action lifecycle/ordinary-chat, PROD/external E2E. Original
   dependency/security limitations and Chrome's insecure indicator remain; no gate is relabeled.
@@ -231,5 +232,15 @@ and squeezed screenshot are retained as historical evidence, not final visual ap
 Private evidence: `h5-query-facts.json`, `h5-retained-final.json`, `h5-preservation-before.json` /
 `h5-preservation-after.json`, the H5 pause/resume/denial snapshots and `h5-knowledge-fixed-390.png`
 in the existing local release-center browser directory. No generated evidence is committed.
-Next ready: review the two submitted H5 screenshots; external/PROD work needs its own remaining
-implementation and real targets. Stop after this local handoff; no release/v1 merge, push or PR.
+Next ready: the selected local portion has no remaining visual-review item. External/PROD work
+needs its own remaining implementation and real targets. Stop after this local handoff;
+no release/v1 merge, push or PR.
+
+### Visual approval follow-up
+
+This follow-up changes four documentation files only, based on the Human's exact screenshot
+confirmation; product checkpoint `a80a847` and all execution results are retained. Baseline and
+diff checks pass; the 20 protected file hashes are unchanged. Product suites and browser flows
+are not rerun for this evidence-only update; no service restart, database write, model call or
+new scope is needed. No source conflict or frozen-rule change. The local overall status remains
+PASS_WITH_LIMITATIONS because the separately recorded implementation and validation limits remain.

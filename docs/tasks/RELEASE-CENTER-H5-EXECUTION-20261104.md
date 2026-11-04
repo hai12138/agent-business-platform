@@ -91,7 +91,8 @@ All 4,084 Web tests, typecheck, lint and build pass. Six historical fingerprints
 only the explicitly added r6 availability. Provider claim delta is one; RAGFlow/content-provider
 completions remain three. No API restart, schema change or new permission was needed for the fixes.
 
-Human approved the earlier three actual release screenshots. The two new H5 screenshots have
-been submitted for visual review; approval is not inferred. External apps are unavailable and the
+Human approved the earlier three actual release screenshots, then explicitly confirmed
+“人工视觉通过” on 2026-11-04 for `h5-r6-bound-desktop.png` and `h5-knowledge-fixed-390.png`.
+The two new H5 visual items are closed. External apps are unavailable and the
 Human directed completion of the local portion. PROD/external implementation, full backend and
 independent suites, paused DSH and dependency gates remain outside this local completion claim.
