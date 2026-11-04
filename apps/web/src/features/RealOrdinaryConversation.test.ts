@@ -60,6 +60,25 @@ it('adds Chinese context to pure read codes and keeps arbitrary diagnostics unch
   expect(html).toContain(message==='CONVERSATION_READ_UNKNOWN'?'操作未完成，请核对当前状态（错误码：CONVERSATION_READ_UNKNOWN）':message);expect(open).not.toHaveBeenCalled();expect(error.message).toBe(message);
  }
 });
+it('does not queue history or entry reads after an abandoned identity read',async()=>{
+ const runtime=client();let resolve!:(id:string)=>void;vi.mocked(runtime.subject).mockReturnValue(new Promise(done=>{resolve=done;}));
+ const view=()=>capture(()=>RealOrdinaryPortal({mobile:true,client:runtime}));await mount(view);
+ expect(runtime.list).not.toHaveBeenCalled();expect(runtime.entries).not.toHaveBeenCalled();
+ reset();resolve(saved.ownerId);await flush();
+ expect(runtime.list).not.toHaveBeenCalled();expect(runtime.entries).not.toHaveBeenCalled();
+});
+it('waits for history before entry discovery and stops an abandoned history continuation',async()=>{
+ const runtime=client();let resolve!:(rows:typeof saved[])=>void;vi.mocked(runtime.list).mockReturnValue(new Promise(done=>{resolve=done;}));
+ const view=()=>capture(()=>RealOrdinaryPortal({mobile:true,client:runtime}));await mount(view);
+ expect(runtime.subject).toHaveBeenCalledOnce();expect(runtime.list).toHaveBeenCalledOnce();expect(runtime.entries).not.toHaveBeenCalled();
+ reset();resolve([saved]);await flush();expect(runtime.entries).not.toHaveBeenCalled();
+});
+it('starts entry discovery only after the current history and identity have been verified',async()=>{
+ const runtime=client();let resolve!:(rows:typeof saved[])=>void;vi.mocked(runtime.list).mockReturnValue(new Promise(done=>{resolve=done;}));
+ const view=()=>capture(()=>RealOrdinaryPortal({mobile:true,client:runtime}));await mount(view);
+ expect(runtime.entries).not.toHaveBeenCalled();resolve([saved]);await flush();const tree=await mount(view);
+ expect(runtime.entries).toHaveBeenCalledExactlyOnceWith('h5',100,0);expect(renderToStaticMarkup(tree)).toContain(entry.name);
+});
 it('shows retained task and receipt labels without changing facts or automatically confirming or sending messages',async()=>{
  h.location='/conversation/'+saved.agentId+'?conversation='+saved.id;const runtime=client();const offer:PreparedActionOffer={id:uuid('7'),integrityHash:'b'.repeat(64),conversationRevision:3,taskId:uuid('8'),conversationId:saved.id,turnId:uuid('9'),request:{publication_id:uuid('4'),target:{kind:'task_action',task_id:uuid('8')},fields:{},expected_conversation_revision:3,expected_task_revision:4,idempotency_key:'original-offer'}};
  const receipt:RuntimeActionReceipt={invocationId:uuid('7'),state:'pending'},retained={kind:'action' as const,offer,confirmationId:uuid('7'),confirmationKey:'original-confirm',receipt},before=structuredClone(retained);

@@ -5,6 +5,12 @@
 已实现产品代码、权限目录与 SQL，并按单独批准的清单安装当前库；浏览器写路径仍在
 验证，不能据此宣称生产发布可用。下方准备期记录保留当时事实。
 
+最新范围决定：Human 表示暂无外部测试应用，要求“先完成本地部分”，并批准同一 Agent
+的精确 H5 执行方案。本地 Web/H5 发布、绑定、暂停恢复、旧会话保留与身份负例已通过；
+验收为 **PASS_WITH_LIMITATIONS**，详情见 [本地验收](RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md)
+及 [H5 执行](RELEASE-CENTER-H5-EXECUTION-20261104.md)。A–D 全范围仍未完成，PROD 运行桥
+与外部适配器实现尚缺；不将本次本地交付记为完整 V1 或生产准入。
+
 ## 当前事实与冲突报告
 
 1. `apps/web/src/features/RealCapabilityState.tsx` 在真实模式拦截全部 `/releases`

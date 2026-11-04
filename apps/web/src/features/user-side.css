@@ -108,8 +108,10 @@
 .user-mobile .button,.user-mobile .input { min-height:44px; }
 .user-mobile .user-composer { position:fixed; bottom:0; left:0; right:0; z-index:20; background:white; border:0; border-radius:12px 12px 0 0; padding:16px 16px calc(16px + env(safe-area-inset-bottom)); display:grid; grid-template-columns:minmax(0,1fr) 84px; gap:12px; }
 .user-mobile .user-composer .textarea { border:1px solid var(--line); min-height:44px; height:44px; resize:none; }
+.user-mobile .user-composer-actions { display:contents; }
+.user-mobile .user-composer-actions > small { grid-column:1/-1; grid-row:2; }
 .user-mobile .user-composer-actions .button-ghost { display:none; }
-.user-mobile .user-composer-actions .button { width:84px; min-width:84px; }
+.user-mobile .user-composer-actions .button { grid-column:2; grid-row:1; width:84px; min-width:84px; }
 .user-mobile .user-composer .alert { grid-column:1/-1; }
 .user-mobile .user-mobile-attachment { display:inline-flex; align-self:flex-start; width:180px; }
 .user-mobile .user-overlay .modal:has(.user-form) { width:100%; max-width:100%; min-height:100dvh; max-height:100dvh; margin:0; border:0; border-radius:0; padding:16px; }

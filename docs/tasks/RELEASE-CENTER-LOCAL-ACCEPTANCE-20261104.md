@@ -2,8 +2,10 @@
 
 Task: approved CR-RELEASE-CENTER-COMPLETION A–D. Branch: `codex/release-center-20261103`.
 Implementation checkpoints: `4cee0a7`, `3891707`; browser follow-up is recorded with this commit.
-**Overall: FAIL (A–D is not yet complete).** The tested local Web release slice passes with the
-limitations below; this is not a claim that PROD, H5 or external channels are complete.
+**Latest: PASS_WITH_LIMITATIONS for the local Web/H5 portion**, which the Human explicitly
+selected after reporting no external test application. Full A–D remains incomplete: PROD runtime
+and external adapters are unfinished. The Web checkpoint and its then-FAIL overall assessment
+below remain historical evidence; the appended H5 execution supersedes its H5/visual pending items.
 
 ## Authority and sources
 
@@ -151,3 +153,83 @@ passes for nine source files. An initial mypy invocation from the repository roo
 20 import-untyped setup errors; rerunning from the API package with the real module paths resolves
 them. This is local code verification and does not replace the pending real H5 execution.
 No additional product code, API restart or current-database installation accompanied these tests.
+
+## Approved H5 execution and same-path repairs
+
+The Human approved the exact [H5 plan](RELEASE-CENTER-H5-EXECUTION-20261104.md), confirmed the
+three earlier actual release screenshots, and requested completion of the local portion because
+no external test application is available. This does not close the whole A–D/V1 scope.
+
+| Item | Final current-service fact |
+| --- | --- |
+| r6 version / digest | `e8a8de34-9ca4-4a95-925a-cd37d1290321` / `ae57fc280c59fc6e86ecd50aeda585c98ae1616fa5153fad2851efa793397c6a` |
+| r6 entry | `66178756-3b32-4600-bbc0-732489dbd7c8` r1; A/B only; Web/H5; enabled from A's passing H5 result |
+| Exact tester rules | Policy 39; r6 appended to the two existing TEST read/test resource lists; other six rows and A/B membership unchanged |
+| H5 Query claim / result | `1cf5c275-9f9f-4b4c-b96f-63987c6bf414` / `f895559e-e40f-4496-8c97-ab7bfcb68a9d`, passed |
+| Candidate / preflight | `9d5605b4-e6e5-4397-b1aa-ad33e878980a` / `694b0f8b-0910-490d-89e9-b3bfad68e360`; 12/12 passed |
+| r6 deployment | `c2078d67-1029-4bf2-8f75-12884664dd87`, active r3 after real pause/resume |
+| H5 channel | `9bd3bd67-d35a-46f9-8152-ed91836db41c`, enabled r3, bound r6 |
+| Web | Existing r5 deployment r5 and Web channel r5 unchanged |
+
+Natural-language input was exactly “请查询我的设备报修工单，告诉我当前处理状态。” The selected
+Query returned four A-owned r26 instances (`17244353…`, `816f112f…`, `a78dc309…`, `d90af540…`),
+all with completed workflow and business status. One provider call recorded 599 input / 49 output
+tokens and CNY0.01, below the verified CNY2.11 ceiling. Provider claim
+`bc78188c-d861-4534-8bf3-3f3802210d03` has a passing completion. Accepted/unknown interim views
+were recovered by reading the same claim; no model retry or new claim was used.
+
+A created ordinary H5 conversation `9d54af67-a6d2-4f0a-a984-e5f2d18a7bb5` and asked
+“报修单提交后由谁处理？请按知识库原文回答。” The actual answer quoted the complete published
+116-byte r3 source, including the Markdown heading, with publication/source identity and SHA-256.
+Its body is “报修单提交后，由调度人员转交给处理人。处理完成后关闭工单。” This used the platform's
+published-original reader and zero additional provider calls. It does not claim a new RAGFlow
+search. H5 pause removed new admission while the existing answer remained readable; Web still
+offered r5. After resume, a new empty H5 conversation `b21e9830-ca36-4c80-9acb-99a439f05676`
+pinned r6. C saw no H5 entry and received 403 for A's known private conversation.
+
+The existing Business r26, its seven capabilities, knowledge r3 and model policy are reused.
+Previously passed action/completion, ordinary-chat and cross-person tests are not rerun or
+relabeled as r6/H5 action coverage. This continuation performs no Business command.
+
+### Problems found and repaired
+
+1. Portal mount queued identity, all authorized history and entry-discovery reads together.
+   Development remounts left abandoned reads in the server's authorization queue; browser timing
+   observed 15-second timeouts. `RealOrdinaryConversation.tsx` now verifies each read sequentially
+   and checks whether the mount is still active before starting the next expensive read. It keeps
+   all owner/current-authority checks and the HTTP timeout. Three deferred-read regressions verify
+   abandoned identity/history and successful ordering. No backend permission or contract changes.
+2. At 390px, the H5 composer put the hint and 84px send button together in an 84px column,
+   squeezing the hint vertically. `user-side.css` now puts the button beside the input and the
+   hint on the next full-width grid row. Final measurements: viewport/scroll width 390/390,
+   composer height 106px, hint 358×18px, button 84×44px.
+
+Both product files were backed up and hash-synchronized to the running Web. Current-service
+portal, H5 open/knowledge/reload, Web entry, paused old-history and denied-user paths were repeated
+after the fixes. No API restart or database installation was needed. The original failed snapshots
+and squeezed screenshot are retained as historical evidence, not final visual approval.
+
+### Final checks and preserved limits
+
+- Web: 231 files / 4,084 tests; typecheck, lint and production build pass. The CSS follow-up was
+  rebuilt and browser-verified; the existing large-chunk warning remains. The earlier 12 Python
+  release regressions and SQL checks retain their stated scope; no Python code changed here.
+- Six ordered historical fingerprints match: runtime instances, Human Tasks, participants,
+  Agent versions, knowledge publications and prior availability (excluding only the approved new
+  r6 availability). Original `6ee67082…` remains completed and untouched. Twenty protected dirty
+  file hashes match; generated evidence, node_modules and credentials remain unstaged.
+- Final release storage: three candidates, three preflights, three deployments/ten revisions,
+  two channels/eight revisions, 24 receipts and 24 Outbox rows. Provider claims increase by one
+  (91→92); content-provider completions remain three. No extra RAGFlow budget or Analyst call.
+- Human visual passes the earlier desktop rollback, narrow version comparison and H5 negative
+  dialog. New r6 binding and repaired 390px answer/composer screenshots are submitted; their Human
+  visual approval remains pending until explicitly received.
+- Not rerun: whole backend/independent suites, live grant-revocation/CAS races, full backup restore,
+  paused DSH, historical failed S, H5 action lifecycle/ordinary-chat, PROD/external E2E. Original
+  dependency/security limitations and Chrome's insecure indicator remain; no gate is relabeled.
+
+Private evidence: `h5-query-facts.json`, `h5-retained-final.json`, `h5-preservation-before.json` /
+`h5-preservation-after.json`, the H5 pause/resume/denial snapshots and `h5-knowledge-fixed-390.png`
+in the existing local release-center browser directory. No generated evidence is committed.
+Next ready: review the two submitted H5 screenshots; external/PROD work needs its own remaining
+implementation and real targets. Stop after this local handoff; no release/v1 merge, push or PR.

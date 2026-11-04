@@ -1,6 +1,30 @@
 # Project Status
 
-## Release Center current-service verification — 2026-11-04
+## Release Center local Web/H5 completion — 2026-11-04
+
+**PASS_WITH_LIMITATIONS for the Human-selected local portion.** The Human approved the exact
+H5 plan and earlier three actual release screenshots, and deferred external channels because
+no test application is available. Same-Agent r6 is now enabled, deployed and bound to H5; Web
+stays on r5. A's one real H5 Query passed (four owned completed work orders, CNY0.01). The
+ordinary H5 conversation returned the complete published knowledge r3 original, without another
+provider call. Pause/old-history/Web-independence/resume and C's no-entry/private-403 checks pass.
+
+Browser failures exposed queued portal reads and a squeezed H5 composer hint. The shared portal
+now starts current-authority reads sequentially and stops abandoned continuations; the H5 hint
+occupies a full-width second row. Both fixes are loaded and retested on the current service.
+All 4,084 Web tests, typecheck, lint and build pass. Six historical fingerprints and 20 protected
+files remain unchanged (only the approved r6 availability is excluded from the old-state hash).
+No API restart, new migration or additional permission was required for these fixes.
+
+New H5 screenshots are submitted for Human visual review; approval is pending. Full A–D/V1 is
+not complete: PROD bridge and external adapters are unfinished. Full backend/independent suites,
+paused DSH, full backup restore, live grant/CAS races and H5 action/chat flows were not rerun.
+Dependency gates and Chrome's insecure indicator remain. See the
+[H5 execution](tasks/RELEASE-CENTER-H5-EXECUTION-20261104.md) and
+[acceptance record](tasks/RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md). Local checkpoint only;
+no release/v1 merge, push or PR. Stop after local handoff.
+
+## Release Center Web checkpoint — 2026-11-04 (historical, superseded locally above)
 
 **FAIL for the full A–D request (unfinished implementation), with the local Web release slice
 passing its recorded checks.** The normal-UI 12 TEST/all permissions and sole local administrator

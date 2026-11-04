@@ -51,11 +51,19 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
     let current = true;
-    Promise.all([runtime.subject(), runtime.list(), runtime.entries(channel, 100, offset)]).then(([subject, conversations, available]) => {
+    // Each read checks current authority. Avoid queuing expensive reads from an abandoned
+    // mount, or making the entry request spend its timeout behind the history request.
+    async function read() {
+      const subject = await runtime.subject();
+      if (!current) return;
+      const conversations = await runtime.list();
       if (!current) return;
       if (conversations.some(row => row.ownerId !== subject)) throw new DataError('permission', '会话目录主体不匹配');
+      const available = await runtime.entries(channel, 100, offset);
+      if (!current) return;
       setSubjectId(subject); setRows(conversations.filter(row => row.channel === channel)); setEntries(available); setError('');
-    }).catch(reason => { if (current) { setRows(undefined); setEntries([]); setError(messageOf(reason)); } });
+    }
+    void read().catch(reason => { if (current) { setRows(undefined); setEntries([]); setError(messageOf(reason)); } });
     return () => { current = false; };
   }, [channel, runtime, offset]);
   const visible = entries.filter(row => (row.name + row.description).includes(search));

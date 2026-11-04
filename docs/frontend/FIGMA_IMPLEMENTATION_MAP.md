@@ -681,3 +681,14 @@ states are distinct. Release modals fit content within viewport height, preservi
 and the fixed-height Designer history rules. No Figma or navigation change. See the
 [local acceptance record](../tasks/RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md); the latest Human
 visual approval remains pending. PROD and external adapter completeness is not claimed.
+
+### Local H5 continuation — 2026-11-04
+
+Human approved the actual rollback desktop, version-comparison 390px and H5 undeclared-channel
+dialog shown at the preceding checkpoint. The same Agent's r6 H5 success path now uses the real
+release and ordinary H5 components. No Figma file, navigation, field or permission is changed by
+the follow-up repair: the H5 composer retains its existing input/send row and moves the retained
+hint to a full-width second row, resolving a vertical squeeze at 390px (106px total height, no
+horizontal overflow). Web/H5 portal reads now avoid abandoned queued requests without changing
+authority or rendering facts. Actual H5 knowledge/pause/resume/denial checks pass. New binding and
+repaired H5 screenshots are submitted for Human review; that approval remains pending.
