@@ -230,6 +230,9 @@ class PostgresRuntimeRepository:
             self.append_event(receipt, "instance.start_requested")
 
     def append_event(self, receipt: CommandReceipt, event_type: str) -> None:
+        automated = receipt.kind == "start" and self.instance(receipt.target_id).source in (
+            "event", "schedule"
+        )
         PostgresRuntimeEvents(self._dsn).append(
             RuntimeEvent(
                 id=uuid4(),
@@ -237,7 +240,8 @@ class PostgresRuntimeRepository:
                 instance_id=receipt.target_id if receipt.kind == "start" else None,
                 business_id=receipt.business_id,
                 version_id=receipt.version_id,
-                actor_id=receipt.actor_id,
+                actor_id=None if automated else receipt.actor_id,
+                source="system" if automated else "human",
                 event_type=event_type,
                 revision=receipt.revision,
                 command_id=receipt.id,

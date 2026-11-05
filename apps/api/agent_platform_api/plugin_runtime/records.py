@@ -59,7 +59,7 @@ class InboxItem(Definition):
     external_delivery: Literal[False] = False
 
 
-def seal[Sealed: Definition](kind: type[Sealed], **values: object) -> Sealed:
+def seal[Sealed: Definition](kind: type[Sealed], /, **values: object) -> Sealed:
     draft = kind.model_validate({**values, "integrity_hash": "0" * 64})
     payload = draft.model_dump(mode="json", exclude={"integrity_hash"})
     return kind.model_validate(

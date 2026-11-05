@@ -128,3 +128,5 @@ export class RuntimeService {
   throw new DataError('validation','运行时分页超过安全上限，请缩小业务范围');
  }
 }
+
+export const decodeRuntimeCommand=command;

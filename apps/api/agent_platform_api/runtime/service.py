@@ -127,8 +127,24 @@ class RuntimeService:
                 raise RuntimeConflict("conversation_start_admission_conflict")
             return receipt
 
+    def start_from_trigger(
+        self, request: BusinessStart, *, actor_id: UUID, trace_id: UUID, occurrence_id: UUID
+    ) -> CommandReceipt:
+        """Owning trigger transaction only; deferred SQL requires the exact retained link."""
+        if request.source not in ("event", "schedule"):
+            raise RuntimeValidationError("trigger_start_source_required")
+        with self.repository.transaction():
+            receipt = self._start(request, actor_id=actor_id, trace_id=trace_id)
+            expected = DispatchAdmission(authority="business_trigger", reference_id=occurrence_id)
+            existing = self.repository.admission(receipt.id)
+            if existing is None:
+                self.repository.bind_admission(receipt.id, expected)
+            elif existing != expected:
+                raise RuntimeConflict("trigger_start_admission_conflict")
+            return receipt
+
     def _start(self, request: BusinessStart, *, actor_id: UUID, trace_id: UUID) -> CommandReceipt:
-        if request.source not in ("api", "admin_test", "conversation"):
+        if request.source not in ("api", "admin_test", "conversation", "event", "schedule"):
             raise RuntimeValidationError("start_source_not_enabled")
         request_hash = snapshot_hash({"kind": "start", "request": request.model_dump(mode="json")})
         with self.repository.transaction():

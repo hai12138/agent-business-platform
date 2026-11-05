@@ -1,5 +1,22 @@
 # Project Status
 
+## Current-local L05 trigger completion — 2026-11-05
+
+**PASS_WITH_LIMITATIONS for current-local L05 functionality.** Calendar, local inbox, SLA and
+explicit event/scheduled starts now execute in the current service. Same-Business r30 created three
+real instances: normal event, one Flowable deadline, and a retained event after pause/API restart/
+resume. Original applicant/fields, one command per occurrence, receipt recovery and denied-user 403
+checks passed. A missing public command failure projection was repaired and reverified on the same
+records. Trigger SQL adds seven tables; original 258 tables and historical references are preserved.
+
+API 74 / selected Web 51 / current rollback SQL 4 pass (two retained-state cases skip), scoped strict
+types and lint pass. Calendar/SLA Human visual is approved; trigger screenshots await the current
+concentrated response. Full suites remain for L09; real engine network faults, cron, external webhook,
+external sends and PROD are not claimed. A schedule pause before its deadline was not reached in
+this trigger run; event pause/restart/resume is actual. No model cost or release/v1 merge/push/PR.
+See [L05 evidence](tasks/LOCAL-SYSTEM-L05-20261104.md). L06 is next ready; the overall plan continues.
+
+
 ## Current-local L05 SLA continuation — 2026-11-05
 
 **PASS_WITH_LIMITATIONS for the current-local SLA slice; L05 remains in progress.**

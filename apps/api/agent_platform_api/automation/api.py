@@ -52,6 +52,8 @@ def is_sla_route(method: str, path: str) -> bool:
 
 
 class SlaRoute(APIRoute):
+    error_prefix = "sla"
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original = super().get_route_handler()
 
@@ -65,13 +67,15 @@ class SlaRoute(APIRoute):
                 len(request.query_params.getlist(key)) != 1 for key in request.query_params
             ):
                 response: Response = JSONResponse(
-                    status_code=422, content={"code": "invalid_sla_query"}
+                    status_code=422, content={"code": f"invalid_{self.error_prefix}_query"}
                 )
             else:
                 try:
                     response = await original(request)
                 except RequestValidationError:
-                    response = JSONResponse(status_code=422, content={"code": "invalid_sla_input"})
+                    response = JSONResponse(
+                        status_code=422, content={"code": f"invalid_{self.error_prefix}_input"}
+                    )
             response.headers["Cache-Control"] = "no-store"
             return response
 
