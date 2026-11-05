@@ -107,3 +107,21 @@ The existing Business-role permission editor now exposes installed `plugin_runti
 `business_resource/read` with all scope for a notification Service. Every addition still fixes
 TEST, one Business and one immutable version, retains all previous rules, and needs explicit
 preview/save. No permission is implied by selecting a Service or publishing a manifest.
+
+
+## L05 mixed SLA compatibility and exact local activation replay
+
+The additive `local_notification_mixed_sla` proposal replaces only the activation source function:
+it compares notification activation bindings with the ordered notification subset of the exact
+frozen v5 snapshot. The original snapshot, deployment, version, TEST and nonempty binding checks
+remain. Notifications-only activations retain identical semantics. The 0060 migration is unchanged.
+
+The default browser recovery remains GET. An explicit “恢复原启用请求” operation is additionally
+available only for a pending local notification activation. It reuses the same actor, idempotency key,
+exact version, snapshot/configuration digests and original reason after re-reading that deployment.
+It is one PostgreSQL transaction with actor/key and deployment uniqueness; an already accepted
+activation returns its original receipt, otherwise the same intent is accepted once. It cannot
+replay an engine write, resource publication, read, control or external notification. Missing receipts
+do not imply rejection and never generate a new key. Current action authority and dependencies are
+rechecked. This explicit idempotent replay repairs a retained local activation after a transaction
+failure without replacing the user's original request or creating a duplicate subscription.

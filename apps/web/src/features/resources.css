@@ -85,3 +85,6 @@
 .knowledge-source-original section pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; margin:.5rem 0 1rem; }
 
 .knowledge-execution-quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.automation-records { min-width:0; overflow-wrap:anywhere; }
+.automation-records > * { min-width:0; }

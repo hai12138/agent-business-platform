@@ -1,5 +1,18 @@
 # Project Status
 
+## Current-local L05 SLA continuation — 2026-11-05
+
+**PASS_WITH_LIMITATIONS for the current-local SLA slice; L05 remains in progress.**
+The same Business r28 now uses an exact published working calendar and a real Flowable deadline.
+Normal expiry, pause across API restart, same-occurrence resume, lost read/control replies,
+completed-before-deadline suppression and denied-account 403 checks passed in the current service.
+Four occurrences retain two unique notices and one read receipt; the original completed work order
+and Agent r9 remain unchanged. Eight additive SLA tables and two source-function repairs preserve
+old data, with backup/rollback evidence. API 42 / selected Web 26 / current rollback SQL 3 pass
+(two already-activated cases skip), types/lint/build and baseline checks pass. Human visual is
+pending; full suites, real engine network injection and scheduled/event starts are not claimed.
+See [L05](tasks/LOCAL-SYSTEM-L05-20261104.md). No model cost, release/v1 merge, push or PR.
+
 ## Current-local L05 calendar continuation — 2026-11-05
 
 **PASS_WITH_LIMITATIONS for calendar configuration and calculation; L05 remains in progress.**

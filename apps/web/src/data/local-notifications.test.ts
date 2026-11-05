@@ -45,3 +45,11 @@ it('notifies every mounted panel when another panel recovers the retained operat
  remove();request.mockResolvedValueOnce(human).mockResolvedValueOnce({channel_id:id(6),event_id:id(7),idempotency_key:p.key,operation:'create',accepted_revision:1,version:null});
  await client.recover();expect(client.pendingSnapshot()).toBe('');expect(first).toHaveBeenCalledTimes(1);expect(second).toHaveBeenCalledTimes(2);expect(request.mock.calls.filter(c=>c[1]==='POST')).toHaveLength(1);
 });
+it('explicit local activation replay keeps the exact original key and body after transaction failure',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(human).mockRejectedValueOnce(new Error('lost')),client=new LocalNotificationClient({request},new MemoryAccessToken(),store());await expect(client.activate(deployment)).rejects.toThrow();const p=client.pending()!,original=request.mock.calls.find(c=>c[1]==='POST')![2];
+ request.mockResolvedValueOnce(human).mockResolvedValueOnce(deployment).mockResolvedValueOnce({id:id(5),actor_id:p.actor,idempotency_key:p.key,deployment_id:p.deployment,business_id:p.business,version_id:p.version,snapshot_hash:p.snapshot,configuration_digest:p.digest});
+ await client.resumeActivation();expect(client.pending()).toBeNull();expect(request.mock.calls.filter(c=>c[1]==='POST')[1][2]).toEqual(original);
+});
+it('does not replay a local activation under a different actor or deployment snapshot',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(human).mockRejectedValueOnce(new Error('lost')),client=new LocalNotificationClient({request},new MemoryAccessToken(),store());await expect(client.activate(deployment)).rejects.toThrow();const p=client.pending();request.mockResolvedValueOnce({...human,subject_id:id(9)});await expect(client.resumeActivation()).rejects.toThrow('原操作人员');request.mockResolvedValueOnce(human).mockResolvedValueOnce({...deployment,snapshot_hash:'c'.repeat(64)});await expect(client.resumeActivation()).rejects.toThrow();expect(client.pending()).toEqual(p);expect(request.mock.calls.filter(c=>c[1]==='POST')).toHaveLength(1);
+});
