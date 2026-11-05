@@ -3,9 +3,17 @@ from hashlib import sha256
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from agent_platform_api.business.domain import Definition, ResourceReference
+
+from .calendar_domain import CalendarDefinition
 
 Mechanism = Literal["sla", "calendar", "trigger", "notification"]
 Operation = Literal["create", "update", "publish", "disable"]
@@ -67,9 +75,22 @@ class ManifestConfiguration(Definition):
     timer_semantics: Literal["elapsed", "working_time", "none"]
     pause_policy: Literal["retain_absolute_due_date"] = "retain_absolute_due_date"
     interrupting: bool = Field(default=False, strict=True)
+    calendar: CalendarDefinition | None = None
+
+    @model_serializer(mode="wrap")
+    def legacy_wire(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        value: dict[str, object] = handler(self)
+        if self.calendar is None:
+            value.pop("calendar", None)
+        return value
 
     @model_validator(mode="after")
     def finite_configuration(self) -> Self:
+        if self.calendar is not None and (
+            self.mechanism != "calendar" or self.timer_semantics != "working_time"
+            or self.parameters or self.dependencies
+        ):
+            raise ValueError("calendar_profile_requires_standalone_working_calendar")
         if self.interrupting:
             raise ValueError("interrupting_sla_unqualified")
         if len({p.name for p in self.parameters}) != len(self.parameters):

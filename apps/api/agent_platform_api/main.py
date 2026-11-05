@@ -150,6 +150,7 @@ from .persistence.task_repository import PostgresTaskRepository
 from .persistence.turn_repository import PostgresTurnRepository
 from .plugins.api import plugin_error
 from .plugins.api import router as plugin_router
+from .plugins.calendar_adapter import CalendarAdapter
 from .plugins.domain import PluginError
 from .plugins.modeling_catalog import PluginModelingResourceCatalog
 from .plugins.service import PluginService
@@ -209,6 +210,7 @@ def create_app(
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
     notification_runtime_enabled: bool = False,
+    calendar_runtime: CalendarAdapter | None = None,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     knowledge_configurations: tuple[LocalKnowledgeConfiguration, ...] = (),
@@ -425,7 +427,7 @@ def create_app(
                 PostgresChannelRepository(database_url), access_application
             )
             application.state.plugin_service = PluginService(
-                PostgresPluginRepository(database_url), access_application
+                PostgresPluginRepository(database_url), access_application, calendar_runtime
             )
             application.state.model_governance = ModelGovernanceService(
                 PostgresModelGovernanceRepository(database_url), access_application
@@ -671,6 +673,7 @@ def create_production_app(
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
     notification_runtime_enabled: bool = False,
+    calendar_runtime: CalendarAdapter | None = None,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
@@ -693,6 +696,7 @@ def create_production_app(
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         release_management_enabled=release_management_enabled,
         notification_runtime_enabled=notification_runtime_enabled,
+        calendar_runtime=calendar_runtime,
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
@@ -711,6 +715,7 @@ def create_development_app(
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
     notification_runtime_enabled: bool = False,
+    calendar_runtime: CalendarAdapter | None = None,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
@@ -733,6 +738,7 @@ def create_development_app(
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         release_management_enabled=release_management_enabled,
         notification_runtime_enabled=notification_runtime_enabled,
+        calendar_runtime=calendar_runtime,
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
         provider_runtime=provider_runtime,
@@ -750,6 +756,7 @@ def _create_authenticated_app(
     agent_runtime_management_enabled: bool = False,
     release_management_enabled: bool = False,
     notification_runtime_enabled: bool = False,
+    calendar_runtime: CalendarAdapter | None = None,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
     provider_runtime: ProviderRuntimeConfiguration | None = None,
@@ -780,6 +787,7 @@ def _create_authenticated_app(
         agent_runtime_management_enabled=agent_runtime_management_enabled,
         release_management_enabled=release_management_enabled,
         notification_runtime_enabled=notification_runtime_enabled,
+        calendar_runtime=calendar_runtime,
         business_policy_management_enabled=business_policy_management_enabled,
         business_policy_runtime_enabled=business_policy_runtime_enabled,
     )

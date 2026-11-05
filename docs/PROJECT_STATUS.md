@@ -1,5 +1,17 @@
 # Project Status
 
+## Current-local L05 calendar continuation — 2026-11-05
+
+**PASS_WITH_LIMITATIONS for calendar configuration and calculation; L05 remains in progress.**
+The current resource-center Calendar tab saves/publishes immutable calendars and previews actual
+working time with retained opening-hours-py 2.1.4 and pytz 2026.5 artifacts. Original update receipts
+recover after lost responses inside the scrolling modal. Weekends, explicit date overrides and
+old-version replay passed in the browser; an adjacent overnight precedence bug was fixed and the
+same calculation passed. API 53 / selected Web 96 tests, types/lint/build and baseline checks pass.
+No new storage/model call, historical work-order mutation or release/v1 merge occurred. Human
+visual is approved; calendar disable/negative-current-user and full suites are not claimed. SLA and
+schedule/event execution remain in progress. See [L05](tasks/LOCAL-SYSTEM-L05-20261104.md).
+
 ## Current-local L04 published knowledge acceptance — 2026-11-05
 
 **PASS_WITH_LIMITATIONS for the local L04 slice; Human visual approved.** Six normal sources at r7

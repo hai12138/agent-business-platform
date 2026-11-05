@@ -653,6 +653,12 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     # CR-S6-C5-001: authenticate closed Manifest routes; PluginService owns current
     # Human permissions and resource facts under the same security transaction latch.
+    if method == "GET" and path == "/v1/calendar-runtime":
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/plugin-manifests/[^/]+/revisions/[^/]+/calendar-preview", path
+    ):
+        return _Route(None)
     if method in ("GET", "POST") and path == "/v1/plugin-manifests":
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/plugin-manifests/[^/]+", path):

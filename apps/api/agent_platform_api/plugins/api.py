@@ -10,6 +10,8 @@ from fastapi.routing import APIRoute
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
 
+from .calendar_adapter import CalendarError
+from .calendar_domain import CalendarCalculation, CalendarResult
 from .domain import (
     CreateManifest,
     DisableManifest,
@@ -142,6 +144,38 @@ async def plugin_error(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=404 if code.endswith("_not_found") else 409, content={"code": code}
     )
+
+
+@router.get("/v1/calendar-runtime")
+def calendar_runtime(service: Service, actor: Actor) -> dict[str, object]:
+    with service.repository.transaction():
+        service.require(actor, "read", None, uuid4())
+        if service.calendar is None:
+            raise HTTPException(503, "calendar adapter is not configured")
+        return {
+            "profile": "opening-hours-working-time.v1",
+            "timezone_snapshot": "pytz-2026.5",
+            "timezones": sorted(service.calendar.timezone_files),
+        }
+
+
+@router.post(
+    "/v1/plugin-manifests/{identity}/revisions/{revision}/calendar-preview",
+    response_model=CalendarResult,
+)
+def calendar_preview(
+    identity: UUID, revision: Version, body: CalendarCalculation, service: Service, actor: Actor,
+) -> CalendarResult:
+    with service.repository.transaction():
+        record = service.get(identity, actor, uuid4(), int(revision))
+        if record.disabled or record.configuration.calendar is None:
+            raise HTTPException(409, "calendar is unavailable")
+        if service.calendar is None:
+            raise HTTPException(503, "calendar adapter is not configured")
+        try:
+            return service.calendar.calculate(record.configuration.calendar, body)
+        except CalendarError as error:
+            raise PluginError(str(error)) from error
 
 
 @router.get("/v1/plugin-manifest-creation-receipts/{key}")

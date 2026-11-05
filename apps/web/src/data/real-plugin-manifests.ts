@@ -1,6 +1,7 @@
 import { access, accessToken, platformId, type AccessSession } from './access';
 import { DataError, HttpResponseError } from './contracts';
 import { HttpRepository } from './http';
+import {decodeCalendar,type CalendarDefinition} from './calendar-domain';
 
 export interface ManifestParameter { name: string; kind: 'boolean' | 'integer' | 'text' | 'resource_reference'; required: boolean; minimum: number | null; maximum: number | null; max_length: number | null }
 export interface ManifestDependency { kind: 'plugin' | 'calendar' | 'service_identity' | 'channel' | 'data_egress_policy'; reference: { resource_id: string; version: string } }
@@ -8,6 +9,7 @@ export interface ManifestConfiguration {
   name: string; mechanism: 'sla' | 'calendar' | 'trigger' | 'notification'; environment: 'TEST';
   parameters: ManifestParameter[]; dependencies: ManifestDependency[]; timer_semantics: 'elapsed' | 'working_time' | 'none';
   pause_policy: 'retain_absolute_due_date'; interrupting: false;
+  calendar?: CalendarDefinition;
 }
 export interface PluginManifest {
   id: string; revision: number; selected_revision: number; configuration: ManifestConfiguration; configuration_digest: string;
@@ -41,7 +43,8 @@ function date(value: unknown): string { const result = text(value, 100, 1); if (
 function digest(value: unknown): string { const result = text(value, 64, 64); if (!/^[a-f0-9]{64}$/.test(result)) throw invalid(); return result; }
 function list<T>(value: unknown, decode: (value: unknown) => T, maximum = 50): T[] { if (!Array.isArray(value) || value.length > maximum) throw invalid(); return value.map(decode); }
 function configuration(value: unknown): ManifestConfiguration {
-  const row = object(value, ['name', 'mechanism', 'environment', 'parameters', 'dependencies', 'timer_semantics', 'pause_policy', 'interrupting']);
+  const hasCalendar=!!value&&typeof value==='object'&&Object.hasOwn(value,'calendar');
+  const row = object(value, ['name', 'mechanism', 'environment', 'parameters', 'dependencies', 'timer_semantics', 'pause_policy', 'interrupting',...(hasCalendar?['calendar']:[])]);
   const name = text(row.name, 160, 1), mechanism = choice(row.mechanism, ['sla', 'calendar', 'trigger', 'notification']), timer = choice(row.timer_semantics, ['elapsed', 'working_time', 'none']);
   if (!name.trim() || row.environment !== 'TEST' || row.pause_policy !== 'retain_absolute_due_date' || row.interrupting !== false || ['sla', 'calendar'].includes(mechanism) && timer === 'none' || mechanism === 'notification' && timer !== 'none') throw invalid();
   const parameters = list(row.parameters, value => {
@@ -59,7 +62,9 @@ function configuration(value: unknown): ManifestConfiguration {
     return { kind: choice(d.kind, ['plugin', 'calendar', 'service_identity', 'channel', 'data_egress_policy']), reference: { resource_id: platformId(r.resource_id), version } };
   });
   if (new Set(parameters.map(p => p.name)).size !== parameters.length || new Set(dependencies.map(d => d.kind + ':' + d.reference.resource_id.toLowerCase() + ':' + d.reference.version)).size !== dependencies.length) throw invalid();
-  return { name, mechanism, environment: 'TEST', parameters, dependencies, timer_semantics: timer, pause_policy: 'retain_absolute_due_date', interrupting: false };
+  const calendar=hasCalendar?decodeCalendar(row.calendar):undefined;
+  if(calendar&&(mechanism!=='calendar'||timer!=='working_time'||parameters.length||dependencies.length))throw invalid();
+  return { name, mechanism, environment: 'TEST', parameters, dependencies, timer_semantics: timer, pause_policy: 'retain_absolute_due_date', interrupting: false,...(calendar?{calendar}:{}) };
 }
 function manifest(value: unknown): PluginManifest {
   const row = object(value, ['id', 'revision', 'selected_revision', 'configuration', 'configuration_digest', 'disabled', 'owner_id', 'actor_id', 'trace_id', 'reason', 'created_at']);

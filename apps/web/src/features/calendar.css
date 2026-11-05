@@ -1,0 +1,5 @@
+.calendar-fields{border:0;padding:0;min-width:0}
+.calendar-edit-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.calendar-edit-row>*{min-width:0}
+.calendar-exception{padding:12px;border:1px solid var(--border,#e5e7eb);border-radius:8px}
+@media(max-width:600px){.calendar-edit-row{grid-template-columns:repeat(2,minmax(0,1fr))}.calendar-edit-row button{justify-self:start}}

@@ -1,0 +1,18 @@
+{
+  "profile": "opening-hours-working-time.v1",
+  "scope": "approved-current-local-L05",
+  "dependency_admission_changed": false,
+  "opening_hours": {
+    "version": "2.1.4",
+    "wheels": {
+      "opening_hours_py-2.1.4-cp310-abi3-macosx_11_0_arm64.whl": "619ef56dfeb7dc6c535f77ba80e3e1e8556b5f47cbc7bd49c3c97c92df2146e9",
+      "opening_hours_py-2.1.4-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": "59dcc24d58d4e22557a10ae3318f313ab9d9f8b5b0cff51dfe7cd4f09b386924",
+      "opening_hours_py-2.1.4-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "8a2d3463cae34b6b2384192b81394b14dc979f9be0a6fac5f8b9cc9ec4e1720c"
+    }
+  },
+  "timezone": {
+    "file": "pytz-2026.5-py2.py3-none-any.whl",
+    "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+    "mapping": "ZoneInfo.from_file; exact TZIF; no host fallback"
+  }
+}

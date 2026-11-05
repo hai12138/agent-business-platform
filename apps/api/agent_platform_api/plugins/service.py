@@ -14,6 +14,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.persistence.plugin_repository import PostgresPluginRepository
 
+from .calendar_adapter import CalendarAdapter, CalendarError
 from .domain import (
     Command,
     CreateManifest,
@@ -31,8 +32,12 @@ from .domain import (
 
 
 class PluginService:
-    def __init__(self, repository: PostgresPluginRepository, access: AccessApplication) -> None:
+    def __init__(
+        self, repository: PostgresPluginRepository, access: AccessApplication,
+        calendar: CalendarAdapter | None = None,
+    ) -> None:
         self.repository, self.access = repository, access
+        self.calendar = calendar
 
     def require(
         self,
@@ -169,6 +174,13 @@ class PluginService:
                         current.configuration.mechanism,
                     ):
                         raise PluginError("manifest_mechanism_immutable")
+                if config.calendar is not None and operation != "disable":
+                    if self.calendar is None:
+                        raise PluginError("calendar_adapter_unavailable")
+                    try:
+                        self.calendar.validate(config.calendar)
+                    except CalendarError as error:
+                        raise PluginError(str(error)) from error
                 return self.repository.save(
                     operation, body, request_digest, subject.id, trace, config, current
                 )
