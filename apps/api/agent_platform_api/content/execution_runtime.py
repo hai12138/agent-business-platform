@@ -119,7 +119,11 @@ def install_normal_knowledge_execution(
         transport=DirectEmbeddingTransport(),
     )
     process = NormalKnowledgeProcessor(
-        repository, authority, transport, tenant_model=configuration.installed.tenant_model
+        repository,
+        authority,
+        transport,
+        tenant_model=configuration.installed.tenant_model,
+        tenant_model_display=configuration.installed.tenant_model_display,
     )
     retrieval = NormalKnowledgeRetrieval(process, publications)
     worker = NormalKnowledgeWorker(process, retrieval, configuration.installed.engine_id)

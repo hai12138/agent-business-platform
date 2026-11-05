@@ -298,3 +298,91 @@ def test_one_failed_document_does_not_release_other_running_embedding_work() -> 
     f.engine.document_states[1] = "COMPLETED"
     assert f.run().status == "failed"
     assert f.engine.calls["POST /api/v1/datasets/dataset1/chunks"] == 1
+
+
+def rejection_fixture():
+    import json
+    from uuid import uuid4
+
+    from agent_platform_api.content.execution_domain import DispatchPlan, DispatchResult
+    from agent_platform_api.content.execution_processor import journal_request
+    from agent_platform_api.content_provider.domain import sha
+
+    f = Fixture()
+    f.repo.current = f.repo.current.model_copy(update={"status": "running"})
+    request = Rc2WireRequest(
+        "POST",
+        "/api/v1/datasets",
+        canonical(
+            {
+                "name": "knowledge-command-" + str(f.repo.request.id),
+                "embedding_model": "x" * 160,
+            }
+        ),
+    )
+    raw = journal_request(request)
+    plan = DispatchPlan(
+        id=uuid4(),
+        command_id=f.repo.request.id,
+        step="dataset",
+        kind="engine",
+        request_digest=sha(raw),
+        input_bytes=0,
+        max_tokens=0,
+        max_cost_minor=0,
+        created_at=f.repo.now(),
+    )
+    f.repo.reserve(plan, raw)
+    f.repo.claim(plan.id)
+    f.repo.finish(
+        DispatchResult(dispatch_id=plan.id, disposition="unknown", created_at=f.repo.now()), None
+    )
+    f.repo.current = f.repo.current.model_copy(update={"status": "unknown"})
+    f.repo.dispatch = lambda identity: (plan, raw)
+    f.engine.absent = True
+    log = (
+        f.repo.now().isoformat()
+        + "\terror\tapi_server_9380\t"
+        + (
+            "failed to save dataset, Error 1406 (22001): "
+            "Data too long for column 'embd_id' at row 1\t"
+        )
+        + json.dumps({"name": "knowledge-command-" + str(f.repo.request.id)})
+    )
+    processor = NormalKnowledgeProcessor(
+        cast(PostgresKnowledgeExecution, f.repo),
+        f.authority,
+        f.engine,
+        tenant_model="normal-installed",
+    )
+    return f, processor, plan, log
+
+
+def test_explicit_insert_rejection_retains_failure_without_repeating_write():
+    f, processor, plan, log = rejection_fixture()
+    result = processor.reconcile_dataset_insert_rejection(f.repo.request.id, plan.id, log)
+    assert (
+        result.status == "failed" and result.diagnostic_code == "knowledge_dataset_insert_rejected"
+    )
+    assert len(f.repo.recoveries) == 1
+    assert f.engine.calls["POST /api/v1/datasets"] == 0
+    before = f.engine.calls.copy()
+    assert processor.reconcile_dataset_insert_rejection(f.repo.request.id, plan.id, log) == result
+    assert f.engine.calls == before
+
+
+@pytest.mark.parametrize("change", ["foreign_log", "other_error", "present_dataset", "revoked"])
+def test_absence_alone_or_other_diagnostic_cannot_resolve_unknown_create(change):
+    f, processor, plan, log = rejection_fixture()
+    if change == "foreign_log":
+        log = log.replace(str(f.repo.request.id), "other-command")
+    elif change == "other_error":
+        log = log.replace("1406", "2006")
+    elif change == "present_dataset":
+        f.engine.absent = False
+    else:
+        f.authority.allowed = False
+    with pytest.raises(ExecutionError):
+        processor.reconcile_dataset_insert_rejection(f.repo.request.id, plan.id, log)
+    assert not f.repo.recoveries and f.repo.current.status == "unknown"
+    assert f.engine.calls["POST /api/v1/datasets"] == 0

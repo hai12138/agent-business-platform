@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from agent_platform_api.capability.egress import Classification
+
 from .configuration import ExactConfigurationReference
 from .domain import digest
 
@@ -79,6 +81,7 @@ class ExecutionBudget(Value):
     audience: Literal["owner", "authorized_knowledge_readers"] = "owner"
     model: EmbeddingConfiguration
     limit: SpendLimit
+    classification: Classification = "Internal"
     created_at: AwareDatetime
     expires_at: AwareDatetime
     idempotency_key: UUID

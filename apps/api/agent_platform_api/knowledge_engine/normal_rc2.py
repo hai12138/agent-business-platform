@@ -35,8 +35,7 @@ class NormalRc2Codec:
     """
 
     def create_dataset(self, command_id: UUID, embedding: str) -> Rc2WireRequest:
-        if not embedding or not embedding.strip() or len(embedding) > 300:
-            raise KnowledgeEngineError("invalid_rc2_model_binding")
+        embedding = _id(embedding)
         return _json_request(
             "/api/v1/datasets",
             {
@@ -60,7 +59,12 @@ class NormalRc2Codec:
         )
 
     def recovered_dataset(
-        self, command_id: UUID, embedding: str, response: Rc2WireResponse
+        self,
+        command_id: UUID,
+        embedding: str,
+        response: Rc2WireResponse,
+        *,
+        embedding_display: str | None = None,
     ) -> bytes:
         # Selected rc2's dataset list adds total_datasets outside data; old _data deliberately
         # does not accept that envelope. Decode this endpoint separately without relaxing it.
@@ -77,7 +81,7 @@ class NormalRc2Codec:
             or len(data) != 1
             or not isinstance(data[0], dict)
             or data[0].get("name") != "knowledge-command-" + str(command_id)
-            or data[0].get("embedding_model") != embedding
+            or data[0].get("embedding_model") not in {embedding, embedding_display or embedding}
             or data[0].get("parser_id") != "general"
             or data[0].get("pipeline_id") not in (None, "")
         ):

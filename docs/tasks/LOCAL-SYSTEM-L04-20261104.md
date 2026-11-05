@@ -452,3 +452,39 @@ B's separate instance timeline remains denied under its existing permissions; ta
 allowed and no grant was added. The original completed task remains revision5/completed. This is
 an explicit post-completion knowledge read, not a replay of prior handling or a new completion claim.
 L04 implementation and paid verification remain distinguished; the pending fee batch is not consumed.
+
+## 2026-11-05 approved paid acceptance continuation
+
+The Human explicitly approved the L04 batch, capped at CNY8.68. Current-service real processing,
+publication and the same Agent online retrieval now continue under the separate
+[paid record](LOCAL-SYSTEM-L04-PAID-EXECUTION-20261104.md). L05 notification evidence is retained;
+calendar preparation is paused while L04 consumes this newly available bounded batch.
+
+The first paid-path browser run exposed two pre-provider defects: a hardcoded Internal classification
+against the installed Public synthetic-content policy, and normal provisioning's composite display
+string passed instead of its returned tenant model ID. The first budget save was rejected with 409
+and wrote no budget. Classification is now explicit, offer-bound and retained in the budget.
+Processing budget `5c75b047-b01e-4a2c-a7ca-a78956cddbe2` was then created with 18 requests/CNY0.18.
+Command `8456a8a8-d3dd-46ae-b78b-ce85c28525b7` met rc2 MySQL 1406 before dataset creation; no
+embedding dispatch occurred. Its exact server diagnostic and empty original-name lookup support
+explicit append-only failure reconciliation. Runtime now uses the provisioning-returned model ID;
+this does not re-register the provider or alter the legacy published knowledge. Same-source browser
+verification continues with the retained failure and remaining budget.
+
+Current-service repair verification: the rejected original dataset command was reconciled through
+the typed operator method with server error, exact empty readback and a readable pre-repair backup;
+its original unknown result remains. Corrected command `12ba5050-caf3-4038-8613-d878409e7a90`
+created/parsed/read back all six sources and completed with 12 successful embeddings, CNY0.12.
+The same browser reviewed all six complete quotes and published source r7 as
+`3e433485-80ec-40ac-ac34-4c4bf719aa69`, report digest
+`20c126fec09c0e819a500c060d1ef67193c8ff58ed3ea68189de658630d2ebeb`. This general publication
+asserts no Business-requirement semantic coverage. A separate owner-confirmed shared retrieval budget
+`2cdf852e-d3c6-4c8c-af76-07ba908e448a` permits six requests/CNY0.06 for the same generation.
+
+Selected API checks: 141 passed, including classification, exact model-ID/display separation,
+observed-rejection guards, normal transport/processing/retrieval/runtime. Scoped strict typing and
+lint pass; baseline validator passes. One initial lint run required import ordering, fixed before
+loading. Current runtime copies were loaded through the closed launcher with all three health checks
+passing and no schema changes; credential forwarding and 20 protected file hashes remain unchanged.
+New browser report inspection is an agent DOM check; no new Human visual approval is claimed.
+Real retrieval and Agent verification continue after this checkpoint.

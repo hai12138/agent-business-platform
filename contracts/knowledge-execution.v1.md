@@ -71,6 +71,13 @@ only reviewed files through the current closed launcher. Dependency findings rem
 the latest local plan does not require their remediation for this functional work. Actual
 engine/Agent/visual acceptance is recorded separately after the normal implementation is loaded.
 
+The installed normal workload declares its data classification explicitly (default `Internal`).
+The budget offer's execution-binding digest includes that classification, and each confirmed budget
+retains it. Current checks require the same installed classification and evaluate both existing
+engine/provider policies with it. Public synthetic acceptance content uses an explicit `Public`
+installation; neither a browser field nor an automatic fallback downgrades content classification.
+Legacy F/G configuration and policy revisions remain unchanged.
+
 ## Journal implementation boundary
 
 `platform_knowledge_execution` contains budget, command, state, dispatch, claim, result,
@@ -202,3 +209,17 @@ unpublished generation selections are kept in the URL; no unique old generation 
 converted to a normal execution selection. Historical revisions allow read/query selection while
 processing and publication remain current-draft commands. Selected normal processing hides obsolete
 legacy index/model state. New publication updates the same page's status from the actual readback.
+
+## Exact rc2 tenant model and observed insert rejection
+
+Normal dataset creation sends the immutable tenant model ID returned by provisioning, bounded to
+128 identifier characters. The composite model/instance/provider display string is a separate exact
+readback value, never the value inserted into rc2's `embd_id` column. Other model names fail readback.
+
+An explicit local operator can reconcile rc2's specific MySQL 1406 `embd_id` insert failure only with
+the original exact-name server diagnostic, matching dispatch timestamp/body, current authority and
+a fresh empty dataset lookup. This appends an observed-rejection envelope to engine recovery and
+marks the command failed, retaining the original unknown receipt. It is neither a successful engine
+acknowledgement nor an automatic retry; absence alone or an unrelated error is insufficient. SQL
+still refuses a terminal state if any other claimed dispatch is unresolved. The normal page may
+then start a new corrected command for the same unpublished source generation and remaining budget.

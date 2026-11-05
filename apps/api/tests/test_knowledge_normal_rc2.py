@@ -55,6 +55,39 @@ def test_dataset_ack_must_name_the_original_command() -> None:
         codec.dataset_id(command_id, response({"id": "data1", "name": "another-command"}))
 
 
+def test_create_uses_tenant_model_id_and_readback_accepts_only_its_pinned_display() -> None:
+    codec, identity = NormalRc2Codec(), uuid4()
+    name = "model@instance@provider"
+    with pytest.raises(KnowledgeEngineError):
+        codec.create_dataset(identity, name)
+    assert (
+        json.loads(codec.create_dataset(identity, "tenant-model-id").body)["embedding_model"]
+        == "tenant-model-id"
+    )
+    observed = Rc2WireResponse(
+        200,
+        json.dumps(
+            {
+                "code": 0,
+                "total_datasets": 1,
+                "data": [
+                    {
+                        "id": "dataset1",
+                        "name": "knowledge-command-" + str(identity),
+                        "embedding_model": name,
+                        "parser_id": "general",
+                    }
+                ],
+            }
+        ).encode(),
+    )
+    with pytest.raises(KnowledgeEngineError):
+        codec.recovered_dataset(identity, "tenant-model-id", observed)
+    assert codec.recovered_dataset(identity, "tenant-model-id", observed, embedding_display=name)
+    with pytest.raises(KnowledgeEngineError):
+        codec.recovered_dataset(identity, "tenant-model-id", observed, embedding_display="another")
+
+
 def test_parse_progress_never_implies_completed_readback() -> None:
     codec = NormalRc2Codec()
     data = {"id": "doc1", "dataset_id": "data1", "status": "1", "ingestion_status": "RUNNING"}

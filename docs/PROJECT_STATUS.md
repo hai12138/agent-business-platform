@@ -19,7 +19,8 @@ full regression, external sends and PROD are not claimed. See [L05](tasks/LOCAL-
 **IN_PROGRESS; source-page Human visual approved.** File/FAQ/web originals, PDF/DOCX text preview,
 processing configuration and original receipt recovery are loaded in the current service. The normal
 multi-source knowledge has six sources at r7. Reusable rc2 processing and Agent online retrieval code
-are connected; actual multi-source processing and Agent verification await the separate paid batch.
+are connected; the separate CNY8.68 paid batch was approved on 2026-11-05 and real processing/Agent
+verification is in progress.
 Explicit node knowledge reads passed on retained r26 under the handler account. Original published
 knowledge r3 remains preserved. See [L04 evidence](tasks/LOCAL-SYSTEM-L04-20261104.md).
 

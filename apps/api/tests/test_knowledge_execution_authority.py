@@ -61,7 +61,7 @@ class Fixture:
             provider_destination=policy.destinations[1],
             model=self.budget.model,
             wire_model=normal_wire_model(self.budget.model),
-            tenant_model="normal-embedding@synthetic",
+            tenant_model="normal-model-id",
             ceiling=self.budget.limit,
         )
         self.asset = NS(disabled=False, environment="TEST", revision=1, sources=())
@@ -195,4 +195,35 @@ def test_owner_permission_revocation_is_checked_again_when_secret_is_resolved() 
     f.credentials.use_binding.side_effect = RuntimeError("synthetic revoked")
     with pytest.raises(RuntimeError, match="revoked"):
         f.authority.secret(f.budget)
+    f.credentials.resolve_for_use.assert_not_called()
+
+
+def test_public_workload_requires_explicit_installed_classification() -> None:
+    f = Fixture()
+    policy = f.egress.policies.return_value[0].model_copy(update={"classifications": ("Public",)})
+    reference = ExactConfigurationReference(
+        id=policy.id, revision=policy.revision, sha256=digest(policy.model_dump(mode="json"))
+    )
+    f.egress.policies.return_value = (policy,)
+    f.installed = f.installed.model_copy(
+        update={"engine_egress": reference, "provider_egress": reference}
+    )
+    f.authority.installed = f.installed
+    f.configurations.repository.generation.return_value.configuration.egress = reference
+    with pytest.raises(ExecutionError, match="knowledge_egress_changed"):
+        f.authority.require(f.command, f.budget)
+    f.authority.installed = f.installed.model_copy(update={"classification": "Public"})
+    with pytest.raises(ExecutionError, match="knowledge_budget_context"):
+        f.authority.require(f.command, f.budget)
+    f.budget = f.budget.model_copy(update={"classification": "Public"})
+    f.authority.require(f.command, f.budget)
+    f.credentials.resolve_for_use.assert_not_called()
+
+
+def test_public_workload_does_not_override_changed_or_denied_policy() -> None:
+    f = Fixture()
+    f.authority.installed = f.installed.model_copy(update={"classification": "Public"})
+    f.budget = f.budget.model_copy(update={"classification": "Public"})
+    with pytest.raises(ExecutionError, match="knowledge_egress_changed"):
+        f.authority.require(f.command, f.budget)
     f.credentials.resolve_for_use.assert_not_called()

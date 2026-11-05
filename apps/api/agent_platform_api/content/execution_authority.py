@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import Field, SecretStr, model_validator
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
-from agent_platform_api.capability.egress import EgressService, TestEgressRequest
+from agent_platform_api.capability.egress import Classification, EgressService, TestEgressRequest
 from agent_platform_api.content_provider.domain import sha
 from agent_platform_api.knowledge_engine.normal_rc2 import projection_filename
 from agent_platform_api.model_credentials.service import ModelCredentialService
@@ -46,8 +46,10 @@ class InstalledKnowledgeExecution(Value):
     provider_destination: UUID
     model: EmbeddingConfiguration
     wire_model: str = Field(min_length=1, max_length=200)
-    tenant_model: str = Field(min_length=1, max_length=300)
+    tenant_model: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    tenant_model_display: str | None = Field(default=None, min_length=1, max_length=300)
     ceiling: SpendLimit
+    classification: Classification = "Internal"
 
     @model_validator(mode="after")
     def distinct_wire_binding(self) -> "InstalledKnowledgeExecution":
@@ -170,6 +172,7 @@ class NormalExecutionAuthority:
         now = self.repository.now()
         if (
             not budget.created_at <= now < budget.expires_at
+            or budget.classification != self.installed.classification
             or (budget.id, budget.generation_id, budget.configuration_digest, budget.kind)
             != (
                 command.budget_id,
@@ -202,7 +205,10 @@ class NormalExecutionAuthority:
                 or digest(policy.model_dump(mode="json")) != reference.sha256
                 or not EgressService()
                 .decide_test(
-                    TestEgressRequest(destination_id=destination, classifications=("Internal",)),
+                    TestEgressRequest(
+                        destination_id=destination,
+                        classifications=(self.installed.classification,),
+                    ),
                     policies,
                 )
                 .allowed

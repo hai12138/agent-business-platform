@@ -233,3 +233,16 @@ def test_published_source_cannot_be_processed_again_with_another_key():
             uuid4(),
         )
     assert f.launch.call_count == 1 and len(f.commands) == 1
+
+
+def test_classification_is_offer_bound_and_retained_in_confirmed_budget():
+    f = Fixture()
+    original = f.service.offer(f.command.asset_id, f.generation.id, "process", f.actor, uuid4())
+    f.authority.installed = f.installed.model_copy(update={"classification": "Public"})
+    changed = f.service.offer(f.command.asset_id, f.generation.id, "process", f.actor, uuid4())
+    assert original.digest() != changed.digest()
+    # Current policy behavior is covered in the authority tests; inspect this persistence boundary.
+    f.authority.require = Mock()
+    _, view = f.confirm()
+    assert f.budgets[view.id].classification == "Public"
+    assert f.authority.require.call_args.args[1].classification == "Public"

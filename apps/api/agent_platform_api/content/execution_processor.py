@@ -1,7 +1,9 @@
 """Restartable normal multi-source processing over public rc2 calls and retained dispatches."""
 
-from base64 import b64encode
+import json
+from base64 import b64decode, b64encode
 from collections.abc import Callable
+from datetime import datetime
 from typing import Protocol, Self
 from uuid import UUID, uuid4
 
@@ -105,15 +107,114 @@ class NormalKnowledgeProcessor:
         transport: EngineTransport,
         *,
         tenant_model: str,
+        tenant_model_display: str | None = None,
     ) -> None:
         self.repository, self.authority, self.transport = repository, authority, transport
         self.tenant_model, self.codec = tenant_model, NormalRc2Codec()
+        self.tenant_model_display = tenant_model_display
 
     def _current(self, command: ExecutionCommand, budget: ExecutionBudget) -> None:
         with self.repository.transaction():
             if self.repository.active(command.engine_id) != command:
                 raise ExecutionError("knowledge_workload_inactive")
             self.authority.require(command, budget)
+
+    def reconcile_dataset_insert_rejection(
+        self, identity: UUID, dispatch_id: UUID, engine_log_line: str
+    ) -> ExecutionState:
+        """Explicit operator repair for rc2's observed MySQL 1406 insert rejection.
+
+        Not an HTTP command or automatic absence retry. The original server diagnostic and
+        a fresh empty exact-name read are both required. No engine write/model call is made.
+        """
+        require_standalone_dispatch()
+        repo = self.repository
+        with repo.transaction():
+            command = repo.command(identity)
+            budget = repo.budget(command.budget_id)
+            state = repo.state(identity)
+            if (
+                state.status == "failed"
+                and state.diagnostic_code == "knowledge_dataset_insert_rejected"
+            ):
+                return state
+            self._current(command, budget)
+            plan, encoded = repo.dispatch(dispatch_id)
+            result = repo.result(dispatch_id)
+            if (
+                command.kind != "process"
+                or state.status != "unknown"
+                or (plan.command_id, plan.kind, plan.step) != (identity, "engine", "dataset")
+                or not result
+                or result[0].disposition != "unknown"
+            ):
+                raise ExecutionError("knowledge_rejection_unverified")
+            try:
+                envelope = json.loads(encoded)
+                body = json.loads(b64decode(envelope["body_base64"], validate=True))
+                parts = engine_log_line.split("\t")
+                metadata = json.loads(parts[-1])
+                occurred = datetime.fromisoformat(parts[0])
+                valid = (
+                    len(engine_log_line) <= 4096
+                    and len(parts) == 5
+                    and parts[1:3] == ["error", "api_server_9380"]
+                    and parts[3]
+                    == (
+                        "failed to save dataset, Error 1406 (22001): "
+                        "Data too long for column 'embd_id' at row 1"
+                    )
+                    and metadata["name"] == body["name"] == "knowledge-command-" + str(identity)
+                    and 0 <= (occurred - plan.created_at).total_seconds() <= 60
+                    and envelope["method"] == "POST"
+                    and envelope["path"] == "/api/v1/datasets"
+                    and isinstance(body["embedding_model"], str)
+                    and len(body["embedding_model"]) > 128
+                    and sha(encoded) == plan.request_digest
+                )
+            except (ValueError, KeyError, TypeError, IndexError):
+                valid = False
+            if not valid:
+                raise ExecutionError("knowledge_rejection_unverified")
+        observed = self._read(command, budget, self.codec.find_dataset(identity))
+        try:
+            value = json.loads(observed.body)
+            empty = (
+                observed.status == 200
+                and type(value.get("code")) is int
+                and value["code"] == 0
+                and type(value.get("total_datasets")) is int
+                and value["total_datasets"] == 0
+                and value.get("data") == []
+            )
+        except (ValueError, AttributeError):
+            empty = False
+        if not empty:
+            raise ExecutionError("knowledge_rejection_unverified")
+        evidence = canonical(
+            {
+                "kind": "rc2_dataset_insert_rejection/1",
+                "engine_log_line": engine_log_line,
+                "dataset_readback_base64": b64encode(observed.body).decode(),
+            }
+        )
+        rejection = canonical(
+            {
+                "kind": "confirmed_engine_rejection/1",
+                "dispatch_id": str(dispatch_id),
+                "diagnostic_code": "knowledge_dataset_insert_rejected",
+            }
+        )
+        with repo.transaction():
+            self._current(command, budget)
+            repo.recover_engine(dispatch_id, evidence, rejection)
+            state = repo.state(identity)
+            return repo.transition(
+                identity,
+                state.revision,
+                "failed",
+                diagnostic_code="knowledge_dataset_insert_rejected",
+            )
 
     def _read(
         self, command: ExecutionCommand, budget: ExecutionBudget, request: Rc2WireRequest
@@ -239,7 +340,10 @@ class NormalKnowledgeProcessor:
         def recover_dataset() -> tuple[bytes, bytes]:
             observed = self._read(command, budget, self.codec.find_dataset(command.id))
             return observed.body, self.codec.recovered_dataset(
-                command.id, self.tenant_model, observed
+                command.id,
+                self.tenant_model,
+                observed,
+                embedding_display=self.tenant_model_display,
             )
 
         response = self._write(
@@ -253,7 +357,10 @@ class NormalKnowledgeProcessor:
         dataset = self.codec.dataset_id(command.id, response)
         observed_dataset = self._read(command, budget, self.codec.find_dataset(command.id))
         verified_dataset = self.codec.recovered_dataset(
-            command.id, self.tenant_model, observed_dataset
+            command.id,
+            self.tenant_model,
+            observed_dataset,
+            embedding_display=self.tenant_model_display,
         )
         if self.codec.dataset_id(command.id, Rc2WireResponse(200, verified_dataset)) != dataset:
             raise ExecutionError("knowledge_engine_dataset_changed")

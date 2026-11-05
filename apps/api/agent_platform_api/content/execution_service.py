@@ -226,6 +226,7 @@ class NormalKnowledgeService:
                 audience=body.audience,
                 model=self.authority.installed.model,
                 limit=body.limit,
+                classification=self.authority.installed.classification,
                 created_at=now,
                 expires_at=body.expires_at,
                 trace_id=trace,
