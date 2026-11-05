@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from agent_platform_api.capability.errors import CapabilityConflict
+from agent_platform_api.capability.errors import CapabilityConflict, CapabilityNotFound
 
 from .domain import BindingConfiguration, DataSource, IntegrationEvent, SourceKind, binding_adapter
 from .repository import IntegrationRepository
@@ -14,11 +14,22 @@ class IntegrationRegistry:
         self.repository = repository
 
     def create_source(
-        self, *, name: str, kind: SourceKind, actor_id: UUID, trace_id: UUID
+        self,
+        *,
+        name: str,
+        kind: SourceKind,
+        actor_id: UUID,
+        trace_id: UUID,
+        identifier: UUID | None = None,
     ) -> DataSource:
         now = datetime.now(UTC)
         source = DataSource(
-            id=uuid4(), name=name, kind=kind, revision=1, created_at=now, updated_at=now
+            id=identifier or uuid4(),
+            name=name,
+            kind=kind,
+            revision=1,
+            created_at=now,
+            updated_at=now,
         )
         event = IntegrationEvent(
             id=uuid4(),
@@ -29,7 +40,26 @@ class IntegrationRegistry:
             trace_id=trace_id,
             occurred_at=now,
         )
-        return self.repository.save_source(source, event, None)
+        if identifier is None:
+            return self.repository.save_source(source, event, None)
+
+        def existing() -> DataSource:
+            saved = self.repository.source(identifier)
+            if (saved.name, saved.kind) != (name, kind) or not any(
+                e.operation == "source.created" and e.actor_id == actor_id
+                for e in self.repository.events(identifier)
+            ):
+                raise CapabilityConflict("source_creation_request_conflict")
+            return saved
+
+        try:
+            return existing()
+        except CapabilityNotFound:
+            pass
+        try:
+            return self.repository.save_source(source, event, None)
+        except CapabilityConflict:
+            return existing()
 
     def source(self, source_id: UUID) -> DataSource:
         return self.repository.source(source_id)

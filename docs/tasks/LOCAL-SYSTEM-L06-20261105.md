@@ -307,3 +307,121 @@ from browser recovery, which used one POST and subsequent GETs only. The selecte
 now disarmed, with its evidence retained. The new submission task was not submitted. Final Web
 production build, baseline validation (using available python3) and diff checks pass; the existing
 large-bundle advisory remains. No model call, new schema, historical-order mutation or release merge.
+
+
+## Event configuration and Service identity continuation
+
+Checkpoint `3f497ac` retains the completed r36 Action/reconciliation increment. The earlier three
+connection/query pages were accepted by the Human; this does not approve the new runtime/Event UI.
+L06 remains in progress. Added normal Event source/configuration/candidate entries with a separate
+retained stage for each command, source request GET recovery, Service login binding and a signed
+candidate-specimen form on the existing queued test. No migration or model call was required.
+
+A real current-service source POST succeeded but its response was deliberately discarded in the
+browser. Reopening recovered the same source by GET (one POST), then explicit continuation saved its
+binding and candidate. The first helper failed after arming but before POST; that is retained and is
+not counted as a failed application command. Source `189957ce-df1a-5456-a515-1b7cd29858ad`, binding
+`4e07847b-9797-48c3-ba48-6eef5f5c1761@1`, capability
+`52c0fc72-d0ac-5968-baa0-75de0c44cbe8@1` pin `equipment.report_received` to the existing connector
+Service. The platform TEST connection allow policy was appended, retaining old destinations/classes.
+
+Normal full-contract save/review and test preparation created original run
+`c5d2facc-b3a6-4f61-a5b2-ec186ad5e286`, request `918d07f2-07b2-4c4c-b979-7f5e0c8661ad`.
+The new browser specimen entry submitted one explicitly synthetic local signed sample, preserved
+its raw bytes and obtained passed revision 3. Its text explicitly states this is a contract sample,
+not runtime work-order execution. Normal adoption and publication then made the exact Event v1
+Published. Runtime signed callback acceptance is recorded separately below when completed.
+
+The Service login panel initially used an unsupported legacy provider collection; actual browser
+verification exposed it. Replaced that read with the paged Security Directory provider client and
+retested on the same page. A dedicated current-realm service-account client was created and mapped
+through the normal binding UI to existing Service `634ae01f-990c-4e23-b93d-7687226ec820`, provider
+`85f04fa7-27ba-4db7-b79f-ffd714bae96d`, subject `7b60a209-d518-49c3-a764-bef62a3962ba`.
+Real client-credentials authentication resolves this Service at the current API; no Human Task
+identity or realm admin authority was granted. New secret/signing material remain private.
+
+Same-Business proposal `eb14cd9a-844b-43cc-9e02-a1d5a843aa48` inserts one Event after the existing
+Action and before submission. Requirement `2c72a218-7d52-504a-978f-dabf4a10916c` binds Event v1.
+Frozen r38 `25220ee2-c336-46cd-9775-39aeb43766ed`, digest
+`9a0701e48a9e76698485a6fccf7b2d8fa40c68e56b0a5821f6b63b8510421050`, uses workflow artifact r7;
+all three existing capability nodes, task roles, knowledge, seven Business capabilities and plugin
+configuration remain. TEST deployment `dd624015-79b2-46e3-baf7-66c5d5550ae5` is ready through command
+`c72be5ea-8938-4b2b-b654-d72f90ee0048`. Exact-r38 execution rules were subsequently appended normally
+as recorded below; no existing member/rule or older version was replaced.
+
+Checks so far: API 28 related source/recovery/machine checks, strict integration typing and scoped
+Ruff pass. Web 64 configuration/binding cases, subsequent 52 provider-directory cases and 66
+specimen/HTTP/session cases pass; these overlapping runs are not summed as one unique suite.
+Full Web typing/scoped lint and final 758-module production build pass; existing bundle advisory
+remains. Eleven reviewed files were loaded with the ordinary closed API restart, followed by two
+and four Web-only updates. Health, retained unknowns/provider claims, runtime-only credential
+forwarding and protected files were preserved. L09 full regression is still unrun.
+
+## Actual r38 signed callback and retained closeout — 2026-11-05
+
+Normal UI appended 19 exact TEST/r38 rules: connector role 8, notification worker 6 and applicant 5.
+Current TEST connection policies retain previous destinations/classifications and include the Event
+source and new deployment. Notifications and SLA are enabled for r38; triggers were not activated.
+The Service's real client-credentials session resolves the intended Service, not a Human identity.
+
+Applicant A started instance `0640f036-4b8e-4b9e-a26e-e50c1b82a749`, command
+`a6e72b13-e041-4a7e-91e0-684f6109ac4a`, with title
+“L06 当前服务签名回调与重复投递复验”. Both Query nodes verified. Action
+`3bcd6d47-bcab-426a-a2c2-bd62c911654f` wrote exactly one row; its normal response still requires
+the declared read-back verification. Explicit reconciliation request
+`91e0010d-e8fe-4aaa-bae7-2c29f3af0dc4` verified revision 4 and resumed the node without a second write.
+This run did not re-arm the prior r36 response-loss fault.
+
+Event invocation `0b10d1e1-7267-49e9-87ad-ebda51045a51` waited at revision 3. Actual current-API
+callbacks authenticated as the Service and used the source's HMAC protocol:
+
+| Input | Actual retained result |
+| --- | --- |
+| Invalid signature | HTTP 202, quarantined `invalid_callback_signature`; invocation still awaiting_event r3 |
+| Valid event `ebc9b29c-e3b7-48e4-804d-5fe2c0485b5f` | HTTP 202, accepted `callback_verified`, receipt `408adfa6-caad-4a36-b63a-82801d10ea7b` |
+| Identical duplicate | Identical original accepted receipt; no second accepted effect |
+| Same event ID, changed content | HTTP 202, quarantined `callback_idempotency_conflict`; original verified output retained |
+| Final original invocation GET | HTTP 200, verified r4; all four workflow capability occurrences resumed r3 |
+
+Verified output is `received=true`, message “当前本地连接器运行回调已接收；继续人员提交。”.
+There are three callback receipts: one accepted and two quarantined. The current instance is r6,
+workflow running, Business 待提交, with exactly one assigned submission task
+`672eb66d-cf09-4628-9ef5-8de806934136`. **This task has not been submitted and this instance is not
+completed.** Admin browser shows verified outputs and resumed nodes. Applicant browser readback
+of this new task remains a closeout item; the earlier r36 applicant readback is separate evidence.
+
+Published Event direct navigation exposed two UI errors: Event used the Action response-mapping
+route, and status copy could call Detected “已发布” or Published “未启用”. Event now has a read-only
+signed-contract view and a catalog “查看事件契约” action which never creates a version. Detected and
+Published state copy follows actual status. Before this fix, one old UI click created Event **v2
+Candidate** and then failed mapping; v2 is retained, untested, unpublished and unused. Do not delete,
+publish or replace it to hide the failure. Original v1 remains Published and r38 still binds v1.
+Both the original v2 route and normal v1 catalog entry passed actual browser rechecks. Detected
+copy passed its unit check; actual Detected browser recheck remains. The original passed test GET
+now says “契约测试已通过”; it does not incorrectly say that the capability is unpublished.
+
+The retained routing-rollback evidence is the same Agent Web r5→r4→r5 acceptance in
+[release-center local acceptance](RELEASE-CENTER-LOCAL-ACCEPTANCE-20261104.md): new conversations
+follow the selected immutable version and existing conversations retain their version. It is not
+automatic provider failover or replay of an unknown write. That unchanged path was not rerun here.
+Business r38 is Frozen and TEST-deployed, **not newly Published or assembled into the Agent**.
+Current Web Agent r9 and H5 r6 remain unchanged.
+
+Validation for this increment: selected API 31 passed / 20 skipped (callback tests require their
+separate database fixture; it was not pointed at the current runtime database); selected Web
+9 files / 106 passed, followed by 2 affected files / 36 passed after the final route/copy fix.
+These overlapping runs must not be added as one unique suite. Full Web typing, scoped API/Web
+lint and integration typing, production build (758 modules), baseline and diff checks passed.
+The existing large-bundle advisory remains. Latest two Web files were synchronized with backups
+and matching hashes. No schema installation, model fee, historical-order mutation or release merge.
+
+New Event/runtime/Service/configuration screenshots are retained privately; Human visual approval
+is pending. Previously accepted connection/query screenshots remain accepted. On the 390px Event
+runtime view document width equals viewport width; modal scrolling and footer placement were
+inspected automatically. This does not substitute Human approval. Full repository/independent
+suites, real network packet loss, customer-system integration and final combined Agent acceptance
+remain unrun in this increment.
+
+The Human requested a remaining-work document and Agent handoff before quota exhaustion. Feature
+work stopped at this point. L06 and the whole plan remain **IN_PROGRESS**. Resume from
+[the handoff](LOCAL-SYSTEM-AGENT-HANDOFF-20261105.md), closing the few listed L06 checks before L07.

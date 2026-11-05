@@ -1,4 +1,4 @@
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.capability.contracts import ProviderReference
@@ -98,14 +98,21 @@ class IntegrationApplication:
             source_id, document, actor_id=self.access.current_subject().id, trace_id=uuid4()
         )
 
-    def create(self, *, name: str, kind: SourceKind) -> DataSource:
+    def create(self, *, name: str, kind: SourceKind, request_id: UUID | None = None) -> DataSource:
         self.authority.require("create", "data_source", None)
         return self.registry.create_source(
             name=name,
             kind=kind,
             actor_id=self.access.current_subject().id,
             trace_id=uuid4(),
+            identifier=self._creation_id(request_id) if request_id is not None else None,
         )
+
+    def _creation_id(self, request_id: UUID) -> UUID:
+        return uuid5(self.access.current_subject().id, "data-source-create:" + str(request_id))
+
+    def creation_request(self, request_id: UUID) -> DataSource:
+        return self.source(self._creation_id(request_id))
 
     def source(self, source_id: UUID) -> DataSource:
         self.authority.require("read", "data_source", source_id)

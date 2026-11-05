@@ -65,10 +65,11 @@ export class IntegrationRepository {
  async discoverOpenApi(sourceId:string,document:Record<string,unknown>):Promise<DiscoveryReceipt>{
   return discoveryReceipt(await this.http.request('/data-sources/'+platformId(sourceId)+'/discovery/openapi','POST',{document}),sourceId);
  }
- async createSource(name:string,kind:'rest'|'postgresql'|'event'):Promise<RecordModel>{
-  const row=sourceRecord(await this.http.request('/data-sources','POST',{name,kind}));
+ async createSource(name:string,kind:'rest'|'postgresql'|'event',requestId?:string):Promise<RecordModel>{
+  const row=sourceRecord(await this.http.request('/data-sources','POST',{name,kind,...(requestId?{request_id:platformId(requestId)}:{})}));
   if(row.fields.kind!==kind||row.name!==name)throw invalid();return row;
  }
+ async sourceCreationRequest(requestId:string):Promise<RecordModel>{return sourceRecord(await this.http.request('/data-sources/requests/'+platformId(requestId)));}
  async bind(sourceId:string,configuration:Record<string,unknown>):Promise<Record<string,unknown>>{
   if(configuration.source_id!==platformId(sourceId)||configuration.environment!=='TEST')throw invalid();
   const row=object(await this.http.request('/data-sources/'+sourceId+'/bindings','POST',configuration));

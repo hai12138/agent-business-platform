@@ -1,9 +1,8 @@
 import {useState} from 'react';
 import type {RecordModel} from '../data/contracts';
-import {useRecords} from '../data/hooks';
 import {integrationConfiguration,type ConfigurationIntent,type ConfigurationReceipt} from '../data/integration-configuration';
 import {readApiDocumentFile,type Candidate} from '../data/resource-registry';
-import {Alert,Button,Checkbox,ErrorState,Field,Input,Modal,Select,Table,Textarea} from '../ui/components';
+import {Alert,Button,Checkbox,Field,Input,Modal,Select,Table,Textarea} from '../ui/components';
 import {resourceDisplay,resourceError} from './resource-display';
 import {IntegrationCredentialSelect} from './IntegrationCredentialSelect';
 
@@ -85,30 +84,4 @@ export function RealConnectionDialog({type,onClose,onSaved,source,binding}:{type
  </Modal>;
 }
 
-export function RealEventDialog({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
- const sources=useRecords('data-sources'),[fields,setFields]=useState<Record<string,string>>({environment:'TEST'});
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[intent,setIntent]=useState<ConfigurationIntent|null>(null),[receipt,setReceipt]=useState<ConfigurationReceipt|null>(null),[complete,setComplete]=useState(false);
- const [credentialAvailable,setCredentialAvailable]=useState(false);
- const locked=busy||intent!==null,change=(key:string,value:string)=>setFields(current=>({...current,[key]:value})),shared={fields,change,locked};
- async function save(){if(locked||!credentialAvailable)return;setBusy(true);setError('');let current:ConfigurationIntent|undefined;try{current=integrationConfiguration.eventIntent(fields);setIntent(current);setReceipt(await current.confirm());setComplete(true);}catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}finally{setBusy(false);}}
- const close=()=>{if(receipt?.binding)onSaved();onClose();};
- return <Modal open title="配置外部事件接入" width={720} onClose={close} dismissible={!busy}>
-  <p className="muted">保存回调来源与候选，事件契约需另行配置。</p>
-  <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
-   <div className="resource-form"><ConfigurationField name="name" label="事件名称" {...shared}/>
-    <Field label="来源系统" required><Select aria-label="来源系统" required disabled={locked||sources.loading} value={fields.source??''} onChange={event=>change('source',event.target.value)}><option value="">选择已登记事件来源</option>{sources.rows.filter(row=>row.source==='api'&&row.fields.kind==='event'&&row.status==='enabled').map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</Select></Field>
-    <ConfigurationField name="service_identity_id" label="服务身份 ID" {...shared} hint="明确的已登记机器主体 UUID；不可使用人员 ID。"/>
-    {fields.source&&<IntegrationCredentialSelect kind="callback_secret" sourceId={fields.source} value={fields.signing_credential_ref??''} disabled={locked} onChange={value=>change('signing_credential_ref',value)} onAvailable={setCredentialAvailable}/>}
-    <Field label="运行环境"><Input readOnly value="测试环境"/></Field>
-    <Field label="回调地址"><Input readOnly value="/v1/capability-invocations/{invocation_id}/callbacks"/></Field>
-    <Field label="幂等事件标识"><Input readOnly value="event_id（UUID）"/></Field>
-    <Field label="实例关联字段"><Input readOnly value="invocation_id + 精确 capability / provider 版本"/></Field>
-    <Field label="顺序与超时策略"><Input readOnly value="固定契约 / HMAC-SHA256 / 时间窗口与当前状态检查；冲突隔离"/></Field>
-   </div>
-   {sources.error&&<ErrorState message={resourceError(sources.error)} onRetry={sources.reload}/>}
-
-   {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
-   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||!credentialAvailable||Boolean(sources.error)}>保存事件配置</Button></footer>
-  </form>
- </Modal>;
-}
+export {EventConfigurationDialog as RealEventDialog} from './EventConfigurationDialog';

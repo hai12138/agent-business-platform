@@ -27,6 +27,7 @@ router = APIRouter(prefix="/v1/data-sources", tags=["integrations"])
 class CreateSource(ContractModel):
     name: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00]+$")
     kind: SourceKind
+    request_id: UUID | None = None
 
 
 class ExpectedRevision(ContractModel):
@@ -108,7 +109,12 @@ def discover_openapi(
 
 @router.post("", status_code=201, response_model=DataSource)
 def create_source(request: CreateSource, app: IntegrationDependency) -> DataSource:
-    return app.create(name=request.name, kind=request.kind)
+    return app.create(name=request.name, kind=request.kind, request_id=request.request_id)
+
+
+@router.get("/requests/{request_id}", response_model=DataSource)
+def creation_request(request_id: UUID, app: IntegrationDependency) -> DataSource:
+    return app.creation_request(request_id)
 
 
 @router.get("/{source_id}", response_model=DataSource)

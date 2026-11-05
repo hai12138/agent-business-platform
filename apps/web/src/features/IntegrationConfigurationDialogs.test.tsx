@@ -8,7 +8,9 @@ import type {CapabilityTestReceipt,DiscoveryBinding,DiscoveryReceipt} from '../d
 import {integrationWorkspace,type CapabilityTestIntent} from '../data/integration-workspace';
 import {platform} from '../data/service';
 import {Button,Checkbox,Input,Modal,Select,Textarea} from '../ui/components';
-import {RealConnectionDialog,RealEventDialog} from './IntegrationConfigurationDialogs';
+import {RealConnectionDialog} from './IntegrationConfigurationDialogs';
+import {EventConfigurationEditor as RealEventDialog} from './EventConfigurationDialog';
+import {EventConfigurationClient,type EventConfiguration} from '../data/event-configuration';
 import {RealSchemaDiscovery} from './RealSchemaDiscovery';
 import {CapabilityTestDialog} from './CapabilityTestDialog';
 import {CapabilityContractDialog} from './CapabilityContractDialog';
@@ -16,7 +18,7 @@ import {IntegrationRecovery} from '../data/integration-recovery';
 import {IntegrationCredentialSelect} from './IntegrationCredentialSelect';
 
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>(()=>void))[],rows:{} as Record<string,unknown[]>,errors:{} as Record<string,string>,reload:vi.fn(),readFile:vi.fn(),recover:vi.fn()}));
-vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},useEffect:(effect:()=>()=>void)=>{h.effects.push(effect);}}));
+vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=typeof value==='function'?value(h.slots[i]):value;}];},useEffect:(effect:()=>()=>void)=>{h.effects.push(effect);},useMemo:(fn:()=>unknown)=>fn(),useRef:(value:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:value};return h.slots[i];}}));
 vi.mock('./IntegrationCredentialSelect',()=>({IntegrationCredentialSelect:()=> <span>凭据</span>}));
 vi.mock('../data/hooks',()=>({useRecords:(module:string)=>({rows:h.rows[module]??[],loading:false,error:h.errors[module]??null,reload:h.reload})}));
 vi.mock('../data/resource-registry',async original=>({...await original<typeof import('../data/resource-registry')>(),readApiDocumentFile:h.readFile}));
@@ -37,8 +39,8 @@ function submit(node:ReactNode){(elements(node).find(e=>e.type==='form')!.props.
 async function flush(){for(let i=0;i<10;i++)await Promise.resolve();}
 function deferred<T>(){let resolve!:(value:T)=>void,reject!:(reason:Error)=>void;const promise=new Promise<T>((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
 let cleanups:(()=>void)[]=[];
-beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.rows={};h.errors={};h.reload.mockReset();h.readFile.mockReset();h.recover.mockReset();vi.spyOn(IntegrationRecovery.prototype,'pending').mockReturnValue(null);vi.spyOn(IntegrationRecovery.prototype,'clear').mockImplementation(()=>undefined);vi.spyOn(IntegrationRecovery.prototype,'remember').mockImplementation(async(kind:string,target:string,requestId:string,binding?:DiscoveryBinding)=>kind==='test'?{kind,target,requestId,actor:'actor'}:{kind:'discovery',target,requestId,actor:'actor',binding:binding!});vi.spyOn(IntegrationRecovery.prototype,'recover').mockImplementation(h.recover);});
-afterEach(()=>{cleanups.forEach(cleanup=>cleanup());cleanups=[];vi.restoreAllMocks();});
+beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];h.rows={};h.errors={};h.reload.mockReset();h.readFile.mockReset();h.recover.mockReset();vi.stubGlobal('sessionStorage',{getItem:()=>null,setItem:()=>undefined});vi.spyOn(IntegrationRecovery.prototype,'pending').mockReturnValue(null);vi.spyOn(IntegrationRecovery.prototype,'clear').mockImplementation(()=>undefined);vi.spyOn(IntegrationRecovery.prototype,'remember').mockImplementation(async(kind:string,target:string,requestId:string,binding?:DiscoveryBinding)=>kind==='test'?{kind,target,requestId,actor:'actor'}:{kind:'discovery',target,requestId,actor:'actor',binding:binding!});vi.spyOn(IntegrationRecovery.prototype,'recover').mockImplementation(h.recover);});
+afterEach(()=>{cleanups.forEach(cleanup=>cleanup());cleanups=[];vi.restoreAllMocks();vi.unstubAllGlobals();});
 
 it('prefills the selected API binding and saves its exact identity without requiring a new document',async()=>{
  const api={...source,fields:{kind:'rest',type:'REST API'}},configuration={id:'binding-1',revision:4,origin:'https://example.invalid',path:'/old',method:'GET',authentication:'none',approved_addresses:['192.0.2.1']};
@@ -88,27 +90,29 @@ it('keeps partial configuration receipts and locks an unknown write without clai
  expect(button(node,'保存数据源').props.disabled).toBe(true);submit(node);await flush();node=view();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();click(node,'关闭');expect(onSaved).toHaveBeenCalledExactlyOnceWith(source);
 });
 
-it('localizes event guidance while preserving source filtering, fixed callback protocol and raw submission',async()=>{
+function eventField(node:ReactNode,label:string,value:string){const e=elements(node).find(e=>e.type===Input&&e.props['aria-label']===label)!;(e.props.onChange as (event:unknown)=>void)({target:{value}});}
+const eventPending=(phase:EventConfiguration['phase'],uncertain=false)=>({actor:'actor',input:{source:'event-1',sourceName:'',name:'Original Event',service:'service-id',credential:'signing-id'},sourceRequest:'source-request',candidateRequest:'candidate-request',bindingId:binding.id,phase,uncertain,source:{...source,id:'event-1',fields:{kind:'event'}},capability:phase==='done'?{...capability,name:'Original Event'}:null}) as EventConfiguration;
+it('offers new event sources, filters existing sources and preserves the fixed callback protocol',async()=>{
  h.rows['data-sources']=[{...source,id:'event-1',fields:{kind:'event'}},{...source,id:'disabled-event',status:'disabled',fields:{kind:'event'}},{...source,id:'mock-event',source:'mock',fields:{kind:'event'}},source];
- const confirm=vi.fn().mockResolvedValue({binding:{id:binding.id,revision:4},capability:{...capability,status:'Detected'}}),intent=vi.spyOn(integrationConfiguration,'eventIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn();
+ let retained:EventConfiguration|null=null;vi.spyOn(EventConfigurationClient.prototype,'pending').mockImplementation(()=>retained);
+ const start=vi.spyOn(EventConfigurationClient.prototype,'start').mockImplementation(async()=>retained=eventPending('done')),onSaved=vi.fn();
  const view=()=>render(()=>RealEventDialog({onClose:vi.fn(),onSaved}));let node=view();const html=renderToStaticMarkup(node);
- expect(html).toContain("保存回调来源与候选，事件契约需另行配置。");expect(html).toContain('服务身份 ID');expect(html).toContain('不可使用人员 ID');expect(html).not.toContain('不能推进流程');
- const values=elements(node).filter(e=>e.type===Input&&e.props.readOnly).map(e=>e.props.value);expect(values).toEqual(['测试环境','/v1/capability-invocations/{invocation_id}/callbacks','event_id（UUID）','invocation_id + 精确 capability / provider 版本','固定契约 / HMAC-SHA256 / 时间窗口与当前状态检查；冲突隔离']);
- const options=elements(elements(node).find(e=>e.type===Select)!.props.children as ReactNode).filter(e=>e.type==='option');expect(options.map(e=>e.props.value)).toEqual(['','event-1']);
- field(node,'name','Original Event');field(node,'service_identity_id','service-id');select(view(),'来源系统','event-1');field(view(),'signing_credential_ref','signing-id');submit(view());await flush();node=view();
- expect(intent).toHaveBeenCalledExactlyOnceWith({environment:'TEST',name:'Original Event',service_identity_id:'service-id',signing_credential_ref:'signing-id',source:'event-1'});expect(renderToStaticMarkup(node)).toContain('候选：capability-1 · 已发现');
- expect(button(node,'保存事件配置').props.disabled).toBe(true);click(node,'关闭');expect(onSaved).toHaveBeenCalledOnce();
+ expect(html).toContain('服务身份 ID');expect(html).toContain('不使用人员 ID');expect(html).toContain('HMAC-SHA256');expect(html).toContain('event_id');expect(html).toContain('invocation_id');
+ const values=elements(node).filter(e=>e.type===Input&&e.props.readOnly).map(e=>e.props.value);expect(values).toEqual(['测试环境','/v1/capability-invocations/{invocation_id}/callbacks']);
+ const options=elements(elements(node).find(e=>e.type===Select)!.props.children as ReactNode).filter(e=>e.type==='option');expect(options.map(e=>e.props.value)).toEqual(['','new','event-1']);
+ eventField(node,'事件名称','Original Event');eventField(view(),'服务身份 ID','service-id');select(view(),'来源系统','event-1');field(view(),'signing_credential_ref','signing-id');submit(view());await flush();node=view();
+ expect(start).toHaveBeenCalledExactlyOnceWith({source:'event-1',sourceName:'',name:'Original Event',service:'service-id',credential:'signing-id'});expect(renderToStaticMarkup(node)).toContain('事件配置已保存');expect(renderToStaticMarkup(node)).toContain('capability-1');expect(button(node,'保存事件配置')).toBeUndefined();click(node,'关闭');expect(onSaved).toHaveBeenCalledOnce();
 });
-
-it('keeps event input and dismissal locked while saving and retains a partial binding after failure',async()=>{
- const late=deferred<never>(),confirm=vi.fn().mockReturnValue(late.promise),intent=vi.spyOn(integrationConfiguration,'eventIntent').mockReturnValue({confirm,snapshot:()=>({binding:{id:binding.id,revision:4}})} as unknown as ConfigurationIntent),onSaved=vi.fn();
- const view=()=>render(()=>RealEventDialog({onClose:vi.fn(),onSaved}));select(view(),'来源系统','event-1');field(view(),'signing_credential_ref','signing-id');submit(view());const pending=view();expect(elements(pending).find(e=>e.type===Modal)!.props.dismissible).toBe(false);expect(elements(pending).find(e=>e.type===Select)!.props.disabled).toBe(true);submit(pending);expect(intent).toHaveBeenCalledOnce();
- late.reject(Error('event_unknown'));await flush();const node=view();expect(renderToStaticMarkup(node)).toContain('错误码：event_unknown');expect(renderToStaticMarkup(node)).toContain('已取得的分步回执');expect(button(node,'保存事件配置').props.disabled).toBe(true);click(node,'关闭');expect(onSaved).toHaveBeenCalledOnce();
+it('locks event input during submission and recovers a partial binding read-only before continuing',async()=>{
+ let retained:EventConfiguration|null=null;vi.spyOn(EventConfigurationClient.prototype,'pending').mockImplementation(()=>retained);
+ const late=deferred<EventConfiguration>(),start=vi.spyOn(EventConfigurationClient.prototype,'start').mockReturnValue(late.promise),onSaved=vi.fn();
+ const recover=vi.spyOn(EventConfigurationClient.prototype,'recover').mockImplementation(async()=>retained=eventPending('candidate'));
+ const view=()=>render(()=>RealEventDialog({onClose:vi.fn(),onSaved}));eventField(view(),'事件名称','Original Event');eventField(view(),'服务身份 ID','service-id');select(view(),'来源系统','event-1');field(view(),'signing_credential_ref','signing-id');submit(view());const pending=view();expect(elements(pending).find(e=>e.type===Modal)!.props.dismissible).toBe(false);expect(elements(pending).find(e=>e.type===Select)!.props.disabled).toBe(true);submit(pending);expect(start).toHaveBeenCalledOnce();
+ retained=eventPending('binding',true);late.reject(Error('event_unknown'));await flush();let node=view();expect(renderToStaticMarkup(node)).toContain('错误码：event_unknown');expect(renderToStaticMarkup(node)).toContain('原操作待核实');expect(button(node,'保存事件配置')).toBeUndefined();click(node,'核实原事件配置');await flush();node=view();expect(recover).toHaveBeenCalledOnce();expect(button(node,'继续保存事件配置')).toBeDefined();expect(start).toHaveBeenCalledOnce();click(node,'关闭');expect(onSaved).toHaveBeenCalledOnce();
 });
-
 it('keeps event submission disabled when source access fails and explains the original code',()=>{
- h.errors['data-sources']='access_denied';const intent=vi.spyOn(integrationConfiguration,'eventIntent'),node=render(()=>RealEventDialog({onClose:vi.fn(),onSaved:vi.fn()}));
- expect(button(node,'保存事件配置').props.disabled).toBe(true);expect(renderToStaticMarkup(node)).toContain('资源操作未完成，请核对当前状态（错误码：access_denied）');expect(intent).not.toHaveBeenCalled();
+ h.errors['data-sources']='access_denied';vi.spyOn(EventConfigurationClient.prototype,'pending').mockReturnValue(null);const start=vi.spyOn(EventConfigurationClient.prototype,'start'),node=render(()=>RealEventDialog({onClose:vi.fn(),onSaved:vi.fn()}));
+ expect(button(node,'保存事件配置').props.disabled).toBe(true);expect(renderToStaticMarkup(node)).toContain('资源操作未完成，请核对当前状态（错误码：access_denied）');expect(start).not.toHaveBeenCalled();
 });
 
 async function discovery(rows:RecordModel[]=[capability],runs:DiscoveryReceipt[]=[run],currentSource=source){

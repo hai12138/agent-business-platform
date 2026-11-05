@@ -200,3 +200,29 @@ current exact capability/read. It performs no create or transition. Web retains 
 request before submission and uses this GET after an uncertain response; a 404 preserves the lock.
 The normal catalog entry registers Query/Action candidates for enabled REST/PostgreSQL sources.
 Configuration, review, contract testing and publication remain separate explicit commands.
+
+
+### Current-local L06 Event entry and original specimen recovery
+
+Data-source POST also accepts optional `request_id`. Its stable ID uses actor UUIDv5 and
+`data-source-create:<request_id>`; replay must match original actor/name/kind and never re-enables
+a disabled source. `GET /v1/data-sources/requests/{request_id}` requires current read authority,
+resolves only that actor's original source, and never creates or updates it. Legacy POST remains.
+The normal Event configuration form sequences source, exact binding revision and Detected capability.
+Each uncertain command locks its own retained stage; GET recovery verifies exact content, then an
+explicit Continue performs the next stage. Source creation does not imply binding or publication.
+
+A queued Event contract test accepts a source-produced signed specimen through the existing Human
+signed route. The form takes timestamp, signature and the exact raw JSON body; it never takes a
+signing secret. Envelope association is checked against the current run, capability, provider and
+TEST purpose before submission. The shared authenticated transport preserves raw bytes and only
+adds the two fixed signature headers. Runtime callback bodies cannot be used as candidate evidence.
+The browser persists actor/run/capability and body digest before its one POST, not the specimen or
+signature. Success or uncertain transport retains that marker; original test GET is the recovery
+path. Reopening, missing receipts and a changed actor do not silently resend or replace the run.
+
+The existing Service Identity panel exposes the already-defined Service authentication binding
+interface. Provider issuer/subject and exact target Service are explicitly previewed. A lost reply
+recovers by the existing current-binding GET with exact provider/issuer/subject/service checks;
+Human identities and automatic identity matching are not substituted. No new permission or storage
+is introduced. Both current provider and Service lifecycle checks remain server-side.

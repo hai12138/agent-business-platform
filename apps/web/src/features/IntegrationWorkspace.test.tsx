@@ -116,3 +116,17 @@ it('localizes mapping guidance and result labels while retaining raw schemas, pa
  expect(result).toContain('正常响应字段映射：通过；缺少必要来源字段：预期拒绝通过');
  expect(save).toHaveBeenCalledExactlyOnceWith(row,mapping,{data:{status:'ready'}});expect(checks[0].result).toBe('PASS');expect(checks[1].result).toBe('预期拒绝 PASS');expect(row).toEqual(before);
 });
+
+
+it('opens a Published Event contract without creating a revision or using response mapping',async()=>{
+ const row={...record('capabilities','event@1',{scope:'enterprise',kind:'Event',version:1,contract:'{"event":{"name":"equipment.received"}}'},'Published'),source:'api' as const};h.rows.capabilities=[row];
+ const revise=vi.spyOn(platform,'revise');const router=await import('../ui/router');const navigate=vi.spyOn(router,'navigate').mockImplementation(()=>{});
+ const tree=workspace('capabilities');click(tree,'查看事件契约');await flush();expect(navigate).toHaveBeenCalledExactlyOnceWith('/resources/capabilities/event@1');expect(revise).not.toHaveBeenCalled();
+ h.states=[];const html=renderToStaticMarkup(capture(()=>MappingEditor({id:row.id})));
+ expect(html).toContain('equipment.received');expect(html).toContain('查看完整能力契约');expect(html).not.toContain('保存契约草稿');expect(html).not.toContain('未启用');
+});
+it('keeps a Detected capability visibly unconfigured instead of claiming publication',()=>{
+ const row={...record('capabilities','detected@1',{scope:'enterprise',kind:'Query',version:1},'Detected'),source:'api' as const};h.rows.capabilities=[row];h.states=[null,null,null,'',false,{record:row,fields:[],error:''}];
+ const html=renderToStaticMarkup(capture(()=>MappingEditor({id:row.id})));
+ expect(html).toContain('已发现');expect(html).not.toContain('已发布只读版本');expect(html).toContain('查看完整能力契约');
+});

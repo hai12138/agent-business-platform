@@ -28,11 +28,19 @@ export class HttpRepository implements Repository {
   readonly integrations=new IntegrationRepository(this);
   constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init),private token:MemoryAccessToken=accessToken) {}
   async request(path: string, method = 'GET', body?: unknown, responseType: 'json'|'blob' = 'json', signal?: AbortSignal): Promise<unknown> {
+    return this.exchange(path,method,body===undefined?undefined:JSON.stringify(body),responseType,signal);
+  }
+  async sendEventSpecimen(runId:string,body:string,timestamp:string,signature:string):Promise<unknown>{
+    platformId(runId);
+    if(!body||new TextEncoder().encode(body).length>1048576||!/^\d{10,12}$/.test(timestamp)||!/^[a-f0-9]{64}$/.test(signature))throw new DataError('validation','签名样本格式无效');
+    return this.exchange('/capability-tests/'+runId+'/event','POST',body,'json',undefined,{'X-Event-Timestamp':timestamp,'X-Event-Signature':signature});
+  }
+  private async exchange(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal?:AbortSignal,eventHeaders?:{'X-Event-Timestamp':string;'X-Event-Signature':string}):Promise<unknown>{
     let response: Response;
     if(!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
     const bearer=this.token.read(),credential=this.token.credentialSnapshot(),epoch=this.token.availabilitySnapshot();
     if(!bearer&&!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
-    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) }); }
+    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
     if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',await denialReason(response,path));}
     const result=response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();

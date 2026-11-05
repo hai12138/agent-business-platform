@@ -1,5 +1,27 @@
 # Project Status
 
+## Current-local handoff and L06 callback checkpoint — 2026-11-05
+
+**PASS_WITH_LIMITATIONS for handoff preparation; L06 and the whole plan remain IN_PROGRESS.**
+The Human requested documentation and Agent instructions before quota exhaustion. No new module
+is being started. The [handoff](tasks/LOCAL-SYSTEM-AGENT-HANDOFF-20261105.md) records remaining
+L06 closeout, ordered L07–L11, immutable IDs, retained failures, validation and restart pointers.
+
+Same-Business r38 is Frozen and TEST-deployed. Its new instance completed two Query nodes, one
+idempotent Action with explicit read-back, and a Service-authenticated signed Event. Invalid and
+conflicting callbacks were quarantined; the duplicate returned the original receipt. All four
+capability occurrences resumed; exactly one applicant submission task is assigned and unsubmitted.
+The existing r36 unknown-response/restart/reconciliation evidence is retained. Event v1 is Published;
+an unintended pre-fix v2 Candidate is retained unused. Direct Event navigation/status errors were
+fixed and rechecked. Current Agent Web r9/H5 r6 and the original completed order are unchanged.
+
+Selected API 31 pass / 20 fixture-dependent skips; Web 106 pass then final affected 36 pass
+(overlapping runs), types/scoped lint/build pass. Current Web, proxy API, direct API and OIDC are
+HTTP 200; protected hashes match. L06 new-screen Human visual, applicant r38 readback and actual
+Detected-page recheck remain. Full suites are deferred to L09. No new model cost, schema install,
+merge/push/PR or change to retained dependency findings/paused DSH. See the
+[L06 ledger](tasks/LOCAL-SYSTEM-L06-20261105.md) for exact evidence and limitations.
+
 ## Current-local service restoration and L06 start — 2026-11-05
 
 **IN_PROGRESS for L06.** Restored the stopped Web service using its existing HTTPS running copy;
