@@ -117,6 +117,18 @@ def prepare_test(
     )
 
 
+@router.get(
+    "/enterprise-capabilities/{capability_id}/versions/{version}/test-requests/{request_id}",
+    response_model=ContractTestRun,
+)
+def test_request(
+    capability_id: UUID, version: VersionNumber, request_id: UUID, app: CatalogDependency
+) -> ContractTestRun:
+    return app.test_request(
+        CapabilityReference(capability_id=capability_id, version=version), request_id
+    )
+
+
 @router.post(
     "/enterprise-capabilities/{capability_id}/versions/{version}/{action}",
     response_model=Capability,

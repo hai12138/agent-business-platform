@@ -3,7 +3,11 @@ from uuid import UUID, uuid4
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.capability.contracts import ProviderReference
 from agent_platform_api.capability.discovery import CapabilityDiscovery, DiscoveryRun
-from agent_platform_api.capability.errors import CapabilityConflict, CapabilityUnavailable
+from agent_platform_api.capability.errors import (
+    CapabilityConflict,
+    CapabilityNotFound,
+    CapabilityUnavailable,
+)
 from agent_platform_api.capability.management import ManagementAuthorization
 
 from .discovery_jobs import DatabaseDiscoveryJobs, DiscoveryJob
@@ -47,6 +51,20 @@ class IntegrationApplication:
         value = self.jobs.repository.get(job_id)
         if value.binding.source_id != source_id:
             raise CapabilityConflict("discovery_source_mismatch")
+        return value
+
+    def discovery_request(self, source_id: UUID, request_id: UUID) -> DiscoveryJob:
+        """Lookup never re-enqueues a possibly accepted external metadata request."""
+        self.authority.require("read", "data_source", source_id)
+        if self.jobs is None:
+            raise CapabilityUnavailable("discovery_worker_unavailable")
+        value = self.jobs.repository.find(request_id)
+        if (
+            value is None
+            or value.binding.source_id != source_id
+            or value.actor != self.access.current_subject()
+        ):
+            raise CapabilityNotFound("discovery_request_not_found")
         return value
 
     def discovery_history(self, source_id: UUID) -> tuple[DiscoveryRun, ...]:

@@ -77,6 +77,13 @@ def discovery_job(source_id: UUID, job_id: UUID, app: IntegrationDependency) -> 
     return app.discovery_job(source_id, job_id)
 
 
+@router.get("/{source_id}/discovery/requests/{request_id}", response_model=DiscoveryJob)
+def discovery_request(
+    source_id: UUID, request_id: UUID, app: IntegrationDependency
+) -> DiscoveryJob:
+    return app.discovery_request(source_id, request_id)
+
+
 @router.get("/{source_id}/discovery", response_model=tuple[DiscoveryRun, ...])
 def discovery_history(source_id: UUID, app: IntegrationDependency) -> tuple[DiscoveryRun, ...]:
     return app.discovery_history(source_id)

@@ -1,4 +1,5 @@
 import { DataError, type RecordModel } from './contracts';
+import {accessToken} from './access';
 import type { CapabilityTestReceipt } from './integration-api';
 import type { FieldMapping } from './resource-registry';
 import { platform, type PlatformService } from './service';
@@ -39,6 +40,7 @@ export class IntegrationWorkspaceService {
 
 /** One user-confirmed intent. An uncertain enqueue is never silently reissued. */
 export class CapabilityTestIntent {
+ sent=false;
  private pending:Promise<CapabilityTestReceipt>|undefined;
  private receipt:CapabilityTestReceipt|undefined;
  constructor(private readonly data:PlatformService,private readonly record:RecordModel,private readonly input:Record<string,unknown>,readonly requestId:string) {}
@@ -47,14 +49,18 @@ export class CapabilityTestIntent {
   return this.pending;
  }
  private async submit():Promise<CapabilityTestReceipt>{
+  const actor=accessToken.sessionSnapshot();
   const current=await this.data.get('capabilities',this.record.id);
+  if(actor!==accessToken.sessionSnapshot())throw new DataError('permission','会话已变化，请核对原请求');
   if(current.revision!==this.record.revision)throw new DataError('conflict','能力修订已变化，请核对最新契约后重新确认');
   if(!['Review','Test'].includes(current.status))throw new DataError('conflict','需完成独立审查后才能运行真实契约测试');
+  this.sent=true;
   this.receipt=await this.data.http.integrations.prepareTest(this.record.id,this.requestId,this.input);
   return this.receipt;
  }
  async refresh():Promise<CapabilityTestReceipt>{
-  if(!this.receipt)throw new DataError('conflict','尚未取得测试回执；请按请求 ID 核查，不重新发送');
+  if(!this.sent)throw new DataError('conflict','测试尚未提交');
+  if(!this.receipt){this.receipt=await this.data.http.integrations.testRequest(this.record.id,this.requestId);return this.receipt;}
   this.receipt=await this.data.http.integrations.testResult(this.receipt.id,this.record.id);
   return this.receipt;
  }

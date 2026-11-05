@@ -10,7 +10,7 @@ from agent_platform_api.integrations.registry import IntegrationRegistry
 from .authorization import capability_resource_id
 from .contracts import CapabilityContract, CapabilityReference
 from .domain import Capability, CapabilityKind
-from .errors import CapabilityConflict, CapabilityUnavailable
+from .errors import CapabilityConflict, CapabilityNotFound, CapabilityUnavailable
 from .management import ManagementAuthorization
 from .service import CapabilityRegistry
 from .testing import ContractTesting, ContractTestRun
@@ -131,6 +131,18 @@ class CapabilityApplication:
     def test_result(self, run_id: UUID) -> ContractTestRun:
         run = self.tests().repository.get(run_id)
         self.require(run.capability, "read")
+        return run
+
+    def test_request(self, reference: CapabilityReference, request_id: UUID) -> ContractTestRun:
+        """Recover the original actor's receipt without preparing or dispatching a test."""
+        self.require(reference, "read")
+        run = self.tests().repository.find(request_id)
+        if (
+            run is None
+            or run.capability != reference
+            or run.actor != self.access.current_subject()
+        ):
+            raise CapabilityNotFound("capability_test_request_not_found")
         return run
 
     def attach(self, run_id: UUID) -> Capability:

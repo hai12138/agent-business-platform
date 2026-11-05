@@ -26,3 +26,10 @@ def test_s4_openapi_separates_governance_intents_from_signed_runtime_callbacks()
         assert models[model]["additionalProperties"] is False
         assert "actor_id" not in models[model]["properties"]
     assert all(not path.endswith("/dispatch") for path in paths if "capability" in path)
+    for path in (
+        "/v1/data-sources/{source_id}/discovery/requests/{request_id}",
+        "/v1/enterprise-capabilities/{capability_id}/versions/{version}/test-requests/{request_id}",
+    ):
+        assert set(paths[path]) == {"get"}
+        assert paths[path]["get"]["security"] == [{"PlatformBearer": []}]
+        assert "requestBody" not in paths[path]["get"]

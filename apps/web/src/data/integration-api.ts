@@ -42,6 +42,9 @@ export class IntegrationRepository {
  async discoveryResult(binding:DiscoveryBinding,requestId:string,id:string):Promise<DiscoveryJobReceipt>{
   const row=discoveryJob(await this.http.request('/data-sources/'+platformId(binding.sourceId)+'/discovery/jobs/'+platformId(id)),binding,requestId);if(row.id!==id)throw invalid();return row;
  }
+ async discoveryRequest(binding:DiscoveryBinding,requestId:string):Promise<DiscoveryJobReceipt>{
+  return discoveryJob(await this.http.request('/data-sources/'+platformId(binding.sourceId)+'/discovery/requests/'+platformId(requestId)),binding,requestId);
+ }
  async detect(sourceId:string,name:string,kind:'Query'|'Action'|'Event'):Promise<RecordModel>{
   const row=capabilityRecord(await this.http.request('/enterprise-capabilities','POST',{source_id:platformId(sourceId),name,kind}));
   if(row.fields.provider!==sourceId||row.fields.kind!==kind||row.status!=='Detected')throw invalid();return row;
@@ -123,6 +126,10 @@ export class IntegrationRepository {
   const result=testReceipt(await this.http.request('/capability-tests/'+platformId(id)),key);
   if(result.id!==id)throw invalid();
   return result;
+ }
+ async testRequest(key:string,requestId:string):Promise<CapabilityTestReceipt>{
+  const row=testReceipt(await this.http.request(capabilityPath(key)+'/test-requests/'+platformId(requestId)),key);
+  if(row.requestId!==requestId)throw invalid();return row;
  }
  async list(module:IntegrationModule):Promise<RecordModel[]> {
   const result:RecordModel[]=[];

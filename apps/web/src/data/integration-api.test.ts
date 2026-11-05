@@ -44,7 +44,7 @@ it('retains an uncertain confirmation without retrying or claiming preview succe
  const intent=new IntegrationWorkspaceService(service).testIntent(await service.get('capabilities',capabilityId+'@2'),{});
  await expect(intent.confirm()).rejects.toMatchObject({code:'network'});
  await expect(intent.confirm()).rejects.toMatchObject({code:'network'});
- await expect(intent.refresh()).rejects.toMatchObject({code:'conflict'});
+ await expect(intent.refresh()).rejects.toMatchObject({code:'validation'});
  expect(writes).toBe(1);
 });
 

@@ -1,4 +1,5 @@
 import {DataError} from './contracts';
+import {accessToken} from './access';
 import type {DiscoveryBinding,DiscoveryJobReceipt} from './integration-api';
 import {platform,type PlatformService} from './service';
 
@@ -15,18 +16,23 @@ export class IntegrationDiscoveryService {
  }
 }
 export class DiscoveryIntent {
+ sent=false;
  readonly requestId=crypto.randomUUID();
  private pending:Promise<DiscoveryJobReceipt>|undefined;
  private receipt:DiscoveryJobReceipt|undefined;
  constructor(private readonly data:PlatformService,readonly binding:DiscoveryBinding){}
  confirm():Promise<DiscoveryJobReceipt>{return this.pending??=this.submit();}
  private async submit(){
+  const actor=accessToken.sessionSnapshot();
   const current=(await this.data.http.integrations.discoveryBindings(this.binding.sourceId)).find(row=>row.id===this.binding.id);
+  if(actor!==accessToken.sessionSnapshot())throw new DataError('permission','会话已变化，请核对原请求');
   if(!current||!current.enabled||current.revision!==this.binding.revision)throw new DataError('conflict','绑定已更新或停用；不会重新启用旧配置');
+  this.sent=true;
   this.receipt=await this.data.http.integrations.prepareDiscovery(this.binding,this.requestId);return this.receipt;
  }
  async refresh(){
-  if(!this.receipt)throw new DataError('conflict','未取得任务回执，请按请求 ID 核查；不会重新提交');
+  if(!this.sent)throw new DataError('conflict','结构发现尚未提交');
+  if(!this.receipt){this.receipt=await this.data.http.integrations.discoveryRequest(this.binding,this.requestId);return this.receipt;}
   this.receipt=await this.data.http.integrations.discoveryResult(this.binding,this.requestId,this.receipt.id);return this.receipt;
  }
 }
