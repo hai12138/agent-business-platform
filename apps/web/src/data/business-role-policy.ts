@@ -56,6 +56,13 @@ function roleId(role: RecordModel): string {
 }
 /** Closed UI additions over existing Business actions; catalog presence never grants authority. */
 export const businessPolicyAdditions = [
+  { resourceType: 'enterprise_capability', action: 'query', scopes: ['explicit_resources'] },
+  { resourceType: 'enterprise_capability', action: 'action', scopes: ['explicit_resources'] },
+  { resourceType: 'enterprise_capability', action: 'subscribe', scopes: ['explicit_resources'] },
+  { resourceType: 'capability_invocation', action: 'read', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'capability_invocation', action: 'reconcile', scopes: ['all', 'explicit_resources'] },
+  { resourceType: 'capability_invocation', action: 'compensate', scopes: ['explicit_resources'] },
+  { resourceType: 'capability_invocation', action: 'receive_event', scopes: ['all', 'explicit_resources'] },
   { resourceType: 'plugin_runtime', action: 'read', scopes: ['all', 'explicit_resources'] },
   { resourceType: 'plugin_runtime', action: 'activate', scopes: ['all', 'explicit_resources'] },
   { resourceType: 'plugin_runtime', action: 'suspend', scopes: ['all', 'explicit_resources'] },

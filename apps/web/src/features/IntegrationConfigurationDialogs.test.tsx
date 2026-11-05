@@ -52,14 +52,14 @@ it('prefills the selected API binding and saves its exact identity without requi
  expect(button(view(),'保存配置').props.disabled).toBe(true);
 });
 
-it('localizes database guidance and environment without changing the original configuration fields',async()=>{
+it('preserves database connection fields and explicitly defaults to read-only mappings',async()=>{
  const confirm=vi.fn().mockResolvedValue({source,binding:{id:binding.id,revision:4}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn(),onClose=vi.fn();
  const view=()=>render(()=>RealConnectionDialog({type:'PostgreSQL',onSaved,onClose}));
  let node=view();const html=renderToStaticMarkup(node);
  expect(html).toContain("仅限测试环境。");expect(html).toContain('value="测试环境"');expect(html).toContain('value="PostgreSQL"');
  const values={name:'原始 source',host:'db.internal',port:'5432',database:'orders',username:'reader',credential_ref:'credential-id',approved_addresses:'192.0.2.1',schema_name:'public',table_name:'orders',columns:'order_id'};
  for(const [key,value] of Object.entries(values)){field(node,key,value);node=view();}
- submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',...values},'');expect(confirm).toHaveBeenCalledOnce();
+ submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:'',...values},'');expect(confirm).toHaveBeenCalledOnce();
  expect(renderToStaticMarkup(node)).toContain('绑定：binding-1');expect(renderToStaticMarkup(node)).not.toContain('保存不代表连接验证、运行授权或已发布');
  expect(button(node,'保存数据源').props.disabled).toBe(true);submit(node);expect(intent).toHaveBeenCalledOnce();click(view(),'关闭');expect(onSaved).toHaveBeenCalledExactlyOnceWith(source);expect(onClose).toHaveBeenCalledOnce();
 });

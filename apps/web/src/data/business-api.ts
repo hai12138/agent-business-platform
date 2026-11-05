@@ -198,7 +198,7 @@ export class BusinessModelingRepository {
    const item=object(value);platformId(String(item.id));
    if(item.kind!==kind||typeof item.name!=='string'||typeof item.version!=='string'||typeof item.usable!=='boolean')throw new DataError('validation','候选资源无效');
    const resource=item as unknown as RegistryResource;
-   return {id:resource.id,module:modules[kind],name:resource.name,description:'已有企业资源 · '+resource.version,status:resource.published?'Published':resource.usable?'enabled':'disabled',revision:1,updatedAt:'',source:'api',fields:{version:resource.version,scope:kind==='enterprise_capability'?'enterprise':'',evidence_origin:resource.evidence_origin,...(isCatalogKind(kind)?{resource_kind:kind}:{})},links:[]};
+   return {id:resource.id,module:modules[kind],name:resource.name,description:'已有企业资源 · '+resource.version,status:resource.published?'Published':resource.usable?'enabled':'disabled',revision:1,updatedAt:'',source:'api',fields:{version:resource.version,scope:kind==='enterprise_capability'?'enterprise':'',evidence_origin:resource.evidence_origin,usable:resource.usable,...(isCatalogKind(kind)?{resource_kind:kind}:{})},links:[]};
   });
  }
  async history(id:string):Promise<RecordModel[]>{

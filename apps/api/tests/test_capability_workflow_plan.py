@@ -10,8 +10,14 @@ from agent_platform_api.capability.workflow_plan import WorkflowCapabilityPlan
 from agent_platform_api.runtime.domain import BusinessInstance
 
 
-def test_plan_uses_pinned_declarations_and_occurrence_identity_not_caller_authority() -> None:
+@pytest.mark.parametrize("schema_version", ["3", "4", "5"])
+def test_plan_uses_pinned_declarations_and_occurrence_identity_not_caller_authority(
+    schema_version: str,
+) -> None:
     data = capability_blueprint_payload()
+    data["schema_version"] = schema_version
+    if schema_version == "5":
+        data["plugin_runtime"] = {"bindings": []}
     field = str(uuid4())
     data["fields"] = [
         {

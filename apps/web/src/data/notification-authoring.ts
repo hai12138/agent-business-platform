@@ -8,7 +8,8 @@ interface Store{getItem(key:string):string|null;setItem(key:string,value:string)
 interface Pending{actor:string;business:string;revision:number;baseHash:string;interview:Interview;proposal:string|null;kind:'propose'|'confirm'}
 type Model=Pick<BusinessModelingRepository,'get'|'history'|'resources'|'proposals'|'propose'|'confirm'>;
 const equal=(a:unknown,b:unknown)=>canonicalCapabilityValue(a)===canonicalCapabilityValue(b);
-const fail=(text='通知提案无法核实')=>new DataError('validation',text);
+const fail=(text='配置提案无法核实')=>new DataError('validation',text);
+const confirmed=(blueprint:BusinessBlueprint):BusinessBlueprint=>({...blueprint,requirements:blueprint.requirements.map(r=>({...r,confirmed:true}))});
 async function hash(v:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonicalCapabilityValue(v)))),b=>b.toString(16).padStart(2,'0')).join('');}
 export function notificationInterview(record:RecordModel,binding:PluginRuntimeBinding):Interview{
  const before=realBlueprint(record);if(record.status!=='Draft'||before.schema_version==='1'||before.requirements.some(r=>!r.confirmed)||!before.runtime_definition?.human_tasks.some(t=>t.node_id===binding.node_id))throw fail('请选择当前草稿的人员任务');
@@ -31,24 +32,24 @@ export class NotificationAuthoring{
  private stamp(){if(!this.token.checkAvailability())throw new DataError('permission','请重新登录');return this.token.snapshot()+':'+this.token.availabilitySnapshot();}
  private key(business:string){return 'abp.'+this.profile.key+'.pending.v1:'+platformId(business);}
  pending(business:string):Pending|null{const raw=this.store.getItem(this.key(business));if(!raw)return null;const p=JSON.parse(raw) as Pending;platformId(p.actor);if(p.business!==business||!['propose','confirm'].includes(p.kind)||!Number.isSafeInteger(p.revision)||p.revision<1||!/^[a-f0-9]{64}$/.test(p.baseHash)||p.proposal!==null&&typeof p.proposal!=='string')throw fail();return p;}
- private save(business:string,p:Pending|null){if(p&&this.pending(business))throw fail('请先读取原通知提案');const value=p?JSON.stringify(p):'';this.store.setItem(this.key(business),value);if(this.store.getItem(this.key(business))!==value)throw fail('无法保留原请求，未提交');}
+ private save(business:string,p:Pending|null){if(p&&this.pending(business))throw fail('请先读取原配置提案');const value=p?JSON.stringify(p):'';this.store.setItem(this.key(business),value);if(this.store.getItem(this.key(business))!==value)throw fail('无法保留原请求，未提交');}
  private settle(p:Pending){if(!equal(this.pending(p.business),p))throw fail();this.save(p.business,null);}
  private async actor(){const a=await this.session();if(a.subject_type!=='human')throw fail('需要当前人员');return platformId(a.subject_id);}
  async propose(base:RecordModel,interview:Interview){return this.mutate(base,interview,null);}
  async confirm(base:RecordModel,proposal:RecordModel){return this.mutate(base,proposalDefinition(proposal).interview,proposal);}
  private async mutate(base:RecordModel,interview:Interview,proposal:RecordModel|null){
-  if(this.flight||this.pending(base.id))throw fail('请先读取原通知提案');const stamp=this.stamp();this.flight=true;let p:Pending|undefined,sent=false;
+  if(this.flight||this.pending(base.id))throw fail('请先读取原配置提案');const stamp=this.stamp();this.flight=true;let p:Pending|undefined,sent=false;
   try{const actor=await this.actor(),current=await this.model.get(base.id);if(stamp!==this.stamp())throw fail();if(current.revision!==base.revision||!equal(realBlueprint(base),realBlueprint(current)))throw fail('草稿已变化，请重新读取');
    if(proposal)this.profile.validate(base,interview,proposal,actor);
    p={actor,business:base.id,revision:base.revision,baseHash:await hash(realBlueprint(base)),interview,proposal:proposal?.id??null,kind:proposal?'confirm':'propose'};this.save(base.id,p);sent=true;
    const result=proposal?await this.model.confirm(base,proposal):await this.model.propose(base,interview);if(stamp!==this.stamp())throw fail();
-   if(proposal){if(result.id!==base.id||result.revision!==base.revision+1||!equal(realBlueprint(result),proposalDefinition(proposal).proposed))throw fail();}
+   if(proposal){if(result.id!==base.id||result.revision!==base.revision+1||!equal(realBlueprint(result),confirmed(proposalDefinition(proposal).proposed)))throw fail();}
    else this.profile.validate(base,interview,result,actor);
    this.settle(p);return result;
   }catch(e){if(p&&sent&&stamp===this.stamp()&&e instanceof HttpResponseError&&[400,401,403,409,422].includes(e.status))this.settle(p);throw e;}finally{this.flight=false;}
  }
  async recover(business:string){const p=this.pending(business);if(!p)return null;if(this.flight)throw fail('正在读取');const stamp=this.stamp();this.flight=true;try{if(await this.actor()!==p.actor)throw fail('请由原人员读取提案');const [current,history,proposals]=await Promise.all([this.model.get(business),this.model.history(business),this.model.proposals(business)]);const row=history.find(r=>r.revision===p.revision);if(!row)throw fail();const base={...current,revision:p.revision,fields:{...current.fields,s2_blueprint:String(row.fields.s2_blueprint)}};if(await hash(realBlueprint(base))!==p.baseHash)throw fail();const matches=proposals.filter(r=>{const d=proposalDefinition(r);return (!p.proposal||r.id===p.proposal)&&d.actor_id===p.actor&&d.base_revision===p.revision&&equal(d.interview,p.interview);});if(matches.length!==1)throw fail('尚未读取到原提案，请保留请求');const original=matches[0];this.profile.validate(base,p.interview,original,p.actor);
-  if(p.kind==='confirm'){if(original.status!=='Confirmed')throw fail('确认结果尚未核实');const revision=history.find(r=>r.revision===p.revision+1);if(!revision||!equal(JSON.parse(String(revision.fields.s2_blueprint)),proposalDefinition(original).proposed))throw fail();}
+  if(p.kind==='confirm'){if(original.status!=='Confirmed')throw fail('确认结果尚未核实');const revision=history.find(r=>r.revision===p.revision+1);if(!revision||!equal(JSON.parse(String(revision.fields.s2_blueprint)),confirmed(proposalDefinition(original).proposed)))throw fail();}
   if(stamp!==this.stamp())throw fail();this.settle(p);return {base,proposal:original,confirmed:p.kind==='confirm'};
  }finally{this.flight=false;}}
 }

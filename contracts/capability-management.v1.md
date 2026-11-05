@@ -187,3 +187,16 @@ current revision; do not reconstruct historical policies from Outbox. Use the ex
 field as “出域策略 ” plus full ID, without adding a stored name or exposing policy payload.
 Allow/deny types may both be referenced; binding is not an egress decision. Mandatory current
 runtime policy intersections and all original management/secret/network gates remain unchanged.
+
+### Approved current-local L06 candidate registration recovery
+
+`POST /v1/enterprise-capabilities` accepts optional `request_id` without changing legacy callers.
+For a supplied UUID, the candidate identity is deterministically derived with UUIDv5 from the
+current actor UUID and `enterprise-capability-create:<request_id>`. Repeated submission preserves
+the exact retained name/kind/source and original detected actor, or returns conflict; it does not
+insert a second candidate or republish it. All existing create/source-read checks still apply.
+`GET /v1/enterprise-capability-requests/{request_id}` resolves that actor's identity and requires
+current exact capability/read. It performs no create or transition. Web retains the actor and
+request before submission and uses this GET after an uncertain response; a 404 preserves the lock.
+The normal catalog entry registers Query/Action candidates for enabled REST/PostgreSQL sources.
+Configuration, review, contract testing and publication remain separate explicit commands.

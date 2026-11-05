@@ -7,6 +7,7 @@ from capability_fixtures import query_contract
 from pydantic import ValidationError
 
 from agent_platform_api.business.domain import Blueprint, Metadata, RuntimeDefinition
+from agent_platform_api.business.plugin_qualification import PluginQualificationFact
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.runtime.compiler import compile_workflow
 from agent_platform_api.runtime.graph import DeploymentNotReady
@@ -98,3 +99,20 @@ def test_v3_unbound_or_wrong_version_cannot_compile_as_ready() -> None:
     payload["bindings"][0]["reference"]["version"] = "2"
     with pytest.raises(DeploymentNotReady):
         compile_workflow(Blueprint.model_validate(payload), "platform_v3_fixture")
+
+
+def test_v5_keeps_capability_waits_and_still_requires_plugin_qualification() -> None:
+    payload = capability_blueprint_payload()
+    payload.update(schema_version="5", plugin_runtime={"bindings": []})
+    blueprint = Blueprint.model_validate(payload)
+    with pytest.raises(DeploymentNotReady, match="plugin_runtime_qualification_required"):
+        compile_workflow(blueprint, "platform_v5_fixture")
+
+    class Qualification:
+        def facts(self, value: Blueprint) -> tuple[PluginQualificationFact, ...]:
+            assert value == blueprint
+            return (PluginQualificationFact("synthetic", True, "unit test"),)
+
+    compiled = compile_workflow(blueprint, "platform_v5_fixture", Qualification())
+    root = ET.fromstring(compiled.xml)
+    assert root.find(".//{http://www.omg.org/spec/BPMN/20100524/MODEL}receiveTask") is not None

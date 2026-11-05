@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from .contracts import CapabilityContract
 from .domain import Capability, CapabilityEvent, CapabilityKind, CapabilityState, TestEvidence
-from .errors import CapabilityConflict
+from .errors import CapabilityConflict, CapabilityNotFound
 from .ports import ContractTestPort
 from .repository import CapabilityRepository
 
@@ -18,11 +18,18 @@ class CapabilityRegistry:
         self.test_provider = test_provider
 
     def detect(
-        self, *, name: str, kind: CapabilityKind, source_id: UUID, actor_id: UUID, trace_id: UUID
+        self,
+        *,
+        name: str,
+        kind: CapabilityKind,
+        source_id: UUID,
+        actor_id: UUID,
+        trace_id: UUID,
+        identifier: UUID | None = None,
     ) -> Capability:
         now = datetime.now(UTC)
         value = Capability(
-            id=uuid4(),
+            id=identifier or uuid4(),
             version=1,
             revision=1,
             name=name,
@@ -41,7 +48,26 @@ class CapabilityRegistry:
             trace_id=trace_id,
             occurred_at=now,
         )
-        return self.repository.save(value, event, None)
+        if identifier is None:
+            return self.repository.save(value, event, None)
+
+        def existing() -> Capability:
+            saved = self.repository.get(identifier, 1)
+            events = self.repository.events(identifier)
+            if (saved.name, saved.kind, saved.source_id) != (name, kind, source_id) or not any(
+                e.operation == "detected" and e.actor_id == actor_id for e in events
+            ):
+                raise CapabilityConflict("capability_creation_request_conflict")
+            return saved
+
+        try:
+            return existing()
+        except CapabilityNotFound:
+            pass
+        try:
+            return self.repository.save(value, event, None)
+        except CapabilityConflict:
+            return existing()
 
     def get(self, capability_id: UUID, version: int = 1) -> Capability:
         return self.repository.get(capability_id, version)

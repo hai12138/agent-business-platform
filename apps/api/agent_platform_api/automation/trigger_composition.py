@@ -47,7 +47,11 @@ def install_triggers(app: FastAPI) -> None:
         or workflow.config.dsn != sla.repository.dsn
     ):
         raise ValueError("triggers_require_current_test_sla_runtime")
-    qualifier = LocalTriggerQualification(workflow.config.dsn, sla.qualification.calendar)
+    qualifier = LocalTriggerQualification(
+        workflow.config.dsn,
+        sla.qualification.calendar,
+        capabilities=workflow.capabilities is not None,
+    )
     app.state.notification_runtime.qualification = qualifier
     sla.qualification = qualifier
     app.state.modeling_service.plugin_qualification = qualifier

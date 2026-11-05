@@ -3,7 +3,7 @@ import type {RecordModel} from '../data/contracts';
 import {useRecords} from '../data/hooks';
 import {integrationConfiguration,type ConfigurationIntent,type ConfigurationReceipt} from '../data/integration-configuration';
 import {readApiDocumentFile,type Candidate} from '../data/resource-registry';
-import {Alert,Button,Checkbox,ErrorState,Field,Input,Modal,Select,Table} from '../ui/components';
+import {Alert,Button,Checkbox,ErrorState,Field,Input,Modal,Select,Table,Textarea} from '../ui/components';
 import {resourceDisplay,resourceError} from './resource-display';
 import {IntegrationCredentialSelect} from './IntegrationCredentialSelect';
 
@@ -23,9 +23,9 @@ function Receipt({value,complete}:{value:ConfigurationReceipt;complete:boolean})
 }
 
 function connectionFields(api:boolean,source?:RecordModel,binding?:Record<string,unknown>):Record<string,string>{
- const fields:Record<string,string>={kind:api?'rest':'postgresql',environment:'TEST',...(source?{name:source.name}:{}),...(api?{configure_binding:binding?'true':'false'}:{})};
- if(binding)for(const key of api?['origin','path','method','authentication','credential_ref','approved_addresses']:['host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns']){
-  const value=binding[key];fields[key]=Array.isArray(value)?value.join(','):value==null?'':String(value);
+ const fields:Record<string,string>={kind:api?'rest':'postgresql',environment:'TEST',...(source?{name:source.name}:{}),...(api?{configure_binding:binding?'true':'false'}:{operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:''})};
+ if(binding)for(const key of api?['origin','path','method','authentication','credential_ref','approved_addresses']:['host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns','operation','filters','writes','idempotency_column','row_limit','response_mapping']){
+  const value=binding[key];fields[key]=key==='response_mapping'?JSON.stringify(value??null,null,2):['filters','writes'].includes(key)?JSON.stringify(value??[],null,2):Array.isArray(value)?value.join(','):value==null?'':String(value);
  }
  return fields;
 }
@@ -47,7 +47,7 @@ export function RealConnectionDialog({type,onClose,onSaved,source,binding}:{type
   catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}
   finally{setBusy(false);}
  }
- return <Modal open title={source?(api?'编辑 API 接口':'编辑数据库配置'):api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy}>
+ return <Modal open title={source?(api?'编辑 API 接口':'编辑数据库配置'):api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy} scrollBody footer={<><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button busy={busy} onClick={()=>void save()} disabled={intent!==null||needsCredential&&!credentialAvailable||api&&!document&&(!source||fields.configure_binding!=='true')}>{source?'保存配置':api?'保存候选能力':'保存数据源'}</Button></>}>
   <p className="muted">{source?'保存为新配置修订，已发布业务保持原绑定。':'仅限测试环境。'}</p>
   <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
    <div className="resource-form">
@@ -71,11 +71,16 @@ export function RealConnectionDialog({type,onClose,onSaved,source,binding}:{type
     <ConfigurationField name="database" label="数据库名称" {...shared}/><IntegrationCredentialSelect kind="database_password" sourceId={source?.id} value={fields.credential_ref??''} disabled={locked} onChange={value=>change('credential_ref',value)} onAvailable={setCredentialAvailable}/>
     <ConfigurationField name="username" label="数据库账号" {...shared}/><ConfigurationField name="approved_addresses" label="审核 IP 地址" {...shared}/>
     <ConfigurationField name="schema_name" label="Schema 名称" {...shared}/><ConfigurationField name="table_name" label="表名称" {...shared}/>
+    <Field label="数据库操作" required><Select aria-label="数据库操作" disabled={locked} value={fields.operation??'select'} onChange={e=>setFields(current=>({...current,operation:e.target.value,filters:'[]',writes:'[]',idempotency_column:''}))}><option value="select">查询</option><option value="insert">幂等写入</option></Select></Field>
+    <ConfigurationField name="row_limit" label="最多返回条数" {...shared}/>
+    <Field label={fields.operation==='insert'?'写入字段映射':'查询条件映射'} hint='JSON 数组，每项包含 input_field 与 column。'><Textarea aria-label={fields.operation==='insert'?'写入字段映射':'查询条件映射'} disabled={locked} rows={5} value={fields[fields.operation==='insert'?'writes':'filters']??'[]'} onChange={e=>change(fields.operation==='insert'?'writes':'filters',e.target.value)}/></Field>
+    {fields.operation==='insert'&&<ConfigurationField name="idempotency_column" label="唯一幂等列" {...shared} hint="选择已建唯一约束的列，由平台请求标识填充。"/>}
+    <Field label="响应映射 JSON" hint="将查询行映射为契约输出；留空使用原始 rows/count。"><Textarea aria-label="响应映射 JSON" disabled={locked} rows={5} value={fields.response_mapping??''} onChange={e=>change('response_mapping',e.target.value)}/></Field>
     <ConfigurationField name="columns" label="列白名单" {...shared} hint="逗号分隔的明确列名；不使用星号或 SQL。"/>
    </div>}
-   <Alert tone="amber">配置数据源连接；数据库默认只读。</Alert>
+
    {receipt&&<Receipt value={receipt} complete={complete}/>}{error&&<Alert tone="red">{error}</Alert>}
-   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button type="submit" busy={busy} disabled={intent!==null||needsCredential&&!credentialAvailable||api&&!document&&(!source||fields.configure_binding!=='true')}>{source?'保存配置':api?'保存候选能力':'保存数据源'}</Button></footer>
+
   </form>
  </Modal>;
 }

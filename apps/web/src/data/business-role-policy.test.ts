@@ -7,6 +7,8 @@ import type { RecordModel } from './contracts';
 const id = (value: number) => '00000000-0000-4000-8000-' + String(value).padStart(12, '0');
 const role: RecordModel = { id: id(1), name: '测试角色', description: '', module: 'business-roles', source: 'api', status: 'enabled', revision: 1, updatedAt: '', fields: {}, links: [] };
 const catalog: AccessAction[] = [
+  ...(['query', 'action', 'subscribe'] as const).map(action => ({ domain: 'business' as const, resource_type: 'enterprise_capability', action })),
+  ...(['read', 'reconcile', 'compensate', 'receive_event'] as const).map(action => ({ domain: 'business' as const, resource_type: 'capability_invocation', action })),
   { domain: 'business', resource_type: 'business_capability', action: 'query' },
   { domain: 'business', resource_type: 'business_capability', action: 'action' },
   { domain: 'business', resource_type: 'human_task', action: 'approve' },
@@ -191,6 +193,9 @@ const runtimeAddition = (resource: string, action: string, scope: string, resour
   businessPolicyAdditionInput(resource, action, scope, id(2), id(3), resourceId, catalog);
 describe('bounded runtime permission additions under the existing complete-policy contract', () => {
   const allowed = [
+    ...['query','action','subscribe'].map(action=>['enterprise_capability',action,'explicit_resources']),
+    ...['read','reconcile','receive_event'].flatMap(action=>['all','explicit_resources'].map(scope=>['capability_invocation',action,scope])),
+    ['capability_invocation','compensate','explicit_resources'],
     ['business_resource', 'read', 'all'],
     ...['read','activate','suspend','resume','reconcile'].flatMap(action=>['all','explicit_resources'].map(scope=>['plugin_runtime',action,scope])),
     ...['self_owned','all','explicit_resources'].map(scope=>['notification_intent','read',scope]),
@@ -218,7 +223,7 @@ describe('bounded runtime permission additions under the existing complete-polic
   });
   it('intersects the closed menu with current Business catalog entries and deduplicates entries', () => {
     const choices = businessPolicyChoices([...catalog, catalog[0], { domain: 'platform', resource_type: 'human_task', action: 'cancel' }]);
-    expect(choices).toHaveLength(15); expect(choices.some(choice => (choice.action as string) === 'approve')).toBe(false);
+    expect(choices).toHaveLength(22); expect(choices.some(choice => (choice.action as string) === 'approve')).toBe(false);
     expect(businessPolicyChoices(catalog.filter(row => row.action !== 'transfer')).some(choice => choice.action === 'transfer')).toBe(false);
     expect(businessPolicyChoices([{ domain: 'platform', resource_type: 'human_task', action: 'read' }])).toEqual([]);
   });

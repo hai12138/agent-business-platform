@@ -43,14 +43,24 @@ class PostgresCapabilityOperationRepository:
             ).fetchone()
         return CapabilityOperation.model_validate(row[0]) if row else None
 
-    def pending(self, limit: int = 100) -> tuple[CapabilityOperation, ...]:
+    def pending(
+        self, limit: int = 100, *, invocation_ids: tuple[UUID, ...] | None = None
+    ) -> tuple[CapabilityOperation, ...]:
         if not 1 <= limit <= 100:
             raise ValueError("invalid_operation_queue_limit")
+        if invocation_ids == ():
+            return ()
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 "SELECT payload FROM platform_capability_operation.operations WHERE state=%s "
+                "AND (%s::uuid[] IS NULL OR invocation_id=ANY(%s::uuid[])) "
                 "ORDER BY payload->>'created_at', id LIMIT %s",
-                ("queued", limit),
+                (
+                    "queued",
+                    list(invocation_ids) if invocation_ids is not None else None,
+                    list(invocation_ids) if invocation_ids is not None else None,
+                    limit,
+                ),
             ).fetchall()
         return tuple(CapabilityOperation.model_validate(row[0]) for row in rows)
 

@@ -1,6 +1,6 @@
 """Durable occurrence correlation, current admission, one-shot resume and read-only recovery."""
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -48,6 +48,7 @@ class CapabilityEngineResult(Protocol):
     def total(self) -> int | None: ...
 
 
+@runtime_checkable
 class CapabilityWorkflowPort(Protocol):
     def instance(
         self, instance_id: str, trace_id: str, *, history: bool = False
@@ -138,7 +139,7 @@ class WorkflowCapabilityService:
         trace = uuid4()
         instance = self._instance(instance_id, str(trace))
         version = self.versions.version(instance.business_id, instance.version_id)
-        if version.blueprint.schema_version not in ("3", "4"):
+        if version.blueprint.schema_version not in ("3", "4", "5"):
             return ()
         waits = self._activities(instance, str(trace), finished=False)
         # Read/validate the entire page set before admitting any new provider work.

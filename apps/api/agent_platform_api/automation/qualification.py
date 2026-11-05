@@ -45,12 +45,12 @@ def notification_projection(blueprint: Blueprint) -> Blueprint:
 
 
 class LocalAutomationQualification(NotificationQualification):
-    def __init__(self, dsn: str, calendar: CalendarAdapter):
-        super().__init__(dsn)
+    def __init__(self, dsn: str, calendar: CalendarAdapter, *, capabilities: bool = False):
+        super().__init__(dsn, capabilities=capabilities)
         self.calendar = calendar
 
     @staticmethod
-    def structural(blueprint: Blueprint) -> None:
+    def structural(blueprint: Blueprint, *, capabilities: bool = False) -> None:
         config, runtime = blueprint.plugin_runtime, blueprint.runtime_definition
         if (
             blueprint.schema_version != "5"
@@ -60,7 +60,7 @@ class LocalAutomationQualification(NotificationQualification):
         ):
             raise NotificationQualificationError("nonempty_local_automation_v5_required")
         if (
-            runtime.capability_nodes
+            (runtime.capability_nodes and not capabilities)
             or blueprint.configuration.plugins
             or blueprint.configuration.notifications
         ):
@@ -71,7 +71,7 @@ class LocalAutomationQualification(NotificationQualification):
             raise NotificationQualificationError("plugin_mechanism_unqualified")
         notifications = notification_projection(blueprint)
         if notifications.plugin_runtime and notifications.plugin_runtime.bindings:
-            NotificationQualification.structural(notifications)
+            NotificationQualification.structural(notifications, capabilities=capabilities)
         declared = {s.node_id: s for s in blueprint.configuration.sla}
         bindings = [b for b in config.bindings if b.mechanism == "sla"]
         if len(declared) != len(blueprint.configuration.sla) or len(
@@ -103,7 +103,7 @@ class LocalAutomationQualification(NotificationQualification):
                 raise NotificationQualificationError("sla_parameters_unqualified")
 
     def resolve(self, blueprint: Blueprint) -> tuple[QualifiedNotification, ...]:
-        self.structural(blueprint)
+        self.structural(blueprint, capabilities=self.capabilities)
         assert blueprint.plugin_runtime is not None
         with platform_connection(self.dsn):
             return tuple(
@@ -186,7 +186,7 @@ class LocalAutomationQualification(NotificationQualification):
         return int(value)
 
     def resolve_sla(self, blueprint: Blueprint) -> tuple[QualifiedSla, ...]:
-        self.structural(blueprint)
+        self.structural(blueprint, capabilities=self.capabilities)
         assert blueprint.plugin_runtime is not None
         with platform_connection(self.dsn):
             return tuple(
@@ -197,7 +197,7 @@ class LocalAutomationQualification(NotificationQualification):
 
     def facts(self, blueprint: Blueprint) -> tuple[PluginQualificationFact, ...]:
         try:
-            self.structural(blueprint)
+            self.structural(blueprint, capabilities=self.capabilities)
             self.resolve(blueprint)
             self.resolve_sla(blueprint)
         except NotificationQualificationError as error:

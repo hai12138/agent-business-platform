@@ -43,7 +43,9 @@ def install_sla(app: FastAPI) -> None:
         or notifications.repository.dsn != workflow.config.dsn
     ):
         raise ValueError("sla_requires_current_test_notifications_and_calendar")
-    qualifier = LocalAutomationQualification(workflow.config.dsn, calendar)
+    qualifier = LocalAutomationQualification(
+        workflow.config.dsn, calendar, capabilities=workflow.capabilities is not None
+    )
     notifications.qualification = qualifier
     service = SlaRuntimeService(
         PostgresSlaRuntime(workflow.config.dsn),

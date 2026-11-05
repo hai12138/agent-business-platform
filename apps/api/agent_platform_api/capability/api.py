@@ -23,6 +23,7 @@ class DetectCapability(ContractModel):
     name: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00]+$")
     kind: CapabilityKind
     source_id: UUID
+    request_id: UUID | None = None
 
 
 class ExpectedRevision(ContractModel):
@@ -63,7 +64,17 @@ VersionNumber = Annotated[int, Path(ge=1)]
 
 @router.post("/enterprise-capabilities", status_code=201, response_model=Capability)
 def detect(request: DetectCapability, app: CatalogDependency) -> Capability:
-    return app.detect(name=request.name, kind=request.kind, source_id=request.source_id)
+    return app.detect(
+        name=request.name,
+        kind=request.kind,
+        source_id=request.source_id,
+        request_id=request.request_id,
+    )
+
+
+@router.get("/enterprise-capability-requests/{request_id}", response_model=Capability)
+def creation_request(request_id: UUID, app: CatalogDependency) -> Capability:
+    return app.creation_request(request_id)
 
 
 @router.get("/enterprise-capabilities", response_model=tuple[Capability, ...])

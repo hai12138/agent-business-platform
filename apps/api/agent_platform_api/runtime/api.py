@@ -88,10 +88,20 @@ RuntimeDependency = Annotated[RuntimeApplication, Depends(get_runtime)]
 
 
 def get_queries(request: Request) -> RuntimeQueries:
+    from agent_platform_api.capability.runtime_projection import WorkflowIntegrationStatus
+    from agent_platform_api.capability.workflow import WorkflowCapabilityService
+
     app = get_runtime(request)
     if app.tasks is None:
         raise HTTPException(503, "task service is not configured")
-    return RuntimeQueries(app.tasks, getattr(request.app.state, "runtime_diagnostics", None))
+    workflow = getattr(getattr(request.app.state, "workflow_runtime", None), "capabilities", None)
+    return RuntimeQueries(
+        app.tasks,
+        getattr(request.app.state, "runtime_diagnostics", None),
+        WorkflowIntegrationStatus(workflow.repository, workflow.capabilities.ledger.repository)
+        if isinstance(workflow, WorkflowCapabilityService)
+        else None,
+    )
 
 
 QueryDependency = Annotated[RuntimeQueries, Depends(get_queries)]

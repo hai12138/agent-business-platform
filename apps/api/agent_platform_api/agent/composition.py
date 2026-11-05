@@ -3,11 +3,16 @@ from dataclasses import dataclass
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.capability.modeling_catalog import EnterpriseResourceCatalog
+from agent_platform_api.capability.runtime_projection import WorkflowIntegrationStatus
 from agent_platform_api.persistence.action_evidence_repository import (
     PostgresActionEvidenceRepository,
 )
 from agent_platform_api.persistence.action_intent_repository import PostgresActionIntentRepository
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
+from agent_platform_api.persistence.capability_workflow_repository import (
+    PostgresCapabilityWorkflowRepository,
+)
+from agent_platform_api.persistence.invocation_repository import PostgresInvocationRepository
 from agent_platform_api.persistence.publication_repository import PostgresPublicationRepository
 from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
@@ -71,7 +76,12 @@ def build_publication_services(
                 RuntimeAuthorization(access.repository, access.directory, access.authorization),
             ),
             PostgresTaskCommandRepository(dsn),
+        ),
+        integration_status=WorkflowIntegrationStatus(
+            PostgresCapabilityWorkflowRepository(dsn), PostgresInvocationRepository(dsn)
         )
+        if isinstance(catalog, EnterpriseResourceCatalog)
+        else None,
     )
     actions = BusinessCapabilityActions(
         PostgresActionIntentRepository(dsn),

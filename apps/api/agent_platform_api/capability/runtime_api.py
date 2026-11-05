@@ -6,6 +6,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from agent_platform_api.authorization.api import get_access
+from agent_platform_api.runtime.api import RuntimeDependency as InstanceDependency
 
 from .callback_types import CallbackEvent, CallbackReceipt
 from .callbacks import CallbackReceiptService
@@ -13,7 +14,8 @@ from .invocation import Invocation
 from .models import ContractModel
 from .operations import CapabilityOperation, CapabilityOperations
 from .runtime import CapabilityRuntime
-from .runtime_application import CapabilityRuntimeApplication
+from .runtime_application import CapabilityExecution, CapabilityRuntimeApplication
+from .workflow import WorkflowCapabilityService
 
 router = APIRouter(prefix="/v1/capability-invocations", tags=["capability-runtime"])
 
@@ -27,11 +29,13 @@ def get_capability_runtime(request: Request) -> CapabilityRuntimeApplication:
     ):
         raise HTTPException(503, "capability runtime is not configured")
     operations = getattr(request.app.state, "capability_operations", None)
+    workflow = getattr(getattr(request.app.state, "workflow_runtime", None), "capabilities", None)
     return CapabilityRuntimeApplication(
         access,
         runtime,
         callbacks,
         operations if isinstance(operations, CapabilityOperations) else None,
+        workflow if isinstance(workflow, WorkflowCapabilityService) else None,
     )
 
 
@@ -41,6 +45,20 @@ RuntimeDependency = Annotated[CapabilityRuntimeApplication, Depends(get_capabili
 class OperationRequest(ContractModel):
     request_id: UUID
     expected_revision: int = Field(ge=1)
+
+
+@router.get("/by-instance/{instance_id}", response_model=tuple[CapabilityExecution, ...])
+def executions(
+    instance_id: UUID, app: RuntimeDependency, instances: InstanceDependency
+) -> tuple[CapabilityExecution, ...]:
+    return app.executions(instances.instance(instance_id))
+
+
+@router.get("/{invocation_id}/operation-requests/{request_id}", response_model=CapabilityOperation)
+def operation_request(
+    invocation_id: UUID, request_id: UUID, app: RuntimeDependency
+) -> CapabilityOperation:
+    return app.operation_request(invocation_id, request_id)
 
 
 @router.post("/{invocation_id}/reconcile", status_code=202, response_model=CapabilityOperation)

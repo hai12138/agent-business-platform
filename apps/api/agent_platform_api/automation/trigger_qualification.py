@@ -123,18 +123,18 @@ def automation_projection(blueprint: Blueprint) -> Blueprint:
 
 class LocalTriggerQualification(LocalAutomationQualification):
     @staticmethod
-    def structural(blueprint: Blueprint) -> None:
+    def structural(blueprint: Blueprint, *, capabilities: bool = False) -> None:
         specs = trigger_specs(blueprint)
         if not specs:
-            LocalAutomationQualification.structural(blueprint)
+            LocalAutomationQualification.structural(blueprint, capabilities=capabilities)
             return
         if blueprint.schema_version != "5" or blueprint.runtime_definition is None:
             raise NotificationQualificationError("trigger_runtime_v5_required")
         projected = automation_projection(blueprint)
         if projected.plugin_runtime and projected.plugin_runtime.bindings:
-            LocalAutomationQualification.structural(projected)
+            LocalAutomationQualification.structural(projected, capabilities=capabilities)
         elif (
-            blueprint.runtime_definition.capability_nodes
+            (blueprint.runtime_definition.capability_nodes and not capabilities)
             or blueprint.configuration.plugins
             or blueprint.configuration.notifications
             or blueprint.configuration.sla
@@ -142,7 +142,7 @@ class LocalTriggerQualification(LocalAutomationQualification):
             raise NotificationQualificationError("legacy_or_unbound_trigger_automation")
 
     def resolve_triggers(self, blueprint: Blueprint) -> tuple[QualifiedTrigger, ...]:
-        self.structural(blueprint)
+        self.structural(blueprint, capabilities=self.capabilities)
         result = []
         with platform_connection(self.dsn):
             for spec in trigger_specs(blueprint):

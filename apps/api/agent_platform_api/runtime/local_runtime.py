@@ -16,6 +16,13 @@ from agent_platform_api.agent.composition import PublicationServices
 from agent_platform_api.agent.runtime_composition import AgentRuntimeServices
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.capability.operations import CapabilityOperations
+from agent_platform_api.capability.runtime import CapabilityRuntime
+from agent_platform_api.capability.workflow import CapabilityWorkflowPort, WorkflowCapabilityService
+from agent_platform_api.integrations.dispatcher import GovernedProviderFactory
+from agent_platform_api.persistence.capability_workflow_repository import (
+    PostgresCapabilityWorkflowRepository,
+)
 from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
 from agent_platform_api.persistence.runtime_observations import PostgresRuntimeObservations
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
@@ -86,6 +93,8 @@ class WorkflowRuntime:
         publications: PublicationServices,
         access: AccessApplication,
         agent: AgentRuntimeServices | None = None,
+        capabilities: CapabilityRuntime | None = None,
+        operations: CapabilityOperations | None = None,
     ) -> None:
         human, authority = tasks.human, tasks.human.authorization
         owner = publications.actions
@@ -144,6 +153,45 @@ class WorkflowRuntime:
             raise ValueError("workflow_runtime_configuration")
         self.config, self.service, self.access = config, service, access
         self.repository = service.repository
+        history = None
+        self.capabilities = None
+        self.capability_operations = operations
+        if operations is not None and (
+            capabilities is None
+            or operations.runtime is not capabilities
+            or not _same_store(config.dsn, operations.repository)
+        ):
+            raise ValueError("workflow_capability_operations_configuration")
+        if capabilities is not None:
+            if (
+                not isinstance(config.workflow, CapabilityWorkflowPort)
+                or not all(
+                    callable(getattr(config.workflow, method, None))
+                    for method in (
+                        "instance",
+                        "waiting_activities",
+                        "finished_activities",
+                        "execution",
+                        "resume_execution",
+                        "completion_marker",
+                    )
+                )
+                or not isinstance(capabilities.providers, GovernedProviderFactory)
+                or not _same_store(
+                    config.dsn,
+                    capabilities.ledger.repository,
+                    capabilities.registry.repository,
+                    capabilities.authority.repository,
+                    capabilities.authority.directory,
+                    capabilities.authority.egress,
+                    capabilities.providers.registry.repository,
+                )
+            ):
+                raise ValueError("workflow_capability_configuration")
+            history = PostgresCapabilityWorkflowRepository(config.dsn)
+            self.capabilities = WorkflowCapabilityService(
+                self.repository, service.versions, history, capabilities, config.workflow
+            )
         admission = _OwnerAdmission(publications, agent)
         self.dispatcher = RuntimeDispatcher(
             self.repository, config.workflow, authority, admission=admission
@@ -156,6 +204,7 @@ class WorkflowRuntime:
                 service.versions,
                 PostgresRuntimeObservations(config.dsn),
                 config.history,
+                capability_history=history,
             ),
             PostgresRuntimeDiagnostics(config.dsn),
         )
@@ -254,6 +303,19 @@ class WorkflowRuntime:
                     if not self._instance_supported(instance):
                         self.last_code = "workflow_plugin_runtime_unavailable"
                         continue
+                    if self.capabilities is not None and instance.workflow_state == "running":
+                        version = self.service.versions.version(
+                            instance.business_id, instance.version_id
+                        )
+                        definition = version.blueprint.runtime_definition
+                        if definition and definition.capability_nodes:
+                            self._dispatch_capability_operations(instance)
+                            for occurrence in self.capabilities.synchronize(instance.id):
+                                if self.stopping.is_set():
+                                    return
+                                self.capabilities.dispatch(occurrence.id)
+                    if self.stopping.is_set():
+                        return
                     if any(item.failure for item in self.monitor.synchronize(instance.id)):
                         self.last_code = "workflow_observation_unverified"
                 except Exception:
@@ -261,6 +323,20 @@ class WorkflowRuntime:
             self._instance_cursor = instances[-1].id if len(instances) == 100 else None
         finally:
             self._tick_lock.release()
+
+    def _dispatch_capability_operations(self, instance: BusinessInstance) -> None:
+        if self.capabilities is None or self.capability_operations is None:
+            return
+        # Only explicit pending operations linked to this supported, active workflow.
+        # Claimed/unknown operations are never redispatched on restart.
+        identifiers = {row.invocation_id for row in self.capabilities.repository.list(instance.id)}
+        for operation in self.capability_operations.repository.pending(
+            invocation_ids=tuple(identifiers)
+        ):
+            if self.stopping.is_set():
+                return
+            if operation.invocation_id in identifiers:
+                self.capability_operations.dispatch(operation.id)
 
     @asynccontextmanager
     async def lifespan(self, _application: FastAPI) -> AsyncIterator[None]:
@@ -320,16 +396,22 @@ def install_workflow_runtime(
     tasks = getattr(application.state, "task_action_service", None)
     publications = getattr(application.state, "publication_services", None)
     agent = getattr(application.state, "agent_runtime_services", None)
+    capabilities = getattr(application.state, "capability_runtime", None)
+    operations = getattr(application.state, "capability_operations", None)
     if (
         access is None
         or not isinstance(service, RuntimeService)
         or not isinstance(tasks, TaskActionService)
         or not isinstance(publications, PublicationServices)
         or (agent is not None and not isinstance(agent, AgentRuntimeServices))
+        or (capabilities is not None and not isinstance(capabilities, CapabilityRuntime))
+        or (operations is not None and not isinstance(operations, CapabilityOperations))
         or hasattr(application.state, "workflow_runtime")
     ):
         raise ValueError("workflow_runtime_configuration")
-    runtime = WorkflowRuntime(config, service, tasks, publications, access, agent)
+    runtime = WorkflowRuntime(
+        config, service, tasks, publications, access, agent, capabilities, operations
+    )
     previous = application.router.lifespan_context
 
     @asynccontextmanager

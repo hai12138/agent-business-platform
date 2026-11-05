@@ -29,7 +29,7 @@ class ControlledGraph:
             "exclusiveGateway": "gateway",
             "intermediateCatchEvent": "timer",
         }
-        if blueprint.schema_version in ("3", "4"):
+        if blueprint.schema_version in ("3", "4", "5"):
             supported.update(
                 {"serviceTask": "capability", "sendTask": "capability", "receiveTask": "capability"}
             )

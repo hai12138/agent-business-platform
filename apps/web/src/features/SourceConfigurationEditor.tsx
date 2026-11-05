@@ -24,9 +24,9 @@ export function SourceConfigurationEditor({source,onClose,onSaved}:{source:Recor
  return <Modal open title="编辑配置" onClose={onClose}>
   {error?<Alert tone="red">{error}<Button variant="secondary" onClick={()=>setTick(value=>value+1)}>重新读取</Button></Alert>:bindings===null?<Skeleton/>:<>
    <Field label="连接配置"><Select aria-label="连接配置" value={selected} onChange={event=>setSelected(event.target.value)}><option value="">选择配置</option>{bindings.map(row=><option key={String(row.id)} value={String(row.id)}>{row.kind==='rest'?String(row.method)+' '+String(row.origin)+String(row.path):String(row.host)+' / '+String(row.database)+' / '+String(row.schema_name)+'.'+String(row.table_name)} · 修订 {String(row.revision)}{row.enabled?'':' · 已停用'}</option>)}</Select></Field>
-   {binding&&!editable(binding)&&<Alert tone="amber">此配置已停用或不属于只读数据库配置。</Alert>}
+   {binding&&!editable(binding)&&<Alert tone="amber">此配置已停用或操作类型不受支持。</Alert>}
    <footer className="modal-footer"><Button variant="secondary" onClick={onClose}>取消</Button><Button disabled={!binding||!editable(binding)} onClick={()=>setEditing(true)}>编辑所选配置</Button></footer>
   </>}
  </Modal>;
 }
-function editable(row:Record<string,unknown>){return row.enabled===true&&(row.kind==='rest'||row.kind==='postgresql'&&row.operation==='select');}
+function editable(row:Record<string,unknown>){return row.enabled===true&&(row.kind==='rest'||row.kind==='postgresql'&&['select','insert'].includes(String(row.operation)));}

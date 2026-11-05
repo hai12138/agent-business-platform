@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from typing import Literal
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -28,15 +30,21 @@ from .task_action_service import TaskActionService
 from .task_lifecycle import plan_action
 from .tasks import HumanTask, TaskActionRequest
 
+IntegrationStatus = Literal["pending", "succeeded", "failed", "outcome_unknown"]
+
 
 class RuntimeQueries:
     """Shared current-authority projections. A business filter never grants access."""
 
     def __init__(
-        self, actions: TaskActionService, diagnostics: RuntimeDiagnosticRepository | None = None
+        self,
+        actions: TaskActionService,
+        diagnostics: RuntimeDiagnosticRepository | None = None,
+        integration_status: Callable[[BusinessInstance], IntegrationStatus] | None = None,
     ) -> None:
         self.actions, self.human = actions, actions.human
         self.diagnostics = diagnostics
+        self.integration_status = integration_status
 
     def require_human(self, subject: Subject) -> None:
         principal = self.human.authorization.directory.principal(subject)
@@ -289,9 +297,18 @@ class RuntimeQueries:
 
     def summary(self, instance: BusinessInstance, blueprint: Blueprint) -> RuntimeSummary:
         label = next(s.label for s in blueprint.statuses if s.id == instance.business_status_id)
-        return RuntimeSummary.from_instance(
+        summary = RuntimeSummary.from_instance(
             instance, name=blueprint.metadata.name, status_label=label
         )
+        if (
+            self.integration_status is not None
+            and blueprint.runtime_definition is not None
+            and blueprint.runtime_definition.capability_nodes
+        ):
+            return summary.model_copy(
+                update={"integration_status": self.integration_status(instance)}
+            )
+        return summary
 
     def fields(
         self,

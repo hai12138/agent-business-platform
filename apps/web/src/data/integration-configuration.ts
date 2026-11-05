@@ -35,7 +35,7 @@ export class IntegrationConfigurationService {
   const name=required(fields.name,'数据源名称',160),kind=fields.kind;
   if(binding&&!source)throw new DataError('validation','配置修订缺少所属数据源');
   if(source&&(source.source!=='api'||source.module!=='data-sources'||source.status!=='enabled'||source.name!==name||source.fields.kind!==kind))throw new DataError('conflict','数据源已停用或名称、类型不匹配，请重新读取');
-  if(binding&&(binding.source_id!==source?.id||binding.kind!==kind||binding.environment!=='TEST'||binding.enabled!==true||(kind==='postgresql'&&binding.operation!=='select')))throw new DataError('unsupported','当前绑定不支持此配置编辑');
+  if(binding&&(binding.source_id!==source?.id||binding.kind!==kind||binding.environment!=='TEST'||binding.enabled!==true))throw new DataError('unsupported','当前绑定不支持此配置编辑');
   const saveBinding=async(receipts:ConfigurationReceipt,configuration:Record<string,unknown>)=>{
    if(!receipts.source)throw new DataError('validation','未取得数据源回执');
    if(binding){
@@ -51,7 +51,7 @@ export class IntegrationConfigurationService {
    if(current.revision!==source.revision||current.status!=='enabled'||current.fields.kind!==kind)throw new DataError('conflict','数据源已变化，请关闭后重新读取');
    return current;
   };
-  closed(fields,kind==='rest'?['name','kind','environment','configure_binding','origin','path','method','authentication','credential_ref','approved_addresses']:['name','kind','environment','host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns']);
+  closed(fields,kind==='rest'?['name','kind','environment','configure_binding','origin','path','method','authentication','credential_ref','approved_addresses']:['name','kind','environment','host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns','operation','filters','writes','idempotency_column','row_limit','response_mapping']);
   if(kind==='rest'){
    if(fields.environment!=='TEST'||!['true','false'].includes(fields.configure_binding))throw new DataError('unsupported','请明确文档导入范围');
    if(fields.configure_binding==='false'&&['origin','path','method','authentication','credential_ref','approved_addresses'].some(key=>fields[key]?.trim()))throw new DataError('validation','仅导入文档时不得携带未使用的绑定配置');
@@ -68,7 +68,7 @@ export class IntegrationConfigurationService {
   }
   if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确测试环境数据库');
   const port=Number(fields.port);if(!Number.isInteger(port)||port<1||port>65535)throw new DataError('validation','端口必须为 1–65535');
-  const configuration={id:crypto.randomUUID(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),operation:'select',enabled:true};
+  const configuration={id:crypto.randomUUID(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),...postgresOperation(fields,binding),enabled:true};
   return new ConfigurationIntent(async receipts=>{
    receipts.source=await readSource();
    await saveBinding(receipts,configuration);
@@ -76,6 +76,28 @@ export class IntegrationConfigurationService {
  }
 }
 
+export function postgresOperation(fields:Record<string,string>,binding?:Record<string,unknown>):Record<string,unknown>{
+ const operation=fields.operation??String(binding?.operation??'select');
+ if(!['select','insert'].includes(operation))throw new DataError('validation','请选择查询或幂等写入');
+ const mappings=(name:'filters'|'writes')=>{
+  let rows:unknown;try{rows=fields[name]===undefined?binding?.[name]??[]:JSON.parse(fields[name]||'[]');}catch{throw new DataError('validation','字段映射须为 JSON 数组');}
+  if(!Array.isArray(rows)||rows.length>100)throw new DataError('validation','字段映射须为不超过 100 项的数组');
+  const inputs=new Set<string>(),destinations=new Set<string>();return rows.map(value=>{
+   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='column,input_field'||typeof value.input_field!=='string'||!value.input_field||value.input_field.length>100)throw new DataError('validation','映射须明确 input_field 和 column');
+   const column=identifier(value.column);if(inputs.has(value.input_field)||name==='writes'&&destinations.has(column))throw new DataError('validation','字段映射不能重复');inputs.add(value.input_field);destinations.add(column);return {input_field:value.input_field,column};
+  });
+ };
+ const filters=mappings('filters'),writes=mappings('writes'),key=fields.idempotency_column??String(binding?.idempotency_column??''),row_limit=Number(fields.row_limit??binding?.row_limit??100);
+ if(!Number.isSafeInteger(row_limit)||row_limit<1||row_limit>1000)throw new DataError('validation','返回条数须为 1–1000');
+ if(operation==='select'&&(writes.length||key.trim()))throw new DataError('validation','查询不能携带写入映射或幂等列');
+ if(operation==='insert'&&(!writes.length||!key.trim()||filters.length))throw new DataError('validation','幂等写入须声明写入映射和唯一幂等列，不使用查询条件');
+ const idempotency_column=key.trim()?identifier(key):null;
+ if(writes.some(row=>row.column===idempotency_column))throw new DataError('validation','幂等列由平台请求填充，不能来自输入字段');
+ let response_mapping:unknown=binding?.response_mapping??null;
+ if(fields.response_mapping!==undefined){try{response_mapping=JSON.parse(fields.response_mapping||'null');}catch{throw new DataError('validation','响应映射须为 JSON 对象或 null');}}
+ if(response_mapping!==null&&(!response_mapping||typeof response_mapping!=='object'||Array.isArray(response_mapping)))throw new DataError('validation','响应映射须为 JSON 对象或 null');
+ return {operation,filters,writes,idempotency_column,row_limit,...(response_mapping!==null?{response_mapping}:fields.response_mapping!==undefined?{response_mapping:null}:{})};
+}
 function required(value:string|undefined,label:string,max:number):string{const result=value?.trim();if(!result||result.length>max||result.includes('\0'))throw new DataError('validation','请确认'+label);return result;}
 function closed(fields:Record<string,string>,keys:string[]):void{if(Object.keys(fields).some(key=>!keys.includes(key)))throw new DataError('unsupported','存在未支持的配置字段；不会忽略协议、安全参数或接收明文凭据');}
 function supportedDiscoveryDocument(document:Record<string,unknown>):void{

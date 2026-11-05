@@ -752,8 +752,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/capability-invocations/[^/]+/operations/[^/]+", path
+        r"/v1/capability-invocations/[^/]+/(?:operations|operation-requests)/[^/]+", path
     ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/capability-invocations/by-instance/[^/]+", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/discovery", path):
         return _Route(None)
@@ -774,6 +776,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method in ("GET", "POST") and path == "/v1/enterprise-capabilities":
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/enterprise-capability-requests/[^/]+", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/(?:enterprise-capabilities/[^/]+/versions/[1-9][0-9]*|capability-tests/[^/]+)",

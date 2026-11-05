@@ -175,3 +175,135 @@ secrets. Destructive independent fixtures were not pointed at the current databa
 and independent-suite regression remain L09; paused DSH, historical S, real customer systems,
 external channels and PROD are not claimed. Preserve the two passed Query receipts; do not rerun
 providers merely to recreate evidence.
+
+## Same-Business Query execution and operator entry continuation
+
+The same Business is frozen at r34 (`7146bfff-183b-46b6-a77f-163b954efe5d`), with deployment
+`f298b088-d588-456f-8b9a-13006f1161f4`. Explicit designer proposals inserted the two published
+Query nodes before the existing submission task; all previous tasks, roles, plugin declarations,
+knowledge and seven Business capabilities remain. The existing authoritative binding dialog now
+uses the real catalog's usable/version declaration instead of requiring fixture-only provider fields.
+No Analyst message was sent.
+
+The in-process worker now composes the existing durable capability bridge using the same engine,
+store, authorization and governed providers. Mixed Blueprint v5 plugin admission explicitly enables
+capability nodes only when this bridge is installed; default qualifications still reject unsupported
+mixed execution. Normal role/service UI configured a dedicated execution Service and exact r34 TEST
+permissions; normal connection dialogs added the two sources to the Business and deployment scopes,
+retaining previous destinations. A lost actual connection PUT was recovered with one PUT and only
+read-back afterward. Notifications and SLA were activated for r34; its triggers were not activated.
+
+Applicant A started instance `ebbeb7bf-7806-4baf-b1be-64f32acc7a89`. Both retained invocations reached
+verified and their workflow occurrences resumed exactly once:
+
+- `c6ae6f58-3bb5-4024-b122-819877d3e152`: HTTP returned `status=ok`.
+- `aba62244-e8d5-4605-8b66-ad745921b32b`: PostgreSQL returned the one retained synthetic equipment row.
+
+The instance entered submission task `4808b1d1-a3e8-46d1-9235-ce8927a63971`; that task has not been
+submitted as part of this increment. HTTP counter rose from the prior contract test's one call to
+two; reading the results did not call either provider again. The original completed order remains
+completed at revision 6 and the three earlier trigger links remain.
+
+Added an instance External Capabilities tab: independent invocation read authority filters output,
+separate execution/continuation statuses are displayed, and platform timeline events have Chinese
+labels. Current-browser admin sees both actual outputs; A sees no unauthorized invocation output.
+Explicit reconciliation requests now join the existing in-process worker, restricted to queued
+operations linked to a supported active instance. A durable claimed/unknown operation is never
+replayed. A new actor/target-bound request GET and retained Web intent support lost-reply recovery;
+real unknown-effect reconciliation has not yet been accepted.
+
+The database form now declares select/insert, input-column mappings, a unique platform-filled
+idempotency column and response projections. Insert configurations can reopen for editing. Candidate
+registration now has a normal resource-center entry and an actor-derived stable request identity;
+read-only recovery does not create another candidate. The existing immutable binding and contracts
+remain exact revisions. No schema migration was needed.
+
+A subsequent read-back Query, “本地写入结果核对”, has passed its actual PostgreSQL contract test
+`25d8f996-0b6b-468f-b23f-e8c59c09f070` (request `281eddcf-a529-4fba-936b-d38ca745a710`) and was
+published through the catalog. Binding revision 2 reads `connector_effects` by request key and maps
+the single result to request_key/title/status. Its explicit seed row `l06-readback-fixture-20261105`
+is test preparation, not evidence that an Action executed. Original Query binding revision 1 remains.
+A candidate-creation fault hook did not intercept the request, so creation was ordinary; it is not
+reported as a recovered lost response. That failed private helper observation is retained.
+
+Incremental checks: 79 earlier mixed-profile/bridge checks passed; after adding execution projection,
+57 focused API checks and strict typing of five changed runtime modules passed. Candidate creation
+added two request/identity cases; six registry/creation tests and 16 creation/recovery checks passed,
+with strict typing of three catalog modules. Web 67 execution/configuration/display cases and the
+subsequent 85 integration cases passed; full typing, scoped lint and production build passed (existing
+large-chunk advisory). Initial fixture/type/signature failures were repaired and rerun, not removed.
+Twelve execution files then ten catalog/form files were loaded into the existing copies with normal
+closed restarts, three health checks each, no new tables/provider calls and retained unknowns unchanged.
+The runtime-only credential forwarding file and protected work remain unchanged. New runtime/form
+screens have not yet received Human visual confirmation. Full suites still belong to L09.
+
+L06 remains IN_PROGRESS: actual idempotent Action, unknown-effect/reconciliation, signed duplicate
+callbacks and routing fallback remain. No stage-completion, external-system or PROD claim follows.
+
+## Actual Action and original reconciliation continuation
+
+The same PostgreSQL source now has immutable binding revision 3: a parameterized insert into its
+dedicated synthetic table, platform invocation ID as the unique request key, and explicit response
+mapping. “本地幂等设备登记” `84e67955-2090-5541-80df-8e038add7fa1@1` passed actual contract test
+`1ed56d5d-6283-43cb-b0d9-4b5ea730572a` and was published normally. Its declared verification Query is
+`ab783155-d0ad-5882-9400-99961d62228e@1`, exact binding revision 2. The original Query remains on r1.
+
+Designer proposal `77b0e39f-f6c5-49a2-a29d-02ab486450ad` inserted this Action after the two Queries
+and before submission, without Analyst generation. The same Business r36 freezes as
+`96368c4f-8692-4d92-a60a-f078a35e37c9` (snapshot
+`6d67dc891d62ce2d058c127cd1e3792b7db69a8c4a9dda5459630de6eab75940`) and deploys to
+`a0409852-4ecf-45b4-8a9d-e4b1db711ccd` through command `fd647b14-6f05-4aa2-a287-76e49c8c5201`.
+Normal UI appended 17 exact-r36 TEST rules to the existing connector, notification-worker and
+applicant roles (6/6/5), retaining old rules/members. The two sources were added to the new deployment
+connection scope; Internal classification was appended to the existing TEST platform/Business and
+new deployment allow policies because the mapped title retains its original Internal classification.
+These policy objects apply that classification to their retained destination sets, not only the
+last selected source. Notifications/SLA were enabled for r36; triggers were not activated.
+
+A started one new instance `f71ec863-c4fe-4bd0-a14c-42912543c77d`, command
+`2fa5c6ec-693a-4efd-954e-857207280d59`, with title “L06 当前服务写入回执丢失复验”. Its two Query
+invocations verified normally. An exact-contract/input, one-shot private adapter fault discarded
+the Action response **after the real PostgreSQL commit**. Invocation
+`9b8b9079-237c-4335-a52d-4b7d94c59f33` stayed result_unknown at revision 3 and the workflow waited;
+the dedicated table contained exactly one matching row. This is adapter response-loss injection,
+not a claim of physical network packet loss. A subsequent normal API restart retained the same
+unknown invocation and did not dispatch the write again.
+
+The actual page exposed a stale integration summary: it showed successful workflow startup while
+the external Action was unknown. Added a read-only, association-checked aggregate for Runtime and
+capability-enabled Business query composition. The same held instance then displayed “结果待核实”.
+No stored startup outcome, instance revision or Business state was changed by this projection.
+
+Admin used the existing instance page's explicit result-reconciliation dialog once: request
+`b76e21fb-c339-4bde-abae-2799a2839579`, operation `c30dcb33-428a-495f-b508-a120d8a3e09b`.
+A verified main-world browser hook discarded this actual POST's successful reply. Closing/reopening
+the capability panel retained the request and recovered by GET. Exactly one UI POST occurred.
+The worker dispatched only verification Query `e07a571b-d75f-43b7-bb94-3344f49ddf82`; correlated proof
+advanced the original Action to verified revision 4 and resumed its workflow occurrence. The
+dedicated row remained unique, and the private repeat-dispatch detector remained empty.
+
+The first recovered page kept its old top summary until a whole-page read. The operator panel now
+refreshes the authoritative parent summary after terminal recovery and restores its retained receipt
+read-only after remount; the same original request passes this browser recheck. The summary displays
+success and the Action displays verified/resumed together. Uncertain reply copy directs users to
+read the original result instead of suggesting another submission.
+
+Validation: 59 focused API tests (18 new projection cases included), strict typing of four changed
+API sources and scoped Ruff/diff checks pass. Initial import-format/line-length lint findings were
+fixed. Web full typing, scoped lint and 21 Runtime/execution tests pass. Four reviewed API sources
+were loaded via the normal closed restart; two Web sources were synchronized separately. Three
+health checks, runtime-only credential forwarding and protected hashes remain verified. The 390px
+page has no horizontal overflow. New screenshots are retained privately; Human visual review of
+this increment is pending. Signed callback/duplicate and routing-fallback work remain open, as do
+L09 full suites. L06 is still IN_PROGRESS.
+
+Final readback for this increment: A sees submission task
+`1ba50bb4-c70f-4311-9303-c11e00aae30c` assigned on the same instance (instance revision 5), while
+detailed invocation outputs remain hidden without their independent read grant. The three workflow
+occurrences are resumed; four invocations total comprise the two node Queries, one Action and one
+verification Query. A separate intentional HTTP idempotency replay of the exact original reconciliation
+request returns the same completed operation revision 3 and adds no invocation. This replay is distinct
+from browser recovery, which used one POST and subsequent GETs only. The selected adapter fault is
+now disarmed, with its evidence retained. The new submission task was not submitted. Final Web
+production build, baseline validation (using available python3) and diff checks pass; the existing
+large-bundle advisory remains. No model call, new schema, historical-order mutation or release merge.

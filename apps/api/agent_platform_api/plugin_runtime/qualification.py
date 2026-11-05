@@ -31,18 +31,19 @@ class QualifiedNotification:
 class NotificationQualification:
     """Trusted composition only. Callers retain their own current authority checks."""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, *, capabilities: bool = False) -> None:
         self.dsn = dsn
+        self.capabilities = capabilities
         self.manifests = PostgresPluginRepository(dsn)
         self.channels = PostgresChannelRepository(dsn)
         self.identities = PostgresModelingResourceCatalog(dsn)
 
     @staticmethod
-    def structural(blueprint: Blueprint) -> None:
+    def structural(blueprint: Blueprint, *, capabilities: bool = False) -> None:
         config, runtime = blueprint.plugin_runtime, blueprint.runtime_definition
         if blueprint.schema_version != "5" or config is None or not config.bindings:
             raise NotificationQualificationError("nonempty_notification_v5_required")
-        if runtime is None or runtime.capability_nodes:
+        if runtime is None or (runtime.capability_nodes and not capabilities):
             raise NotificationQualificationError("v5_capability_execution_unqualified")
         operating = blueprint.configuration
         if operating.sla or any(
@@ -69,7 +70,7 @@ class NotificationQualification:
                 raise NotificationQualificationError("notification_parameters_unqualified")
 
     def resolve(self, blueprint: Blueprint) -> tuple[QualifiedNotification, ...]:
-        self.structural(blueprint)
+        self.structural(blueprint, capabilities=self.capabilities)
         assert blueprint.plugin_runtime is not None
         with platform_connection(self.dsn):
             return tuple(self.binding(b) for b in blueprint.plugin_runtime.bindings)
@@ -134,7 +135,7 @@ class NotificationQualification:
 
     def facts(self, blueprint: Blueprint) -> tuple[PluginQualificationFact, ...]:
         try:
-            self.structural(blueprint)
+            self.structural(blueprint, capabilities=self.capabilities)
         except NotificationQualificationError as error:
             return (PluginQualificationFact("plugin_runtime/profile", False, str(error)),)
         assert blueprint.plugin_runtime is not None

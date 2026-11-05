@@ -29,7 +29,9 @@ def install_notifications(app: FastAPI, dsn: str, access: AccessApplication | No
         or hasattr(app.state, "notification_runtime")
     ):
         raise ValueError("notifications_require_current_test_workflow")
-    qualifier = NotificationQualification(dsn)
+    qualifier = NotificationQualification(
+        dsn, capabilities=getattr(workflow, "capabilities", None) is not None
+    )
     service = NotificationRuntimeService(
         PostgresNotificationRuntime(dsn),
         app.state.runtime_service,

@@ -221,3 +221,30 @@ Real Flowable resume is exercised with actual tested Query/Action/Event publicat
 HTTP routes and explicitly configured worker composition are specified in
 `capability-management.v1.md`; frontend and full Epic acceptance remain separate gates. Rollback pauses
 new intake/dispatch and retains receipts and unresolved effects; destructive down is fixture-only.
+
+### Approved current-local L06 operator projection
+
+The ordered local-system completion plan adds read-only
+`GET /v1/capability-invocations/by-instance/{instance_id}`. Existing instance-read authority is
+required first; each retained invocation also requires current independent invocation/read.
+Unauthorized rows are omitted. The projection checks instance, Business, version, deployment and
+node association and exposes exact capability/version, invocation state/output, continuation state
+and separately evaluated reconcile eligibility. It performs no provider or engine dispatch.
+
+`GET /v1/capability-invocations/{invocation_id}/operation-requests/{request_id}` returns only an
+existing operation owned by the current actor for that invocation, after current invocation read.
+Missing, foreign-actor or foreign-target records return not-found. This read never prepares work.
+The local worker consumes only queued explicit operations linked to its supported active workflow;
+claimed/unknown operations are not automatically retried. Existing reconciliation current-authority,
+version, verification query and external-effect constraints are unchanged.
+
+For capability-enabled versions, the existing instance summary's integration status is a read-only
+aggregate of the retained start exchange and associated workflow capability occurrences/invocations.
+Unknown effects or continuation take precedence over failure, then pending, then success. A prior
+successful start/Query cannot hide an unresolved Action. Every association is checked against the
+instance's Business/version/deployment/node; failed reads fail the projection instead of reporting
+success. This exposes no provider output and requires the existing instance-read authority; detailed
+invocation output still requires its independent read grant. No Business/workflow/command fact or
+stored instance revision is rewritten. Both the runtime HTTP query composition and capability-enabled
+Business publication query composition use this projection; versions without capability nodes retain
+their existing summary behavior.

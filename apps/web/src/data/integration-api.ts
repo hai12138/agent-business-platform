@@ -57,10 +57,11 @@ export class IntegrationRepository {
  async discoveryRequest(binding:DiscoveryBinding,requestId:string):Promise<DiscoveryJobReceipt>{
   return discoveryJob(await this.http.request('/data-sources/'+platformId(binding.sourceId)+'/discovery/requests/'+platformId(requestId)),binding,requestId);
  }
- async detect(sourceId:string,name:string,kind:'Query'|'Action'|'Event'):Promise<RecordModel>{
-  const row=capabilityRecord(await this.http.request('/enterprise-capabilities','POST',{source_id:platformId(sourceId),name,kind}));
+ async detect(sourceId:string,name:string,kind:'Query'|'Action'|'Event',requestId?:string):Promise<RecordModel>{
+  const row=capabilityRecord(await this.http.request('/enterprise-capabilities','POST',{source_id:platformId(sourceId),name,kind,...(requestId?{request_id:platformId(requestId)}:{})}));
   if(row.fields.provider!==sourceId||row.fields.kind!==kind||row.status!=='Detected')throw invalid();return row;
  }
+ async creationRequest(requestId:string):Promise<RecordModel>{return capabilityRecord(await this.http.request('/enterprise-capability-requests/'+platformId(requestId)));}
  async discoverOpenApi(sourceId:string,document:Record<string,unknown>):Promise<DiscoveryReceipt>{
   return discoveryReceipt(await this.http.request('/data-sources/'+platformId(sourceId)+'/discovery/openapi','POST',{document}),sourceId);
  }

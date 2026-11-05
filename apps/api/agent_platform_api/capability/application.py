@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import JsonValue
 
@@ -39,7 +39,9 @@ class CapabilityApplication:
             raise CapabilityUnavailable("capability_testing_unavailable")
         return self.testing
 
-    def detect(self, *, name: str, kind: CapabilityKind, source_id: UUID) -> Capability:
+    def detect(
+        self, *, name: str, kind: CapabilityKind, source_id: UUID, request_id: UUID | None = None
+    ) -> Capability:
         self.authority.require("create", "enterprise_capability", None)
         self.authority.require("read", "data_source", source_id)
         if not self.sources.source(source_id).enabled:
@@ -50,7 +52,17 @@ class CapabilityApplication:
             source_id=source_id,
             actor_id=self.access.current_subject().id,
             trace_id=uuid4(),
+            identifier=self._creation_id(request_id) if request_id is not None else None,
         )
+
+    def _creation_id(self, request_id: UUID) -> UUID:
+        return uuid5(
+            self.access.current_subject().id, "enterprise-capability-create:" + str(request_id)
+        )
+
+    def creation_request(self, request_id: UUID) -> Capability:
+        identifier = self._creation_id(request_id)
+        return self.get(CapabilityReference(capability_id=identifier, version=1))
 
     def get(self, reference: CapabilityReference) -> Capability:
         self.require(reference, "read")
@@ -137,11 +149,7 @@ class CapabilityApplication:
         """Recover the original actor's receipt without preparing or dispatching a test."""
         self.require(reference, "read")
         run = self.tests().repository.find(request_id)
-        if (
-            run is None
-            or run.capability != reference
-            or run.actor != self.access.current_subject()
-        ):
+        if run is None or run.capability != reference or run.actor != self.access.current_subject():
             raise CapabilityNotFound("capability_test_request_not_found")
         return run
 
