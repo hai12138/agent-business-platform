@@ -1,4 +1,4 @@
-import { DataError, type RecordModel } from './contracts';
+import { DataError, HttpResponseError, type RecordModel } from './contracts';
 import {accessToken} from './access';
 import type { CapabilityTestReceipt } from './integration-api';
 import type { FieldMapping } from './resource-registry';
@@ -55,7 +55,8 @@ export class CapabilityTestIntent {
   if(current.revision!==this.record.revision)throw new DataError('conflict','能力修订已变化，请核对最新契约后重新确认');
   if(!['Review','Test'].includes(current.status))throw new DataError('conflict','需完成独立审查后才能运行真实契约测试');
   this.sent=true;
-  this.receipt=await this.data.http.integrations.prepareTest(this.record.id,this.requestId,this.input);
+  try{this.receipt=await this.data.http.integrations.prepareTest(this.record.id,this.requestId,this.input);}
+  catch(reason){if(reason instanceof HttpResponseError&&[401,403,404,409,422].includes(reason.status))this.sent=false;throw reason;}
   return this.receipt;
  }
  async refresh():Promise<CapabilityTestReceipt>{

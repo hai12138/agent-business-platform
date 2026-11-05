@@ -6,12 +6,15 @@
 API, gateway, databases, Keycloak and Flowable were already running. Web/proxy/API/OIDC checks and
 the authenticated browser workspace passed; original completed work order and L05 records remain.
 
-L06's first code increment adds original-request receipt recovery for discovery/capability tests,
-including durable browser reference locks and read-only recovery after lost replies. Selected API
-15 / Web 42, scoped lint/types and Web build pass. Ten files are loaded; normal API restart and
-synthetic browser lost-response/404/reopen recovery pass. Real connector dispatch/publication and
-callbacks remain open; Human visual and whole-system regression are not claimed. See
-[L06 record](tasks/LOCAL-SYSTEM-L06-20261105.md). No schema change, paid call or release merge.
+L06 now has real current-local REST and PostgreSQL Query configuration, test and publication evidence.
+Credential reference selection, full contract editing, TEST connection scope and retained source
+connection evidence are connected to the resource pages. Lost discovery/test replies recover their
+original receipts without duplicate submission; a missing read-route registration was fixed on the
+same successful HTTP run. Both local Query capabilities are Published v1. API 24 and selected Web
+118 checks, lint/types/build and baseline checks pass; the three actual new pages have Human visual
+approval. No platform schema change, model cost or release merge. Same-Business node/Action,
+unknown-result/reconciliation/callback paths are still open; full regression remains L09.
+See [L06 record](tasks/LOCAL-SYSTEM-L06-20261105.md) for exact IDs, preserved failures and limits.
 
 ## Current-local L05 trigger completion — 2026-11-05
 

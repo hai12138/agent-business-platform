@@ -10,6 +10,7 @@ from agent_platform_api.capability.errors import (
 )
 from agent_platform_api.capability.management import ManagementAuthorization
 
+from .credential_catalog import CredentialKind, CredentialReference, IntegrationCredentialCatalog
 from .discovery_jobs import DatabaseDiscoveryJobs, DiscoveryJob
 from .domain import BindingConfiguration, DataSource, SourceKind
 from .registry import IntegrationRegistry
@@ -22,11 +23,26 @@ class IntegrationApplication:
         registry: IntegrationRegistry,
         discovery: CapabilityDiscovery | None = None,
         jobs: DatabaseDiscoveryJobs | None = None,
+        credentials: IntegrationCredentialCatalog | None = None,
     ) -> None:
         self.access, self.registry = access, registry
         self.authority = ManagementAuthorization(access)
         self.discovery = discovery
         self.jobs = jobs
+        self.credentials = credentials
+
+    def credential_references(
+        self, kind: CredentialKind, source_id: UUID | None
+    ) -> tuple[CredentialReference, ...]:
+        if source_id is None:
+            self.authority.require("create", "data_source", None)
+        else:
+            self.authority.require("read", "data_source", source_id)
+            self.authority.require("update", "data_source", source_id)
+            self.registry.source(source_id)
+        if self.credentials is None:
+            raise CapabilityUnavailable("integration_credentials_unavailable")
+        return self.credentials.references(kind)
 
     def prepare_discovery(
         self, source_id: UUID, *, binding_id: UUID, binding_revision: int, request_id: UUID

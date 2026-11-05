@@ -1,0 +1,35 @@
+import {useEffect,useState,useSyncExternalStore} from 'react';
+import {accessToken} from '../data/access';
+import type {IntegrationCredentialKind,IntegrationCredentialReference} from '../data/integration-api';
+import {platform} from '../data/service';
+import {Alert,Button,Field,Select} from '../ui/components';
+import {resourceError} from './resource-display';
+const stamp=()=>accessToken.sessionSnapshot()+':'+accessToken.availabilitySnapshot();
+
+export function IntegrationCredentialSelect({kind,sourceId,value,disabled,onChange,onAvailable}:{
+ kind:IntegrationCredentialKind;sourceId?:string;value:string;disabled:boolean;
+ onChange:(value:string)=>void;onAvailable:(available:boolean)=>void;
+}){
+ const [rows,setRows]=useState<IntegrationCredentialReference[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[tick,setTick]=useState(0);
+ const session=useSyncExternalStore(accessToken.subscribe,stamp,stamp);
+ useEffect(()=>{
+  let active=true;setLoading(true);setRows([]);setError('');onAvailable(false);
+  const original=session;
+  void platform.http.integrations.credentialReferences(kind,sourceId).then(result=>{
+   if(active&&stamp()===original){setRows(result);setLoading(false);}
+  }).catch(reason=>{if(active){setError(resourceError(reason instanceof Error?reason.message:'凭据读取失败'));setLoading(false);}});
+  return()=>{active=false;};
+ },[kind,sourceId,tick,onAvailable,session]);
+ const available=!loading&&!error&&rows.some(row=>row.id===value&&row.available);
+ useEffect(()=>{onAvailable(available);},[available,onAvailable]);
+ return <Field label="凭据" required>
+  <Select aria-label="凭据" required disabled={disabled||loading||Boolean(error)} value={value} onChange={event=>onChange(event.target.value)}>
+   <option value="">{loading?'正在读取凭据…':'选择已登记凭据'}</option>
+   {value&&!rows.some(row=>row.id===value)&&<option value={value} disabled>原凭据当前不可用 · {value}</option>}
+   {rows.map(row=><option key={row.id} value={row.id} disabled={!row.available}>{row.name}{row.available?'':' · 当前不可用'}</option>)}
+  </Select>
+  {!loading&&!error&&!rows.some(row=>row.available)&&<p className="muted">暂无可用凭据。</p>}
+  {error&&<Alert tone="red">{error}</Alert>}
+  {!loading&&<Button variant="secondary" disabled={disabled} onClick={()=>setTick(current=>current+1)}>刷新凭据</Button>}
+ </Field>;
+}

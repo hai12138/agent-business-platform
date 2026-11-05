@@ -46,6 +46,19 @@ it('retains an uncertain confirmation without retrying or claiming preview succe
  await expect(intent.confirm()).rejects.toMatchObject({code:'network'});
  await expect(intent.refresh()).rejects.toMatchObject({code:'validation'});
  expect(writes).toBe(1);
+ expect(intent.sent).toBe(true);
+});
+
+it.each([401,403,404,409,422])('distinguishes explicit HTTP %i rejection from an uncertain dispatch',async status=>{
+ let writes=0;
+ const service=new PlatformService(new MockRepository(),new HttpRepository('/api',async(_input,init)=>{
+  if(init?.method==='POST'){writes++;return new Response(null,{status});}
+  return Response.json({...candidate,state:'Review'});
+ }),'mock',{capabilities:'api'});
+ const intent=new IntegrationWorkspaceService(service).testIntent(await service.get('capabilities',capabilityId+'@2'),{});
+ await expect(intent.confirm()).rejects.toMatchObject({status});expect(intent.sent).toBe(false);
+ await expect(intent.confirm()).rejects.toMatchObject({status});expect(writes).toBe(1);
+ await expect(intent.refresh()).rejects.toMatchObject({code:'conflict'});
 });
 
 it('previews explicit sample transformations locally without generating real TEST evidence',()=>{

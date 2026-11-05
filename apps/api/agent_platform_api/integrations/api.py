@@ -16,6 +16,7 @@ from agent_platform_api.capability.errors import (
 from agent_platform_api.capability.models import ContractModel
 
 from .application import IntegrationApplication
+from .credential_catalog import CredentialKind, CredentialReference, IntegrationCredentialCatalog
 from .discovery_jobs import DatabaseDiscoveryJobs, DiscoveryJob
 from .domain import BindingConfiguration, DataSource, SourceKind
 from .registry import IntegrationRegistry
@@ -49,15 +50,24 @@ def get_integrations(request: Request) -> IntegrationApplication:
         raise HTTPException(503, "integration service is not configured")
     discovery = getattr(request.app.state, "capability_discovery", None)
     jobs = getattr(request.app.state, "discovery_jobs", None)
+    credentials = getattr(request.app.state, "integration_credentials", None)
     return IntegrationApplication(
         access,
         registry,
         discovery if isinstance(discovery, CapabilityDiscovery) else None,
         jobs if isinstance(jobs, DatabaseDiscoveryJobs) else None,
+        credentials if isinstance(credentials, IntegrationCredentialCatalog) else None,
     )
 
 
 IntegrationDependency = Annotated[IntegrationApplication, Depends(get_integrations)]
+
+
+@router.get("/credential-references", response_model=tuple[CredentialReference, ...])
+def credential_references(
+    app: IntegrationDependency, kind: CredentialKind, source_id: UUID | None = None
+) -> tuple[CredentialReference, ...]:
+    return app.credential_references(kind, source_id)
 
 
 @router.post("/{source_id}/discovery/postgresql", status_code=202, response_model=DiscoveryJob)

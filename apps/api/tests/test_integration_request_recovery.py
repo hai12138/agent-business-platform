@@ -9,6 +9,7 @@ import pytest
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.http import _route
 from agent_platform_api.capability.application import CapabilityApplication
 from agent_platform_api.capability.contracts import CapabilityReference, ProviderReference
 from agent_platform_api.capability.errors import CapabilityNotFound, CapabilityUnavailable
@@ -65,3 +66,18 @@ def test_original_request_read_boundary(kind: str, case: str) -> None:
     service.prepare.assert_not_called()
     service.dispatch.assert_not_called()
     service.repository.save.assert_not_called()
+
+
+@pytest.mark.parametrize("resource", ["test", "discovery"])
+def test_request_recovery_passes_closed_route_boundary_only_as_a_read(resource: str) -> None:
+    target, request = uuid4(), uuid4()
+    path = (
+        f"/v1/enterprise-capabilities/{target}/versions/1/test-requests/{request}"
+        if resource == "test"
+        else f"/v1/data-sources/{target}/discovery/requests/{request}"
+    )
+    assert _route("GET", path, b"").operation is None
+    for method in ("POST", "PUT", "DELETE", "PATCH"):
+        operation = _route(method, path, b"{}").operation
+        assert operation is not None and operation.action == "unknown"
+    assert _route("GET", path + "/dispatch", b"").operation is not None

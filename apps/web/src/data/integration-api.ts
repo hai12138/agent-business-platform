@@ -4,6 +4,8 @@ import type { FieldMapping } from './resource-registry';
 
 interface Transport { request(path:string,method?:string,body?:unknown):Promise<unknown> }
 export type IntegrationModule='data-sources'|'capabilities';
+export type IntegrationCredentialKind='bearer'|'database_password'|'callback_secret';
+export interface IntegrationCredentialReference {id:string;name:string;kind:IntegrationCredentialKind;available:boolean}
 export interface DiscoveryReceipt {id:string;sourceId:string;kind:'openapi'|'postgresql';candidates:{id:string;name:string;kind:'Query'|'Action'|'Event';locator:string}[];metadata?:{bindingId:string;revision:number;relation:string;columns:{name:string;type:string;nullable:boolean}[]}}
 export interface DiscoveryBinding {id:string;revision:number;sourceId:string;relation:string;columns:string[];enabled:boolean}
 export interface DiscoveryJobReceipt {id:string;requestId:string;bindingId:string;bindingRevision:number;state:'queued'|'running'|'completed'|'failed'|'rejected';resultId:string|null}
@@ -16,6 +18,16 @@ export interface CapabilityTestReceipt {
 /** Platform-owned catalog; versioned view keys are not platform resource identifiers. */
 export class IntegrationRepository {
  constructor(private readonly http:Transport) {}
+ async credentialReferences(kind:IntegrationCredentialKind,sourceId?:string):Promise<IntegrationCredentialReference[]>{
+  const rows=await this.http.request('/data-sources/credential-references?kind='+kind+(sourceId?'&source_id='+platformId(sourceId):''));
+  if(!Array.isArray(rows)||rows.length>500)throw invalid();
+  const seen=new Set<string>();return rows.map(value=>{
+   const row=object(value),id=platformId(row.id);
+   if(row.kind!==kind||row.environment!=='TEST'||typeof row.available!=='boolean'||seen.has(id)||Object.keys(row).some(key=>!['id','name','kind','environment','available'].includes(key)))throw invalid();
+   const name=text(row.name);if(!name.trim()||name.length>160)throw invalid();seen.add(id);
+   return {id,name,kind,available:row.available};
+  });
+ }
  async bindings(sourceId:string):Promise<Record<string,unknown>[]> {
   const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/bindings');if(!Array.isArray(rows))throw invalid();
   const keys=new Set<string>();
@@ -121,6 +133,17 @@ export class IntegrationRepository {
   const result=testReceipt(await this.http.request(capabilityPath(key)+'/tests','POST',{request_id:platformId(requestId),input:object(input)}),key);
   if(result.requestId!==requestId)throw invalid();
   return result;
+ }
+ async configureContract(record:RecordModel,contract:Record<string,unknown>):Promise<RecordModel>{
+  if(record.source!=='api'||record.module!=='capabilities'||!['Detected','Candidate','Review','Test'].includes(record.status))throw new DataError('conflict','请使用未发布的能力版本');
+  const provider=object(contract.provider);
+  if(contract.environment!=='TEST'||contract.kind!==record.fields.kind||provider.source_id!==record.fields.provider)throw invalid();
+  const result=capabilityRecord(await this.http.request(capabilityPath(record.id)+'/contract','PUT',{expected_revision:positive(record.revision),contract}));
+  if(result.id!==record.id||result.revision!==record.revision+1||result.status!=='Candidate')throw invalid();return result;
+ }
+ async attachTest(runId:string,key:string):Promise<RecordModel>{
+  const result=capabilityRecord(await this.http.request('/capability-tests/'+platformId(runId)+'/attach','POST',{}));
+  if(result.id!==key||result.status!=='Test')throw invalid();return result;
  }
  async testResult(id:string,key:string):Promise<CapabilityTestReceipt>{
   const result=testReceipt(await this.http.request('/capability-tests/'+platformId(id)),key);

@@ -744,7 +744,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/data-sources/[^/]+/discovery/jobs/[^/]+", path
+        r"/v1/data-sources/[^/]+/discovery/(?:jobs|requests)/[^/]+", path
     ):
         return _Route(None)
     if method == "POST" and re.fullmatch(
@@ -780,6 +780,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         path,
     ):
         return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/enterprise-capabilities/[^/]+/versions/[1-9][0-9]*/test-requests/[^/]+", path
+    ):
+        return _Route(None)  # The application checks current read, exact actor and target.
     if method == "PUT" and re.fullmatch(
         r"/v1/enterprise-capabilities/[^/]+/versions/[1-9][0-9]*/contract", path
     ):

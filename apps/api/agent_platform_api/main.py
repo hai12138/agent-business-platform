@@ -447,6 +447,11 @@ def create_app(
                 integration_settings = read_integration_settings()
             except ValueError:
                 integration_settings = None
+            from .integrations.credential_catalog import IntegrationCredentialCatalog
+
+            application.state.integration_credentials = IntegrationCredentialCatalog(
+                integration_settings.credentials if integration_settings is not None else ()
+            )
             if integration_settings is not None:
                 capability_services = build_capability_services(
                     database_url,

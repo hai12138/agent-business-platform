@@ -12,6 +12,18 @@ export function CapabilityTestDialog({record,onClose}:{record:RecordModel;onClos
  const [input,setInput]=useState('{}'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [intent,setIntent]=useState<CapabilityTestIntent|null>(null),[receipt,setReceipt]=useState<CapabilityTestReceipt|null>(null);
  const [recovery]=useState(()=>new IntegrationRecovery()),[pending,setPending]=useState<PendingIntegrationRequest|null>(()=>recovery.pending('test',record.id));
+ const [attachSent,setAttachSent]=useState(false),[attached,setAttached]=useState(false);
+ async function attach(){
+  if(busy||!receipt||receipt.state!=='passed'||attached)return;setBusy(true);setError('');
+  try{
+   const current=await platform.get('capabilities',record.id),evidence=JSON.parse(String(current.fields.test_evidence));
+   if(!evidence?.passed||evidence.evidence_ref!=='capability-test:'+receipt.id){
+    if(attachSent)throw new Error('当前版本尚未核实采用此测试结果');
+    setAttachSent(true);await platform.http.integrations.attachTest(receipt.id,record.id);
+   }
+   setAttached(true);
+  }catch(reason){setError(resourceError(reason instanceof Error?reason.message:'采用测试结果失败'));}finally{setBusy(false);}
+ }
  async function execute(refresh=false){
   if(busy)return;setBusy(true);setError('');
   try{
@@ -25,7 +37,7 @@ export function CapabilityTestDialog({record,onClose}:{record:RecordModel;onClos
   }catch(reason){setError(resourceError(reason instanceof Error?reason.message:'测试请求失败'));}
   finally{setBusy(false);}
  }
- return <Modal open title="测试环境契约测试确认" onClose={onClose} dismissible={!busy} width={720}>
+ return <Modal open scrollBody footer={<> <Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{pending||receipt?<Button busy={busy} onClick={()=>void execute(true)}>{receipt?'刷新测试回执':'读取原测试回执'}</Button>:<Button busy={busy} disabled={intent!==null} onClick={()=>void execute()}>确认运行测试环境测试</Button>}{pending&&receipt&&['passed','failed','rejected'].includes(receipt.state)&&<Button variant="secondary" disabled={busy} onClick={()=>{recovery.clear(pending);setPending(null);setIntent(null);setReceipt(null);setInput('{}');setError('');setAttachSent(false);setAttached(false);}}>准备新测试</Button>} </>} title="测试环境契约测试确认" onClose={onClose} dismissible={!busy} width={720}>
   <div className="stack">
    <p>{record.name} / v{String(record.fields.version)}{!pending&&' / 修订 '+record.revision}</p>
    <Alert tone="amber" title="这是真实测试环境调用，不是模拟预览">操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。</Alert>
@@ -34,7 +46,8 @@ export function CapabilityTestDialog({record,onClose}:{record:RecordModel;onClos
    {(pending||intent)&&<p className="muted">请求 ID：{pending?.requestId??intent?.requestId}</p>}
    {receipt&&<><p>回执：{receipt.id} · 修订 {receipt.revision}</p><Badge tone={resourceTone(receipt.state)}>{resourceDisplay(receipt.state)}</Badge><Alert title={receipt.state==='passed'?'测试环境已通过，尚未发布':'测试状态'}>未验证输出不会作为结果展示。未知或失败状态不得盲目重复调用。</Alert>{receipt.state==='passed'&&<pre className="resource-code">{JSON.stringify(receipt.output,null,2)}</pre>}</>}
    {error&&<Alert tone="red">{error}{pending&&!receipt&&'；原请求待核实，请读取回执。'}</Alert>}
-   <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{pending||receipt?<Button busy={busy} onClick={()=>void execute(true)}>{receipt?'刷新测试回执':'读取原测试回执'}</Button>:<Button busy={busy} disabled={intent!==null} onClick={()=>void execute()}>确认运行测试环境测试</Button>}{pending&&receipt&&['passed','failed','rejected'].includes(receipt.state)&&<Button variant="secondary" disabled={busy} onClick={()=>{recovery.clear(pending);setPending(null);setIntent(null);setReceipt(null);setInput('{}');setError('');}}>准备新测试</Button>}</footer>
+   {receipt?.state==='passed'&&<div className="actions">{attached?<Alert>测试结果已采用，可返回目录发布。</Alert>:<Button variant="secondary" busy={busy} onClick={()=>void attach()}>{attachSent?'核实测试结果采用状态':'采用测试结果'}</Button>}</div>}
+
   </div>
  </Modal>;
 }
