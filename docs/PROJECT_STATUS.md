@@ -1,5 +1,24 @@
 # Project Status
 
+## Current-local L04 published knowledge acceptance — 2026-11-05
+
+**PASS_WITH_LIMITATIONS for the local L04 slice; Human visual approved.** Six normal sources at r7
+were processed and verified by real rc2, then published and assembled into the same work-order Agent
+r9. The original Web channel now uses r9; H5 remains r6. Published webpage/PDF/DOCX/FAQ answers
+retain complete originals and locations; an unrelated question has zero knowledge hits and ordinary
+dialogue without a Business effect. Denied C sees no Agent and direct conversation access returns HTTP403.
+Original r26 node evidence, historical knowledge and the completed work order remain unchanged.
+
+Actual cost is CNY0.20: 17 embeddings plus three intent-model calls. Same-query recovery reused its
+original model/Business receipt; the earlier unproven query is preserved. Processing/model identity,
+relevance threshold and bounded callback waits were repaired and reverified in the current service.
+Affected API checks, scoped typing/lint and baseline validation pass; 20 protected files unchanged.
+Full regression remains for L09; finite query budgets, text-only PDF/DOCX projection, general
+retrieval quality and late-turn recovery limits remain. Dependency findings and paused suites are
+unchanged. See [L04](tasks/LOCAL-SYSTEM-L04-20261104.md) and the
+[actual fee ledger](tasks/LOCAL-SYSTEM-L04-PAID-EXECUTION-20261104.md). Remaining L05 is next ready;
+the ordered whole-system plan remains in progress. No release/v1 merge, push or PR.
+
 ## Current-local L05 notification execution — 2026-11-05
 
 **PASS_WITH_LIMITATIONS for the local task-completion notification slice; L05 remains in progress.**
@@ -14,7 +33,7 @@ installed-schema down check skipped. Types/lint/build pass; large bundle warning
 Human visual is pending because system window capture is unavailable. Calendar, SLA and triggers,
 full regression, external sends and PROD are not claimed. See [L05](tasks/LOCAL-SYSTEM-L05-20261104.md).
 
-## Current-local L04 knowledge sources — 2026-11-04
+## Current-local L04 knowledge sources — 2026-11-04 (historical increment)
 
 **IN_PROGRESS; source-page Human visual approved.** File/FAQ/web originals, PDF/DOCX text preview,
 processing configuration and original receipt recovery are loaded in the current service. The normal

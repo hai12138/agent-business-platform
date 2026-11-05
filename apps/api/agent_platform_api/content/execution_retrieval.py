@@ -1,5 +1,6 @@
 """Exact published normal-index retrieval; no-hit and original citations are retained results."""
 
+import math
 from uuid import UUID
 
 from pydantic import Field
@@ -35,6 +36,9 @@ class KnowledgeRetrieval(Value):
     hits: tuple[KnowledgeHit, ...] = Field(max_length=20)
 
 
+NORMAL_MIN_SIMILARITY = 0.3
+
+
 def retrieval_request(report: ProcessingReport, query: str, limit: int) -> Rc2WireRequest:
     if not query.strip() or len(query) > 500 or type(limit) is not int or not 1 <= limit <= 20:
         raise ExecutionError("knowledge_query_invalid")
@@ -46,7 +50,7 @@ def retrieval_request(report: ProcessingReport, query: str, limit: int) -> Rc2Wi
             "document_ids": [source.document_id for source in report.sources],
             "page": 1,
             "page_size": limit,
-            "similarity_threshold": 0.1,
+            "similarity_threshold": NORMAL_MIN_SIMILARITY,
             "vector_similarity_weight": 0.3,
             "knn_top_k": 64,
             "knn_num_candidates": 128,
@@ -93,6 +97,14 @@ def retrieval_hits(
             chunk.get("content"),
         )
         citation = citations.get((document, identity))
+        similarity = chunk.get("similarity")
+        if (
+            not isinstance(similarity, (int, float))
+            or isinstance(similarity, bool)
+            or not math.isfinite(similarity)
+            or not 0 <= similarity <= 1
+        ):
+            raise KnowledgeEngineError("invalid_rc2_similarity")
         if (
             citation is None
             or chunk.get("dataset_id") != report.dataset_id
@@ -107,7 +119,8 @@ def retrieval_hits(
         ):
             raise KnowledgeEngineError("knowledge_retrieved_chunk_changed")
         seen.add((document, identity))
-        hits.append(KnowledgeHit(chunk_id=identity, citation=citation))
+        if similarity >= NORMAL_MIN_SIMILARITY:
+            hits.append(KnowledgeHit(chunk_id=identity, citation=citation))
     return tuple(hits)
 
 

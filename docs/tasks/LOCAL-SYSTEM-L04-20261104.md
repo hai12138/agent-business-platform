@@ -1,6 +1,9 @@
 # Current-local L04: reusable knowledge processing and retrieval
 
-Status: IN_PROGRESS. Authority: the approved ordered local-system plan; preceding checkpoint
+Status: **PASS_WITH_LIMITATIONS for the current-local L04 slice (2026-11-05)**. Source/configuration
+and published online-page Human visual reviews passed. Final results, costs and remaining limits
+are recorded at the end; earlier in-progress entries retain their original chronology.
+Authority: the approved ordered local-system plan; preceding checkpoint
 `bc922d8` implements L03's configured Agent path. No repeated gate/CR approval is required for
 this local functional work. Original dependency findings and historical acceptance remain unchanged.
 
@@ -488,3 +491,138 @@ loading. Current runtime copies were loaded through the closed launcher with all
 passing and no schema changes; credential forwarding and 20 protected file hashes remain unchanged.
 New browser report inspection is an agent DOM check; no new Human visual approval is claimed.
 Real retrieval and Agent verification continue after this checkpoint.
+
+Real retrieval found a third defect: the inherited 0.1 combined floor returned five work-order
+chunks for “木星的质量是多少？”, with measured scores 0.1788–0.1818 and essentially zero term overlap.
+The relevant webpage question scored 0.4763 / 0.4532 for its two matching originals. Normal queries
+now use a 0.3 combined floor and validate/filter returned scores. The same original phrases are
+retested using retained embeddings, preserving the initial wrong-result receipt. Fifty-four selected
+retrieval/Agent/worker cases passed. Strict typing first exposed optional numeric narrowing, repaired
+with an explicit numeric/bool distinction before loading; final typing passes.
+
+The exact two questions passed browser re-verification: no-hit command
+`7def2019-6e53-4dbe-bdf5-1e56f97fb1c3` has zero hits; relevant command
+`3f82278f-c94d-43d9-947a-52667d94d575` has four retained originals. Both reused their original
+embeddings, leaving fourteen successful embedding calls/CNY0.14. The 0.3 floor is a conservative
+local default, not a general retrieval-quality guarantee.
+
+The same Agent now has frozen r9 `100d62e2-28d3-4002-8a02-af892f7515de`, adding only normal
+knowledge r7 alongside the preserved legacy r3. All seven r26 capabilities, model policy r2 and
+Web/H5 channel declarations remain. Entry `39d5ac0b-5ac7-4212-9a98-4cee969c055f` r1 retains
+A/B as selector and audience. Existing source-reader grants append the six exact Files, normal
+knowledge and r9 read/test; one separate TEST retrieve rule was added for this knowledge. Members
+and denied C are unchanged. These changes used the normal browser forms under the local plan.
+
+A's first candidate question, “网页中说明报修单提交后由谁处理？”, produced actual normal retrieval
+`ccb4efcb-fced-4414-8947-4594bb5855f7` and a complete cited answer without an intent-model call.
+Candidate testing admits only selected Query execution as passing evidence, so this knowledge-only
+test remains routing_completed and is not used for deployment. The following explicit query,
+“查看我已完成的设备报修工单。”, reached its original four-row receipt but exceeded the Gateway's
+15-second deadline. Claim `a40a8875-375f-43c6-bab9-a7b0b0a0673b` remains outcome_unproven;
+its original receipt and CNY0.01 model call are preserved. No repeated original dispatch was issued.
+The dispatcher now uses the existing protocol ceiling of 30 seconds with a 35-second HTTP wait.
+The single-file current-service reload preserved all 250 tables, unknown results and provider count;
+all three health checks passed. Same-phrase new-test verification consumes this approved batch.
+This bounded timeout change does not claim general latency or throughput improvements.
+
+Final affected knowledge checks: 74 passed, scoped lint and strict typing passed. An initial test
+command referenced two nonexistent filenames and collected nothing; the corrected actual paths
+passed. Twenty protected file hashes remain unchanged. The destructive integration fixtures are
+not pointed at the current manual database.
+
+The second query claim `05756e03-de0a-4ead-b93d-56303d9dd230` exposed the independent installed
+callback timeout of 5 seconds. Raising only the outer wait was insufficient. The closed local
+launcher now uses 25 seconds for callback, inside the 30-second execution / 35-second HTTP bounds.
+An explicit one-shot operator request selected only the completed Query with its exact existing
+receipt. After the normal launcher restart, the trusted test worker recovered the same claim,
+turn, invocation `2389111b-be66-48bd-88c5-244c94dbfcde` and receipt
+`a217d4e1-229e-4edd-ab22-346468ac9865` through the actual signed Gateway callback. The earlier
+Gateway failure journal remains. The worker reuses the completed routing response and current
+receipt; no new model claim, turn, invocation or query receipt was produced. Result
+`8b7b3439-b441-4850-97d8-2887e15ac4cb` is passed. This is an operator recovery, not a new
+automatic/public recovery feature. The browser's original test read reflects that result.
+
+Administrator enabled r9 from A's result. All thirteen release-preflight checks passed, including
+both exact knowledge references and the preserved seven capabilities. Publication and Web-channel
+binding succeeded; H5 remains r6. One local script checked the promotion result before its async
+response settled; the subsequent original read confirmed success without another POST.
+
+## Final current-local L04 acceptance — 2026-11-05
+
+The normal six-source knowledge r7 is processed, verified and published. The same work-order Agent
+`14f13701-c336-4728-a5a6-ced0bbbd9d1d` r9 `100d62e2-28d3-4002-8a02-af892f7515de` is enabled
+and deployed to TEST as `76009948-be1c-4c0c-aaca-b01d9222ab5d`, from candidate
+`bbc7b919-fb83-4c86-a816-fdd83d962faf`. The original Web channel now binds that deployment at
+channel revision 7. H5 retains Agent r6. The seven Business r26 capabilities, original knowledge r3,
+historical releases and conversations remain; the added normal knowledge is an exact published r7
+reference. No new Business or special-case product path was created for this acceptance.
+
+Applicant A entered through the actual published portal and completed conversation
+`0894d7de-762f-469c-bdb7-c8f3f827b284`. These are literal inputs and observed results:
+
+| Input | Actual published result | Original retrieval command |
+| --- | --- | --- |
+| 网页中说明报修单提交后由谁处理？ | Four verified originals, including the web original: “报修单提交后，由调度人员转交给处理人。” and “处理完成后关闭工单。” The full 115-byte web source retains paragraph positions and digest. | `fc5d900c-7fe0-4ce1-817e-25ebfda06354` |
+| What does the PDF say on the second page? | The complete 50-byte extracted original, “Close the completed work order” and “Second page source”, with page 1/2 attribution. | `973c415d-e4f8-4202-a03b-d3f3e261bd91` |
+| DOCX 原文中的报修地点在哪里？ | Two verified originals. The 55-byte DOCX original includes “报修地点” and “设备间”, retaining the two paragraph locations. | `81e8ad7e-8211-498c-a494-86aaa97ba2b7` |
+| FAQ 中列出的报修填写信息是什么？ | One hit, the complete 112-byte FAQ: “填写报修标题、报修地点和现象说明。” | `325df842-5da4-47dd-bad1-b711577b3410` |
+| 木星的质量是多少？ | Zero knowledge hits; ordinary model dialogue explicitly says it has no attributable knowledge original. No work-order execution is claimed. | `e7d1dc9e-22e9-4102-b28d-00b7030744bb` |
+
+The final ordinary reply was: “木星的质量约为1.898×10²⁷千克，大约是地球质量的318倍。这是天文常识，
+我这边没有可引用的知识库原文；如需精确数值建议查阅天文资料。你也可以告诉我是否需要设备报修相关帮助。”
+This records the observed answer, not a separate factual astronomy evaluation. All five persisted
+turns are completed with `business_effect=none`; the four original-answer turns did not use the
+intent model. Normal retrieval still used real rc2 with retained vectors where already available.
+
+Denied account C sees zero portal Agents. Direct access to A's exact conversation returns HTTP403
+without its input, answer or source text. C received no new permission or model call. The browser
+was restored to A's original conversation after that negative check. The original completed work
+order `6ee67082-49f2-4a04-80ba-f39ff9fa2c3b` remains revision 6 / completed with its original
+2026-10-31 update timestamp. Its lifecycle was neither repeated nor changed.
+
+Human explicitly approved all four actual post-publication screenshots: web original, PDF page
+citation, 390px DOCX citation and 390px no-hit dialogue. These are current-service pages, not mocks.
+The 390px document width is 390px with no horizontal overflow. Prior source/configuration approvals
+remain valid; this approval does not cover the separate pending L05 notification visuals.
+
+Final ledger: **17 successful embeddings / CNY0.17** (12 processing plus five unique query vectors),
+**3 successful intent-model calls / CNY0.03** (two candidate Queries and published no-hit dialogue),
+**CNY0.20 total**, within the approved 24/4 calls and CNY8.68 cap. Recovery and repeated questions
+reused original results; they did not add provider sends. Exact claims and remaining budgets are in
+the [paid record](LOCAL-SYSTEM-L04-PAID-EXECUTION-20261104.md). No more calls are needed for L04.
+
+### Files, validation and remaining limits
+
+Checkpoint `6a1c602` fixes offer-bound classification, provisioning-returned model identity and
+explicit observed-rejection reconciliation. The closing checkpoint changes normal retrieval and its
+tests (`content/execution_retrieval.py`, `tests/test_knowledge_execution_retrieval.py`), the bounded
+Agent dispatcher wait (`agent/invocation_dispatch.py`), the knowledge-execution contract and progress
+records. All product paths are under `apps/api/agent_platform_api` unless explicitly qualified.
+The existing local launcher additionally uses the verified 25-second callback wait. Its once-only
+operator recovery request is consumed and retained privately, not shipped as a public retry feature.
+
+Final affected knowledge checks: 74 passed; strict scoped Python typing and Ruff passed. Six selected
+dispatcher integration cases were collected but skipped because their isolated-database fixture DSN
+was not supplied; that destructive fixture was not pointed at the current service. The actual signed
+Gateway original-query recovery above provides current-service evidence, not a claim those six ran.
+The 141 processing/provisioning checks from `6a1c602` remain the preceding repair evidence. Current runtime
+loads passed all three health checks and retained 250 tables; no SQL was added by these last two
+repairs. Twenty protected test-file hashes remain unchanged. Source/processing, repeated-query,
+original-query recovery, release preflight/publication/channel binding, published questions and
+denied-account paths were verified in the current browser/service. The earlier format/node/UI
+checks above remain valid and were not relabeled as rerun full-suite results.
+
+Unrun here: whole-repository and all independent suites (scheduled for L09), Web build after these
+API-only closing changes, general retrieval-quality/performance benchmarks, OCR/scanned documents,
+actual PROD, external channels and the explicitly paused DSH suite / prohibited historical S retry.
+Text PDF/DOCX enter rc2 through retained extracted-text projections; native binary parsing and broad
+layout/OCR support are not claimed. The 0.3 relevance floor is a local default, not a guarantee for
+every paraphrase. First candidate Query remains outcome_unproven; only the second exact claim was
+recovered and used for publication. Broader automatic late-turn recovery remains incomplete.
+
+Processing and shared retrieval budgets have finite next-day expiry and unused quotas; this is not
+indefinite free online service. Dependency findings and original GATE-DEP-01 status remain unchanged
+under the Human's current-local exception. No new unresolved scope conflict, release/v1 merge, push
+or PR occurred. Governing sources are the approved local plan, paid execution record, existing
+content/task-knowledge/Agent contracts and the repository working agreement. Next ready is the
+remaining L05 calendar/SLA/trigger work; the whole-system L00–L11 plan remains in progress.

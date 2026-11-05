@@ -223,3 +223,9 @@ marks the command failed, retaining the original unknown receipt. It is neither 
 acknowledgement nor an automatic retry; absence alone or an unrelated error is insufficient. SQL
 still refuses a terminal state if any other claimed dispatch is unresolved. The normal page may
 then start a new corrected command for the same unpublished source generation and remaining budget.
+
+Normal retrieval now uses a combined relevance floor of 0.3 with the existing 0.3 vector weight.
+The response must carry a finite numeric similarity in [0,1]; malformed scores are failures, and
+verified chunks below the floor are excluded. A zero-hit result stays empty. This normal setting
+does not change the retained legacy rc2 codec. It is a conservative current-local default, not a
+claim of general semantic QA quality or support for all cross-language paraphrases.

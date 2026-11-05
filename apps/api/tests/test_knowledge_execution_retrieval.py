@@ -33,6 +33,7 @@ def data(report, text):
                 "document_id": source.document_id,
                 "dataset_id": report.dataset_id,
                 "content": text,
+                "similarity": 0.8,
             }
         ],
     }
@@ -56,6 +57,29 @@ def test_retrieval_quotes_retained_original_not_engine_reformatted_text() -> Non
     )
     request = retrieval_request(report, "谁处理？", 5)
     assert request.path == "/api/v1/retrieval" and report.dataset_id.encode() in request.body
+
+
+@pytest.mark.parametrize("score, expected", [(0.1818, 0), (0.2999, 0), (0.3, 1), (0.4762, 1)])
+def test_normal_threshold_excludes_low_relevance_chunks(score, expected):
+    import json
+
+    f = Fixture()
+    report = ProcessingReport.model_validate(f.run().result)
+    body = data(report, f.authority.documents[0].text.replace("\n", ""))
+    body["chunks"][0]["similarity"] = score
+    hits = retrieval_hits(report, 5, Rc2WireResponse(200, canonical({"code": 0, "data": body})))
+    assert len(hits) == expected
+    assert json.loads(retrieval_request(report, "question", 5).body)["similarity_threshold"] == 0.3
+
+
+@pytest.mark.parametrize("score", [None, True, "0.8", -0.1, 1.1])
+def test_unverified_relevance_is_not_a_hit_or_a_successful_no_hit(score):
+    f = Fixture()
+    report = ProcessingReport.model_validate(f.run().result)
+    body = data(report, f.authority.documents[0].text.replace("\n", ""))
+    body["chunks"][0]["similarity"] = score
+    with pytest.raises(KnowledgeEngineError, match="invalid_rc2_similarity"):
+        retrieval_hits(report, 5, Rc2WireResponse(200, canonical({"code": 0, "data": body})))
 
 
 @pytest.mark.parametrize("change", ["dataset", "document", "chunk", "text", "duplicate", "total"])
