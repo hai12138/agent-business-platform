@@ -33,6 +33,7 @@ from agent_platform_api.authorization.domain import (
 )
 from agent_platform_api.authorization.errors import LastAdministratorError
 from agent_platform_api.authorization.http import AccessMiddleware
+from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence import business_policy_impact as impact_module
 from agent_platform_api.persistence import connection as module
 from agent_platform_api.persistence.business_policy_impact import (
@@ -495,6 +496,89 @@ def test_http_safe_methods_share_latch_and_other_requests_stay_exclusive(
     assert latch_clauses == ["FOR SHARE", "FOR UPDATE", "FOR SHARE"]
     # All protected requests reused the single pooled connection.
     assert len(driver.connections) == 1
+
+
+def _event_context_sets(connection: _Connection) -> int:
+    return sum(
+        1 for query, _params in connection.statements if "abp.event_actor_id" in query
+    )
+
+
+def test_owner_sets_event_context_once(driver: _Driver) -> None:
+    actor, trace = uuid4(), uuid4()
+    with event_context(actor_id=actor, actor_kind="human", trace_id=trace):
+        with module.platform_connection(DSN) as owner:
+            connection = cast(_Connection, owner)
+            assert _event_context_sets(connection) == 1
+            params = [
+                params
+                for query, params in connection.statements
+                if "abp.event_actor_id" in query
+            ]
+            assert params == [(str(actor), "human", str(trace))]
+
+
+def test_matching_event_context_borrow_skips_set_config(driver: _Driver) -> None:
+    actor, trace = uuid4(), uuid4()
+    with event_context(actor_id=actor, actor_kind="human", trace_id=trace):
+        with module.platform_connection(DSN) as owner:
+            connection = cast(_Connection, owner)
+            with module.platform_connection(DSN, row_factory=dict_row) as borrowed:
+                assert borrowed is owner
+            assert _event_context_sets(connection) == 1
+
+
+def test_divergent_event_context_borrow_executes_and_stays_dirty(
+    driver: _Driver,
+) -> None:
+    first, second, trace = uuid4(), uuid4(), uuid4()
+    with event_context(actor_id=first, actor_kind="human", trace_id=trace):
+        with module.platform_connection(DSN) as owner:
+            connection = cast(_Connection, owner)
+            assert _event_context_sets(connection) == 1
+            with event_context(actor_id=second, actor_kind="service", trace_id=trace):
+                with module.platform_connection(DSN):
+                    pass
+            assert _event_context_sets(connection) == 2
+            with module.platform_connection(DSN):
+                pass
+            assert _event_context_sets(connection) == 3
+            with event_context(actor_id=second, actor_kind="service", trace_id=trace):
+                with module.platform_connection(DSN):
+                    pass
+            assert _event_context_sets(connection) == 4
+
+
+def test_empty_event_context_borrow_skips_set_config(driver: _Driver) -> None:
+    with module.platform_connection(DSN) as owner:
+        connection = cast(_Connection, owner)
+        params = [
+            params
+            for query, params in connection.statements
+            if "abp.event_actor_id" in query
+        ]
+        assert params == [("", "", "")]
+        with module.platform_connection(DSN):
+            pass
+        assert _event_context_sets(connection) == 1
+
+
+def test_new_owner_transaction_resets_event_context_state(driver: _Driver) -> None:
+    trace = uuid4()
+    with event_context(actor_id=uuid4(), actor_kind="human", trace_id=trace):
+        with module.platform_connection(DSN) as owner:
+            connection = cast(_Connection, owner)
+            with module.platform_connection(DSN):
+                pass
+            assert _event_context_sets(connection) == 1
+    assert driver.connections[0] in _pooled()
+    with event_context(actor_id=uuid4(), actor_kind="service", trace_id=trace):
+        with module.platform_connection(DSN) as owner:
+            assert owner is cast(psycopg.Connection[Any], driver.connections[0])
+            assert _event_context_sets(driver.connections[0]) == 2
+            with module.platform_connection(DSN):
+                pass
+            assert _event_context_sets(driver.connections[0]) == 2
 
 
 def test_business_policy_impact_read_uses_shared_latch(

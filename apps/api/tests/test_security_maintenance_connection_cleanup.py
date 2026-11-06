@@ -251,9 +251,11 @@ def test_borrow_setup_failure_restores_factory_and_retains_live_owner(
 ) -> None:
     with module.platform_connection(DSN) as owner:
         driver.fail_at = "event"
-        with pytest.raises(RuntimeError) as raised:
-            with module.platform_connection(DSN, row_factory=dict_row):
-                pytest.fail("event setup failure cannot yield a borrowed connection")
+        # A divergent event context forces the borrow to run set_config again.
+        with event_context(actor_id=UUID(int=31), actor_kind="human", trace_id=UUID(int=32)):
+            with pytest.raises(RuntimeError) as raised:
+                with module.platform_connection(DSN, row_factory=dict_row):
+                    pytest.fail("event setup failure cannot yield a borrowed connection")
         assert raised.value is driver.setup_error
         assert driver.row_factory is tuple_row
         assert module._active.get() == (DSN, owner, "exclusive")

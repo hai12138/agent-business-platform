@@ -39,6 +39,21 @@ _policy_audit_rollback: ContextVar[list[tuple[str, Any]] | None] = ContextVar(
 )
 
 
+class _EventContextState:
+    """Event GUCs applied by the owner transaction and whether a borrow diverged."""
+
+    __slots__ = ("values", "dirty")
+
+    def __init__(self, values: tuple[str, str, str]) -> None:
+        self.values = values
+        self.dirty = False
+
+
+_event_context_state: ContextVar[_EventContextState | None] = ContextVar(
+    "platform_event_context_state", default=None
+)
+
+
 def retain_policy_audit_on_rollback(dsn: str, record: Any) -> None:
     pending = _policy_audit_rollback.get()
     current = _active.get()
@@ -109,17 +124,23 @@ def require_standalone_dispatch() -> None:
         raise RuntimeError("runtime dispatch requires a standalone transaction boundary")
 
 
-def _set_event_context(connection: psycopg.Connection[Any]) -> None:
+def _event_context_values() -> tuple[str, str, str]:
     context = current_event_context()
+    return (
+        str(context.actor_id) if context else "",
+        context.actor_kind if context else "",
+        str(context.trace_id) if context else "",
+    )
+
+
+def _set_event_context(
+    connection: psycopg.Connection[Any], values: tuple[str, str, str]
+) -> None:
     connection.execute(
         """SELECT set_config('abp.event_actor_id', %s, true),
         set_config('abp.event_actor_kind', %s, true),
         set_config('abp.event_trace_id', %s, true)""",
-        (
-            str(context.actor_id) if context else "",
-            context.actor_kind if context else "",
-            str(context.trace_id) if context else "",
-        ),
+        values,
     )
 
 
@@ -238,7 +259,14 @@ def platform_connection(
             limit = _apply_database_deadline(connection, _active_database_limit.get())
             # Retain a borrowed scope's shorter timeout for the owning transaction.
             _active_database_limit.set(limit)
-            _set_event_context(connection)
+            values = _event_context_values()
+            state = _event_context_state.get()
+            # Owner values precede any savepoint; once a different value ran, a
+            # rollback could have restored others, so every later borrow re-sets.
+            if state is None or state.dirty or values != state.values:
+                _set_event_context(connection, values)
+                if state is not None and values != state.values:
+                    state.dirty = True
             if limit is not None:
                 _remaining_milliseconds(limit[0])
             yield connection
@@ -266,14 +294,17 @@ def platform_connection(
                 )
                 limit, mode = _security_latch(connection, exclusive)
             token = _active.set((dsn, connection, mode))
+            values = _event_context_values()
+            state_token = _event_context_state.set(_EventContextState(values))
             limit_token = _active_database_limit.set(limit)
             try:
-                _set_event_context(connection)
+                _set_event_context(connection, values)
                 if limit is not None:
                     _remaining_milliseconds(limit[0])
                 yield connection
             finally:
                 _active.reset(token)
+                _event_context_state.reset(state_token)
                 _active_database_limit.reset(limit_token)
             connection.commit()
             _release(dsn, connection, born)
