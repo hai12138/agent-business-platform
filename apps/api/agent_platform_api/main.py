@@ -159,6 +159,8 @@ from .release_governance.api import release_error
 from .release_governance.api import router as release_center_router
 from .release_governance.composition import install_release_center
 from .release_governance.domain import ReleaseError
+from .resource_governance.api import router as resource_governance_router
+from .resource_governance.repository import ResourceRepository
 from .role.api import role_error
 from .role.api import router as role_router
 from .role.errors import RoleConflictError, RoleNotFoundError, RoleValidationError
@@ -317,6 +319,7 @@ def create_app(
     application.include_router(conversation_operations_router)
     application.include_router(analyst_router)
     application.include_router(operations_router)
+    application.include_router(resource_governance_router)
     application.include_router(release_center_router)
     application.add_exception_handler(ReleaseError, release_error)
     application.include_router(channel_router)
@@ -340,6 +343,7 @@ def create_app(
     application.add_exception_handler(CapabilityError, capability_error)
     if database_url:
         application.state.operations_repository = OperationsRepository(database_url)
+        application.state.resource_repository = ResourceRepository(database_url)
         application.state.egress_repository = PostgresEgressRepository(database_url)
         application.state.capability_registry = CapabilityRegistry(
             PostgresCapabilityRepository(database_url)

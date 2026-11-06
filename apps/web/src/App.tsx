@@ -35,6 +35,7 @@ import { Businesses, BusinessInterview, BusinessDetail } from './features/Busine
 import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
 import { ResourceTabs } from './features/ResourceTabs';
+import {RealResourceGovernance} from './features/RealResourceGovernance';
 
 export function App() {
   const path=useLocation().split('?')[0];
@@ -51,6 +52,7 @@ function ProductRoutes() {
   if(path==='/login') return <Login/>;
   const capability=realCapabilityState(location,{real:realAccessEnabled,runtime:realRuntimeEnabled(),agents:platform.modeFor('agents')==='api'});
   if(capability)return <AppShell><RealCapabilityState state={capability} tabs={path.startsWith('/resources/')?<ResourceTabs/>:undefined}/></AppShell>;
+  if(realAccessEnabled&&(path==='/search'||path==='/settings/policy'||path==='/resources/assets'||path==='/resources/dependencies'||resource?.kind==='assets'))return <AppShell><RealResourceGovernance key={location} mode={path==='/search'?'search':path==='/settings/policy'?'policies':path==='/resources/dependencies'?'dependencies':'assets'} id={resource?.id}/></AppShell>;
   if(realAccessEnabled&&path==='/security/users') return <AppShell><RealSecurityDirectories view="users"/></AppShell>;
   if(realAccessEnabled&&user) return <AppShell><RealSecurityDirectories view="user" id={user.id}/></AppShell>;
   if(realAccessEnabled&&path==='/security/organizations') return <AppShell><RealSecurityDirectories view="organizations"/></AppShell>;

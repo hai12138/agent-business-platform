@@ -1,5 +1,25 @@
 # Project Status
 
+## Current-local L07 resource governance — 2026-11-06
+
+**PASS_WITH_LIMITATIONS for current-local L07; whole plan IN_PROGRESS.** Authenticated global
+search, the 18-kind resource directory, exact-version direct/reverse/transitive references,
+policy aggregation and source audit are connected to current owning records and read authority.
+Browser-discovered Agent authority and normal rc2 publication projection gaps were fixed on the
+same path; source/role owner links and settings/resource tabs now reach the existing pages.
+
+Current-service browser checks passed for search/pagination, Agent r9's four dependencies,
+knowledge r3's eleven visible transitive dependents, bounded 390px impact dialog, audit records,
+failed-read recovery, stale-response isolation and applicant/denied visibility. Five actual pages
+have Human visual approval. API 37 and Web 73 targeted checks passed; the final link change also
+passed six overlapping Web checks, typecheck, lint and build. No new schema or model cost.
+Twenty protected paths and 21 runtime hashes match; original completed/r38 pending orders remain.
+
+This is a bounded read projection, not global lifecycle approval or full runtime/test-case lineage.
+Full suites remain L09; retained dependency findings, paused DSH and old S stay unchanged. See
+[L07](tasks/LOCAL-SYSTEM-L07-20261106.md) and [handoff](tasks/LOCAL-SYSTEM-AGENT-HANDOFF-20261105.md).
+Next ready: L08 release bridging/channels; no new phase is started by this handoff.
+
 ## Current-local L06 functional closeout — 2026-11-06
 
 **PASS_WITH_LIMITATIONS for current-local L06 functionality; whole plan IN_PROGRESS.**

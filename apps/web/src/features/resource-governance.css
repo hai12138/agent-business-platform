@@ -1,0 +1,12 @@
+.resource-governance-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(320px,1fr);gap:16px;align-items:start}
+.resource-directory-card,.resource-graph-card{min-width:0}
+.resource-governance-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.resource-governance-filters .field{min-width:120px;flex:1}
+.resource-directory-scroll{max-height:540px;overflow:auto}
+.resource-directory-footer,.resource-graph-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.resource-directory-footer{padding-top:16px}
+.resource-graph-list{max-height:400px;overflow:auto;overscroll-behavior:contain}
+.resource-reference,.resource-owner{display:block;overflow-wrap:anywhere;max-width:220px}
+.resource-graph-list .resource-note{margin-bottom:10px;padding:12px;background:var(--canvas,#f7f9fc);border-radius:8px}
+.resource-graph-list p{margin:6px 0}
+@media(max-width:850px){.resource-governance-grid{grid-template-columns:minmax(0,1fr)}.resource-directory-scroll{max-height:420px}.resource-graph-list{max-height:320px}.resource-governance-filters .field{min-width:130px}.resource-directory-scroll table{min-width:660px}}

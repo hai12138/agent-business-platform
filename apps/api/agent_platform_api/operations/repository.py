@@ -11,6 +11,17 @@ from .models import Observation, ObservationPage, ObservationQuery, decode_curso
 
 # The projection intentionally selects metadata, never raw payloads, prompts, contact data or keys.
 AUDIT_SQL = """
+SELECT id,'integration'::text source,(payload->>'occurred_at')::timestamptz occurred_at,
+ (payload->>'actor_id')::uuid actor_id,payload->>'operation' action,
+ 'data_source'::text resource_type,
+ (payload->>'source_id')::uuid resource_id,'recorded'::text outcome,payload->>'trace_id' trace_id,
+ NULL::uuid business_id,NULL::uuid instance_id,NULL::uuid command_id,NULL::uuid agent_id,
+ NULL::text error_code FROM platform_integration.outbox
+UNION ALL
+SELECT id,'capability',(payload->>'occurred_at')::timestamptz,
+ (payload->>'actor_id')::uuid,payload->>'operation','enterprise_capability',capability_id,
+ 'recorded',payload->>'trace_id',NULL,NULL,NULL,NULL,NULL FROM platform_capability.outbox
+UNION ALL
 SELECT id, 'access'::text source, timestamp occurred_at, subject_id actor_id, action,
  resource_type, resource_id, decision outcome, trace_id, NULL::uuid business_id,
  NULL::uuid instance_id, NULL::uuid command_id, NULL::uuid agent_id,

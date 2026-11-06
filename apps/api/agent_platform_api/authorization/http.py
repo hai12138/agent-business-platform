@@ -125,6 +125,7 @@ class AccessMiddleware:
             or is_directory_read(scope.get("method", ""), path)
             or path.startswith("/v1/release-center/")
             or path.startswith("/v1/operations/")
+            or path.startswith("/v1/resources/")
             or re.fullmatch(r"/v1/model-policies/[^/]+/revisions/[1-9][0-9]*/execution", path)
             or _maintenance_path(path)
             or re.fullmatch(
@@ -562,6 +563,11 @@ def _processing_control_path(path: str) -> bool:
 
 
 def _route(method: str, path: str, body: bytes) -> _Route:
+    if method == "GET" and (
+        path == "/v1/resources/catalog"
+        or re.fullmatch(r"/v1/resources/graph/[^/]+/[^/]+", path)
+    ):
+        return _Route(None)  # Authenticated; projection checks every resource before returning it.
     if (
         method == "GET"
         and path in ("/v1/operations/summary", "/v1/operations/audit", "/v1/operations/runtime")

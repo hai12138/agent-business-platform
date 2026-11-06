@@ -17,7 +17,7 @@ import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,i
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
-export function ModelSettingsNavigation({policy=false}:{policy?:boolean}){return <nav className="security-module-tabs" aria-label="模型设置"><Link className={!policy?'active':''} href="/settings/models">模型配置</Link><Link className={policy?'active':''} href="/settings/model-policy">平台模型策略</Link><Link href="/settings/models?view=gateway">网关状态</Link></nav>;}
+export function ModelSettingsNavigation({policy=false}:{policy?:boolean}){return <nav className="security-module-tabs" aria-label="模型设置"><Link className={!policy?'active':''} href="/settings/models">模型配置</Link><Link className={policy?'active':''} href="/settings/model-policy">平台模型策略</Link><Link href="/settings/policy">策略与授权</Link><Link href="/settings/models?view=gateway">网关状态</Link></nav>;}
 export function RealModelRegistry({id}:{id?:string}){
   const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
   return <RegistrySession key={generation} id={id} generation={generation}/>;

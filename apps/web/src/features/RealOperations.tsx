@@ -7,7 +7,7 @@ import { Link, useLocation } from '../ui/router';
 import './operations.css';
 const errorMessage=(error:unknown)=>userError(error instanceof Error?error.message:'读取失败');
 
-const sources:Record<string,string>={access:'权限判断',identity:'人员与组织',role:'角色',business:'业务设计',agent:'智能体',release:'发布',runtime:'流程事件',command:'当前命令',instance:'当前实例',task:'当前任务',invocation:'智能体调用',model:'模型调用'};
+const sources:Record<string,string>={integration:'数据源',capability:'企业能力',access:'权限判断',identity:'人员与组织',role:'角色',business:'业务设计',agent:'智能体',release:'发布',runtime:'流程事件',command:'当前命令',instance:'当前实例',task:'当前任务',invocation:'智能体调用',model:'模型调用'};
 const outcomes:Record<string,string>={allow:'允许',deny:'拒绝',recorded:'已记录',active:'有效',disabled:'已停用',passed:'完成',unknown:'待核实',blocked:'未完成',succeeded:'成功',failed:'失败',outcome_unknown:'待核实',pending:'待执行',dispatching:'执行中',completed:'已完成',cancelled:'已取消'};
 export function ObservationDetails({row}:{row:Observation}){
  const links=[row.business_id&&{id:row.business_id,href:'/businesses/'+row.business_id,label:'业务'},row.agent_id&&{id:row.agent_id,href:'/agents/'+row.agent_id,label:'智能体'},row.instance_id&&{id:row.instance_id,href:'/runtime/'+row.instance_id,label:'实例'}].filter(Boolean) as {id:string;href:string;label:string}[];

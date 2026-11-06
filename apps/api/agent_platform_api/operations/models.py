@@ -9,6 +9,8 @@ from pydantic import AwareDatetime, Field, model_validator
 from agent_platform_api.business.domain import Definition
 
 Source = Literal[
+    "integration",
+    "capability",
     "access",
     "identity",
     "role",
@@ -87,6 +89,8 @@ def decode_cursor(value: str) -> tuple[datetime, str, UUID]:
             raise ValueError()
         stamp = datetime.fromisoformat(parts[0])
         if stamp.tzinfo is None or parts[1] not in (
+            "integration",
+            "capability",
             "access",
             "identity",
             "role",
