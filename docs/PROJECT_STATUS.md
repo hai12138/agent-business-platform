@@ -1,5 +1,21 @@
 # Project Status
 
+## Current-local L08 workflow binding increment — 2026-11-06
+
+**PASS_WITH_LIMITATIONS for this increment; L08 IN_PROGRESS.** Trusted deploy/start services now
+bind a specific environment and resolve retained command/instance/deployment/version associations
+before dispatch and reconciliation. Authorization uses the target environment; a foreign worker
+cannot dispatch or reconcile the command, and queue polling continues with its own commands.
+
+Current manual received eight API files. A browser-created r26 deployment and applicant-started
+new instance passed through real Flowable; the new task remains assigned and unsubmitted. Original
+completed/r38 pending orders and 20 protected files remain unchanged; no schema, grant or model cost.
+102 targeted / 204 broader selected checks passed (overlap); 95 integration checks were excluded,
+and nine legacy destructive-fixture checks remain unverified after setup errors. Ruff/mypy and
+baseline/diff checks passed. The public API, SQL and full lifecycle still admit TEST only; synthetic
+PROD deploy/start contract coverage does not complete production bridging. Next: continue L08
+Agent/model/Task/environment composition and channel adapters. See [L08](tasks/LOCAL-SYSTEM-L08-20261106.md).
+
 ## Current-local L08 first checkpoint — 2026-11-06
 
 **L08 IN_PROGRESS.** Current release routing now opens ordinary Web/H5 Conversations through the

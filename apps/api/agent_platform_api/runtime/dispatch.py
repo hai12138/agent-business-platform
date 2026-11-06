@@ -5,8 +5,9 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .admission import DispatchAdmissionPort, PluginRuntimeAdmission, require_admission
 from .authorization import RuntimeAuthorization
-from .domain import CommandReceipt
+from .domain import CommandReceipt, RuntimeConflict
 from .engine import WorkflowEnginePort
+from .environment import WorkflowEnvironment, WorkflowExecutionBinding
 from .repository import RuntimeRepository
 
 
@@ -25,10 +26,12 @@ class RuntimeDispatcher:
         *,
         admission: DispatchAdmissionPort | None = None,
         plugin_admission: PluginRuntimeAdmission | None = None,
+        environment: WorkflowEnvironment = "TEST",
     ) -> None:
         self.repository, self.engine, self.authorization = repository, engine, authorization
         self.admission = admission
         self.plugin_admission = plugin_admission
+        self.binding = WorkflowExecutionBinding(environment)
         self._after_id: UUID | None = None
 
     def dispatch(self, command_id: UUID) -> CommandReceipt:
@@ -37,6 +40,7 @@ class RuntimeDispatcher:
             receipt = self.repository.receipt(command_id)
             if receipt.kind == "task" or receipt.state != "pending":
                 return receipt
+            self.binding.command(receipt, self.repository)
             try:
                 self._authorize(receipt)
             except AccessDeniedError:
@@ -80,14 +84,23 @@ class RuntimeDispatcher:
     def run_once(self) -> tuple[CommandReceipt, ...]:
         self.repository.require_dispatch_boundary()
         commands = self.repository.pending_commands(after_id=self._after_id)
-        result = tuple(
-            self.dispatch(command.id) if command.state == "pending" else self.reconcile(command.id)
-            for command in commands
-        )
+        result: list[CommandReceipt] = []
+        for command in commands:
+            try:
+                result.append(
+                    self.dispatch(command.id)
+                    if command.state == "pending"
+                    else self.reconcile(command.id)
+                )
+            except RuntimeConflict as error:
+                if str(error) != "workflow_environment_mismatch":
+                    raise
+                # Another environment's worker owns this command; retain it untouched.
         self._after_id = commands[-1].id if len(commands) == 100 else None
-        return result
+        return tuple(result)
 
     def _authorize(self, receipt: CommandReceipt) -> None:
+        deployment = self.binding.command(receipt, self.repository)
         require_admission(self.repository.admission(receipt.id), receipt, self.admission)
         version = self.repository.version(receipt.business_id, receipt.version_id)
         if version.blueprint.schema_version == "5":
@@ -106,7 +119,10 @@ class RuntimeDispatcher:
                 raise AccessDeniedError() from error
         subject = Subject(receipt.actor_id, SubjectKind.HUMAN)
         if receipt.kind == "deploy":
-            self.authorization.require_deployment(subject, receipt.business_id, receipt.trace_id)
+            self.authorization.require_deployment(
+                subject, deployment.business_id, receipt.trace_id,
+                environment=deployment.environment,
+            )
         else:
             instance = self.repository.instance(receipt.target_id)
             self.authorization.require_start(
@@ -120,6 +136,7 @@ class RuntimeDispatcher:
             receipt = self.repository.receipt(command_id)
             if receipt.kind == "task" or receipt.state not in ("dispatching", "outcome_unknown"):
                 return receipt
+            self.binding.command(receipt, self.repository)
             if receipt.kind == "start":
                 instance = self.repository.instance(receipt.target_id)
                 observed = self.engine.find_instances(

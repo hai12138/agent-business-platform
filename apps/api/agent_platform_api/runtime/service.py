@@ -19,6 +19,7 @@ from .domain import (
     RuntimeValidationError,
     WorkflowDeployment,
 )
+from .environment import WorkflowEnvironment, WorkflowExecutionBinding
 from .fields import start_required_ids, validate_fields
 from .repository import RuntimeRepository
 
@@ -33,9 +34,11 @@ class RuntimeService:
         *,
         plugin_qualification: PluginQualificationPort | None = None,
         plugin_admission: PluginRuntimeAdmission | None = None,
+        environment: WorkflowEnvironment = "TEST",
     ) -> None:
         self.repository, self.versions = repository, versions
         self.plugin_qualification, self.plugin_admission = plugin_qualification, plugin_admission
+        self.binding = WorkflowExecutionBinding(environment)
 
     def deploy(
         self, business_id: UUID, version_id: UUID, *, actor_id: UUID, key: str, trace_id: UUID
@@ -47,7 +50,7 @@ class RuntimeService:
                 "kind": "deploy",
                 "business": str(business_id),
                 "version": str(version_id),
-                "environment": "TEST",
+                "environment": self.binding.environment,
             }
         )
         with self.repository.transaction():
@@ -70,6 +73,7 @@ class RuntimeService:
                 id=deployment_id,
                 business_id=business_id,
                 version_id=version_id,
+                environment=self.binding.environment,
                 snapshot_hash=version.integrity_hash,
                 artifact_hash=hashlib.sha256(compiled.xml.encode()).hexdigest(),
                 process_key=compiled.process_key,
@@ -149,7 +153,12 @@ class RuntimeService:
         request_hash = snapshot_hash({"kind": "start", "request": request.model_dump(mode="json")})
         with self.repository.transaction():
             deployment = self.repository.deployment(request.deployment_id)
+            self.binding.require_deployment(deployment)
             version = self.versions.version(deployment.business_id, deployment.version_id)
+            if deployment.id != request.deployment_id or (
+                version.integrity_hash != deployment.snapshot_hash
+            ):
+                raise RuntimeConflict("workflow_snapshot_mismatch")
             if version.blueprint.schema_version == "5":
                 if self.plugin_admission is None:
                     raise RuntimeConflict("plugin_runtime_activation_required")

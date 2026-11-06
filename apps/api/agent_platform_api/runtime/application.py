@@ -27,7 +27,9 @@ class RuntimeApplication:
 
     def deploy(self, business_id: UUID, version_id: UUID, key: str) -> CommandReceipt:
         subject, trace = self.access.current_subject(), uuid4()
-        self.authorization.require_deployment(subject, business_id, trace)
+        self.authorization.require_deployment(
+            subject, business_id, trace, environment=self.service.binding.environment
+        )
         return self.service.deploy(
             business_id, version_id, actor_id=subject.id, key=key, trace_id=trace
         )
@@ -42,7 +44,10 @@ class RuntimeApplication:
                 raise AccessDeniedError()
             return self.tasks.receipt(command_id, subject=subject, trace_id=uuid4())
         if receipt.kind == "deploy":
-            self.authorization.require_deployment(subject, receipt.business_id, uuid4())
+            deployment = self.service.binding.command(receipt, self.service.repository)
+            self.authorization.require_deployment(
+                subject, deployment.business_id, uuid4(), environment=deployment.environment
+            )
         else:
             self.authorization.require_instance_read(
                 subject, self.service.repository.instance(receipt.target_id), uuid4()
@@ -52,6 +57,7 @@ class RuntimeApplication:
     def start(self, request: BusinessStart) -> CommandReceipt:
         subject, trace = self.access.current_subject(), uuid4()
         deployment = self.service.repository.deployment(request.deployment_id)
+        self.service.binding.require_deployment(deployment)
         self.authorization.require_start(subject, deployment, trace)
         return self.service.start(request, actor_id=subject.id, trace_id=trace)
 
@@ -62,7 +68,9 @@ class RuntimeApplication:
 
     def deployment(self, deployment_id: UUID) -> WorkflowDeployment:
         deployment = self.service.repository.deployment(deployment_id)
+        self.service.binding.require_deployment(deployment)
         self.authorization.require_deployment(
-            self.access.current_subject(), deployment.business_id, uuid4()
+            self.access.current_subject(), deployment.business_id, uuid4(),
+            environment=deployment.environment,
         )
         return deployment

@@ -23,7 +23,7 @@ class WorkflowDeployment(Definition):
     id: UUID
     business_id: UUID
     version_id: UUID
-    environment: Literal["TEST"] = "TEST"
+    environment: Literal["TEST", "PROD"] = "TEST"
     snapshot_hash: str
     artifact_hash: str
     process_key: str

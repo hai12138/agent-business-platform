@@ -14,6 +14,7 @@ from agent_platform_api.authorization.repository import AccessRepository, Princi
 from agent_platform_api.authorization.service import AuthorizationService
 
 from .domain import BusinessInstance, WorkflowDeployment
+from .environment import WorkflowEnvironment
 
 
 class RuntimeAuthorization:
@@ -62,7 +63,10 @@ class RuntimeAuthorization:
             self.repository.append_audit(decision)
             return decision
 
-    def require_deployment(self, subject: Subject, business_id: UUID, trace_id: UUID) -> None:
+    def require_deployment(
+        self, subject: Subject, business_id: UUID, trace_id: UUID,
+        *, environment: WorkflowEnvironment = "TEST",
+    ) -> None:
         with self.repository.transaction():
             snapshot = self.repository.policy_snapshot()
             if not snapshot.initialized or subject.kind is not SubjectKind.HUMAN:
@@ -74,7 +78,7 @@ class RuntimeAuthorization:
                     "workflow_deployment",
                     PermissionDomain.PLATFORM,
                     business_id,
-                    environment="TEST",
+                    environment=environment,
                 ),
             )
             decision = self.authorization.authorize(
@@ -98,7 +102,7 @@ class RuntimeAuthorization:
                     "business_resource",
                     PermissionDomain.BUSINESS,
                     deployment.id,
-                    environment="TEST",
+                    environment=deployment.environment,
                     business_id=deployment.business_id,
                     business_version_id=deployment.version_id,
                     owner=subject,

@@ -85,6 +85,30 @@ against graph edges and not forwarded as executable configuration.
 - Accepted deployment compilation must reject unknown executable extensions/scripts/expressions,
   unsupported capability execution and ambiguous paths. The original Frozen XML is never mutated.
 
+## L08 workflow environment binding foundation
+
+The approved current-local completion plan extends the trusted deploy/start implementation with
+an explicit `WorkflowExecutionBinding` (`TEST` or `PROD`, default `TEST`). This is operator
+composition, never a caller-supplied engine selector. Deployment fingerprints include the selected
+environment; the same Frozen version retains its hash while different environments have separate
+Deployment IDs, process keys, command identities and engine associations. An actor/key cannot be
+reused across environments with different semantics.
+
+Start enqueue, deployment receipt/read authority, deploy/start dispatch (including the final
+pre-effect check), and read-only reconciliation resolve the stored deployment. Command Business/
+version/target, instance applicant/definition/deployment and immutable snapshot must agree.
+Environment mismatch performs no engine call and does not retarget or fail another worker's
+command. Queue polling skips foreign-environment commands without starving its own commands.
+Deploy/start authorization uses that exact target environment; a TEST grant cannot authorize PROD.
+Unknown outcomes retain their original command and permit only exact read-only reconciliation.
+
+This increment does **not** activate a PROD runtime: current HTTP deployment DTOs, retained SQL
+constraint, authenticated lifecycle composition, Agent/model/publication/Task/adapter graph and
+release preflight remain TEST-only. The installed lifecycle also rejects a differently bound
+RuntimeService before engine startup. PROD deploy/start examples use memory persistence and a
+synthetic engine in contract tests only. No schema, permission or historical snapshot changes are
+part of this increment. Complete environment promotion remains L08 work, not an achieved claim.
+
 ## Approved lifecycle configuration
 
 The full state matrix is [CR-S3-002 A](../docs/tasks/CR-S3-002-human-task-lifecycle.md).

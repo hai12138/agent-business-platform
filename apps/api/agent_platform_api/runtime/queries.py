@@ -121,7 +121,8 @@ class RuntimeQueries:
                 except AccessDeniedError:
                     try:
                         self.human.authorization.require_deployment(
-                            subject, deployment.business_id, uuid4()
+                            subject, deployment.business_id, uuid4(),
+                            environment=deployment.environment,
                         )
                     except AccessDeniedError:
                         continue
