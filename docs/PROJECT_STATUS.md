@@ -11,6 +11,9 @@ across reloads and uses GET recovery. A browser-discovered late directory respon
 API 24 / Web 137 targeted checks, scoped lint/mypy, full Web types/build and baseline checks passed.
 Current-service Web lost-response recovery added one original Conversation only; H5 still resolves
 r6 and Web r9. No model calls, schema or grants were added; protected files and retained orders remain.
+The user accepted both recovery-notice screenshots on 2026-11-06: desktop pending and 390px
+original-request-not-found, including copy, layout and the recovery action. This documentation-only
+update retains product checkpoint `5c2ce76`; baseline/diff checks passed without rerunning product tests.
 This is the first L08 increment, not completion of the full environment bridge or external adapters.
 Next: complete environment execution binding, API channel and WeCom/Feishu local protocol replay.
 See [L08](tasks/LOCAL-SYSTEM-L08-20261106.md); unified full regression remains L09.
