@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -52,6 +52,7 @@ class AccessRepository(Protocol):
     def trust_configuration(self) -> tuple[str, str | None]: ...
     def policy_snapshot(self) -> PolicySnapshot: ...
     def append_audit(self, decision: AuthorizationDecision) -> None: ...
+    def append_audits(self, decisions: Sequence[AuthorizationDecision]) -> None: ...
     def replace_role_policies(
         self,
         domain: PermissionDomain,

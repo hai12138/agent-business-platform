@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -77,6 +77,34 @@ class PostgresAccessRepository:
                     decision.trace_id,
                     decision.timestamp,
                 ),
+            )
+
+    def append_audits(self, decisions: Sequence[AuthorizationDecision]) -> None:
+        if not decisions:
+            return
+        rows = [
+            (
+                decision.subject_id,
+                decision.subject_type.value,
+                decision.action,
+                decision.resource_type,
+                decision.resource_id,
+                decision.decision.value,
+                decision.decision_code,
+                decision.policy_version,
+                decision.trace_id,
+                decision.timestamp,
+            )
+            for decision in decisions
+        ]
+        placeholders = ", ".join(["(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"] * len(rows))
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_access.decision_audit "
+                "(subject_id, subject_type, action, resource_type, resource_id, decision, "
+                "decision_code, policy_version, trace_id, timestamp) "
+                f"VALUES {placeholders}",
+                [value for row in rows for value in row],
             )
 
     def list_audits(self) -> tuple[AuthorizationDecision, ...]:

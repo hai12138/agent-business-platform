@@ -65,16 +65,33 @@ function policies(value:unknown,kind:RoleKind,roleId:string):RolePolicies{const 
 /** Typed public HTTP seam. A denied or expired real request can never become Mock success. */
 export class AccessService {
   constructor(private base='/api',private transport:typeof fetch=(input,init)=>fetch(input,init),readonly token:MemoryAccessToken=accessToken){}
+  private inFlightRequests=new Map<string,Promise<unknown>>();
   async request(path:string,method='GET',body?:unknown):Promise<unknown>{
     const available=this.token.checkAvailability(),bearer=this.token.read(),credential=this.token.credentialSnapshot(),epoch=this.token.availabilitySnapshot();
     if(!available||!bearer)throw new DataError('permission','会话已过期，请重新登录');
+    const dedupable=method==='GET'&&body===undefined;
+    let result:unknown;
+    if(dedupable){
+      const key=JSON.stringify([method,this.base+'/v1/access'+path,credential,epoch,this.token.sessionSnapshot()]);
+      let shared=this.inFlightRequests.get(key);
+      if(shared===undefined){
+        shared=this.perform(path,method,undefined,bearer,credential);
+        this.inFlightRequests.set(key,shared);
+        const clear=()=>{if(this.inFlightRequests.get(key)===shared)this.inFlightRequests.delete(key);};
+        void shared.then(clear,clear);
+      }
+      result=await shared;
+    }else{
+      result=await this.perform(path,method,body,bearer,credential);
+    }
+    if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
+    return dedupable?structuredClone(result):result;
+  }
+  private async perform(path:string,method:string,body:unknown,bearer:string,credential:number):Promise<unknown>{
     let response:Response;
     try{response=await this.transport(this.base+'/v1/access'+path,{method,credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});}catch{throw new DataError('network','权限服务连接失败，请稍后重试');}
     if(!response.ok){if(response.status===401&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new DataError(response.status===401||response.status===403?'permission':response.status===409?'conflict':response.status===404?'not_found':'validation',response.status===401?'会话已过期，请重新登录':response.status===403?'当前主体无权执行此操作':'权限服务请求失败（'+response.status+'）');}
-    let result:unknown;
-    try{result=response.status===204?undefined:await response.json();}catch{throw new DataError('validation','权限服务响应无效');}
-    if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
-    return result;
+    try{return response.status===204?undefined:await response.json();}catch{throw new DataError('validation','权限服务响应无效');}
   }
   async session():Promise<AccessSession>{return session(await this.request('/session'));}
   /** Candidate verification never publishes a credential or changes the current session. */

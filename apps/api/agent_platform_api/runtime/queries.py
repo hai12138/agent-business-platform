@@ -5,7 +5,9 @@ from uuid import UUID, uuid4
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Blueprint
+from agent_platform_api.business.version import BusinessVersion
 
+from .decision_batch import runtime_decision_batch
 from .diagnostics import RuntimeDiagnosticRepository
 from .domain import BusinessInstance, FieldValue, RuntimeConflict, WorkflowDeployment
 from .event_order import causal_order
@@ -65,45 +67,59 @@ class RuntimeQueries:
     ) -> TaskPage:
         with self.human.tasks.transaction():
             self.require_human(subject)
-            rows = self.human.tasks.list_tasks(
-                business_id=business_id, instance_id=instance_id, after_id=after_id
-            )
-            visible: list[HumanTask] = []
-            for task in rows:
-                try:
-                    visible.append(self.actions.read(task.id, subject=subject, trace_id=uuid4()))
-                except AccessDeniedError:
-                    continue
-                except RuntimeConflict as error:
-                    if str(error) != "workflow_environment_mismatch":
-                        raise
-            return TaskPage(
-                items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
-            )
+            with runtime_decision_batch(self.human.authorization.repository):
+                rows = self.human.tasks.list_tasks(
+                    business_id=business_id, instance_id=instance_id, after_id=after_id
+                )
+                visible: list[HumanTask] = []
+                for task in rows:
+                    try:
+                        visible.append(
+                            self.actions.read(task.id, subject=subject, trace_id=uuid4())
+                        )
+                    except AccessDeniedError:
+                        continue
+                    except RuntimeConflict as error:
+                        if str(error) != "workflow_environment_mismatch":
+                            raise
+                return TaskPage(
+                    items=tuple(visible),
+                    next_cursor=rows[-1].id if len(rows) == 100 else None,
+                )
 
     def instances(
         self, subject: Subject, *, business_id: UUID | None = None, after_id: UUID | None = None
     ) -> InstancePage:
         with self.human.runtime.transaction():
             self.require_human(subject)
-            rows = self.human.runtime.list_instances(business_id=business_id, after_id=after_id)
-            visible: list[RuntimeSummary] = []
-            for instance in rows:
-                try:
-                    self.human.authorization.require_instance_read(subject, instance, uuid4())
-                except AccessDeniedError:
-                    continue
-                except RuntimeConflict as error:
-                    if str(error) != "workflow_environment_mismatch":
-                        raise
-                    continue
-                blueprint = self.human.versions.version(
-                    instance.business_id, instance.version_id
-                ).blueprint
-                visible.append(self.summary(instance, blueprint))
-            return InstancePage(
-                items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
-            )
+            with runtime_decision_batch(self.human.authorization.repository):
+                rows = self.human.runtime.list_instances(
+                    business_id=business_id, after_id=after_id
+                )
+                versions: dict[tuple[UUID, UUID], BusinessVersion] = {}
+                visible: list[RuntimeSummary] = []
+                for instance in rows:
+                    try:
+                        self.human.authorization.require_instance_read(
+                            subject, instance, uuid4()
+                        )
+                    except AccessDeniedError:
+                        continue
+                    except RuntimeConflict as error:
+                        if str(error) != "workflow_environment_mismatch":
+                            raise
+                        continue
+                    version_key = (instance.business_id, instance.version_id)
+                    if version_key not in versions:
+                        versions[version_key] = self.human.versions.version(
+                            *version_key
+                        )
+                    blueprint = versions[version_key].blueprint
+                    visible.append(self.summary(instance, blueprint))
+                return InstancePage(
+                    items=tuple(visible),
+                    next_cursor=rows[-1].id if len(rows) == 100 else None,
+                )
 
     def deployment_option(self, deployment: WorkflowDeployment) -> DeploymentOption:
         version = self.human.versions.version(deployment.business_id, deployment.version_id)
@@ -120,27 +136,31 @@ class RuntimeQueries:
     ) -> DeploymentPage:
         with self.human.runtime.transaction():
             self.require_human(subject)
-            rows = self.human.runtime.list_deployments(business_id=business_id, after_id=after_id)
-            visible: list[DeploymentOption] = []
-            for deployment in rows:
-                if deployment.environment != self.human.binding.environment:
-                    continue
-                try:
-                    self.human.authorization.require_start(subject, deployment, uuid4())
-                except AccessDeniedError:
-                    try:
-                        self.human.authorization.require_deployment(
-                            subject,
-                            deployment.business_id,
-                            uuid4(),
-                            environment=deployment.environment,
-                        )
-                    except AccessDeniedError:
+            with runtime_decision_batch(self.human.authorization.repository):
+                rows = self.human.runtime.list_deployments(
+                    business_id=business_id, after_id=after_id
+                )
+                visible: list[DeploymentOption] = []
+                for deployment in rows:
+                    if deployment.environment != self.human.binding.environment:
                         continue
-                visible.append(self.deployment_option(deployment))
-            return DeploymentPage(
-                items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
-            )
+                    try:
+                        self.human.authorization.require_start(subject, deployment, uuid4())
+                    except AccessDeniedError:
+                        try:
+                            self.human.authorization.require_deployment(
+                                subject,
+                                deployment.business_id,
+                                uuid4(),
+                                environment=deployment.environment,
+                            )
+                        except AccessDeniedError:
+                            continue
+                    visible.append(self.deployment_option(deployment))
+                return DeploymentPage(
+                    items=tuple(visible),
+                    next_cursor=rows[-1].id if len(rows) == 100 else None,
+                )
 
     def start_interaction(self, deployment_id: UUID, subject: Subject) -> StartInteraction:
         with self.human.runtime.transaction():

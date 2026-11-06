@@ -6,7 +6,7 @@ import asyncio
 import importlib
 import json
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -263,6 +263,9 @@ class MemoryRepository:
 
     def append_audit(self, decision: AuthorizationDecision) -> None:
         self.audits.append(decision)
+
+    def append_audits(self, decisions: Sequence[AuthorizationDecision]) -> None:
+        self.audits.extend(decisions)
 
 
 class MemoryDirectory:

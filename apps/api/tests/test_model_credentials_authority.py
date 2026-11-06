@@ -69,7 +69,8 @@ def fixture() -> tuple[PlatformCredentialAuthority, SimpleNamespace, Engine, Sub
         AccessApplication,
         SimpleNamespace(
             repository=SimpleNamespace(
-                policy_snapshot=lambda: state, append_audit=state.audits.append
+                policy_snapshot=lambda: state, append_audit=state.audits.append,
+                append_audits=state.audits.extend
             ),
             directory=SimpleNamespace(principal=lambda _subject: state.principal),
             authorization=AuthorizationService(engine),

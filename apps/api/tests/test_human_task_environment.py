@@ -1,6 +1,5 @@
 """Real authorization/services; memory persistence and engine, never live PROD."""
 
-from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -8,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from fake_platform_transaction import fake_platform_transaction
 from test_runtime_blueprint_contract import runtime_blueprint_payload
 from test_runtime_task_effects import Record, Result, TaskEngine
 from test_workflow_environment_binding import graph
@@ -39,7 +39,7 @@ class TaskStore:
         self.commands: dict[Any, Any] = {}
 
     def transaction(self) -> Any:
-        return nullcontext()
+        return fake_platform_transaction()
 
     def task(self, identifier: Any) -> Any:
         return self.tasks[identifier]

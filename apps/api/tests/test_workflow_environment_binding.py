@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from business_fixtures import structurally_ready_blueprint
+from fake_platform_transaction import fake_platform_transaction
 from test_runtime_dispatch import ExternalEngine
 
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
@@ -62,7 +63,7 @@ class MemoryStore:
         self.transitions: list[str] = []
 
     def transaction(self) -> Any:
-        return nullcontext()
+        return fake_platform_transaction()
 
     def require_dispatch_boundary(self) -> None:
         pass
@@ -164,6 +165,7 @@ def graph(environment: WorkflowEnvironment = "TEST") -> Any:
         transaction=nullcontext,
         policy_snapshot=lambda: PolicySnapshot(1, policies, True),
         append_audit=audits.append,
+        append_audits=audits.extend,
     )
     directory: Any = SimpleNamespace(
         principal=lambda actor: PrincipalFacts(

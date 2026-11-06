@@ -16,6 +16,7 @@ from agent_platform_api.business.domain import (
 from agent_platform_api.business.version import snapshot_hash
 
 from .assignment import in_human_scope
+from .decision_batch import active_batch
 from .domain import (
     BusinessInstance,
     CommandReceipt,
@@ -94,8 +95,18 @@ class TaskActionService:
     def read(self, task_id: UUID, *, subject: Subject, trace_id: UUID) -> HumanTask:
         with self.commands.transaction():
             task = self.human.tasks.task(task_id)
-            instance = self.human.runtime.instance(task.instance_id)
-            self.human.binding.instance(instance, self.human.runtime)
+            batch = active_batch()
+            if batch is not None and task.instance_id in batch.instances:
+                instance = batch.instances[task.instance_id]
+            else:
+                instance = self.human.runtime.instance(task.instance_id)
+                if batch is not None:
+                    batch.instances[task.instance_id] = instance
+            binding_key = (instance.id, instance.deployment_id)
+            if batch is None or binding_key not in batch.deployments:
+                deployment = self.human.binding.instance(instance, self.human.runtime)
+                if batch is not None:
+                    batch.deployments[binding_key] = deployment
             original = next(
                 (
                     p.user_id

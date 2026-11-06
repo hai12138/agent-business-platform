@@ -4,7 +4,7 @@ Authorization, credential storage and domain/application services are the actual
 implementations. No _current override, success-authority stub, database or real secret.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -397,6 +397,9 @@ class MemoryAccessRepository:
 
     def append_audit(self, decision: AuthorizationDecision) -> None:
         self.audits.append(decision)
+
+    def append_audits(self, decisions: Sequence[AuthorizationDecision]) -> None:
+        self.audits.extend(decisions)
 
     def revoke_all(self) -> None:
         self.policies = ()

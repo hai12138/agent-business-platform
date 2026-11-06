@@ -20,6 +20,16 @@ async function denialReason(response:Response,path:string):Promise<HttpReasonCod
   try{return await Promise.race([read(),new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),200);})]);}
   finally{if(timer)clearTimeout(timer);void reader.cancel().catch(()=>undefined);}
 }
+/** A caller's own abort rejects only that caller; the shared request continues. */
+function raceCallerAbort<T>(pending:Promise<T>,signal:AbortSignal|undefined):Promise<T>{
+  if(signal===undefined)return pending;
+  if(signal.aborted)return Promise.reject(new DataError('network','连接失败，请检查服务后重试'));
+  return new Promise<T>((resolve,reject)=>{
+    const onAbort=()=>reject(new DataError('network','连接失败，请检查服务后重试'));
+    signal.addEventListener('abort',onAbort,{once:true});
+    void pending.then(value=>{signal.removeEventListener('abort',onAbort);resolve(value);},reason=>{signal.removeEventListener('abort',onAbort);reject(reason);});
+  });
+}
 export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
@@ -27,6 +37,7 @@ export class HttpRepository implements Repository {
   readonly businesses=new BusinessModelingRepository(this);
   readonly integrations=new IntegrationRepository(this);
   constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init),private token:MemoryAccessToken=accessToken) {}
+  private inFlightGets=new Map<string,Promise<unknown>>();
   async request(path: string, method = 'GET', body?: unknown, responseType: 'json'|'blob' = 'json', signal?: AbortSignal): Promise<unknown> {
     return this.exchange(path,method,body===undefined?undefined:JSON.stringify(body),responseType,signal);
   }
@@ -36,16 +47,33 @@ export class HttpRepository implements Repository {
     return this.exchange('/capability-tests/'+runId+'/event','POST',body,'json',undefined,{'X-Event-Timestamp':timestamp,'X-Event-Signature':signature});
   }
   private async exchange(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal?:AbortSignal,eventHeaders?:{'X-Event-Timestamp':string;'X-Event-Signature':string}):Promise<unknown>{
-    let response: Response;
     if(!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
     const bearer=this.token.read(),credential=this.token.credentialSnapshot(),epoch=this.token.availabilitySnapshot();
     if(!bearer&&!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
-    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) }); }
+    const dedupable=method==='GET'&&body===undefined&&responseType==='json'&&eventHeaders===undefined;
+    let result:unknown;
+    if(dedupable){
+      const key=JSON.stringify([method,this.base+'/v1'+path,credential,epoch,this.token.sessionSnapshot()]);
+      let shared=this.inFlightGets.get(key);
+      if(shared===undefined){
+        shared=this.perform(path,method,body,responseType,AbortSignal.timeout(15000),eventHeaders,bearer,credential);
+        this.inFlightGets.set(key,shared);
+        const clear=()=>{if(this.inFlightGets.get(key)===shared)this.inFlightGets.delete(key);};
+        void shared.then(clear,clear);
+      }
+      result=await raceCallerAbort(shared,signal);
+    }else{
+      result=await this.perform(path,method,body,responseType,signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000),eventHeaders,bearer,credential);
+    }
+    if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
+    return dedupable?structuredClone(result):result;
+  }
+  private async perform(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal:AbortSignal,eventHeaders:undefined|{'X-Event-Timestamp':string;'X-Event-Signature':string},bearer:string,credential:number):Promise<unknown>{
+    let response: Response;
+    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
     if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',await denialReason(response,path));}
-    const result=response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();
-    if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
-    return result;
+    return response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();
   }
   async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}
   async list(module: Module): Promise<RecordModel[]> { if(module==='data-sources'||module==='capabilities')return this.integrations.list(module); if(module==='businesses')return this.businesses.list(); if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', '此页面尚未接入真实数据，请使用已开放的业务或资源入口。'); }

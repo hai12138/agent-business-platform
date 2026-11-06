@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -85,6 +85,9 @@ class MemoryStore:
 
     def append_audit(self, decision: AuthorizationDecision) -> None:
         self.audits.append(decision)
+
+    def append_audits(self, decisions: Sequence[AuthorizationDecision]) -> None:
+        self.audits.extend(decisions)
 
     def replace_role_policies(
         self,
