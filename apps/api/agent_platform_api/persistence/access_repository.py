@@ -145,7 +145,7 @@ class PostgresAccessRepository:
             or "\x00" in trusted_issuer
         ):
             raise ValueError("explicit trusted issuer required")
-        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+        with platform_connection(self._dsn, exclusive=True, row_factory=dict_row) as connection:
             state = connection.execute("SELECT * FROM platform_access.state FOR UPDATE").fetchone()
             if state is None or state["initialized"]:
                 raise ValueError("access control already initialized or unavailable")
@@ -251,7 +251,7 @@ class PostgresAccessRepository:
         if len({p.id for p in policies}) != len(policies):
             raise ValueError("duplicate policy ID")
         try:
-            with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            with platform_connection(self._dsn, exclusive=True, row_factory=dict_row) as connection:
                 state = connection.execute(
                     "SELECT * FROM platform_access.state FOR UPDATE"
                 ).fetchone()

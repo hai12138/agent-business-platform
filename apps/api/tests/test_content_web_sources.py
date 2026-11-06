@@ -108,7 +108,7 @@ def test_transport_single_get_without_credentials_subresources_or_redirects(tran
 def test_readonly_capture_can_use_the_authenticated_request_transaction(transport):
     from agent_platform_api.persistence.connection import _active
 
-    token = _active.set(("synthetic-authenticated-request", Mock()))
+    token = _active.set(("synthetic-authenticated-request", Mock(), "exclusive"))
     try:
         assert transport.service.fetch("http://localhost:19443/page", 100)
     finally:

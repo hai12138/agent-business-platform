@@ -49,7 +49,7 @@ class InstallationAdminRepository:
     ) -> UUID:
         with (
             event_context(actor_id=actor, actor_kind="human", trace_id=trace),
-            platform_connection(self.dsn) as c,
+            platform_connection(self.dsn, exclusive=True) as c,
         ):
             access = PostgresAccessRepository(self.dsn)
             if access.trust_configuration() != (environment, issuer):
@@ -168,7 +168,7 @@ class InstallationAdminRepository:
         return self.reserve(setup.issuer, setup.environment)
 
     def complete(self, setup: AdminSetup) -> AdminSetup:
-        with platform_connection(self.dsn):
+        with platform_connection(self.dsn, exclusive=True):
             current = self.reserve(setup.issuer, setup.environment)
             if current.stage == "complete":
                 assert current.platform_user_id

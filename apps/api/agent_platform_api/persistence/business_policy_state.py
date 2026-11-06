@@ -33,7 +33,9 @@ class PostgresBusinessPolicyState:
         operation: Literal["enable", "disable"] = "enable" if enabled else "disable"
         digest = command.digest(operation, policy_id)
         try:
-            with platform_connection(self._dsn, row_factory=dict_row) as c, c.transaction():
+            with platform_connection(
+                self._dsn, row_factory=dict_row, exclusive=True
+            ) as c, c.transaction():
                 # Require the existing shared latch, including on incomplete installations.
                 latch = c.execute(
                     "SELECT singleton FROM platform_access.state FOR UPDATE").fetchone()

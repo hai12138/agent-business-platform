@@ -126,7 +126,7 @@ class PostgresSecurityMaintenanceRepository:
         revision(expected_revision, initial=True)
         profile = profile.validated()
         try:
-            with platform_connection(self._dsn) as connection:
+            with platform_connection(self._dsn, exclusive=True) as connection:
                 human = connection.execute(
                     "SELECT status FROM platform_identity.platform_users WHERE id = %s FOR UPDATE",
                     (user_id,),

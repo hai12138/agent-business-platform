@@ -27,7 +27,7 @@ class PostgresIdentityRepository:
 
     def add_provider(self, provider: IdentityProvider) -> IdentityProvider:
         try:
-            with platform_connection(self._dsn) as connection:
+            with platform_connection(self._dsn, exclusive=True) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_identity.identity_providers
@@ -48,7 +48,7 @@ class PostgresIdentityRepository:
         return provider
 
     def add_platform_user(self, user: PlatformUser) -> PlatformUser:
-        with platform_connection(self._dsn) as connection:
+        with platform_connection(self._dsn, exclusive=True) as connection:
             connection.execute(
                 """
                 INSERT INTO platform_identity.platform_users
@@ -79,7 +79,7 @@ class PostgresIdentityRepository:
         )
 
     def update_platform_user(self, user: PlatformUser) -> PlatformUser:
-        with platform_connection(self._dsn) as connection:
+        with platform_connection(self._dsn, exclusive=True) as connection:
             result = connection.execute(
                 """
                 UPDATE platform_identity.platform_users
@@ -170,7 +170,7 @@ class PostgresIdentityRepository:
 
     def add_binding(self, binding: IdentityBinding) -> IdentityBinding:
         try:
-            with platform_connection(self._dsn) as connection:
+            with platform_connection(self._dsn, exclusive=True) as connection:
                 connection.execute(
                     """
                     INSERT INTO platform_identity.identity_bindings
@@ -231,7 +231,7 @@ class PostgresIdentityRepository:
         )
 
     def update_binding(self, binding: IdentityBinding) -> IdentityBinding:
-        with platform_connection(self._dsn) as connection:
+        with platform_connection(self._dsn, exclusive=True) as connection:
             result = connection.execute(
                 """
                 UPDATE platform_identity.identity_bindings

@@ -1,18 +1,25 @@
 import math
+import threading
 import time
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
+from psycopg.pq import TransactionStatus
 from psycopg.rows import RowFactory, tuple_row
 
 from agent_platform_api.authorization.errors import LastAdministratorError
 from agent_platform_api.events.context import current_event_context
 
-_active: ContextVar[tuple[str, psycopg.Connection[Any]] | None] = ContextVar(
+_LatchMode = Literal["share", "exclusive"]
+
+_active: ContextVar[tuple[str, psycopg.Connection[Any], _LatchMode] | None] = ContextVar(
     "platform_transaction", default=None
+)
+_latch_mode: ContextVar[_LatchMode] = ContextVar(
+    "platform_security_latch_mode", default="exclusive"
 )
 _database_deadline: ContextVar[float | None] = ContextVar(
     "platform_database_deadline", default=None
@@ -20,6 +27,11 @@ _database_deadline: ContextVar[float | None] = ContextVar(
 _active_database_limit: ContextVar[tuple[float, int] | None] = ContextVar(
     "platform_transaction_database_limit", default=None
 )
+
+_POOL_MAX_IDLE = 8
+_POOL_MAX_AGE_SECONDS = 300.0
+_pool_lock = threading.Lock()
+_pool_idle: dict[str, list[tuple[psycopg.Connection[Any], float]]] = {}
 
 
 _policy_audit_rollback: ContextVar[list[tuple[str, Any]] | None] = ContextVar(
@@ -33,6 +45,16 @@ def retain_policy_audit_on_rollback(dsn: str, record: Any) -> None:
     if pending is None or current is None or current[0] != dsn:
         raise RuntimeError("policy_audit_requires_owned_transaction")
     pending.append((dsn, record))
+
+
+@contextmanager
+def platform_shared_latch() -> Iterator[None]:
+    """HTTP safe-method scope: reads share the security latch; commands stay exclusive."""
+    token = _latch_mode.set("share")
+    try:
+        yield
+    finally:
+        _latch_mode.reset(token)
 
 
 def _remaining_milliseconds(expires: float) -> int:
@@ -101,20 +123,114 @@ def _set_event_context(connection: psycopg.Connection[Any]) -> None:
     )
 
 
+def _connection_idle(connection: psycopg.Connection[Any]) -> bool:
+    try:
+        return (
+            not connection.closed
+            and connection.info.transaction_status is TransactionStatus.IDLE
+        )
+    except Exception:
+        return False
+
+
+def _close_quietly(connection: psycopg.Connection[Any]) -> None:
+    try:
+        connection.close()
+    except Exception:
+        pass
+
+
+def _checkout(
+    dsn: str, row_factory: RowFactory[Any], *, deadline: bool, reuse: bool = True
+) -> tuple[psycopg.Connection[Any], float, bool]:
+    """Return (connection, monotonic birth, reused); stale idle entries are discarded."""
+    if reuse:
+        with _pool_lock:
+            idle = _pool_idle.get(dsn)
+            while idle:
+                connection, born = idle.pop()
+                if (
+                    _connection_idle(connection)
+                    and time.monotonic() - born <= _POOL_MAX_AGE_SECONDS
+                ):
+                    connection.row_factory = row_factory
+                    return connection, born, True
+                _close_quietly(connection)
+            _pool_idle.pop(dsn, None)
+    # Driver __exit__ may raise at deferred commit before closing the connection.
+    # An explicit kwarg overrides a longer DSN value; psycopg's minimum is 2s.
+    connection = (
+        psycopg.connect(dsn, row_factory=row_factory, connect_timeout=2)
+        if deadline
+        else psycopg.connect(dsn, row_factory=row_factory)
+    )
+    connection.prepare_threshold = None
+    connection.row_factory = row_factory
+    return connection, time.monotonic(), False
+
+
+def _release(dsn: str, connection: psycopg.Connection[Any], born: float) -> None:
+    if not _connection_idle(connection):
+        _close_quietly(connection)
+        return
+    connection.row_factory = tuple_row
+    with _pool_lock:
+        idle = _pool_idle.setdefault(dsn, [])
+        if len(idle) < _POOL_MAX_IDLE:
+            idle.append((connection, born))
+            return
+    _close_quietly(connection)
+
+
+def _reset_platform_connection_pool() -> None:
+    """Test hook: drop every idle pooled connection."""
+    with _pool_lock:
+        pooled = [
+            connection
+            for connections in _pool_idle.values()
+            for connection, _born in connections
+        ]
+        _pool_idle.clear()
+    for connection in pooled:
+        _close_quietly(connection)
+
+
+def _security_latch(
+    connection: psycopg.Connection[Any], exclusive: bool
+) -> tuple[tuple[float, int] | None, _LatchMode]:
+    limit = _apply_database_deadline(connection, None)
+    share = _latch_mode.get() == "share" and not exclusive
+    with connection.cursor(row_factory=tuple_row) as cursor:
+        row = cursor.execute(
+            "SELECT to_regclass(%s)", ("platform_access.state",)
+        ).fetchone()
+        if row and row[0] is not None:
+            cursor.execute(
+                "SELECT singleton FROM platform_access.state "
+                + ("FOR SHARE" if share else "FOR UPDATE")
+            )
+    limit = _apply_database_deadline(connection, limit)
+    return limit, "share" if share else "exclusive"
+
+
 @contextmanager
 def platform_connection(
-    dsn: str, *, row_factory: RowFactory[Any] = tuple_row
+    dsn: str, *, row_factory: RowFactory[Any] = tuple_row, exclusive: bool = False
 ) -> Iterator[psycopg.Connection[Any]]:
     """One platform transaction per Application operation; no provider-private DB access.
 
     The security latch orders current-fact reads and commands with revocation across
     processes. A trusted Application transaction can lend its connection to existing
     repositories without changing their public contracts. No process-local decision cache.
+    Reads under the HTTP safe-method scope share the latch while commands/revocation
+    remain exclusive; a borrowed exclusive writer never upgrades a shared owner.
     """
     existing = _active.get()
     if existing is not None:
         if existing[0] != dsn:
             raise RuntimeError("cross-database transaction is prohibited")
+        if exclusive and existing[2] == "share":
+            raise RuntimeError("security_latch_exclusive_required")
         connection = existing[1]
         previous = connection.row_factory
         connection.row_factory = row_factory
@@ -135,23 +251,21 @@ def platform_connection(
         expires = _database_deadline.get()
         if expires is not None:
             _remaining_milliseconds(expires)
-        # Driver __exit__ may raise at deferred commit before closing the connection.
-        # An explicit kwarg overrides a longer DSN value; psycopg's minimum is 2s.
-        opened = (
-            psycopg.connect(dsn, row_factory=row_factory, connect_timeout=2)
-            if expires is not None
-            else psycopg.connect(dsn, row_factory=row_factory)
-        )
-        with closing(opened) as connection, connection:
-            limit = _apply_database_deadline(connection, None)
-            with connection.cursor(row_factory=tuple_row) as cursor:
-                row = cursor.execute(
-                    "SELECT to_regclass(%s)", ("platform_access.state",)
-                ).fetchone()
-                if row and row[0] is not None:
-                    cursor.execute("SELECT singleton FROM platform_access.state FOR UPDATE")
-            limit = _apply_database_deadline(connection, limit)
-            token = _active.set((dsn, connection))
+        deadline = expires is not None
+        connection, born, reused = _checkout(dsn, row_factory, deadline=deadline)
+        try:
+            try:
+                limit, mode = _security_latch(connection, exclusive)
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                if not reused:
+                    raise
+                # A pooled connection can be dead before the first statement; nothing ran.
+                _close_quietly(connection)
+                connection, born, reused = _checkout(
+                    dsn, row_factory, deadline=deadline, reuse=False
+                )
+                limit, mode = _security_latch(connection, exclusive)
+            token = _active.set((dsn, connection, mode))
             limit_token = _active_database_limit.set(limit)
             try:
                 _set_event_context(connection)
@@ -161,6 +275,15 @@ def platform_connection(
             finally:
                 _active.reset(token)
                 _active_database_limit.reset(limit_token)
+            connection.commit()
+            _release(dsn, connection, born)
+        except BaseException:
+            try:
+                connection.rollback()
+            except Exception:
+                pass
+            _close_quietly(connection)
+            raise
     except Exception as error:
         # The original owner has rolled back and released its latch. Retain the captured
         # facts without rereading mutable authority or retrying any command/effect.

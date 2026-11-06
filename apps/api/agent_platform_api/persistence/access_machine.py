@@ -27,7 +27,7 @@ class PostgresMachineDirectory:
         if not issuer.strip() or not subject.strip() or "\x00" in issuer or "\x00" in subject:
             raise AccessConflictError("invalid external machine identity")
         try:
-            with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            with platform_connection(self._dsn, row_factory=dict_row, exclusive=True) as connection:
                 _require_enabled_service(connection, service_identity_id)
                 provider = connection.execute(
                     """SELECT id FROM platform_identity.identity_providers
@@ -62,7 +62,7 @@ class PostgresMachineDirectory:
             return tuple(_binding(row) for row in rows)
 
     def unbind(self, binding_id: UUID, actor_id: UUID) -> ServiceBinding:
-        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+        with platform_connection(self._dsn, row_factory=dict_row, exclusive=True) as connection:
             row = connection.execute(
                 "SELECT * FROM platform_access.service_identity_bindings WHERE id = %s FOR UPDATE",
                 (binding_id,),
@@ -87,7 +87,7 @@ class PostgresMachineDirectory:
         self, service_identity_id: UUID, role_id: UUID, actor_id: UUID
     ) -> ServiceAssignment:
         try:
-            with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            with platform_connection(self._dsn, row_factory=dict_row, exclusive=True) as connection:
                 _require_enabled_service(connection, service_identity_id)
                 role = connection.execute(
                     """SELECT id FROM platform_role.business_roles
@@ -112,7 +112,7 @@ class PostgresMachineDirectory:
             ) from error
 
     def revoke_assignment(self, assignment_id: UUID, actor_id: UUID) -> ServiceAssignment:
-        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+        with platform_connection(self._dsn, row_factory=dict_row, exclusive=True) as connection:
             row = connection.execute(
                 "SELECT * FROM platform_access.service_role_assignments WHERE id = %s FOR UPDATE",
                 (assignment_id,),

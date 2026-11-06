@@ -107,11 +107,16 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
         self._dsn, self._sql = dsn, queries
         self._role_type, self._assignment_type = role_type, assignment_type
         self._catalog = catalog
+        self._security_writes = catalog == "platform"
 
     @contextmanager
-    def _connection(self) -> Iterator[psycopg.Connection[dict[str, Any]]]:
+    def _connection(
+        self, *, exclusive: bool = False
+    ) -> Iterator[psycopg.Connection[dict[str, Any]]]:
         try:
-            with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            with platform_connection(
+                self._dsn, row_factory=dict_row, exclusive=exclusive
+            ) as connection:
                 yield connection
         except (errors.UniqueViolation, errors.CheckViolation) as error:
             raise RoleConflictError("role change conflicts with current state") from error
@@ -127,7 +132,7 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
     def add_role(self, role: R) -> R:
         if type(role) is not self._role_type:
             raise RoleConflictError("wrong role catalog")
-        with self._connection() as connection:
+        with self._connection(exclusive=self._security_writes) as connection:
             row = connection.execute(
                 self._sql.create,
                 (
@@ -153,7 +158,7 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
             return tuple(self._role(row) for row in connection.execute(self._sql.list).fetchall())
 
     def set_role_status(self, role_id: UUID, status: RoleStatus) -> R:
-        with self._connection() as connection:
+        with self._connection(exclusive=self._security_writes) as connection:
             row = connection.execute(self._sql.lock, (role_id,)).fetchone()
             if row is None:
                 raise RoleNotFoundError("role not found in this catalog")
@@ -165,7 +170,7 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
             return self._role(row)
 
     def delete_role(self, role_id: UUID) -> NoReturn:
-        with self._connection() as connection:
+        with self._connection(exclusive=self._security_writes) as connection:
             if connection.execute(self._sql.get, (role_id,)).fetchone() is None:
                 raise RoleNotFoundError("role not found in this catalog")
             # The database trigger rejects every ordinary role DELETE, even without assignments.
@@ -176,7 +181,7 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
     def add_assignment(self, assignment: A) -> A:
         if type(assignment) is not self._assignment_type:
             raise RoleConflictError("wrong assignment catalog")
-        with self._connection() as connection:
+        with self._connection(exclusive=self._security_writes) as connection:
             if connection.execute(self._sql.get, (assignment.role_id,)).fetchone() is None:
                 raise RoleNotFoundError("role not found in this catalog")
             # Trigger checks current role/user eligibility with locks in this same transaction.
@@ -196,7 +201,7 @@ class _PostgresRoleRepository[R: RoleRecord, A: AssignmentRecord]:
             return self._assignment(row)
 
     def revoke_assignment(self, role_id: UUID, assignment_id: UUID) -> A:
-        with self._connection() as connection:
+        with self._connection(exclusive=self._security_writes) as connection:
             row = connection.execute(self._sql.assignment_lock, (role_id, assignment_id)).fetchone()
             if row is None:
                 raise RoleNotFoundError("assignment not found in this catalog/role")

@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from contextvars import Context, copy_context
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
@@ -23,6 +24,7 @@ from agent_platform_api.business.policy_http import (
     is_policy_write,
     policy_response_send,
 )
+from agent_platform_api.persistence.connection import platform_shared_latch
 from agent_platform_api.security_directory.http import is_directory_read
 from agent_platform_api.security_maintenance.http import is_maintenance_path as _maintenance_path
 
@@ -165,7 +167,13 @@ class AccessMiddleware:
                     else _REQUEST_LIMIT
                 ),
             )
-            messages = await self._protected(scope, body, token)
+            latch = (
+                platform_shared_latch()
+                if scope["method"] in ("GET", "HEAD")
+                else nullcontext()
+            )
+            with latch:
+                messages = await self._protected(scope, body, token)
         except _RejectedResponse as error:
             messages = error.messages
         except AuthenticationError:

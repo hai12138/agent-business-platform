@@ -27,7 +27,7 @@ class PostgresBusinessPolicyImpact:
         try:
             with platform_connection(self._dsn) as c, c.transaction():
                 latch = c.execute(
-                    "SELECT singleton FROM platform_access.state FOR UPDATE").fetchone()
+                    "SELECT singleton FROM platform_access.state FOR SHARE").fetchone()
                 if latch is None:
                     raise PolicyReadUnavailable("policy_store_unavailable")
                 policies = PostgresBusinessPolicyRepository(self._dsn)

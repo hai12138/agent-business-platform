@@ -3,11 +3,12 @@
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Any, cast
 
 import psycopg
 import pytest
+from psycopg.pq import TransactionStatus
 from psycopg.rows import RowFactory, dict_row, tuple_row
 
 from agent_platform_api.persistence import connection as module
@@ -24,6 +25,7 @@ class Driver:
         self.closed = 0
         self.row_factory: RowFactory[Any] = tuple_row
         self.fail_latch = False
+        self.info = SimpleNamespace(transaction_status=TransactionStatus.IDLE)
 
     def connect(self, dsn: str, **kwargs: object) -> psycopg.Connection[Any]:
         assert dsn == DSN
@@ -55,12 +57,19 @@ class Driver:
     def fetchone(self) -> tuple[str]:
         return ("platform_access.state",)
 
+    def commit(self) -> None:
+        pass
+
+    def rollback(self) -> None:
+        pass
+
     def close(self) -> None:
         self.closed += 1
 
 
 @pytest.fixture
 def driver(monkeypatch: pytest.MonkeyPatch) -> Iterator[Driver]:
+    module._reset_platform_connection_pool()
     value = Driver()
     assert module._active.get() is None
     assert module._database_deadline.get() is None
@@ -68,6 +77,7 @@ def driver(monkeypatch: pytest.MonkeyPatch) -> Iterator[Driver]:
     monkeypatch.setattr(psycopg, "connect", value.connect)
     monkeypatch.setattr(time, "monotonic", lambda: value.clock)
     yield value
+    module._reset_platform_connection_pool()
     assert module._active.get() is None
     assert module._database_deadline.get() is None
     assert module._active_database_limit.get() is None
@@ -94,7 +104,7 @@ def test_default_connection_keeps_existing_behavior(driver: Driver) -> None:
     assert [query for query, _ in driver.queries[:2]] == [
         "SELECT to_regclass(%s)", "SELECT singleton FROM platform_access.state FOR UPDATE",
     ]
-    assert driver.closed == 1
+    assert driver.closed == 0
 
 
 def test_timeout_precedes_security_latch_and_overrides_long_dsn(driver: Driver) -> None:
@@ -105,7 +115,7 @@ def test_timeout_precedes_security_latch_and_overrides_long_dsn(driver: Driver) 
     latch = next(i for i, (query, _) in enumerate(driver.queries) if "FOR UPDATE" in query)
     assert latch > 0
     assert timeouts(driver) == [750, 750]
-    assert driver.closed == 1
+    assert driver.closed == 0
 
 
 def test_large_budget_still_caps_each_statement_at_one_second(driver: Driver) -> None:
@@ -152,7 +162,7 @@ def test_nested_borrow_cannot_extend_shorter_transaction_deadline(driver: Driver
             pytest.fail("borrow must retain the earlier deadline")
         assert len(driver.queries) == count and driver.row_factory is tuple_row
     assert timeouts(driver) == [1000, 1000, 250, 125]
-    assert len(driver.calls) == 1 and driver.closed == 1
+    assert len(driver.calls) == 1 and driver.closed == 0
 
 
 def test_deadline_can_be_added_to_existing_default_transaction(driver: Driver) -> None:

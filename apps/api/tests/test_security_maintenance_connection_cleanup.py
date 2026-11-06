@@ -8,12 +8,13 @@ not replace the dedicated PostgreSQL deferred-constraint and session cleanup tes
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from types import TracebackType
+from types import SimpleNamespace, TracebackType
 from typing import Any, cast
 from uuid import UUID
 
 import psycopg
 import pytest
+from psycopg.pq import TransactionStatus
 from psycopg.rows import RowFactory, dict_row, tuple_row
 
 from agent_platform_api.authorization.errors import LastAdministratorError
@@ -53,6 +54,7 @@ class DriverBoundary:
         self.fail_at: str | None = None
         self.setup_error = RuntimeError("synthetic setup failure")
         self.statements: list[tuple[str, object]] = []
+        self.info = SimpleNamespace(transaction_status=TransactionStatus.IDLE)
         self.transaction_active_at_exit: list[object] = []
         self.transaction_active_at_close: list[object] = []
 
@@ -104,6 +106,7 @@ class DriverBoundary:
 
 @pytest.fixture
 def driver(monkeypatch: pytest.MonkeyPatch) -> DriverBoundary:
+    module._reset_platform_connection_pool()
     assert module._active.get() is None
     boundary = DriverBoundary()
     monkeypatch.setattr(psycopg, "connect", boundary.connect)
@@ -112,13 +115,31 @@ def driver(monkeypatch: pytest.MonkeyPatch) -> DriverBoundary:
 
 def assert_released(driver: DriverBoundary) -> None:
     assert driver.closed and driver.closes >= 1
-    assert driver.transaction_active_at_exit == [None]
+    assert driver.transaction_active_at_exit == []
     assert driver.transaction_active_at_close == [None] * driver.closes
     assert module._active.get() is None
     module.require_standalone_dispatch()
 
 
-def test_owned_success_preserves_latch_context_and_closes_after_commit(
+def assert_pooled(driver: DriverBoundary) -> None:
+    assert not driver.closed and driver.closes == 0
+    assert driver.transaction_active_at_exit == []
+    assert driver.transaction_active_at_close == []
+    assert driver.row_factory is tuple_row
+    pooled = [
+        connection
+        for connections in module._pool_idle.values()
+        for connection, _born in connections
+    ]
+    assert any(
+        connection is cast(psycopg.Connection[Any], driver)
+        for connection in pooled
+    )
+    assert module._active.get() is None
+    module.require_standalone_dispatch()
+
+
+def test_owned_success_preserves_latch_context_and_returns_after_commit(
     driver: DriverBoundary,
 ) -> None:
     actor, trace = UUID(int=10), UUID(int=20)
@@ -126,7 +147,11 @@ def test_owned_success_preserves_latch_context_and_closes_after_commit(
         original = current_event_context()
         with module.platform_connection(DSN, row_factory=dict_row) as connection:
             assert connection is cast(psycopg.Connection[Any], driver)
-            assert module._active.get() == (DSN, cast(psycopg.Connection[Any], driver))
+            assert module._active.get() == (
+                DSN,
+                cast(psycopg.Connection[Any], driver),
+                "exclusive",
+            )
             assert driver.row_factory is dict_row
             assert driver.statements[:2] == [
                 ("SELECT to_regclass(%s)", ("platform_access.state",)),
@@ -136,9 +161,9 @@ def test_owned_success_preserves_latch_context_and_closes_after_commit(
             assert not driver.closed and driver.commits == 0
         assert current_event_context() is original
     assert current_event_context() is None
-    assert (driver.connects, driver.enters, driver.exits) == (1, 1, 1)
+    assert (driver.connects, driver.enters, driver.exits) == (1, 0, 0)
     assert (driver.commits, driver.rollbacks) == (1, 0)
-    assert_released(driver)
+    assert_pooled(driver)
 
 
 @pytest.mark.parametrize("error_type", [RuntimeError, psycopg.DatabaseError, LastAdminViolation])
@@ -151,14 +176,18 @@ def test_deferred_commit_failure_closes_and_preserves_error_mapping_and_context(
     with event_context(actor_id=UUID(int=1), actor_kind="human", trace_id=UUID(int=2)):
         original = current_event_context()
         with pytest.raises(expected) as raised, module.platform_connection(DSN):
-            assert module._active.get() == (DSN, cast(psycopg.Connection[Any], driver))
+            assert module._active.get() == (
+                DSN,
+                cast(psycopg.Connection[Any], driver),
+                "exclusive",
+            )
         assert current_event_context() is original
     if error_type is LastAdminViolation:
         assert raised.value.__cause__ is failure
         assert str(raised.value) == "last access administrator must be retained"
     else:
         assert raised.value is failure
-    assert (driver.commits, driver.rollbacks, driver.closes) == (1, 0, 1)
+    assert (driver.commits, driver.rollbacks, driver.closes) == (1, 1, 1)
     assert_released(driver)
 
 
@@ -202,7 +231,7 @@ def test_borrowed_connection_restores_row_factory_without_early_commit_or_close(
             with module.platform_connection(DSN, row_factory=dict_row) as borrowed:
                 assert borrowed is owner is cast(psycopg.Connection[Any], driver)
                 assert driver.row_factory is dict_row
-                assert module._active.get() == (DSN, owner)
+                assert module._active.get() == (DSN, owner, "exclusive")
                 with pytest.raises(RuntimeError, match="standalone"):
                     module.require_standalone_dispatch()
                 if borrow_fails:
@@ -210,11 +239,11 @@ def test_borrowed_connection_restores_row_factory_without_early_commit_or_close(
         except ValueError as error:
             assert borrow_fails and str(error) == "synthetic borrow failure"
         assert driver.row_factory is tuple_row
-        assert module._active.get() == (DSN, owner)
-        assert (driver.connects, driver.enters, driver.exits, driver.closes) == (1, 1, 0, 0)
+        assert module._active.get() == (DSN, owner, "exclusive")
+        assert (driver.connects, driver.enters, driver.exits, driver.closes) == (1, 0, 0, 0)
         assert (driver.commits, driver.rollbacks) == (0, 0)
     assert (driver.commits, driver.rollbacks) == (1, 0)
-    assert_released(driver)
+    assert_pooled(driver)
 
 
 def test_borrow_setup_failure_restores_factory_and_retains_live_owner(
@@ -227,9 +256,9 @@ def test_borrow_setup_failure_restores_factory_and_retains_live_owner(
                 pytest.fail("event setup failure cannot yield a borrowed connection")
         assert raised.value is driver.setup_error
         assert driver.row_factory is tuple_row
-        assert module._active.get() == (DSN, owner)
+        assert module._active.get() == (DSN, owner, "exclusive")
         assert not driver.closed and driver.exits == 0
-    assert_released(driver)
+    assert_pooled(driver)
 
 
 def test_cross_database_borrow_is_rejected_without_altering_owner(driver: DriverBoundary) -> None:
@@ -238,14 +267,15 @@ def test_cross_database_borrow_is_rejected_without_altering_owner(driver: Driver
             with module.platform_connection(DSN + "-other", row_factory=dict_row):
                 pytest.fail("cross-database borrow must not yield")
         assert driver.row_factory is tuple_row
-        assert module._active.get() == (DSN, owner)
+        assert module._active.get() == (DSN, owner, "exclusive")
         assert not driver.closed and driver.connects == 1 and driver.exits == 0
-    assert_released(driver)
+    assert_pooled(driver)
 
 
 def test_connect_failure_never_installs_transaction_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    module._reset_platform_connection_pool()
     failure = psycopg.OperationalError("synthetic connect failure")
 
     def unavailable(*_args: object, **_kwargs: object) -> None:
@@ -269,7 +299,7 @@ def test_transaction_after_failed_commit_opens_a_new_owned_connection(
     monkeypatch.setattr(psycopg, "connect", replacement.connect)
     with module.platform_connection(DSN) as connection:
         assert connection is cast(psycopg.Connection[Any], replacement)
-        assert module._active.get() == (DSN, connection)
+        assert module._active.get() == (DSN, connection, "exclusive")
         assert not replacement.closed and replacement.connects == 1
     assert driver.connects == 1 and replacement.commits == 1
-    assert_released(replacement)
+    assert_pooled(replacement)
