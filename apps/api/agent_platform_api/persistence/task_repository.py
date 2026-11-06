@@ -1,5 +1,6 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from typing import Any
 from uuid import UUID, uuid4
 
 from psycopg.rows import dict_row
@@ -29,6 +30,15 @@ class PostgresTaskRepository:
             ).fetchone()
             return self.task(row[0]) if row else None
 
+    @staticmethod
+    def _task(row: dict[str, Any], participants: Iterable[dict[str, Any]]) -> HumanTask:
+        return HumanTask.model_validate(
+            {
+                **row,
+                "participants": tuple(TaskParticipant.model_validate(p) for p in participants),
+            }
+        )
+
     def task(self, task_id: UUID) -> HumanTask:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             row = connection.execute(
@@ -42,12 +52,7 @@ class PostgresTaskRepository:
                    WHERE task_id = %s ORDER BY "order", id""",
                 (task_id,),
             ).fetchall()
-            return HumanTask.model_validate(
-                {
-                    **row,
-                    "participants": tuple(TaskParticipant.model_validate(p) for p in participants),
-                }
-            )
+            return self._task(row, participants)
 
     def store_task(self, task: HumanTask, *, trace_id: UUID) -> None:
         with platform_connection(self._dsn) as connection:
@@ -129,8 +134,8 @@ class PostgresTaskRepository:
         instance_id: UUID | None = None,
         after_id: UUID | None = None,
     ) -> tuple[HumanTask, ...]:
-        with platform_connection(self._dsn) as connection:
-            rows = connection.execute(
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            selected = connection.execute(
                 """SELECT t.id FROM platform_runtime.human_tasks t
                    JOIN platform_runtime.instances i ON i.id = t.instance_id
                    WHERE (%s::uuid IS NULL OR i.business_id = %s)
@@ -138,7 +143,29 @@ class PostgresTaskRepository:
                    AND (%s::uuid IS NULL OR t.id > %s) ORDER BY t.id LIMIT %s""",
                 (business_id, business_id, instance_id, instance_id, after_id, after_id, 100),
             ).fetchall()
-            return tuple(self.task(row[0]) for row in rows)
+            ids = [row["id"] for row in selected]
+            if not ids:
+                return ()
+            rows = connection.execute(
+                "SELECT * FROM platform_runtime.human_tasks WHERE id = ANY(%s::uuid[])",
+                (ids,),
+            ).fetchall()
+            participants = connection.execute(
+                """SELECT task_id, id, user_id, placement, state, delegate_id,
+                          delegated_outcome, outcome, "order"
+                   FROM platform_runtime.task_participants
+                   WHERE task_id = ANY(%s::uuid[]) ORDER BY task_id, "order", id""",
+                (ids,),
+            ).fetchall()
+            by_id = {row["id"]: row for row in rows}
+            grouped: dict[UUID, list[dict[str, Any]]] = {}
+            for participant in participants:
+                grouped.setdefault(participant["task_id"], []).append(
+                    {key: value for key, value in participant.items() if key != "task_id"}
+                )
+            return tuple(
+                self._task(by_id[task_id], grouped.get(task_id, ())) for task_id in ids
+            )
 
     def resolve_assignment(self, before: HumanTask, after: HumanTask, *, trace_id: UUID) -> None:
         with platform_connection(self._dsn) as connection:

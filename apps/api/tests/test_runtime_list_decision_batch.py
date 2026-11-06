@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from test_human_task_environment import task_graph
@@ -280,6 +280,55 @@ def test_my_work_batch_matches_unbatched_and_deduplicates_reads() -> None:
     assert [stable(d) for d in s.g.audits] == [stable(d) for d in expected_audits]
 
 
+def test_my_work_reuses_listed_tasks_without_task_reads() -> None:
+    s = batch_scenario()
+    subject = s.g.subject
+    reference: list[Any] = []
+    for task in s.tasks.tasks.values():
+        try:
+            reference.append(s.actions.read(task.id, subject=subject, trace_id=uuid4()))
+        except AccessDeniedError:
+            pass
+    expected_audits = list(s.g.audits)
+    s.g.audits.clear()
+    s.counters.append_audit = 0
+    s.counters.append_audits = []
+    task_reads = 0
+    original_task = s.tasks.task
+
+    def counted_task(identifier: Any) -> Any:
+        nonlocal task_reads
+        task_reads += 1
+        return original_task(identifier)
+
+    s.tasks.task = counted_task
+    page = s.queries.my_work(subject)
+    assert task_reads == 0
+    assert [task.id for task in page.items] == [task.id for task in reference]
+    assert len(s.counters.append_audits) == 1
+    assert [stable(d) for d in s.counters.append_audits[0]] == [
+        stable(d) for d in expected_audits
+    ]
+    assert [stable(d) for d in s.g.audits] == [stable(d) for d in expected_audits]
+
+
+def test_read_outside_batch_still_reads_task() -> None:
+    s = batch_scenario()
+    task_reads = 0
+    original_task = s.tasks.task
+
+    def counted_task(identifier: Any) -> Any:
+        nonlocal task_reads
+        task_reads += 1
+        return original_task(identifier)
+
+    s.tasks.task = counted_task
+    picked = next(t for t in s.tasks.tasks.values() if t.instance_id == s.instances[0].id)
+    result = s.actions.read(picked.id, subject=s.g.subject, trace_id=uuid4())
+    assert result.id == picked.id
+    assert task_reads == 1
+
+
 def test_batch_requires_owner_transaction() -> None:
     s = batch_scenario()
     with pytest.raises(RuntimeError, match="runtime_decision_batch_requires_transaction"):
@@ -407,3 +456,127 @@ def test_append_audits_empty_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(module, "platform_connection", fake_platform_connection)
     PostgresAccessRepository("memory").append_audits(())
     assert called == []
+
+
+class _FakeCursor:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self._rows = rows
+
+    def fetchall(self) -> list[dict[str, Any]]:
+        return self._rows
+
+    def fetchone(self) -> dict[str, Any] | None:
+        return self._rows[0] if self._rows else None
+
+
+class _FakeTaskConnection:
+    def __init__(self, route: Any) -> None:
+        self._route = route
+        self.executes: list[tuple[str, Any]] = []
+
+    def execute(self, sql: str, params: Any) -> _FakeCursor:
+        self.executes.append((sql, params))
+        return _FakeCursor(self._route(sql, params))
+
+
+def _batched_list_fixture() -> Any:
+    """Two task rows and participants in the batched ORDER BY task_id, "order", id."""
+    now = datetime.now(UTC)
+    instance_id = uuid4()
+    first, second = uuid4(), uuid4()
+
+    def task_row(task_id: UUID) -> dict[str, Any]:
+        return {
+            "id": task_id,
+            "instance_id": instance_id,
+            "engine_task_id": "engine-" + task_id.hex[:8],
+            "node_id": "review",
+            "state": "assigned",
+            "candidate_ids": [],
+            "pending_command_id": None,
+            "revision": 1,
+            "error_code": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    rows = {first: task_row(first), second: task_row(second)}
+    participants = [
+        {
+            "task_id": task_id,
+            "id": uuid4(),
+            "user_id": uuid4(),
+            "placement": "original",
+            "state": "active",
+            "delegate_id": None,
+            "delegated_outcome": None,
+            "outcome": None,
+            "order": order,
+        }
+        for task_id, order in ((first, 0), (first, 1), (second, 0))
+    ]
+    participants.sort(key=lambda p: (str(p["task_id"]), p["order"], str(p["id"])))
+    return rows, participants, [second, first]
+
+
+def test_list_tasks_batches_row_queries_and_matches_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.persistence import task_repository as module
+
+    rows, participants, selection = _batched_list_fixture()
+
+    def route(sql: str, params: Any) -> list[dict[str, Any]]:
+        if "JOIN platform_runtime.instances" in sql:
+            return [{"id": task_id} for task_id in selection]
+        if "task_participants" in sql:
+            if "ANY" in sql:
+                return [dict(p) for p in participants]
+            return [
+                {key: value for key, value in p.items() if key != "task_id"}
+                for p in participants
+                if p["task_id"] == params[0]
+            ]
+        if "ANY" in sql:
+            return [rows[task_id] for task_id in reversed(params[0])]
+        return [rows[params[0]]] if params[0] in rows else []
+
+    connection = _FakeTaskConnection(route)
+
+    @contextmanager
+    def fake_platform_connection(dsn: str, **kwargs: Any) -> Any:
+        yield connection
+
+    monkeypatch.setattr(module, "platform_connection", fake_platform_connection)
+    repository = module.PostgresTaskRepository("memory")
+    listed = repository.list_tasks()
+
+    executes = connection.executes
+    assert len(executes) == 3
+    selection_sql, _ = executes[0]
+    assert "ORDER BY t.id" in selection_sql and "LIMIT" in selection_sql
+    tasks_sql, tasks_params = executes[1]
+    assert "id = ANY" in tasks_sql
+    participants_sql, participants_params = executes[2]
+    assert "task_id = ANY" in participants_sql
+    assert 'ORDER BY task_id, "order", id' in participants_sql
+    assert tasks_params == participants_params == (selection,)
+    assert [task.id for task in listed] == selection
+    assert listed == (repository.task(selection[0]), repository.task(selection[1]))
+
+
+def test_list_tasks_empty_result_runs_only_id_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.persistence import task_repository as module
+
+    connection = _FakeTaskConnection(lambda sql, params: [])
+
+    @contextmanager
+    def fake_platform_connection(dsn: str, **kwargs: Any) -> Any:
+        yield connection
+
+    monkeypatch.setattr(module, "platform_connection", fake_platform_connection)
+    assert module.PostgresTaskRepository("memory").list_tasks() == ()
+    assert len(connection.executes) == 1
+    assert "ORDER BY t.id" in connection.executes[0][0]

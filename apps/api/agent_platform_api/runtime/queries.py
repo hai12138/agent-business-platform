@@ -67,10 +67,11 @@ class RuntimeQueries:
     ) -> TaskPage:
         with self.human.tasks.transaction():
             self.require_human(subject)
-            with runtime_decision_batch(self.human.authorization.repository):
+            with runtime_decision_batch(self.human.authorization.repository) as batch:
                 rows = self.human.tasks.list_tasks(
                     business_id=business_id, instance_id=instance_id, after_id=after_id
                 )
+                batch.tasks.update({task.id: task for task in rows})
                 visible: list[HumanTask] = []
                 for task in rows:
                     try:

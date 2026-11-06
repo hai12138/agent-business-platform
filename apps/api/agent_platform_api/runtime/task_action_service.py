@@ -94,8 +94,10 @@ class TaskActionService:
 
     def read(self, task_id: UUID, *, subject: Subject, trace_id: UUID) -> HumanTask:
         with self.commands.transaction():
-            task = self.human.tasks.task(task_id)
             batch = active_batch()
+            task = batch.tasks.get(task_id) if batch is not None else None
+            if task is None:
+                task = self.human.tasks.task(task_id)
             if batch is not None and task.instance_id in batch.instances:
                 instance = batch.instances[task.instance_id]
             else:

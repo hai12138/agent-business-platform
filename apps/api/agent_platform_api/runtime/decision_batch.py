@@ -24,6 +24,7 @@ from agent_platform_api.authorization.repository import (
 from agent_platform_api.persistence.connection import _active
 
 from .domain import BusinessInstance, WorkflowDeployment
+from .tasks import HumanTask
 
 
 @dataclass
@@ -37,6 +38,7 @@ class RuntimeDecisionBatch:
     principals: dict[Subject, PrincipalFacts] = field(default_factory=dict)
     deployments: dict[tuple[UUID, UUID], WorkflowDeployment] = field(default_factory=dict)
     instances: dict[UUID, BusinessInstance] = field(default_factory=dict)
+    tasks: dict[UUID, HumanTask] = field(default_factory=dict)
 
 
 _batch: ContextVar[RuntimeDecisionBatch | None] = ContextVar(
