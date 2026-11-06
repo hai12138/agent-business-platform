@@ -2,6 +2,8 @@ import { Children,createElement,isValidElement,type ReactElement,type ReactNode 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { ConversationRuntimeClient,type PreparedActionOffer,type RuntimeActionReceipt } from '../data/conversation-runtime';
+import { HttpResponseError } from '../data/contracts';
+import { ConversationOpeningJournal } from '../data/conversation-opening';
 import type { AccountLabel } from '../data/account-labels';
 import { Button } from '../ui/components';
 import { navigate } from '../ui/router';
@@ -45,18 +47,18 @@ async function flush(){for(let i=0;i<12;i++)await Promise.resolve();}
 async function mount(render:()=>ReactElement){for(let i=0;i<4;i++){render();for(const effect of h.effects.splice(0))effect();await flush();}return render();}
 function client(){const runtime=new ConversationRuntimeClient({request:async()=>{throw new Error('Unexpected request（虚构）');}});vi.spyOn(runtime,'subject').mockResolvedValue(saved.ownerId);vi.spyOn(runtime,'list').mockResolvedValue([saved]);vi.spyOn(runtime,'entries').mockResolvedValue([entry]);vi.spyOn(runtime,'get').mockResolvedValue(saved);vi.spyOn(runtime,'messages').mockResolvedValue([]);return runtime;}
 function reset(){for(const cleanup of h.cleanups)cleanup?.();h.capture=false;h.cursor=0;h.states=[];h.effects=[];h.cleanups=[];}
-beforeEach(()=>{reset();h.location='/portal';h.labels.mockReset().mockReturnValue(new Map());vi.stubGlobal('window',{setTimeout,clearTimeout});});
+beforeEach(()=>{reset();h.location='/portal';h.labels.mockReset().mockReturnValue(new Map());vi.stubGlobal('window',{setTimeout,clearTimeout});const storage=new Map<string,string>();vi.stubGlobal('localStorage',{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value),removeItem:(key:string)=>storage.delete(key)});});
 afterEach(()=>{reset();vi.restoreAllMocks();vi.unstubAllGlobals();});
 
 it('localizes the ordinary portal while keeping entry names, exact version and original open payload',async()=>{
- const runtime=client(),open=vi.spyOn(runtime,'open').mockResolvedValue({...saved,channel:'h5'}),original=structuredClone(entry),view=()=>capture(()=>RealOrdinaryPortal({mobile:true,client:runtime}));const tree=await mount(view),html=renderToStaticMarkup(tree);
+ const runtime=client(),open=vi.spyOn(runtime,'openReleased').mockResolvedValue({...saved,channel:'h5'}),original=structuredClone(entry),view=()=>capture(()=>RealOrdinaryPortal({mobile:true,client:runtime}));const tree=await mount(view),html=renderToStaticMarkup(tree);
  for(const text of ['智能体门户','当前平台用户','智能体 / 版本','能力范围','固定智能体版本','本智能体 · 我的工作','打开全局我的工作','可用智能体','当前主体','Original Agent（虚构）','Original TEST purpose（虚构）','Original Query（虚构）',entry.versionId])expect(html).toContain(text);
  expect(runtime.entries).toHaveBeenCalledExactlyOnceWith('h5',100,0);expect(open).not.toHaveBeenCalled();await button(tree,'进入对话').props.onClick?.({} as never);await flush();
- expect(open).toHaveBeenCalledExactlyOnceWith({configurationId:entry.configurationId,channel:'h5',title:entry.name,idempotencyKey:expect.stringMatching(/^open-/)});expect(navigate).toHaveBeenCalledExactlyOnceWith('/h5?conversation='+saved.id);expect(entry).toEqual(original);
+ expect(open).toHaveBeenCalledExactlyOnceWith({agentId:entry.agentId,configurationId:entry.configurationId,channel:'h5',title:entry.name,idempotencyKey:expect.stringMatching(/^open-/)});expect(navigate).toHaveBeenCalledExactlyOnceWith('/h5?conversation='+saved.id);expect(entry).toEqual(original);
 });
 it('adds Chinese context to pure read codes and keeps arbitrary diagnostics unchanged without creating a conversation',async()=>{
  for(const message of ['CONVERSATION_READ_UNKNOWN','Original diagnostic sentence（虚构）']){
-  reset();const runtime=client(),error=new Error(message),open=vi.spyOn(runtime,'open');vi.mocked(runtime.subject).mockRejectedValue(error);const view=()=>capture(()=>RealOrdinaryPortal({client:runtime}));const tree=await mount(view),html=renderToStaticMarkup(tree);
+  reset();const runtime=client(),error=new Error(message),open=vi.spyOn(runtime,'openReleased');vi.mocked(runtime.subject).mockRejectedValue(error);const view=()=>capture(()=>RealOrdinaryPortal({client:runtime}));const tree=await mount(view),html=renderToStaticMarkup(tree);
   expect(html).toContain(message==='CONVERSATION_READ_UNKNOWN'?'操作未完成，请核对当前状态（错误码：CONVERSATION_READ_UNKNOWN）':message);expect(open).not.toHaveBeenCalled();expect(error.message).toBe(message);
  }
 });
@@ -66,6 +68,44 @@ it('does not queue history or entry reads after an abandoned identity read',asyn
  expect(runtime.list).not.toHaveBeenCalled();expect(runtime.entries).not.toHaveBeenCalled();
  reset();resolve(saved.ownerId);await flush();
  expect(runtime.list).not.toHaveBeenCalled();expect(runtime.entries).not.toHaveBeenCalled();
+});
+it('restores an unknown opening after remount and recovers through GET without another POST',async()=>{
+ const runtime=client(),open=vi.spyOn(runtime,'openReleased').mockRejectedValue(new Error('Synthetic response lost'));
+ const recover=vi.spyOn(runtime,'recoverOpening').mockResolvedValue(saved);
+ const view=()=>capture(()=>RealOrdinaryPortal({client:runtime}));let tree=await mount(view);
+ await button(tree,'进入对话').props.onClick?.({} as never);await flush();tree=view();
+ expect(button(tree,'进入对话').props.disabled).toBe(true);expect(renderToStaticMarkup(tree)).toContain('会话结果待核实');
+ const key=open.mock.calls[0][0].idempotencyKey;
+ reset();tree=await mount(view);expect(button(tree,'进入对话').props.disabled).toBe(true);
+ await button(tree,'核实原会话').props.onClick?.({} as never);await flush();
+ expect(recover).toHaveBeenCalledExactlyOnceWith(key);expect(open).toHaveBeenCalledOnce();
+ expect(navigate).toHaveBeenCalledWith('/conversation/'+saved.agentId+'?conversation='+saved.id);
+});
+it('keeps 404 and mismatched opening receipts locked without creating another conversation',async()=>{
+ const runtime=client(),open=vi.spyOn(runtime,'openReleased').mockRejectedValue(new Error('Synthetic lost'));
+ const recover=vi.spyOn(runtime,'recoverOpening').mockRejectedValueOnce(new HttpResponseError(404,'not_found','Synthetic missing')).mockResolvedValue({...saved,ownerId:uuid('9')});
+ const view=()=>capture(()=>RealOrdinaryPortal({client:runtime}));let tree=await mount(view);
+ await button(tree,'进入对话').props.onClick?.({} as never);await flush();
+ for(let i=0;i<2;i++){tree=view();await button(tree,'核实原会话').props.onClick?.({} as never);await flush();expect(button(view(),'进入对话').props.disabled).toBe(true);}
+ expect(open).toHaveBeenCalledOnce();expect(recover).toHaveBeenCalledTimes(2);expect(navigate).not.toHaveBeenCalled();
+});
+it('keeps an unresolved opening visible when a slower portal read finishes',async()=>{
+ const runtime=client();let resolve!:(rows:typeof entry[])=>void;vi.mocked(runtime.entries).mockReturnValue(new Promise(done=>{resolve=done;}));
+ new ConversationOpeningJournal(localStorage).begin({owner:saved.ownerId,agent:saved.agentId,channel:'web',key:'open-'+uuid('1')});
+ vi.spyOn(runtime,'recoverOpening').mockRejectedValue(new HttpResponseError(404,'not_found','Synthetic missing'));
+ const view=()=>capture(()=>RealOrdinaryPortal({client:runtime}));let tree=await mount(view);
+ await button(tree,'核实原会话').props.onClick?.({} as never);await flush();
+ expect(renderToStaticMarkup(view())).toContain('暂未找到原会话');resolve([entry]);await flush();tree=await mount(view);
+ expect(renderToStaticMarkup(tree)).toContain('暂未找到原会话');expect(button(tree,'进入对话').props.disabled).toBe(true);
+});
+it('does not submit when opening storage fails and preserves a late original result after unmount',async()=>{
+ const runtime=client(),open=vi.spyOn(runtime,'openReleased');
+ vi.spyOn(localStorage,'setItem').mockImplementation(()=>{throw new Error('Synthetic quota');});
+ const view=()=>capture(()=>RealOrdinaryPortal({client:runtime}));let tree=await mount(view);
+ await button(tree,'进入对话').props.onClick?.({} as never);await flush();expect(open).not.toHaveBeenCalled();expect(button(view(),'进入对话').props.disabled).toBe(true);
+ vi.mocked(localStorage.setItem).mockRestore();reset();let resolve!:(value:typeof saved)=>void;open.mockReturnValue(new Promise(done=>{resolve=done;}));
+ tree=await mount(view);button(tree,'进入对话').props.onClick?.({} as never);await flush();reset();resolve(saved);await flush();
+ tree=await mount(view);expect(button(tree,'进入对话').props.disabled).toBe(true);expect(button(tree,'核实原会话')).toBeDefined();expect(navigate).not.toHaveBeenCalled();
 });
 it('waits for history before entry discovery and stops an abandoned history continuation',async()=>{
  const runtime=client();let resolve!:(rows:typeof saved[])=>void;vi.mocked(runtime.list).mockReturnValue(new Promise(done=>{resolve=done;}));
@@ -128,7 +168,7 @@ it.each(['portal','conversation'].flatMap(page=>[false,true].flatMap(mobile=>[tr
 });
 it.each(['portal','conversation'].flatMap(page=>['denied','owner_mismatch'].map(reason=>({page,reason}))))('does not query or display an account for $page when identity is $reason',async({page,reason})=>{
  h.labels.mockReturnValue(new Map([[saved.ownerId,{platform_user_id:saved.ownerId,status:'available',username:'Must stay hidden'}]]));
- const runtime=client(),open=vi.spyOn(runtime,'open');
+ const runtime=client(),open=vi.spyOn(runtime,'openReleased');
  if(reason==='denied')vi.mocked(runtime.subject).mockRejectedValue(new Error('Synthetic identity denied'));
  else{vi.mocked(runtime.list).mockResolvedValue([{...saved,ownerId:uuid('0')}]);vi.mocked(runtime.get).mockResolvedValue({...saved,ownerId:uuid('0')});}
  const tree=await mount(accountView(page,false,runtime));expect(tree.props).toMatchObject({subjectId:undefined,subjectLabel:undefined});

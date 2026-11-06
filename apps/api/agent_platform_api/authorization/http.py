@@ -846,6 +846,13 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     # Release services authorize stored objects; exact routes only, never prefix admission.
+    if (
+        method == "POST" and path == "/v1/release-center/conversations"
+        or method == "GET" and re.fullmatch(
+            r"/v1/release-center/conversation-receipts/[^/]+", path
+        )
+    ):
+        return _Route(None)
     if method == "GET" and (
         path == "/v1/release-center/test-versions"
         or re.fullmatch(

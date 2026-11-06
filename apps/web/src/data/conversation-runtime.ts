@@ -100,6 +100,17 @@ export class ConversationRuntimeClient {
     if (created.mode !== 'runtime') throw new DataError('validation', '普通入口只打开运行会话');
     return created;
   }
+  async openReleased(request: { agentId: string; configurationId: string; channel: 'web' | 'h5'; title: string; idempotencyKey: string }) {
+    return decodeConversation(await this.transport.request('/release-center/conversations', 'POST', {
+      agent_id: platformId(request.agentId),
+      fallback_configuration_id: platformId(request.configurationId),
+      channel: request.channel, title: request.title.trim(), idempotency_key: request.idempotencyKey,
+    }));
+  }
+  async recoverOpening(key: string) {
+    if (!/^open-[a-f0-9-]{36}$/.test(key)) throw new DataError('validation', '原会话请求标识无效');
+    return decodeConversation(await this.transport.request('/release-center/conversation-receipts/' + encodeURIComponent(key)));
+  }
   async get(conversationId: string) {
     const result = decodeConversation(await this.transport.request('/conversations/' + platformId(conversationId)));
     if (result.id !== conversationId) throw new DataError('validation', '会话响应来源不匹配');

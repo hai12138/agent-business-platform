@@ -1,5 +1,8 @@
 # Owner-bound Conversation — v1
 
+L08 adds [current release route opening and original-key recovery](release-center.v1.md#current-route-conversation-opening--l08-local-continuation).
+It retains this Conversation schema, Human ownership, immutable source and all existing operation APIs.
+
 Authority: S5 and approved CR-S5-001 A1+A2. Conversation is interaction history, not Business
 Facts, a task store, an implicit permission, runtime availability or a successful test receipt.
 

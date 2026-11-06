@@ -7,6 +7,7 @@ from pydantic import Field
 
 from agent_platform_api.agent.api import Actor
 from agent_platform_api.agent.assembly import AgentAssemblyService
+from agent_platform_api.agent.conversation_domain import Conversation
 from agent_platform_api.agent.runtime_administration_api import get_services
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.business.domain import Definition
@@ -30,6 +31,7 @@ from .domain import (
     UpdateChannel,
 )
 from .repository import Kind
+from .routing import ReleasedConversationService, RoutedConversationRequest
 from .service import ReleaseService
 from .source import PlatformReleaseSource
 
@@ -54,6 +56,24 @@ def get_service(request: Request) -> ReleaseService:
 
 Service = Annotated[ReleaseService, Depends(get_service)]
 SourceReader = Annotated[PlatformReleaseSource, Depends(get_source)]
+
+
+@router.post("/conversations", response_model=Conversation, status_code=201)
+def open_current_route(
+    body: RoutedConversationRequest, service: Service, request: Request, actor: Actor
+) -> Conversation:
+    runtime = get_services(request)
+    return ReleasedConversationService(service, runtime.conversations).open(body, actor, uuid4())
+
+
+@router.get("/conversation-receipts/{key}", response_model=Conversation)
+def recover_conversation(
+    key: str, service: Service, request: Request, actor: Actor
+) -> Conversation:
+    if not 1 <= len(key) <= 160 or any(ord(char) < 32 for char in key):
+        raise HTTPException(422, "invalid conversation key")
+    runtime = get_services(request)
+    return ReleasedConversationService(service, runtime.conversations).recover(key, actor, uuid4())
 
 
 class TestPageQuery(Definition):

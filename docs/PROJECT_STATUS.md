@@ -1,5 +1,20 @@
 # Project Status
 
+## Current-local L08 first checkpoint — 2026-11-06
+
+**L08 IN_PROGRESS.** Current release routing now opens ordinary Web/H5 Conversations through the
+existing authenticated runtime. Retries recover the original owner/key before new-entry admission;
+paused routes retain history but block new opens. The Portal preserves unknown creation requests
+across reloads and uses GET recovery. A browser-discovered late directory response that cleared the
+404 recovery notice was fixed without replaying the original write.
+
+API 24 / Web 137 targeted checks, scoped lint/mypy, full Web types/build and baseline checks passed.
+Current-service Web lost-response recovery added one original Conversation only; H5 still resolves
+r6 and Web r9. No model calls, schema or grants were added; protected files and retained orders remain.
+This is the first L08 increment, not completion of the full environment bridge or external adapters.
+Next: complete environment execution binding, API channel and WeCom/Feishu local protocol replay.
+See [L08](tasks/LOCAL-SYSTEM-L08-20261106.md); unified full regression remains L09.
+
 ## Current-local L07 resource governance — 2026-11-06
 
 **PASS_WITH_LIMITATIONS for current-local L07; whole plan IN_PROGRESS.** Authenticated global

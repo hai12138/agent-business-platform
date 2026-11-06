@@ -90,6 +90,31 @@ reference and bounded request rate. These are UUID references, not secret values
 mapping, network verification and receive/send adapters are still required for external routing.
 API Service Identity cannot enter the Human-only shared entry graph.
 
+## Current-route Conversation opening — L08 local continuation
+
+`POST /v1/release-center/conversations` accepts the closed `RoutedConversationRequest`:
+`agent_id`, `channel` (`web`/`h5`), `title`, `idempotency_key`, and optional
+`fallback_configuration_id`. The server resolves the currently bound TEST deployment and exact
+configuration inside the ordinary Conversation transaction. A stale Portal selection cannot choose
+an obsolete bound version. A saved disabled, paused or unavailable route cannot fall back to a
+legacy configuration. The fallback is only for existing TEST entries without a release binding,
+and still requires matching Agent identity and full current entry authorization.
+
+The original owner/key is resolved before new-admission checks. A matching Agent/channel/title
+returns the original ordinary Conversation even after routing switches or pauses; a changed semantic
+request conflicts. The fallback configuration is a selection hint, not part of routed retry identity.
+`GET /v1/release-center/conversation-receipts/{key}` is a read-only original-request recovery.
+Both endpoints recheck current Human and original entry/knowledge authority. They do not require
+release management permissions, accept a Service as Human, send messages, execute models or confirm
+Business actions. Subsequent turns, attachments, forms, confirmations and task execution use
+the existing Conversation APIs and retained immutable source chain.
+
+The Portal persists only owner/Agent/channel/key before submitting. An unknown response locks new
+opens for that owner/channel and exposes a read-only recovery action, including after refresh.
+404 remains unresolved; it is not proof that no create committed. Account/channel changes cannot
+reuse another pending request. No new schema, grants, production bridge or external adapter is
+introduced by this increment; those L08 items remain explicitly outstanding.
+
 ## Storage and activation
 
 [Exact additive SQL proposal](../docs/proposals/release-center-v1.up.sql) creates eight tables in

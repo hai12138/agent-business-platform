@@ -3,7 +3,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ConversationActionSubmission, ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn, type RuntimeAgentEntry } from '../data/conversation-runtime';
 import { accessToken } from '../data/access';
 import { accountName } from '../data/account-labels';
-import { DataError } from '../data/contracts';
+import { DataError, HttpResponseError } from '../data/contracts';
+import { agentWriteUncertain } from '../data/agent-runtime-test';
+import { ConversationOpeningJournal, type PendingOpening } from '../data/conversation-opening';
 import { userError } from '../data/user-display';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
 import type { RuntimeProjection } from '../data/workflow-runtime';
@@ -38,6 +40,14 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
   const search = new URLSearchParams(location.split('?')[1] ?? '').get('search') ?? '';
   const channel = mobile ? 'h5' : 'web';
   const [runtime] = useState(() => clientFor(client));
+  const [openingJournal] = useState(() => new ConversationOpeningJournal({
+    getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key),
+  }));
+  const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
+  const [openingLocked, setOpeningLocked] = useState(false);
+  const [openingError, setOpeningError] = useState('');
+  const opening = useRef(false);
   const [rows, setRows] = useState<RuntimeConversation[]>();
   const [subjectId, setSubjectId] = useState<string>();
   const [entries, setEntries] = useState<RuntimeAgentEntry[]>([]);
@@ -56,6 +66,8 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
     async function read() {
       const subject = await runtime.subject();
       if (!current) return;
+      try { setPendingOpening(openingJournal.read(subject, channel)); setOpeningLocked(false); }
+      catch { setOpeningLocked(true); throw new DataError('validation', '原会话请求无法核实，请保留记录'); }
       const conversations = await runtime.list();
       if (!current) return;
       if (conversations.some(row => row.ownerId !== subject)) throw new DataError('permission', '会话目录主体不匹配');
@@ -65,31 +77,52 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
     }
     void read().catch(reason => { if (current) { setRows(undefined); setEntries([]); setError(messageOf(reason)); } });
     return () => { current = false; };
-  }, [channel, runtime, offset]);
+  }, [channel, runtime, offset, openingJournal]);
   const visible = entries.filter(row => (row.name + row.description).includes(search));
   const selected = visible.find(row => row.configurationId === selectedId) ?? visible[0];
   async function openConversation(entry: RuntimeAgentEntry) {
-    if (busy || !subjectId) return;
-    setBusy(true); setError('');
+    if (busy || opening.current || !subjectId || pendingOpening || openingLocked) return;
+    opening.current = true; setBusy(true); setError('');
+    const pending: PendingOpening = { owner: subjectId, agent: entry.agentId, channel, key: keyFor('open') };
+    let recorded = false;
     try {
-      const created = await runtime.open({ configurationId: entry.configurationId, channel, title: entry.name, idempotencyKey: keyFor('open') });
+      openingJournal.begin(pending); recorded = true; setPendingOpening(pending);
+      const created = await runtime.openReleased({ agentId: entry.agentId, configurationId: entry.configurationId, channel, title: entry.name, idempotencyKey: pending.key });
       if (!active.current) return;
+      openingJournal.verify(pending, created); openingJournal.clear(pending); setPendingOpening(undefined);
       navigate((mobile ? '/h5' : '/conversation/' + created.agentId) + '?conversation=' + created.id);
-    } catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
+    } catch (reason) { if (active.current) {
+      if (!recorded) setOpeningLocked(true);
+      if (recorded && !agentWriteUncertain(reason)) { try { openingJournal.clear(pending); setPendingOpening(undefined); } catch { setOpeningLocked(true); } }
+      if (recorded && agentWriteUncertain(reason)) setOpeningError('');
+      else setError(messageOf(reason));
+    } } finally { opening.current = false; if (active.current) setBusy(false); }
+  }
+  async function recoverOpening() {
+    if (!pendingOpening || busy || opening.current) return;
+    opening.current = true; setBusy(true); setOpeningError('');
+    try {
+      const result = await runtime.recoverOpening(pendingOpening.key);
+      if (!active.current) return;
+      openingJournal.verify(pendingOpening, result); openingJournal.clear(pendingOpening); setPendingOpening(undefined);
+      navigate((mobile ? '/h5' : '/conversation/' + result.agentId) + '?conversation=' + result.id);
+    } catch (reason) { if (active.current) setOpeningError(reason instanceof HttpResponseError && reason.status === 404 ? '暂未找到原会话，保留待核实状态。' : messageOf(reason)); }
+    finally { opening.current = false; if (active.current) setBusy(false); }
   }
   return <RuntimeEndUserFrame mobile={mobile} title="智能体门户" subjectId={subjectId} subjectLabel={subjectLabel} recent={rows}><header className="user-heading"><div><h1>智能体门户</h1><p>选择智能体，或从我的工作继续办理。</p></div><div><span className="user-available">● 当前平台用户</span><strong>{subjectLabel ?? '正在核验身份'}</strong><small>{subjectId ?? '正在核验身份'}</small></div></header>
     {error && <Alert tone="red">{error}</Alert>}
+    {pendingOpening && <Alert tone="amber"><span>{openingError || '会话结果待核实。'}</span><Button variant="secondary" disabled={busy || openingLocked} onClick={() => void recoverOpening()}>核实原会话</Button></Alert>}
     {rows === undefined && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-portal-panel" title="可用智能体">
       {visible.length ? <Table rows={visible} rowKey={row => row.configurationId} columns={[
         { key: 'name', title: '智能体 / 版本', render: row => <button className="link-button" onClick={() => setSelectedId(row.configurationId)}>{row.name}<small className="muted"> / {row.versionId}</small></button> },
         { key: 'scope', title: '能力范围', render: row => row.capabilities.map(cap => cap.name).join(' · ') },
         { key: 'recent', title: '最近使用', render: row => rows?.find(conversation => conversation.agentId === row.agentId)?.title ?? '尚未使用' },
-        { key: 'enter', title: '状态', render: row => <Button variant="ghost" disabled={busy || !subjectId} onClick={() => void openConversation(row)}>可进入</Button> },
+        { key: 'enter', title: '状态', render: row => <Button variant="ghost" disabled={busy || !subjectId || !!pendingOpening || openingLocked} onClick={() => void openConversation(row)}>可进入</Button> },
       ]} /> : <Empty title="暂无可用智能体" description="当前渠道与受众范围内没有可进入的智能体。" />}
       <div className="actions spaced"><Button variant="secondary" disabled={!offset || busy} onClick={() => setOffset(value => Math.max(0, value - 100))}>上一页</Button><Button variant="secondary" disabled={busy} onClick={() => setOffset(value => value + 100)}>下一页</Button></div>
       {selected && <Card className="spaced" title={selected.name}><p>{selected.description}</p><p className="muted spaced">固定智能体版本 {selected.versionId}</p><h3 className="spaced">最近会话</h3>
         {rows?.filter(row => row.agentId === selected.agentId).map(row => <p className="spaced" key={row.id}><Link href={(mobile ? '/h5' : '/conversation/' + row.agentId) + '?conversation=' + row.id}>{row.title}</Link></p>)}
-        <Button className="spaced" disabled={busy || !subjectId} onClick={() => void openConversation(selected)}>进入对话</Button><Link className="button button-secondary spaced" href={agentWorkHref(selected.agentId,mobile,selected.configurationId)}>本智能体 · 我的工作</Link></Card>}
+        <Button className="spaced" disabled={busy || !subjectId || !!pendingOpening || openingLocked} onClick={() => void openConversation(selected)}>进入对话</Button><Link className="button button-secondary spaced" href={agentWorkHref(selected.agentId,mobile,selected.configurationId)}>本智能体 · 我的工作</Link></Card>}
 
     </Card><aside className="user-context"><Card title="智能体门户"><p>当前页可用智能体 {entries.length}</p><Link className="button button-secondary" href={globalWorkHref(mobile)}>打开全局我的工作</Link></Card>
 

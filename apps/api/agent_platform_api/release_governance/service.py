@@ -401,7 +401,9 @@ class ReleaseService:
         trace: UUID,
     ) -> None:
         with self.repository.transaction():
-            channel = self.repository.binding(configuration.agent_id, "TEST", channel_kind)
+            channel = self.repository.binding(
+                configuration.agent_id, configuration.environment, channel_kind
+            )
             if channel is None:
                 return
             if (
