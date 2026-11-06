@@ -74,6 +74,9 @@ class RuntimeQueries:
                     visible.append(self.actions.read(task.id, subject=subject, trace_id=uuid4()))
                 except AccessDeniedError:
                     continue
+                except RuntimeConflict as error:
+                    if str(error) != "workflow_environment_mismatch":
+                        raise
             return TaskPage(
                 items=tuple(visible), next_cursor=rows[-1].id if len(rows) == 100 else None
             )
@@ -89,6 +92,10 @@ class RuntimeQueries:
                 try:
                     self.human.authorization.require_instance_read(subject, instance, uuid4())
                 except AccessDeniedError:
+                    continue
+                except RuntimeConflict as error:
+                    if str(error) != "workflow_environment_mismatch":
+                        raise
                     continue
                 blueprint = self.human.versions.version(
                     instance.business_id, instance.version_id
@@ -116,12 +123,16 @@ class RuntimeQueries:
             rows = self.human.runtime.list_deployments(business_id=business_id, after_id=after_id)
             visible: list[DeploymentOption] = []
             for deployment in rows:
+                if deployment.environment != self.human.binding.environment:
+                    continue
                 try:
                     self.human.authorization.require_start(subject, deployment, uuid4())
                 except AccessDeniedError:
                     try:
                         self.human.authorization.require_deployment(
-                            subject, deployment.business_id, uuid4(),
+                            subject,
+                            deployment.business_id,
+                            uuid4(),
                             environment=deployment.environment,
                         )
                     except AccessDeniedError:
@@ -135,6 +146,7 @@ class RuntimeQueries:
         with self.human.runtime.transaction():
             self.require_human(subject)
             deployment = self.human.runtime.deployment(deployment_id)
+            self.human.binding.require_deployment(deployment)
             self.human.authorization.require_start(subject, deployment, uuid4())
             if deployment.definition_id is None:
                 raise RuntimeConflict("deployment_unavailable")

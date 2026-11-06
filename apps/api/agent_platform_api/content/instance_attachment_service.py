@@ -47,7 +47,11 @@ class InstanceAttachmentService:
         self.repository, self.content, self.runtime = repository, content, runtime
         access = content.access
         self.authorization = RuntimeAuthorization(
-            access.repository, access.directory, access.authorization
+            access.repository,
+            access.directory,
+            access.authorization,
+            runtime=runtime.repository,
+            environment=runtime.binding.environment,
         )
 
     def context(

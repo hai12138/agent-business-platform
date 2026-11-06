@@ -32,6 +32,9 @@ class WorkflowExecutionBinding:
             instance.definition_id,
         ) != (deployment.business_id, deployment.version_id, deployment.definition_id):
             raise RuntimeConflict("workflow_target_mismatch")
+        version = repository.version(deployment.business_id, deployment.version_id)
+        if version.integrity_hash != deployment.snapshot_hash:
+            raise RuntimeConflict("workflow_snapshot_mismatch")
         return deployment
 
     def command(self, receipt: CommandReceipt, repository: RuntimeRepository) -> WorkflowDeployment:

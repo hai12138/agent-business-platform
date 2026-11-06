@@ -46,7 +46,7 @@ class TaskActionService:
                 or subject.id != receipt.actor_id
             ):
                 raise AccessDeniedError()
-            command = self.commands.command(receipt.id)
+            command = self.resolve_command(receipt)
             self.validate(
                 command.before,
                 self.human.runtime.instance(command.instance_id),
@@ -57,10 +57,45 @@ class TaskActionService:
             )
             return receipt
 
+    def resolve_command(self, receipt: CommandReceipt) -> TaskCommand:
+        """Resolve immutable task causation before dispatch or observation of any effect."""
+        command = self.commands.command(receipt.id)
+        instance = self.human.runtime.instance(command.instance_id)
+        self.human.binding.instance(instance, self.human.runtime)
+        current = self.human.tasks.task(receipt.target_id)
+        if (
+            receipt.kind != "task"
+            or command.id != receipt.id
+            or (receipt.business_id, receipt.version_id)
+            != (instance.business_id, instance.version_id)
+            or any(
+                (task.id, task.instance_id, task.node_id, task.engine_task_id)
+                != (
+                    receipt.target_id,
+                    instance.id,
+                    command.before.node_id,
+                    command.before.engine_task_id,
+                )
+                for task in (command.before, command.after, current)
+            )
+            or receipt.key != command.request.idempotency_key
+            or receipt.request_hash
+            != snapshot_hash(
+                {
+                    "kind": "task",
+                    "task_id": str(receipt.target_id),
+                    "request": command.request.model_dump(mode="json"),
+                }
+            )
+        ):
+            raise RuntimeConflict("workflow_target_mismatch")
+        return command
+
     def read(self, task_id: UUID, *, subject: Subject, trace_id: UUID) -> HumanTask:
         with self.commands.transaction():
             task = self.human.tasks.task(task_id)
             instance = self.human.runtime.instance(task.instance_id)
+            self.human.binding.instance(instance, self.human.runtime)
             original = next(
                 (
                     p.user_id
@@ -111,7 +146,7 @@ class TaskActionService:
                     or previous.target_id != task_id
                 ):
                     raise RuntimeConflict("idempotency_key_conflict")
-                saved = self.commands.command(previous.id)
+                saved = self.resolve_command(previous)
                 self.validate(saved.before, instance, request, subject, trace_id)
                 return previous
             definition, fields, targets = self.validate(
@@ -164,7 +199,7 @@ class TaskActionService:
         with self.commands.transaction():
             if self.human.runtime.receipt(receipt.id) != receipt:
                 raise RuntimeConflict("command_revision_conflict")
-            command = self.commands.command(receipt.id)
+            command = self.resolve_command(receipt)
             instance = self.human.runtime.instance(command.instance_id)
             current = self.human.tasks.task(command.before.id)
             if (
@@ -194,6 +229,9 @@ class TaskActionService:
     ) -> tuple[HumanTaskDefinition, dict[str, FieldValue], frozenset[UUID]]:
         if subject.kind is not SubjectKind.HUMAN:
             raise AccessDeniedError()
+        self.human.binding.instance(instance, self.human.runtime)
+        if task.instance_id != instance.id:
+            raise RuntimeConflict("workflow_target_mismatch")
         blueprint = self.human.versions.version(instance.business_id, instance.version_id).blueprint
         if blueprint.runtime_definition is None or blueprint.workflow is None:
             raise RuntimeConflict("task_node_not_configured")
@@ -275,9 +313,7 @@ class TaskActionService:
         }:
             raise RuntimeValidationError("field_not_editable_at_node")
         fields = {**instance.fields, **request.fields}
-        required_ids = phase_required_ids(
-            blueprint, definition.editable_field_ids, request.action
-        )
+        required_ids = phase_required_ids(blueprint, definition.editable_field_ids, request.action)
         if required_ids is None:
             validate_fields(blueprint.fields, fields)
         else:
@@ -307,6 +343,9 @@ class TaskActionService:
         trace_id: UUID,
     ) -> frozenset[UUID]:
         """Current target eligibility; caller authority and lifecycle remain separately required."""
+        self.human.binding.instance(instance, self.human.runtime)
+        if task.instance_id != instance.id:
+            raise RuntimeConflict("workflow_target_mismatch")
         blueprint = self.human.versions.version(instance.business_id, instance.version_id).blueprint
         role = _node_role(blueprint, definition.node_id)
         if action.target_scope is not None:

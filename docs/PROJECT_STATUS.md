@@ -1,5 +1,20 @@
 # Project Status
 
+## Current-local L08 Human Task binding increment — 2026-11-06
+
+**PASS_WITH_LIMITATIONS for this increment; L08 IN_PROGRESS.** Task/instance authority now resolves
+its exact deployment environment, and assignment, task observation, dispatch and recovery validate
+retained target/version/snapshot/request associations. Foreign-environment commands remain untouched.
+Ten API files are loaded into the existing manual service; no schema, grant or model cost was added.
+
+Browser verification continued the prior r26 instance `6bfc2f6f…` through applicant submit, handler
+claim/dispatch/claim/complete. All five commands succeeded once; Business and workflow are completed.
+The original knowledge text was read; independent denied actor gets 403. Prior completed/r38 orders
+and protected files are unchanged. 235 selected checks passed (31 new), 146 integration checks excluded;
+scoped Ruff/mypy and baseline/diff passed. Full suites, live PROD/external channels and paid Agent
+revalidation were not run. Next: Agent/model/capability environment composition, then API and external
+channel protocols. Full record: [L08 third increment](tasks/LOCAL-SYSTEM-L08-20261106.md).
+
 ## Current-local L08 workflow binding increment — 2026-11-06
 
 **PASS_WITH_LIMITATIONS for this increment; L08 IN_PROGRESS.** Trusted deploy/start services now

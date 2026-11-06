@@ -15,6 +15,7 @@ class TaskObserver:
     def synchronize(self, instance_id: UUID) -> tuple[HumanTask, ...]:
         self.service.runtime.require_dispatch_boundary()
         instance = self.service.runtime.instance(instance_id)
+        self.service.binding.instance(instance, self.service.runtime)
         if not instance.process_instance_id or instance.workflow_state not in (
             "running",
             "intervention_required",

@@ -101,6 +101,7 @@ class WorkflowRuntime:
         if (
             access.environment != "TEST"
             or service.binding.environment != access.environment
+            or human.binding.environment != service.binding.environment
             or type(config.worker_processes) is not int
             or config.worker_processes != 1
             or config.reload_enabled is not False
@@ -195,7 +196,10 @@ class WorkflowRuntime:
             )
         admission = _OwnerAdmission(publications, agent)
         self.dispatcher = RuntimeDispatcher(
-            self.repository, config.workflow, authority, admission=admission,
+            self.repository,
+            config.workflow,
+            authority,
+            admission=admission,
             environment=service.binding.environment,
         )
         self.tasks = TaskDispatcher(tasks, config.task_actions, admission=admission)

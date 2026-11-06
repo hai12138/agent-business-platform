@@ -30,6 +30,7 @@ class TaskDispatcher:
             receipt = self.runtime.receipt(command_id)
             if receipt.kind != "task" or receipt.state != "pending":
                 return receipt
+            self.service.resolve_command(receipt)
             try:
                 require_admission(self.runtime.admission(receipt.id), receipt, self.admission)
                 self.service.revalidate(receipt)
@@ -37,12 +38,13 @@ class TaskDispatcher:
                 return self.commands.advance(receipt, "failed", error_code="current_action_denied")
             receipt = self.commands.advance(receipt, "dispatching")
         with self.commands.transaction():
+            self.service.resolve_command(receipt)
             try:
                 require_admission(self.runtime.admission(receipt.id), receipt, self.admission)
                 self.service.revalidate(receipt)
             except (AccessDeniedError, RuntimeConflict, RuntimeValidationError):
                 return self.commands.advance(receipt, "failed", error_code="current_action_denied")
-            command = self.commands.command(receipt.id)
+            command = self.service.resolve_command(receipt)
             observed = self.engine.read_task(command.before.engine_task_id, str(receipt.trace_id))
             if (
                 observed.error
@@ -135,7 +137,7 @@ class TaskDispatcher:
             receipt = self.runtime.receipt(command_id)
             if receipt.kind != "task" or receipt.state not in ("dispatching", "outcome_unknown"):
                 return receipt
-            command = self.commands.command(receipt.id)
+            command = self.service.resolve_command(receipt)
             if command.engine_action == "cancel":
                 instance = self.runtime.instance(command.instance_id)
                 if instance.process_instance_id is None:
@@ -267,10 +269,18 @@ class TaskDispatcher:
     def run_once(self) -> tuple[CommandReceipt, ...]:
         self.runtime.require_dispatch_boundary()
         pending = self.runtime.pending_commands(after_id=self._after_id)
-        result = tuple(
-            self.dispatch(r.id) if r.state == "pending" else self.reconcile(r.id)
-            for r in pending
-            if r.kind == "task"
-        )
+        result: list[CommandReceipt] = []
+        for receipt in pending:
+            if receipt.kind != "task":
+                continue
+            try:
+                result.append(
+                    self.dispatch(receipt.id)
+                    if receipt.state == "pending"
+                    else self.reconcile(receipt.id)
+                )
+            except RuntimeConflict as error:
+                if str(error) != "workflow_environment_mismatch":
+                    raise
         self._after_id = pending[-1].id if len(pending) == 100 else None
-        return result
+        return tuple(result)

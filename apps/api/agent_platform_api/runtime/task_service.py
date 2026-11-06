@@ -18,6 +18,7 @@ from agent_platform_api.business.repository import BusinessRepository
 from .assignment import AssignmentResolution, resolve_assignment
 from .authorization import RuntimeAuthorization
 from .domain import BusinessInstance, RuntimeConflict
+from .environment import WorkflowEnvironment, WorkflowExecutionBinding
 from .repository import RuntimeRepository
 from .rules import evaluate_rule
 from .task_repository import RuntimePeople, TaskRepository
@@ -32,9 +33,13 @@ class HumanTaskService:
         versions: BusinessRepository,
         people: RuntimePeople,
         authorization: RuntimeAuthorization,
+        *,
+        environment: WorkflowEnvironment = "TEST",
     ) -> None:
         self.tasks, self.runtime, self.versions = tasks, runtime, versions
-        self.people, self.authorization = people, authorization
+        self.people = people
+        self.binding = WorkflowExecutionBinding(environment)
+        self.authorization = authorization.for_runtime(runtime, environment)
 
     def observe(
         self, instance_id: UUID, observation: TaskObservation, *, trace_id: UUID
@@ -42,6 +47,7 @@ class HumanTaskService:
         """Trusted engine observation, never a public request that can invent a task."""
         with self.tasks.transaction():
             instance = self.runtime.instance(instance_id)
+            self.binding.instance(instance, self.runtime)
             if (
                 instance.definition_id != observation.definition_id
                 or instance.process_instance_id != observation.process_instance_id

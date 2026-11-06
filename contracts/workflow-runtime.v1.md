@@ -109,6 +109,26 @@ RuntimeService before engine startup. PROD deploy/start examples use memory pers
 synthetic engine in contract tests only. No schema, permission or historical snapshot changes are
 part of this increment. Complete environment promotion remains L08 work, not an achieved claim.
 
+### Human Task and instance authority continuation
+
+Human Task services now bind the trusted Runtime repository and execution environment. Assignment,
+candidate/transfer eligibility, task and instance reads, action enqueue and receipt reads derive
+environment from the exact stored deployment and verify its instance/version/definition/snapshot.
+An unbound instance authorizer rejects rather than assuming TEST; composing an already bound
+authorizer for a different repository/environment rejects. Current role, relationship, scope and
+Human-only checks are unchanged. List projections omit foreign-environment records.
+
+Task dispatch and reconciliation additionally match the command, original request hash/key,
+before/after/current task identity, instance, Business and version before engine reads or writes.
+The final pre-effect check repeats target resolution. A foreign-environment command is retained;
+queue polling continues with matching commands. A mismatch after the durable dispatch claim keeps
+the original dispatching receipt for investigation. Read-only recovery never replays the effect.
+Task observation also verifies the binding before reading the engine or materializing assignments.
+
+This continuation has memory/synthetic PROD Human Task contract coverage only. Current SQL, public
+activation and the complete Agent/model/capability/worker graph remain TEST-only. It does not add
+grants, migrate history, declare complete environment promotion or authorize a production run.
+
 ## Approved lifecycle configuration
 
 The full state matrix is [CR-S3-002 A](../docs/tasks/CR-S3-002-human-task-lifecycle.md).
