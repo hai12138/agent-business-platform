@@ -1,5 +1,22 @@
 # Project Status
 
+## Current-local L06 functional closeout — 2026-11-06
+
+**PASS_WITH_LIMITATIONS for current-local L06 functionality; whole plan IN_PROGRESS.**
+After `479055d`, the two remaining browser checks passed: original Detected Query state/readonly
+controls and Applicant A's original r38 assigned task/fields. Read-only SQL confirms the original
+completed order, r38's unique unsubmitted task, one accepted/two quarantined callbacks, Published
+Event v1 and unused Candidate v2. No repeated command, paid call, restart or product edit occurred.
+
+Four health endpoints and 16 runtime-file hashes match; all 20 protected files remain unchanged.
+New screenshot capture was excluded because native window IDs and the automation tab no longer
+agree; current readbacks are DOM evidence only. The Human approved the six submitted retained
+actual screenshots on 2026-11-06. Full suites/20 fixture-dependent skips and local
+connector limits stay explicit. Documentation validation passes; applicable product checks remain
+those at `479055d`. See [L06 closeout](tasks/LOCAL-SYSTEM-L06-20261105.md) and the updated
+[handoff](tasks/LOCAL-SYSTEM-AGENT-HANDOFF-20261105.md). Next ready: L07 search/resource governance;
+its existing preview projections must not be enabled as real dependency evidence.
+
 ## Current-local handoff and L06 callback checkpoint — 2026-11-05
 
 **PASS_WITH_LIMITATIONS for handoff preparation; L06 and the whole plan remain IN_PROGRESS.**

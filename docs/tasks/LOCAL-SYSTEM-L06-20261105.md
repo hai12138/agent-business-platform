@@ -1,6 +1,9 @@
 # L06 — current-local data sources and enterprise capabilities
 
-Status: **IN_PROGRESS**. Branch `codex/local-system-plan-20261104`, entry `53e1256`.
+Status: **PASS_WITH_LIMITATIONS** for current-local connector functionality as of 2026-11-06.
+The six submitted new-page screenshots have Human visual approval; full regression remains L09.
+Earlier IN_PROGRESS/pending entries below are historical. Branch `codex/local-system-plan-20261104`,
+entry `53e1256`.
 Authority: the approved [ordered local plan](LOCAL-SYSTEM-COMPLETION-PLAN-20261104.md),
 L06, and the Human's continuation and existing-service restoration request. This record is an
 implementation/evidence ledger, not another approval gate.
@@ -425,3 +428,54 @@ remain unrun in this increment.
 The Human requested a remaining-work document and Agent handoff before quota exhaustion. Feature
 work stopped at this point. L06 and the whole plan remain **IN_PROGRESS**. Resume from
 [the handoff](LOCAL-SYSTEM-AGENT-HANDOFF-20261105.md), closing the few listed L06 checks before L07.
+
+## Continuation and bounded closeout — 2026-11-06
+
+The Human requested continuation after checkpoint `479055d`. Read the handoff, current task/plan,
+AGENTS, baseline index, CONTEXT, Project Status, execution/UI/frozen UI/DoD and applicable capability
+contract. Applied the approved current-local exception without reopening old security approvals.
+The 20 protected file hashes and all 16 product-runtime hashes match; Web, proxy API, API and realm
+OIDC discovery each return HTTP 200. No restart or product-code edit was needed.
+
+Both remaining functional browser checks passed on original objects:
+
+1. Admin opened existing Detected Query `bedc9d73-aae3-410b-9099-e73f99e31baf@1`
+   (`uiResourceLookup`) through the actual catalog/mapping entry. It displays “已发现 · 字段映射只读”
+   and no Published-readonly claim. Add mapping, mapping verification and save are disabled; the
+   full-contract return entry works. No revision/test/publication command was submitted.
+2. Applicant A read original r38 instance `0640f036-4b8e-4b9e-a26e-e50c1b82a749` and its Tasks tab.
+   Exactly one submission task `672eb66d-cf09-4628-9ef5-8de806934136`, assigned r1, is visible.
+   The original title/location/description agree with the retained inputs; Business 待提交,
+   workflow 运行中, task 已分配 and integration 已确认 remain distinct. No Submit action was taken.
+   An initial helper looked for “处理待办” as a button; DOM inspection identified it as a link,
+   and the existing Tasks tab was used. This helper miss is not a failed Business command.
+
+A read-only database transaction agrees: original completed order r6 remains completed; r38 is
+running r6 with the one assigned task. Callback receipts still comprise accepted/callback_verified,
+quarantined/invalid_callback_signature and quarantined/callback_idempotency_conflict, one each.
+Event v1 remains Published r5, v2 Candidate r1; the Query remains Detected r1. No original write,
+callback, source creation or permission grant was repeated.
+
+Native screenshot window enumeration no longer matches the Apple Events target tab. A requested
+390px resize did not change the target's measured 1440px viewport, and native capture targeted an
+unrelated window. Those new captures were excluded and removed; they are not product/visual
+evidence. Current DOM readbacks are retained separately. The prior actual screenshots remain
+unchanged and were inspected before submitting a concentrated Human visual request covering
+reconciliation, narrow Action/Event results, Service binding, Event configuration and corrected
+contract-test copy. The Human replied “可接受” on 2026-11-06, approving those six retained
+screenshots. Previous three connection/Query approvals remain valid. This does not approve the
+excluded captures or add a new 390px run for the applicant/Detected closeout views.
+
+This continuation changes documentation only. Baseline validation, documentation links, diff and
+protected-file checks pass. Product tests/types/build from `479055d` remain the applicable results;
+they were not redundantly rerun. The existing 20 fixture-dependent skips, full-suite deferral,
+customer-system/physical-network/PROD limitations remain. No paid call, schema change, release
+merge, push or PR. Current browser is Applicant A on the original r38 Tasks view.
+
+L06's stated current-local functionality is handed off as **PASS_WITH_LIMITATIONS**, with the six
+submitted new-page visuals approved. The whole plan remains IN_PROGRESS. Next ready is L07 under the
+approved plan. Read-only preparation confirmed that search/asset/policy routes are explicitly
+blocked in real mode; existing preview dependencies infer references from arbitrary fields.
+L07 must supply authoritative, versioned resource/relationship projections and source audit links,
+not merely remove `RealCapabilityState` guards or enable preview inference. No L07 implementation
+or new acceptance claim is included in this checkpoint. Stop at this L06 handoff boundary.
