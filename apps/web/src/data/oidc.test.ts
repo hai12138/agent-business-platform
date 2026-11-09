@@ -96,6 +96,57 @@ it.each([401,403,500])('a failed platform session (%s) never completes login',as
   await expect(f.login.complete(callback(await f.login.begin('/dashboard')))).rejects.toMatchObject({code:'permission'});expect(f.token.read()).toBe('');
 });
 
+it('classifies expired, missing and mismatched callback state as callback_expired',async()=>{
+  const f=fixture();
+  await expect(f.login.complete(config.redirectUri+'?code=c&state=wrong&iss='+encodeURIComponent(config.issuer))).rejects.toMatchObject({code:'permission',reason:'callback_expired'});
+  const start=await f.login.begin('/dashboard');
+  await expect(f.login.complete(config.redirectUri+'?code=c&state=wrong&iss='+encodeURIComponent(config.issuer))).rejects.toMatchObject({code:'permission',reason:'callback_expired'});
+  expect(f.transport).not.toHaveBeenCalled();expect(start).toContain('state=');
+});
+it('classifies a provider error parameter as provider_rejected before state checks',async()=>{
+  const f=fixture();await f.login.begin('/dashboard');
+  await expect(f.login.complete(config.redirectUri+'?error=access_denied&state=wrong&iss='+encodeURIComponent(config.issuer))).rejects.toMatchObject({code:'permission',reason:'provider_rejected'});
+  expect(f.transport).not.toHaveBeenCalled();
+});
+it('classifies token endpoint transport failures as provider_unreachable',async()=>{
+  const f=fixture();const start=await f.login.begin('/dashboard');f.transport.mockRejectedValueOnce(new TypeError('fetch failed'));
+  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'provider_unreachable'});
+});
+it.each([
+  ['http-status',()=>new Response(null,{status:400})],
+  ['malformed-tokens',()=>Response.json({access_token:'x'})],
+  ['non-json',()=>new Response('not-json',{status:200,headers:{'Content-Type':'application/json'}})],
+] as const)('classifies %s token responses as exchange_rejected',async(_kind,respond)=>{
+  const f=fixture();const start=await f.login.begin('/dashboard');f.transport.mockResolvedValueOnce(respond());
+  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'exchange_rejected'});
+});
+it.each([
+  ['account_not_provisioned',401,'{"code":"account_not_provisioned"}','account_not_provisioned'],
+  ['identity_provider_unavailable',503,'{"code":"identity_provider_unavailable"}','identity_provider_unavailable'],
+  ['session_rejected',401,'{"code":"authentication_required"}','session_rejected'],
+  ['session_rejected-empty',401,null,'session_rejected'],
+  ['platform_unavailable',500,null,'platform_unavailable'],
+  ['unknown-forbidden',403,null,'unknown'],
+  ['unknown-malformed-session',200,'{"subject_id":"not-a-platform-id"}','unknown'],
+] as const)('classifies session failure %s',async(_name,status,body,reason)=>{
+  const f=fixture();const start=await f.login.begin('/dashboard');
+  f.transport.mockResolvedValueOnce(Response.json(bearer));
+  f.transport.mockResolvedValueOnce(body===null?new Response(null,{status}):new Response(body,{status,headers:{'Content-Type':'application/json'}}));
+  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason});
+  expect(f.token.read()).toBe('');
+});
+it('classifies a session transport failure as platform_unavailable',async()=>{
+  const f=fixture();const start=await f.login.begin('/dashboard');
+  f.transport.mockResolvedValueOnce(Response.json(bearer)).mockRejectedValueOnce(new TypeError('offline'));
+  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'platform_unavailable'});
+  expect(f.token.read()).toBe('');
+});
+it('classifies a non-human platform subject as not_human',async()=>{
+  const f=fixture();const start=await f.login.begin('/dashboard');
+  f.transport.mockResolvedValueOnce(Response.json(bearer)).mockResolvedValueOnce(Response.json({subject_id:subject,subject_type:'service',policy_version:2}));
+  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'not_human'});
+  expect(f.token.read()).toBe('');
+});
 it('deduplicates StrictMode callbacks, scrubs URL first, and resets completion after exit and retry',async()=>{
   vi.resetModules();vi.stubEnv('VITE_OIDC_ISSUER',config.issuer);vi.stubEnv('VITE_OIDC_CLIENT_ID',config.clientId);
   const saved=storage(),location={origin:'https://platform.example',href:config.redirectUri};

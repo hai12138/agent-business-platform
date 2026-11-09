@@ -9,7 +9,11 @@ from threading import Lock
 from typing import Literal
 from uuid import UUID, uuid4
 
-from agent_platform_api.authentication import AuthenticationError, AuthenticationVerifier
+from agent_platform_api.authentication import (
+    AccountNotProvisionedError,
+    AuthenticationError,
+    AuthenticationVerifier,
+)
 from agent_platform_api.events.context import current_event_context, event_context
 from agent_platform_api.identity.domain import PlatformUser
 
@@ -84,7 +88,7 @@ class AccessApplication:
                     raise AuthenticationError()
                 subject = self.directory.resolve(identity.issuer, identity.subject)
                 if subject is None:
-                    raise AuthenticationError()
+                    raise AccountNotProvisionedError()
                 handle = _subject.set((self, subject))
                 journal = _decisions.set(decisions)
                 try:

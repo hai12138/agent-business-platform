@@ -18,5 +18,13 @@ class AuthenticationError(Exception):
         super().__init__("Authentication failed")
 
 
+class IdentityProviderUnavailableError(AuthenticationError):
+    """The trusted identity provider could not answer introspection."""
+
+
+class AccountNotProvisionedError(AuthenticationError):
+    """A verified identity has no unique enabled human platform binding."""
+
+
 class AuthenticationVerifier(Protocol):
     def verify(self, token: str) -> AuthenticatedExternalIdentity: ...

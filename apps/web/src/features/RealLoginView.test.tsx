@@ -3,14 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { RealLoginView } from './RealLoginView';
 import { Button } from '../ui/components';
-const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],begin:vi.fn(),complete:vi.fn(),navigate:vi.fn(),logout:vi.fn(),paused:false,enabled:true}));
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,effects:[] as (()=>void|(()=>void))[],begin:vi.fn(),complete:vi.fn(),navigate:vi.fn(),logout:vi.fn(),logoutRedirect:vi.fn(),paused:false,enabled:true,LoginError:class LoginError extends Error{constructor(public reason:string){super('企业认证校验失败，请重新登录');this.name='LoginError';}}}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(value:unknown)=>{h.slots[i]=value;}];},
   useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},
   useCallback:(callback:unknown)=>callback,
   useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
 }));
-vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,completeLoginRedirect:h.complete,completeLogoutRedirect:h.logout,loginPausedAfterLogout:()=>h.paused}));
+vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,beginLogoutRedirect:h.logoutRedirect,completeLoginRedirect:h.complete,completeLogoutRedirect:h.logout,loginPausedAfterLogout:()=>h.paused,LoginError:h.LoginError}));
 vi.mock('../ui/router',async original=>({...await original<typeof import('../ui/router')>(),navigate:h.navigate}));
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function view(){h.cursor=0;h.effects=[];return RealLoginView();}
@@ -111,6 +111,40 @@ it('refreshing or returning to the explicit logout route does not auto-start SSO
   expect(h.begin).not.toHaveBeenCalled();expect(window.location.replace).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['callback_expired','登录已超时，或在其他页面重新发起了登录/退出，请重新登录。'],
+  ['provider_rejected','企业身份服务拒绝了本次登录（账号可能已被禁用），请重新登录或联系管理员。'],
+  ['provider_unreachable','无法连接企业身份服务，请检查网络或联系管理员。'],
+  ['exchange_rejected','登录凭证已失效，请重新登录。'],
+  ['identity_provider_unavailable','平台暂时无法向企业身份服务核验登录（可能是证书或网络问题），请联系管理员。'],
+  ['account_not_provisioned','该账号尚未在平台开通或已停用。请联系管理员开通，或切换其他账号登录。'],
+  ['not_human','该账号不是人员账号，不能登录平台，请切换账号。'],
+  ['platform_unavailable','平台服务暂时不可用，请稍后重试或联系管理员。'],
+  ['session_rejected','企业认证校验失败，请重新登录或联系管理员。'],
+  ['unknown','企业认证校验失败，请重新登录或联系管理员。'],
+] as const)('shows the specific safe message for login failure %s',async(reason,message)=>{
+  window.location.search='?code=synthetic&state=synthetic';h.complete.mockRejectedValue(new h.LoginError(reason));
+  view();mount();await Promise.resolve();await Promise.resolve();
+  const markup=renderToStaticMarkup(view());expect(markup).toContain(message);expect(markup).not.toContain('private');
+});
+it('retries a failed callback with forced provider login and offers account switching',async()=>{
+  window.location.search='?code=synthetic&state=synthetic';h.complete.mockRejectedValue(new h.LoginError('provider_rejected'));h.begin.mockResolvedValue('https://identity.example/authorize');
+  view();mount();await Promise.resolve();await Promise.resolve();
+  const retry=view(),buttons=elements(retry).filter(node=>node.type===Button);
+  expect(buttons[0].props.children).toBe('重新登录');expect(buttons.map(node=>node.props.children)).toContain('切换账号');
+  expect(renderToStaticMarkup(retry)).toContain('重新登录需要重新输入账号和密码，可以输入其他账号。');
+  submit(retry);await Promise.resolve();expect(h.begin).toHaveBeenCalledWith('/dashboard',true);
+});
+it('switches account through provider logout and reports a failed logout',async()=>{
+  window.location.search='?code=synthetic&state=synthetic';h.complete.mockRejectedValue(new h.LoginError('account_not_provisioned'));
+  view();mount();await Promise.resolve();await Promise.resolve();
+  const retry=view(),switchButton=elements(retry).find(node=>node.type===Button&&node.props.children==='切换账号');
+  expect(switchButton).toBeDefined();
+  (switchButton!.props.onClick as ()=>void)();expect(h.logoutRedirect).toHaveBeenCalledOnce();expect(h.begin).not.toHaveBeenCalled();
+  h.logoutRedirect.mockImplementation(()=>{throw new Error('private logout detail');});
+  (switchButton!.props.onClick as ()=>void)();
+  const markup=renderToStaticMarkup(view());expect(markup).toContain('无法退出企业登录，请关闭浏览器后重试。');expect(markup).not.toContain('private logout detail');
+});
 it('retains explicit account-switch intent through failed callback after another tab resumes',async()=>{
   const {OidcLogin}=await vi.importActual<typeof import('../data/oidc')>('../data/oidc');
   const {AccessService,MemoryAccessToken}=await import('../data/access');

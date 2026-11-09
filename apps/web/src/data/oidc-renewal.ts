@@ -1,4 +1,4 @@
-import { platformId,type AccessService,type AccessSession } from './access';
+import { AccessHttpError,platformId,type AccessService,type AccessSession } from './access';
 import { DataError } from './contracts';
 
 export interface RenewalBinding {issuer:string;clientId:string;allowInsecureLoopback?:boolean;current:()=>boolean}
@@ -133,9 +133,11 @@ export class OidcRenewal {
         timer=setTimeout(()=>controller.abort(),15000);
       });
       return await Promise.race([run(),stopped]);
-    }catch{
+    }catch(error){
       if(!this.#guard(row))return {kind:'cancelled'};
-      if(fatal||!token.read()){this.cancel();if(this.#owns(row))token.invalidate();}
+      // A provider/platform 503 is transient: keep the session like a transport failure.
+      const transient=error instanceof AccessHttpError&&error.status===503;
+      if((fatal&&!transient)||!token.read()){this.cancel();if(this.#owns(row))token.invalidate();}
       return {kind:'ended',expiresAt:row.expiresAt};
     }finally{
       if(timer!==undefined)clearTimeout(timer);if(onAbort)controller.signal.removeEventListener('abort',onAbort);

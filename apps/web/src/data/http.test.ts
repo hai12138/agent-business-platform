@@ -77,6 +77,20 @@ it('does not wait indefinitely for a 403 response body',async()=>{
  }finally{vi.useRealTimers();}
 });
 
+it('maps a bounded identity-provider 503 to a retryable network failure without dropping the bearer',async()=>{
+ const token=new MemoryAccessToken();token.accept('synthetic',60);
+ const http=new HttpRepository('/api',async()=>Response.json({code:'identity_provider_unavailable',detail:'UNTRUSTED_PRIVATE'},{status:503}),token);
+ const error=await http.request('/synthetic').catch(reason=>reason);
+ expect(error).toBeInstanceOf(DataError);expect(error).not.toBeInstanceOf(HttpResponseError);
+ expect(error).toMatchObject({code:'network',message:'平台暂时无法连接企业身份服务，请稍后重试或联系管理员'});
+ expect(token.read()).toBe('synthetic');expect(JSON.stringify(error)).not.toContain('UNTRUSTED_PRIVATE');
+});
+it.each(['unknown code','oversized','wrong content type','wrong status'])('keeps the generic HTTP failure for unusable 503 evidence: %s',async fault=>{
+ const body=JSON.stringify({code:fault==='unknown code'?'PRIVATE_PROVIDER_REASON':'identity_provider_unavailable',detail:'UNTRUSTED_PRIVATE'+(fault==='oversized'?'x'.repeat(1100):'')});
+ const http=new HttpRepository('/api',async()=>new Response(body,{status:fault==='wrong status'?500:503,headers:{'Content-Type':fault==='wrong content type'?'text/plain':'application/json'}}));
+ const error=await http.request('/synthetic').catch(reason=>reason);checkedFailure(error);
+ expect(error.status).toBe(fault==='wrong status'?500:503);expect(error.reasonCode).toBeUndefined();expect(JSON.stringify(error)).not.toContain('UNTRUSTED_PRIVATE');
+});
 it('retains a release conflict code only on the release 409 boundary', async () => {
  const http = new HttpRepository('/api', async () => Response.json({code:'release_channel_not_declared',detail:'UNTRUSTED_PRIVATE_DETAIL'}, {status:409}));
  const error = await http.request('/release-center/channels/synthetic/bind','POST',{}).catch(reason=>reason);

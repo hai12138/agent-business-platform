@@ -28,7 +28,7 @@ export class DataError extends Error {
 /** Only bounded status/reason metadata; never propagate raw server/engine response bodies. */
 export const releaseConflictCodes = ['release_channel_not_declared', 'release_channel_unverified', 'release_audience_widening', 'release_preflight_blocked', 'release_revision_conflict', 'release_source_revision_conflict', 'release_channel_target_mismatch', 'release_channel_exists', 'release_channel_unbound', 'release_rollback_target_not_in_history'] as const;
 export type ReleaseConflictCode = typeof releaseConflictCodes[number];
-export type HttpReasonCode='analyst_scope_denied'|'access_denied'|ReleaseConflictCode;
+export type HttpReasonCode='analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|ReleaseConflictCode;
 export class HttpResponseError extends DataError {
   constructor(public readonly status:number,code:DataError['code'],message:string,public readonly reasonCode?:HttpReasonCode){super(code,message);this.name='HttpResponseError';}
 }

@@ -5,7 +5,7 @@ import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
 /** A refusal reason is optional evidence, not unbounded server text. */
 async function denialReason(response:Response,path:string):Promise<HttpReasonCode|undefined>{
-  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===409&&path.startsWith('/release-center/')?releaseConflictCodes:[];
+  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===409&&path.startsWith('/release-center/')?releaseConflictCodes:response.status===503?['identity_provider_unavailable']:[];
   if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
   const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return undefined;
   const reader=response.body.getReader();let timer:ReturnType<typeof setTimeout>|undefined;
@@ -72,7 +72,7 @@ export class HttpRepository implements Repository {
     let response: Response;
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal }); }
     catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
-    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',await denialReason(response,path));}
+    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const reason=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',reason);}
     return response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();
   }
   async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}

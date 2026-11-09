@@ -17,7 +17,11 @@ from urllib.request import (
     build_opener,
 )
 
-from .contract import AuthenticatedExternalIdentity, AuthenticationError
+from .contract import (
+    AuthenticatedExternalIdentity,
+    AuthenticationError,
+    IdentityProviderUnavailableError,
+)
 
 
 class KeycloakIntrospectionVerifier:
@@ -76,10 +80,10 @@ class KeycloakIntrospectionVerifier:
                     or response.headers.get_content_type() != "application/json"
                     or response.headers.get("Content-Encoding") not in (None, "identity")
                 ):
-                    raise AuthenticationError()
+                    raise IdentityProviderUnavailableError()
                 encoded = response.read(65537)
                 if len(encoded) > 65536:
-                    raise AuthenticationError()
+                    raise IdentityProviderUnavailableError()
                 claims = loads(
                     encoded.decode("utf-8"),
                     object_pairs_hook=_unique_json_object,
@@ -87,10 +91,12 @@ class KeycloakIntrospectionVerifier:
                 )
         except HTTPError as error:
             error.close()
-            raise AuthenticationError() from None
+            raise IdentityProviderUnavailableError() from None
         except (URLError, OSError, HTTPException, ValueError, RecursionError):
-            raise AuthenticationError() from None
-        if not isinstance(claims, dict) or claims.get("active") is not True:
+            raise IdentityProviderUnavailableError() from None
+        if not isinstance(claims, dict):
+            raise IdentityProviderUnavailableError()
+        if claims.get("active") is not True:
             raise AuthenticationError()
         if claims.get("iss") != self._issuer or claims.get("token_type") != "Bearer":
             raise AuthenticationError()

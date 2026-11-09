@@ -42,6 +42,18 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
 **A4 平台角色界面隐藏。** 平台角色与平台权限配置不再在界面出现；admin 自动拥有安装管理员权限。
 后端授权、Casbin 判定、审计和最后管理员保护全部保留，不删除权限检查。
 
+**A5 登录失败可诊断（2026-11-09 用户批准）。** 原因：本地证书过期时登录页只显示“企业认证校验失败”，
+“重试登录”静默复用 Keycloak SSO 会话而反复失败，且无法切换账号。
+- 后端：令牌核验时 Keycloak 不可达/证书无效/核验接口非 200 → `503 identity_provider_unavailable`
+  （不再当作令牌无效而让会话失效）；令牌有效但没有唯一的启用中人员绑定（含人员/绑定/身份源停用）
+  → `401 account_not_provisioned`；其余仍为 `401 authentication_required`。响应只含错误码，不含
+  subject、issuer 或 Keycloak 返回内容。两个新错误类型继承 `AuthenticationError`，现有判定不变。
+- 前端：登录回调失败按阶段给出原因分类（登录超时/会话冲突、身份服务拒绝、无法连接身份服务、
+  登录凭证无效、平台无法核验身份服务、账号未开通或已停用、非人员账号、平台服务不可用）；失败后
+  “重新登录”强制输入账号密码（`prompt=login`）；新增“切换账号”，走现有 Keycloak 注销回调。
+- 证书到期提醒属于安装/启动自检，随 L11 安装交付实现；本次不做。
+- 契约：`contracts/business-permission-policy.v1.md`、`contracts/access-control.v1.md` 错误码表同步。
+
 ## 兼容、验证与回退
 
 - 旧路由与深链继续可用；已有业务/智能体/实例/发布与审计数据不迁移、不改写。
@@ -52,7 +64,8 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
 
 ## 执行记录
 
-- 步骤 1 入口收敛：**PASS_WITH_LIMITATIONS，人工视觉待确认。** `navigation.ts` 成为两级入口唯一来源，
+- 步骤 1 入口收敛：**PASS_WITH_LIMITATIONS；2026-11-09 用户确认“导航先这样”（人工验收通过），
+  提交 `aa7722c`。** `navigation.ts` 成为两级入口唯一来源，
   新增 `ui/AreaTabs.tsx` 由 AppShell 统一渲染；删除各页面自带的重复 Tab（组织与安全、资源中心、发布、
   运行、系统设置、治理页及对应 mock 页面），`ResourceTabs`/`SecurityNavigation` 移除。人员页标题改为
   “人员”，“角色与身份”卡片只保留“管理业务角色”。隐藏入口的路由保持可直接访问。业务/智能体详情 Tab 未改。

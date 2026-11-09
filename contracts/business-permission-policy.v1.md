@@ -165,6 +165,7 @@ this API; they do not change existing endpoint errors. No success-shaped fallbac
 | Status | Code | Meaning |
 | --- | --- | --- |
 | 401 | authentication_required | No usable verified authentication |
+| 401 | account_not_provisioned | Verified token but no unique enabled human binding |
 | 403 | policy_access_denied | Current identity/scope/authority/context denies; no child-existence detail |
 | 404 | policy_not_found | Authorized parent but unavailable/mismatched policy/version or actor-bound receipt |
 | 409 | policy_etag_conflict | New command expected_etag differs; reread, preserve edits |
@@ -173,6 +174,7 @@ this API; they do not change existing endpoint errors. No success-shaped fallbac
 | 409 | policy_dependency_unavailable | New definition/enable dependency is invalid or unavailable; no hidden detail |
 | 422 | policy_request_invalid | Invalid closed DTO/path/query; includes no raw validation input |
 | 503 | policy_store_unavailable | Required authority/store unavailable; result may need readback, never retry automatically |
+| 503 | identity_provider_unavailable | Trusted identity provider cannot answer introspection; retry may succeed |
 
 Storage belongs to new platform-owned platform_business_policy, with unique immutable versions and
 Business/Role reference integrity. Head updates never mutate retained definitions or frozen hashes.

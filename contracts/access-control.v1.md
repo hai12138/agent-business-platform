@@ -72,6 +72,8 @@ lifecycle exception is explicit for lifecycle endpoints; ordinary moves/creates 
 ## HTTP additions
 
 - `GET /v1/access/session`: `subject_id`, `subject_type`, `policy_version`; no provider credentials.
+  Authentication failures expose only `code`: `authentication_required` or `account_not_provisioned`
+  (401), `identity_provider_unavailable` (503) when the trusted provider cannot answer.
 - `GET /v1/access/catalog`: `{actions:[{domain,resource_type,action}]}`. Catalog membership is not a grant.
 - `POST /v1/access/decisions`: decision/reason/code, stable subject and resource/action,
   policy_version, trace_id, timestamp. No internal policy detail is exposed in denial reasons.

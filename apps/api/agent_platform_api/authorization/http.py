@@ -18,7 +18,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agent_platform_api.account_labels.http import ROOT as ACCOUNT_LABEL_ROOT
 from agent_platform_api.account_labels.http import is_account_label_path, read_account_body
-from agent_platform_api.authentication import AuthenticationError
+from agent_platform_api.authentication import (
+    AccountNotProvisionedError,
+    AuthenticationError,
+    IdentityProviderUnavailableError,
+)
 from agent_platform_api.business.policy_http import (
     is_policy_read,
     is_policy_write,
@@ -176,6 +180,12 @@ class AccessMiddleware:
                 messages = await self._protected(scope, body, token)
         except _RejectedResponse as error:
             messages = error.messages
+        except IdentityProviderUnavailableError:
+            await _error(scope, receive, send, 503, "identity_provider_unavailable")
+            return
+        except AccountNotProvisionedError:
+            await _error(scope, receive, send, 401, "account_not_provisioned")
+            return
         except AuthenticationError:
             await _error(scope, receive, send, 401, "authentication_required")
             return

@@ -49,6 +49,13 @@ it.each(['network','expired-network','http','malformed','oversize','candidate'])
   expect(f.token.read()).toBe(kind==='network'?'original':'');expect(f.token.sessionSnapshot()).toBe(identity);
   const calls=f.transport.mock.calls.length;await f.renewal.renew();expect(f.transport).toHaveBeenCalledTimes(calls);
 });
+it('keeps the session on a transient provider 503 during candidate verification',async()=>{
+  const f=fixture(),identity=f.token.sessionSnapshot();
+  f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockResolvedValueOnce(new Response(JSON.stringify({code:'identity_provider_unavailable'}),{status:503,headers:{'Content-Type':'application/json'}}));
+  expect((await f.renewal.renew()).kind).toBe('ended');
+  expect(f.token.read()).toBe('original');expect(f.token.sessionSnapshot()).toBe(identity);expect(f.token.unavailableSnapshot()).toBe(false);
+  const calls=f.transport.mock.calls.length;expect((await f.renewal.renew()).kind).toBe('ended');expect(f.transport).toHaveBeenCalledTimes(calls);
+});
 it.each(['human','service'])('clears the old identity for a different %s candidate',async subjectType=>{
   const f=fixture(),identity=f.token.sessionSnapshot();
   f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockResolvedValueOnce(Response.json({...human,subject_type:subjectType,subject_id:'d58e07e9-3097-4526-a888-1eccd6e6c406'}));

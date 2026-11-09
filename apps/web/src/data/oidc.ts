@@ -1,4 +1,4 @@
-import { access,type AccessService } from './access';
+import { access,AccessHttpError,type AccessService,type AccessSession } from './access';
 import { DataError } from './contracts';
 import { OidcRenewal } from './oidc-renewal';
 import { isProductRoute } from '../ui/product-routes';
@@ -10,7 +10,20 @@ const LOGOUT_KEY='abp.oidc.logout.pending';
 const FORCE_LOGIN_KEY='abp.oidc.login.force';
 export const LOGOUT_EPOCH='abp.oidc.logout.epoch';
 const LOGOUT_PAUSED='abp.oidc.logout.paused';
-function failure(){return new DataError('permission','企业认证校验失败，请重新登录');}
+export type LoginFailureReason='callback_expired'|'provider_rejected'|'provider_unreachable'|'exchange_rejected'|'identity_provider_unavailable'|'account_not_provisioned'|'not_human'|'platform_unavailable'|'session_rejected'|'unknown';
+export class LoginError extends DataError{constructor(public readonly reason:LoginFailureReason){super('permission','企业认证校验失败，请重新登录');this.name='LoginError';}}
+function failure(reason:LoginFailureReason='unknown'){return new LoginError(reason);}
+/** Session verification failures keep only their safe status/code classification. */
+function sessionFailure(error:unknown):LoginError{
+  if(error instanceof AccessHttpError){
+    if(error.status===401)return error.reason==='account_not_provisioned'?failure('account_not_provisioned'):failure('session_rejected');
+    if(error.status===503)return error.reason==='identity_provider_unavailable'?failure('identity_provider_unavailable'):failure('platform_unavailable');
+    if(error.status>=500)return failure('platform_unavailable');
+    return failure('unknown');
+  }
+  if(error instanceof DataError)return error.code==='network'?failure('platform_unavailable'):error.code==='permission'?failure('session_rejected'):failure('unknown');
+  return failure('unknown');
+}
 function base64url(bytes:Uint8Array){return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');}
 function returnPath(value:string){if(!value.startsWith('/')||value.startsWith('//'))return '/dashboard';const parsed=new URL(value,'https://platform.invalid');return parsed.origin==='https://platform.invalid'&&parsed.pathname!=='/login'&&isProductRoute(parsed.pathname)?parsed.pathname+parsed.search:'/dashboard';}
 
@@ -125,7 +138,7 @@ export class OidcLogin {
     let releasedForce=false,renewal:OidcRenewal|undefined;
     this.#clearHint();const saved=this.storage.getItem(KEY);this.storage.removeItem(KEY);
     const attempt=++this.attempt;let generation=this.access.token.sessionSnapshot();
-    this.#clearRenewal();if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot())throw failure();
+    this.#clearRenewal();if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot())throw failure('callback_expired');
     this.access.token.clear();generation++;
     const epoch=this.epoch(),bound={...this.config};
     const current=()=>{
@@ -134,38 +147,42 @@ export class OidcLogin {
       return matches&&attempt===this.attempt&&generation===this.access.token.sessionSnapshot();
     };
     try{
-      if(!current())throw failure();
-      const endpoints=this.endpoints();const callback=new URL(callbackUrl);const expected=new URL(this.config.redirectUri);
-      if(!saved||callback.origin!==expected.origin||callback.pathname!==expected.pathname||callback.hash||callback.searchParams.has('error'))throw failure();
-      const pending:unknown=JSON.parse(saved);if(!pending||typeof pending!=='object')throw failure();const row=pending as Record<string,unknown>;
-      if(row.epoch!==epoch||typeof row.verifier!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(row.verifier)||typeof row.createdAt!=='number'||this.now()-row.createdAt>600000||row.createdAt>this.now()||row.state!==callback.searchParams.get('state')||row.issuer!==this.config.issuer||row.clientId!==this.config.clientId||row.redirectUri!==this.config.redirectUri||callback.searchParams.get('iss')!==this.config.issuer||callback.searchParams.getAll('state').length!==1||callback.searchParams.getAll('code').length!==1||callback.searchParams.getAll('iss').length!==1)throw failure();
-      const code=callback.searchParams.get('code');if(!code)throw failure();
-      const response=await this.transport(endpoints.token,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:this.config.clientId,code,redirect_uri:this.config.redirectUri,code_verifier:row.verifier}),signal:AbortSignal.timeout(15000)});
+      if(!current())throw failure('callback_expired');
+      const endpoints=this.endpoints();let callback:URL;try{callback=new URL(callbackUrl);}catch{throw failure('callback_expired');}const expected=new URL(this.config.redirectUri);
+      if(callback.origin!==expected.origin||callback.pathname!==expected.pathname||callback.hash)throw failure('callback_expired');
+      if(callback.searchParams.has('error'))throw failure('provider_rejected');
+      if(!saved)throw failure('callback_expired');
+      let pending:unknown;try{pending=JSON.parse(saved);}catch{throw failure('callback_expired');}if(!pending||typeof pending!=='object')throw failure('callback_expired');const row=pending as Record<string,unknown>;
+      if(row.epoch!==epoch||typeof row.verifier!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(row.verifier)||typeof row.createdAt!=='number'||this.now()-row.createdAt>600000||row.createdAt>this.now()||row.state!==callback.searchParams.get('state')||row.issuer!==this.config.issuer||row.clientId!==this.config.clientId||row.redirectUri!==this.config.redirectUri||callback.searchParams.get('iss')!==this.config.issuer||callback.searchParams.getAll('state').length!==1||callback.searchParams.getAll('code').length!==1||callback.searchParams.getAll('iss').length!==1)throw failure('callback_expired');
+      const code=callback.searchParams.get('code');if(!code)throw failure('callback_expired');
+      let response:Response;try{response=await this.transport(endpoints.token,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:this.config.clientId,code,redirect_uri:this.config.redirectUri,code_verifier:row.verifier}),signal:AbortSignal.timeout(15000)});}catch{throw failure('provider_unreachable');}
       const receivedAt=this.now();
-      if(!current())throw failure();
-      if(!response.ok)throw failure();const result:unknown=await response.json();if(!result||typeof result!=='object')throw failure();const tokens=result as Record<string,unknown>;
-      if(typeof tokens.access_token!=='string'||typeof tokens.expires_in!=='number'||typeof tokens.token_type!=='string'||tokens.token_type.toLowerCase()!=='bearer')throw failure();
+      if(!current())throw failure('callback_expired');
+      if(!response.ok)throw failure('exchange_rejected');let result:unknown;try{result=await response.json();}catch{throw failure('exchange_rejected');}if(!result||typeof result!=='object')throw failure('exchange_rejected');const tokens=result as Record<string,unknown>;
+      if(typeof tokens.access_token!=='string'||/\s/.test(tokens.access_token)||typeof tokens.expires_in!=='number'||typeof tokens.token_type!=='string'||tokens.token_type.toLowerCase()!=='bearer')throw failure('exchange_rejected');
       const expiresAt=receivedAt+tokens.expires_in*1000,hintExpiresAt=Math.min(expiresAt,receivedAt+300000);
-      if(!Number.isFinite(expiresAt)||expiresAt<=this.now())throw failure();
-      if(!current())throw failure();
+      if(!Number.isFinite(expiresAt)||expiresAt<=this.now())throw failure('exchange_rejected');
+      if(!current())throw failure('callback_expired');
       this.access.token.accept(tokens.access_token,(expiresAt-this.now())/1000);generation++;
-      if(!current())throw failure();
-      const session=await this.access.session();if(!current()||session.subject_type!=='human')throw failure();
+      if(!current())throw failure('callback_expired');
+      let session:AccessSession;try{session=await this.access.session();}catch(error){throw sessionFailure(error);}
+      if(!current())throw failure('callback_expired');
+      if(session.subject_type!=='human')throw failure('not_human');
       this.shared?.setItem(LOGOUT_PAUSED,'resumed:'+epoch);
-      if(!current())throw failure();
+      if(!current())throw failure('callback_expired');
       if(row.forceAuthentication===true){releasedForce=true;this.storage.removeItem(FORCE_LOGIN_KEY);}
-      if(!current()||!this.access.token.read())throw failure();
+      if(!current()||!this.access.token.read())throw failure('callback_expired');
       renewal=new OidcRenewal({...bound,current},this.access,this.transport,this.now);this.#renewal=renewal;
       renewal.start(session,tokens.refresh_token,expiresAt); // Missing refresh still maintains the original expiry watchdog.
-      if(!current()||!this.access.token.read())throw failure();
+      if(!current()||!this.access.token.read())throw failure('callback_expired');
       this.#rememberHint(tokens.id_token,generation,epoch,hintExpiresAt);
       return {session,returnTo:returnPath(typeof row.returnTo==='string'?row.returnTo:'/dashboard')};
-    }catch{
+    }catch(error){
       // A logout may race the marker removal. Failed verification must never lower
       // this tab's requirement, even if another tab has already resumed the new epoch.
       if(renewal){if(this.#renewal===renewal)this.#renewal=undefined;renewal.cancel();}
       if(forceIntent&&releasedForce){try{this.storage.setItem(FORCE_LOGIN_KEY,'true');}catch{/* Login cannot proceed without usable PKCE storage. */}}
-      if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw failure();
+      if(attempt===this.attempt&&generation===this.access.token.sessionSnapshot())this.access.token.clear();throw error instanceof LoginError?error:failure();
     }
   }
 }
