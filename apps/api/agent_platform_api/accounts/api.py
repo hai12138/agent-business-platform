@@ -1,0 +1,210 @@
+"""HTTP surface for platform-managed accounts; code-only error bodies."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Annotated, Literal, NoReturn, cast
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+from agent_platform_api.identity.api import IdentityBindingResponse
+from agent_platform_api.identity.errors import IdentityConflictError, IdentityNotFoundError
+from agent_platform_api.security_maintenance.domain import MaintenanceValidationError
+
+from .errors import (
+    AccountBindingUnconfirmedError,
+    AccountConflictError,
+    AccountNotFoundError,
+    AccountValidationError,
+    IdentityAdminUnavailableError,
+)
+from .service import AccountService, CreatedAccount
+
+router = APIRouter(prefix="/v1", tags=["platform-accounts"])
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class PersonCreate(StrictModel):
+    name: str = Field(min_length=1, max_length=256)
+    username: str = Field(min_length=1, max_length=256)
+    phone: str = Field(min_length=1, max_length=64)
+    email: str | None = Field(max_length=512)
+    password: SecretStr = Field(min_length=1, max_length=4096)
+
+
+class PersonCreated(StrictModel):
+    platform_user_id: UUID
+    username: str
+    binding_id: UUID
+
+
+class PasswordReset(StrictModel):
+    password: SecretStr = Field(min_length=1, max_length=4096)
+
+
+class StatusChange(StrictModel):
+    enabled: bool
+
+
+class AccountLink(StrictModel):
+    username: str = Field(min_length=1, max_length=256)
+
+
+class AccountView(StrictModel):
+    platform_user_id: UUID
+    username: str | None
+    enabled: bool | None
+    binding_id: UUID | None
+    managed: bool
+    available: bool
+
+
+class StatusResult(StrictModel):
+    status: Literal["enabled", "disabled"]
+    keycloak_synced: bool
+
+
+def get_account_service(request: Request) -> AccountService:
+    service = getattr(request.app.state, "account_service", None)
+    if isinstance(service, AccountService):
+        return service
+    return _UnavailableService()
+
+
+class _UnavailableService(AccountService):
+    """No trusted issuer configured: every route reports the fixed 503 code."""
+
+    def __init__(self) -> None:
+        pass
+
+    def _unavailable(self) -> NoReturn:
+        raise IdentityAdminUnavailableError("identity_admin_unavailable")
+
+    def create_person(self, *args: object, **kwargs: object) -> NoReturn:
+        self._unavailable()
+
+    def account(self, *args: object, **kwargs: object) -> NoReturn:
+        self._unavailable()
+
+    def reset_password(self, *args: object, **kwargs: object) -> NoReturn:
+        self._unavailable()
+
+    def set_status(self, *args: object, **kwargs: object) -> NoReturn:
+        self._unavailable()
+
+    def link_existing(self, *args: object, **kwargs: object) -> NoReturn:
+        self._unavailable()
+
+
+Service = Annotated[AccountService, Depends(get_account_service)]
+
+
+def _code(status_code: int, code: str) -> JSONResponse:
+    return JSONResponse({"code": code}, status_code=status_code)
+
+
+def _command[Result](operation: Callable[[], Result]) -> Result | JSONResponse:
+    try:
+        return operation()
+    except AccountConflictError:
+        return _code(status.HTTP_409_CONFLICT, "account_username_exists")
+    except AccountBindingUnconfirmedError:
+        return _code(status.HTTP_409_CONFLICT, "account_binding_unconfirmed")
+    except (AccountNotFoundError, IdentityNotFoundError):
+        return _code(status.HTTP_404_NOT_FOUND, "account_not_found")
+    except IdentityAdminUnavailableError:
+        return _code(status.HTTP_503_SERVICE_UNAVAILABLE, "identity_admin_unavailable")
+    except (AccountValidationError, MaintenanceValidationError):
+        return _code(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_request")
+    except IdentityConflictError:
+        return _code(status.HTTP_409_CONFLICT, "account_username_exists")
+
+
+@router.post("/people", response_model=PersonCreated, status_code=status.HTTP_201_CREATED)
+def create_person(request: PersonCreate, service: Service) -> PersonCreated | JSONResponse:
+    result = _command(
+        lambda: service.create_person(
+            request.name, request.username, request.phone, request.email, request.password
+        )
+    )
+    if isinstance(result, JSONResponse):
+        return result
+    assert isinstance(result, CreatedAccount)
+    return PersonCreated(
+        platform_user_id=result.platform_user_id,
+        username=result.username,
+        binding_id=result.binding_id,
+    )
+
+
+@router.get("/platform-users/{user_id}/account", response_model=AccountView)
+def get_account(user_id: UUID, service: Service) -> AccountView | JSONResponse:
+    result = _command(lambda: service.account(user_id))
+    if isinstance(result, JSONResponse):
+        return result
+    view = result
+    return AccountView(
+        platform_user_id=view.platform_user_id,
+        username=view.username,
+        enabled=view.enabled,
+        binding_id=view.binding_id,
+        managed=view.managed,
+        available=view.available,
+    )
+
+
+@router.put(
+    "/platform-users/{user_id}/account/password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
+def reset_password(
+    user_id: UUID, request: PasswordReset, service: Service
+) -> Response | JSONResponse:
+    result = _command(lambda: service.reset_password(user_id, request.password))
+    if isinstance(result, JSONResponse):
+        return result
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/platform-users/{user_id}/account/status", response_model=StatusResult)
+def set_status(
+    user_id: UUID, request: StatusChange, service: Service
+) -> StatusResult | JSONResponse:
+    result = _command(lambda: service.set_status(user_id, request.enabled))
+    if isinstance(result, JSONResponse):
+        return result
+    outcome = result
+    return StatusResult(
+        status=cast(Literal["enabled", "disabled"], outcome["status"]),
+        keycloak_synced=cast(bool, outcome["keycloak_synced"]),
+    )
+
+
+@router.post(
+    "/platform-users/{user_id}/account/link",
+    response_model=IdentityBindingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def link_existing(
+    user_id: UUID, request: AccountLink, service: Service
+) -> IdentityBindingResponse | JSONResponse:
+    result = _command(lambda: service.link_existing(user_id, request.username))
+    if isinstance(result, JSONResponse):
+        return result
+    binding = result
+    return IdentityBindingResponse(
+        id=binding.id,
+        platform_user_id=binding.platform_user_id,
+        identity_provider_id=binding.identity_provider_id,
+        subject=binding.subject,
+        status=binding.status.value,
+        created_at=binding.created_at,
+        unbound_at=binding.unbound_at,
+    )

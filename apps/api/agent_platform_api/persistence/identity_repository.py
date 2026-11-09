@@ -244,6 +244,45 @@ class PostgresIdentityRepository:
                 raise IdentityNotFoundError("identity binding not found")
         return binding
 
+    def enabled_binding_for_issuer(
+        self, platform_user_id: UUID, issuer: str
+    ) -> IdentityBinding | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                """
+                SELECT
+                    b.id,
+                    b.platform_user_id,
+                    b.identity_provider_id,
+                    b.subject,
+                    b.status,
+                    b.created_at,
+                    b.unbound_at
+                FROM platform_identity.identity_bindings b
+                JOIN platform_identity.identity_providers p
+                    ON p.id = b.identity_provider_id
+                WHERE b.platform_user_id = %s AND p.issuer = %s
+                    AND b.status = 'enabled' AND p.status = 'enabled'
+                ORDER BY b.created_at
+                LIMIT 2
+                """,
+                (platform_user_id, issuer),
+            ).fetchall()
+        if not row:
+            return None
+        if len(row) > 1:
+            raise IdentityConflictError("ambiguous enabled identity binding")
+        record = row[0]
+        return IdentityBinding(
+            id=_uuid(record[0]),
+            platform_user_id=_uuid(record[1]),
+            identity_provider_id=_uuid(record[2]),
+            subject=_string(record[3]),
+            status=BindingStatus(_string(record[4])),
+            created_at=_datetime(record[5]),
+            unbound_at=_optional_datetime(record[6]),
+        )
+
     def resolve_platform_user_id(self, provider_id: UUID, subject: str) -> UUID | None:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(

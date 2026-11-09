@@ -54,6 +54,27 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
 - 证书到期提醒属于安装/启动自检，随 L11 安装交付实现；本次不做。
 - 契约：`contracts/business-permission-policy.v1.md`、`contracts/access-control.v1.md` 错误码表同步。
 
+**A2/A3 实施设计（2026-11-09 用户决定）。**
+- 用户选择：Keycloak 管理服务账号由 Agent 用本地容器内 bootstrap 管理员一次性配置；当前已初始化的本地
+  环境也创建内置 `admin`/`admin123`（保留 `local-access-admin`）；管理员新增人员时设置初始密码，
+  **首次登录不强制修改**；企业微信/飞书身份绑定随步骤 6 渠道配置一起开放，步骤 2 只在人员详情预留区块。
+- Keycloak 端：realm 内专用机密客户端 `platform-identity-admin`，仅服务账号，realm-management
+  `manage-users`/`view-users`/`query-users`；不授 realm/client 管理权。凭据放部署私有文件
+  `PLATFORM_IDENTITY_ADMIN_FILE`（0600 JSON，issuer 必须等于受信 issuer，client 不得与内省/账号标签客户端相同），
+  不进仓库、不打印。
+- 平台端新增账号服务（新路由，经现有授权中间件逐条映射到现有动作）：
+  新增人员（Keycloak 建账号 + Platform User + 精确 subject 绑定 + 人员资料，平台侧同一事务）；
+  读取账号状态；管理员重置密码（非临时）；启用/停用（平台状态为准，最后管理员保护不变，随后同步
+  Keycloak）；按 Keycloak 用户名关联已有账号（解析为精确 subject 后绑定，不按邮箱/姓名匹配）。
+  Keycloak 已建但平台写入未确认时不自动重试，返回明确结果，可用“关联已有账号”恢复。不新增数据表。
+  密码只在内存中转交 Keycloak，不记录、不进审计正文；密码请求走凭据私有路径。
+- 内置管理员：`DefaultAdminInitializer` 改为固定初始密码 `admin123`、非临时、无必需动作；
+  新部署在 API 启动且安装未初始化时自动执行（幂等、分阶段记录、失败只记安全错误码）。已初始化环境
+  通过运维命令创建 `admin` 人员并授予现有 `installation_super_admin` 角色。
+- 普通用户自助改密暂不提供（由管理员重置）；管理员可重置自己的密码。
+- 部署前提：realm 声明式用户资料须声明仅管理员可见/可改的 `platform_managed`、`platform_builtin_admin`、
+  `platform_setup_id`（不必填、单值），否则 Keycloak 丢弃这些标记、账号创建在读回校验处失败。
+
 ## 兼容、验证与回退
 
 - 旧路由与深链继续可用；已有业务/智能体/实例/发布与审计数据不迁移、不改写。
@@ -65,7 +86,14 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
 ## 执行记录
 
 - 步骤 1 入口收敛：**PASS_WITH_LIMITATIONS；2026-11-09 用户确认“导航先这样”（人工验收通过），
-  提交 `aa7722c`。** `navigation.ts` 成为两级入口唯一来源，
+  提交 `aa7722c`。**
+- A5 登录失败可诊断：PASS，提交 `679f76a`，已加载。
+- 步骤 2a 账号后端：PASS_WITH_LIMITATIONS。新增 `accounts/`（Keycloak 管理适配、账号服务、5 条路由、
+  内置管理员运维命令）、首启钩子、契约 `platform-accounts.v1.md`；新增测试 41 项通过。本地：Keycloak
+  `platform-identity-admin` 客户端（manage/view/query-users）用官方 bootstrap-admin 恢复流程创建，临时管理员已删除，
+  3 次停机各约 20–30 秒；realm 用户资料新增 3 个标记属性；内置 `admin`（`8f0dc211-…`，首次运维运行创建后因属性被
+  丢弃而未完成，补齐属性后接管）已绑定平台人员 `1e264e95-…` 并授予 `installation_super_admin`；
+  `local-access-admin` 不变。限制：账号写操作在请求事务内调用 Keycloak，期间持有平台写锁；前端尚未接入。 `navigation.ts` 成为两级入口唯一来源，
   新增 `ui/AreaTabs.tsx` 由 AppShell 统一渲染；删除各页面自带的重复 Tab（组织与安全、资源中心、发布、
   运行、系统设置、治理页及对应 mock 页面），`ResourceTabs`/`SecurityNavigation` 移除。人员页标题改为
   “人员”，“角色与身份”卡片只保留“管理业务角色”。隐藏入口的路由保持可直接访问。业务/智能体详情 Tab 未改。

@@ -1,6 +1,5 @@
 """Explicit fresh-deployment admin hook; default invocation is plan-only."""
 
-import getpass
 import json
 import os
 import sys
@@ -28,7 +27,8 @@ def main(argv: list[str] | None = None) -> int:
         profile = parse_local_launch_profile(args.profile.read_text())
         if not args.execute:
             print(
-                "PLAN_ONLY: fresh deployment admin, operator password, mandatory first-login change; no existing-account reset."
+                "PLAN_ONLY: fresh deployment built-in admin with documented "
+                "initial password; no existing-account reset."
             )
             return 0
         if (
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
             or not sys.stdin.isatty()
             or "SSLKEYLOGFILE" in os.environ
         ):
-            raise ValueError("explicit_operator_and_password_ui_required")
+            raise ValueError("explicit_operator_required")
         record = json.loads(args.operator_record.read_text())
         approval_for_action(
             record, profile["resources"]["project"], "initialize_default_admin"
@@ -48,24 +48,15 @@ def main(argv: list[str] | None = None) -> int:
         from agent_platform_api.persistence.installation_admin import (
             InstallationAdminRepository,
         )
-        from pydantic import SecretStr
 
         values = new_service_configuration(profile)
         dsn = service_dsn(profile, values)
         validate_database(dsn, profile, dict(os.environ))
 
-        def password() -> SecretStr:
-            first = getpass.getpass(
-                "Initial admin password (first login must change it): "
-            )
-            if first != getpass.getpass("Confirm initial password: "):
-                raise ValueError("password_confirmation_failed")
-            return SecretStr(first)
-
         result = DefaultAdminInitializer(
             InstallationAdminRepository(dsn),
             KeycloakAdmin(values["LOCAL_BOOTSTRAP_PASSWORD"]),
-        ).initialize(issuer=ISSUER, realm=REALM, environment="TEST", password=password)
+        ).initialize(issuer=ISSUER, realm=REALM, environment="TEST")
         print(
             json.dumps(
                 {

@@ -1,17 +1,19 @@
-"""Deployment hook; caller supplies an authenticated Keycloak admin port and password UI.
+"""Deployment hook; caller supplies an authenticated Keycloak admin port.
 
-No public HTTP bootstrap, password defaults, reset endpoint or automatic retry. The
-durable non-secret setup ID proves ownership across Keycloak/Platform partial failure.
+No public HTTP bootstrap, reset endpoint or automatic retry. The durable
+non-secret setup ID proves ownership across Keycloak/Platform partial failure.
+The single built-in account uses the documented initial password, is not
+temporary and carries no required actions; deployments must change it.
 """
 
-from collections.abc import Callable
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID
 
-from pydantic import SecretStr
-
 from agent_platform_api.persistence.installation_admin import AdminSetup
+
+BUILTIN_ADMIN_USERNAME = "admin"
+BUILTIN_ADMIN_PASSWORD = "admin123"
 
 
 class SetupRepository(Protocol):
@@ -28,9 +30,7 @@ class DefaultAdminInitializer:
     def __init__(self, repository: SetupRepository, keycloak: KeycloakPort) -> None:
         self.repository, self.keycloak = repository, keycloak
 
-    def initialize(
-        self, *, issuer: str, realm: str, environment: str, password: Callable[[], SecretStr]
-    ) -> AdminSetup:
+    def initialize(self, *, issuer: str, realm: str, environment: str) -> AdminSetup:
         parsed = urlsplit(issuer)
         if (
             parsed.scheme != "https"
@@ -81,32 +81,28 @@ class DefaultAdminInitializer:
             if row is None:
                 if setup.stage != "reserved":
                     raise ValueError("recorded_admin_missing")
-                secret = password()
-                if (
-                    not isinstance(secret, SecretStr)
-                    or not 8 <= len(secret.get_secret_value()) <= 4096
-                ):
-                    raise ValueError("deployment_password_required")
-                # Supplied once in memory to supported Keycloak API; never journaled/logged.
+                # Fixed documented initial credential; supplied once in memory to
+                # the supported Keycloak API, never journaled or logged.
                 self.keycloak.request(
                     "POST",
                     path + "/users",
                     {
-                        "username": "admin",
+                        "username": BUILTIN_ADMIN_USERNAME,
                         "enabled": True,
-                        "attributes": {"platform_setup_id": [str(setup.id)]},
-                        "requiredActions": ["UPDATE_PASSWORD"],
+                        "attributes": {
+                            "platform_setup_id": [str(setup.id)],
+                            "platform_builtin_admin": ["true"],
+                        },
                         "credentials": [
                             {
                                 "type": "password",
-                                "value": secret.get_secret_value(),
-                                "temporary": True,
+                                "value": BUILTIN_ADMIN_PASSWORD,
+                                "temporary": False,
                             }
                         ],
                     },
                     expected=201,
                 )
-                del secret
                 row = find()
                 if row is None:
                     raise ValueError("admin_create_unconfirmed")
@@ -116,5 +112,5 @@ class DefaultAdminInitializer:
                 setup = self.repository.record_identity(setup, row["id"])
             return self.repository.complete(setup)
         except Exception:
-            # No remote response, submitted password or transport exception can escape.
+            # No remote response or transport exception can escape.
             raise ValueError("default_admin_setup_not_confirmed_inspect_before_retry") from None

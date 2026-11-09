@@ -45,9 +45,16 @@ _ENTRY_LIMITER: RunVar[CapacityLimiter] = RunVar("access_transaction_entry_limit
 
 def _credential_path(path: str) -> bool:
     # Privacy covers malformed methods/suffixes too; admission below stays exact.
-    return path == "/v1/model-registry/configuration" or re.fullmatch(
-        r"/v1/model-registry/[^/]+/(?:credential|connection-tests|configuration)(?:/.*)?", path
-    ) is not None
+    return (
+        path == "/v1/model-registry/configuration"
+        or path == "/v1/people"
+        or re.fullmatch(
+            r"/v1/model-registry/[^/]+/(?:credential|connection-tests|configuration)(?:/.*)?",
+            path,
+        )
+        is not None
+        or re.fullmatch(r"/v1/platform-users/[^/]+/account/password", path) is not None
+    )
 
 
 def _credential_route(method: str, path: str) -> bool:
@@ -1108,6 +1115,32 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(
             _target("create", "identity_binding", "platform_user", _uuid(match[1]))
         )
+    if method == "POST" and path == "/v1/people":
+        return _Route(Operation("create", "platform_user"))
+    if (account := re.fullmatch(
+        r"/v1/platform-users/([^/]+)/account/(password|status|link)", path
+    )) and method in ("GET", "PUT", "POST"):
+        user_id = _uuid(account[1])
+        if account[2] == "link":
+            if method == "POST":
+                return _Route(
+                    _target("create", "identity_binding", "platform_user", user_id)
+                )
+        elif method == "PUT" and account[2] == "password":
+            return _Route(Operation("update", "platform_user", user_id))
+        elif method == "PUT" and account[2] == "status":
+            return _Route(
+                Operation(
+                    "update",
+                    "platform_user",
+                    user_id,
+                    administrative_lifecycle=True,
+                )
+            )
+    if method == "GET" and (
+        match := re.fullmatch(r"/v1/platform-users/([^/]+)/account", path)
+    ):
+        return _Route(Operation("read", "platform_user", _uuid(match[1])))
     if method == "POST" and (
         match := re.fullmatch(r"/v1/organizations/([^/]+)/units", path)
     ):

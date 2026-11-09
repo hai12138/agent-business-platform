@@ -78,6 +78,11 @@ def test_postgres_identity_repository_acceptance_scenarios() -> None:
                 issuer=first_issuer,
                 subject="shared-subject",
             )
+        repository = PostgresIdentityRepository(TEST_DATABASE_URL)
+        assert (
+            repository.enabled_binding_for_issuer(first_user.id, first_issuer)
+            is not None
+        )
         identities.set_platform_user_status(first_user.id, LifecycleStatus.ENABLED)
 
         unbound = identities.unbind_identity(first_binding.id)

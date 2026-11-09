@@ -4,7 +4,6 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from pydantic import SecretStr
 
 from agent_platform_api.authorization.default_admin import DefaultAdminInitializer
 from agent_platform_api.persistence.installation_admin import AdminSetup
@@ -49,26 +48,24 @@ class Keycloak:
             raise RuntimeError("synthetic password must never escape")
 
 
-def initialize(journal, keycloak, password=lambda: SecretStr("synthetic-password-only")):
+def initialize(journal, keycloak):
     return DefaultAdminInitializer(journal, keycloak).initialize(
-        issuer=ISSUER, realm="deployment", environment="TEST", password=password
+        issuer=ISSUER, realm="deployment", environment="TEST"
     )
 
 
-def test_first_login_change_and_repeat_never_resets_password_or_recreates():
+def test_fixed_initial_password_and_repeat_never_recreates():
     journal, keycloak = Journal(), Keycloak()
     result = initialize(journal, keycloak)
     assert result.stage == "complete"
-    assert keycloak.posts[0]["requiredActions"] == ["UPDATE_PASSWORD"]
+    assert "requiredActions" not in keycloak.posts[0]
     assert keycloak.posts[0]["credentials"] == [
-        {"type": "password", "value": "synthetic-password-only", "temporary": True}
+        {"type": "password", "value": "admin123", "temporary": False}
     ]
-    assert (
-        initialize(journal, keycloak, lambda: pytest.fail("must not request password again"))
-        == result
-    )
+    assert keycloak.posts[0]["attributes"]["platform_builtin_admin"] == ["true"]
+    assert initialize(journal, keycloak) == result
     assert len(keycloak.posts) == 1
-    assert "password" not in repr(journal.state)
+    assert "admin123" not in repr(journal.state)
 
 
 @pytest.mark.parametrize("unknown", [False, True])
@@ -81,9 +78,7 @@ def test_partial_setup_resumes_only_owned_identity_without_password_reset(unknow
         initialize(journal, keycloak)
     assert len(keycloak.posts) == 1
     keycloak.unknown = journal.fail = False
-    assert (
-        initialize(journal, keycloak, lambda: pytest.fail("no password reset")).stage == "complete"
-    )
+    assert initialize(journal, keycloak).stage == "complete"
     assert len(keycloak.posts) == 1
 
 
@@ -91,7 +86,7 @@ def test_preexisting_unowned_admin_is_never_overwritten():
     journal, keycloak = Journal(), Keycloak()
     keycloak.users = [{"username": "admin", "id": str(uuid4()), "enabled": True}]
     with pytest.raises(ValueError):
-        initialize(journal, keycloak, lambda: pytest.fail("collision before password"))
+        initialize(journal, keycloak)
     assert keycloak.posts == [] and journal.state.stage == "reserved"
 
 
@@ -101,5 +96,5 @@ def test_recorded_missing_or_changed_identity_does_not_recreate():
     for rows in ([], [keycloak.users[0] | {"id": str(uuid4())}]):
         keycloak.users = rows
         with pytest.raises(ValueError):
-            initialize(journal, keycloak, lambda: pytest.fail("no reset"))
+            initialize(journal, keycloak)
     assert len(keycloak.posts) == 1

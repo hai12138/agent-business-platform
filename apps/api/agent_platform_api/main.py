@@ -1,5 +1,7 @@
+import logging
 import os
 from typing import Literal, TypedDict
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -7,6 +9,10 @@ from fastapi.responses import JSONResponse
 from .account_labels.api import router as account_label_router
 from .account_labels.configuration import build_account_reader
 from .account_labels.service import AccountLabels
+from .accounts.api import router as accounts_router
+from .accounts.configuration import build_identity_admin
+from .accounts.keycloak_admin import KeycloakUserAdmin
+from .accounts.service import AccountService
 from .agent.action_api import router as conversation_action_router
 from .agent.api import agent_error
 from .agent.api import router as agent_router
@@ -40,6 +46,7 @@ from .authorization.configuration import (
     build_development_access_application_from_environment,
     read_bootstrap_configuration_from_environment,
 )
+from .authorization.default_admin import DefaultAdminInitializer
 from .authorization.development import PlatformAccessMode
 from .authorization.http import AccessMiddleware
 from .authorization.machine import MachineAdministration
@@ -125,6 +132,7 @@ from .persistence.business_repository import PostgresBusinessRepository
 from .persistence.business_resources import PostgresModelingResourceCatalog
 from .persistence.capability_repository import PostgresCapabilityRepository
 from .persistence.channel_repository import PostgresChannelRepository
+from .persistence.connection import platform_connection
 from .persistence.content_admission_repository import PostgresConfiguredProcessingRepository
 from .persistence.content_processing_repository import PostgresProcessingRepository
 from .persistence.content_repository import PostgresContentRepository
@@ -132,6 +140,7 @@ from .persistence.conversation_repository import PostgresConversationRepository
 from .persistence.discovery_repository import PostgresDiscoveryRepository
 from .persistence.egress_repository import PostgresEgressRepository
 from .persistence.identity_repository import PostgresIdentityRepository
+from .persistence.installation_admin import InstallationAdminRepository
 from .persistence.integration_repository import PostgresIntegrationRepository
 from .persistence.model_governance_repository import PostgresModelGovernanceRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
@@ -182,6 +191,32 @@ from .security_maintenance.service import SecurityMaintenance
 class HealthResponse(TypedDict):
     status: Literal["ok"]
     phase: Literal["S0"]
+
+
+_log = logging.getLogger(__name__)
+
+
+def _initialize_builtin_admin_once(
+    access: AccessApplication,
+    dsn: str,
+    issuer: str | None,
+    admin: KeycloakUserAdmin,
+) -> None:
+    """First-start built-in admin only; failures keep serving with a fixed code."""
+    try:
+        if issuer is None or access.repository.policy_state() != (0, False):
+            return
+        realm = urlsplit(issuer).path
+        if not realm.startswith("/realms/"):
+            return
+        realm = realm[len("/realms/") :]
+        if not realm or "/" in realm:
+            return
+        DefaultAdminInitializer(
+            InstallationAdminRepository(dsn), admin
+        ).initialize(issuer=issuer, realm=realm, environment=access.environment)
+    except Exception:
+        _log.warning("default_admin_setup_not_confirmed_inspect_before_retry")
 
 
 def _local_ragflow_token() -> str | None:
@@ -300,6 +335,7 @@ def create_app(
     application.include_router(machine_router)
     application.include_router(security_directory_router)
     application.include_router(security_maintenance_router)
+    application.include_router(accounts_router)
     application.include_router(modeling_router)
     application.include_router(runtime_router)
     application.include_router(task_knowledge_router)
@@ -370,12 +406,13 @@ def create_app(
         application.add_exception_handler(runtime_error_type, runtime_error)
     if access_application is not None:
         application.state.access_application = access_application
-        if (
-            account_labels is None
-            and database_url
+        same_database = bool(
+            database_url
             and getattr(access_application.repository, "_dsn", None) == database_url
             and getattr(access_application.directory, "_dsn", None) == database_url
-        ):
+        )
+        issuer = None
+        if same_database:
             configuration = read_bootstrap_configuration_from_environment()
             issuer = (
                 configuration.trusted_issuer
@@ -386,18 +423,36 @@ def create_app(
                 == getattr(access_application.verifier, "_issuer", None)
                 else None
             )
+        if account_labels is None and same_database:
+            assert database_url is not None
             application.state.account_labels = AccountLabels(
                 access_application,
                 PostgresAccountLabelRepository(database_url, access_application),
                 build_account_reader(issuer),
             )
         if database_url:
+            maintenance_repository = PostgresSecurityMaintenanceRepository(database_url)
             application.state.security_maintenance = SecurityMaintenance(
-                access_application, PostgresSecurityMaintenanceRepository(database_url)
+                access_application, maintenance_repository
             )
             application.state.security_directory = SecurityDirectory(
                 access_application, PostgresSecurityDirectoryRepository(database_url)
             )
+            identity_admin = build_identity_admin(issuer)
+            if issuer is not None and identity_service is not None:
+                application.state.account_service = AccountService(
+                    access_application,
+                    identity_service,
+                    maintenance_repository,
+                    PostgresIdentityRepository(database_url),
+                    identity_admin,
+                    issuer,
+                    lambda: platform_connection(database_url, exclusive=True),
+                )
+            if identity_admin is not None:
+                _initialize_builtin_admin_once(
+                    access_application, database_url, issuer, identity_admin
+                )
             content_settings = ContentSettings(
                 file_max_bytes=int(os.getenv("CONTENT_FILE_MAX_BYTES", "2097152")),
                 request_max_bytes=int(os.getenv("CONTENT_REQUEST_MAX_BYTES", "3145728")),

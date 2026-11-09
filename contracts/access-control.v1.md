@@ -16,9 +16,11 @@ installation-admin capability when they can change that capability. Initial oper
 promotion has no public HTTP route. 0070 persists activation and setup progress, and
 protects the last trusted, enabled administrator transactionally. No automatic migration,
 existing-role expansion, password reset or actual default-admin creation occurs on upgrade.
-Fresh default-admin initialization is an explicit deployment hook; initial password comes
-from a TTY, is sent once to Keycloak with temporary=true / UPDATE_PASSWORD, and is never
-stored in the platform journal. Existing unrelated username `admin` is a collision.
+Fresh default-admin initialization is an explicit deployment hook; the built-in
+`admin` account uses the documented initial password `admin123`, is sent once to
+Keycloak non-temporary with no required actions, and is never stored in the
+platform journal (see `contracts/platform-accounts.v1.md`). Existing unrelated
+username `admin` is a collision.
 
 Status: implementation contract under approved CR-S1-AC-001 A1+A2; acceptance is recorded
 separately in the task. Read `docs/baseline/ACCESS_CONTROL_BASELINE.md` for authority and scope.
