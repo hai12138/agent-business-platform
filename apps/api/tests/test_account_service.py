@@ -203,7 +203,14 @@ def test_create_person_success_writes_all_three():
     actions = [(op.action, op.resource_type) for op in access.required]
     assert ("create", "platform_user") in actions
     assert ("create", "identity_binding") in actions
-    assert ("update", "platform_user_profile") in actions
+    profile_ops = [
+        op
+        for op in access.required
+        if op.action == "update" and op.resource_type == "platform_user_profile"
+    ]
+    assert len(profile_ops) == 1
+    assert profile_ops[0].resource_id == result.platform_user_id
+    assert profile_ops[0].resource_id == next(iter(identity.users))
 
 
 def test_create_person_username_exists_no_writes():
@@ -349,3 +356,19 @@ def test_permission_denied_no_kc_call():
     with pytest.raises(AccessDeniedError):
         service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
     assert not keycloak.created
+
+
+def test_profile_denied_after_user_create_propagates():
+    access = FakeAccess()
+
+    def require(operation):
+        access.required.append(operation)
+        if operation.resource_type == "platform_user_profile":
+            raise AccessDeniedError()
+
+    access.require = require  # type: ignore[method-assign]
+    service, _, identity, profiles, _, keycloak, state = make_service(access=access)
+    with pytest.raises(AccessDeniedError):
+        service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
+    assert keycloak.created and state["entered"] == 1
+    assert identity.users and identity.bindings and not profiles.calls

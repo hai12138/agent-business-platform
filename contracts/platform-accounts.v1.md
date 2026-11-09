@@ -25,15 +25,18 @@ Password: 8–128 characters, no control characters, non-temporary.
 Response: `{platform_user_id, username, binding_id}`.
 
 Operation mapping: `create platform_user` (middleware); the service additionally
-requires `create identity_binding` and `update platform_user_profile`.
+requires `create identity_binding`, then exact-target `update platform_user_profile`
+on the newly created Platform User. Profile has no collection-level authority;
+built-in installation administrators satisfy the profile check through
+`installation_admin/access` once the Human target exists.
 
 Behavior: validates the human profile, rejects an existing Keycloak username
 before any write, creates the Keycloak user (attribute `platform_managed=["true"]`),
 then in one platform transaction creates the Platform User, binds
-`(trusted issuer, subject)` and stores profile revision 0. If the platform
-transaction fails after Keycloak creation the result is
-`409 account_binding_unconfirmed`; there is no automatic retry and no Keycloak
-delete — recovery is `POST .../account/link`.
+`(trusted issuer, subject)`, authorizes profile update on that user id and stores
+profile revision 0. If the platform transaction fails after Keycloak creation the
+result is `409 account_binding_unconfirmed`; there is no automatic retry and no
+Keycloak delete — recovery is `POST .../account/link`.
 
 ### `GET /v1/platform-users/{id}/account` → 200
 

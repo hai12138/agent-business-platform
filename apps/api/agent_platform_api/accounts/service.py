@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import SecretStr
 
 from agent_platform_api.authorization.application import AccessApplication, Operation
+from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.identity.domain import IdentityBinding, LifecycleStatus
 from agent_platform_api.identity.service import IdentityService
 from agent_platform_api.security_maintenance.domain import HumanProfile
@@ -119,7 +120,9 @@ class AccountService:
     ) -> CreatedAccount:
         self.access.require(Operation("create", "platform_user"))
         self.access.require(Operation("create", "identity_binding"))
-        self.access.require(Operation("update", "platform_user_profile"))
+        # Profile authority is always an exact Human target. Collection-level
+        # update is intentionally incomplete; installation_admin/access and any
+        # explicit profile grant apply only after the Platform User exists.
         profile = HumanProfile(name, username, phone, email).validated()
         username = _username(username)
         if username == "admin":
@@ -135,7 +138,10 @@ class AccountService:
                 binding = self.identity.bind_identity(
                     platform_user_id=user.id, issuer=self.issuer, subject=subject
                 )
+                self.access.require(Operation("update", "platform_user_profile", user.id))
                 self.profiles.put_profile(user.id, 0, profile)
+        except AccessDeniedError:
+            raise
         except Exception:
             # The login exists but platform binding is unconfirmed; never retry
             # automatically. Recovery is the explicit link-existing-account path.

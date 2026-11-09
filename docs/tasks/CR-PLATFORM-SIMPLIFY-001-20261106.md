@@ -86,14 +86,7 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
 ## 执行记录
 
 - 步骤 1 入口收敛：**PASS_WITH_LIMITATIONS；2026-11-09 用户确认“导航先这样”（人工验收通过），
-  提交 `aa7722c`。**
-- A5 登录失败可诊断：PASS，提交 `679f76a`，已加载。
-- 步骤 2a 账号后端：PASS_WITH_LIMITATIONS。新增 `accounts/`（Keycloak 管理适配、账号服务、5 条路由、
-  内置管理员运维命令）、首启钩子、契约 `platform-accounts.v1.md`；新增测试 41 项通过。本地：Keycloak
-  `platform-identity-admin` 客户端（manage/view/query-users）用官方 bootstrap-admin 恢复流程创建，临时管理员已删除，
-  3 次停机各约 20–30 秒；realm 用户资料新增 3 个标记属性；内置 `admin`（`8f0dc211-…`，首次运维运行创建后因属性被
-  丢弃而未完成，补齐属性后接管）已绑定平台人员 `1e264e95-…` 并授予 `installation_super_admin`；
-  `local-access-admin` 不变。限制：账号写操作在请求事务内调用 Keycloak，期间持有平台写锁；前端尚未接入。 `navigation.ts` 成为两级入口唯一来源，
+  提交 `aa7722c`。** `navigation.ts` 成为两级入口唯一来源，
   新增 `ui/AreaTabs.tsx` 由 AppShell 统一渲染；删除各页面自带的重复 Tab（组织与安全、资源中心、发布、
   运行、系统设置、治理页及对应 mock 页面），`ResourceTabs`/`SecurityNavigation` 移除。人员页标题改为
   “人员”，“角色与身份”卡片只保留“管理业务角色”。隐藏入口的路由保持可直接访问。业务/智能体详情 Tab 未改。
@@ -101,3 +94,15 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
   （`IntegrationWorkspace`/`SourceEgressDialog` 中 “TEST …” 文案，HEAD 已存在，未改）；
   顺带修正 `App.real-capabilities` 中 2 项与现有路由分派不符的既有断言。tsc、ESLint、build 通过。
   21 个更新、1 个新增、2 个删除文件已热加载到当前 Web（备份与 `web-sync.json` 在本机证据目录）。
+- A5 登录失败可诊断：PASS，提交 `679f76a`，已加载。
+- 步骤 2a 账号后端：PASS_WITH_LIMITATIONS，提交 `60e535e`。新增 `accounts/`（Keycloak 管理适配、账号服务、
+  5 条路由、内置管理员运维命令）、首启钩子、契约 `platform-accounts.v1.md`；新增测试 41 项通过。本地：Keycloak
+  `platform-identity-admin` 客户端（manage/view/query-users）用官方 bootstrap-admin 恢复流程创建，临时管理员已删除，
+  3 次停机各约 20–30 秒；realm 用户资料新增 3 个标记属性；内置 `admin`（`8f0dc211-…`，首次运维运行创建后因属性被
+  丢弃而未完成，补齐属性后接管）已绑定平台人员 `1e264e95-…` 并授予 `installation_super_admin`；
+  `local-access-admin` 不变。限制：账号写操作在请求事务内调用 Keycloak，期间持有平台写锁。
+- 步骤 2b 人员页面：提交 `3325c9e`，已热加载；人工视觉待确认。
+- 2026-11-09 修正：新增人员时集合级 `update platform_user_profile` 判定恒为 `facts_unavailable`，
+  内置 admin 新增人员被拒。改为在 Platform User 创建后按精确目标鉴权（与人员资料编辑一致）；
+  内置 `installation_admin/access` 覆盖资料读写。限制：该判定在 Keycloak 账号创建之后，若被拒，
+  平台侧回滚但登录账号已存在，需用“关联已有登录账号”恢复。
