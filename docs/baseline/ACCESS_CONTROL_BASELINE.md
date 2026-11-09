@@ -23,6 +23,14 @@ caller has `installation_admin/access`, menu grants or local development Platfor
 the narrow approved exception to the 2026-10-11 broad installation-administration rule below and
 the 2026-10-13 [development exception](TEMPORARY_PLATFORM_ACCESS.md); other resources keep their rules.
 Do not add these actions to ADMIN_ACTIONS/bootstrap, menu aliases or development automatic permits.
+
+Amendment (CR-PLATFORM-SIMPLIFY-001 A7, explicitly approved 2026-11-09): a current verified Human
+holding `installation_admin/access` may perform these five actions on any TEST Business without an
+explicit Business-targeted grant. Every other rule above stays: TEST only, Human only, parent and
+target matching, `business_definition` read/update intersections, explicit DENY prevails, receipts
+remain bound to the original actor, menu grants and local development automatic permits still do not
+qualify, and the actions are still not added to ADMIN_ACTIONS/bootstrap. Non-administrators still
+require explicit grants.
 No existing account gains them. Existing authorized security administration may explicitly grant
 them; real-account grants are separate operations. Last-administrator preservation is unchanged.
 

@@ -72,3 +72,24 @@ def menu_verdict(
         return EngineVerdict(DecisionEffect.ALLOW, "allowed")
     # Existing roles retain their frozen authority until explicitly migrated.
     return original
+
+
+def installation_admin_verdict(
+    engine: AuthorizationEnginePort,
+    context: AuthorizationContext,
+    policies: tuple[PermissionPolicy, ...],
+    original: EngineVerdict,
+) -> EngineVerdict:
+    # CR-PLATFORM-SIMPLIFY-001 A7: installation administration alone qualifies the
+    # independent business_policy_management resource; menu grants never do.
+    if (
+        context.principal.subject.kind is not SubjectKind.HUMAN
+        or original.decision_code == "explicit_deny"
+    ):
+        return original
+    admin_result = engine.evaluate(capability_context(context, INSTALLATION_ADMIN), policies)
+    if admin_result.decision_code == "explicit_deny":
+        return EngineVerdict(DecisionEffect.DENY, "explicit_deny")
+    if admin_result.decision is DecisionEffect.ALLOW:
+        return EngineVerdict(DecisionEffect.ALLOW, "allowed")
+    return original

@@ -108,7 +108,7 @@ def test_current_exact_grants_and_each_required_intersection(mode, action):
 
 
 @pytest.mark.parametrize("mode", list(PlatformAccessMode))
-@pytest.mark.parametrize("automatic", ["installation_admin", "menu_models", None])
+@pytest.mark.parametrize("automatic", ["menu_models", None])
 def test_no_automatic_management_grants(mode, automatic):
     access, store, _ = fixture(mode)
     if automatic:
@@ -118,6 +118,45 @@ def test_no_automatic_management_grants(mode, automatic):
         for action in ACTIONS:
             with pytest.raises(AccessDeniedError):
                 access.require(Operation(action, KIND, BUSINESS))
+
+
+@pytest.mark.parametrize("mode", list(PlatformAccessMode))
+@pytest.mark.parametrize("action", ACTIONS)
+def test_installation_admin_inherits_management_without_business_grant(mode, action):
+    access, store, _ = fixture(mode)
+    admin = replace(
+        grant(), resource_type="installation_admin", action="access",
+        scope=DataScope.ALL, resource_ids=(),
+    )
+    with access.authenticated("synthetic-human"):
+        store.set((admin,))
+        decision = access.require(Operation(action, KIND, BUSINESS))
+        assert decision.resource_id == BUSINESS
+        # Explicit DENY on the management resource still prevails over admin inheritance.
+        store.set((admin, replace(grant(action), effect=DecisionEffect.DENY)))
+        with pytest.raises(AccessDeniedError):
+            access.require_query(Operation(action, KIND, BUSINESS))
+        # Explicit DENY on installation_admin itself denies the admin too.
+        store.set((admin, replace(admin, id=uuid4(), effect=DecisionEffect.DENY)))
+        with pytest.raises(AccessDeniedError):
+            access.require_query(Operation(action, KIND, BUSINESS))
+        store.set((admin,))
+
+
+@pytest.mark.parametrize("case", ["service", "PROD"])
+def test_admin_inheritance_keeps_test_human_boundary(case):
+    access, store, directory = fixture(PlatformAccessMode.ENFORCED)
+    store.set((replace(
+        grant(), resource_type="installation_admin", action="access",
+        scope=DataScope.ALL, resource_ids=(),
+    ),))
+    if case == "service":
+        directory.subject = Subject(directory.subject.id, SubjectKind.SERVICE)
+    else:
+        access.environment = store.environment = case
+    with access.authenticated("synthetic-human"):
+        with pytest.raises(AccessDeniedError):
+            access.require_query(Operation("read", KIND, BUSINESS))
 
 
 @pytest.mark.parametrize("case", ["other", "unknown", "missing", "child", "selector", "service",

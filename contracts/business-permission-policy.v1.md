@@ -121,8 +121,11 @@ Enable revalidates current definition dependencies; historic execution continues
 Every route first verifies current enabled Human identity, trusted binding and TEST context. Resolve
 the actual stored parent Business; client actor/role/owner/current-fact/environment fields are forbidden.
 Management resource is Platform `business_policy_management` on the parent Business UUID. Independent
-read/create/update/enable/disable grants use explicit_resources containing that UUID; no inheritance from
-installation_admin/access, menu grants, ADMIN_ACTIONS/bootstrap or development automatic permits.
+read/create/update/enable/disable grants use explicit_resources containing that UUID. Per
+CR-PLATFORM-SIMPLIFY-001 A7, a current verified Human holding `installation_admin/access` inherits
+these five actions on any TEST Business without an explicit Business-targeted grant; menu grants,
+ADMIN_ACTIONS/bootstrap entries and development automatic permits still do not qualify, explicit
+DENY still prevails, and non-administrators still require explicit grants.
 Every read requires management/read and business_definition/read. Every write also requires its exact
 management action (revise maps to update) plus business_definition/update. Existing DENY wins.
 Role lookups require existing Role read authority; management actions do not create or assign Roles.

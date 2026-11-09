@@ -17,7 +17,7 @@ from .domain import (
     TaskActorRelation,
 )
 from .engine import AuthorizationEnginePort, policy_boundaries_match, scope_matches
-from .menus import MENU_ACTIONS, MODEL_MENU, menu_verdict
+from .menus import MENU_ACTIONS, MODEL_MENU, installation_admin_verdict, menu_verdict
 
 
 class AuthorizationService:
@@ -77,8 +77,13 @@ class AuthorizationService:
             if denial
             else development or self._engine.evaluate(context, policies)
         )
-        if denial is None and development is None and not independent:
-            verdict = menu_verdict(self._engine, context, policies, verdict)
+        if denial is None and development is None:
+            if independent:
+                verdict = installation_admin_verdict(
+                    self._engine, context, policies, verdict
+                )
+            else:
+                verdict = menu_verdict(self._engine, context, policies, verdict)
         return AuthorizationDecision(
             subject_id=context.principal.subject.id,
             subject_type=context.principal.subject.kind,
