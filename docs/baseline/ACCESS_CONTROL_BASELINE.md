@@ -63,6 +63,17 @@ Labels never replace stable IDs or participate in authorization. Contract, sourc
 five-second batch limit and privacy rules: [account-labels.v1](../../contracts/account-labels.v1.md).
 Approval is recorded; implementation and local activation evidence remain separate.
 
+## Approved built-in administrator and platform-managed accounts — CR-PLATFORM-SIMPLIFY-001
+
+Explicitly approved 2026-11-06, superseding the operator-entered password, mandatory first-login
+change and “no hard-coded person or password” rules below for exactly one account: first startup
+idempotently creates the built-in `admin` (initial password `admin123`, changeable in the platform,
+no forced change), its Platform User, Identity Binding and installation-administrator authority,
+only while access control is uninitialized. Person login accounts, passwords, enablement and
+external/WeCom/Feishu identity bindings are managed in the platform through a dedicated Keycloak
+Admin API service account; Keycloak is not operated directly. Platform Role UI is hidden; backend
+authorization, audit, Identity Binding semantics and last-administrator preservation are unchanged.
+
 ## Approved V1 menu/admin refinement (2026-10-11)
 
 CR-S6-V1-MENU-ADMIN-001 explicitly supersedes the per-action grant requirement below

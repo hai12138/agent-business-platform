@@ -33,6 +33,13 @@ This directory is the repository's canonical product and engineering baseline. I
 design and implementation work can proceed from repository evidence without relying on chat
 history.
 
+CR-PLATFORM-SIMPLIFY-001 A1–A4 was explicitly approved on 2026-11-06: consolidated navigation
+entries, platform-managed login accounts and identity bindings through the Keycloak Admin API
+(no operator Keycloak console use), a built-in changeable `admin`/`admin123` account without forced
+first-login change, and hidden Platform Role UI with backend authorization retained. It supersedes
+the conflicting navigation and administrator-setup rules noted in the UI, Frozen UI and Access
+Control baselines. Scope: `docs/tasks/CR-PLATFORM-SIMPLIFY-001-20261106.md`.
+
 ## Authority
 
 When sources disagree, stop and apply this order:

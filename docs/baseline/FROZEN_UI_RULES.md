@@ -94,6 +94,12 @@ per-board residuals remain in `docs/frontend/`.
 - Audit viewing and export are separately authorized. Export is scoped, reasoned and audited;
   masked data stays masked.
 
+## Approved navigation consolidation — CR-PLATFORM-SIMPLIFY-001 (2026-11-06)
+
+The approved second-level entries in `UI_BASELINE.md` “Navigation and actions” replace the prior
+formal sidebar/tab entries for those areas. Hidden entries keep their routes and contextual links;
+no data, route or permission is removed. The identity-mapping page moves into People detail (A2).
+
 ## Forbidden drift
 
 - No manual “新增知识需求”.

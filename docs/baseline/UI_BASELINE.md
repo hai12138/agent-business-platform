@@ -131,6 +131,14 @@ Exact scope, partial-receipt, test and rollback rules: `docs/tasks/CR-S4-002-int
 
 ## Navigation and actions
 
+CR-PLATFORM-SIMPLIFY-001 A1 (approved 2026-11-06) defines the current second-level entries and
+supersedes the corresponding formal-board navigation: Resource Center = Knowledge (retrieval test,
+knowledge requirements) / Data Sources (capabilities and contracts, event intake) / API; Testing =
+Business test / Regression; Release and Runtime = Release management / Runtime monitoring; Organization
+and Security = People / Organizations / Business Roles / Audit; Settings = Model configuration.
+Platform Roles, identity mapping, identity providers, asset catalog, dependency impact and policy
+center are not navigation entries; their routes remain directly reachable and contextual links stay.
+
 - Every visible primary CTA, tab, menu item and submenu maps to a formal board/spec or an approved
   P0 rule.
 - Do not add a CTA, menu, route or Business entry because it seems useful or because a generic CRUD
