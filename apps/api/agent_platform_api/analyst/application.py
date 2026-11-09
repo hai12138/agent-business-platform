@@ -31,7 +31,8 @@ from .service import AnalystService
 
 
 class AnalystApplication:
-    """Owner-only modeling, never an Agent-entry or administrator authority shortcut."""
+    """Business-scoped modeling: reads are shared with authorized business readers;
+    every mutation stays owner-only, never an Agent-entry or administrator shortcut."""
 
     def __init__(self, modeling: ModelingApplication, repository: AnalystRepository) -> None:
         self.modeling, self.repository = modeling, repository
@@ -50,7 +51,7 @@ class AnalystApplication:
             raise AccessDeniedError(None)
         with self.repository.transaction():
             conversation = self.repository.get(identifier)
-            if conversation.owner_id != subject.id:
+            if action != "read" and conversation.owner_id != subject.id:
                 raise AccessDeniedError(None)
             return self.modeling.perform(
                 action, conversation.business_id, lambda _actor, trace: command(conversation, trace)
@@ -64,19 +65,14 @@ class AnalystApplication:
         if subject.kind is not SubjectKind.HUMAN:
             raise AccessDeniedError(None)
 
-        def read_owned(_actor: UUID, _trace: UUID) -> tuple[AnalystConversation, ...]:
-            if self.modeling.service.get(business_id).owner_id != subject.id:
-                raise AccessDeniedError(None)
-            conversations = self.repository.for_business(business_id, subject.id)
-            if any(
-                item.business_id != business_id or item.owner_id != subject.id
-                for item in conversations
-            ):
+        def read_business(_actor: UUID, _trace: UUID) -> tuple[AnalystConversation, ...]:
+            conversations = self.repository.for_business(business_id)
+            if any(item.business_id != business_id for item in conversations):
                 raise AccessDeniedError(None)
             return conversations
 
         with self.repository.transaction():
-            return self.modeling.perform("read", business_id, read_owned)
+            return self.modeling.perform("read", business_id, read_business)
 
     def send(self, identifier: UUID, request: AnalystMessageRequest) -> StoredAnalystTurn:
         return self._perform(

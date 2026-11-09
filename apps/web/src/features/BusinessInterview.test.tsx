@@ -2,14 +2,15 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {beforeEach,expect,it,vi} from 'vitest';
 import {adaptBusiness} from '../data/business-api';
 import {BusinessInterview} from './BusinessWorkspace';
-const h=vi.hoisted(()=>({state:{} as Record<string,unknown>}));
+const h=vi.hoisted(()=>({state:{} as Record<string,unknown>,subjectId:undefined as string|undefined}));
 vi.mock('./useAnalystInterview',()=>({useAnalystInterview:()=>h.state}));
+vi.mock('../data/use-current-subject',()=>({useCurrentSubjectId:()=>h.subjectId}));
 vi.mock('../data/hooks',()=>({useBusinessRecords:()=>({rows:[],reload:()=>undefined}),useRecords:()=>({rows:[]})}));
 vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),BlueprintProjection:()=>null,ReadinessSummary:()=>null,useBusinessReadiness:()=>({})}));
 const id=(n:number)=>'a8900000-0000-4000-8000-'+String(n).padStart(12,'0');
 const blueprint={schema_version:'4',metadata:{name:'虚构业务',purpose:'自然对话'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};
 const draft=adaptBusiness({id:id(1),draft_id:id(2),owner_id:id(3),revision:1,blueprint,created_at:'2026-10-14T00:00:00Z',updated_at:'2026-10-14T00:00:00Z'});
-beforeEach(()=>{h.state={draft,messages:[],roles:[],models:[],modelId:'',api:false,busy:false,loading:false,sessionKey:'test',sendBlocked:false,inputBlocked:false,waiting:false,rolesLoading:false,rolesError:'',conversation:{status:'active'},readiness:{facts:[]}};});
+beforeEach(()=>{h.subjectId=undefined;h.state={draft,messages:[],roles:[],models:[],modelId:'',api:false,busy:false,loading:false,sessionKey:'test',sendBlocked:false,inputBlocked:false,waiting:false,rolesLoading:false,rolesError:'',conversation:{status:'active'},readiness:{facts:[]}};});
 it('does not insert a dead role action into an unconfirmed empty Draft conversation',()=>{
  const html=renderToStaticMarkup(<BusinessInterview/>);
  expect(html).not.toContain('指定已有角色');expect(html).toContain('业务流程需经提案确认后');expect(html).not.toContain('可使用 → 分隔');
@@ -86,6 +87,19 @@ it('allows composing unsent text during an unknown turn while submission remains
 });
 it('keeps an archived conversation composer disabled independently of submission',()=>{
  Object.assign(h.state,{conversation:{status:'archived'},sendBlocked:true,inputBlocked:true});const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toMatch(/<textarea[^>]*disabled/);expect(html).not.toContain('可先整理补充说明');
+});
+it('renders another owner\'s api conversation read-only while the owner keeps write controls',()=>{
+ Object.assign(h.state,{api:true,conversation:{status:'active',owner_id:id(9)},canContinue:true,canStartNewRound:true,canEndTurn:true,sendBlocked:false,inputBlocked:false});
+ h.subjectId=id(8);
+ const readonly=renderToStaticMarkup(<BusinessInterview/>);
+ expect(readonly).toContain('此对话由其他人员创建，你可以查看，只有创建人可以继续对话。');
+ expect(readonly).toMatch(/<textarea[^>]*disabled/);
+ expect(readonly).not.toContain('继续本轮分析');expect(readonly).not.toContain('保留记录，开始新一轮');expect(readonly).not.toContain('结束本轮，保留记录');
+ h.subjectId=id(9);
+ const owned=renderToStaticMarkup(<BusinessInterview/>);
+ expect(owned).not.toContain('此对话由其他人员创建');
+ expect(owned).not.toMatch(/<textarea[^>]*disabled/);
+ expect(owned).toContain('继续本轮分析');expect(owned).toContain('保留记录，开始新一轮');expect(owned).toContain('结束本轮，保留记录');
 });
 
 it('offers explicit end only when the hook has verified a cancellable unknown receipt',()=>{

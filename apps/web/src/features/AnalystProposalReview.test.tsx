@@ -103,3 +103,14 @@ it('uses the same complete review and guarded acceptance on the real Business pr
  const denied=ProposalAcceptButton({reviewable:blocked.reviewable,onAccept,children:'接受变更'});
  expect(denied.props.disabled).toBe(true);denied.props.onClick();expect(onAccept).toHaveBeenCalledOnce();
 });
+
+it('keeps a non-owner review visible while disabling every decision control',()=>{
+ const input={...props(),readOnly:true},view=AnalystProposalReview(input);renderToStaticMarkup(view);
+ const accept=acceptButton(view);
+ expect(accept.props.disabled).toBe(true);accept.props.onClick();expect(input.onDecide).not.toHaveBeenCalled();
+ const reject=Children.toArray(view.props.footer.props.children).find(child=>isValidElement<{children:ReactNode;disabled?:boolean}>(child)&&child.props.children==='拒绝');
+ expect(isValidElement<{children:ReactNode;disabled?:boolean}>(reject)&&reject.props.disabled).toBe(true);
+ const owner=AnalystProposalReview({...props(),onRevise:vi.fn().mockResolvedValue(true)});
+ expect(renderToStaticMarkup(owner)).toContain('修改流程与业务要求');
+ expect(renderToStaticMarkup(AnalystProposalReview({...props(),onRevise:vi.fn().mockResolvedValue(true),readOnly:true}))).not.toContain('修改流程与业务要求');
+});

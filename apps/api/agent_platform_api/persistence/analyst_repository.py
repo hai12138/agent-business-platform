@@ -60,13 +60,13 @@ class PostgresAnalystRepository:
             raise AnalystError("analyst_conversation_not_found")
         return self._conversation(row[0])
 
-    def for_business(self, business_id: UUID, owner_id: UUID) -> tuple[AnalystConversation, ...]:
+    def for_business(self, business_id: UUID) -> tuple[AnalystConversation, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 "SELECT payload FROM platform_business.analyst_conversations "
-                "WHERE business_id=%s AND owner_id=%s "
+                "WHERE business_id=%s "
                 "ORDER BY (payload->>'created_at')::timestamptz DESC,id DESC LIMIT 50",
-                (business_id, owner_id),
+                (business_id,),
             ).fetchall()
         return tuple(self._conversation(row[0]) for row in rows)
 

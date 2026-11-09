@@ -9,7 +9,9 @@ Human-approved CR-S6-ANALYST-CORE-002 supplements this contract with independent
 maximum-reasoning Analyst execution, explicit uncertain-turn closure and readonly
 Draft recovery: see `business-analyst-core.v2.md`. Old unknown receipts are unchanged.
 
-Authority: S5 and CR-S5-001/002 A1+A2. This owner-only modeling dialogue reuses S2, not Agent
+Authority: S5 and CR-S5-001/002 A1+A2, amended by CR-PLATFORM-SIMPLIFY-001 A8: this modeling
+dialogue is read-shared — every read path admits any current Human with the Business read
+grant — while every mutation remains owner-only. It reuses S2, not Agent
 entry or Runtime Business authority. It creates no global resource, permission, publication or
 deployment. The Platform AI modeling test policy is separate from user-configured Agent models;
 test-adapter evidence is not a real-model quality claim or S6 provider readiness.
@@ -39,8 +41,9 @@ confirmation record. Concurrent/stale changes fail closed.
 Resource search, Candidate/Missing/Ambiguous resolution, exact requirement binding, readiness and
 freeze reuse S2 contracts and their independent read/bind/freeze authority. A resource recommendation
 does not create a resource or apply a binding. Freeze creates only an immutable Frozen candidate,
-not TEST publication, Agent availability or PROD. Cross-owner access is denied even to a modeling
-administrator; no read-all, Service-as-Human, role-name or bootstrap shortcut is introduced.
+not TEST publication, Agent availability or PROD. Cross-owner mutation is denied even to a
+modeling administrator; reads require only the Business read grant and never widen into a
+read-all, Service-as-Human, role-name or bootstrap shortcut.
 
 ## HTTP
 
@@ -50,8 +53,8 @@ extra actor/result/authority fields. Each operation applies its S2 grant, not me
 | Method and suffix | Purpose / request |
 | --- | --- |
 | POST root | name, goal, web/h5 channel, idempotency_key → retained Conversation |
-| GET root?business_id={id} | current Human's retained Conversations for this exact readable Business; newest first, at most 50 |
-| GET /{id} | current owner-visible Conversation |
+| GET root?business_id={id} | all retained Conversations of this exact readable Business, every owner; newest first, at most 50 |
+| GET /{id} | Conversation readable by any Human with the Business read grant |
 | POST /{id}/archive | expected_conversation_revision; retain history, deny further mutation |
 | POST /{id}/messages | text, both expected revisions, idempotency_key → accepted Turn |
 | GET /{id}/messages | ordered retained messages |
@@ -75,15 +78,17 @@ recorded separately; the presence of these routes is not full S5 acceptance.
 
 CR-S6-BUSINESS-DIALOGUE-001 (Human-requested return-to-conversation repair) adds the
 scoped root GET above. `business_id` is required and UUID-validated; there is no all-owner
-or all-Business discovery. Current Business read authority and exact Human ownership
-apply before returning records. Ordering is created_at then id descending. This read
+or all-Business discovery. Current Business read authority applies before returning records;
+CR-PLATFORM-SIMPLIFY-001 A8 lists every owner's Conversations of that Business in one
+bounded read. Ordering is created_at then id descending. This read
 does not start a Turn, change a Draft, resolve credentials or dispatch a model request.
 Missing services and authorization failures never fall back to preview data.
 
 ### Bounded execution observation — CR-S6-BUSINESS-STATUS-001
 
 GET `/{id}/turns/{turn_id}/execution-status` is a read-only supplement with the same
-current Human, Business read and exact Conversation owner requirements. It returns
+current Human and Business read requirements plus Turn/Conversation record integrity; the
+caller need not be the Conversation owner (A8). It returns
 exactly `conversation_id`, `turn_id`, `turn_revision`, `execution_state`,
 `diagnostic_code`, `completed_at`. State is one of `not_started`, `pending`, `unknown`,
 `blocked`, `result_pending`, `completed`. Diagnostic is null or the existing bounded

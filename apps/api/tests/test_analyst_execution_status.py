@@ -247,13 +247,15 @@ def test_status_does_not_resolve_credentials_reapply_policy_or_reject_historical
     assert request(application, path(turn))[1]["execution_state"] == "unknown"
 
 
-def test_status_requires_current_human_business_read_and_exact_conversation_owner() -> None:
+def test_status_requires_current_human_business_read_not_conversation_ownership() -> None:
     case, turn = fixture()
     application = app(case)
     assert request(application, path(turn), token=None)[0] == 401
     role = case.security.policies[0].role_id
+    # A8: any current Human with Business read may observe execution status.
     case.access.directory = MemoryDirectory(case.state, Subject(uuid4(), SubjectKind.HUMAN), role)
-    assert request(application, path(turn))[0] == 403
+    status, body = request(application, path(turn))
+    assert status == 200 and body["turn_id"] == str(turn.id)
     case.access.directory = MemoryDirectory(case.state, Subject(uuid4(), SubjectKind.SERVICE), role)
     assert request(application, path(turn))[0] == 403
     case.access.directory = MemoryDirectory(case.state, case.actor, role)

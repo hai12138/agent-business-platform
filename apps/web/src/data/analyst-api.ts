@@ -152,7 +152,7 @@ export class AnalystHttpRepository implements AnalystRepository {
  }
  async list(businessId:string):Promise<AnalystConversation[]>{
   const scope=platformId(businessId),rows=array(await this.transport.request('/analyst-conversations?business_id='+encodeURIComponent(scope)),conversation,50);
-  if(rows.some((row,index)=>row.business_id!==scope||row.owner_id!==rows[0].owner_id||rows.findIndex(item=>item.id===row.id)!==index))return invalid();
+  if(rows.some((row,index)=>row.business_id!==scope||rows.findIndex(item=>item.id===row.id)!==index))return invalid();
   return rows;
  }
  async get(id:string):Promise<AnalystConversation>{const result=conversation(await this.transport.request(path(id)));if(result.id!==id)return invalid();return result;}

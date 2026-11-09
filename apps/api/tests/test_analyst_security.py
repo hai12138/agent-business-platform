@@ -102,7 +102,7 @@ def revoke(secured: SecuredHttp, action: str) -> None:
     )
 
 
-def test_explicit_modeling_admin_still_cannot_read_or_complete_another_owners_conversation(
+def test_authorized_non_owner_reads_but_cannot_complete_another_owners_conversation(
     analyst: AnalystScenario, secured: SecuredHttp
 ) -> None:
     role = next(role for role in secured.roles.list_roles() if role.code == "analyst-modeler")
@@ -120,10 +120,9 @@ def test_explicit_modeling_admin_still_cannot_read_or_complete_another_owners_co
         actor_id=secured.admin_id,
     )
     with secured.access.authenticated("admin-token"):
-        with pytest.raises(AccessDeniedError):
-            analyst.app.get(analyst.conversation.id)
-        with pytest.raises(AccessDeniedError):
-            analyst.app.messages(analyst.conversation.id)
+        # A8: business read authority opens every conversation read path.
+        assert analyst.app.get(analyst.conversation.id) == analyst.conversation
+        assert analyst.app.messages(analyst.conversation.id)
         with pytest.raises(AccessDeniedError):
             analyst.app.complete_generation(
                 analyst.conversation.id, analyst.turn.id, analyst.result
