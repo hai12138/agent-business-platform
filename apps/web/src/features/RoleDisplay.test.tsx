@@ -5,6 +5,7 @@ import { access, AccessService, accessToken, type AccessAction, type PolicyInput
 import { DataError, type Module, type RecordModel } from '../data/contracts';
 import type { AccountLabel } from '../data/account-labels';
 import { roleAdministration } from '../data/role-administration';
+import { securityDirectory,type PersonItem } from '../data/security-directory';
 import { RolePolicyEditorService, rolePolicyEditor } from '../data/role-policy-editor';
 import { platform } from '../data/service';
 import { Button, Checkbox, Field, Input, Select, Table, Textarea } from '../ui/components';
@@ -189,28 +190,49 @@ it('localizes read-only editor and granular headings without changing the role o
  expect(find<Parameters<typeof Input>[0]>(field(tree,'稳定角色编码'),Input).props.value).toBe(role.fields.code);await submit(tree);expect(lifecycle).toHaveBeenCalledExactlyOnceWith(role,'enabled');
  const s=policyService();s.render();await settle();expect(html(s.render())).toContain('访问控制管理员 · '+role.id);expect(s.writes).toEqual([]);expect(role).toEqual(before);
 });
-it('uses the preset Chinese label in batch selection and results while assigning the original role',async()=>{
- presetRole();const before=structuredClone(role);vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='platform-roles'?[role]:[]);vi.spyOn(roleAdministration,'users').mockResolvedValue([user]);vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
+it('assigns the original business role to the selected people and keeps the role unchanged',async()=>{
+ presetRole();role.module='business-roles';role.name='批量业务角色';const before=structuredClone(role);
+ const person:PersonItem={platform_user_id:user.id,name:'批量成员',username:'batch-user',phone:null,email:null,status:'enabled',created_at:'2026-10-18T00:00:00Z'};
+ vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='business-roles'?[role]:[]);
+ vi.spyOn(securityDirectory,'people').mockResolvedValue({items:[person],total:1,limit:100,offset:0});vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
  const assign=vi.spyOn(roleAdministration,'assign').mockResolvedValue([{roleId:role.id,userId:user.id,status:'assigned'}]),render=()=>view('localized-assignment',()=>RealRoleAssignment({onSaved:vi.fn()}));
- render();await settle();click(render(),'批量赋角色');await settle();check(render(),user.name);check(render(),'访问控制管理员 · 平台角色');await click(render(),'确认追加分配');await settle();
- expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(render())).toContain('访问控制管理员');expect(html(render())).not.toContain(role.name);expect(role).toEqual(before);
+ render();await settle();click(render(),'批量赋角色');await settle();check(render(),'批量成员');check(render(),'批量业务角色');await click(render(),'确认追加分配');await settle();
+ expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(render())).toContain('批量业务角色');expect(role).toEqual(before);
 });
 
-it.each([true,false])('labels the original assignment candidates without changing submitted IDs (available=%s)',async available=>{
- presetRole();const before=structuredClone(user),name=available?'登录成员甲':'账号不可用 · '+user.id.slice(0,8);
- h.names=available?new Map([[user.id,{platform_user_id:user.id,status:'available',username:name}]]):new Map();
- vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='platform-roles'?[role]:[]);
- vi.spyOn(roleAdministration,'users').mockResolvedValue([user]);vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
+it.each([{stored:'登录成员甲',labels:true},{stored:null,labels:true},{stored:null,labels:false}])('labels the original assignment candidates without changing submitted IDs %j',async({stored,labels:hasLabels})=>{
+ const expected=stored??(hasLabels?'登录成员甲':'账号不可用 · '+user.id.slice(0,8));
+ presetRole();role.module='business-roles';role.name='批量业务角色';const before=structuredClone(user);
+ const person:PersonItem={platform_user_id:user.id,name:stored,username:'batch-user',phone:null,email:null,status:'enabled',created_at:'2026-10-18T00:00:00Z'};
+ h.names=hasLabels?new Map([[user.id,{platform_user_id:user.id,status:'available',username:'登录成员甲'}]]):new Map();
+ vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='business-roles'?[role]:[]);
+ vi.spyOn(securityDirectory,'people').mockResolvedValue({items:[person],total:1,limit:100,offset:0});vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
  const assign=vi.spyOn(roleAdministration,'assign').mockResolvedValue([{roleId:role.id,userId:user.id,status:'assigned'}]);
  const render=()=>view('account-assignment',()=>RealRoleAssignment({}));render();await settle();
  expect(h.labels.mock.calls.every(([ids,enabled])=>!enabled&&ids.length===0)).toBe(true);
  click(render(),'批量赋角色');await settle();let tree=render();
  expect(h.labels).toHaveBeenLastCalledWith([user.id],true);
- const candidates=elements(tree).filter(element=>element.type===Checkbox&&element.props.label===name);
+ const candidates=elements(tree).filter(element=>element.type===Checkbox&&element.props.label===expected);
  expect(candidates).toHaveLength(1);expect(candidates[0].props.disabled).toBe(false);expect(html(tree)).toContain(user.id);
- check(tree,name);check(render(),'访问控制管理员 · 平台角色');await click(render(),'确认追加分配');await settle();tree=render();
- expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(tree)).toContain(name);expect(html(tree)).toContain(user.id);
+ check(tree,expected);check(render(),'批量业务角色');await click(render(),'确认追加分配');await settle();tree=render();
+ expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(tree)).toContain(expected);expect(html(tree)).toContain(user.id);
  expect(user).toEqual(before);expect(h.labels.mock.calls.flatMap(([ids])=>ids)).not.toContain(role.id);
+});
+it('lists only business roles, searches people server-side and selects all enabled results',async()=>{
+ presetRole();role.module='business-roles';role.name='批量业务角色';
+ const enabled={platform_user_id:user.id,name:'成员甲',username:'u-one',phone:null,email:null,status:'enabled' as const,created_at:'2026-10-18T00:00:00Z'};
+ const disabled={...enabled,platform_user_id:uuid(3),name:'成员乙',status:'disabled' as const};
+ const list=vi.spyOn(platform,'list').mockResolvedValue([role]),people=vi.spyOn(securityDirectory,'people').mockResolvedValue({items:[enabled,disabled],total:2,limit:100,offset:0});
+ vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
+ const render=()=>view('role-search',()=>RealRoleAssignment({}));render();await settle();click(render(),'批量赋角色');await settle();let tree=render();
+ expect(list).not.toHaveBeenCalledWith('platform-roles');expect(html(tree)).not.toContain('平台角色');
+ click(tree,'全选当前结果');tree=render();
+ const boxes=elements(tree).filter(element=>element.type===Checkbox);
+ expect(boxes.find(box=>box.props.label==='成员甲')!.props.checked).toBe(true);
+ const off=boxes.find(box=>box.props.label==='成员乙')!;expect(off.props.disabled).toBe(true);expect(off.props.checked).toBe(false);
+ const search=elements(tree).find(element=>element.type===Input&&element.props['aria-label']==='搜索姓名、登录账号或手机号')!;
+ (search.props.onChange as (event:unknown)=>void)({target:{value:'成员'}});render();await settle();await new Promise(resolve=>setTimeout(resolve,400));render();await settle();await settle();render();
+ expect(people).toHaveBeenLastCalledWith(expect.objectContaining({query:'成员'}));
 });
 it.each([false,true])('labels only active role members in the displayed scope (business=%s)',async business=>{
  const member={id:uuid(90),role_kind:business?'business' as const:'platform' as const,platform_user_id:user.id,role_id:role.id,status:'active' as const,created_at:'2026-10-18T00:00:00Z',updated_at:'2026-10-18T00:00:00Z',revoked_at:null};
