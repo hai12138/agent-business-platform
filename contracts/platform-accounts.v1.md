@@ -18,25 +18,58 @@ request bodies are size-limited and error bodies contain only `code`.
 
 ### `POST /v1/people` → 201
 
-Request: `{name, username, phone, email|null, password}` (`extra=forbid`).
-`username` must match `^[a-z0-9][a-z0-9._@-]{0,254}$`; `admin` is reserved.
-Password: 8–128 characters, no control characters, non-temporary.
+Request: exactly one of two mutually exclusive modes (`extra=forbid`):
 
-Response: `{platform_user_id, username, binding_id}`.
+- Create login: `{name, username, phone, email|null, password}`.
+- Link existing login: `{name, username, phone, email|null, existing_username}`.
+
+`username` must match `^[a-z0-9][a-z0-9._@-]{0,254}$`; `admin` is reserved for
+create-login mode only. Password: 8–128 characters, no control characters,
+non-temporary. `existing_username` resolves an exact existing Keycloak login
+(service-account rows ignored); the subject must not already be bound.
+
+Response: `{platform_user_id, username, binding_id}` (`username` is the login
+name: the created username, or `existing_username` in link mode).
 
 Operation mapping: `create platform_user` (middleware); the service additionally
-requires `create identity_binding`, then exact-target `update platform_user_profile`
-on the newly created Platform User. Profile has no collection-level authority;
-built-in installation administrators satisfy the profile check through
-`installation_admin/access` once the Human target exists.
+requires `create identity_binding` and `assign platform_role_assignment` on the
+active `installation_super_admin` role **before any Keycloak call**, then
+exact-target `update platform_user_profile` on the newly created Platform User.
+Profile has no collection-level authority; built-in installation administrators
+satisfy the profile check through `installation_admin/access` once the Human
+target exists. The role assignment reuses `PlatformRoleService.assign_user` and
+its database eligibility guards; a missing/inactive role fails with
+`409 account_role_unavailable` before any Keycloak write.
 
-Behavior: validates the human profile, rejects an existing Keycloak username
-before any write, creates the Keycloak user (attribute `platform_managed=["true"]`),
-then in one platform transaction creates the Platform User, binds
-`(trusted issuer, subject)`, authorizes profile update on that user id and stores
-profile revision 0. If the platform transaction fails after Keycloak creation the
-result is `409 account_binding_unconfirmed`; there is no automatic retry and no
-Keycloak delete — recovery is `POST .../account/link`.
+Behavior: validates the human profile, then in one platform transaction creates
+the Platform User, binds `(trusted issuer, subject)`, authorizes profile update
+on that user id, stores profile revision 0 and assigns
+`installation_super_admin`. Create-login mode first rejects an existing
+Keycloak username and creates the Keycloak user (attribute
+`platform_managed=["true"]`); link mode performs no Keycloak write. If the
+platform transaction fails after Keycloak creation the result is
+`409 account_binding_unconfirmed`; there is no automatic retry and no Keycloak
+delete — recovery is `POST .../account/link`. The standalone
+`POST /v1/platform-users/{id}/account/link` route is unchanged and grants no
+role.
+
+### `GET /v1/people` → 200
+
+Query: `query` (≤256 chars, case-insensitive match on profile name, username
+and phone), `status` (`enabled`|`disabled`), `limit` (1–100, default 20),
+`offset` (0–10000, default 0).
+
+Response: `{items:[{platform_user_id, name|null, username|null, phone|null,
+email|null, status, created_at}], total, limit, offset}` ordered by
+`created_at` descending then id. Rows are human Platform Users left-joined with
+their current profile; profile fields are null when no profile exists or when
+the actor may not `read platform_user_profile` on that row. `total` counts the
+authorized, filtered set before paging.
+
+Operation mapping: authenticated route; the service admits the query through
+the same filtered-query machinery as `GET /v1/platform-users` and keeps only
+rows where `read platform_user` is allowed, applying `query`/`status` filters
+after authorization.
 
 ### `GET /v1/platform-users/{id}/account` → 200
 
@@ -85,6 +118,7 @@ Bodies contain only `code`:
 | 404 | `account_not_found` | Unknown platform user, missing enabled trusted-issuer binding, or unknown Keycloak username on link/reset. |
 | 409 | `account_username_exists` | Username already exists in Keycloak, reserved `admin`, or identity uniqueness conflict. |
 | 409 | `account_binding_unconfirmed` | Keycloak user created but the platform transaction did not confirm; use link-existing to recover. |
+| 409 | `account_role_unavailable` | The active `installation_super_admin` role is missing; no Keycloak write was performed. |
 | 409 | `last_administrator` | Existing last-administrator protection on status changes (unchanged). |
 | 422 | `invalid_request` | Profile/username/password validation failure. |
 | 503 | `identity_admin_unavailable` | Identity administrator not configured or unable to answer (transport, TLS, non-expected status, malformed response). |

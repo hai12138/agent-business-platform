@@ -440,6 +440,7 @@ def create_app(
             )
             identity_admin = build_identity_admin(issuer)
             if issuer is not None and identity_service is not None:
+                assert platform_role_service is not None
                 application.state.account_service = AccountService(
                     access_application,
                     identity_service,
@@ -448,6 +449,7 @@ def create_app(
                     identity_admin,
                     issuer,
                     lambda: platform_connection(database_url, exclusive=True),
+                    platform_role_service,
                 )
             if identity_admin is not None:
                 _initialize_builtin_admin_once(

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated, Literal, NoReturn, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
@@ -18,6 +19,7 @@ from .errors import (
     AccountBindingUnconfirmedError,
     AccountConflictError,
     AccountNotFoundError,
+    AccountRoleUnavailableError,
     AccountValidationError,
     IdentityAdminUnavailableError,
 )
@@ -35,13 +37,31 @@ class PersonCreate(StrictModel):
     username: str = Field(min_length=1, max_length=256)
     phone: str = Field(min_length=1, max_length=64)
     email: str | None = Field(max_length=512)
-    password: SecretStr = Field(min_length=1, max_length=4096)
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    existing_username: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class PersonCreated(StrictModel):
     platform_user_id: UUID
     username: str
     binding_id: UUID
+
+
+class PersonItem(StrictModel):
+    platform_user_id: UUID
+    name: str | None
+    username: str | None
+    phone: str | None
+    email: str | None
+    status: Literal["enabled", "disabled"]
+    created_at: datetime
+
+
+class PeoplePage(StrictModel):
+    items: list[PersonItem]
+    total: int
+    limit: int
+    offset: int
 
 
 class PasswordReset(StrictModel):
@@ -89,6 +109,9 @@ class _UnavailableService(AccountService):
     def create_person(self, *args: object, **kwargs: object) -> NoReturn:
         self._unavailable()
 
+    def people(self, *args: object, **kwargs: object) -> NoReturn:
+        self._unavailable()
+
     def account(self, *args: object, **kwargs: object) -> NoReturn:
         self._unavailable()
 
@@ -118,6 +141,8 @@ def _command[Result](operation: Callable[[], Result]) -> Result | JSONResponse:
         return _code(status.HTTP_409_CONFLICT, "account_binding_unconfirmed")
     except (AccountNotFoundError, IdentityNotFoundError):
         return _code(status.HTTP_404_NOT_FOUND, "account_not_found")
+    except AccountRoleUnavailableError:
+        return _code(status.HTTP_409_CONFLICT, "account_role_unavailable")
     except IdentityAdminUnavailableError:
         return _code(status.HTTP_503_SERVICE_UNAVAILABLE, "identity_admin_unavailable")
     except (AccountValidationError, MaintenanceValidationError):
@@ -130,7 +155,12 @@ def _command[Result](operation: Callable[[], Result]) -> Result | JSONResponse:
 def create_person(request: PersonCreate, service: Service) -> PersonCreated | JSONResponse:
     result = _command(
         lambda: service.create_person(
-            request.name, request.username, request.phone, request.email, request.password
+            request.name,
+            request.username,
+            request.phone,
+            request.email,
+            request.password,
+            request.existing_username,
         )
     )
     if isinstance(result, JSONResponse):
@@ -140,6 +170,37 @@ def create_person(request: PersonCreate, service: Service) -> PersonCreated | JS
         platform_user_id=result.platform_user_id,
         username=result.username,
         binding_id=result.binding_id,
+    )
+
+
+@router.get("/people", response_model=PeoplePage)
+def list_people(
+    service: Service,
+    query: Annotated[str, Query(max_length=256)] = "",
+    status_filter: Annotated[Literal["enabled", "disabled"] | None, Query(alias="status")] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> PeoplePage | JSONResponse:
+    result = _command(lambda: service.people(query, status_filter, limit, offset))
+    if isinstance(result, JSONResponse):
+        return result
+    page = result
+    return PeoplePage(
+        items=[
+            PersonItem(
+                platform_user_id=entry.platform_user_id,
+                name=entry.name,
+                username=entry.username,
+                phone=entry.phone,
+                email=entry.email,
+                status=cast(Literal["enabled", "disabled"], entry.status),
+                created_at=entry.created_at,
+            )
+            for entry in page.items
+        ],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
     )
 
 

@@ -74,6 +74,13 @@ external/WeCom/Feishu identity bindings are managed in the platform through a de
 Admin API service account; Keycloak is not operated directly. Platform Role UI is hidden; backend
 authorization, audit, Identity Binding semantics and last-administrator preservation are unchanged.
 
+Amendment A6 (explicitly approved 2026-11-09, “新增后赋予所有的权限”): every person created through
+the platform's add-person flow is assigned the existing `installation_super_admin` Platform Role in
+the same transaction, by an actor who holds platform-role-assignment authority. This supersedes
+least-privilege defaults for that flow only. Relationship guards (task participants/candidates,
+ownership, DENY, execution safety) still apply; revocation remains possible through the retained
+Platform Role routes; existing people are not changed except where the task record names them.
+
 ## Approved V1 menu/admin refinement (2026-10-11)
 
 CR-S6-V1-MENU-ADMIN-001 explicitly supersedes the per-action grant requirement below

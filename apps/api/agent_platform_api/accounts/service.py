@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -17,8 +18,14 @@ from pydantic import SecretStr
 
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.identity.domain import IdentityBinding, LifecycleStatus
+from agent_platform_api.identity.domain import (
+    IdentityBinding,
+    IdentityProvider,
+    LifecycleStatus,
+)
+from agent_platform_api.identity.errors import IdentityConflictError
 from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.role.domain import PlatformRole, PlatformRoleAssignment, RoleStatus
 from agent_platform_api.security_maintenance.domain import HumanProfile
 from agent_platform_api.security_maintenance.repository import SecurityMaintenanceRepository
 
@@ -26,6 +33,7 @@ from .errors import (
     AccountBindingUnconfirmedError,
     AccountConflictError,
     AccountNotFoundError,
+    AccountRoleUnavailableError,
     AccountValidationError,
     IdentityAdminUnavailableError,
 )
@@ -40,6 +48,18 @@ class AccountBindings(Protocol):
     def enabled_binding_for_issuer(
         self, platform_user_id: UUID, issuer: str
     ) -> IdentityBinding | None: ...
+
+    def get_provider_by_issuer(self, issuer: str) -> IdentityProvider | None: ...
+
+    def resolve_platform_user_id(self, provider_id: UUID, subject: str) -> UUID | None: ...
+
+
+class AccountRoles(Protocol):
+    def list_roles(self) -> tuple[PlatformRole, ...]: ...
+
+    def assign_user(
+        self, role_id: UUID, platform_user_id: UUID
+    ) -> PlatformRoleAssignment: ...
 
 
 class CreatedAccount:
@@ -71,6 +91,48 @@ class AccountStatus:
         self.available = available
 
 
+class PersonEntry:
+    __slots__ = (
+        "platform_user_id",
+        "name",
+        "username",
+        "phone",
+        "email",
+        "status",
+        "created_at",
+    )
+
+    def __init__(
+        self,
+        platform_user_id: UUID,
+        name: str | None,
+        username: str | None,
+        phone: str | None,
+        email: str | None,
+        status: str,
+        created_at: datetime,
+    ) -> None:
+        self.platform_user_id = platform_user_id
+        self.name = name
+        self.username = username
+        self.phone = phone
+        self.email = email
+        self.status = status
+        self.created_at = created_at
+
+
+class PeoplePage:
+    __slots__ = ("items", "total", "limit", "offset")
+
+    def __init__(
+        self, items: tuple[PersonEntry, ...], total: int, limit: int, offset: int
+    ) -> None:
+        self.items = items
+        self.total = total
+        self.limit = limit
+        self.offset = offset
+
+
 def _password(value: SecretStr) -> SecretStr:
     secret = value.get_secret_value()
     if not 8 <= len(secret) <= 128 or any(
@@ -96,6 +158,7 @@ class AccountService:
         keycloak: KeycloakUserAdmin | None,
         issuer: str,
         connect: Callable[[], AbstractContextManager[object]],
+        roles: AccountRoles,
     ) -> None:
         self.access = access
         self.identity = identity
@@ -104,11 +167,18 @@ class AccountService:
         self.keycloak = keycloak
         self.issuer = issuer
         self._connect = connect
+        self.roles = roles
 
     def _admin(self) -> KeycloakUserAdmin:
         if self.keycloak is None:
             raise IdentityAdminUnavailableError("identity_admin_unavailable")
         return self.keycloak
+
+    def _admin_role(self) -> PlatformRole:
+        for role in self.roles.list_roles():
+            if role.code == "installation_super_admin" and role.status is RoleStatus.ACTIVE:
+                return role
+        raise AccountRoleUnavailableError("account_role_unavailable")
 
     def create_person(
         self,
@@ -116,7 +186,8 @@ class AccountService:
         username: str,
         phone: str,
         email: str | None,
-        password: SecretStr,
+        password: SecretStr | None,
+        existing_username: str | None = None,
     ) -> CreatedAccount:
         self.access.require(Operation("create", "platform_user"))
         self.access.require(Operation("create", "identity_binding"))
@@ -125,28 +196,98 @@ class AccountService:
         # explicit profile grant apply only after the Platform User exists.
         profile = HumanProfile(name, username, phone, email).validated()
         username = _username(username)
-        if username == "admin":
-            raise AccountConflictError("account_username_exists")
-        password = _password(password)
+        if (password is None) == (existing_username is None):
+            raise AccountValidationError("account_mode_invalid")
+        if password is not None:
+            password = _password(password)
+            if username == "admin":
+                raise AccountConflictError("account_username_exists")
+        else:
+            assert existing_username is not None
+            existing_username = _username(existing_username)
+        role = self._admin_role()
+        self.access.require(Operation("assign", "platform_role_assignment", role.id))
         admin = self._admin()
-        if admin.find_by_username(username) is not None:
-            raise AccountConflictError("account_username_exists")
-        subject = admin.create_user(username, password, {_MANAGED_ATTRIBUTE: ["true"]})
+        if password is not None:
+            if admin.find_by_username(username) is not None:
+                raise AccountConflictError("account_username_exists")
+            subject = admin.create_user(username, password, {_MANAGED_ATTRIBUTE: ["true"]})
+            login = username
+        else:
+            assert existing_username is not None
+            remote = admin.find_by_username(existing_username)
+            if remote is None:
+                raise AccountNotFoundError("account_not_found")
+            subject = remote.id
+            login = existing_username
         try:
             with self._connect():
+                provider = self.bindings.get_provider_by_issuer(self.issuer)
+                if (
+                    provider is not None
+                    and self.bindings.resolve_platform_user_id(provider.id, subject)
+                    is not None
+                ):
+                    raise AccountConflictError("account_username_exists")
                 user = self.identity.create_platform_user()
                 binding = self.identity.bind_identity(
                     platform_user_id=user.id, issuer=self.issuer, subject=subject
                 )
                 self.access.require(Operation("update", "platform_user_profile", user.id))
                 self.profiles.put_profile(user.id, 0, profile)
+                self.roles.assign_user(role.id, user.id)
         except AccessDeniedError:
             raise
+        except AccountConflictError:
+            raise
+        except IdentityConflictError:
+            raise AccountConflictError("account_username_exists") from None
         except Exception:
             # The login exists but platform binding is unconfirmed; never retry
             # automatically. Recovery is the explicit link-existing-account path.
             raise AccountBindingUnconfirmedError("account_binding_unconfirmed") from None
-        return CreatedAccount(user.id, username, binding.id)
+        return CreatedAccount(user.id, login, binding.id)
+
+    def people(
+        self, query: str, status: str | None, limit: int, offset: int
+    ) -> PeoplePage:
+        self.access.require_query(Operation("read", "platform_user"))
+        needle = query.strip().lower()
+        items: list[PersonEntry] = []
+        for row in self.profiles.list_people():
+            user_id = row.platform_user_id
+            if not self.access.decide("read", "platform_user", user_id).allowed:
+                continue
+            if status is not None and row.status.value != status:
+                continue
+            profile_read = self.access.decide(
+                "read", "platform_user_profile", user_id
+            ).allowed
+            name = row.name if profile_read else None
+            username = row.username if profile_read else None
+            phone = row.phone if profile_read else None
+            email = row.email if profile_read else None
+            if needle and not any(
+                needle in (field or "").lower() for field in (name, username, phone)
+            ):
+                continue
+            items.append(
+                PersonEntry(
+                    user_id,
+                    name,
+                    username,
+                    phone,
+                    email,
+                    row.status.value,
+                    row.created_at,
+                )
+            )
+        return PeoplePage(
+            items=tuple(items[offset : offset + limit]),
+            total=len(items),
+            limit=limit,
+            offset=offset,
+        )
 
     def _require_user(self, user_id: UUID) -> None:
         try:

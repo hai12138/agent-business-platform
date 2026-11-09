@@ -1,11 +1,19 @@
 from typing import Protocol
 from uuid import UUID
 
-from .domain import HumanProfile, OrganizationMetadata, ProfileRecord, UnitMetadata
+from .domain import (
+    HumanProfile,
+    OrganizationMetadata,
+    PersonRecord,
+    ProfileRecord,
+    UnitMetadata,
+)
 
 
 class SecurityMaintenanceRepository(Protocol):
     def get_profile(self, user_id: UUID) -> ProfileRecord: ...
+
+    def list_people(self) -> tuple[PersonRecord, ...]: ...
 
     def put_profile(
         self, user_id: UUID, expected_revision: int, profile: HumanProfile

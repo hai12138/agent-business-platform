@@ -56,14 +56,20 @@ def test_link_post_maps_targeted_create_identity_binding():
     assert str(route.operation.target_resource_id) == USER
 
 
+def test_people_get_is_authenticated_collection():
+    # Same admission shape as GET /v1/platform-users: authenticated, per-row checks inside.
+    route = _route("GET", "/v1/people", b"")
+    assert route.operation is None
+
+
 def test_unknown_account_methods_and_paths_denied():
     for method, path in (
         ("DELETE", f"/v1/platform-users/{USER}/account"),
         ("GET", f"/v1/platform-users/{USER}/account/password"),
         ("PUT", f"/v1/platform-users/{USER}/account/link"),
         ("POST", f"/v1/platform-users/{USER}/account/status"),
-        ("GET", "/v1/people"),
         ("PUT", "/v1/people"),
+        ("DELETE", "/v1/people"),
     ):
         route = _route(method, path, b"{}")
         assert route.operation is None or (route.operation.action == "unknown"), (

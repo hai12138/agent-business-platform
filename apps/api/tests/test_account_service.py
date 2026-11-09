@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -12,6 +13,7 @@ from agent_platform_api.accounts.errors import (
     AccountBindingUnconfirmedError,
     AccountConflictError,
     AccountNotFoundError,
+    AccountRoleUnavailableError,
     AccountValidationError,
     IdentityAdminUnavailableError,
 )
@@ -21,15 +23,45 @@ from agent_platform_api.authorization.errors import AccessDeniedError, LastAdmin
 from agent_platform_api.identity.domain import (
     BindingStatus,
     IdentityBinding,
+    IdentityProvider,
     LifecycleStatus,
     PlatformUser,
 )
 from agent_platform_api.identity.errors import IdentityConflictError, IdentityNotFoundError
+from agent_platform_api.role.domain import PlatformRole, RoleStatus
+from agent_platform_api.security_maintenance.domain import PersonRecord
 
 ISSUER = "https://identity.invalid/realms/test"
 USER_ID = uuid4()
 SUBJECT = "kc-subject-1"
 PASSWORD = "synthetic-password-123"
+ROLE_ID = uuid4()
+PROVIDER_ID = uuid4()
+
+
+def make_role(status=RoleStatus.ACTIVE):
+    return PlatformRole(
+        ROLE_ID,
+        "installation_super_admin",
+        "Installation Super Admin",
+        "",
+        status,
+        datetime.now(UTC),
+        datetime.now(UTC),
+    )
+
+
+class FakeRoles:
+    def __init__(self, roles=None):
+        self.roles = [make_role()] if roles is None else list(roles)
+        self.assigned = []
+
+    def list_roles(self):
+        return tuple(self.roles)
+
+    def assign_user(self, role_id, platform_user_id):
+        self.assigned.append((role_id, platform_user_id))
+        return None
 
 
 class FakeAccess:
@@ -41,11 +73,27 @@ class FakeAccess:
                 USER_ID, LifecycleStatus.ENABLED, datetime.now(UTC), datetime.now(UTC)
             )
         }
+        self.readable = None
+        self.profile_readable = None
 
     def require(self, operation):
         self.required.append(operation)
         if self.deny:
             raise AccessDeniedError()
+
+    def require_query(self, operation):
+        self.required.append(operation)
+        if self.deny:
+            raise AccessDeniedError()
+
+    def decide(self, action, resource_type, resource_id=None):
+        allowed = True
+        if resource_id is not None:
+            if resource_type == "platform_user":
+                allowed = self.readable is None or resource_id in self.readable
+            elif resource_type == "platform_user_profile":
+                allowed = self.profile_readable is None or resource_id in self.profile_readable
+        return SimpleNamespace(allowed=allowed)
 
     def get_user(self, user_id):
         self.require(
@@ -101,24 +149,43 @@ class FakeIdentity:
 
 
 class FakeProfiles:
-    def __init__(self):
+    def __init__(self, people=()):
         self.calls = []
+        self.people = list(people)
 
     def put_profile(self, user_id, expected_revision, profile):
         self.calls.append((user_id, expected_revision, profile))
         return None
+
+    def list_people(self):
+        return tuple(self.people)
 
 
 class FakeBindings:
     def __init__(self, binding=None):
         self.binding = binding
         self.calls = []
+        self.provider = IdentityProvider(
+            PROVIDER_ID,
+            "Test provider",
+            ISSUER,
+            LifecycleStatus.ENABLED,
+            datetime.now(UTC),
+            datetime.now(UTC),
+        )
+        self.bound = {}
 
     def enabled_binding_for_issuer(self, user_id, issuer):
         self.calls.append((user_id, issuer))
         if self.binding is not None and self.binding.platform_user_id != user_id:
             return None
         return self.binding
+
+    def get_provider_by_issuer(self, issuer):
+        return self.provider if issuer == ISSUER else None
+
+    def resolve_platform_user_id(self, provider_id, subject):
+        return self.bound.get(subject)
 
 
 def make_binding(user_id=USER_ID, subject=SUBJECT):
@@ -135,8 +202,10 @@ class FakeKeycloak:
         self.enabled = []
         self.get_result = None
         self.fail = None
+        self.lookups = []
 
     def find_by_username(self, username):
+        self.lookups.append(username)
         if self.fail:
             raise self.fail
         return self.found
@@ -164,13 +233,20 @@ class FakeKeycloak:
 
 
 def make_service(
-    access=None, identity=None, profiles=None, bindings=None, keycloak=None, connect_fail=False
+    access=None,
+    identity=None,
+    profiles=None,
+    bindings=None,
+    keycloak=None,
+    connect_fail=False,
+    roles=None,
 ):
     access = access or FakeAccess()
     identity = identity or FakeIdentity()
     profiles = profiles or FakeProfiles()
     bindings = bindings or FakeBindings()
     keycloak = keycloak or FakeKeycloak()
+    roles = roles or FakeRoles()
     state = {"entered": 0, "exited": 0}
 
     @contextmanager
@@ -185,7 +261,9 @@ def make_service(
         if connect_fail:
             raise RuntimeError("transaction failed")
 
-    service = AccountService(access, identity, profiles, bindings, keycloak, ISSUER, connect)
+    service = AccountService(
+        access, identity, profiles, bindings, keycloak, ISSUER, connect, roles
+    )
     return service, access, identity, profiles, bindings, keycloak, state
 
 
@@ -211,6 +289,13 @@ def test_create_person_success_writes_all_three():
     assert len(profile_ops) == 1
     assert profile_ops[0].resource_id == result.platform_user_id
     assert profile_ops[0].resource_id == next(iter(identity.users))
+    assert service.roles.assigned == [(ROLE_ID, result.platform_user_id)]
+    assign_ops = [
+        op
+        for op in access.required
+        if op.action == "assign" and op.resource_type == "platform_role_assignment"
+    ]
+    assert len(assign_ops) == 1 and assign_ops[0].resource_id == ROLE_ID
 
 
 def test_create_person_username_exists_no_writes():
@@ -372,3 +457,172 @@ def test_profile_denied_after_user_create_propagates():
         service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
     assert keycloak.created and state["entered"] == 1
     assert identity.users and identity.bindings and not profiles.calls
+    assert not service.roles.assigned
+
+
+def test_create_person_link_mode_binds_existing_without_keycloak_write():
+    keycloak = FakeKeycloak()
+    keycloak.found = KeycloakUser("ext-subject", "extuser", True, {}, None)
+    service, access, identity, profiles, bindings, kc, state = make_service(keycloak=keycloak)
+    result = service.create_person(
+        "Person One", "extuser", "+8613800000000", None, None, "extuser"
+    )
+    assert result.username == "extuser"
+    assert kc.lookups == ["extuser"] and not kc.created
+    assert identity.bindings[0].subject == "ext-subject"
+    assert profiles.calls[0][1] == 0
+    assert service.roles.assigned == [(ROLE_ID, result.platform_user_id)]
+
+
+def test_create_person_link_mode_unknown_login():
+    service, access, identity, profiles, bindings, keycloak, state = make_service()
+    with pytest.raises(AccountNotFoundError):
+        service.create_person(
+            "P", "extuser", "+8613800000000", None, None, existing_username="ghost"
+        )
+    assert not identity.users and not identity.bindings and not profiles.calls
+    assert not service.roles.assigned and not keycloak.created
+
+
+def test_create_person_link_mode_already_bound_conflict_no_writes():
+    bindings = FakeBindings()
+    bindings.bound = {"ext-subject": USER_ID}
+    keycloak = FakeKeycloak()
+    keycloak.found = KeycloakUser("ext-subject", "extuser", True, {}, None)
+    service, access, identity, profiles, _, kc, state = make_service(
+        bindings=bindings, keycloak=keycloak
+    )
+    with pytest.raises(AccountConflictError):
+        service.create_person(
+            "P", "extuser", "+8613800000000", None, None, existing_username="extuser"
+        )
+    assert not identity.users and not identity.bindings and not profiles.calls
+    assert not service.roles.assigned and not kc.created
+
+
+def test_create_person_mode_requires_exactly_one_credential():
+    service, *_ = make_service()
+    with pytest.raises(AccountValidationError):
+        service.create_person("P", "person1", "+8613800000000", None, None)
+    with pytest.raises(AccountValidationError):
+        service.create_person(
+            "P", "person1", "+8613800000000", None, SecretStr(PASSWORD), "other"
+        )
+    assert not service.keycloak.lookups and not service.keycloak.created
+
+
+def test_create_person_assign_denied_before_any_keycloak_call():
+    access = FakeAccess()
+
+    def require(operation):
+        access.required.append(operation)
+        if operation.action == "assign":
+            raise AccessDeniedError()
+
+    access.require = require  # type: ignore[method-assign]
+    service, *_ = make_service(access=access)
+    with pytest.raises(AccessDeniedError):
+        service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
+    assert not service.keycloak.lookups and not service.keycloak.created
+    with pytest.raises(AccessDeniedError):
+        service.create_person(
+            "P", "extuser", "+8613800000000", None, None, existing_username="extuser"
+        )
+    assert not service.keycloak.lookups and not service.keycloak.created
+
+
+def test_create_person_role_missing_returns_unavailable_no_keycloak():
+    service, *_ = make_service(roles=FakeRoles(roles=[]))
+    with pytest.raises(AccountRoleUnavailableError):
+        service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
+    assert not service.keycloak.lookups and not service.keycloak.created
+    disabled = make_service(roles=FakeRoles(roles=[make_role(RoleStatus.DISABLED)]))
+    with pytest.raises(AccountRoleUnavailableError):
+        disabled[0].create_person(
+            "P", "extuser", "+8613800000000", None, None, existing_username="extuser"
+        )
+    assert not disabled[5].lookups and not disabled[5].created
+
+
+def _person(uid, name, username, phone, email, lifecycle, created):
+    return PersonRecord(uid, lifecycle, created, name, username, phone, email)
+
+
+def test_people_returns_profile_rows_and_nulls_for_missing_profile():
+    now = datetime.now(UTC)
+    first, second = uuid4(), uuid4()
+    profiles = FakeProfiles(
+        people=[
+            _person(
+                first, "Alice", "alice", "+8613800000001", "a@example.com",
+                LifecycleStatus.ENABLED, now,
+            ),
+            _person(
+                second, None, None, None, None, LifecycleStatus.DISABLED, now
+            ),
+        ]
+    )
+    service, access, *_ = make_service(profiles=profiles)
+    page = service.people("", None, 20, 0)
+    assert page.total == 2 and page.limit == 20 and page.offset == 0
+    assert [row.platform_user_id for row in page.items] == [first, second]
+    head = page.items[0]
+    assert (head.name, head.username, head.phone, head.email) == (
+        "Alice", "alice", "+8613800000001", "a@example.com",
+    )
+    assert head.status == "enabled"
+    tail = page.items[1]
+    assert (tail.name, tail.username, tail.phone, tail.email) == (None,) * 4
+    assert tail.status == "disabled"
+    query_ops = [
+        op for op in access.required
+        if op.action == "read" and op.resource_type == "platform_user" and op.resource_id is None
+    ]
+    assert query_ops
+
+
+def test_people_filters_query_status_and_pages():
+    now = datetime.now(UTC)
+    rows = [
+        _person(uuid4(), "Alice", "alice001", "+8613800000001", None, LifecycleStatus.ENABLED, now),
+        _person(uuid4(), "Bob", "bob002", "+8613900000002", None, LifecycleStatus.DISABLED, now),
+        _person(
+            uuid4(), "Alicia", "alicia003", "+8613700000003", None,
+            LifecycleStatus.ENABLED, now,
+        ),
+    ]
+    service, access, *_ = make_service(profiles=FakeProfiles(people=rows))
+    assert service.people("ALI", None, 20, 0).total == 2
+    assert service.people("", "disabled", 20, 0).total == 1
+    assert service.people("", "enabled", 20, 0).total == 2
+    first = service.people("", None, 1, 0)
+    assert first.total == 3 and len(first.items) == 1
+    assert first.items[0].platform_user_id == rows[0].platform_user_id
+    last = service.people("", None, 20, 2)
+    assert len(last.items) == 1 and last.total == 3
+    assert service.people("", None, 20, 3).items == ()
+
+
+def test_people_per_row_authorization_and_profile_hidden():
+    now = datetime.now(UTC)
+    visible, hidden, unreadable = uuid4(), uuid4(), uuid4()
+    profiles = FakeProfiles(
+        people=[
+            _person(visible, "Visible", "vis", None, None, LifecycleStatus.ENABLED, now),
+            _person(hidden, "Hidden", "hid", None, None, LifecycleStatus.ENABLED, now),
+            _person(unreadable, "NoRead", "noread", None, None, LifecycleStatus.ENABLED, now),
+        ]
+    )
+    access = FakeAccess()
+    access.readable = {visible, hidden}
+    access.profile_readable = {hidden}
+    service, *_ = make_service(access=access, profiles=profiles)
+    page = service.people("", None, 20, 0)
+    assert page.total == 2
+    by_id = {row.platform_user_id: row for row in page.items}
+    assert set(by_id) == {visible, hidden}
+    assert by_id[visible].name is None and by_id[visible].username is None
+    assert by_id[hidden].name == "Hidden" and by_id[hidden].username == "hid"
+    # A query matching only profile-hidden fields cannot surface the row.
+    assert service.people("vis", None, 20, 0).total == 0
+    assert service.people("hid", None, 20, 0).total == 1

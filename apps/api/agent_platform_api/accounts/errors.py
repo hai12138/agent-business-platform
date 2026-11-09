@@ -23,3 +23,7 @@ class AccountBindingUnconfirmedError(AccountError):
 
 class AccountValidationError(AccountError):
     """Caller-supplied account fields failed platform validation."""
+
+
+class AccountRoleUnavailableError(AccountError):
+    """The required platform role for the account grant is not active."""

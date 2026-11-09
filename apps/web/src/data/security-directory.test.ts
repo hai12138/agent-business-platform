@@ -94,6 +94,42 @@ describe('platform account commands',()=>{
  it.each([{username:'admin'},{username:'Bad_Name'},{username:'a'.repeat(256)},{password:'short'},{password:'x'.repeat(129)},{password:'has\ncontrol'},{phone:'123'},{phone:'+1234567890123456'},{name:'   '}])('rejects invalid person fields before transport %j',async override=>{
   const {client:service,request}=client({});await expect(service.createPerson({...person,...override})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
  });
+ it('links an existing login with a single bounded payload and no password',async()=>{
+  const {client:service,request}=client({platform_user_id:id,username:'existing-login',binding_id:other});
+  const input={name:'Synthetic Person',username:'existing-login',phone:'+8613800138000',email:null,existing_username:'existing-login'};
+  expect(await service.createPerson(input)).toEqual({platform_user_id:id,username:'existing-login',binding_id:other});
+  expect(request).toHaveBeenLastCalledWith('/people','POST',{name:'Synthetic Person',username:'existing-login',phone:'+8613800138000',email:null,existing_username:'existing-login'});
+ });
+ it.each([[{}],[{password:'synthetic-pass-1',existing_username:'existing-login'}],[{password:'',existing_username:'existing-login'}],[{existing_username:''}]])('rejects ambiguous or empty person modes before transport %j',async extra=>{
+  const {client:service,request}=client({});
+  const base={name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null};
+  await expect(service.createPerson({...base,...extra})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+ });
+ it('reads the paged people directory with bounded query parameters',async()=>{
+  const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time};
+  const {client:service,request}=client({items:[item],total:21,limit:20,offset:20});
+  expect(await service.people({query:'Synthetic',status:'enabled',limit:20,offset:20})).toEqual({items:[item],total:21,limit:20,offset:20});
+  expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=20&query=Synthetic&status=enabled','GET',undefined);
+  request.mockResolvedValue({items:[],total:0,limit:20,offset:40});
+  expect(await service.people({limit:20,offset:40})).toEqual({items:[],total:0,limit:20,offset:40});
+  expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=40','GET',undefined);
+ });
+ it.each([{limit:0},{limit:101},{limit:1.5},{offset:-1},{offset:10001},{offset:0.5},{status:'active' as never},{query:'x'.repeat(257)}])('rejects out-of-window people queries before transport %j',async override=>{
+  const {client:service,request}=client({});await expect(service.people({limit:20,offset:0,...override})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+ });
+ it('rejects malformed people pages without leaking values',async()=>{
+  const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time};
+  const {client:service,request}=client({items:[item],total:1,limit:20,offset:0});
+  for(const bad of [
+   {items:[{...item,extra:1}],total:1,limit:20,offset:0},
+   {items:[{...item,status:'active'}],total:1,limit:20,offset:0},
+   {items:[item,item],total:2,limit:20,offset:0},
+   {items:[item],total:0,limit:20,offset:0},
+   {items:[],total:1,limit:20,offset:0},
+   {items:[item],total:1,limit:10,offset:0},
+   {items:[item],total:1,limit:20,offset:1},
+  ]){request.mockResolvedValue(bad);await expect(service.people({limit:20,offset:0})).rejects.toThrow();}
+ });
  it('reads account state and rejects inconsistent availability shapes',async()=>{
   const {client:service,request}=client(account());expect(await service.account(id)).toEqual(account());expect(request).toHaveBeenLastCalledWith('/platform-users/'+id+'/account','GET',undefined);
   for(const bad of [{...account(),available:false},{...account(),username:null,enabled:null,binding_id:null,managed:false,available:false,extra:1},{...account(),platform_user_id:other},{...account(),enabled:'yes'}]){request.mockResolvedValue(bad);await expect(service.account(id)).rejects.toThrow();}
@@ -113,6 +149,8 @@ describe('platform account commands',()=>{
   await expect(service.createPerson({...person,email:null})).rejects.toMatchObject({status:409,reasonCode:'account_username_exists'});
   respond(409,'unlisted_provider_code');
   await expect(service.createPerson({...person,email:null})).rejects.toMatchObject({status:409,reasonCode:undefined});
+  respond(409,'account_role_unavailable');
+  await expect(service.createPerson({...person,email:null})).rejects.toMatchObject({status:409,reasonCode:'account_role_unavailable'});
   respond(503,'identity_admin_unavailable');
   await expect(service.account(id)).rejects.toMatchObject({status:503,reasonCode:'identity_admin_unavailable'});
   await expect(service.organizations()).rejects.toMatchObject({status:503,reasonCode:undefined});

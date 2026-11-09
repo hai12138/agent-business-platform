@@ -14,7 +14,10 @@ export interface HumanMembership {id:string;platform_user_id:string;organization
 export interface PlatformAccount {platform_user_id:string;username:string|null;enabled:boolean|null;binding_id:string|null;managed:boolean;available:boolean}
 export interface CreatedAccount {platform_user_id:string;username:string;binding_id:string}
 export interface AccountStatusResult {status:'enabled'|'disabled';keycloak_synced:boolean}
-export interface PersonCreateInput {name:string;username:string;phone:string;email:string|null;password:string}
+export interface PersonCreateInput {name:string;username:string;phone:string;email:string|null;password?:string;existing_username?:string}
+export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled';created_at:string}
+export interface PeoplePage {items:PersonItem[];total:number;limit:number;offset:number}
+export interface PeopleQuery {query?:string;status?:'enabled'|'disabled';limit:number;offset:number}
 export const directoryOffsetLimit=10000;
 export const initialDirectoryWindow:DirectoryWindow={limit:50,offset:0};
 const invalid=()=>new DataError('validation','目录响应不符合公开合同，请重新读取');
@@ -60,6 +63,20 @@ function createdAccount(value:unknown):CreatedAccount{
  if(typeof row.username!=='string'||!row.username.trim())throw invalid();
  return {platform_user_id:platformId(row.platform_user_id),username:row.username,binding_id:platformId(row.binding_id)};
 }
+function nullableText(value:unknown):string|null{return value===null?null:text(value);}
+function personItem(value:unknown):PersonItem{
+ const row=closed(value,['platform_user_id','name','username','phone','email','status','created_at']);
+ return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at)};
+}
+function peoplePage(value:unknown,limit:number,offset:number):PeoplePage{
+ const row=closed(value,['items','total','limit','offset']);
+ if(row.limit!==limit||row.offset!==offset||typeof row.total!=='number'||!Number.isSafeInteger(row.total)||row.total<0||!Array.isArray(row.items))throw invalid();
+ const items=row.items.map(personItem);
+ if(items.length>limit||new Set(items.map(item=>item.platform_user_id)).size!==items.length)throw invalid();
+ const expected=offset<row.total?Math.min(limit,row.total-offset):0;
+ if(items.length!==expected)throw invalid();
+ return {items,total:row.total,limit,offset};
+}
 const accountUsernamePattern=/^[a-z0-9][a-z0-9._@-]{0,254}$/;
 export function validAccountUsername(value:string):boolean{return accountUsernamePattern.test(value.trim())&&value.trim()!=='admin';}
 export function validLoginUsername(value:string):boolean{return accountUsernamePattern.test(value.trim());}
@@ -99,10 +116,30 @@ export class SecurityDirectoryClient {
  async user(id:string):Promise<HumanUser>{const result=human(await this.request('/platform-users/'+platformId(id)));if(result.id!==id)throw invalid();return result;}
  async createUser():Promise<HumanUser>{const result=human(await this.request('/platform-users','POST'));if(result.status!=='enabled')throw invalid();return this.changed(result);}
  async createPerson(input:PersonCreateInput):Promise<CreatedAccount>{
-  const body={name:required(input.name),username:accountUsername(input.username),phone:accountPhone(input.phone),email:input.email===null||!input.email.trim()?null:required(input.email),password:accountPassword(input.password)};
+  const base={name:required(input.name),phone:accountPhone(input.phone),email:input.email===null||!input.email.trim()?null:required(input.email)};
+  const hasPassword=input.password!==undefined&&input.password!==null,hasExisting=input.existing_username!==undefined&&input.existing_username!==null;
+  if(hasPassword===hasExisting)throw new DataError('validation','请填写初始密码或已有登录账号其中之一');
+  let body:Record<string,unknown>,expected:string;
+  if(hasPassword){
+   const username=accountUsername(input.username);
+   body={...base,username,password:accountPassword(input.password??'')};expected=username;
+  }else{
+   const username=loginUsername(input.username),login=loginUsername(input.existing_username??'');
+   body={...base,username,existing_username:login};expected=login;
+  }
   const result=createdAccount(await this.request('/people','POST',body));
-  if(result.username!==body.username)throw invalid();
+  if(result.username!==expected)throw invalid();
   return this.changed(result);
+ }
+ async people(query:PeopleQuery):Promise<PeoplePage>{
+  if(!Number.isSafeInteger(query.limit)||query.limit<1||query.limit>100||!Number.isSafeInteger(query.offset)||query.offset<0||query.offset>directoryOffsetLimit)throw new DataError('validation','目录窗口超出允许范围，请从首页重新读取');
+  if(query.status!==undefined&&query.status!=='enabled'&&query.status!=='disabled')throw new DataError('validation','人员状态筛选无效');
+  const needle=(query.query??'').trim();
+  if(needle.length>256)throw new DataError('validation','搜索内容过长');
+  let path='/people?limit='+query.limit+'&offset='+query.offset;
+  if(needle)path+='&query='+encodeURIComponent(needle);
+  if(query.status!==undefined)path+='&status='+query.status;
+  return peoplePage(await this.request(path),query.limit,query.offset);
  }
  async account(userId:string):Promise<PlatformAccount>{return this.request('/platform-users/'+platformId(userId)+'/account').then(value=>account(value,userId));}
  async resetPassword(userId:string,password:string):Promise<void>{await this.request('/platform-users/'+platformId(userId)+'/account/password','PUT',{password:accountPassword(password)});this.changed(undefined);}

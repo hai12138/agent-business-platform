@@ -1096,6 +1096,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         ("GET", "/v1/access/catalog"),
         ("POST", "/v1/access/decisions"),
         ("GET", "/v1/platform-users"),
+        ("GET", "/v1/people"),
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/platform-users/[^/]+", path):

@@ -5,6 +5,7 @@ from uuid import UUID
 from psycopg import errors
 from psycopg.rows import class_row
 
+from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.organization.domain import (
     Organization,
     OrganizationStatus,
@@ -16,6 +17,7 @@ from agent_platform_api.security_maintenance.domain import (
     MaintenanceNotFoundError,
     MaintenanceValidationError,
     OrganizationMetadata,
+    PersonRecord,
     ProfileRecord,
     UnitMetadata,
     label,
@@ -119,6 +121,30 @@ class PostgresSecurityMaintenanceRepository:
             if row is None:
                 raise MaintenanceNotFoundError("target not found")
             return row.record()
+
+    def list_people(self) -> tuple[PersonRecord, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT human.id, human.status, human.created_at,
+                          COALESCE(profile.revision, 0) AS revision,
+                          profile.name, profile.username, profile.phone, profile.email
+                   FROM platform_identity.platform_users human
+                   LEFT JOIN platform_identity.human_profiles profile
+                       ON profile.platform_user_id = human.id
+                   ORDER BY human.created_at DESC, human.id"""
+            ).fetchall()
+        return tuple(
+            PersonRecord(
+                platform_user_id=row[0],
+                status=LifecycleStatus(row[1]),
+                created_at=row[2],
+                name=row[4] if row[3] else None,
+                username=row[5] if row[3] else None,
+                phone=row[6] if row[3] else None,
+                email=row[7] if row[3] else None,
+            )
+            for row in rows
+        )
 
     def put_profile(
         self, user_id: UUID, expected_revision: int, profile: HumanProfile

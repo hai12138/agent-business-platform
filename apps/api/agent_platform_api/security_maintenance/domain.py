@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.organization.domain import Organization, OrganizationUnit
 
 MAX_REVISION = 1_000_000_000
@@ -72,6 +73,19 @@ class ProfileRecord:
     revision: int
     profile: HumanProfile | None
     updated_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class PersonRecord:
+    """One platform Human left-joined with its current profile fields."""
+
+    platform_user_id: UUID
+    status: LifecycleStatus
+    created_at: datetime
+    name: str | None
+    username: str | None
+    phone: str | None
+    email: str | None
 
 
 @dataclass(frozen=True, slots=True)
