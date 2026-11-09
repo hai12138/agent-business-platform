@@ -35,6 +35,7 @@ import { Businesses, BusinessInterview, BusinessDetail } from './features/Busine
 import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
 import {RealResourceGovernance} from './features/RealResourceGovernance';
+import {IntegrationIdentities} from './features/IntegrationIdentities';
 
 export function App() {
   const path=useLocation().split('?')[0];
@@ -74,6 +75,7 @@ function ProductRoutes() {
   if(path==='/search') return <AppShell><Search query={new URLSearchParams(location.split('?')[1]).get('q')||''}/></AppShell>;
   if(path==='/settings/models'||path.startsWith('/settings/models/')) return <AppShell><Models id={matchRoute('/settings/models/:id',path)?.id} actorId={actorId}/></AppShell>;
   if(path==='/settings/model-policy') return <AppShell><ModelPolicy/></AppShell>;
+  if(realAccessEnabled&&path==='/settings/integration-identities') return <AppShell><IntegrationIdentities/></AppShell>;
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
   if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;
   if(path==='/testing'||path==='/testing/regression') return <AppShell>{path==='/testing'&&realRuntimeEnabled()?<RealRuntimeTest/>:<Testing regression={path.endsWith('regression')}/>}</AppShell>;

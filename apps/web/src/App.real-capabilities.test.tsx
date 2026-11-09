@@ -13,6 +13,7 @@ import {ResourceCatalog,ResourceDetail} from './features/Resources';
 import {Roles} from './features/SecurityActions';
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
 import {RealResourceGovernance} from './features/RealResourceGovernance';
+import {IntegrationIdentities} from './features/IntegrationIdentities';
 const h=vi.hoisted(()=>({location:'/testing/regression',runtime:true}));
 vi.mock('./data/oidc',async original=>({...await original<typeof import('./data/oidc')>(),realAccessEnabled:true}));
 vi.mock('./ui/router',async original=>({...await original<typeof import('./ui/router')>(),useLocation:()=>h.location}));
@@ -34,7 +35,7 @@ it.each([
  h.location=path!;const node=content();expect(node.type).toBe(RealSecurityDirectories);
  expect(node.props).toEqual({view,...(id?{id}:{})});
 });
-it.each([['/testing',RealRuntimeTest],['/testing?agent=id',RealAgentRuntimeTest],['/runtime',RealRuntimeList],['/agents',Agents],['/agents/id/builder',AgentDetail],['/agents/id',AgentDetail],['/agents/id/capabilities',AgentDetail],['/agents/id/knowledge',AgentDetail],['/agents/id/versions',AgentDetail],['/resources/plugins',ResourceCatalog],['/resources/plugins/id',ResourceDetail],['/settings/models',Models],['/settings/model-policy',ModelPolicy],['/resources/data-sources',ResourceCatalog],['/resources/capabilities',ResourceCatalog],['/security/platform-roles',Roles]] as const)('keeps the exact supported dispatch for %s',(path,component)=>{
+it.each([['/testing',RealRuntimeTest],['/testing?agent=id',RealAgentRuntimeTest],['/runtime',RealRuntimeList],['/agents',Agents],['/agents/id/builder',AgentDetail],['/agents/id',AgentDetail],['/agents/id/capabilities',AgentDetail],['/agents/id/knowledge',AgentDetail],['/agents/id/versions',AgentDetail],['/resources/plugins',ResourceCatalog],['/resources/plugins/id',ResourceDetail],['/settings/models',Models],['/settings/model-policy',ModelPolicy],['/settings/integration-identities',IntegrationIdentities],['/resources/data-sources',ResourceCatalog],['/resources/capabilities',ResourceCatalog],['/security/platform-roles',Roles]] as const)('keeps the exact supported dispatch for %s',(path,component)=>{
  h.location=path;expect(content().type).toBe(component);
 });
 
