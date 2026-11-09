@@ -17,6 +17,7 @@ from agent_platform_api.security_maintenance.domain import (
     MaintenanceNotFoundError,
     MaintenanceValidationError,
     OrganizationMetadata,
+    PersonOrganization,
     PersonRecord,
     ProfileRecord,
     UnitMetadata,
@@ -145,6 +146,43 @@ class PostgresSecurityMaintenanceRepository:
             )
             for row in rows
         )
+
+    def list_people_organizations(
+        self, user_ids: tuple[UUID, ...]
+    ) -> dict[UUID, tuple[PersonOrganization, ...]]:
+        if not user_ids:
+            return {}
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT membership.platform_user_id, unit.id, unit.name,
+                          organization.name, membership.is_primary
+                   FROM platform_organization.organization_memberships membership
+                   JOIN platform_organization.organization_units unit
+                       ON unit.id = membership.organization_unit_id
+                   JOIN platform_organization.organizations organization
+                       ON organization.id = unit.organization_id
+                   WHERE membership.platform_user_id = ANY(%s::uuid[])
+                     AND membership.status = 'active'""",
+                (list(user_ids),),
+            ).fetchall()
+        grouped: dict[UUID, list[PersonOrganization]] = {}
+        for user_id, unit_id, unit_name, organization_name, is_primary in rows:
+            grouped.setdefault(user_id, []).append(
+                PersonOrganization(unit_id, unit_name, organization_name, is_primary)
+            )
+        return {
+            user_id: tuple(
+                sorted(
+                    items,
+                    key=lambda item: (
+                        not item.is_primary,
+                        item.unit_name,
+                        str(item.organization_unit_id),
+                    ),
+                )
+            )
+            for user_id, items in grouped.items()
+        }
 
     def put_profile(
         self, user_id: UUID, expected_revision: int, profile: HumanProfile

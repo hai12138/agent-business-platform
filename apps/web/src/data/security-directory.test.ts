@@ -106,7 +106,8 @@ describe('platform account commands',()=>{
   await expect(service.createPerson({...base,...extra})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
  });
  it('reads the paged people directory with bounded query parameters',async()=>{
-  const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time};
+  const orgEntry={organization_unit_id:third,unit_name:'Synthetic Unit',organization_name:'Synthetic Org',is_primary:true};
+  const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time,organizations:[orgEntry]};
   const {client:service,request}=client({items:[item],total:21,limit:20,offset:20});
   expect(await service.people({query:'Synthetic',status:'enabled',limit:20,offset:20})).toEqual({items:[item],total:21,limit:20,offset:20});
   expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=20&query=Synthetic&status=enabled','GET',undefined);
@@ -118,10 +119,14 @@ describe('platform account commands',()=>{
   const {client:service,request}=client({});await expect(service.people({limit:20,offset:0,...override})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
  });
  it('rejects malformed people pages without leaking values',async()=>{
-  const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time};
+  const orgEntry={organization_unit_id:third,unit_name:'Synthetic Unit',organization_name:'Synthetic Org',is_primary:true};
+  const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time,organizations:[orgEntry]};
   const {client:service,request}=client({items:[item],total:1,limit:20,offset:0});
   for(const bad of [
    {items:[{...item,extra:1}],total:1,limit:20,offset:0},
+   {items:[{...item,organizations:'none'}],total:1,limit:20,offset:0},
+   {items:[{...item,organizations:[{...orgEntry,extra:1}]}],total:1,limit:20,offset:0},
+   {items:[{...item,organizations:[{...orgEntry,is_primary:'yes'}]}],total:1,limit:20,offset:0},
    {items:[{...item,status:'active'}],total:1,limit:20,offset:0},
    {items:[item,item],total:2,limit:20,offset:0},
    {items:[item],total:0,limit:20,offset:0},

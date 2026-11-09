@@ -29,7 +29,7 @@ from agent_platform_api.identity.domain import (
 )
 from agent_platform_api.identity.errors import IdentityConflictError, IdentityNotFoundError
 from agent_platform_api.role.domain import PlatformRole, RoleStatus
-from agent_platform_api.security_maintenance.domain import PersonRecord
+from agent_platform_api.security_maintenance.domain import PersonOrganization, PersonRecord
 
 ISSUER = "https://identity.invalid/realms/test"
 USER_ID = uuid4()
@@ -75,6 +75,8 @@ class FakeAccess:
         }
         self.readable = None
         self.profile_readable = None
+        self.membership_readable = None
+        self.decisions = []
 
     def require(self, operation):
         self.required.append(operation)
@@ -93,6 +95,21 @@ class FakeAccess:
                 allowed = self.readable is None or resource_id in self.readable
             elif resource_type == "platform_user_profile":
                 allowed = self.profile_readable is None or resource_id in self.profile_readable
+        return SimpleNamespace(allowed=allowed)
+
+    def decide_operation(self, operation):
+        self.decisions.append(operation)
+        allowed = True
+        if (
+            operation.action == "read"
+            and operation.resource_type == "organization_membership"
+            and operation.target_resource_type == "platform_user"
+            and operation.target_resource_id is not None
+        ):
+            allowed = (
+                self.membership_readable is None
+                or operation.target_resource_id in self.membership_readable
+            )
         return SimpleNamespace(allowed=allowed)
 
     def get_user(self, user_id):
@@ -149,9 +166,11 @@ class FakeIdentity:
 
 
 class FakeProfiles:
-    def __init__(self, people=()):
+    def __init__(self, people=(), organizations=None):
         self.calls = []
         self.people = list(people)
+        self.organizations = organizations or {}
+        self.organization_calls = []
 
     def put_profile(self, user_id, expected_revision, profile):
         self.calls.append((user_id, expected_revision, profile))
@@ -159,6 +178,14 @@ class FakeProfiles:
 
     def list_people(self):
         return tuple(self.people)
+
+    def list_people_organizations(self, user_ids):
+        self.organization_calls.append(tuple(user_ids))
+        return {
+            user_id: self.organizations[user_id]
+            for user_id in user_ids
+            if user_id in self.organizations
+        }
 
 
 class FakeBindings:
@@ -210,10 +237,10 @@ class FakeKeycloak:
             raise self.fail
         return self.found
 
-    def create_user(self, username, password, attributes):
+    def create_user(self, username, password, attributes, **kwargs):
         if self.fail:
             raise self.fail
-        self.created.append((username, password, attributes))
+        self.created.append((username, password, attributes, kwargs))
         return SUBJECT
 
     def get(self, subject):
@@ -626,3 +653,94 @@ def test_people_per_row_authorization_and_profile_hidden():
     # A query matching only profile-hidden fields cannot surface the row.
     assert service.people("vis", None, 20, 0).total == 0
     assert service.people("hid", None, 20, 0).total == 1
+
+
+def _org(unit_id, unit_name, org_name, primary):
+    return PersonOrganization(unit_id, unit_name, org_name, primary)
+
+
+def test_people_organizations_included_for_membership_readers():
+    now = datetime.now(UTC)
+    member, plain = uuid4(), uuid4()
+    unit_a, unit_b = uuid4(), uuid4()
+    profiles = FakeProfiles(
+        people=[
+            _person(member, "Member", "mem", None, None, LifecycleStatus.ENABLED, now),
+            _person(plain, "Plain", "plain", None, None, LifecycleStatus.ENABLED, now),
+        ],
+        organizations={
+            member: (
+                _org(unit_a, "Alpha", "Org", True),
+                _org(unit_b, "Beta", "Org", False),
+            )
+        },
+    )
+    service, access, *_ = make_service(profiles=profiles)
+    page = service.people("", None, 20, 0)
+    by_id = {row.platform_user_id: row for row in page.items}
+    assert [org.unit_name for org in by_id[member].organizations] == ["Alpha", "Beta"]
+    assert by_id[member].organizations[0].is_primary is True
+    assert by_id[plain].organizations == ()
+    # One batched read covers exactly the membership-readable page users.
+    assert profiles.organization_calls == [(member, plain)]
+    membership_ops = [
+        op
+        for op in access.decisions
+        if op.action == "read"
+        and op.resource_type == "organization_membership"
+        and op.target_resource_type == "platform_user"
+    ]
+    assert {op.target_resource_id for op in membership_ops} == {member, plain}
+    assert all(op.resource_id is None for op in membership_ops)
+
+
+def test_people_organizations_hidden_without_membership_read():
+    now = datetime.now(UTC)
+    visible, hidden = uuid4(), uuid4()
+    unit = uuid4()
+    profiles = FakeProfiles(
+        people=[
+            _person(visible, "Visible", "vis", None, None, LifecycleStatus.ENABLED, now),
+            _person(hidden, "Hidden", "hid", None, None, LifecycleStatus.ENABLED, now),
+        ],
+        organizations={
+            visible: (_org(unit, "Unit", "Org", True),),
+            hidden: (_org(unit, "Unit", "Org", True),),
+        },
+    )
+    access = FakeAccess()
+    access.membership_readable = {visible}
+    service, *_ = make_service(access=access, profiles=profiles)
+    page = service.people("", None, 20, 0)
+    by_id = {row.platform_user_id: row for row in page.items}
+    assert len(by_id[visible].organizations) == 1
+    assert by_id[hidden].organizations == ()
+    # The denied user id never reaches the batched membership read.
+    assert profiles.organization_calls == [(visible,)]
+
+
+def test_people_organizations_empty_skips_membership_read():
+    service, access, *_ = make_service(profiles=FakeProfiles(people=[]))
+    page = service.people("", None, 20, 0)
+    assert page.items == () and page.total == 0
+    assert access.decisions == []
+
+
+def test_create_person_sends_keycloak_profile_fields():
+    service, access, identity, profiles, bindings, keycloak, state = make_service()
+    service.create_person(
+        "Mary Jane Watson", "person1", "+8613800000000", "p@example.com", SecretStr(PASSWORD)
+    )
+    _, _, attributes, kwargs = keycloak.created[0]
+    assert attributes == {"platform_managed": ["true"]}
+    assert kwargs == {"display_name": "Mary Jane Watson", "email": "p@example.com"}
+
+
+def test_create_person_link_mode_sends_no_profile_fields():
+    keycloak = FakeKeycloak()
+    keycloak.found = KeycloakUser("ext-subject", "extuser", True, {}, None)
+    service, *_ = make_service(keycloak=keycloak)
+    service.create_person(
+        "Person One", "extuser", "+8613800000000", "p@example.com", None, "extuser"
+    )
+    assert not keycloak.created

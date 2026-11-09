@@ -4,6 +4,7 @@ from uuid import UUID
 from .domain import (
     HumanProfile,
     OrganizationMetadata,
+    PersonOrganization,
     PersonRecord,
     ProfileRecord,
     UnitMetadata,
@@ -14,6 +15,10 @@ class SecurityMaintenanceRepository(Protocol):
     def get_profile(self, user_id: UUID) -> ProfileRecord: ...
 
     def list_people(self) -> tuple[PersonRecord, ...]: ...
+
+    def list_people_organizations(
+        self, user_ids: tuple[UUID, ...]
+    ) -> dict[UUID, tuple[PersonOrganization, ...]]: ...
 
     def put_profile(
         self, user_id: UUID, expected_revision: int, profile: HumanProfile

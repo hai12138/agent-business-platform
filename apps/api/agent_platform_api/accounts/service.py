@@ -26,7 +26,10 @@ from agent_platform_api.identity.domain import (
 from agent_platform_api.identity.errors import IdentityConflictError
 from agent_platform_api.identity.service import IdentityService
 from agent_platform_api.role.domain import PlatformRole, PlatformRoleAssignment, RoleStatus
-from agent_platform_api.security_maintenance.domain import HumanProfile
+from agent_platform_api.security_maintenance.domain import (
+    HumanProfile,
+    PersonOrganization,
+)
 from agent_platform_api.security_maintenance.repository import SecurityMaintenanceRepository
 
 from .errors import (
@@ -100,6 +103,7 @@ class PersonEntry:
         "email",
         "status",
         "created_at",
+        "organizations",
     )
 
     def __init__(
@@ -111,6 +115,7 @@ class PersonEntry:
         email: str | None,
         status: str,
         created_at: datetime,
+        organizations: tuple[PersonOrganization, ...] = (),
     ) -> None:
         self.platform_user_id = platform_user_id
         self.name = name
@@ -119,6 +124,7 @@ class PersonEntry:
         self.email = email
         self.status = status
         self.created_at = created_at
+        self.organizations = organizations
 
 
 class PeoplePage:
@@ -211,7 +217,13 @@ class AccountService:
         if password is not None:
             if admin.find_by_username(username) is not None:
                 raise AccountConflictError("account_username_exists")
-            subject = admin.create_user(username, password, {_MANAGED_ATTRIBUTE: ["true"]})
+            subject = admin.create_user(
+                username,
+                password,
+                {_MANAGED_ATTRIBUTE: ["true"]},
+                display_name=profile.name,
+                email=profile.email,
+            )
             login = username
         else:
             assert existing_username is not None
@@ -282,8 +294,28 @@ class AccountService:
                     row.created_at,
                 )
             )
+        page = items[offset : offset + limit]
+        member_read = tuple(
+            entry.platform_user_id
+            for entry in page
+            if self.access.decide_operation(
+                Operation(
+                    "read",
+                    "organization_membership",
+                    target_resource_type="platform_user",
+                    target_resource_id=entry.platform_user_id,
+                )
+            ).allowed
+        )
+        organizations = (
+            self.profiles.list_people_organizations(member_read)
+            if member_read
+            else {}
+        )
+        for entry in page:
+            entry.organizations = organizations.get(entry.platform_user_id, ())
         return PeoplePage(
-            items=tuple(items[offset : offset + limit]),
+            items=tuple(page),
             total=len(items),
             limit=limit,
             offset=offset,

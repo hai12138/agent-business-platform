@@ -259,6 +259,10 @@ class AccessApplication:
             )
         )
 
+    def decide_operation(self, operation: Operation) -> AuthorizationDecision:
+        """Evaluate an explicit operation without raising, for per-row filtering."""
+        return self._decide(operation)
+
     def _decide(self, operation: Operation) -> AuthorizationDecision:
         subject = self.current_subject()
         snapshot = self._snapshot()

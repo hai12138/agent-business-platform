@@ -89,6 +89,16 @@ class PersonRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class PersonOrganization:
+    """One active membership's unit and owning organization display names."""
+
+    organization_unit_id: UUID
+    unit_name: str
+    organization_name: str
+    is_primary: bool
+
+
+@dataclass(frozen=True, slots=True)
 class OrganizationMetadata:
     record: Organization
     revision: int

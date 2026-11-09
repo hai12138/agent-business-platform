@@ -46,7 +46,9 @@ the Platform User, binds `(trusted issuer, subject)`, authorizes profile update
 on that user id, stores profile revision 0 and assigns
 `installation_super_admin`. Create-login mode first rejects an existing
 Keycloak username and creates the Keycloak user (attribute
-`platform_managed=["true"]`); link mode performs no Keycloak write. If the
+`platform_managed=["true"]`, `firstName`/`lastName` split from the platform
+name, `email` and `emailVerified=false` when an email is given); link mode
+performs no Keycloak write. If the
 platform transaction fails after Keycloak creation the result is
 `409 account_binding_unconfirmed`; there is no automatic retry and no Keycloak
 delete — recovery is `POST .../account/link`. The standalone
@@ -60,11 +62,17 @@ and phone), `status` (`enabled`|`disabled`), `limit` (1–100, default 20),
 `offset` (0–10000, default 0).
 
 Response: `{items:[{platform_user_id, name|null, username|null, phone|null,
-email|null, status, created_at}], total, limit, offset}` ordered by
+email|null, status, created_at, organizations:[{organization_unit_id,
+unit_name, organization_name, is_primary}]}], total, limit, offset}` ordered by
 `created_at` descending then id. Rows are human Platform Users left-joined with
 their current profile; profile fields are null when no profile exists or when
-the actor may not `read platform_user_profile` on that row. `total` counts the
-authorized, filtered set before paging.
+the actor may not `read platform_user_profile` on that row. `organizations`
+lists the person's active memberships (primary first, then unit name) joined
+to unit and organization names, fetched in one batched read for the returned
+page; it is `[]` unless the actor may `read organization_membership` targeted
+at that platform user — the same operation the
+`GET /v1/platform-users/{id}/organization-memberships` route requires.
+`total` counts the authorized, filtered set before paging.
 
 Operation mapping: authenticated route; the service admits the query through
 the same filtered-query machinery as `GET /v1/platform-users` and keeps only
@@ -151,3 +159,9 @@ The Keycloak realm's declarative user profile must declare the attributes
 whose user profile strips undeclared attributes reject account creation at
 the attribute read-back check (`account_create_unconfirmed`); this is a
 realm-configuration prerequisite, not a runtime fallback.
+
+Platform-created accounts carry `firstName`/`lastName` derived from the
+platform name and `email` with `emailVerified=false` when an email is given;
+no required actions are set. The realm user profile must not require
+`email`, `firstName` or `lastName` for users, otherwise first login prompts
+for values the platform never collected.

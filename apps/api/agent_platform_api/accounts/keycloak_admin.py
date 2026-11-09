@@ -69,6 +69,17 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _person_name_parts(name: str) -> tuple[str, str]:
+    """Split a platform display name into Keycloak first/last name parts."""
+    tokens = name.strip().split()
+    if len(tokens) > 1:
+        return " ".join(tokens[:-1]), tokens[-1]
+    compact = "".join(tokens)
+    if len(compact) >= 2:
+        return compact[1:], compact[0]
+    return compact, compact
+
+
 def _user(row: Any) -> KeycloakUser | None:
     if not isinstance(row, dict):
         raise IdentityAdminUnavailableError("identity_admin_response")
@@ -230,6 +241,9 @@ class KeycloakUserAdmin:
         username: str,
         password: SecretStr,
         attributes: dict[str, list[str]],
+        *,
+        display_name: str | None = None,
+        email: str | None = None,
     ) -> str:
         if not isinstance(password, SecretStr):
             raise AccountConflictError("account_password_invalid")
@@ -242,6 +256,13 @@ class KeycloakUserAdmin:
             "attributes": attributes,
             "credentials": [{"type": "password", "value": secret, "temporary": False}],
         }
+        if display_name:
+            first_name, last_name = _person_name_parts(display_name)
+            body["firstName"] = first_name
+            body["lastName"] = last_name
+        if email:
+            body["email"] = email
+            body["emailVerified"] = False
         try:
             self.request("POST", self._admin_base + "/users", body, expected=201)
         except _StatusError as error:

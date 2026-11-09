@@ -297,3 +297,49 @@ def test_token_failure_unavailable():
     instance._token = None
     with pytest.raises(IdentityAdminUnavailableError):
         instance.find_by_username("person1")
+
+
+def _create_body_capture(opener):
+    bodies = []
+
+    def post(request):
+        bodies.append(json.loads(request.data or b""))
+        return FakeResponse(status=201, raw=b"")
+
+    opener.routes[("POST", "/users")] = post
+    opener.routes[("GET", "/users?")] = FakeResponse(payload=[user_row()])
+    return bodies
+
+
+@pytest.mark.parametrize(
+    ("display_name", "email", "first", "last"),
+    [
+        ("Mary Jane Watson", None, "Mary Jane", "Watson"),
+        ("张三", None, "三", "张"),
+        ("王", None, "王", "王"),
+        ("Single", "a@example.com", "ingle", "S"),
+    ],
+)
+def test_create_user_profile_fields_and_name_split(display_name, email, first, last):
+    instance, opener = admin()
+    bodies = _create_body_capture(opener)
+    kwargs = {"display_name": display_name}
+    if email is not None:
+        kwargs["email"] = email
+    instance.create_user("person1", SecretStr(PASSWORD), {}, **kwargs)
+    body = bodies[0]
+    assert body["firstName"] == first and body["lastName"] == last
+    if email is None:
+        assert "email" not in body and "emailVerified" not in body
+    else:
+        assert body["email"] == email and body["emailVerified"] is False
+    assert "requiredActions" not in body
+
+
+def test_create_user_without_profile_fields_unchanged():
+    instance, opener = admin()
+    bodies = _create_body_capture(opener)
+    instance.create_user("person1", SecretStr(PASSWORD), {})
+    body = bodies[0]
+    assert "firstName" not in body and "lastName" not in body
+    assert "email" not in body and "emailVerified" not in body

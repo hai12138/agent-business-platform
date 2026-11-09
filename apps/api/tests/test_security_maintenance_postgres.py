@@ -892,3 +892,47 @@ def test_committing_legacy_writer_rejects_blocked_concurrent_metadata_cas(
     else:
         assert actual_unit.revision == 2 and actual_unit.record.parent_id == root.id
         assert actual_unit.record.name == "Leaf"
+
+
+@pytest.mark.integration
+def test_people_organizations_active_primary_first(fixture: Fixture) -> None:
+    f = fixture
+    org = f.organization.create_organization(name="People Org", code="people-org")
+    unit_b = f.organization.create_organization_unit(
+        organization_id=org.id, parent_id=None, name="Beta Unit", code="beta", sort_order=0
+    )
+    unit_a = f.organization.create_organization_unit(
+        organization_id=org.id, parent_id=None, name="Alpha Unit", code="alpha", sort_order=1
+    )
+    f.organization.add_membership(
+        platform_user_id=f.human_id,
+        organization_unit_id=unit_b.id,
+        membership_type="employee",
+        is_primary=False,
+    )
+    f.organization.add_membership(
+        platform_user_id=f.human_id,
+        organization_unit_id=unit_a.id,
+        membership_type="employee",
+        is_primary=True,
+    )
+    stale = f.organization.add_membership(
+        platform_user_id=f.admin_id,
+        organization_unit_id=unit_a.id,
+        membership_type="employee",
+        is_primary=True,
+    )
+    with psycopg.connect(f.dsn) as connection:
+        connection.execute(
+            "UPDATE platform_organization.organization_memberships "
+            "SET status='inactive' WHERE id=%s",
+            (stale.id,),
+        )
+    result = f.source.list_people_organizations((f.human_id, f.admin_id, uuid4()))
+    assert set(result) == {f.human_id}
+    rows = result[f.human_id]
+    assert [(row.unit_name, row.organization_name, row.is_primary) for row in rows] == [
+        ("Alpha Unit", "People Org", True),
+        ("Beta Unit", "People Org", False),
+    ]
+    assert f.source.list_people_organizations(()) == {}

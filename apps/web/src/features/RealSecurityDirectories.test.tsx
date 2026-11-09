@@ -29,7 +29,7 @@ beforeEach(()=>{h.slots=[];h.cursor=0;h.read=undefined;h.callbacks=[];h.reload.m
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();accessToken.clear();});
 it('shows a read Human account name while keeping the directory route on its stable ID',()=>{
  const profile=vi.spyOn(securityMetadata,'profile');
- const person={platform_user_id:id,name:null,username:null,phone:null,email:null,status:'enabled' as const,created_at:time};
+ const person={platform_user_id:id,name:null,username:null,phone:null,email:null,status:'enabled' as const,created_at:time,organizations:[]};
  h.read={loading:false,data:{items:[person],total:1,limit:20,offset:0}};
  h.labels.mockReturnValue(new Map([[id,{platform_user_id:id,status:'available',username:'Synthetic login 用户'}]]));
  const node=HumanDirectory(),read=elements(node).find(row=>typeof row.props.children==='function')!;
@@ -168,18 +168,26 @@ it('localizes provider and binding labels while preserving source names, issuer,
  const record={id:other,platform_user_id:id,identity_provider_id:third,subject:'active',status:'unbound',created_at:time,unbound_at:time};h.slots=[];h.read={loading:false,data:{items:[record],next_offset:null}};const bindingView=()=>{h.cursor=0;return (binding.type as (props:typeof binding.props)=>ReactNode)(binding.props);};let node=bindingView();const bindingRead=elements(node).find(row=>typeof row.props.children==='function')!;const table=elements((bindingRead.props.children as (data:unknown)=>ReactNode)(h.read.data)).find(row=>row.type===Table)!;const columns=table.props.columns as {key:string;render:(row:typeof record)=>ReactNode}[];const selected=columns.find(row=>row.key==='binding')!.render(record) as ReactElement<{onClick:()=>void}>;selected.props.onClick();node=bindingView();const html=renderToStaticMarkup(node);expect(html).toContain('人员身份映射记录');expect(html).toContain('来源内主体标识');expect(html).toContain('<dt>平台用户</dt>');expect(html).toContain('<dt>身份提供方</dt>');expect(html).toContain('>active<');expect(html).toContain('badge tone-blue');expect(html).toContain('已解绑');expect(html).toContain(third);
 });
 it('lists people with profile columns, detail links, status filter and server-side paging',()=>{
- const first={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time};
- const second={platform_user_id:other,name:null,username:null,phone:null,email:null,status:'disabled' as const,created_at:time};
+ const first={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time,organizations:[
+  {organization_unit_id:'a9000000-0000-4000-8000-000000000011',unit_name:'研发中心',organization_name:'平台组织',is_primary:true},
+  {organization_unit_id:'a9000000-0000-4000-8000-000000000012',unit_name:'测试部',organization_name:'平台组织',is_primary:false},
+  {organization_unit_id:'a9000000-0000-4000-8000-000000000013',unit_name:'运维部',organization_name:'平台组织',is_primary:false},
+ ]};
+ const second={platform_user_id:other,name:null,username:null,phone:null,email:null,status:'disabled' as const,created_at:time,organizations:[{organization_unit_id:'a9000000-0000-4000-8000-000000000014',unit_name:'客服组',organization_name:'平台组织',is_primary:false}]};
  const page={items:[first,second],total:42,limit:20,offset:0};h.read={loading:false,data:page};
  const view=()=>{h.cursor=0;return HumanDirectory();};
  const projection=()=>{const read=elements(view()).find(row=>typeof row.props.children==='function')!;return elements((read.props.children as (data:unknown)=>ReactNode)(page));};
  const table=()=>projection().find(row=>row.type===Table)!;
  expect(table().props.rows).toEqual([first,second]);
  const columns=table().props.columns as {key:string;title:string;render:(row:unknown)=>ReactNode}[];
- expect(columns.map(row=>row.title)).toEqual(['姓名','登录账号','手机号','状态','创建时间']);
+ expect(columns.map(row=>row.title)).toEqual(['姓名','登录账号','手机号','所属组织','状态','创建时间']);
  const named=renderToStaticMarkup(columns[0].render(first));expect(named).toContain('Synthetic Person');expect(named).toContain('href="/security/users/'+id+'"');
  const fallback=renderToStaticMarkup(columns[0].render(second));expect(fallback).toContain(other);expect(fallback).toContain('href="/security/users/'+other+'"');
  const badge=columns.find(row=>row.key==='status')!.render(first) as ReactElement<{value:string}>;expect(badge.type).toBe(Status);expect(badge.props.value).toBe('enabled');
+ const orgColumn=columns.find(row=>row.key==='organizations')!;
+ const orgHtml=renderToStaticMarkup(orgColumn.render(first));expect(orgHtml).toContain('研发中心（主）');expect(orgHtml).toContain('测试部');expect(orgHtml).toContain('等 3 个');expect(orgHtml).toContain('title="平台组织 / 研发中心（主）、平台组织 / 测试部、平台组织 / 运维部"');
+ const singleOrg=renderToStaticMarkup(orgColumn.render(second));expect(singleOrg).toContain('客服组');expect(singleOrg).not.toContain('等');
+ expect(renderToStaticMarkup(orgColumn.render({...second,organizations:[]}))).toBe('—');
  const search=elements(view()).find(row=>row.type===Input)!;expect(search.props.placeholder).toBe('姓名 / 登录账号 / 手机号');expect(search.props['aria-label']).toBe('搜索姓名、登录账号或手机号');
  const paging=projection().find(row=>row.type===Pagination)!;expect(paging.props).toMatchObject({page:1,count:42,pageSize:20});
  (paging.props.onChange as (page:number)=>void)(2);view();
@@ -211,7 +219,7 @@ it.each([['permission_denied','操作未完成，请核对当前状态（错误�
  const reason=new HttpResponseError(403,'permission',message),save=vi.spyOn(securityDirectory,'createOrganization').mockRejectedValue(reason),{view,onSaved}=createDialog();input(view(),0,'保留名称');input(view(),1,'RAW');confirm(view());click(view(),'确认提交');await flush();expect(renderToStaticMarkup(view())).toContain(display);expect(elements(view()).filter(row=>row.type===Input).map(row=>row.props.value)).toEqual(['保留名称','RAW']);expect(reason.message).toBe(message);expect(reason.status).toBe(403);expect(save).toHaveBeenCalledExactlyOnceWith('保留名称','RAW');expect(onSaved).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).not.toContain('结果待核实');
 });
 it.each(['missing','unavailable'])('keeps Human routes and full IDs when the account label is %s',mode=>{
- const person={platform_user_id:id,name:null,username:null,phone:null,email:null,status:'enabled' as const,created_at:time};h.read={loading:false,data:{items:[person],total:1,limit:20,offset:0}};
+ const person={platform_user_id:id,name:null,username:null,phone:null,email:null,status:'enabled' as const,created_at:time,organizations:[]};h.read={loading:false,data:{items:[person],total:1,limit:20,offset:0}};
  if(mode==='unavailable')h.labels.mockReturnValue(new Map([[id,{platform_user_id:id,status:'unavailable',username:null}]]));
  const read=elements(HumanDirectory()).find(row=>typeof row.props.children==='function')!;
  const html=renderToStaticMarkup((read.props.children as (data:unknown)=>ReactNode)(h.read.data));

@@ -15,7 +15,8 @@ export interface PlatformAccount {platform_user_id:string;username:string|null;e
 export interface CreatedAccount {platform_user_id:string;username:string;binding_id:string}
 export interface AccountStatusResult {status:'enabled'|'disabled';keycloak_synced:boolean}
 export interface PersonCreateInput {name:string;username:string;phone:string;email:string|null;password?:string;existing_username?:string}
-export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled';created_at:string}
+export interface PersonOrganization {organization_unit_id:string;unit_name:string;organization_name:string;is_primary:boolean}
+export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled';created_at:string;organizations:PersonOrganization[]}
 export interface PeoplePage {items:PersonItem[];total:number;limit:number;offset:number}
 export interface PeopleQuery {query?:string;status?:'enabled'|'disabled';limit:number;offset:number}
 export const directoryOffsetLimit=10000;
@@ -64,9 +65,15 @@ function createdAccount(value:unknown):CreatedAccount{
  return {platform_user_id:platformId(row.platform_user_id),username:row.username,binding_id:platformId(row.binding_id)};
 }
 function nullableText(value:unknown):string|null{return value===null?null:text(value);}
+function personOrganization(value:unknown):PersonOrganization{
+ const row=closed(value,['organization_unit_id','unit_name','organization_name','is_primary']);
+ if(typeof row.is_primary!=='boolean')throw invalid();
+ return {organization_unit_id:platformId(row.organization_unit_id),unit_name:text(row.unit_name),organization_name:text(row.organization_name),is_primary:row.is_primary};
+}
 function personItem(value:unknown):PersonItem{
- const row=closed(value,['platform_user_id','name','username','phone','email','status','created_at']);
- return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at)};
+ const row=closed(value,['platform_user_id','name','username','phone','email','status','created_at','organizations']);
+ if(!Array.isArray(row.organizations))throw invalid();
+ return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at),organizations:row.organizations.map(personOrganization)};
 }
 function peoplePage(value:unknown,limit:number,offset:number):PeoplePage{
  const row=closed(value,['items','total','limit','offset']);

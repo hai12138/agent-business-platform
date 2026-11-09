@@ -47,6 +47,13 @@ class PersonCreated(StrictModel):
     binding_id: UUID
 
 
+class PersonOrganizationItem(StrictModel):
+    organization_unit_id: UUID
+    unit_name: str
+    organization_name: str
+    is_primary: bool
+
+
 class PersonItem(StrictModel):
     platform_user_id: UUID
     name: str | None
@@ -55,6 +62,7 @@ class PersonItem(StrictModel):
     email: str | None
     status: Literal["enabled", "disabled"]
     created_at: datetime
+    organizations: list[PersonOrganizationItem]
 
 
 class PeoplePage(StrictModel):
@@ -195,6 +203,15 @@ def list_people(
                 email=entry.email,
                 status=cast(Literal["enabled", "disabled"], entry.status),
                 created_at=entry.created_at,
+                organizations=[
+                    PersonOrganizationItem(
+                        organization_unit_id=organization.organization_unit_id,
+                        unit_name=organization.unit_name,
+                        organization_name=organization.organization_name,
+                        is_primary=organization.is_primary,
+                    )
+                    for organization in entry.organizations
+                ],
             )
             for entry in page.items
         ],
