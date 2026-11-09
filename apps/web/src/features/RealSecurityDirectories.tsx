@@ -4,7 +4,8 @@ import {accountName,type AccountLabel} from '../data/account-labels';
 import {useAccountLabels} from '../ui/use-account-labels';
 import {adminDisplay,adminError} from '../data/admin-display';
 import {DataError,HttpResponseError} from '../data/contracts';
-import {directoryCanContinue,securityDirectory,type DirectoryPage,type DirectoryWindow,type HumanIdentityBinding,type HumanUser,type Organization,type OrganizationStatus,type OrganizationUnit} from '../data/security-directory';
+import {directoryCanContinue,securityDirectory,validAccountPassword,validAccountPhone,validAccountUsername,validLoginUsername,type AccountStatusResult,type DirectoryPage,type DirectoryWindow,type HumanIdentityBinding,type HumanUser,type Organization,type OrganizationStatus,type OrganizationUnit} from '../data/security-directory';
+import {securityMetadata} from '../data/security-metadata';
 import {Alert,Button,Card,Checkbox,Empty,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Status,Table} from '../ui/components';
 import {Link} from '../ui/router';
 import {useAccessGrant} from '../ui/access';
@@ -64,18 +65,126 @@ export function HumanBindingDirectory(){
  return <><PageHeader title="渠道身份映射" description="查看人员与身份源的绑定。"/><Card title="选择人员"><ReadResult state={state}>{users=>users.length?<Field label="平台用户"><Select value={user?.id??''} onChange={event=>setSelected(event.target.value)}><option value="">请选择已读取的人员</option>{users.map(row=><option key={row.id} value={row.id}>{accountName(row.id,labels)} · {row.id} · {adminDisplay(row.status)}</option>)}</Select></Field>:<Empty title="暂无可读人员"/>}</ReadResult></Card>{user?<BindingWindow key={user.id} userId={user.id} user={!state.loading&&!state.error?user:undefined} labels={labels}/>:<Alert>请先选择可读用户。尚未读取任何用户的身份绑定。</Alert>}</>;
 }
 export function HumanDirectory(){
- const read=useCallback(()=>securityDirectory.users(),[]),state=useRuntimeRead(read);const [query,setQuery]=useState(''),[filter,setFilter]=useState(''),[creating,setCreating]=useState(false),[created,setCreated]=useState<HumanUser>();
+ const read=useCallback(()=>securityDirectory.users(),[]),state=useRuntimeRead(read);const [query,setQuery]=useState(''),[filter,setFilter]=useState(''),[creating,setCreating]=useState(false),[created,setCreated]=useState<{id:string;status:string}>();
  const canCreate=useAccessGrant({action:'create',resource_type:'platform_user'});
  const ids=!state.loading&&!state.error?(state.data??[]).filter(row=>row.principal_kind==='human').map(row=>row.id):[];const labels=useAccountLabels(ids,ids.length>0);
- return <><PageHeader title="人员" description="管理人员资料与身份绑定。" actions={<><Button disabled={!canCreate} onClick={()=>setCreating(true)}>新增用户</Button><ServiceIdentityManager/></>}/>{created&&<Alert tone="green">已创建稳定平台用户：<Link href={'/security/users/'+created.id}><AccountIdentity id={created.id} labels={labels}/></Link> · {adminDisplay(created.status)}；尚未绑定外部身份或授予角色。</Alert>}<div className="detail-layout"><Card title="人员目录"><div className="filter-bar"><Input aria-label="搜索平台用户 ID" placeholder="稳定平台 ID" value={query} onChange={event=>setQuery(event.target.value)}/><Select aria-label="用户状态" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">全部状态</option><option value="enabled">启用</option><option value="disabled">停用</option></Select><Button variant="secondary" onClick={state.reload}>刷新</Button></div><ReadResult state={state}>{users=><Table rows={users.filter(row=>row.id.includes(query.trim())&&(!filter||row.status===filter))} rowKey={row=>row.id} columns={[{key:'id',title:'平台用户',render:row=><Link href={'/security/users/'+row.id}><AccountIdentity id={row.id} labels={labels}/></Link>},{key:'kind',title:'主体类型',render:()=> '人员'},{key:'status',title:'状态',render:row=><Status value={row.status}/>},{key:'created',title:'创建时间',render:row=>date(row.created_at)},{key:'updated',title:'最近更新',render:row=>date(row.updated_at)}]}/>}</ReadResult></Card><Card title="角色与身份"><div className="stack"><Link href="/security/business-roles">管理业务角色</Link></div><Alert tone="amber">仅显示当前已加载的记录。</Alert></Card></div>{creating&&<HumanCommandDialog onClose={()=>{setCreating(false);state.reload();}} onSaved={row=>{setCreating(false);setCreated(row);state.reload();}}/>}</>;
+ return <><PageHeader title="人员" description="管理人员资料与登录账号。" actions={<><Button disabled={!canCreate} onClick={()=>setCreating(true)}>新增人员</Button><ServiceIdentityManager/></>}/>{created&&<Alert tone="green">已创建平台用户：<Link href={'/security/users/'+created.id}><AccountIdentity id={created.id} labels={labels}/></Link> · {adminDisplay(created.status)}。</Alert>}<div className="detail-layout"><Card title="人员目录"><div className="filter-bar"><Input aria-label="搜索平台用户 ID" placeholder="稳定平台 ID" value={query} onChange={event=>setQuery(event.target.value)}/><Select aria-label="用户状态" value={filter} onChange={event=>setFilter(event.target.value)}><option value="">全部状态</option><option value="enabled">启用</option><option value="disabled">停用</option></Select><Button variant="secondary" onClick={state.reload}>刷新</Button></div><ReadResult state={state}>{users=><Table rows={users.filter(row=>row.id.includes(query.trim())&&(!filter||row.status===filter))} rowKey={row=>row.id} columns={[{key:'id',title:'平台用户',render:row=><Link href={'/security/users/'+row.id}><AccountIdentity id={row.id} labels={labels}/></Link>},{key:'kind',title:'主体类型',render:()=> '人员'},{key:'status',title:'状态',render:row=><Status value={row.status}/>},{key:'created',title:'创建时间',render:row=>date(row.created_at)},{key:'updated',title:'最近更新',render:row=>date(row.updated_at)}]}/>}</ReadResult></Card><Card title="角色与身份"><div className="stack"><Link href="/security/business-roles">管理业务角色</Link></div><Alert tone="amber">仅显示当前已加载的记录。</Alert></Card></div>{creating&&<PersonCreateDialog onClose={()=>{setCreating(false);state.reload();}} onSaved={row=>{setCreating(false);setCreated(row);state.reload();}}/>}</>;
 }
 function Memberships({userId}:{userId:string}){
  const read=useCallback(()=>securityDirectory.memberships(userId),[userId]),state=useRuntimeRead(read);
  return <Card title="组织归属"><ReadResult state={state}>{memberships=><><Table rows={memberships} rowKey={row=>row.id} columns={[{key:'unit',title:'组织单元 ID',render:row=><Id>{row.organization_unit_id}</Id>},{key:'type',title:'归属类型',render:row=>row.membership_type},{key:'primary',title:'主归属',render:row=>row.is_primary?'是':'否'},{key:'status',title:'记录状态',render:row=><Status value={row.status}/>},{key:'period',title:'有效区间',render:row=>date(row.effective_from)+' — '+(row.effective_to?date(row.effective_to):'无结束时间')}]}/></>}</ReadResult></Card>;
 }
-export function HumanCommandDialog({user,onClose,onSaved}:{user?:HumanUser;onClose:()=>void;onSaved:(row:HumanUser)=>void}){
- const labels=useAccountLabels(user?.principal_kind==='human'?[user.id]:[],user?.principal_kind==='human');
- const [status,setStatus]=useState<HumanUser['status']>(user?.status??'enabled'),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[error,setError]=useState('');
+type CreateMode='create'|'link';
+type LinkStep='save_profile'|'link_account';
+const linkStepLabel:Record<LinkStep,string>={save_profile:'保存人员资料',link_account:'关联登录账号'};
+const accountReasonCopy:Record<string,string>={
+ account_username_exists:'该登录账号已存在。可换一个登录账号，或选择“关联已有登录账号”。',
+ account_binding_unconfirmed:'登录账号已创建，但平台人员未确认创建。请改用“关联已有登录账号”，填写同一登录账号完成创建。',
+ account_not_found:'找不到该登录账号。',
+ identity_admin_unavailable:'账号服务暂不可用，请稍后重试或联系管理员。',
+ last_administrator:'不能停用最后一位有效管理员。',
+};
+/** Bounded account-command outcomes only; anything else is an uncertain outcome. */
+function accountCommandError(reason:unknown):{copy:string}|{uncertain:true}{
+ if(reason instanceof HttpResponseError){
+  if(reason.reasonCode!==undefined&&Object.hasOwn(accountReasonCopy,reason.reasonCode))return {copy:accountReasonCopy[reason.reasonCode]};
+  if(reason.status===422)return {copy:'请检查填写内容：登录账号仅限小写字母、数字及 . _ @ -；密码 8–128 位；手机号 7–15 位数字。'};
+  if([400,401,403,404,409].includes(reason.status))return {copy:'操作被拒绝，请核对权限、管理员保护与当前状态。'};
+ }
+ return {uncertain:true};
+}
+function accountCommandCatch(reason:unknown):{copy:string;retryable:true}|{uncertain:true}{
+ const outcome=accountCommandError(reason);
+ return 'copy' in outcome?{copy:outcome.copy,retryable:true as const}:{uncertain:true as const};
+}
+export function PersonCreateDialog({onClose,onSaved}:{onClose:()=>void;onSaved:(row:{id:string;status:string})=>void}){
+ const [mode,setMode]=useState<CreateMode>('create');
+ const [name,setName]=useState(''),[login,setLogin]=useState(''),[phone,setPhone]=useState(''),[email,setEmail]=useState('');
+ const [password,setPassword]=useState(''),[passwordConfirm,setPasswordConfirm]=useState('');
+ const [confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[error,setError]=useState('');
+ const [partial,setPartial]=useState<{userId:string;step:LinkStep}|null>(null);
+ const lock=useRef(false),live=useRef(true),generation=useRef(accessToken.sessionSnapshot());
+ useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ const current=()=>live.current&&generation.current===accessToken.sessionSnapshot();
+ function problem():string{
+  if(!name.trim())return '请输入姓名。';
+  if(!validAccountPhone(phone))return '手机号须为 7–15 位数字（可选 +）。';
+  if(mode==='create'){
+   if(!validAccountUsername(login))return '登录账号仅限小写字母、数字及 . _ @ -，且不能使用 admin。';
+   if(!validAccountPassword(password))return '密码须为 8–128 位且不含控制字符。';
+   if(password!==passwordConfirm)return '两次输入的密码不一致。';
+  }else if(!validLoginUsername(login))return '登录账号仅限小写字母、数字及 . _ @ -。';
+  return '';
+ }
+ async function submit(){
+  if(lock.current||!confirmed||!current()||uncertain||partial)return;
+  if(!accessToken.read()){setError('会话已过期，请重新登录后读取用户事实');setConfirmed(false);return;}
+  const invalid=problem();if(invalid){setError(invalid);setConfirmed(false);return;}
+  lock.current=true;setBusy(true);setError('');let retryable=false;
+  try{
+   if(mode==='create'){
+    const result=await securityDirectory.createPerson({name:name.trim(),username:login.trim(),phone:phone.trim(),email:email.trim()||null,password});
+    if(current())onSaved({id:result.platform_user_id,status:'enabled'});
+   }else{
+    const created=await securityDirectory.createUser();
+    let step:LinkStep='save_profile';
+    try{
+     await securityMetadata.saveProfile(created.id,0,{name:name.trim(),username:login.trim(),phone:phone.trim(),email:email.trim()||null});
+     step='link_account';
+     await securityDirectory.linkAccount(created.id,login.trim());
+     if(current())onSaved(created);
+    }catch{
+     if(current())setPartial({userId:created.id,step});
+     else return;
+     setError('');retryable=false;setBusy(false);return;
+    }
+   }
+  }catch(reason){
+   if(!current())return;
+   const outcome=accountCommandCatch(reason);retryable='copy' in outcome;
+   setUncertain(!retryable);setConfirmed(false);
+   setError('copy' in outcome?outcome.copy:'未取得可验证的成功回执，操作结果待核实。请返回目录重新读取，勿重复创建或提交。');
+  }finally{setPassword('');setPasswordConfirm('');if(current())setBusy(false);if(retryable)lock.current=false;}
+ }
+ const disabled=busy||uncertain||!!partial;
+ return <Modal open title="新增人员" dismissible={!busy} onClose={onClose}><div className="stack">
+  <div className="filter-bar" role="group" aria-label="创建方式"><Button variant={mode==='create'?'primary':'secondary'} disabled={disabled} onClick={()=>{setMode('create');setConfirmed(false);}}>创建登录账号</Button><Button variant={mode==='link'?'primary':'secondary'} disabled={disabled} onClick={()=>{setMode('link');setConfirmed(false);}}>关联已有登录账号</Button></div>
+  {mode==='link'&&<Alert tone="amber">将创建平台人员并关联已存在的登录账号；不会修改该登录账号的密码或状态。</Alert>}
+  <Field label="姓名" required><Input value={name} disabled={disabled} onChange={event=>{setName(event.target.value);setConfirmed(false);}}/></Field>
+  <Field label={mode==='create'?'登录账号':'已有登录账号'} required hint={mode==='create'?'小写字母、数字及 . _ @ -；admin 为内置账号不可使用':'填写登录服务中已存在的账号'}><Input value={login} disabled={disabled} onChange={event=>{setLogin(event.target.value);setConfirmed(false);}}/></Field>
+  <Field label="手机号" required hint="可选 +，后接 7–15 位数字"><Input type="tel" value={phone} disabled={disabled} onChange={event=>{setPhone(event.target.value);setConfirmed(false);}}/></Field>
+  <Field label="邮箱"><Input type="email" value={email} disabled={disabled} onChange={event=>{setEmail(event.target.value);setConfirmed(false);}}/></Field>
+  {mode==='create'&&<><Field label="初始密码" required hint="首次登录不要求修改，可由管理员随时重置。"><Input type="password" autoComplete="new-password" value={password} disabled={disabled} onChange={event=>{setPassword(event.target.value);setConfirmed(false);}}/></Field><Field label="确认密码" required><Input type="password" autoComplete="new-password" value={passwordConfirm} disabled={disabled} onChange={event=>{setPasswordConfirm(event.target.value);setConfirmed(false);}}/></Field></>}
+  {partial&&<Alert tone="amber">平台用户已创建，但{linkStepLabel[partial.step]}未完成。请打开人员详情核实后继续，勿重复提交。<Link href={'/security/users/'+partial.userId}>打开人员详情</Link></Alert>}
+  <Checkbox label={mode==='create'?'我确认创建登录账号与平台人员':'我确认创建平台人员并关联已有登录账号'} checked={confirmed} disabled={disabled} onChange={event=>setConfirmed(event.target.checked)}/>
+  {error&&<Alert tone="red">{error}</Alert>}
+  <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{uncertain?'返回目录核实':'取消'}</Button><Button busy={busy} disabled={!confirmed||uncertain||!!partial} onClick={()=>void submit()}>{mode==='create'?'创建人员':'创建并关联'}</Button></footer>
+ </div></Modal>;
+}
+function ResetPasswordDialog({userId,onClose,onDone}:{userId:string;onClose:()=>void;onDone:()=>void}){
+ const [password,setPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false);
+ const lock=useRef(false),live=useRef(true),generation=useRef(accessToken.sessionSnapshot());
+ useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ const current=()=>live.current&&generation.current===accessToken.sessionSnapshot();
+ async function submit(){
+  if(lock.current||busy||uncertain||!current())return;
+  if(!accessToken.read()){setError('会话已过期，请重新登录后读取用户事实');return;}
+  if(!validAccountPassword(password)){setError('密码须为 8–128 位且不含控制字符。');return;}
+  if(password!==confirmPassword){setError('两次输入的密码不一致。');return;}
+  lock.current=true;setBusy(true);setError('');let retryable=false;
+  try{await securityDirectory.resetPassword(userId,password);if(current())onDone();}
+  catch(reason){if(!current())return;const outcome=accountCommandCatch(reason);retryable='copy' in outcome;setUncertain(!retryable);setError('copy' in outcome?outcome.copy:'未取得可验证的成功回执，操作结果待核实。请返回详情重新读取，勿重复提交。');}
+  finally{setPassword('');setConfirmPassword('');if(current())setBusy(false);if(retryable)lock.current=false;}
+ }
+ return <Modal open title="重置登录密码" dismissible={!busy} onClose={onClose}><div className="stack">
+  <Field label="新密码" required hint="首次登录不要求修改，可由管理员随时重置。"><Input type="password" autoComplete="new-password" value={password} disabled={busy||uncertain} onChange={event=>setPassword(event.target.value)}/></Field>
+  <Field label="确认密码" required><Input type="password" autoComplete="new-password" value={confirmPassword} disabled={busy||uncertain} onChange={event=>setConfirmPassword(event.target.value)}/></Field>
+  {error&&<Alert tone="red">{error}</Alert>}
+  <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{uncertain?'返回详情核实':'取消'}</Button><Button busy={busy} disabled={uncertain} onClick={()=>void submit()}>确认重置</Button></footer>
+ </div></Modal>;
+}
+function AccountStatusDialog({userId,target,onClose,onDone}:{userId:string;target:'enabled'|'disabled';onClose:()=>void;onDone:(result:AccountStatusResult)=>void}){
+ const [confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false);
  const lock=useRef(false),live=useRef(true),generation=useRef(accessToken.sessionSnapshot());
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  const current=()=>live.current&&generation.current===accessToken.sessionSnapshot();
@@ -83,17 +192,63 @@ export function HumanCommandDialog({user,onClose,onSaved}:{user?:HumanUser;onClo
   if(lock.current||!confirmed||!current()||uncertain)return;
   if(!accessToken.read()){setError('会话已过期，请重新登录后读取用户事实');setConfirmed(false);return;}
   lock.current=true;setBusy(true);setError('');let retryable=false;
-  try{const result=user?await securityDirectory.setUserStatus(user.id,status):await securityDirectory.createUser();if(current())onSaved(result);}
-  catch(reason){if(!current())return;retryable=reason instanceof HttpResponseError&&[400,401,403,404,409,422].includes(reason.status);setUncertain(!retryable);setConfirmed(false);setError(retryable?'操作被拒绝，请核对权限、管理员保护与当前状态。':'未取得可验证的成功回执，操作结果待核实。请返回目录重新读取，勿重复创建或提交。');}
+  try{const result=await securityDirectory.setAccountStatus(userId,target==='enabled');if(current())onDone(result);}
+  catch(reason){if(!current())return;const outcome=accountCommandCatch(reason);retryable='copy' in outcome;setUncertain(!retryable);setConfirmed(false);setError('copy' in outcome?outcome.copy:'未取得可验证的成功回执，操作结果待核实。请返回详情重新读取，勿重复提交。');}
   finally{if(current())setBusy(false);if(retryable)lock.current=false;}
  }
- return <Modal open title={user?'变更用户状态':'新增人员'} dismissible={!busy} onClose={onClose}><div className="stack">{user?<><AccountIdentity id={user.id} labels={labels}/><p>当前状态：<Status value={user.status}/></p><Field label="目标用户状态"><Select disabled={busy||uncertain} value={status} onChange={event=>{setStatus(event.target.value as HumanUser['status']);setConfirmed(false);}}><option value="enabled">启用</option><option value="disabled">停用</option></Select></Field><Alert tone="amber">停用后无法继续访问，历史任务与记录保留。最后一位有效管理员不可停用。</Alert></>:<Alert>创建后需另行绑定身份和分配角色。</Alert>}<Checkbox label={user?'我已核对用户与启停影响':'我确认创建新的稳定平台用户'} checked={confirmed} disabled={busy||uncertain} onChange={event=>setConfirmed(event.target.checked)}/>{error&&<Alert tone="red">{adminError(error)}</Alert>}<footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{uncertain?'返回目录核实':'取消'}</Button><Button busy={busy} disabled={!confirmed||uncertain||!!user&&status===user.status} onClick={()=>void submit()}>确认提交</Button></footer></div></Modal>;
+ const disabling=target==='disabled';
+ return <Modal open title={disabling?'停用登录账号':'启用登录账号'} dismissible={!busy} onClose={onClose}><div className="stack">
+  <Alert tone="amber">{disabling?'停用后无法继续访问，历史任务与记录保留。最后一位有效管理员不可停用。':'启用后该人员可按其身份与角色继续访问。'}</Alert>
+  <Checkbox label={disabling?'我已核对停用影响':'我已核对启用影响'} checked={confirmed} disabled={busy||uncertain} onChange={event=>setConfirmed(event.target.checked)}/>
+  {error&&<Alert tone="red">{error}</Alert>}
+  <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{uncertain?'返回详情核实':'取消'}</Button><Button busy={busy} disabled={!confirmed||uncertain} onClick={()=>void submit()}>{disabling?'确认停用':'确认启用'}</Button></footer>
+ </div></Modal>;
+}
+function LinkAccountDialog({userId,onClose,onDone}:{userId:string;onClose:()=>void;onDone:()=>void}){
+ const [username,setUsername]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false);
+ const lock=useRef(false),live=useRef(true),generation=useRef(accessToken.sessionSnapshot());
+ useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ const current=()=>live.current&&generation.current===accessToken.sessionSnapshot();
+ async function submit(){
+  if(lock.current||!confirmed||!current()||uncertain)return;
+  if(!accessToken.read()){setError('会话已过期，请重新登录后读取用户事实');setConfirmed(false);return;}
+  if(!validLoginUsername(username)){setError('登录账号仅限小写字母、数字及 . _ @ -。');setConfirmed(false);return;}
+  lock.current=true;setBusy(true);setError('');let retryable=false;
+  try{await securityDirectory.linkAccount(userId,username.trim());if(current())onDone();}
+  catch(reason){if(!current())return;const outcome=accountCommandCatch(reason);retryable='copy' in outcome;setUncertain(!retryable);setConfirmed(false);setError('copy' in outcome?outcome.copy:'未取得可验证的成功回执，操作结果待核实。请返回详情重新读取，勿重复提交。');}
+  finally{if(current())setBusy(false);if(retryable)lock.current=false;}
+ }
+ return <Modal open title="关联已有登录账号" dismissible={!busy} onClose={onClose}><div className="stack">
+  <Field label="已有登录账号" required hint="填写登录服务中已存在的账号"><Input value={username} disabled={busy||uncertain} onChange={event=>{setUsername(event.target.value);setConfirmed(false);}}/></Field>
+  <Checkbox label="我确认关联该登录账号到此平台人员" checked={confirmed} disabled={busy||uncertain} onChange={event=>setConfirmed(event.target.checked)}/>
+  {error&&<Alert tone="red">{error}</Alert>}
+  <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{uncertain?'返回详情核实':'取消'}</Button><Button busy={busy} disabled={!confirmed||uncertain} onClick={()=>void submit()}>确认关联</Button></footer>
+ </div></Modal>;
+}
+function LoginAccountCard({user,canUpdate,onChanged}:{user:HumanUser;canUpdate:boolean;onChanged:()=>void}){
+ const read=useCallback(()=>securityDirectory.account(user.id),[user.id]),state=useRuntimeRead(read);
+ const canLink=useAccessGrant({action:'create',resource_type:'identity_binding'});
+ const [resetting,setResetting]=useState(false),[statusTarget,setStatusTarget]=useState<'enabled'|'disabled'>(),[linking,setLinking]=useState(false),[notice,setNotice]=useState<{tone:'green'|'amber';text:string}|null>(null);
+ return <Card title="登录账号" actions={<>{state.data&&canUpdate&&<>{state.data.binding_id&&<Button variant="secondary" onClick={()=>{setNotice(null);setResetting(true);}}>重置密码</Button>}<Button variant="secondary" onClick={()=>{setNotice(null);setStatusTarget(user.status==='enabled'?'disabled':'enabled');}}>{user.status==='enabled'?'停用账号':'启用账号'}</Button></>}</>}>
+  {notice&&<Alert tone={notice.tone}>{notice.text}</Alert>}
+  <ReadResult state={state}>{account=><>
+   <dl className="security-directory-facts"><dt>登录账号</dt><dd className="security-metadata-text">{account.username??'—'}</dd><dt>账号状态</dt><dd>{account.available?(account.enabled?'启用':'停用'):account.binding_id?adminDisplay(user.status):'—'}</dd><dt>来源</dt><dd>{account.binding_id?(account.managed?'平台创建':'已关联的外部账号'):'—'}</dd></dl>
+   {!account.available&&account.binding_id&&<Alert tone="amber">账号服务暂不可用，仅显示平台状态。</Alert>}
+   {!account.binding_id&&<><Alert>尚未关联登录账号。</Alert>{canLink&&<Button variant="secondary" onClick={()=>{setNotice(null);setLinking(true);}}>关联已有登录账号</Button>}</>}
+  </>}</ReadResult>
+  {resetting&&<ResetPasswordDialog userId={user.id} onClose={()=>setResetting(false)} onDone={()=>{setResetting(false);setNotice({tone:'green',text:'密码已重置，下次登录生效。'});state.reload();onChanged();}}/>}
+  {statusTarget&&<AccountStatusDialog userId={user.id} target={statusTarget} onClose={()=>setStatusTarget(undefined)} onDone={result=>{setStatusTarget(undefined);const settled=result.keycloak_synced||!state.data?.binding_id;setNotice(settled?{tone:'green',text:result.status==='enabled'?'账号状态已更新为启用。':'账号状态已更新为停用。'}:{tone:'amber',text:'平台状态已更新，登录服务同步未确认，请稍后在此页重试。'});state.reload();onChanged();}}/>}
+  {linking&&<LinkAccountDialog userId={user.id} onClose={()=>setLinking(false)} onDone={()=>{setLinking(false);setNotice({tone:'green',text:'登录账号已关联。'});state.reload();onChanged();}}/>}
+ </Card>;
+}
+function ChannelIdentityCard(){
+ return <Card title="渠道身份"><dl className="security-directory-facts"><dt>企业微信</dt><dd>未配置渠道。配置企业微信渠道后可在此绑定。</dd><dt>飞书</dt><dd>未配置渠道。配置飞书渠道后可在此绑定。</dd></dl></Card>;
 }
 export function HumanDetail({id}:{id:string}){
- const read=useCallback(()=>securityDirectory.user(id),[id]),state=useRuntimeRead(read);const [editing,setEditing]=useState<HumanUser>(),[receipt,setReceipt]=useState<HumanUser>();
+ const read=useCallback(()=>securityDirectory.user(id),[id]),state=useRuntimeRead(read);
  const canUpdate=useAccessGrant({action:'update',resource_type:'platform_user',resource_id:id});
  const person=!state.loading&&!state.error&&state.data?.principal_kind==='human'?state.data:undefined;const labels=useAccountLabels(person?[person.id]:[],!!person);
- return <><PageHeader title="人员详情" actions={<Link className="button button-secondary" href="/security/users">返回用户目录</Link>}/>{receipt&&<Alert tone="green">用户状态已确认：<AccountIdentity id={receipt.id} labels={labels}/> · {adminDisplay(receipt.status)} · {date(receipt.updated_at)}</Alert>}<ReadResult state={state}>{user=><><Card title="稳定平台主体" actions={<Button disabled={!canUpdate} onClick={()=>setEditing(user)}>变更用户状态</Button>}><AccountIdentity id={user.id} labels={labels}/><Status value={user.status}/><p>主体类型：人员</p><p>创建：{date(user.created_at)} · 更新：{date(user.updated_at)}</p></Card></>}</ReadResult><HumanProfilePanel userId={id} parentReadable={!!state.data} enabled={state.data?.status==='enabled'}/>{state.data&&<><Memberships userId={state.data.id}/><BindingWindow userId={state.data.id} user={person} labels={labels}/></>}{editing&&<HumanCommandDialog user={editing} onClose={()=>{setEditing(undefined);state.reload();}} onSaved={row=>{setEditing(undefined);setReceipt(row);state.reload();}}/>}</>;
+ return <><PageHeader title="人员详情" actions={<Link className="button button-secondary" href="/security/users">返回用户目录</Link>}/><ReadResult state={state}>{user=><><Card title="稳定平台主体"><AccountIdentity id={user.id} labels={labels}/><Status value={user.status}/><p>主体类型：人员</p><p>创建：{date(user.created_at)} · 更新：{date(user.updated_at)}</p></Card><LoginAccountCard user={user} canUpdate={canUpdate} onChanged={state.reload}/><ChannelIdentityCard/></>}</ReadResult><HumanProfilePanel userId={id} parentReadable={!!state.data} enabled={state.data?.status==='enabled'}/>{state.data&&<><Memberships userId={state.data.id}/><details className="security-advanced"><summary>外部身份绑定（高级）</summary><BindingWindow userId={state.data.id} user={person} labels={labels}/></details></>}</>;
 }
 
 type OrganizationCommand={kind:'create_organization'}|{kind:'organization_status';organization:Organization}|{kind:'create_unit';organization:Organization;parent:OrganizationUnit|null}|{kind:'unit_status';unit:OrganizationUnit}|{kind:'move_unit';unit:OrganizationUnit;candidates:OrganizationUnit[];roots:OrganizationUnit[]};

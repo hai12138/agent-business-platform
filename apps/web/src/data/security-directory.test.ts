@@ -83,3 +83,38 @@ describe('manual identity binding uses the existing closed command',()=>{
   const result=service.bindIdentity(target(),source(),'synthetic-subject');token.accept('replacement',600);pending.resolve(binding());await expect(result).rejects.toThrow('会话已变化');
  });
 });
+describe('platform account commands',()=>{
+ const account=()=>({platform_user_id:id,username:'synthetic-login',enabled:true,binding_id:other,managed:true,available:true});
+ const person={name:' Synthetic Person ',username:' synthetic-login ',phone:'+8613800138000',email:'person@example.invalid',password:'synthetic-pass-1'};
+ it('creates a person with the exact bounded payload and validates the receipt',async()=>{
+  const {client:service,request}=client({platform_user_id:id,username:'synthetic-login',binding_id:other});
+  expect(await service.createPerson(person)).toEqual({platform_user_id:id,username:'synthetic-login',binding_id:other});
+  expect(request).toHaveBeenLastCalledWith('/people','POST',{name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:'person@example.invalid',password:'synthetic-pass-1'});
+ });
+ it.each([{username:'admin'},{username:'Bad_Name'},{username:'a'.repeat(256)},{password:'short'},{password:'x'.repeat(129)},{password:'has\ncontrol'},{phone:'123'},{phone:'+1234567890123456'},{name:'   '}])('rejects invalid person fields before transport %j',async override=>{
+  const {client:service,request}=client({});await expect(service.createPerson({...person,...override})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+ });
+ it('reads account state and rejects inconsistent availability shapes',async()=>{
+  const {client:service,request}=client(account());expect(await service.account(id)).toEqual(account());expect(request).toHaveBeenLastCalledWith('/platform-users/'+id+'/account','GET',undefined);
+  for(const bad of [{...account(),available:false},{...account(),username:null,enabled:null,binding_id:null,managed:false,available:false,extra:1},{...account(),platform_user_id:other},{...account(),enabled:'yes'}]){request.mockResolvedValue(bad);await expect(service.account(id)).rejects.toThrow();}
+  request.mockResolvedValue({platform_user_id:id,username:null,enabled:null,binding_id:null,managed:false,available:false});expect(await service.account(id)).toEqual({platform_user_id:id,username:null,enabled:null,binding_id:null,managed:false,available:false});
+ });
+ it('resets passwords, toggles status and links accounts with exact payloads',async()=>{
+  const {client:service,request}=client(undefined);
+  await service.resetPassword(id,'new-pass-123');expect(request).toHaveBeenLastCalledWith('/platform-users/'+id+'/account/password','PUT',{password:'new-pass-123'});
+  request.mockResolvedValue({status:'disabled',keycloak_synced:false});expect(await service.setAccountStatus(id,false)).toEqual({status:'disabled',keycloak_synced:false});expect(request).toHaveBeenLastCalledWith('/platform-users/'+id+'/account/status','PUT',{enabled:false});
+  request.mockResolvedValue(binding());expect(await service.linkAccount(id,'existing-login')).toEqual(binding());expect(request).toHaveBeenLastCalledWith('/platform-users/'+id+'/account/link','POST',{username:'existing-login'});
+  request.mockClear();await expect(service.resetPassword(id,'bad')).rejects.toThrow();await expect(service.linkAccount(id,'Admin Name')).rejects.toThrow();await expect(service.setAccountStatus(id,'yes' as never)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
+ });
+ it('surfaces only bounded account reason codes and ignores unknown ones',async()=>{
+  const fetcher=vi.fn();const service=new SecurityDirectoryClient(new HttpRepository('/synthetic',fetcher,token),token);
+  const respond=(status:number,code:string)=>fetcher.mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({code}),{status,headers:{'Content-Type':'application/json'}})));
+  respond(409,'account_username_exists');
+  await expect(service.createPerson({...person,email:null})).rejects.toMatchObject({status:409,reasonCode:'account_username_exists'});
+  respond(409,'unlisted_provider_code');
+  await expect(service.createPerson({...person,email:null})).rejects.toMatchObject({status:409,reasonCode:undefined});
+  respond(503,'identity_admin_unavailable');
+  await expect(service.account(id)).rejects.toMatchObject({status:503,reasonCode:'identity_admin_unavailable'});
+  await expect(service.organizations()).rejects.toMatchObject({status:503,reasonCode:undefined});
+ });
+});

@@ -5,7 +5,8 @@ import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
 /** A refusal reason is optional evidence, not unbounded server text. */
 async function denialReason(response:Response,path:string):Promise<HttpReasonCode|undefined>{
-  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===409&&path.startsWith('/release-center/')?releaseConflictCodes:response.status===503?['identity_provider_unavailable']:[];
+  const accountRoute=path==='/people'||/^\/platform-users\/[^/]+\/account(?:\/|$)/.test(path);
+  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator']:path.startsWith('/platform-users/')?['last_administrator']:[]):response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
   if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
   const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return undefined;
   const reader=response.body.getReader();let timer:ReturnType<typeof setTimeout>|undefined;

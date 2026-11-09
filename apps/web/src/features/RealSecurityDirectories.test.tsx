@@ -7,11 +7,12 @@ import {DataError,HttpResponseError} from '../data/contracts';
 import {securityDirectory,type Organization} from '../data/security-directory';
 import {securityMetadata} from '../data/security-metadata';
 import {Button,Card,Checkbox,Input,Modal,PageHeader,Select,Status,Table} from '../ui/components';
-import {DirectoryPaging,HumanBindingDirectory,HumanCommandDialog,HumanDetail,HumanDirectory,OrganizationCommandDialog,OrganizationDirectory,ProviderDirectory,RealSecurityDirectories} from './RealSecurityDirectories';
+import {DirectoryPaging,HumanBindingDirectory,HumanDetail,HumanDirectory,OrganizationCommandDialog,OrganizationDirectory,PersonCreateDialog,ProviderDirectory,RealSecurityDirectories} from './RealSecurityDirectories';
 import {HumanProfilePanel,RealOrganizationMetadataEditor} from './RealSecurityMetadataEditors';
 
-const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,read:undefined as undefined|{data?:unknown;loading:boolean;error?:string},callbacks:[] as (()=>Promise<unknown>)[],reload:vi.fn(),labels:vi.fn<(ids:readonly string[],enabled?:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
+const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0,read:undefined as undefined|{data?:unknown;loading:boolean;error?:string},callbacks:[] as (()=>Promise<unknown>)[],reload:vi.fn(),labels:vi.fn<(ids:readonly string[],enabled?:boolean)=>ReadonlyMap<string,AccountLabel>>(),grant:vi.fn<(request:{action:string;resource_type:string;resource_id?:string}|undefined)=>boolean>(()=>false)}));
 vi.mock('../ui/use-account-labels',()=>({useAccountLabels:h.labels}));
+vi.mock('../ui/access',()=>({useAccessGrant:(request:{action:string;resource_type:string;resource_id?:string}|undefined)=>h.grant(request)}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useCallback:(fn:unknown)=>fn,useEffect:()=>undefined,useSyncExternalStore:(_subscribe:unknown,snapshot:()=>unknown)=>snapshot()}));
 vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:(read:()=>Promise<unknown>)=>{h.callbacks.push(read);return {...(h.read??{data:[],loading:false}),reload:h.reload};}}));
 vi.mock('../ui/router',()=>({Link:({href,children}:{href:string;children:ReactNode})=><a href={href}>{children}</a>}));
@@ -24,7 +25,7 @@ function confirm(node:ReactNode){const box=elements(node).find(row=>row.type===C
 function input(node:ReactNode,index:number,value:string){const field=elements(node).filter(row=>row.type===Input)[index];(field.props.onChange as (event:unknown)=>void)({target:{value}});}
 function deferred<T>(){let resolve!:(value:T)=>void;let reject!:(value:unknown)=>void;const promise=new Promise<T>((done,fail)=>{resolve=done;reject=fail;});return {promise,resolve,reject};}
 async function flush(){for(let i=0;i<6;i++)await Promise.resolve();}
-beforeEach(()=>{h.slots=[];h.cursor=0;h.read=undefined;h.callbacks=[];h.reload.mockClear();h.labels.mockReset().mockReturnValue(new Map());accessToken.accept('synthetic-ui',600);});
+beforeEach(()=>{h.slots=[];h.cursor=0;h.read=undefined;h.callbacks=[];h.reload.mockClear();h.labels.mockReset().mockReturnValue(new Map());h.grant.mockReset().mockReturnValue(false);accessToken.accept('synthetic-ui',600);});
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();accessToken.clear();});
 it('shows a read Human account name while keeping the directory route on its stable ID',()=>{
  const profile=vi.spyOn(securityMetadata,'profile');
@@ -88,16 +89,62 @@ it('target candidates include another authorized root and explicitly loaded bran
  (elements(node).filter(row=>row.type===Select)[0].props.onChange as (event:unknown)=>void)({target:{value:third}});view();await h.callbacks.at(-1)!();expect(read).toHaveBeenCalledExactlyOnceWith(id,third);
  h.read={loading:false,data:[descendant]};node=view();expect(renderToStaticMarkup(node)).toContain('Other child');(elements(node).filter(row=>row.type===Select)[1].props.onChange as (event:unknown)=>void)({target:{value:descendant.id}});confirm(view());click(view(),'确认提交');await flush();expect(save).toHaveBeenCalledExactlyOnceWith(unit,descendant.id);expect(onSaved).toHaveBeenCalledOnce();
 });
-it('Human create has no guessed profile fields and requires confirmation with single-flight',async()=>{
- const saved={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},pending=deferred<typeof saved>(),save=vi.spyOn(securityDirectory,'createUser').mockReturnValue(pending.promise),onSaved=vi.fn();
- const view=()=>{h.cursor=0;return HumanCommandDialog({onClose:vi.fn(),onSaved});};expect(elements(view()).filter(row=>row.type===Input)).toEqual([]);click(view(),'确认提交');expect(save).not.toHaveBeenCalled();confirm(view());const node=view();click(node,'确认提交');click(node,'确认提交');expect(save).toHaveBeenCalledTimes(1);pending.resolve(saved);await flush();expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+const person={name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,password:'synthetic-pass-1'};
+function personDialog(){const onSaved=vi.fn(),onClose=vi.fn();const view=()=>{h.cursor=0;return PersonCreateDialog({onClose,onSaved});};return {onSaved,onClose,view};}
+function fillPerson(view:()=>ReactNode,mode:'create'|'link'='create'){
+ if(mode==='link')(elements(view()).find(row=>row.props.children==='关联已有登录账号')!.props.onClick as ()=>void)();
+ input(view(),0,person.name);input(view(),1,person.username);input(view(),2,person.phone);input(view(),3,'person@example.invalid');
+ if(mode==='create'){input(view(),4,person.password);input(view(),5,person.password);}
+}
+it('creates a login account with the exact bounded payload and clears passwords after submit',async()=>{
+ const created={platform_user_id:id,username:person.username,binding_id:other},save=vi.spyOn(securityDirectory,'createPerson').mockResolvedValue(created),{view,onSaved}=personDialog();
+ fillPerson(view);confirm(view());const node=view();click(node,'创建人员');click(node,'创建人员');await flush();
+ expect(save).toHaveBeenCalledExactlyOnceWith({name:person.name,username:person.username,phone:person.phone,email:'person@example.invalid',password:person.password});
+ expect(onSaved).toHaveBeenCalledExactlyOnceWith({id,status:'enabled'});
+ const after=elements(view()).filter(row=>row.type===Input&&row.props.type==='password');expect(after.map(row=>row.props.value)).toEqual(['','']);
 });
-it('Human disable explains impact and retains selected status on server last-admin rejection',async()=>{
- const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},save=vi.spyOn(securityDirectory,'setUserStatus').mockRejectedValue(new HttpResponseError(409,'conflict','last_admin')),onSaved=vi.fn();
- const view=()=>{h.cursor=0;return HumanCommandDialog({user,onClose:vi.fn(),onSaved});};let node=view();expect(renderToStaticMarkup(node)).toContain("停用后无法继续访问，历史任务与记录保留。最后一位有效管理员不可停用。");(elements(node).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});confirm(view());click(view(),'确认提交');await flush();node=view();expect(save).toHaveBeenCalledExactlyOnceWith(id,'disabled');expect(onSaved).not.toHaveBeenCalled();expect(elements(node).find(row=>row.type===Select)!.props.value).toBe('disabled');expect(renderToStaticMarkup(node)).toContain('管理员保护');expect(elements(node).find(row=>row.type===Modal)!.props.dismissible).toBe(true);
+it('links an existing login account through user, profile revision 0 and account link in order',async()=>{
+ const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},binding={id:other,platform_user_id:id,identity_provider_id:third,subject:'sub',status:'enabled' as const,created_at:time,unbound_at:null};
+ const create=vi.spyOn(securityDirectory,'createUser').mockResolvedValue(user),profile=vi.spyOn(securityMetadata,'saveProfile').mockResolvedValue({platform_user_id:id,revision:1,profile:{name:person.name,username:person.username,phone:person.phone,email:'person@example.invalid'},updated_at:time}),link=vi.spyOn(securityDirectory,'linkAccount').mockResolvedValue(binding),{view,onSaved}=personDialog();
+ fillPerson(view,'link');confirm(view());click(view(),'创建并关联');await flush();
+ expect(create).toHaveBeenCalledTimes(1);expect(profile).toHaveBeenCalledExactlyOnceWith(id,0,{name:person.name,username:person.username,phone:person.phone,email:'person@example.invalid'});expect(link).toHaveBeenCalledExactlyOnceWith(id,person.username);expect(onSaved).toHaveBeenCalledExactlyOnceWith(user);
 });
-it('Human unknown creation cannot be repeated and session replacement cannot publish a receipt',async()=>{
- const pending=deferred<never>(),save=vi.spyOn(securityDirectory,'createUser').mockReturnValue(pending.promise),onSaved=vi.fn();const view=()=>{h.cursor=0;return HumanCommandDialog({onClose:vi.fn(),onSaved});};confirm(view());const old=view();click(old,'确认提交');pending.reject(new DataError('network','network'));await flush();click(old,'确认提交');expect(save).toHaveBeenCalledTimes(1);expect(renderToStaticMarkup(view())).toContain('勿重复创建');expect(onSaved).not.toHaveBeenCalled();
+it.each([
+ ['admin username',{username:'admin'}],
+ ['uppercase username',{username:'Bad-Name'}],
+ ['mismatched passwords',{password:'synthetic-pass-1',confirm:'different-pass-2'}],
+ ['short password',{password:'short'}],
+ ['invalid phone',{phone:'123'}],
+ ['missing name',{name:'  '}],
+])('blocks submit for invalid person fields %s',async(_label,override)=>{
+ const save=vi.spyOn(securityDirectory,'createPerson').mockResolvedValue({platform_user_id:id,username:person.username,binding_id:other}),{view,onSaved}=personDialog();
+ const fields={...person,...override};input(view(),0,fields.name);input(view(),1,fields.username);input(view(),2,fields.phone);input(view(),3,'');input(view(),4,'confirm'in override?override.confirm as string:fields.password);input(view(),5,fields.password);
+ confirm(view());click(view(),'创建人员');await flush();expect(save).not.toHaveBeenCalled();expect(onSaved).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).toContain('role="alert"');
+});
+it.each([
+ [409,'account_username_exists','该登录账号已存在。可换一个登录账号，或选择“关联已有登录账号”。'],
+ [409,'account_binding_unconfirmed','登录账号已创建，但平台人员未确认创建。请改用“关联已有登录账号”，填写同一登录账号完成创建。'],
+ [404,'account_not_found','找不到该登录账号。'],
+ [503,'identity_admin_unavailable','账号服务暂不可用，请稍后重试或联系管理员。'],
+ [409,'last_administrator','不能停用最后一位有效管理员。'],
+])('maps bounded account reason %s %s to fixed copy',async(status,reason,copy)=>{
+ vi.spyOn(securityDirectory,'createPerson').mockRejectedValue(new HttpResponseError(status,'conflict','x',reason as never));const {view,onSaved}=personDialog();
+ fillPerson(view);confirm(view());click(view(),'创建人员');await flush();expect(renderToStaticMarkup(view())).toContain(copy);expect(onSaved).not.toHaveBeenCalled();
+});
+it('shows the fixed validation copy for a 422 rejection',async()=>{
+ vi.spyOn(securityDirectory,'createPerson').mockRejectedValue(new HttpResponseError(422,'validation','x'));const {view}=personDialog();
+ fillPerson(view);confirm(view());click(view(),'创建人员');await flush();expect(renderToStaticMarkup(view())).toContain('请检查填写内容：登录账号仅限小写字母、数字及 . _ @ -');
+});
+it('link-mode partial failure names the failed step, links the new person and never resubmits',async()=>{
+ const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time};
+ vi.spyOn(securityDirectory,'createUser').mockResolvedValue(user);vi.spyOn(securityMetadata,'saveProfile').mockRejectedValue(new DataError('network','network'));const link=vi.spyOn(securityDirectory,'linkAccount'),{view,onSaved}=personDialog();
+ fillPerson(view,'link');confirm(view());click(view(),'创建并关联');await flush();
+ expect(link).not.toHaveBeenCalled();const html=renderToStaticMarkup(view());expect(html).toContain('保存人员资料');expect(html).toContain('href="/security/users/'+id+'"');expect(html).toContain('打开人员详情');
+ click(view(),'创建并关联');await flush();expect(link).not.toHaveBeenCalled();expect(onSaved).not.toHaveBeenCalled();
+});
+it('unknown person-creation outcomes cannot be repeated and keep a session guard',async()=>{
+ const pending=deferred<never>(),save=vi.spyOn(securityDirectory,'createPerson').mockReturnValue(pending.promise),{view,onSaved}=personDialog();
+ fillPerson(view);confirm(view());const old=view();click(old,'创建人员');pending.reject(new DataError('network','network'));await flush();click(old,'创建人员');expect(save).toHaveBeenCalledTimes(1);expect(renderToStaticMarkup(view())).toContain('勿重复创建');expect(onSaved).not.toHaveBeenCalled();
 });
 it('keeps the independent profile panel mounted when basic identity reads invalidate',()=>{
  h.read={loading:false,data:{id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time}};const view=()=>{h.cursor=0;return HumanDetail({id});};let node=view();const panel=elements(node).find(row=>row.type===HumanProfilePanel);expect(panel?.props).toMatchObject({userId:id,parentReadable:true,enabled:true});
@@ -119,7 +166,7 @@ it('localizes provider and binding labels while preserving source names, issuer,
 it('keeps stable ID search and raw status filtering while showing Chinese principals and creation receipts',()=>{
  const first={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time},second={...first,id:other,status:'disabled'};h.read={loading:false,data:[first,second]};const view=()=>{h.cursor=0;return HumanDirectory();};let node=view();const projection=()=>{const read=elements(view()).find(row=>typeof row.props.children==='function')!;return elements((read.props.children as (data:unknown)=>ReactNode)(h.read!.data)).find(row=>row.type===Table)!;};let table=projection();expect(table.props.rows).toEqual([first,second]);const columns=table.props.columns as {key:string;title:string;render:(row:typeof first)=>ReactNode}[];expect(columns.find(row=>row.key==='id')!.title).toBe('平台用户');expect(columns.find(row=>row.key==='kind')!.render(first)).toBe('人员');const badge=columns.find(row=>row.key==='status')!.render(first) as ReactElement<{value:string}>;expect(badge.type).toBe(Status);expect(badge.props.value).toBe('enabled');expect(renderToStaticMarkup(badge)).toContain('badge tone-green');
  (elements(node).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});table=projection();expect(table.props.rows).toEqual([second]);input(view(),0,'000001');expect(projection().props.rows).toEqual([]);input(view(),0,other);expect(projection().props.rows).toEqual([second]);node=view();expect(elements(node).find(row=>row.type===Select)!.props.value).toBe('disabled');
- click(node,'新增用户');const dialog=elements(view()).find(row=>row.type===HumanCommandDialog)!;(dialog.props.onSaved as (row:unknown)=>void)(first);node=view();const receipt=elements(node).find(row=>row.props.tone==='green')!;expect(renderToStaticMarkup(receipt)).toContain('已创建稳定平台用户');expect(renderToStaticMarkup(receipt)).toContain(' · 启用');expect(first.status).toBe('enabled');
+ click(node,'新增人员');const dialog=elements(view()).find(row=>row.type===PersonCreateDialog)!;(dialog.props.onSaved as (row:unknown)=>void)({id:first.id,status:'enabled'});node=view();const receipt=elements(node).find(row=>row.props.tone==='green')!;expect(renderToStaticMarkup(receipt)).toContain('已创建平台用户');expect(renderToStaticMarkup(receipt)).not.toContain('尚未绑定外部身份');expect(renderToStaticMarkup(receipt)).toContain(' · 启用');expect(first.status).toBe('enabled');
 });
 it('titles the directory 人员 and keeps only the business-role entry in the identity card',()=>{
  h.read={loading:false,data:[]};const node=HumanDirectory();
@@ -128,14 +175,13 @@ it('titles the directory 人员 and keeps only the business-role entry in the id
  const html=renderToStaticMarkup(card);expect(html).toContain('管理业务角色');
  for(const removed of ['管理平台角色','查看身份映射','查看身份源'])expect(html).not.toContain(removed);
 });
-it('shows Chinese command choices with unchanged lifecycle values and exact submit arguments',async()=>{
- const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},save=vi.spyOn(securityDirectory,'setUserStatus').mockResolvedValue({...user,status:'disabled'}),onSaved=vi.fn();const view=()=>{h.cursor=0;return HumanCommandDialog({user,onClose:vi.fn(),onSaved});};let node=view();expect(elements(node).filter(row=>row.type==='option').map(row=>[row.props.value,row.props.children])).toEqual([['enabled','启用'],['disabled','停用']]);(elements(node).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});confirm(view());click(view(),'确认提交');await flush();expect(save).toHaveBeenCalledExactlyOnceWith(id,'disabled');expect(onSaved).toHaveBeenCalledExactlyOnceWith({...user,status:'disabled'});
- h.slots=[];h.cursor=0;node=HumanCommandDialog({onClose:vi.fn(),onSaved});expect(elements(node).find(row=>row.type===Modal)!.props.title).toBe('新增人员');expect(renderToStaticMarkup(node)).toContain('我确认创建新的稳定平台用户');
- h.slots=[];h.cursor=0;node=OrganizationCommandDialog({command:{kind:'organization_status',organization:org},onClose:vi.fn(),onSaved:vi.fn()});expect(elements(node).filter(row=>row.type==='option').map(row=>[row.props.value,row.props.children])).toEqual([['enabled','启用'],['disabled','停用'],['archived','归档']]);
+it('shows Chinese person-create choices and unchanged organization lifecycle values',()=>{
+ const {view}=personDialog();const node=view();expect(elements(node).find(row=>row.type===Modal)!.props.title).toBe('新增人员');expect(renderToStaticMarkup(node)).toContain('我确认创建登录账号与平台人员');expect(renderToStaticMarkup(node)).toContain('创建登录账号');expect(renderToStaticMarkup(node)).toContain('关联已有登录账号');
+ h.slots=[];h.cursor=0;const orgNode=OrganizationCommandDialog({command:{kind:'organization_status',organization:org},onClose:vi.fn(),onSaved:vi.fn()});expect(elements(orgNode).filter(row=>row.type==='option').map(row=>[row.props.value,row.props.children])).toEqual([['enabled','启用'],['disabled','停用'],['archived','归档']]);
 });
-it('localizes Human detail and status receipts but keeps open membership values untouched',()=>{
- const user={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time};h.read={loading:false,data:user};const view=()=>{h.cursor=0;return HumanDetail({id});};let node=view();const read=elements(node).find(row=>typeof row.props.children==='function')!,detail=(read.props.children as (data:unknown)=>ReactNode)(user);expect(renderToStaticMarkup(detail)).toContain('主体类型：人员');click(detail,'变更用户状态');const dialog=elements(view()).find(row=>row.type===HumanCommandDialog)!;(dialog.props.onSaved as (row:unknown)=>void)({...user,status:'disabled'});node=view();expect(elements(node).some(row=>row.props.title==='人员详情')).toBe(true);const receipt=elements(node).find(row=>row.props.tone==='green')!;expect(renderToStaticMarkup(receipt)).toContain(' · 停用 · ');
- const memberships=elements(node).find(row=>typeof row.type==='function'&&row.type.name==='Memberships')!;h.read={loading:false,data:[{id:other,organization_unit_id:third,membership_type:'enabled',is_primary:true,status:'active',effective_from:time,effective_to:null}]};h.cursor=0;const html=renderToStaticMarkup((memberships.type as (props:typeof memberships.props)=>ReactNode)(memberships.props));expect(html).toContain('>enabled</td>');expect(html).toContain('badge tone-green');expect(html).not.toContain('记录处于有效状态也不能单独证明当前权限有效');expect(html).toContain(third);
+it('localizes Human detail with the account card and keeps open membership values untouched',()=>{
+ const user={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time};h.read={loading:false,data:user};const view=()=>{h.cursor=0;return HumanDetail({id});};const node=view();const read=elements(node).find(row=>typeof row.props.children==='function')!,detail=(read.props.children as (data:unknown)=>ReactNode)(user);const html=renderToStaticMarkup(detail);expect(html).toContain('主体类型：人员');expect(html).toContain('登录账号');expect(html).toContain('渠道身份');expect(html).not.toContain('变更用户状态');expect(elements(node).some(row=>row.type==='summary'&&row.props.children==='外部身份绑定（高级）')).toBe(true);expect(elements(node).some(row=>typeof row.type==='function'&&row.type.name==='BindingWindow')).toBe(true);
+ const memberships=elements(node).find(row=>typeof row.type==='function'&&row.type.name==='Memberships')!;h.read={loading:false,data:[{id:other,organization_unit_id:third,membership_type:'enabled',is_primary:true,status:'active',effective_from:time,effective_to:null}]};h.cursor=0;const memberHtml=renderToStaticMarkup((memberships.type as (props:typeof memberships.props)=>ReactNode)(memberships.props));expect(memberHtml).toContain('>enabled</td>');expect(memberHtml).toContain('badge tone-green');expect(memberHtml).not.toContain('记录处于有效状态也不能单独证明当前权限有效');expect(memberHtml).toContain(third);
 });
 it('renders verified organization status as Chinese without rewriting names or receipt objects',()=>{
  h.read={loading:false,data:{items:[],next_offset:null}};const view=()=>{h.cursor=0;return OrganizationDirectory();};click(view(),'新增组织');const dialog=elements(view()).find(row=>row.type===OrganizationCommandDialog)!,receipt={...org,name:'disabled',status:'disabled'};(dialog.props.onSaved as (row:unknown)=>void)(receipt);const notice=elements(view()).find(row=>row.props.tone==='green')!;const html=renderToStaticMarkup(notice);expect(html).toContain('已确认 disabled · '+id+' · 停用 · 更新 ');expect(receipt.status).toBe('disabled');expect(h.reload).toHaveBeenCalledOnce();
@@ -183,15 +229,97 @@ it('reuses the parent Human label in binding facts without rewriting provider, b
  const html=renderToStaticMarkup(bindingView());expect(html).toContain('Binding account');expect(html).toContain(id);expect(html).toContain(other);expect(html).toContain(third);expect(html).toContain('External/subject');
  expect(h.labels).not.toHaveBeenCalled();
 });
-it('labels a known Human command while preserving the exact stable-ID mutation and receipt',async()=>{
- const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},saved={...user,status:'disabled' as const};
- const save=vi.spyOn(securityDirectory,'setUserStatus').mockResolvedValue(saved),onSaved=vi.fn();
- h.labels.mockReturnValue(new Map([[id,{platform_user_id:id,status:'available',username:'Command account'}]]));
- const view=()=>{h.cursor=0;return HumanCommandDialog({user,onClose:vi.fn(),onSaved});};const html=renderToStaticMarkup(view());expect(html).toContain('Command account');expect(html).toContain(id);expect(h.labels).toHaveBeenLastCalledWith([id],true);
- (elements(view()).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});confirm(view());click(view(),'确认提交');await flush();
- expect(save).toHaveBeenCalledExactlyOnceWith(id,'disabled');expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
- h.slots=[];h.cursor=0;h.labels.mockClear();HumanCommandDialog({onClose:vi.fn(),onSaved});expect(h.labels).toHaveBeenCalledExactlyOnceWith([],false);
-});
 it('does not ask for Human labels on provider or organization pages',()=>{
  h.read={loading:false,data:{items:[],next_offset:null}};ProviderDirectory();h.slots=[];h.cursor=0;OrganizationDirectory();expect(h.labels).not.toHaveBeenCalled();
+});
+const accountHuman={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time};
+const accountView=(over:Record<string,unknown>={})=>({platform_user_id:id,username:'synthetic-login',enabled:true,binding_id:other,managed:true,available:true,...over});
+const accountDialogs=['ResetPasswordDialog','AccountStatusDialog','LinkAccountDialog'];
+/** One deterministic render pass: card hooks first, then the open dialog's hooks. */
+function accountPass(account:unknown,user:typeof accountHuman=accountHuman){
+ h.cursor=0;h.read={loading:false,data:account};
+ const node=HumanDetail({id});const read=elements(node).find(row=>typeof row.props.children==='function')!;
+ const detail=(read.props.children as (data:unknown)=>ReactNode)(user);
+ const card=elements(detail).find(row=>typeof row.type==='function'&&row.type.name==='LoginAccountCard')!;
+ const tree=(card.type as (props:typeof card.props)=>ReactNode)(card.props);
+ const dialog=elements(tree).find(row=>typeof row.type==='function'&&accountDialogs.includes((row.type as {name?:string}).name??''));
+ const dialogTree=dialog?(dialog.type as (props:unknown)=>ReactNode)(dialog.props):undefined;
+ const inner=elements(tree).find(row=>typeof row.props.children==='function');
+ const body=inner?(inner.props.children as (data:unknown)=>ReactNode)(account):undefined;
+ return {tree,dialogTree,body};
+}
+it('shows a managed account with status, source and granted actions',()=>{
+ h.grant.mockImplementation(request=>request?.action==='update'&&request.resource_type==='platform_user');
+ const html=renderToStaticMarkup(accountPass(accountView()).tree);
+ expect(html).toContain('synthetic-login');expect(html).toContain('平台创建');expect(html).toContain('重置密码');expect(html).toContain('停用账号');
+});
+it('shows a linked external account source without the managed label',()=>{
+ const html=renderToStaticMarkup(accountPass(accountView({managed:false})).tree);expect(html).toContain('已关联的外部账号');expect(html).not.toContain('平台创建');
+});
+it('shows platform status only when the account service is unavailable',()=>{
+ const html=renderToStaticMarkup(accountPass(accountView({username:null,enabled:null,managed:false,available:false})).tree);expect(html).toContain('账号服务暂不可用，仅显示平台状态');expect(html).toContain('启用');
+});
+it('offers linking only for an unbound account and only with the binding grant',()=>{
+ const unbound=accountView({username:null,enabled:null,binding_id:null,managed:false,available:false});
+ h.grant.mockImplementation(request=>request?.action==='create'&&request.resource_type==='identity_binding');
+ let html=renderToStaticMarkup(accountPass(unbound).tree);expect(html).toContain('尚未关联登录账号');expect(html).toContain('关联已有登录账号');
+ h.grant.mockReset().mockReturnValue(false);html=renderToStaticMarkup(accountPass(unbound).tree);expect(html).toContain('尚未关联登录账号');expect(html).not.toContain('关联已有登录账号');
+});
+it('hides account actions without the platform-user update grant',()=>{
+ const html=renderToStaticMarkup(accountPass(accountView()).tree);expect(html).not.toContain('重置密码');expect(html).not.toContain('停用账号');
+});
+it('resets a password through the bounded dialog and confirms the receipt',async()=>{
+ h.grant.mockReturnValue(true);const reset=vi.spyOn(securityDirectory,'resetPassword').mockResolvedValue(undefined);
+ let pass=accountPass(accountView());(elements(pass.tree).find(row=>row.type===Button&&row.props.children==='重置密码')!.props.onClick as ()=>void)();
+ pass=accountPass(accountView());expect(pass.dialogTree).toBeDefined();
+ const fields=elements(pass.dialogTree!).filter(row=>row.type===Input);expect(fields).toHaveLength(2);
+ (fields[0].props.onChange as (e:unknown)=>void)({target:{value:'new-pass-123'}});(fields[1].props.onChange as (e:unknown)=>void)({target:{value:'new-pass-123'}});
+ pass=accountPass(accountView());click(pass.dialogTree!,'确认重置');await flush();expect(reset).toHaveBeenCalledExactlyOnceWith(id,'new-pass-123');
+ pass=accountPass(accountView());expect(renderToStaticMarkup(pass.tree)).toContain('密码已重置，下次登录生效。');
+});
+it('rejects mismatched reset passwords before transport',async()=>{
+ h.grant.mockReturnValue(true);const reset=vi.spyOn(securityDirectory,'resetPassword');
+ let pass=accountPass(accountView());(elements(pass.tree).find(row=>row.type===Button&&row.props.children==='重置密码')!.props.onClick as ()=>void)();
+ pass=accountPass(accountView());const fields=elements(pass.dialogTree!).filter(row=>row.type===Input);
+ (fields[0].props.onChange as (e:unknown)=>void)({target:{value:'new-pass-123'}});(fields[1].props.onChange as (e:unknown)=>void)({target:{value:'other-pass-1'}});
+ pass=accountPass(accountView());click(pass.dialogTree!,'确认重置');await flush();expect(reset).not.toHaveBeenCalled();
+ pass=accountPass(accountView());expect(renderToStaticMarkup(pass.dialogTree!)).toContain('两次输入的密码不一致');
+});
+it('toggles account status through the account endpoint and reports sync state',async()=>{
+ h.grant.mockReturnValue(true);const save=vi.spyOn(securityDirectory,'setAccountStatus').mockResolvedValue({status:'disabled',keycloak_synced:true});
+ let pass=accountPass(accountView());(elements(pass.tree).find(row=>row.type===Button&&row.props.children==='停用账号')!.props.onClick as ()=>void)();
+ pass=accountPass(accountView());expect(renderToStaticMarkup(pass.dialogTree!)).toContain('最后一位有效管理员不可停用');
+ confirm(pass.dialogTree!);pass=accountPass(accountView());click(pass.dialogTree!,'确认停用');await flush();expect(save).toHaveBeenCalledExactlyOnceWith(id,false);
+ pass=accountPass(accountView());expect(renderToStaticMarkup(pass.tree)).toContain('账号状态已更新为停用。');
+});
+it('warns when the platform status updated but login-service sync is unconfirmed',async()=>{
+ h.grant.mockReturnValue(true);vi.spyOn(securityDirectory,'setAccountStatus').mockResolvedValue({status:'disabled',keycloak_synced:false});
+ let pass=accountPass(accountView());(elements(pass.tree).find(row=>row.type===Button&&row.props.children==='停用账号')!.props.onClick as ()=>void)();
+ pass=accountPass(accountView());confirm(pass.dialogTree!);pass=accountPass(accountView());click(pass.dialogTree!,'确认停用');await flush();
+ pass=accountPass(accountView());expect(renderToStaticMarkup(pass.tree)).toContain('平台状态已更新，登录服务同步未确认');
+});
+it('lets an unbound person change status with a green receipt and no password action',async()=>{
+ h.grant.mockImplementation(request=>request?.action==='update'&&request.resource_type==='platform_user');
+ const save=vi.spyOn(securityDirectory,'setAccountStatus').mockResolvedValue({status:'disabled',keycloak_synced:false});
+ const unbound=accountView({username:null,enabled:null,binding_id:null,managed:false,available:false});
+ let pass=accountPass(unbound);const html=renderToStaticMarkup(pass.tree);expect(html).toContain('停用账号');expect(html).not.toContain('重置密码');
+ (elements(pass.tree).find(row=>row.type===Button&&row.props.children==='停用账号')!.props.onClick as ()=>void)();
+ pass=accountPass(unbound);confirm(pass.dialogTree!);pass=accountPass(unbound);click(pass.dialogTree!,'确认停用');await flush();
+ expect(save).toHaveBeenCalledExactlyOnceWith(id,false);
+ pass=accountPass(unbound);const receipt=renderToStaticMarkup(pass.tree);expect(receipt).toContain('账号状态已更新为停用。');expect(receipt).not.toContain('登录服务同步未确认');
+});
+it('surfaces the last-administrator refusal inside the status dialog',async()=>{
+ h.grant.mockReturnValue(true);vi.spyOn(securityDirectory,'setAccountStatus').mockRejectedValue(new HttpResponseError(409,'conflict','x','last_administrator' as never));
+ let pass=accountPass(accountView());(elements(pass.tree).find(row=>row.type===Button&&row.props.children==='停用账号')!.props.onClick as ()=>void)();
+ pass=accountPass(accountView());confirm(pass.dialogTree!);pass=accountPass(accountView());click(pass.dialogTree!,'确认停用');await flush();
+ pass=accountPass(accountView());expect(renderToStaticMarkup(pass.dialogTree!)).toContain('不能停用最后一位有效管理员');
+});
+it('links an existing login account from the unbound card',async()=>{
+ h.grant.mockImplementation(request=>request?.action==='create'&&request.resource_type==='identity_binding');
+ const link=vi.spyOn(securityDirectory,'linkAccount').mockResolvedValue({id:other,platform_user_id:id,identity_provider_id:third,subject:'sub',status:'enabled' as const,created_at:time,unbound_at:null});
+ const unbound=accountView({username:null,enabled:null,binding_id:null,managed:false,available:false});
+ let pass=accountPass(unbound);(elements(pass.body!).find(row=>row.type===Button&&row.props.children==='关联已有登录账号')!.props.onClick as ()=>void)();
+ pass=accountPass(unbound);const field=elements(pass.dialogTree!).find(row=>row.type===Input)!;
+ (field.props.onChange as (e:unknown)=>void)({target:{value:'existing-login'}});confirm(pass.dialogTree!);pass=accountPass(unbound);click(pass.dialogTree!,'确认关联');await flush();
+ expect(link).toHaveBeenCalledExactlyOnceWith(id,'existing-login');pass=accountPass(accountView());expect(renderToStaticMarkup(pass.tree)).toContain('登录账号已关联');
 });

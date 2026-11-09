@@ -11,6 +11,10 @@ export interface HumanIdentityBinding {id:string;platform_user_id:string;identit
 export interface Organization {id:string;name:string;code:string;status:OrganizationStatus;created_at:string;updated_at:string}
 export interface OrganizationUnit extends Organization {organization_id:string;parent_id:string|null;sort_order:number}
 export interface HumanMembership {id:string;platform_user_id:string;organization_unit_id:string;membership_type:string;status:'active'|'inactive';is_primary:boolean;effective_from:string;effective_to:string|null;created_at:string;updated_at:string}
+export interface PlatformAccount {platform_user_id:string;username:string|null;enabled:boolean|null;binding_id:string|null;managed:boolean;available:boolean}
+export interface CreatedAccount {platform_user_id:string;username:string;binding_id:string}
+export interface AccountStatusResult {status:'enabled'|'disabled';keycloak_synced:boolean}
+export interface PersonCreateInput {name:string;username:string;phone:string;email:string|null;password:string}
 export const directoryOffsetLimit=10000;
 export const initialDirectoryWindow:DirectoryWindow={limit:50,offset:0};
 const invalid=()=>new DataError('validation','目录响应不符合公开合同，请重新读取');
@@ -43,6 +47,28 @@ function membership(value:unknown,userId:string):HumanMembership{
  if(row.platform_user_id!==userId||typeof row.is_primary!=='boolean')throw invalid();
  return {id:platformId(row.id),platform_user_id:platformId(row.platform_user_id),organization_unit_id:platformId(row.organization_unit_id),membership_type:text(row.membership_type),status:status(row.status,['active','inactive']),is_primary:row.is_primary,effective_from:time(row.effective_from),effective_to:nullableTime(row.effective_to),created_at:time(row.created_at),updated_at:time(row.updated_at)};
 }
+function account(value:unknown,userId:string):PlatformAccount{
+ const row=closed(value,['platform_user_id','username','enabled','binding_id','managed','available']);
+ if(row.platform_user_id!==userId||typeof row.managed!=='boolean'||typeof row.available!=='boolean'||(row.enabled!==null&&typeof row.enabled!=='boolean'))throw invalid();
+ const username=row.username===null?null:text(row.username),bindingId=row.binding_id===null?null:platformId(row.binding_id),available=row.available as boolean,managed=row.managed as boolean,enabled=row.enabled as boolean|null;
+ if(available&&(username===null||enabled===null||bindingId===null))throw invalid();
+ if(!available&&(username!==null||enabled!==null||managed))throw invalid();
+ return {platform_user_id:userId,username,enabled,binding_id:bindingId,managed,available};
+}
+function createdAccount(value:unknown):CreatedAccount{
+ const row=closed(value,['platform_user_id','username','binding_id']);
+ if(typeof row.username!=='string'||!row.username.trim())throw invalid();
+ return {platform_user_id:platformId(row.platform_user_id),username:row.username,binding_id:platformId(row.binding_id)};
+}
+const accountUsernamePattern=/^[a-z0-9][a-z0-9._@-]{0,254}$/;
+export function validAccountUsername(value:string):boolean{return accountUsernamePattern.test(value.trim())&&value.trim()!=='admin';}
+export function validLoginUsername(value:string):boolean{return accountUsernamePattern.test(value.trim());}
+export function validAccountPassword(value:string):boolean{return typeof value==='string'&&value.length>=8&&value.length<=128&&!Array.from(value).some(char=>{const code=char.codePointAt(0)??0;return code<32||code===127;});}
+export function validAccountPhone(value:string):boolean{return /^\+?[0-9]{7,15}$/.test(value.trim());}
+function accountUsername(value:string):string{const result=value.trim();if(!validAccountUsername(result))throw new DataError('validation','登录账号无效');return result;}
+function loginUsername(value:string):string{const result=value.trim();if(!validLoginUsername(result))throw new DataError('validation','登录账号无效');return result;}
+function accountPassword(value:string):string{if(!validAccountPassword(value))throw new DataError('validation','密码须为 8–128 位且不含控制字符');return value;}
+function accountPhone(value:string):string{const result=value.trim();if(!validAccountPhone(result))throw new DataError('validation','手机号须为 7–15 位数字');return result;}
 function rows<T extends {id:string}>(value:unknown,parse:(value:unknown)=>T):T[]{
  if(!Array.isArray(value))throw invalid();const result=value.map(parse);if(new Set(result.map(row=>row.id)).size!==result.length)throw invalid();return result;
 }
@@ -72,6 +98,27 @@ export class SecurityDirectoryClient {
  async users():Promise<HumanUser[]>{return rows(await this.request('/platform-users'),human);}
  async user(id:string):Promise<HumanUser>{const result=human(await this.request('/platform-users/'+platformId(id)));if(result.id!==id)throw invalid();return result;}
  async createUser():Promise<HumanUser>{const result=human(await this.request('/platform-users','POST'));if(result.status!=='enabled')throw invalid();return this.changed(result);}
+ async createPerson(input:PersonCreateInput):Promise<CreatedAccount>{
+  const body={name:required(input.name),username:accountUsername(input.username),phone:accountPhone(input.phone),email:input.email===null||!input.email.trim()?null:required(input.email),password:accountPassword(input.password)};
+  const result=createdAccount(await this.request('/people','POST',body));
+  if(result.username!==body.username)throw invalid();
+  return this.changed(result);
+ }
+ async account(userId:string):Promise<PlatformAccount>{return this.request('/platform-users/'+platformId(userId)+'/account').then(value=>account(value,userId));}
+ async resetPassword(userId:string,password:string):Promise<void>{await this.request('/platform-users/'+platformId(userId)+'/account/password','PUT',{password:accountPassword(password)});this.changed(undefined);}
+ async setAccountStatus(userId:string,enabled:boolean):Promise<AccountStatusResult>{
+  if(typeof enabled!=='boolean')throw new DataError('validation','账号状态无效');
+  const result=closed(await this.request('/platform-users/'+platformId(userId)+'/account/status','PUT',{enabled}),['status','keycloak_synced']);
+  if(typeof result.keycloak_synced!=='boolean')throw invalid();
+  const value={status:status(result.status,['enabled','disabled']),keycloak_synced:result.keycloak_synced};
+  if(value.status!==(enabled?'enabled':'disabled'))throw invalid();
+  return this.changed(value);
+ }
+ async linkAccount(userId:string,username:string):Promise<HumanIdentityBinding>{
+  const result=binding(await this.request('/platform-users/'+platformId(userId)+'/account/link','POST',{username:loginUsername(username)}),platformId(userId));
+  if(result.status!=='enabled'||result.unbound_at!==null)throw invalid();
+  return this.changed(result);
+ }
  async setUserStatus(id:string,value:HumanUser['status']):Promise<HumanUser>{const result=human(await this.request('/platform-users/'+platformId(id),'PATCH',{status:status(value,['enabled','disabled'])}));if(result.id!==id||result.status!==value)throw invalid();return this.changed(result);}
  async providers(window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<IdentityProvider>>{return page(await this.request('/identity-providers'+directoryQuery(window)),window,provider);}
  async bindings(userId:string,window:DirectoryWindow=initialDirectoryWindow):Promise<DirectoryPage<HumanIdentityBinding>>{return page(await this.request('/platform-users/'+platformId(userId)+'/identity-bindings'+directoryQuery(window)),window,value=>binding(value,userId));}
