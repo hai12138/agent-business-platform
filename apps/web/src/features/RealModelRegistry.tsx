@@ -7,7 +7,7 @@ import {platform} from '../data/service';
 import {credentialTargetAllows} from '../data/model-credentials';
 import {readModelConnectionStatuses,type ModelConnectionStatus} from '../data/model-connection-status';
 import {Alert,Button,Card,Disclosure,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Textarea} from '../ui/components';
-import {Link,navigate,useLocation} from '../ui/router';
+import {navigate,useLocation} from '../ui/router';
 import {ModelRegistryView} from './ModelRegistryView';
 import {ModelEnableAction} from './ModelEnableAction';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
@@ -17,7 +17,6 @@ import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,i
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
-export function ModelSettingsNavigation({policy=false}:{policy?:boolean}){return <nav className="security-module-tabs" aria-label="模型设置"><Link className={!policy?'active':''} href="/settings/models">模型配置</Link><Link className={policy?'active':''} href="/settings/model-policy">平台模型策略</Link><Link href="/settings/policy">策略与授权</Link><Link href="/settings/models?view=gateway">网关状态</Link></nav>;}
 export function RealModelRegistry({id}:{id?:string}){
   const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
   return <RegistrySession key={generation} id={id} generation={generation}/>;
@@ -104,7 +103,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   };
   const editorFooter=<><Button variant="secondary" disabled={busy} onClick={()=>setModal('')}>取消</Button><Button busy={busy} onClick={()=>void save()}>{modal==='disable'?'确认停用':'保存配置'}</Button></>;
   const unavailable=()=>setNotice('真实模型验证和网关接入尚未启用；本页只保存配置。');
-  return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型与连接配置。" actions={<Button onClick={()=>open()}>新增模型</Button>}/><ModelSettingsNavigation/>
+  return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型与连接配置。" actions={<Button onClick={()=>open()}>新增模型</Button>}/>
     {notice&&<Alert>{modelError(notice)}</Alert>}
     {!gateway&&!selected&&!state.loading&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
     {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}

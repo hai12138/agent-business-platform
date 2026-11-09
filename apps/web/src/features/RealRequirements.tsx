@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
 import { realRequirements, requirementReadFailure, REQUIREMENT_WINDOW_SIZE, type RealKnowledgeRequirement, type RealRequirementsWindow } from '../data/real-requirements';
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, PageHeader, Select, Skeleton, Table } from '../ui/components';
@@ -24,7 +24,7 @@ export function requirementStateLabel(row: RealKnowledgeRequirement) {
 }
 
 export interface RealRequirementsViewProps {
-  data?: RealRequirementsWindow; loading: boolean; error?: string; tabs?: ReactNode;
+  data?: RealRequirementsWindow; loading: boolean; error?: string;
   query: string; unmet: boolean; selectedId: string; sourceBusinessId: string; offset: number; binding: boolean;
   onQuery(value: string): void; onUnmet(value: boolean): void; onSource(value: string): void;
   onSelect(value: string): void; onOffset(value: number): void; onReload(): void;
@@ -32,7 +32,7 @@ export interface RealRequirementsViewProps {
 
 /** Same formal requirements region, backed only by authorized parent Business facts. */
 export function RealRequirementsView(props: RealRequirementsViewProps) {
-  const { data, loading, error, tabs, query, unmet, selectedId, sourceBusinessId, offset, binding, onQuery, onUnmet, onSource, onSelect, onOffset, onReload } = props;
+  const { data, loading, error, query, unmet, selectedId, sourceBusinessId, offset, binding, onQuery, onUnmet, onSource, onSelect, onOffset, onReload } = props;
   const sources = data?.businesses ?? [];
   const rows = sources.flatMap(source => source.status === 'ok' ? source.requirements : []);
   const failures = sources.filter(source => source.status !== 'ok');
@@ -48,7 +48,6 @@ export function RealRequirementsView(props: RealRequirementsViewProps) {
       <Button variant="secondary" disabled title="当前真实页面提供业务范围内的读取；匹配和绑定需在所属业务中核实。">批量匹配</Button>
       <Button disabled={busy} onClick={() => onUnmet(!unmet)}>{unmet ? '查看全部' : '查看未满足'}</Button>
     </>}/>
-    {tabs}
     <div className="resource-layout"><div className="stack">
       <Alert title="当前授权来源窗口">{sourceBusinessId ? '已定位一个来源业务。' : `正在查看来源行偏移 ${Number.isSafeInteger(offset) ? offset : '无效'} 的 ${REQUIREMENT_WINDOW_SIZE} 行窗口。`}窗口经过权限过滤，可能为空或不足 {REQUIREMENT_WINDOW_SIZE} 项，仅含当前读取范围。</Alert>
       <div className="metrics four-metrics requirement-metrics">{metrics.map(([label, value]) => <Card key={label}><small>{label}</small><p className="metric-value">{busy || failures.length > 0 && !hasSuccessfulSource ? '—' : value}</p></Card>)}</div>
@@ -96,7 +95,7 @@ export function RealRequirementsView(props: RealRequirementsViewProps) {
   </>;
 }
 
-export function RealRequirements({ tabs, id }: { tabs?: ReactNode; id?: string }) {
+export function RealRequirements({ id }: { id?: string }) {
   const location = useLocation(), route = requirementsLocation(location, id);
   const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
   const [query, setQuery] = useState(''), [unmet, setUnmet] = useState(false), [reload, setReload] = useState(0);
@@ -115,7 +114,7 @@ export function RealRequirements({ tabs, id }: { tabs?: ReactNode; id?: string }
   const current = result.key === key ? result : undefined;
   function changeSource(businessId: string) { navigate('/resources/requirements' + (businessId ? '?business=' + encodeURIComponent(businessId) : '')); }
   function changeOffset(offset: number) { navigate('/resources/requirements?offset=' + offset); }
-  return <RealRequirementsView data={current?.data} error={current?.error} loading={!current} tabs={tabs} query={query} unmet={unmet}
+  return <RealRequirementsView data={current?.data} error={current?.error} loading={!current} query={query} unmet={unmet}
     selectedId={selection.location === location ? selection.id : route.selectedId} sourceBusinessId={route.businessId ?? ''} offset={route.offset} binding={route.binding}
     onQuery={setQuery} onUnmet={setUnmet} onSource={changeSource} onSelect={value => setSelection({ location, id: value })} onOffset={changeOffset} onReload={() => setReload(value => value + 1)}/>;
 }

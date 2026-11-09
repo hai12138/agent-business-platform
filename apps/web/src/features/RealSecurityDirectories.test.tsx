@@ -6,7 +6,7 @@ import type {AccountLabel} from '../data/account-labels';
 import {DataError,HttpResponseError} from '../data/contracts';
 import {securityDirectory,type Organization} from '../data/security-directory';
 import {securityMetadata} from '../data/security-metadata';
-import {Button,Checkbox,Input,Modal,Select,Status,Table} from '../ui/components';
+import {Button,Card,Checkbox,Input,Modal,PageHeader,Select,Status,Table} from '../ui/components';
 import {DirectoryPaging,HumanBindingDirectory,HumanCommandDialog,HumanDetail,HumanDirectory,OrganizationCommandDialog,OrganizationDirectory,ProviderDirectory,RealSecurityDirectories} from './RealSecurityDirectories';
 import {HumanProfilePanel,RealOrganizationMetadataEditor} from './RealSecurityMetadataEditors';
 
@@ -120,6 +120,13 @@ it('keeps stable ID search and raw status filtering while showing Chinese princi
  const first={id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time},second={...first,id:other,status:'disabled'};h.read={loading:false,data:[first,second]};const view=()=>{h.cursor=0;return HumanDirectory();};let node=view();const projection=()=>{const read=elements(view()).find(row=>typeof row.props.children==='function')!;return elements((read.props.children as (data:unknown)=>ReactNode)(h.read!.data)).find(row=>row.type===Table)!;};let table=projection();expect(table.props.rows).toEqual([first,second]);const columns=table.props.columns as {key:string;title:string;render:(row:typeof first)=>ReactNode}[];expect(columns.find(row=>row.key==='id')!.title).toBe('平台用户');expect(columns.find(row=>row.key==='kind')!.render(first)).toBe('人员');const badge=columns.find(row=>row.key==='status')!.render(first) as ReactElement<{value:string}>;expect(badge.type).toBe(Status);expect(badge.props.value).toBe('enabled');expect(renderToStaticMarkup(badge)).toContain('badge tone-green');
  (elements(node).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});table=projection();expect(table.props.rows).toEqual([second]);input(view(),0,'000001');expect(projection().props.rows).toEqual([]);input(view(),0,other);expect(projection().props.rows).toEqual([second]);node=view();expect(elements(node).find(row=>row.type===Select)!.props.value).toBe('disabled');
  click(node,'新增用户');const dialog=elements(view()).find(row=>row.type===HumanCommandDialog)!;(dialog.props.onSaved as (row:unknown)=>void)(first);node=view();const receipt=elements(node).find(row=>row.props.tone==='green')!;expect(renderToStaticMarkup(receipt)).toContain('已创建稳定平台用户');expect(renderToStaticMarkup(receipt)).toContain(' · 启用');expect(first.status).toBe('enabled');
+});
+it('titles the directory 人员 and keeps only the business-role entry in the identity card',()=>{
+ h.read={loading:false,data:[]};const node=HumanDirectory();
+ expect(elements(node).find(row=>row.type===PageHeader)!.props.title).toBe('人员');
+ const card=elements(node).find(row=>row.type===Card&&row.props.title==='角色与身份')!;
+ const html=renderToStaticMarkup(card);expect(html).toContain('管理业务角色');
+ for(const removed of ['管理平台角色','查看身份映射','查看身份源'])expect(html).not.toContain(removed);
 });
 it('shows Chinese command choices with unchanged lifecycle values and exact submit arguments',async()=>{
  const user={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time},save=vi.spyOn(securityDirectory,'setUserStatus').mockResolvedValue({...user,status:'disabled'}),onSaved=vi.fn();const view=()=>{h.cursor=0;return HumanCommandDialog({user,onClose:vi.fn(),onSaved});};let node=view();expect(elements(node).filter(row=>row.type==='option').map(row=>[row.props.value,row.props.children])).toEqual([['enabled','启用'],['disabled','停用']]);(elements(node).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});confirm(view());click(view(),'确认提交');await flush();expect(save).toHaveBeenCalledExactlyOnceWith(id,'disabled');expect(onSaved).toHaveBeenCalledExactlyOnceWith({...user,status:'disabled'});

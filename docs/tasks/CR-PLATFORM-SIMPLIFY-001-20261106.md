@@ -52,4 +52,11 @@ Platform User、绑定及安装管理员权限；可在平台内修改密码；�
 
 ## 执行记录
 
-- 步骤 1 入口收敛：进行中。
+- 步骤 1 入口收敛：**PASS_WITH_LIMITATIONS，人工视觉待确认。** `navigation.ts` 成为两级入口唯一来源，
+  新增 `ui/AreaTabs.tsx` 由 AppShell 统一渲染；删除各页面自带的重复 Tab（组织与安全、资源中心、发布、
+  运行、系统设置、治理页及对应 mock 页面），`ResourceTabs`/`SecurityNavigation` 移除。人员页标题改为
+  “人员”，“角色与身份”卡片只保留“管理业务角色”。隐藏入口的路由保持可直接访问。业务/智能体详情 Tab 未改。
+  新增 AreaTabs 9 项测试；相关 28 个测试文件 376/377 通过，唯一失败为既有 `zh-cn-regression`
+  （`IntegrationWorkspace`/`SourceEgressDialog` 中 “TEST …” 文案，HEAD 已存在，未改）；
+  顺带修正 `App.real-capabilities` 中 2 项与现有路由分派不符的既有断言。tsc、ESLint、build 通过。
+  21 个更新、1 个新增、2 个删除文件已热加载到当前 Web（备份与 `web-sync.json` 在本机证据目录）。

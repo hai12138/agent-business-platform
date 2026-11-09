@@ -1,4 +1,3 @@
-import type {ReactNode} from 'react';
 import { Alert, Card, PageHeader } from '../ui/components';
 import { Link } from '../ui/router';
 
@@ -13,6 +12,6 @@ export function realCapabilityState(location:string,modes:Modes):CapabilityState
  if(path==='/testing/regression'||path==='/testing'&&!modes.runtime&&!(modes.agents&&query.has('agent')))return state('调试与测试','通用回归测试尚未开放。已接入的业务或智能体测试请通过对应入口查看。',[{href:'/testing',label:'业务测试环境验证'},{href:'/agents',label:'智能体中心'}]);
  return null;
 }
-export function RealCapabilityState({state,tabs}:{state:CapabilityState;tabs?:ReactNode}){
- return <><PageHeader title={state.title}/>{tabs}<Card title="当前能力状态"><Alert tone="amber">{state.detail}</Alert>{state.query!==undefined&&<p>搜索词：{state.query||'未输入'}</p>}<div className="actions">{state.links.map(link=><Link key={link.href} href={link.href} className="button button-secondary">{link.label}</Link>)}</div></Card></>;
+export function RealCapabilityState({state}:{state:CapabilityState}){
+ return <><PageHeader title={state.title}/><Card title="当前能力状态"><Alert tone="amber">{state.detail}</Alert>{state.query!==undefined&&<p>搜索词：{state.query||'未输入'}</p>}<div className="actions">{state.links.map(link=><Link key={link.href} href={link.href} className="button button-secondary">{link.label}</Link>)}</div></Card></>;
 }

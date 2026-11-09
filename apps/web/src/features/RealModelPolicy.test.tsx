@@ -14,7 +14,6 @@ vi.mock('react',async original=>{
  },useSyncExternalStore:(...args:Parameters<typeof actual.useSyncExternalStore>)=>h.capture?args[1]():actual.useSyncExternalStore(...args)};
 });
 vi.mock('./RuntimeInteraction',()=>({useRuntimeRead:()=>({data:h.reads[h.readCursor++],loading:false,error:'',reload:vi.fn()})}));
-vi.mock('./RealModelRegistry',()=>({ModelSettingsNavigation:()=>null}));
 vi.mock('./BusinessAgentShared',()=>({AgentTabs:()=>null}));
 function view(agentId?:string){h.capture=true;h.cursor=0;h.readCursor=0;try{const outer=RealModelPolicy({agentId});return (outer.type as (props:typeof outer.props)=>ReactElement)(outer.props);}finally{h.capture=false;}}
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...['children','actions'].flatMap(key=>elements(child.props[key] as ReactNode))]:[]);}

@@ -187,6 +187,8 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .tabs { gap: var(--space-5); margin-bottom: var(--section-gap); scrollbar-width: none; }
 .tabs button, .tabs > a { padding: 10px 2px; font-size: var(--text-body); line-height: var(--line-label); }
 .tabs button:focus-visible { outline-offset: -3px; border-radius: 5px; }
+.area-tabs-sub { margin-top: -8px; }
+.area-tabs .tabs:not(:has([aria-selected=true])) .tab-indicator { display: none; }
 .alert { padding: 12px 14px; font-size: var(--text-body); }
 .alert strong { font-size: var(--text-label); font-weight: var(--weight-medium); line-height: var(--line-label); }
 .empty { padding: 32px 16px; }

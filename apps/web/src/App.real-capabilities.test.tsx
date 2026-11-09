@@ -12,6 +12,7 @@ import {Models,ModelPolicy} from './features/System';
 import {ResourceCatalog,ResourceDetail} from './features/Resources';
 import {Roles} from './features/SecurityActions';
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
+import {RealResourceGovernance} from './features/RealResourceGovernance';
 const h=vi.hoisted(()=>({location:'/testing/regression',runtime:true}));
 vi.mock('./data/oidc',async original=>({...await original<typeof import('./data/oidc')>(),realAccessEnabled:true}));
 vi.mock('./ui/router',async original=>({...await original<typeof import('./ui/router')>(),useLocation:()=>h.location}));
@@ -19,8 +20,11 @@ vi.mock('./ui/session',()=>({usePreviewActorId:()=>''}));
 vi.mock('./data/runtime-client',async original=>({...await original<typeof import('./data/runtime-client')>(),realRuntimeEnabled:()=>h.runtime}));
 function content(){const entry=App().props.children as ReactElement;const routes=(entry.type as ()=>ReactElement)();return (routes.props as {children:ReactElement}).children;}
 beforeEach(()=>{h.runtime=true;});
-it.each(['/testing/regression','/settings/policy','/search?q=a'])('routes %s to a visible status before legacy component mount',path=>{
+it.each(['/testing/regression'])('routes %s to a visible status before legacy component mount',path=>{
  h.location=path;expect(content().type).toBe(RealCapabilityState);
+});
+it.each([['/settings/policy','policies',undefined],['/search?q=a','search',undefined],['/resources/assets','assets',undefined],['/resources/assets/asset-id','assets','asset-id'],['/resources/dependencies','dependencies',undefined]] as const)('mounts the real resource governance at %s',(path,mode,id)=>{
+ h.location=path;const node=content();expect(node.type).toBe(RealResourceGovernance);expect(node.props).toMatchObject({mode,...(id?{id}:{})});
 });
 it.each([
  ['/security/users','users',undefined],['/security/users/human-id','user','human-id'],

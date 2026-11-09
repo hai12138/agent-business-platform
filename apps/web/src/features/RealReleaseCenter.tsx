@@ -4,12 +4,11 @@ import { agentWriteUncertain } from '../data/agent-runtime-test';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { platform } from '../data/service';
 import { checkLabels, releaseErrorMessage, ReleaseCenterClient, ReleaseJournal, requestHash, type Candidate, type Channel, type ChannelConfig, type ChannelKind, type Check, type Deployment, type Environment, type Operation, type Page, type Pending, type Preflight, type Receipt, type Source, type TestPage } from '../data/release-center';
-import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Textarea } from '../ui/components';
-import { Link, navigate } from '../ui/router';
+import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Textarea } from '../ui/components';
+import { Link } from '../ui/router';
 import './release-overview.css';
 import './release-center.css';
 
-const tabs = [{ id: 'overview', label: '发布概览' }, { id: 'versions', label: '版本对比' }, { id: 'channels', label: '渠道配置' }];
 const labels: Record<Operation, string> = { capture: '准备发布候选', preflight: '运行发布预检', promote: '发布版本', pause: '暂停版本', resume: '恢复版本', disable: '停用版本', rollback: '回滚渠道入口', channel_create: '新增渠道', channel_update: '保存渠道', channel_verify: '验证渠道', channel_bind: '绑定发布版本' };
 const channelNames: Record<ChannelKind, string> = { web: 'Web', h5: 'H5', wecom: '企业微信', feishu: '飞书', api: 'API' };
 const stateNames = { enabled: '测试环境已启用', disabled: '已停用', stale: '配置待重验', unavailable: '待启用', active: '可用', paused: '已暂停' };
@@ -75,7 +74,6 @@ function ReleaseSession({ view }: { view: string }) {
   const left = sources.find(x => x.id === compare[0])?.source, right = sources.find(x => x.id === compare[1])?.source;
   return <div className="formal-workspace release-center">
     <PageHeader title="发布与运行" actions={<><Select aria-label="发布环境" value={environment} onChange={e => { setEnvironment(e.target.value as Environment); setPageOffsets({ candidate: 0, deployment: 0, channel: 0 }); setSelected(''); setSelectedChannel(''); }}><option value="TEST">测试环境</option><option value="PROD">生产环境</option></Select><Button variant="secondary" busy={loading} onClick={refresh}>刷新</Button></>} />
-    <Tabs tabs={tabs} value={view} onChange={id => navigate(id === 'overview' ? '/releases' : '/releases/' + id)} />
     {locked && <Alert tone="red">{locked}</Alert>}
     {pending && <Alert tone="amber" title={labels[pending.operation] + (busy ? ' · 处理中' : ' · 待核实')}><p>请求 {short(pending.key)}</p>{!busy && <Button variant="secondary" onClick={() => void recover()}>核实原请求</Button>}</Alert>}
     {notice && <Alert tone="amber">{notice}</Alert>}

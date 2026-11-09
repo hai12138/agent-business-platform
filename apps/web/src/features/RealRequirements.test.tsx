@@ -37,13 +37,13 @@ function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   return Children.toArray(node).flatMap(child => isValidElement<Record<string, unknown>>(child) ? [child, ...elements(child.props.children as ReactNode)] : []);
 }
 function render(overrides: Partial<RealRequirementsViewProps> = {}) { return renderToStaticMarkup(<RealRequirementsView {...props(overrides)}/>); }
-function component() { h.cursor = 0; h.effects = []; return RealRequirements({ tabs: <nav>真实资源导航</nav> }); }
+function component() { h.cursor = 0; h.effects = []; return RealRequirements({}); }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 beforeEach(() => { h.slots = []; h.cursor = 0; h.effects = []; h.generation = 1; h.location = '/resources/requirements'; vi.clearAllMocks(); });
 
-it('preserves the requirements structure, passed tabs, current-window metrics and provenance', () => {
-  const html = render({ tabs: <nav>资源导航</nav> });
-  for (const text of ['知识需求', '资源导航', 'resource-layout', 'requirement-metrics', '当前窗口需求', '来源业务', '审核节点', '修订 3', '需求本身已确认', '缺少依赖', '本页不支持知识验证与批量绑定']) expect(html).toContain(text);
+it('preserves the requirements structure, current-window metrics and provenance', () => {
+  const html = render();
+  for (const text of ['知识需求', 'resource-layout', 'requirement-metrics', '当前窗口需求', '来源业务', '审核节点', '修订 3', '需求本身已确认', '缺少依赖', '本页不支持知识验证与批量绑定']) expect(html).toContain(text);
   expect(html).toContain('/businesses/' + businessId + '/designer');
   expect(html).not.toContain('Mock/Hybrid'); expect(html).not.toContain('新增知识需求');
   expect(html).not.toContain('已满足（当前核验）');

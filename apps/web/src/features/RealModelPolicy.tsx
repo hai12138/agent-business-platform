@@ -10,7 +10,6 @@ import {modelDisplay,modelError} from '../data/model-display';
 import {Alert,Button,Card,ErrorState,Field,Input,PageHeader,Select,Skeleton,Textarea} from '../ui/components';
 import {Link} from '../ui/router';
 import {AgentTabs} from './BusinessAgentShared';
-import {ModelSettingsNavigation} from './RealModelRegistry';
 import {useRuntimeRead} from './RuntimeInteraction';
 
 const client=new ModelGovernanceClient(platform.http),agents=new AgentAssemblyClient(platform.http);
@@ -52,7 +51,7 @@ function PolicySession({agentId,generation}:{agentId?:string;generation:number})
   if(state.error)return <ErrorState message={modelError(state.error)} onRetry={state.reload}/>;
   const data=state.data;if(!data)return null;
   return <><PageHeader title={agentId?(data.agent?.configuration.name??'智能体')+' · 模型策略':'平台模型策略'} description="管理模型策略草稿。" actions={<><Button variant="secondary" onClick={()=>{setDraft(undefined);setBase(undefined);setReason('');setError('');state.reload();}}>刷新</Button><Button busy={busy} disabled={!reason.trim()||limitIssues.length>0} onClick={()=>void save()}>{agentId?'保存策略':'保存平台策略'}</Button></>}/>
-    {agentId?<AgentTabs id={agentId} view="model-policy"/>:<ModelSettingsNavigation policy/>}
+    {agentId&&<AgentTabs id={agentId} view="model-policy"/>}
     <Alert>保存后明确绑定到智能体草稿；已发布版本保留原引用。</Alert>{notice&&<Alert>{modelError(notice)}</Alert>}{error&&<Alert tone="red">{modelError(error)}；输入保持不变，请核对当前修订后再提交。</Alert>}
     <div className="detail-layout"><div className="stack"><Card title={agentId?'智能体模型路由':'平台任务模型'}>
       <div className="grid-2"><Field label="资源池"><Select disabled={!!agentId||!!draft} value={pool} onChange={e=>{setPool(e.target.value as PolicyConfiguration['pool']);setDraft(undefined);setBase(undefined);setError('');}}><option value="platform_ai">{modelDisplay('platform_ai')}</option><option value="agent_runtime">{modelDisplay('agent_runtime')}</option></Select></Field><Field label="运行环境"><Select disabled={!!draft} value={environment} onChange={e=>{setEnvironment(e.target.value as 'TEST'|'PROD');setError('');}}><option value="TEST">{modelDisplay('TEST')}</option><option value="PROD">{modelDisplay('PROD')}</option></Select></Field></div>
