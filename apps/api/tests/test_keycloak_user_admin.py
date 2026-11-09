@@ -20,11 +20,24 @@ SECRET = "synthetic-client-secret"
 PASSWORD = "synthetic-password-123"
 
 
+class FakeHeaders:
+    def __init__(self, values):
+        self._values = {key.lower(): value for key, value in values.items()}
+
+    def get_content_type(self):
+        return self._values.get("content-type", "text/plain")
+
+
 class FakeResponse:
-    def __init__(self, status=200, payload=None, content_type="application/json", raw=None):
+    def __init__(
+        self, status=200, payload=None, content_type="application/json", raw=None, headers=None
+    ):
         self.status = status
         self._raw = raw if raw is not None else json.dumps(payload).encode()
-        self.headers = type("H", (), {"get_content_type": lambda s: content_type})()
+        values = dict(headers or {})
+        if content_type is not None:
+            values["content-type"] = content_type
+        self.headers = FakeHeaders(values)
 
     def read(self, limit=-1):
         return self._raw[:limit] if limit >= 0 else self._raw
@@ -199,6 +212,75 @@ def test_bad_json_and_oversized_body_unavailable():
         instance.find_by_username("person1")
     instance, opener = admin()
     opener.routes[("GET", "/users?")] = FakeResponse(raw=b"x" * (256 * 1024 + 1))
+    with pytest.raises(IdentityAdminUnavailableError):
+        instance.find_by_username("person1")
+
+
+def test_create_user_accepts_realm_201_without_body():
+    """Real Keycloak answers POST /users with 201 + Location + empty body, no JSON type."""
+    instance, opener = admin()
+    opener.routes[("POST", "/users")] = FakeResponse(
+        status=201,
+        raw=b"",
+        content_type=None,
+        headers={
+            "location": ISSUER + "/admin/realms/test/users/0de09f2d-9522-4241-a800-2cdefc2c17ce",
+            "content-length": "0",
+        },
+    )
+    opener.routes[("GET", "/users?")] = FakeResponse(
+        payload=[user_row(attributes={"platform_managed": ["true"], "team": ["a"]})]
+    )
+    subject = instance.create_user(
+        "person1", SecretStr(PASSWORD), {"platform_managed": ["true"], "team": ["a"]}
+    )
+    assert subject == "subject-1"
+    assert "/users" in opener.requests[-2].full_url
+
+
+def test_admin_port_post_201_empty_body_accepted():
+    """DefaultAdminInitializer's POST .../users (expected=201) tolerates the empty 201."""
+    instance, opener = admin()
+    opener.routes[("POST", "/users")] = FakeResponse(
+        status=201,
+        raw=b"",
+        content_type=None,
+        headers={"location": ISSUER + "/admin/realms/test/users/abc", "content-length": "0"},
+    )
+    result = instance.request(
+        "POST",
+        "/realms/test/admin/realms/test/users",
+        {"username": "admin"},
+        expected=201,
+    )
+    assert result is None
+
+
+def test_empty_body_responses_accepted_without_content_type():
+    instance, opener = admin()
+    opener.routes[("GET", "/users/subject-1")] = FakeResponse(
+        status=200, raw=b"", content_type=None, headers={"content-length": "0"}
+    )
+    assert (
+        instance.request("GET", "/realms/test/admin/realms/test/users/subject-1") is None
+    )
+    opener.routes[("PUT", "/reset-password")] = FakeResponse(
+        status=204, raw=b"", content_type=None
+    )
+    instance.reset_password("subject-1", SecretStr(PASSWORD))
+
+
+def test_nonempty_non_json_body_still_rejected():
+    instance, opener = admin()
+    opener.routes[("POST", "/users")] = FakeResponse(
+        status=201, raw=b"<html>created</html>", content_type="text/html"
+    )
+    with pytest.raises(IdentityAdminUnavailableError):
+        instance.create_user("person1", SecretStr(PASSWORD), {})
+    instance, opener = admin()
+    opener.routes[("GET", "/users?")] = FakeResponse(
+        raw=b"<html>no</html>", content_type="text/html"
+    )
     with pytest.raises(IdentityAdminUnavailableError):
         instance.find_by_username("person1")
 

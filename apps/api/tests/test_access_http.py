@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from starlette.types import ASGIApp, Message, Scope
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from test_access_postgres import DSN
 from test_access_postgres import database as database
 
@@ -23,7 +23,11 @@ from agent_platform_api.authorization.domain import (
     PermissionDomain,
     PermissionPolicy,
 )
-from agent_platform_api.authorization.http import AccessMiddleware
+from agent_platform_api.authorization.http import (
+    AccessMiddleware,
+    _account_path,
+    _identity_admin_unavailable,
+)
 from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.identity.service import IdentityService
@@ -149,6 +153,79 @@ async def _access_request(
         if item["type"] == "http.response.body"
     )
     return cast(int, start["status"]), None if not encoded else json.loads(encoded)
+
+
+def _canned_app(status: int, body: bytes) -> ASGIApp:
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    return app
+
+
+def raw_access_request(
+    app: ASGIApp,
+    method: str,
+    path: str,
+    payload: Mapping[str, object] | None = None,
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+    return asyncio.run(_raw_access_request(app, method, path, payload, headers))
+
+
+async def _raw_access_request(
+    app: ASGIApp,
+    method: str,
+    path: str,
+    payload: Mapping[str, object] | None,
+    headers: list[tuple[bytes, bytes]] | None,
+) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+    body = b"" if payload is None else json.dumps(payload).encode("utf-8")
+    incoming: list[Message] = [{"type": "http.request", "body": body, "more_body": False}]
+    outgoing: list[Message] = []
+
+    async def receive() -> Message:
+        return incoming.pop(0) if incoming else {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        outgoing.append(message)
+
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"test"),
+            (b"content-type", b"application/json"),
+            *(headers or []),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("test", 80),
+    }
+    await app(scope, receive, send)
+    start = next(item for item in outgoing if item["type"] == "http.response.start")
+    encoded = b"".join(
+        cast(bytes, item.get("body", b""))
+        for item in outgoing
+        if item["type"] == "http.response.body"
+    )
+    return (
+        cast(int, start["status"]),
+        cast(list[tuple[bytes, bytes]], start.get("headers", [])),
+        encoded,
+    )
 
 
 def test_unconfigured_protected_http_fails_closed_but_documentation_remains_public() -> None:
@@ -696,3 +773,92 @@ def test_malformed_and_cross_organization_target_selectors_fail_closed(
         )[0]
         == 403
     )
+
+
+@pg
+def test_account_identity_admin_unavailable_passes_through(secured: SecuredHttp) -> None:
+    user_id = str(secured.admin_id)
+    cases = [
+        ("POST", "/v1/people", {}),
+        ("GET", f"/v1/platform-users/{user_id}/account", None),
+        ("PUT", f"/v1/platform-users/{user_id}/account/password", {"password": "x"}),
+        ("PUT", f"/v1/platform-users/{user_id}/account/status", {"enabled": False}),
+        ("POST", f"/v1/platform-users/{user_id}/account/link", {"username": "x"}),
+    ]
+    for method, path, payload in cases:
+        app = AccessMiddleware(
+            _canned_app(503, b'{"code":"identity_admin_unavailable"}'), secured.access
+        )
+        status, headers, body = raw_access_request(
+            app, method, path, payload, bearer("admin-token")
+        )
+        assert status == 503
+        assert json.loads(body) == {"code": "identity_admin_unavailable"}
+        assert b"detail" not in body
+        header_map = {key.lower(): value for key, value in headers}
+        assert header_map.get(b"cache-control") == b"no-store"
+        assert header_map.get(b"pragma") == b"no-cache"
+
+
+@pg
+@pytest.mark.parametrize(
+    "status,payload",
+    [
+        (503, b'{"code":"other_unavailable"}'),
+        (503, b'{"code":"identity_admin_unavailable","detail":"leak"}'),
+        (503, b"not-json"),
+        (500, b'{"code":"identity_admin_unavailable"}'),
+        (502, b'{"code":"identity_admin_unavailable"}'),
+    ],
+)
+def test_account_other_5xx_still_rewritten(
+    secured: SecuredHttp, status: int, payload: bytes
+) -> None:
+    app = AccessMiddleware(_canned_app(status, payload), secured.access)
+    result, body = access_request(app, "POST", "/v1/people", {}, bearer("admin-token"))
+    assert result == 503
+    assert body == {"code": "access_unavailable"}
+
+
+@pg
+def test_non_account_identity_admin_unavailable_still_rewritten(
+    secured: SecuredHttp,
+) -> None:
+    app = AccessMiddleware(
+        _canned_app(503, b'{"code":"identity_admin_unavailable"}'), secured.access
+    )
+    result, body = access_request(
+        app, "GET", "/v1/platform-roles", None, bearer("admin-token")
+    )
+    assert result == 503
+    assert isinstance(body, dict) and body.get("code") == "access_unavailable"
+
+
+def test_identity_admin_unavailable_passthrough_predicate() -> None:
+    user = "00000000-0000-0000-0000-000000000000"
+    for path in (
+        "/v1/people",
+        f"/v1/platform-users/{user}/account",
+        f"/v1/platform-users/{user}/account/password",
+        f"/v1/platform-users/{user}/account/status",
+        f"/v1/platform-users/{user}/account/link",
+    ):
+        assert _account_path(path)
+    for path in (
+        "/v1/platform-roles",
+        "/v1/platform-users",
+        f"/v1/platform-users/{user}",
+        f"/v1/platform-users/{user}/account/extra",
+        f"/v1/platform-users/{user}/accounts",
+    ):
+        assert not _account_path(path)
+    body = b'{"code":"identity_admin_unavailable"}'
+    assert _identity_admin_unavailable("/v1/people", 503, body)
+    assert _identity_admin_unavailable(f"/v1/platform-users/{user}/account/status", 503, body)
+    assert not _identity_admin_unavailable("/v1/platform-roles", 503, body)
+    assert not _identity_admin_unavailable("/v1/people", 500, body)
+    assert not _identity_admin_unavailable(
+        "/v1/people", 503, b'{"code":"identity_admin_unavailable","detail":"x"}'
+    )
+    assert not _identity_admin_unavailable("/v1/people", 503, b"not-json")
+    assert not _identity_admin_unavailable("/v1/people", 503, b"")

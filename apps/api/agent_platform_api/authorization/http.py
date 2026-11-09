@@ -57,6 +57,17 @@ def _credential_path(path: str) -> bool:
     )
 
 
+def _account_path(path: str) -> bool:
+    return (
+        path == "/v1/people"
+        or re.fullmatch(
+            r"/v1/platform-users/[^/]+/account(?:/(?:password|status|link))?",
+            path,
+        )
+        is not None
+    )
+
+
 def _credential_route(method: str, path: str) -> bool:
     root = r"/v1/model-registry/[^/]+"
     return (
@@ -265,7 +276,7 @@ class AccessMiddleware:
                 await self.app(scope, receive, send)
 
             await _complete(asyncio.create_task(invoke(), context=context))
-            status, _ = _response(messages)
+            status, response_body = _response(messages)
             if status >= 400:
                 if admission is None and route.operation is not None:
                     admission = await _thread_call(
@@ -286,29 +297,54 @@ class AccessMiddleware:
                     )
                 )
                 if status >= 500:
-                    response = JSONResponse(
-                        {
-                            "code": "access_unavailable",
-                            **(
-                                {} if (_credential_path(_application_path(scope))
-                                       or is_account_label_path(_application_path(scope)))
-                                else {"detail": "Protected access is unavailable."}
-                            ),
-                        },
-                        status_code=503,
-                    )
-                    messages = [
-                        {
-                            "type": "http.response.start",
-                            "status": 503,
-                            "headers": response.raw_headers,
-                        },
-                        {
-                            "type": "http.response.body",
-                            "body": response.body,
-                            "more_body": False,
-                        },
-                    ]
+                    if _identity_admin_unavailable(
+                        _application_path(scope), status, response_body
+                    ):
+                        response = JSONResponse(
+                            {"code": "identity_admin_unavailable"}, status_code=503
+                        )
+                        messages = [
+                            {
+                                "type": "http.response.start",
+                                "status": 503,
+                                "headers": [
+                                    (key, value)
+                                    for key, value in response.raw_headers
+                                    if key.lower()
+                                    not in (b"cache-control", b"pragma")
+                                ]
+                                + _PRIVATE_HEADERS,
+                            },
+                            {
+                                "type": "http.response.body",
+                                "body": response.body,
+                                "more_body": False,
+                            },
+                        ]
+                    else:
+                        response = JSONResponse(
+                            {
+                                "code": "access_unavailable",
+                                **(
+                                    {} if (_credential_path(_application_path(scope))
+                                           or is_account_label_path(_application_path(scope)))
+                                    else {"detail": "Protected access is unavailable."}
+                                ),
+                            },
+                            status_code=503,
+                        )
+                        messages = [
+                            {
+                                "type": "http.response.start",
+                                "status": 503,
+                                "headers": response.raw_headers,
+                            },
+                            {
+                                "type": "http.response.body",
+                                "body": response.body,
+                                "more_body": False,
+                            },
+                        ]
                 raise _RejectedResponse(messages, failed)
             if route.list_filter is not None:
                 messages = await _thread_call(
@@ -420,6 +456,16 @@ async def _body(receive: Receive, limit: int = _REQUEST_LIMIT) -> bytes:
         result.extend(chunk)
         if not message.get("more_body", False):
             return bytes(result)
+
+
+def _identity_admin_unavailable(path: str, status: int, body: bytes) -> bool:
+    if status != 503 or not _account_path(path):
+        return False
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(payload, dict) and payload == {"code": "identity_admin_unavailable"}
 
 
 def _response(messages: list[Message]) -> tuple[int, bytes]:

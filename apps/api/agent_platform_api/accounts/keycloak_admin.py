@@ -351,13 +351,12 @@ class KeycloakUserAdmin:
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
                 status = response.status
-                content_type = response.headers.get_content_type()
-                if status == 204 or status == 205:
-                    return status, None
-                if content_type != "application/json":
-                    raise IdentityAdminUnavailableError("identity_admin_response")
                 encoded = response.read(_MAX_BODY + 1)
                 if len(encoded) > _MAX_BODY:
+                    raise IdentityAdminUnavailableError("identity_admin_response")
+                if status == 204 or status == 205 or not encoded:
+                    return status, None
+                if response.headers.get_content_type() != "application/json":
                     raise IdentityAdminUnavailableError("identity_admin_response")
                 return status, encoded
         except HTTPError as error:
