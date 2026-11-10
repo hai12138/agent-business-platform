@@ -5,6 +5,7 @@
 .formal-overview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
 .formal-overview > .card { min-height:560px; display:flex; flex-direction:column; gap:24px; }
 .formal-overview > .card > .button:last-child { margin-top:auto; }
+.formal-overview .overview-scroll { max-height:420px; overflow-y:auto; padding-right:6px; }
 .formal-list-layout { display:grid; grid-template-columns:minmax(0,3fr) minmax(240px,1fr); gap:16px; }
 .formal-list-layout .table-scroll td { padding-block:22px; }
 .formal-agent-list { display:grid;grid-template-columns:minmax(320px,1fr) minmax(500px,1.1fr);gap:16px; }
