@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--provider-snapshot", type=Path)
         parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument("--model-execution-policy", type=Path)
+        parser.add_argument("--model-usage-approvals", action="store_true")
         parser.add_argument("--dsh-artifact-manifest", type=Path)
         parser.add_argument("--credential-master-key-file", type=Path)
         parser.add_argument("--model-key-reveal", action="store_true")
@@ -120,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("development_access_requires_local_state")
         if args.dsh_artifact_manifest is not None and (
             not args.local_state
-            or args.model_execution_policy is None
+            or (args.model_execution_policy is None and not args.model_usage_approvals)
             or args.connection_probe_policy is not None
             or args.provider_transport is not None
             or args.provider_snapshot is not None
@@ -150,11 +151,18 @@ def main(argv: list[str] | None = None) -> int:
         if (
             args.model_execution_policy is not None
             and args.connection_probe_policy is not None
+        ) or (
+            args.model_usage_approvals
+            and (
+                args.model_execution_policy is not None
+                or args.connection_probe_policy is not None
+            )
         ):
             raise ValueError("connection_probe_exclusive_configuration")
         if (
             args.connection_probe_policy is not None
             or args.model_execution_policy is not None
+            or args.model_usage_approvals
         ) and (
             not args.local_state
             or args.provider_transport is not None
@@ -247,7 +255,9 @@ def main(argv: list[str] | None = None) -> int:
                     else []
                 )
                 + (
-                    [
+                    ["--model-usage-approvals"]
+                    if args.model_usage_approvals
+                    else [
                         "--model-execution-policy"
                         if args.model_execution_policy is not None
                         else "--connection-probe-policy",
@@ -294,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             dsh_artifact = DshArtifactConfiguration.from_manifest(
                 args.dsh_artifact_manifest.absolute()
             )
-        if args.model_execution_policy is not None:
+        if args.model_execution_policy is not None and not args.model_usage_approvals:
             from agent_platform_api.provider_execution.configured_model_file import (
                 ModelExecutionPolicyReader,
             )
@@ -361,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.model_key_reveal
             else configured_server
         )
+        server_factory = partial(server_factory, notification_runtime_enabled=True)
         if args.development_platform_access:
             server_factory = partial(server_factory, development_platform_access=True)
         if dsh_artifact is not None:
@@ -395,6 +406,11 @@ def main(argv: list[str] | None = None) -> int:
                         "connection_probe_policy": args.connection_probe_policy.absolute()
                     }
                     if args.connection_probe_policy is not None
+                    else {}
+                ),
+                **(
+                    {"model_usage_approvals": True}
+                    if args.model_usage_approvals
                     else {}
                 ),
                 **workflow,

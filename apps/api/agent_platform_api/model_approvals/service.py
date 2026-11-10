@@ -1,0 +1,380 @@
+from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
+from typing import Any
+from urllib.parse import urlsplit
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from psycopg.types.json import Jsonb
+
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.domain import (
+    AuthorizationContext,
+    PermissionDomain,
+    ResourceFacts,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.domain import ResourceReference
+from agent_platform_api.capability.egress import EgressPolicy
+from agent_platform_api.capability.egress_application import EgressApplication
+from agent_platform_api.events.context import event_context
+from agent_platform_api.model_governance.domain import (
+    MetadataError,
+    MetadataRecord,
+    ModelConfiguration,
+)
+from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
+from agent_platform_api.persistence.model_approval_repository import (
+    PostgresModelApprovalRepository,
+)
+from agent_platform_api.persistence.model_governance_repository import (
+    PostgresModelGovernanceRepository,
+)
+from agent_platform_api.provider_execution.readiness import approval_protocol
+
+from .domain import (
+    ApprovalError,
+    ApprovalStatus,
+    ModelApprovalItem,
+    RevokeModelApproval,
+    SaveModelApproval,
+)
+
+MAX_APPROVAL_DAYS = 365
+
+
+def _resolve_addresses(host: str, port: int, *, local: bool) -> tuple[str, ...]:
+    import socket
+
+    try:
+        answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return ()
+    found = set()
+    for row in answers:
+        try:
+            address = ip_address(row[4][0])
+        except ValueError:
+            continue
+        if address.is_multicast:
+            continue
+        if (address.is_loopback if local else address.is_global):
+            found.add(str(address))
+    return tuple(sorted(found))
+
+
+def _endpoint_parts(endpoint: str) -> tuple[str, str, int] | None:
+    try:
+        parts = urlsplit(endpoint)
+    except ValueError:
+        return None
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        return None
+    if parts.username is not None or parts.password is not None:
+        return None
+    if parts.query or parts.fragment:
+        return None
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return None
+    return parts.scheme, parts.hostname, port
+
+
+class ModelApprovalService:
+    """Human-approved provider usage; no provider call is made here."""
+
+    def __init__(
+        self,
+        repository: PostgresModelApprovalRepository,
+        governance: PostgresModelGovernanceRepository,
+        access: AccessApplication,
+        egress: PostgresEgressRepository,
+    ) -> None:
+        self.repository, self.governance, self.access = repository, governance, access
+        self.egress = egress
+        self.egress_app = EgressApplication(access, egress)
+
+    def _require(
+        self,
+        subject: Subject,
+        resource: str,
+        action: str,
+        identity: UUID | None,
+        trace: UUID,
+    ) -> None:
+        snapshot = self.access.repository.policy_snapshot()
+        if subject.kind != SubjectKind.HUMAN or not snapshot.initialized:
+            raise AccessDeniedError()
+        decision = self.access.authorization.authorize(
+            AuthorizationContext(
+                self.access.directory.principal(subject),
+                action,
+                ResourceFacts(
+                    resource, PermissionDomain.PLATFORM, identity, environment="TEST"
+                ),
+            ),
+            snapshot.policies,
+            policy_version=snapshot.version,
+            trace_id=str(trace),
+        )
+        self.access.repository.append_audit(decision)
+        if not decision.allowed:
+            raise AccessDeniedError(decision)
+
+    def _registry(
+        self, registry_id: UUID, subject: Subject, trace: UUID
+    ) -> MetadataRecord:
+        self._require(subject, "model_registry", "read", registry_id, trace)
+        try:
+            return self.governance.get("registry", registry_id)
+        except MetadataError as error:
+            raise ApprovalError("model_approval_not_found") from error
+
+    def _resolved(self, endpoint: str) -> tuple[str, ...]:
+        parts = _endpoint_parts(endpoint)
+        if parts is None:
+            return ()
+        scheme, host, port = parts
+        local = scheme == "http"
+        return _resolve_addresses(host, port, local=local)
+
+    def _status(
+        self,
+        row: dict[str, Any] | None,
+        registry_revision: int,
+        registry_disabled: bool,
+    ) -> ApprovalStatus:
+        if row is None:
+            return "none"
+        if row["revoked"]:
+            return "revoked"
+        if registry_disabled or int(row["registry_revision"]) != registry_revision:
+            return "stale"
+        if row["valid_until"] <= datetime.now(UTC):
+            return "expired"
+        return "active"
+
+    def _item(
+        self,
+        registry_id: UUID,
+        row: dict[str, Any] | None,
+        record: MetadataRecord,
+        resolved: tuple[str, ...],
+    ) -> ModelApprovalItem:
+        revision = int(record.revision)
+        status = (
+            self._status(row, revision, bool(record.disabled))
+            if row is not None
+            else "none"
+        )
+        if row is None:
+            return ModelApprovalItem(
+                registry_id=registry_id,
+                registry_revision=revision,
+                revision=0,
+                status=status,
+                resolved_addresses=resolved,
+            )
+        return ModelApprovalItem(
+            registry_id=registry_id,
+            registry_revision=revision,
+            revision=int(row["revision"]),
+            status=status,
+            protocol=row["protocol"],
+            endpoint=row["endpoint"],
+            allowed_addresses=tuple(row["allowed_addresses"]),
+            resolved_addresses=resolved,
+            currency=row["currency"],
+            input_minor_units_per_million=int(row["input_minor_units_per_million"]),
+            output_minor_units_per_million=(
+                int(row["output_minor_units_per_million"])
+                if row["output_minor_units_per_million"] is not None
+                else None
+            ),
+            price_reference=ResourceReference.model_validate(row["price_reference"]),
+            valid_until=row["valid_until"],
+            purposes=tuple(row["purposes"]),
+            destination_id=UUID(str(row["destination_id"])),
+            approved_by=UUID(str(row["approved_by"])),
+            approved_at=row["approved_at"],
+            reason=row["reason"],
+            revoked=bool(row["revoked"]),
+        )
+
+    def get(self, registry_id: UUID, subject: Subject, trace: UUID) -> ModelApprovalItem:
+        record = self._registry(registry_id, subject, trace)
+        row = self.repository.get(registry_id)
+        endpoint = row["endpoint"] if row is not None else self._endpoint(record)
+        resolved = self._resolved(endpoint) if endpoint else ()
+        return self._item(registry_id, row, record, resolved)
+
+    def resolve(self, registry_id: UUID, subject: Subject, trace: UUID) -> tuple[str, ...]:
+        record = self._registry(registry_id, subject, trace)
+        endpoint = self._endpoint(record)
+        if endpoint is None:
+            raise ApprovalError("model_approval_protocol_unsupported")
+        resolved = self._resolved(endpoint)
+        if not resolved:
+            raise ApprovalError("model_approval_addresses_changed")
+        return resolved
+
+    def _endpoint(self, record: MetadataRecord) -> str | None:
+        config = record.configuration
+        return config.endpoint if isinstance(config, ModelConfiguration) else None
+
+    def _platform_allow(self) -> EgressPolicy:
+        policies = self.egress.policies()
+        found = tuple(
+            policy
+            for policy in policies
+            if policy.scope == "platform"
+            and policy.environment == "TEST"
+            and policy.effect == "allow"
+            and policy.enabled
+        )
+        if len(found) != 1:
+            raise ApprovalError("model_approval_egress_unavailable")
+        return found[0]
+
+    def _ensure_egress(
+        self,
+        destination: UUID,
+        subject: Subject,
+        trace: UUID,
+    ) -> None:
+        policy = self._platform_allow()
+        self._require(subject, "data_egress_policy", "update", policy.id, trace)
+        if destination in policy.destinations:
+            return
+        updated = policy.model_copy(
+            update={
+                "destinations": tuple(sorted({*policy.destinations, destination})),
+                "revision": policy.revision + 1,
+            }
+        )
+        self.egress_app.save(policy.id, updated, policy.revision)
+
+    def save(
+        self,
+        registry_id: UUID,
+        body: SaveModelApproval,
+        subject: Subject,
+        trace: UUID,
+    ) -> ModelApprovalItem:
+        expected = body.expected_revision if body.expected_revision is not None else 0
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace),
+            self.repository.transaction(),
+        ):
+            record = self._registry(registry_id, subject, trace)
+            self._require(subject, "model_registry", "update", registry_id, trace)
+            config = record.configuration
+            if record.disabled or not isinstance(config, ModelConfiguration):
+                raise ApprovalError("model_approval_unavailable")
+            protocol = approval_protocol(config)
+            if protocol is None:
+                raise ApprovalError("model_approval_protocol_unsupported")
+            now = datetime.now(UTC)
+            if body.valid_until <= now or body.valid_until > now + timedelta(
+                days=MAX_APPROVAL_DAYS
+            ):
+                raise ApprovalError("model_approval_invalid")
+            for address in body.allowed_addresses:
+                try:
+                    parsed = ip_address(address)
+                except ValueError:
+                    raise ApprovalError("model_approval_invalid") from None
+                if str(parsed) != address or parsed.is_multicast:
+                    raise ApprovalError("model_approval_invalid")
+            is_chat = config.type == "Chat"
+            if is_chat and body.output_minor_units_per_million is None:
+                raise ApprovalError("model_approval_invalid")
+            if not is_chat and body.output_minor_units_per_million is not None:
+                raise ApprovalError("model_approval_invalid")
+            resolved = self._resolved(config.endpoint)
+            if not resolved or not set(body.allowed_addresses) <= set(resolved):
+                raise ApprovalError("model_approval_addresses_changed")
+            parts = _endpoint_parts(config.endpoint)
+            assert parts is not None
+            scheme, host, port = parts
+            destination_key = f"model-destination:{scheme}://{host}:{port}"
+            existing = self.repository.get(registry_id)
+            if (
+                existing is not None
+                and _endpoint_parts(existing["endpoint"]) == (scheme, host, port)
+            ):
+                destination_id = UUID(str(existing["destination_id"]))
+            else:
+                destination_id = uuid5(NAMESPACE_URL, destination_key)
+            fields = {
+                "registry_id": registry_id,
+                "registry_revision": int(record.revision),
+                "protocol": protocol,
+                "endpoint": config.endpoint,
+                "allowed_addresses": list(body.allowed_addresses),
+                "currency": body.currency,
+                "input_minor_units_per_million": body.input_minor_units_per_million,
+                "output_minor_units_per_million": body.output_minor_units_per_million,
+                "price_reference": Jsonb(body.price_reference.model_dump(mode="json")),
+                "valid_until": body.valid_until,
+                "purposes": list(body.purposes),
+                "destination_id": destination_id,
+                "approved_by": subject.id,
+                "approved_at": now,
+                "reason": body.reason.strip(),
+                "revoked": False,
+            }
+            self.repository.put(fields, expected=expected, actor=subject.id, trace=trace)
+            self._ensure_egress(destination_id, subject, trace)
+            row = self.repository.get(registry_id)
+            assert row is not None
+        return self._item(registry_id, row, record, resolved)
+
+    def revoke(
+        self,
+        registry_id: UUID,
+        body: RevokeModelApproval,
+        subject: Subject,
+        trace: UUID,
+    ) -> ModelApprovalItem:
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace),
+            self.repository.transaction(),
+        ):
+            record = self._registry(registry_id, subject, trace)
+            self._require(subject, "model_registry", "update", registry_id, trace)
+            row = self.repository.get(registry_id)
+            if row is None:
+                raise ApprovalError("model_approval_not_found")
+            if int(row["revision"]) != body.expected_revision:
+                raise ApprovalError("model_approval_revision_conflict")
+            fields = {
+                "registry_id": registry_id,
+                "registry_revision": int(row["registry_revision"]),
+                "protocol": row["protocol"],
+                "endpoint": row["endpoint"],
+                "allowed_addresses": list(row["allowed_addresses"]),
+                "currency": row["currency"],
+                "input_minor_units_per_million": int(row["input_minor_units_per_million"]),
+                "output_minor_units_per_million": (
+                    int(row["output_minor_units_per_million"])
+                    if row["output_minor_units_per_million"] is not None
+                    else None
+                ),
+                "price_reference": Jsonb(row["price_reference"]),
+                "valid_until": row["valid_until"],
+                "purposes": list(row["purposes"]),
+                "destination_id": UUID(str(row["destination_id"])),
+                "approved_by": UUID(str(row["approved_by"])),
+                "approved_at": row["approved_at"],
+                "reason": body.reason.strip(),
+                "revoked": True,
+            }
+            self.repository.put(
+                fields, expected=body.expected_revision, actor=subject.id, trace=trace
+            )
+            updated = self.repository.get(registry_id)
+            assert updated is not None
+        return self._item(registry_id, updated, record, self._resolved(updated["endpoint"]))

@@ -98,6 +98,34 @@ class ProbeSetupPreview(Definition):
     dispatches: Literal[False] = False
 
 
+def approval_protocol(
+    config: ModelConfiguration,
+) -> Literal["deepseek-chat/1", "dashscope-compatible/1", "openai-compatible/1"] | None:
+    """Server-side protocol derivation shared by readiness preview and usage approvals."""
+    if config.provider == "阿里百炼" and dashscope_compatible_endpoint(config.endpoint):
+        if config.location == "cloud" and config.type in (
+            "Chat",
+            "Embedding",
+            "Vision",
+            "Reranker",
+        ):
+            return "dashscope-compatible/1"
+        return None
+    if (
+        config.provider == "DeepSeek"
+        and config.endpoint == "https://api.deepseek.com/chat/completions"
+    ):
+        if config.location == "cloud" and config.type == "Chat":
+            return "deepseek-chat/1"
+        return None
+    if openai_compatible_endpoint(config.endpoint):
+        if config.type in ("Chat", "Embedding", "Reranker") and config.location == (
+            "local" if openai_compatible_local_http(config.endpoint) else "cloud"
+        ):
+            return "openai-compatible/1"
+    return None
+
+
 def supported(record: MetadataRecord) -> bool:
     c = record.configuration
     if not (
@@ -107,23 +135,7 @@ def supported(record: MetadataRecord) -> bool:
         and bool(c.model_id.strip())
     ):
         return False
-    if c.provider == "阿里百炼" and dashscope_compatible_endpoint(c.endpoint):
-        return c.location == "cloud" and c.type in (
-            "Chat",
-            "Embedding",
-            "Vision",
-            "Reranker",
-        )
-    if (
-        c.provider == "DeepSeek"
-        and c.endpoint == "https://api.deepseek.com/chat/completions"
-    ):
-        return c.location == "cloud" and c.type == "Chat"
-    if openai_compatible_endpoint(c.endpoint):
-        return c.type in ("Chat", "Embedding", "Reranker") and c.location == (
-            "local" if openai_compatible_local_http(c.endpoint) else "cloud"
-        )
-    return False
+    return approval_protocol(c) is not None
 
 
 class ProbeDiagnostics:
@@ -192,7 +204,7 @@ class ProbeDiagnostics:
                 "ready" if probe and not probe.closed else "blocked",
                 "ready" if probe and not probe.closed else "probe_runtime_not_loaded",
             )
-            policy = probe.policy() if probe and not probe.closed else None
+            policy = probe.policy(identity) if probe and not probe.closed else None
             if policy and (
                 policy.expires_at <= datetime.now(UTC)
                 or policy.price_valid_until() <= datetime.now(UTC)

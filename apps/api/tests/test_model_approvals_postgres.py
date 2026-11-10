@@ -1,0 +1,378 @@
+"""CR-PLATFORM-SIMPLIFY-001 3b-3a model usage approvals; fresh isolated PG."""
+
+import os
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import psycopg
+import pytest
+from pydantic import SecretStr
+from test_access_http import SecuredHttp
+from test_access_http import secured as secured
+from test_access_postgres import database as database
+from test_agent_assembly import agent_database as agent_database
+from test_business_postgres import modeling_database as modeling_database
+from test_business_publication import publication_database as publication_database
+from test_model_governance_domain import model
+from test_runtime_postgres import runtime_database as runtime_database
+from tools.isolated_test_database import owned_mode
+
+from agent_platform_api.authorization.domain import (
+    DecisionEffect,
+    PermissionDomain,
+    PermissionPolicy,
+    Subject,
+    SubjectKind,
+)
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.capability.egress import EgressPolicy
+from agent_platform_api.model_approvals.domain import (
+    ApprovalError,
+    ModelApprovalItem,
+    RevokeModelApproval,
+    SaveModelApproval,
+)
+from agent_platform_api.model_approvals.service import ModelApprovalService
+from agent_platform_api.model_credentials.authority import PlatformCredentialAuthority
+from agent_platform_api.model_credentials.domain import ProvisionCredential
+from agent_platform_api.model_credentials.repository import PostgresCredentialRepository
+from agent_platform_api.model_credentials.service import ModelCredentialService
+from agent_platform_api.model_credentials.store import MemoryCredentialStore
+from agent_platform_api.model_governance.service import ModelGovernanceService
+from agent_platform_api.persistence.egress_migrations import EgressMigrationRunner
+from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
+from agent_platform_api.persistence.model_approval_repository import (
+    PostgresModelApprovalRepository,
+)
+from agent_platform_api.persistence.model_credential_migrations import (
+    ModelCredentialMigrationRunner,
+)
+from agent_platform_api.persistence.model_governance_migrations import (
+    ModelGovernanceMigrationRunner,
+)
+from agent_platform_api.persistence.model_governance_repository import (
+    PostgresModelGovernanceRepository,
+)
+from agent_platform_api.persistence.provider_execution_migrations import (
+    ProviderExecutionMigrationRunner,
+)
+from agent_platform_api.provider_execution.approval_reader import ModelApprovalReader
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("S1_TEST_DATABASE_URL") is None and not owned_mode(),
+    reason="isolated DB required",
+)
+
+DEEPSEEK = {
+    "provider": "DeepSeek",
+    "endpoint": "https://api.deepseek.com/chat/completions",
+}
+
+
+@dataclass
+class ApprovalScenario:
+    dsn: str
+    secured: SecuredHttp
+    approvals: ModelApprovalService
+    governance: ModelGovernanceService
+    credentials: ModelCredentialService
+    egress: PostgresEgressRepository
+
+    @property
+    def admin(self) -> Subject:
+        return Subject(self.secured.admin_id, SubjectKind.HUMAN)
+
+    @property
+    def manager(self) -> Subject:
+        return Subject(self.secured.reader_id, SubjectKind.HUMAN)
+
+
+@pytest.fixture
+def scenario(agent_database: str, secured: SecuredHttp) -> Iterator[ApprovalScenario]:
+    runner = ModelGovernanceMigrationRunner(agent_database)
+    credential_runner = ModelCredentialMigrationRunner(agent_database)
+    provider_runner = ProviderExecutionMigrationRunner(agent_database)
+    egress_runner = EgressMigrationRunner(agent_database)
+    runner.up()
+    credential_runner.up()
+    provider_runner.up()
+    egress_owned = not egress_runner.is_applied()
+    if egress_owned:
+        egress_runner.up()
+    governance = ModelGovernanceService(
+        PostgresModelGovernanceRepository(agent_database), secured.access
+    )
+    egress = PostgresEgressRepository(agent_database)
+    egress.save(
+        EgressPolicy(
+            id=uuid4(),
+            revision=1,
+            scope="platform",
+            environment="TEST",
+            destinations=(uuid4(),),
+            classifications=("Public",),
+            effect="allow",
+            enabled=True,
+        ),
+        expected=None,
+        actor_id=secured.admin_id,
+        trace_id=uuid4(),
+    )
+    service = ModelApprovalService(
+        PostgresModelApprovalRepository(agent_database),
+        governance.repository,
+        secured.access,
+        egress,
+    )
+    credentials = ModelCredentialService(
+        PostgresCredentialRepository(agent_database),
+        PlatformCredentialAuthority(secured.access),
+        MemoryCredentialStore(),
+        _Transport(),
+    )
+    secured.app.state.model_governance = governance
+    secured.app.state.model_approvals = service
+    role = secured.roles.create_role(code="approval-manager", name="Approval manager")
+    secured.roles.assign_user(role.id, secured.reader_id)
+    rules = tuple(
+        PermissionPolicy(
+            uuid4(),
+            role.id,
+            PermissionDomain.PLATFORM,
+            action,
+            resource,
+            DecisionEffect.ALLOW,
+            environment="TEST",
+        )
+        for resource, actions in (
+            ("model_registry", ("read", "create", "update")),
+            ("data_egress_policy", ("read", "update")),
+            ("model_credential", ("read", "provision", "use", "revoke")),
+        )
+        for action in actions
+    )
+    secured.store.replace_role_policies(
+        PermissionDomain.PLATFORM,
+        role.id,
+        rules,
+        expected_version=secured.store.policy_snapshot().version,
+        actor_id=secured.admin_id,
+    )
+    try:
+        yield ApprovalScenario(
+            agent_database, secured, service, governance, credentials, egress
+        )
+    finally:
+        provider_runner.down()
+        credential_runner.down()
+        if egress_owned:
+            egress_runner.down()
+        runner.down()
+
+
+def registry(scenario: ApprovalScenario, **changes: object):
+    configuration = model().model_copy(update={**DEEPSEEK, **changes})
+    return scenario.governance.save(
+        configuration, "synthetic registry", scenario.manager, uuid4()
+    )
+
+
+def body(**changes: object) -> SaveModelApproval:
+    values = {
+        "expected_revision": None,
+        "allowed_addresses": ["93.184.216.34"],
+        "currency": "CNY",
+        "input_minor_units_per_million": 200,
+        "output_minor_units_per_million": 800,
+        "price_reference": {"resource_id": str(uuid4()), "version": "test-price-1"},
+        "valid_until": datetime.now(UTC) + timedelta(days=30),
+        "purposes": ["connection_test", "business_analysis"],
+        "reason": "synthetic approval",
+    }
+    values.update(changes)
+    return SaveModelApproval.model_validate(values)
+
+
+def addresses(scenario: ApprovalScenario, endpoint: str = DEEPSEEK["endpoint"]) -> list[str]:
+    host = endpoint.split("/")[2]
+    import socket
+    from ipaddress import ip_address
+
+    answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    return sorted(
+        {
+            str(ip_address(row[4][0]))
+            for row in answers
+            if ip_address(row[4][0]).is_global
+            and not ip_address(row[4][0]).is_multicast
+        }
+    )
+
+
+
+
+class _Transport:
+    evidence_kind = "synthetic_transport"
+
+    def run(self, probe: object, secret: SecretStr) -> object:
+        from agent_platform_api.model_credentials.domain import SyntheticResult
+
+        return SyntheticResult(True)
+
+
+def credential(scenario: ApprovalScenario, record) -> None:
+    scenario.credentials.provision(
+        record.id,
+        ProvisionCredential(
+            expected_revision=record.revision,
+            secret=SecretStr("synthetic-test-material-ONLY"),
+            reason="Synthetic input",
+            idempotency_key=uuid4(),
+        ),
+        scenario.manager,
+        uuid4(),
+    )
+
+
+def approve(
+    scenario: ApprovalScenario, registry_id: object, command: SaveModelApproval
+) -> ModelApprovalItem:
+    with scenario.secured.access.authenticated("reader-token"):
+        return scenario.approvals.save(registry_id, command, scenario.manager, uuid4())
+
+def test_get_reports_none_without_approval(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    item = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    assert item.status == "none" and item.revision == 0 and item.registry_revision == row.revision
+
+
+def test_save_get_and_reader_roundtrip(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    resolved = addresses(scenario)
+    credential(scenario, row)
+    saved = approve(scenario, row.id, body(allowed_addresses=resolved))
+    assert saved.status == "active" and saved.revision == 1
+    assert saved.protocol == "deepseek-chat/1" and saved.purposes == (
+        "connection_test",
+        "business_analysis",
+    )
+    assert saved.destination_id is not None
+    current = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    assert current.status == "active" and current.revision == 1
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None
+    assert policy.registry_id == row.id and policy.protocol == "deepseek-chat/1"
+    assert policy.allow_analyst is True
+    assert policy.allowed_addresses == tuple(resolved)
+    assert policy.max_cost_minor_units == 500 and policy.total_minor_units == 20000
+    assert policy.attempt_limit == 100
+    assert policy.deepseek is not None and policy.deepseek.max_tokens == 1024
+    with psycopg.connect(scenario.dsn) as connection:
+        operations = connection.execute(
+            "SELECT operation FROM platform_provider_execution.model_approval_outbox"
+        ).fetchall()
+        destinations = connection.execute(
+            "SELECT payload->'destinations' FROM platform_egress.policies "
+            "WHERE payload->>'scope'='platform'"
+        ).fetchall()
+    assert operations == [("approval.set",)]
+    assert any(str(saved.destination_id) in dest for (dest,) in destinations)
+
+
+def test_revision_conflict_and_update(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    resolved = addresses(scenario)
+    approve(scenario, row.id, body(allowed_addresses=resolved))
+    with pytest.raises(ApprovalError, match="model_approval_revision_conflict"):
+        approve(
+            scenario,
+            row.id,
+            body(expected_revision=0, allowed_addresses=resolved, reason="stale write"),
+        )
+    updated = approve(
+        scenario,
+        row.id,
+        body(expected_revision=1, allowed_addresses=resolved, reason="renewed"),
+    )
+    assert updated.revision == 2 and updated.status == "active"
+    with psycopg.connect(scenario.dsn) as connection:
+        count = connection.execute(
+            "SELECT count(*) FROM platform_provider_execution.model_approval_revision "
+            "WHERE registry_id=%s",
+            (row.id,),
+        ).fetchone()[0]
+    assert count == 2
+
+
+def test_addresses_must_be_subset_of_resolution(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    with pytest.raises(ApprovalError, match="model_approval_addresses_changed"):
+        approve(scenario, row.id, body())
+
+
+def test_unsupported_protocol_rejected(scenario: ApprovalScenario) -> None:
+    row = registry(scenario, location="local")
+    with pytest.raises(ApprovalError, match="model_approval_protocol_unsupported"):
+        approve(scenario, row.id, body())
+
+
+def test_valid_until_bounded_and_type_prices(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    resolved = addresses(scenario)
+    with pytest.raises(ApprovalError, match="model_approval_invalid"):
+        approve(
+            scenario,
+            row.id,
+            body(
+                allowed_addresses=resolved,
+                valid_until=datetime.now(UTC) + timedelta(days=400),
+            ),
+        )
+    embedding = registry(scenario, type="Embedding", endpoint="https://api.example.test/v1")
+    with pytest.raises(ApprovalError, match="model_approval_invalid"):
+        approve(
+            scenario,
+            embedding.id,
+            body(),
+        )
+
+
+def test_revoke_and_stale(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    resolved = addresses(scenario)
+    credential(scenario, row)
+    approve(scenario, row.id, body(allowed_addresses=resolved))
+    revoked = scenario.approvals.revoke(
+        row.id,
+        RevokeModelApproval(expected_revision=1, reason="operator request"),
+        scenario.manager,
+        uuid4(),
+    )
+    assert revoked.status == "revoked" and revoked.revoked is True
+    assert ModelApprovalReader(scenario.dsn).read(row.id) is None
+    approve(
+        scenario,
+        row.id,
+        body(expected_revision=2, allowed_addresses=resolved, reason="re-approved"),
+    )
+    live = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    scenario.governance.save(
+        model().model_copy(update={**DEEPSEEK, "name": "Renamed"}),
+        "rename",
+        scenario.manager,
+        uuid4(),
+        identity=row.id,
+        expected=live.registry_revision,
+    )
+    item = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    assert item.status == "stale"
+    assert ModelApprovalReader(scenario.dsn).read(row.id) is None
+
+
+def test_unauthorized_denied(scenario: ApprovalScenario) -> None:
+    row = registry(scenario)
+    outsider = Subject(uuid4(), SubjectKind.SERVICE)
+    with pytest.raises(AccessDeniedError):
+        scenario.approvals.get(row.id, outsider, uuid4())

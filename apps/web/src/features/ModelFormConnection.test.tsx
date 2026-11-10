@@ -183,7 +183,7 @@ it('does not confirm when the offer is expired or readiness is blocked',async()=
   expect(activate(expired,'更新测试条件')).toBe('clicked');
   await flush();
   expect(posts(request)).toHaveLength(0);
-  expect(renderToStaticMarkup(render())).toContain('测试配置：测试配置缺失或已到期');
+  expect(renderToStaticMarkup(render())).toContain('测试配置：该模型尚未获得使用批准或批准已到期');
   cleanup();
   h.slots=[];
   vi.spyOn(Date,'now').mockRestore();
@@ -191,7 +191,7 @@ it('does not confirm when the offer is expired or readiness is blocked',async()=
   const next=mount(render());
   await flush();
   const node=render();
-  expect(renderToStaticMarkup(node)).toContain('测试配置：测试配置缺失或已到期');
+  expect(renderToStaticMarkup(node)).toContain('测试配置：该模型尚未获得使用批准或批准已到期');
   expect(button(node).props.disabled).toBe(true);
   expect(activate(node)).toBe('disabled');
   expect(button(node,'更新测试条件').props.disabled).toBe(false);
@@ -763,7 +763,7 @@ it.each(['qualification','offer','readiness'] as const)('ignores late %s after e
   mount(viewWith({onChanged,onCredentialState}));await flush();const reads=request.mock.calls.length;onChanged.mockClear();onCredentialState.mockClear();recover();
   late.resolve(phase==='qualification'?qualification(primary,null):phase==='offer'?quote(primary):readiness(primary,'profile'));await flush();
   expect(onChanged).not.toHaveBeenCalled();expect(onCredentialState).not.toHaveBeenCalled();expect(request).toHaveBeenCalledTimes(reads);
-  expect(button(render()).props.disabled).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('测试配置缺失或已到期');
+  expect(button(render()).props.disabled).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('该模型尚未获得使用批准或批准已到期');
 });
 it('rechecks ownership after synchronous qualification and pending callbacks',async()=>{
   const onChanged=vi.fn(),request=route(path=>path.endsWith('/qualification')?qualification(primary,null):quote(primary));

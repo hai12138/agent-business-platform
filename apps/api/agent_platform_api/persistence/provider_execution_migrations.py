@@ -8,7 +8,11 @@ from .migrations import MIGRATION_ROOT
 class ProviderExecutionMigrationRunner:
     """Explicit 0062 plus the A9 claim requester column; no grants or activation."""
 
-    _FILES = ("0062_provider_execution", "0079_credential_test_requester")
+    _FILES = (
+        "0062_provider_execution",
+        "0079_credential_test_requester",
+        "0081_model_usage_approvals",
+    )
 
     def __init__(self, dsn: str, migration_root: Path = MIGRATION_ROOT) -> None:
         self.dsn, self.root = dsn, migration_root

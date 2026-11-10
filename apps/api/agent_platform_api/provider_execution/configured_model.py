@@ -209,7 +209,9 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         return credentials, execution
 
     def offer(self, registry: UUID, actor: Subject, trace: UUID) -> ConnectionProbeOffer:
-        return self._build_offer(registry, actor, trace, self.policy(), connection_test=True)
+        return self._build_offer(
+            registry, actor, trace, self.policy(registry), connection_test=True
+        )
 
     def _build_offer(
         self,
@@ -433,7 +435,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 )
                 ConfigurationBindings(self.dsn).ensure(binding, trace)
                 current_record, _current_binding = self.credentials._current(registry)
-                policy = connection_policy_for(self.policy(), current_record)
+                policy = connection_policy_for(self.policy(registry), current_record)
                 if not isinstance(policy, ModelExecutionPolicy):
                     raise CredentialError("connection_test_unconfigured")
                 admission = self._admission(
@@ -485,7 +487,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 return result.model_copy(update={"runtime_blocker": "credential_unavailable"})
             if not self._connection_proven(test, state, completion):
                 return result.model_copy(update={"runtime_blocker": "connection_unverified"})
-            policy = self.policy()
+            policy = self.policy(registry)
             if self.closed or not isinstance(policy, ModelExecutionPolicy):
                 return result.model_copy(update={"runtime_blocker": "runtime_unconfigured"})
             if not policy.allow_analyst:
@@ -537,7 +539,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         qualified = self.qualification(registry, actor, trace)
         if not qualified.runtime_eligible:
             raise CredentialError("credential_unavailable")
-        policy = self.policy()
+        policy = self.policy(registry)
         if not isinstance(policy, ModelExecutionPolicy) or not policy.allow_analyst:
             raise CredentialError("connection_test_unconfigured")
         offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
@@ -592,7 +594,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             approved_hash = snapshot_hash(policy.model_dump(mode="json"))
 
             def eligible(_turn: UUID, _admission: UUID) -> bool:
-                current = self.policy()
+                current = self.policy(registry)
                 return (
                     not self.closed
                     and current is not None

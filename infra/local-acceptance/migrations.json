@@ -305,6 +305,10 @@
     {
       "path": "migrations/platform/0080_model_purpose_defaults.up.sql",
       "sha256": "17e4c42e7c1132ff70a0670bfdb0e43a676e0b924e53a00710c8c3bbedb6a7ed"
+    },
+    {
+      "path": "migrations/platform/0081_model_usage_approvals.up.sql",
+      "sha256": "9cd7ca4d268230604f19c695ea333441fed5d5a5ac38563821433abdbac43a76"
     }
   ]
 }

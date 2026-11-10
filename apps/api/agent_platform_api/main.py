@@ -102,6 +102,10 @@ from .integrations.api import capability_error
 from .integrations.api import router as integration_router
 from .integrations.registry import IntegrationRegistry
 from .integrations.settings import read_integration_settings
+from .model_approvals.api import approval_error
+from .model_approvals.api import router as model_approval_router
+from .model_approvals.domain import ApprovalError
+from .model_approvals.service import ModelApprovalService
 from .model_credentials.api import router as model_credential_router
 from .model_credentials.composition import build_model_credentials
 from .model_credentials.service import ModelCredentialService
@@ -142,6 +146,7 @@ from .persistence.egress_repository import PostgresEgressRepository
 from .persistence.identity_repository import PostgresIdentityRepository
 from .persistence.installation_admin import InstallationAdminRepository
 from .persistence.integration_repository import PostgresIntegrationRepository
+from .persistence.model_approval_repository import PostgresModelApprovalRepository
 from .persistence.model_governance_repository import PostgresModelGovernanceRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
 from .persistence.plugin_repository import PostgresPluginRepository
@@ -361,6 +366,7 @@ def create_app(
     application.include_router(channel_router)
     application.include_router(plugin_router)
     application.include_router(model_governance_router)
+    application.include_router(model_approval_router)
     application.include_router(model_credential_router)
     application.include_router(content_router)
     application.include_router(content_configuration_router)
@@ -374,6 +380,7 @@ def create_app(
     application.add_exception_handler(ChannelError, channel_error)
     application.add_exception_handler(PluginError, plugin_error)
     application.add_exception_handler(MetadataError, metadata_error)
+    application.add_exception_handler(ApprovalError, approval_error)
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
@@ -492,6 +499,12 @@ def create_app(
             )
             application.state.model_governance = ModelGovernanceService(
                 PostgresModelGovernanceRepository(database_url), access_application
+            )
+            application.state.model_approvals = ModelApprovalService(
+                PostgresModelApprovalRepository(database_url),
+                application.state.model_governance.repository,
+                access_application,
+                application.state.egress_repository,
             )
             application.state.configured_processing_service = ConfiguredProcessingService(
                 application.state.configured_generation_service,

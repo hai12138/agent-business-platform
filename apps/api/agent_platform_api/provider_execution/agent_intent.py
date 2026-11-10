@@ -172,7 +172,10 @@ class RealAgentIntentProvider:
             )
 
             def eligible() -> bool:
-                current_policy, current_operator = self.runtime.policy(), self.operator()
+                current_policy, current_operator = (
+                    self.runtime.policy(operator.registry_id),
+                    self.operator(),
+                )
                 return (
                     not self.runtime.closed
                     and current_policy is not None
@@ -203,7 +206,7 @@ class RealAgentIntentProvider:
         self, operator: AgentIntentOperatorConfiguration, actor: Subject, trace: UUID
     ) -> tuple[ModelExecutionPolicy, ProviderAdmission, ProviderExecutionService]:
         runtime = self.runtime
-        policy = runtime.policy()
+        policy = runtime.policy(operator.registry_id)
         if (
             runtime.closed
             or not isinstance(policy, ModelExecutionPolicy)

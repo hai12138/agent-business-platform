@@ -39,7 +39,7 @@ class ManualConnectionProbe:
         dsn: str,
         credentials: ModelCredentialService,
         access: AccessApplication,
-        policy: Callable[[], ConnectionProbePolicy | None],
+        policy: Callable[[UUID], ConnectionProbePolicy | None],
         transport: ExecutionTransport | ClaimExecutionTransport,
     ) -> None:
         self.dsn, self.credentials, self.access = dsn, credentials, access
@@ -85,7 +85,7 @@ class ManualConnectionProbe:
             self.credentials._require(
                 actor, registry, binding.owner_id if binding else None, trace, operation="test"
             )
-            policy = self.policy()
+            policy = self.policy(registry)
             if self.closed or policy is None or binding is None:
                 raise CredentialError("connection_test_unconfigured")
             self.credentials.use_binding(
@@ -142,7 +142,7 @@ class ManualConnectionProbe:
                 )
                 from .configured_model import connection_policy_for
 
-                selected_policy = connection_policy_for(self.policy(), record)
+                selected_policy = connection_policy_for(self.policy(registry), record)
                 custodian = binding.owner_id if binding else actor.id
                 previous = self.credentials.repository.command(custodian, command.idempotency_key)
                 if previous:
@@ -172,7 +172,7 @@ class ManualConnectionProbe:
                 expected_policy = offer.operator_policy_hash
 
                 def eligible(_registry: UUID, _admission: UUID) -> bool:
-                    current = connection_policy_for(self.policy(), record)
+                    current = connection_policy_for(self.policy(registry), record)
                     return (
                         not self.closed
                         and current is not None
