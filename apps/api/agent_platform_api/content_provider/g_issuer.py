@@ -399,7 +399,7 @@ class TrustedWorkloadIssuer:
         key = self.credentials.use_binding(
             model.id, model.revision, binding.credential_generation, actor, trace
         )
-        if key.owner_id != actor.id or credential_reference(key) != binding.credential:
+        if credential_reference(key) != binding.credential:
             raise BrokerError("content_provider_denied")
         policies = self.egress.policies()
         for reference, destination in (

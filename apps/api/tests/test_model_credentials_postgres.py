@@ -32,6 +32,7 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.model_credentials.authority import PlatformCredentialAuthority
 from agent_platform_api.model_credentials.domain import (
     CredentialError,
@@ -586,6 +587,103 @@ def test_disabled_registry_preserves_history_read_permission(integrated: Integra
             v.subject,
             uuid4(),
         )
+
+
+def test_authorized_non_custodian_shares_lifecycle_and_disabled_custodian(
+    integrated: Integrated,
+) -> None:
+    """A9: the custodian is immutable storage metadata; authorized Humans act on grants.
+
+    FK-bound revision/receipt rows stay custodian-keyed by schema contract; the acting
+    requester is durably recorded in decision_audit and connection_test.requested_by.
+    """
+    v = integrated
+    secured = v.source.secured
+    staged = v.service.provision(v.model.id, provision(v), v.subject, uuid4())
+    assert staged.generation
+    custodian = v.subject.id
+    other_user = secured.identities.create_platform_user()
+    secured.roles.assign_user(v.source.role, other_user.id)
+    other = Subject(other_user.id, SubjectKind.HUMAN)
+    state = v.service.state(v.model.id, other, uuid4())
+    assert state.status == "available" and state.owner_id == custodian
+    replacement_trace = uuid4()
+    replaced = v.service.provision(v.model.id, provision(v, 2), other, replacement_trace)
+    assert replaced.status == "unavailable" and replaced.owner_id == custodian
+    generation = replaced.generation
+    assert generation is not None and generation != staged.generation
+    with psycopg.connect(v.source.dsn) as connection:
+        assert connection.execute(
+            "SELECT owner_id FROM platform_model_credentials.owner WHERE registry_id=%s",
+            (v.model.id,),
+        ).fetchone() == (custodian,)
+        assert connection.execute(
+            "SELECT owner_id FROM platform_model_credentials.generation WHERE generation=%s",
+            (generation,),
+        ).fetchone() == (custodian,)
+        # binding_revision.actor_id is composite-FK bound to the custodian; the replacer
+        # is recorded durably in requested_by and the authorization audit under one trace.
+        revisions = connection.execute(
+            "SELECT actor_id,requested_by FROM platform_model_credentials.binding_revision "
+            "WHERE registry_id=%s ORDER BY registry_revision",
+            (v.model.id,),
+        ).fetchall()
+        assert [row[0] for row in revisions] == [custodian] * len(revisions)
+        assert revisions[-1][1] == other.id
+        assert connection.execute(
+            "SELECT count(*) FROM platform_access.decision_audit "
+            "WHERE subject_id=%s AND trace_id=%s AND action='provision' "
+            "AND resource_type='model_credential'",
+            (other.id, str(replacement_trace)),
+        ).fetchone() == (1,)
+    secured.identities.set_platform_user_status(
+        custodian, LifecycleStatus.DISABLED
+    )
+    # A disabled custodian does not block an authorized non-custodian Human.
+    assert v.service.state(v.model.id, other, uuid4()).status == "available"
+    accepted = v.service.accept_test(
+        v.model.id,
+        RequestConnectionTest(
+            expected_revision=3, credential_generation=generation, idempotency_key=uuid4()
+        ),
+        other,
+        uuid4(),
+    )
+    with psycopg.connect(v.source.dsn) as connection:
+        assert connection.execute(
+            "SELECT owner_id,requested_by FROM platform_model_credentials.connection_test "
+            "WHERE id=%s",
+            (accepted.id,),
+        ).fetchone() == (custodian, other.id)
+    result = v.service.run_once(accepted.id, uuid4())
+    assert result.status == "passed" and result.attempt_count == 1
+    assert v.service.get_test(v.model.id, accepted.id, other, uuid4()).status == "passed"
+    binding = v.service.use_binding(v.model.id, 3, generation, other, uuid4())
+    assert binding.owner_id == custodian
+    secret = v.service.resolve_for_use(v.model.id, 3, generation, other, uuid4())
+    assert secret.get_secret_value() == _SECRET
+    revoked = v.service.revoke(
+        v.model.id,
+        RevokeCredential(
+            expected_revision=3,
+            generation=generation,
+            reason="Synthetic revoke",
+            idempotency_key=uuid4(),
+        ),
+        other,
+        uuid4(),
+    )
+    assert revoked.status == "revoked" and revoked.owner_id == custodian
+    with psycopg.connect(v.source.dsn) as connection:
+        assert connection.execute(
+            "SELECT actor_id,requested_by FROM platform_model_credentials.binding_revision "
+            "WHERE registry_id=%s ORDER BY registry_revision DESC LIMIT 1",
+            (v.model.id,),
+        ).fetchone() == (custodian, other.id)
+    with pytest.raises(AccessDeniedError):
+        v.service.state(v.model.id, Subject(secured.admin_id, SubjectKind.HUMAN), uuid4())
+    with pytest.raises(CredentialError, match="credential_denied"):
+        v.service.state(v.model.id, Subject(uuid4(), SubjectKind.SERVICE), uuid4())
 
 
 @pytest.mark.parametrize("missing", ["save_command", "_event"])

@@ -264,7 +264,8 @@ F1–F3 adds independent content BudgetPolicy, exact Workload Admission, opaque 
 Lease, Request Reservation, single Dispatch Claim and measured Completion. They account for
 child document/query embedding effects; they do not replace Knowledge Processing, publication or
 Business truth. BudgetPolicy is current eligibility, not an executed reservation. Unknown usage
-is not zero cost or permission to retry. Current enabled Human credential ownership and source
+is not zero cost or permission to retry. Current enabled Human credential authorization
+(the registered custodian under A9 is not an authorization subject) and source
 access remain required for every use/read, including zero-hit and cached retrieval. The
 [approved CR](../tasks/CR-RAGFLOW-RC2-PROVIDER-BROKER-F-20261031.md) covers isolated implementation
 only, with a separate unregistered schema proposal and default-unavailable live composition.

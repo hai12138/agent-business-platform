@@ -16,6 +16,9 @@ from .domain import ExecutionError, ProviderAdmission, ProviderClaim, ProviderCo
 
 def _encoded(record: Definition) -> tuple[Jsonb, str, str]:
     payload = record.model_dump(mode="json")
+    if isinstance(record, ProviderClaim) and payload.get("requested_by") is None:
+        # Rows written before A9 have no requester key; keep their digest stable.
+        payload.pop("requested_by")
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return Jsonb(payload), canonical, sha256(canonical.encode()).hexdigest()
 
@@ -129,13 +132,14 @@ class ProviderExecutionRepository:
                 return False
             connection.execute(
                 "INSERT INTO platform_provider_execution.claim "
-                "(id,admission_id,owner_id,source,source_id,business_id,context_hash,evidence_hash,"
-                "reserved_minor_units,created_at,trace_id,payload,canonical,digest) "
-                "VALUES (" + ",".join(["%s"] * 14) + ")",
+                "(id,admission_id,owner_id,requested_by,source,source_id,business_id,context_hash,"
+                "evidence_hash,reserved_minor_units,created_at,trace_id,payload,canonical,digest) "
+                "VALUES (" + ",".join(["%s"] * 15) + ")",
                 (
                     value.id,
                     value.admission_id,
                     value.owner_id,
+                    value.requested_by,
                     value.source,
                     value.source_id,
                     value.business_id,
@@ -248,7 +252,7 @@ class ProviderExecutionRepository:
                     "AND t.payload->'job'->>'context_hash'=%s",
                     (
                         str(claim.source_id),
-                        claim.owner_id,
+                        claim.requested_by or claim.owner_id,
                         admission.business_id,
                         admission.business_revision,
                         claim.context_hash,

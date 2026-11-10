@@ -297,6 +297,10 @@
     {
       "path": "migrations/platform/0078_agent_published_knowledge_guard.up.sql",
       "sha256": "9f5672eaae17ffb95284b624030375aebbe850c61ac8e3f843e7e078e2dd6f93"
+    },
+    {
+      "path": "migrations/platform/0079_credential_test_requester.up.sql",
+      "sha256": "175476761578b22a2f893c6e7fa77592817d3f6e6e6b49e18be813bf8c27215a"
     }
   ]
 }

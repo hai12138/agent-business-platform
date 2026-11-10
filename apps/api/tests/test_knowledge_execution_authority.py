@@ -137,7 +137,7 @@ def test_shared_query_keeps_caller_source_rights_separate_from_owner_model_right
 
 
 @pytest.mark.parametrize(
-    "change", ["disabled", "revision", "credential", "model", "source", "egress"]
+    "change", ["disabled", "revision", "model", "source", "egress"]
 )
 def test_each_current_change_denies_before_secret(change: str) -> None:
     f = Fixture()
@@ -145,8 +145,6 @@ def test_each_current_change_denies_before_secret(change: str) -> None:
         f.asset.disabled = True
     elif change == "revision":
         f.asset.revision = 2
-    elif change == "credential":
-        f.binding.owner_id = uuid4()
     elif change == "model":
         f.model_record.configuration = f.model_record.configuration.model_copy(
             update={"model_id": "another"}
@@ -157,6 +155,16 @@ def test_each_current_change_denies_before_secret(change: str) -> None:
         f.egress.policies.return_value = ()
     with pytest.raises(ExecutionError):
         f.authority.require(f.command, f.budget)
+    f.credentials.resolve_for_use.assert_not_called()
+
+
+def test_credential_custodian_difference_does_not_deny_the_requester() -> None:
+    """A9: the binding custodian is a recordkeeping fact, not the requester."""
+    f = Fixture()
+    f.binding.owner_id = uuid4()
+    assert f.binding.owner_id != f.budget.owner_id
+    f.authority.require(f.command, f.budget)
+    assert f.credentials.use_binding.call_args.args[3].id == f.budget.owner_id
     f.credentials.resolve_for_use.assert_not_called()
 
 

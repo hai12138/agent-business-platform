@@ -1,7 +1,8 @@
 # Exact model policy execution — current-local L03
 
 Authority: the approved ordered local-system completion plan. This additive execution projection
-does not change legacy metadata `effective:false` / `runtime_eligible:false`, credential ownership,
+does not change legacy metadata `effective:false` / `runtime_eligible:false`, credential
+custodianship (A9: 登记保管人记录、按操作人角色授权；保管人不构成授权；后台执行以发起人授权；不提供明文查看),
 or immutable Agent references. It is not completion of the whole L03/LiteLLM work.
 
 ## Selection and compatibility

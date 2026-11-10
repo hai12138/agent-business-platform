@@ -72,7 +72,9 @@ See `../../contracts/business-analyst-core.v2.md`; no live activation is authori
 
 CR-S6-DSH-BUSINESS-CORE-001 separates retained connection proof from fresh Business
 admission. A changed/expired old approval window does not erase a proven connection
-for the same owner/model revision/credential generation. Current authority, model,
+for the same custodian/model revision/credential generation. CR-PLATFORM-SIMPLIFY-001
+A9: 凭据由登记保管人记录、按操作人角色授权；保管人不构成授权；后台执行以发起人授权；
+不提供明文查看. Current authority, model,
 credentials, tariff/destination and Business egress still gate every new call. Explicit
 private local TEST `analyst_budget_mode=meter_only` may waive the aggregate allowance
 for the approved core validation while retaining single-dispatch claims and metering;

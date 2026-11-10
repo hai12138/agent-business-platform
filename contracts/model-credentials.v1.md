@@ -12,7 +12,8 @@ activation and supplier qualification are still explicit external gates.
 ## V1 menu authorization and read-only diagnostics
 
 Approved CR-S6-V1-MENU-ADMIN-001 refines the legacy grant requirements below: central
-menu/admin capability may satisfy the exact model operations. Credential ownership,
+menu/admin capability may satisfy the exact model operations. The credential
+custodian (A9: 凭据由登记保管人记录、按操作人角色授权；保管人不构成授权；后台执行以发起人授权；不提供明文查看),
 TEST boundaries, matching DENY, TLS and current generation remain mandatory.
 
 Two additional routes share all existing HTTPS, authentication, closed-input, size,
@@ -58,9 +59,10 @@ also requires `model_registry/update`, `model_credential/provision` and
 `model_credential/revoke`. Test creation and result reads also require
 `model_registry/test_connection` and `model_credential/use`. The resource ID used for
 all these decisions is the parent registry ID. No permission is created by this package.
-The shared ID does not share ownership facts: Registry retains the existing global
-metadata resource's ownerless facts. Only the credential child carries its Human owner;
-credential ownership cannot satisfy a parent Registry `self_owned` grant.
+The shared ID does not share custodian facts: Registry retains the existing global
+metadata resource's ownerless facts. Only the credential child carries its registered
+custodian (A9); the custodian cannot satisfy a parent Registry `self_owned` grant and
+never authorizes any operation by itself.
 Before the first binding, child read/provision/use checks have no owner. Matching ALL
 or explicit Registry-ID grants are required; SELF cannot infer the prospective owner.
 The internal first-provision use check does not admit generic use of an absent child.
@@ -137,6 +139,14 @@ state, while advancing its revision and retaining credential history.
 Stale generation/revision cannot revoke a replacement. Current grants apply to replays.
 Same-key provision replay must match the staged in-memory request and current generation;
 after expiry/restart it returns re-entry-required, never reconstructs or claims a secret.
+
+A9 storage split: `binding_revision.actor_id` and `command_receipt.actor_id` remain the
+registered custodian because composite foreign keys bind them to the credential
+generation owner; they are storage facts, not authorization. Each `binding_revision`
+and each `connection_test` also records nullable `requested_by`, the actual operating
+Human, and Provider `claim.requested_by` records the Human who initiated the workload;
+worker execution and completion authorize that requester, never the custodian. The
+decision audit (`authorize` records) continues to record the real operator.
 
 Disabled TEST registries remain available for authorized credential reads and revocation;
 provision and new connection tests are denied. Revocation cannot re-enable the registry.

@@ -90,10 +90,10 @@ without it but must not guess quota failure or require another connection test m
 because a passed model has not received Business permission. Existing strict clients
 must be updated in the same bounded load as this additive field.
 
-Readiness performs current owner/use/model/credential/runtime/tariff and platform
+Readiness performs current requester/custodian-agnostic use/model/credential/runtime/tariff and platform
 egress checks without sending, resolving a secret, or persisting a hypothetical
 admission. It is model-level readiness, not a grant to any specific Business. Each
-selected turn creates its own exact Business admission and rechecks owner, current
+selected turn creates its own exact Business admission and rechecks the requester, current
 propose authority, Business revision/context and Business egress. Public connection
 offer availability and historical probe expiry are not Business prerequisites.
 

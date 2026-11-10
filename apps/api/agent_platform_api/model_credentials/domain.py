@@ -199,6 +199,7 @@ class ConnectionTestRecord:
     owner_id: UUID
     binding: CredentialBinding
     provider_admission_id: UUID | None = None
+    requested_by: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

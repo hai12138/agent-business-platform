@@ -128,6 +128,7 @@ class Repository:
         expected_revision: int,
         reason: str,
         trace: UUID,
+        requested_by: UUID,
     ) -> MetadataRecord:
         assert self.depth > 0
         if self.fail_save:
@@ -144,7 +145,7 @@ class Repository:
             }
         )
         self.binding = binding
-        self.persisted.extend([binding, reason, trace, config])
+        self.persisted.extend([binding, reason, trace, config, requested_by])
         return self.record
 
     def revoke(
@@ -153,6 +154,7 @@ class Repository:
         expected_revision: int,
         reason: str,
         trace: UUID,
+        requested_by: UUID,
     ) -> MetadataRecord:
         assert self.depth > 0
         if self.fail_save:
@@ -165,7 +167,7 @@ class Repository:
             }
         )
         self.binding = binding
-        self.persisted.extend([binding, reason, trace, self.record.configuration])
+        self.persisted.extend([binding, reason, trace, self.record.configuration, requested_by])
         return self.record
 
     def save_command(self, receipt: CommandReceipt) -> None:
@@ -199,6 +201,7 @@ class Repository:
 class Authority:
     def __init__(self) -> None:
         self.denied: set[tuple[str, str]] = set()
+        self.denied_subjects: set[UUID] = set()
         self.calls: list[tuple[str, str]] = []
 
     def require(
@@ -213,7 +216,7 @@ class Authority:
         initial_provision: bool = False,
     ) -> None:
         self.calls.append((resource, action))
-        if (resource, action) in self.denied:
+        if subject.id in self.denied_subjects or (resource, action) in self.denied:
             raise AccessDeniedError()
 
 
@@ -365,12 +368,127 @@ def test_idempotency_does_not_store_secret_fingerprint_and_checks_current_grants
     assert fixture.repository.record.revision == 2
 
 
-@pytest.mark.parametrize("kind", [SubjectKind.HUMAN, SubjectKind.SERVICE])
-def test_owner_and_service_denied(kind: SubjectKind) -> None:
+def test_service_subject_denied() -> None:
     fixture = Fixture()
     fixture.provision()
     with pytest.raises(CredentialError, match="credential_denied"):
-        fixture.service.state(fixture.registry_id, Subject(uuid4(), kind), uuid4())
+        fixture.service.state(
+            fixture.registry_id, Subject(uuid4(), SubjectKind.SERVICE), uuid4()
+        )
+
+
+def test_authorized_non_custodian_human_reads_state() -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    other = Subject(uuid4(), SubjectKind.HUMAN)
+    state = fixture.service.state(fixture.registry_id, other, uuid4())
+    assert state.status == "available" and state.owner_id == binding.owner_id
+
+
+def test_authorized_non_custodian_uses_resolves_and_replaces_keeping_custodian() -> None:
+    """A9: the custodian is a storage fact; authorized Humans act on role grants."""
+    fixture = Fixture()
+    first = fixture.provision()
+    other = Subject(uuid4(), SubjectKind.HUMAN)
+    record = fixture.repository.record
+    binding = fixture.service.use_binding(
+        fixture.registry_id, record.revision, first.generation, other, uuid4()
+    )
+    assert binding.owner_id == first.owner_id == fixture.actor.id
+    secret = fixture.service.resolve_for_use(
+        fixture.registry_id, record.revision, first.generation, other, uuid4()
+    )
+    assert secret.get_secret_value() == MATERIAL
+    replacement = ProvisionCredential(
+        expected_revision=record.revision,
+        secret=SecretStr("replacement-synthetic-key"),
+        reason="shared replacement",
+        idempotency_key=uuid4(),
+    )
+    result = fixture.service.provision(fixture.registry_id, replacement, other, uuid4())
+    assert result.status == "unavailable"
+    assert fixture.repository.binding is not None
+    assert fixture.repository.binding.owner_id == fixture.actor.id
+    assert fixture.repository.binding.generation != first.generation
+    # Durable command receipts stay custodian-keyed; the replacer is never stamped owner.
+    assert fixture.repository.commands
+    assert all(
+        receipt.actor_id == fixture.actor.id
+        for receipt in fixture.repository.commands.values()
+    )
+    replay = fixture.service.provision(fixture.registry_id, replacement, other, uuid4())
+    assert replay.generation == fixture.repository.binding.generation
+
+
+def test_authorized_non_custodian_requests_runs_and_reads_connection_test() -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    requester, observer = Subject(uuid4(), SubjectKind.HUMAN), Subject(uuid4(), SubjectKind.HUMAN)
+    request = RequestConnectionTest(
+        expected_revision=fixture.repository.record.revision,
+        credential_generation=binding.generation,
+        idempotency_key=uuid4(),
+    )
+    accepted = fixture.service.accept_test(fixture.registry_id, request, requester, uuid4())
+    retained = fixture.repository.tests[accepted.id]
+    assert retained.requested_by == requester.id
+    assert retained.owner_id == binding.owner_id
+    # Any currently authorized Human may read the non-secret test status.
+    assert (
+        fixture.service.get_test(fixture.registry_id, accepted.id, requester, uuid4())
+        == accepted
+    )
+    assert fixture.service.get_test(fixture.registry_id, accepted.id, observer, uuid4()) == accepted
+    # The worker authorizes the recorded requester, not the custodian.
+    completed = fixture.service.run_once(accepted.id, uuid4())
+    assert completed.status == "passed" and fixture.transport.calls == 1
+
+
+def test_authorized_non_custodian_revokes_keeping_custodian() -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    other = Subject(uuid4(), SubjectKind.HUMAN)
+    request = RevokeCredential(
+        expected_revision=fixture.repository.record.revision,
+        generation=binding.generation,
+        reason="shared revoke",
+        idempotency_key=uuid4(),
+    )
+    result = fixture.service.revoke(fixture.registry_id, request, other, uuid4())
+    assert result.status == "revoked"
+    assert fixture.repository.binding is not None
+    assert fixture.repository.binding.owner_id == fixture.actor.id
+    assert fixture.repository.binding.revoked
+    assert all(
+        receipt.actor_id == fixture.actor.id
+        for receipt in fixture.repository.commands.values()
+    )
+
+
+def test_disabled_custodian_does_not_block_authorized_humans() -> None:
+    fixture = Fixture()
+    binding = fixture.provision()
+    other = Subject(uuid4(), SubjectKind.HUMAN)
+    fixture.authority.denied_subjects.add(fixture.actor.id)
+    state = fixture.service.state(fixture.registry_id, other, uuid4())
+    assert state.status == "available"
+    request = RequestConnectionTest(
+        expected_revision=fixture.repository.record.revision,
+        credential_generation=binding.generation,
+        idempotency_key=uuid4(),
+    )
+    accepted = fixture.service.accept_test(fixture.registry_id, request, other, uuid4())
+    assert fixture.repository.tests[accepted.id].requested_by == other.id
+    assert fixture.service.run_once(accepted.id, uuid4()).status == "passed"
+
+
+def test_unauthorized_human_denied() -> None:
+    fixture = Fixture()
+    fixture.provision()
+    other = Subject(uuid4(), SubjectKind.HUMAN)
+    fixture.authority.denied_subjects.add(other.id)
+    with pytest.raises(AccessDeniedError):
+        fixture.service.state(fixture.registry_id, other, uuid4())
 
 
 def test_prod_and_stale_revision_are_denied() -> None:
@@ -571,7 +689,7 @@ def test_owner_provision_after_reference_drift_replaces_generation_without_old_u
 
 @pytest.mark.parametrize("drift", ["cleared", "replaced"])
 @pytest.mark.parametrize("operation", ["provision", "revoke"])
-@pytest.mark.parametrize("denial", ["other_owner", "service", "stale_revision", "current_grant"])
+@pytest.mark.parametrize("denial", ["unauthorized", "service", "stale_revision", "current_grant"])
 def test_reference_drift_does_not_bypass_mutation_guards(
     drift: str, operation: str, denial: str
 ) -> None:
@@ -582,8 +700,10 @@ def test_reference_drift_does_not_bypass_mutation_guards(
     revision = 3
     error: type[Exception] = CredentialError
     code: str | None = "credential_denied"
-    if denial == "other_owner":
+    if denial == "unauthorized":
         subject = Subject(uuid4(), SubjectKind.HUMAN)
+        fixture.authority.denied_subjects.add(subject.id)
+        error, code = AccessDeniedError, None
     elif denial == "service":
         subject = Subject(fixture.actor.id, SubjectKind.SERVICE)
     elif denial == "stale_revision":

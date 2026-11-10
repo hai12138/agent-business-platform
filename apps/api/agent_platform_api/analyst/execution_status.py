@@ -85,7 +85,6 @@ def execution_status(
             admission is None
             or claim is None
             or admission.id != job.provider_admission_id
-            or admission.owner_id != turn.owner_id
             or admission.business_id != turn.business_id
             or admission.business_revision != context.business_revision
             or admission.approved_context_hash != job.context_hash
@@ -93,7 +92,7 @@ def execution_status(
             or claim.source_id != job.id
             or claim.source != "analyst_job"
             or claim.admission_id != admission.id
-            or claim.owner_id != turn.owner_id
+            or (claim.requested_by or claim.owner_id) != turn.owner_id
             or claim.business_id != turn.business_id
             or claim.context_hash != job.context_hash
             or claim.evidence_hash

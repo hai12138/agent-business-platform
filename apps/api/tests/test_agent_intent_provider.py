@@ -27,6 +27,7 @@ from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.intent_workload import routing_workload
 from agent_platform_api.agent.model_policy import AgentTestModelBinding, AgentTestModelPolicies
 from agent_platform_api.agent.routing_domain import RoutingClaim
+from agent_platform_api.authorization.domain import PrincipalFacts, Subject
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_governance.domain import (
@@ -193,7 +194,7 @@ def case(runtime: MemoryRuntime, monkeypatch: pytest.MonkeyPatch) -> Case:
         id=uuid4(),
         turn_id=uuid4(),
         conversation_id=uuid4(),
-        owner_id=uuid4(),
+        owner_id=actor,
         agent_version_id=agent.id,
         agent_hash=agent.integrity_hash,
         message_id=uuid4(),
@@ -286,6 +287,33 @@ def test_one_exact_agent_admission_minimised_prompt_and_no_second_call(case: Cas
     assert len(case.wire.contexts) == 1
     with pytest.raises(ValidationError):
         ProviderAdmission.model_validate(admission.model_dump() | {"attempt_limit": 2})
+
+
+def test_non_custodian_triggering_human_is_claim_requester(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A9/R4: intent execution authorizes the routing-claim human, not the custodian."""
+    other = uuid4()
+    directory = case.runtime.case.access.directory
+    principal = directory.principal
+
+    def widened(subject: Subject) -> PrincipalFacts:
+        if subject.id == other:
+            return PrincipalFacts(subject, enabled=True, platform_roles=(directory.role,))
+        return principal(subject)
+
+    monkeypatch.setattr(directory, "principal", widened)
+    claim = case.claim.model_copy(update={"owner_id": other})
+
+    result = case.classify(claim)
+
+    assert result.matching_publication_ids == (UUID(int=10),)
+    custodian = case.runtime.case.actor.id
+    provider_claim = case.runtime.case.ledger.claim(claim.id)
+    assert provider_claim is not None and provider_claim.source == "agent_intent"
+    assert provider_claim.owner_id == custodian and provider_claim.requested_by == other
+    (admission,) = admissions(case)
+    assert admission.owner_id == custodian
 
 
 @pytest.mark.parametrize("fault", ["none", "test_adapter", "hash", "allowed", "operator", "policy"])

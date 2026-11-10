@@ -379,7 +379,7 @@ async def request_connection_test(
 async def connection_probe_offer(
     identity: UUID, request: Request, actor: Actor, service: Service
 ) -> ConnectionProbeQuote:
-    # Always apply the credential read/test owner boundary, even when not configured.
+    # Always apply the credential read/test authorization boundary, even when not configured.
     await run_in_threadpool(service.state, identity, actor, uuid4())
     probe = getattr(request.app.state, "manual_connection_probe", None)
     if not isinstance(probe, ManualConnectionProbe):

@@ -168,8 +168,11 @@ class PostgresCredentialRepository:
         expected_revision: int,
         reason: str,
         trace: UUID,
+        requested_by: UUID,
     ) -> MetadataRecord:
-        return self._save_binding(binding, expected_revision, reason, trace, revoke=False)
+        return self._save_binding(
+            binding, expected_revision, reason, trace, revoke=False, requested_by=requested_by
+        )
 
     def revoke(
         self,
@@ -177,8 +180,11 @@ class PostgresCredentialRepository:
         expected_revision: int,
         reason: str,
         trace: UUID,
+        requested_by: UUID,
     ) -> MetadataRecord:
-        return self._save_binding(binding, expected_revision, reason, trace, revoke=True)
+        return self._save_binding(
+            binding, expected_revision, reason, trace, revoke=True, requested_by=requested_by
+        )
 
     def _save_binding(
         self,
@@ -188,6 +194,7 @@ class PostgresCredentialRepository:
         trace: UUID,
         *,
         revoke: bool,
+        requested_by: UUID,
     ) -> MetadataRecord:
         _require_reason("revoke" if revoke else "provision", reason)
         with platform_connection(self.dsn) as connection:
@@ -291,7 +298,7 @@ class PostgresCredentialRepository:
             connection.execute(
                 "INSERT INTO platform_model_credentials.binding_revision "
                 "(registry_id,registry_revision,generation,revoked,actor_id,trace_id,reason,"
-                "changed_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                "changed_at,requested_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     binding.registry_id,
                     binding.registry_revision,
@@ -301,6 +308,7 @@ class PostgresCredentialRepository:
                     trace,
                     reason,
                     result.updated_at,
+                    requested_by,
                 ),
             )
             self._event(
@@ -348,7 +356,8 @@ class PostgresCredentialRepository:
                 "credential_generation,t.status,t.evidence_kind,t.code,t.attempt_count,"
                 "to_jsonb(t)->>'provider_admission_id' AS provider_admission_id,"
                 "to_jsonb(t)->>'provider_completion_id' AS provider_completion_id,"
-                "t.created_at,t.completed_at,g.owner_id,g.session_id,g.provider,g.model_id,"
+                "t.created_at,t.completed_at,t.requested_by,g.owner_id,g.session_id,g.provider,"
+                "g.model_id,"
                 "g.endpoint,g.created_at AS binding_created_at,g.expires_at,r.revoked, "
                 "COALESCE(to_jsonb(g)->>'storage','process_memory') AS storage "
                 "FROM platform_model_credentials.connection_test t "
@@ -375,11 +384,13 @@ class PostgresCredentialRepository:
             storage=row.pop("storage"),
         )
         admission = row.pop("provider_admission_id")
+        requested_by = row.pop("requested_by")
         return ConnectionTestRecord(
             ConnectionTest.model_validate(row),
             binding.owner_id,
             binding,
             None if admission is None else UUID(admission),
+            requested_by=requested_by,
         )
 
     def pending_provider(self, admissions: tuple[UUID, ...], limit: int = 1) -> tuple[UUID, ...]:
@@ -413,7 +424,11 @@ class PostgresCredentialRepository:
         ):
             raise CredentialError("connection_test_conflict")
         event = current_event_context()
-        if event is None or event.actor_kind != "human" or event.actor_id != record.owner_id:
+        if (
+            event is None
+            or event.actor_kind != "human"
+            or event.actor_id != (record.requested_by or record.owner_id)
+        ):
             raise CredentialError("credential_denied")
         trace = event.trace_id
         now = datetime.now(UTC)
@@ -424,9 +439,9 @@ class PostgresCredentialRepository:
                 changed = connection.execute(
                     "INSERT INTO platform_model_credentials.connection_test "
                     "(id,registry_id,registry_revision,generation,owner_id,status,evidence_kind,"
-                    "code,attempt_count,created_at,completed_at,revision"
+                    "code,attempt_count,created_at,completed_at,revision,requested_by"
                     + (",provider_admission_id,provider_completion_id" if provider else "")
-                    + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1"
+                    + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s"
                     + (",%s,%s" if provider else "")
                     + ") "
                     "ON CONFLICT (id) DO NOTHING RETURNING revision",
@@ -442,6 +457,7 @@ class PostgresCredentialRepository:
                         result.attempt_count,
                         result.created_at,
                         result.completed_at,
+                        record.requested_by,
                     )
                     + (
                         (record.provider_admission_id, result.provider_completion_id)
@@ -456,11 +472,13 @@ class PostgresCredentialRepository:
                 if (
                     previous.binding,
                     previous.owner_id,
+                    previous.requested_by,
                     previous.result.created_at,
                     previous.provider_admission_id,
                 ) != (
                     binding,
                     record.owner_id,
+                    record.requested_by,
                     result.created_at,
                     record.provider_admission_id,
                 ):

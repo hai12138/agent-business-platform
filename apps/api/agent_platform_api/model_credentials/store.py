@@ -87,7 +87,6 @@ class MemoryCredentialStore:
             if (
                 binding.session_id != self.session_id
                 or binding.storage != self.storage
-                or binding.owner_id != actor_id
                 or binding.revoked
                 or binding.expires_at is None
                 or binding.expires_at <= self.clock()
@@ -144,14 +143,13 @@ class MemoryCredentialStore:
             entry = self._entries.get(binding.generation)
             return bool(entry and entry.active and entry.binding == binding and not binding.revoked)
 
-    def reject_secret_in_text(self, registry_id: UUID, owner_id: UUID, text: str) -> None:
-        """Prevent accidental copying of owned active/staged material into durable reasons."""
+    def reject_secret_in_text(self, registry_id: UUID, text: str) -> None:
+        """Prevent accidental copying of staged material into durable reasons."""
         with self._lock:
             self._prune()
             for entry in self._entries.values():
                 if (
                     entry.binding.registry_id == registry_id
-                    and entry.actor_id == owner_id
                     and entry.secret.get_secret_value() in text
                 ):
                     raise CredentialError("credential_invalid_secret")

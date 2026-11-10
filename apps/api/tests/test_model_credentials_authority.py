@@ -134,7 +134,7 @@ def test_owned_child_grants_do_not_replace_parent_update_authority(
                 id=uuid4(),
                 action=action,
                 resource_type="model_credential",
-                scope=DataScope.SELF_OWNED if operation == "revoke" else DataScope.ALL,
+                scope=DataScope.ALL,
             )
             for action in ("read", "provision", "use", "revoke")
         ),
@@ -170,27 +170,31 @@ def test_owned_child_grants_do_not_replace_parent_update_authority(
             )
     assert (repository.record, repository.binding, repository.commands) == before
     child = next(c for c in engine.contexts if c.resource.resource_type == "model_credential")
-    assert child.resource.owner == (subject if operation == "revoke" else None)
+    assert child.resource.owner is None
     assert state.audits[-1].action == "update"
     assert state.audits[-1].resource_type == "model_registry"
     assert state.audits[-1].decision_code == "facts_unavailable"
     assert not state.audits[-1].allowed
 
 
-@pytest.mark.parametrize("failure", ["service", "other_owner", "disabled", "uninitialized"])
+@pytest.mark.parametrize("failure", ["service", "disabled", "uninitialized"])
 def test_no_service_owner_or_disabled_administrator_shortcut(failure: str) -> None:
     authority, state, _engine, subject = fixture()
     owner = subject.id
     if failure == "service":
         subject = Subject(subject.id, SubjectKind.SERVICE)
-    elif failure == "other_owner":
-        owner = uuid4()
     elif failure == "disabled":
         state.principal = replace(state.principal, enabled=False)
     else:
         state.initialized = False
     with pytest.raises(AccessDeniedError):
         authority.require(subject, "model_registry", "update", uuid4(), owner, uuid4())
+
+
+def test_custodian_mismatch_is_not_an_authorization_input() -> None:
+    authority, _state, engine, subject = fixture()
+    authority.require(subject, "model_registry", "update", uuid4(), uuid4(), uuid4())
+    assert engine.contexts[-1].resource.owner is None
 
 
 def test_unregistered_new_right_fails_closed_until_integrator_catalog_change(

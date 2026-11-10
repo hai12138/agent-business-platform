@@ -114,7 +114,6 @@ class ProviderExecutionService:
         if (
             admission.id not in self.admitted_ids
             or subject.kind is not SubjectKind.HUMAN
-            or subject.id != admission.owner_id
             or admission.expires_at <= datetime.now(UTC)
             or self.repository.revoked(admission.id)
         ):
@@ -404,7 +403,8 @@ class ProviderExecutionService:
                 source_id=source_id,
                 source=source,
                 admission_id=admission.id,
-                owner_id=subject.id,
+                owner_id=admission.owner_id,
+                requested_by=subject.id,
                 business_id=business_id,
                 context_hash=digest,
                 evidence_hash=snapshot_hash(

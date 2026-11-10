@@ -160,7 +160,7 @@ class RealAgentIntentProvider:
             if effective.policy.configuration.agent_id != context.layers[1].agent_id:
                 raise AgentError("agent_model_policy_context_mismatch")
         prompt = intent_prompt(context)
-        actor = Subject(operator.credential_owner_id, SubjectKind.HUMAN)
+        actor = Subject(claim.owner_id, SubjectKind.HUMAN)
         with self._slot:
             with self.runtime.credentials.repository.transaction():
                 policy, admission, execution = self._candidate(operator, actor, claim.trace_id)
@@ -228,8 +228,11 @@ class RealAgentIntentProvider:
             confirmed=True,
             offer_hash=snapshot_hash(offer.model_dump(mode="json")),
         )
+        credential = runtime.credentials.repository.credential(operator.registry_id)
+        if credential is None:
+            raise CredentialError("connection_test_unconfigured")
         value = confirmed_admission(
-            policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+            policy, offer, command, identity=uuid4(), owner=credential.owner_id, trace=trace
         )
         options = value.configuration.deepseek
         assert options is not None

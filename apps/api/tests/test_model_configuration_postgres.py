@@ -465,8 +465,8 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         uuid4(),
     )
     assert not runtime.qualification(row.id, actor, uuid4()).runtime_eligible
-    # Permission and owner remain independent of a successful historical result.
-    with pytest.raises(CredentialError, match="denied"):
+    # A9: authorization, not custodian identity, decides; admin holds no model menu.
+    with pytest.raises(AccessDeniedError):
         runtime.qualification(row.id, Subject(secured.admin_id, SubjectKind.HUMAN), uuid4())
     grant(())
     with pytest.raises(AccessDeniedError):

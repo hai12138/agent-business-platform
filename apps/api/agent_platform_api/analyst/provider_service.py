@@ -98,7 +98,6 @@ class ProviderAnalystService:
         admission = self.ledger.admission(admission_id)
         if (
             admission is None
-            or admission.owner_id != conversation.owner_id
             or admission.business_id != conversation.business_id
             or admission.business_revision != context.business_revision
             or admission.approved_context_hash != digest
@@ -168,8 +167,7 @@ class ProviderAnalystService:
             or claim.source_id != turn.job.id
             or claim.source != "analyst_job"
             or claim.admission_id != admission.id
-            or claim.owner_id != turn.owner_id
-            or admission.owner_id != turn.owner_id
+            or (claim.requested_by or claim.owner_id) != turn.owner_id
             or claim.business_id != turn.business_id
             or admission.business_id != turn.business_id
             or admission.business_revision != turn.request.expected_business_revision

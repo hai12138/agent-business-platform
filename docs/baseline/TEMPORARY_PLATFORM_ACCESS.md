@@ -23,8 +23,10 @@ action catalog are covered, including all existing primary menus and installatio
 administration. Existing policies are preserved for later enforced mode.
 
 The common AuthorizationService performs identity/resource invariants first. Unknown
-actions, missing facts, disabled principals, invalid contexts and credential owner
-mismatch remain denied. The environment from the current installation/resource is
+actions, missing facts, disabled principals and invalid contexts remain denied.
+Credential custodian identity is a storage fact, not an authorization input
+(A9: 凭据由登记保管人记录、按操作人角色授权；保管人不构成授权；后台执行以发起人授权；
+不提供明文查看). The environment from the current installation/resource is
 preserved: ordinary menu access is not hardcoded to the model's TEST environment.
 Actual PROD resources are refused by development mode. Service principals gain no
 new authority; Business Runtime and Human Task rules retain normal enforcement.

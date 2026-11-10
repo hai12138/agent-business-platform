@@ -28,34 +28,33 @@ def setup(enabled=True):
     return f, service, command
 
 
-def test_feature_off_and_status_never_resolve_material():
-    f, s, c = setup(False)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_reveal_status_never_allows_and_status_never_resolves_material(enabled):
+    f, s, c = setup(enabled)
     with patch.object(f.store, "resolve", side_effect=AssertionError("must not resolve")):
         status = s.reveal_status(f.registry_id, f.actor, uuid4())
         assert (
-            status.status == "stored" and not status.feature_enabled and not status.reveal_allowed
+            status.status == "stored"
+            and status.feature_enabled is enabled
+            and not status.reveal_allowed
         )
         assert MATERIAL not in status.model_dump_json()
-        with pytest.raises(CredentialError, match="credential_reveal_unconfigured"):
+        with pytest.raises(CredentialError, match="credential_denied"):
             s.reveal(f.registry_id, c, f.actor, uuid4())
 
 
-def test_explicit_owner_management_reveal_excludes_generic_serialization_and_side_effects():
+def test_reveal_denied_for_custodian_without_serialization_or_side_effects():
     f, s, c = setup()
     before = list(f.repository.persisted)
     commands = dict(f.repository.commands)
-    assert s.reveal_status(f.registry_id, f.actor, uuid4()).reveal_allowed
-    value = s.reveal(f.registry_id, c, f.actor, uuid4())
-    assert value.secret.get_secret_value() == MATERIAL
-    assert MATERIAL not in repr(value) and MATERIAL not in value.model_dump_json()
-    assert ("model_registry", "update") in f.authority.calls and (
-        "model_credential",
-        "use",
-    ) in f.authority.calls
+    assert not s.reveal_status(f.registry_id, f.actor, uuid4()).reveal_allowed
+    with patch.object(f.store, "resolve", side_effect=AssertionError("must not resolve")):
+        with pytest.raises(CredentialError, match="credential_denied"):
+            s.reveal(f.registry_id, c, f.actor, uuid4())
+    assert MATERIAL not in repr(c) and f.transport.calls == 0
     assert (
         f.repository.persisted == before
         and f.repository.commands == commands
-        and f.transport.calls == 0
     )
 
 
@@ -68,12 +67,14 @@ def test_explicit_owner_management_reveal_excludes_generic_serialization_and_sid
         ("model_credential", "use"),
     ],
 )
-def test_each_current_permission_is_required_before_resolution(permission):
+def test_reveal_denied_before_any_permission_check(permission):
     f, s, c = setup()
+    f.authority.calls.clear()
     f.authority.denied.add(permission)
     with patch.object(f.store, "resolve", side_effect=AssertionError("must not resolve")):
-        with pytest.raises(AccessDeniedError):
+        with pytest.raises(CredentialError, match="credential_denied"):
             s.reveal(f.registry_id, c, f.actor, uuid4())
+    assert f.authority.calls == []
 
 
 @pytest.mark.parametrize("kind", [SubjectKind.HUMAN, SubjectKind.SERVICE])
@@ -149,7 +150,7 @@ def app_for(f, s):
     return app
 
 
-def test_HTTP_plaintext_only_on_explicit_enabled_response_with_no_store():
+def test_HTTP_status_reports_stored_without_plaintext_and_reveal_is_denied():
     f, s, c = setup()
     app = app_for(f, s)
     path = f"/v1/model-registry/{f.registry_id}/credential"
@@ -157,9 +158,11 @@ def test_HTTP_plaintext_only_on_explicit_enabled_response_with_no_store():
         result = request(app, "GET", path + suffix)
         assert result.status == 200
         assert MATERIAL not in str(result.body)
+    status = request(app, "GET", path + "/reveal-status")
+    assert status.status == 200 and status.body["reveal_allowed"] is False
     result = request(app, "POST", path + "/reveal", c.model_dump(mode="json"))
-    assert result.status == 200 and result.body["secret"] == MATERIAL
-    assert set(result.body) == {"registry_id", "registry_revision", "generation", "secret"}
+    assert result.status == 403 and result.body == {"code": "credential_denied"}
+    assert MATERIAL not in str(result.body)
     assert (
         result.headers[b"cache-control"] == b"no-store"
         and result.headers[b"x-content-type-options"] == b"nosniff"

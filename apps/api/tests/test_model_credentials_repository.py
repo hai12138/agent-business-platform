@@ -288,7 +288,7 @@ def test_committed_read_and_worker_attribution_have_explicit_boundaries() -> Non
     assert "statement_timeout" in committed and "lock_timeout" in committed
     assert "platform_connection(" not in committed
     assert 'event.actor_kind != "human"' in source
-    assert "event.actor_id != record.owner_id" in source
+    assert 'event.actor_id != (record.requested_by or record.owner_id)' in source
 
 
 class _Cursor:
@@ -501,8 +501,9 @@ def test_repository_revoke_after_reference_drift_preserves_current_configuration
     before, previous = database.record, database.binding
     revoked = replace(previous, registry_revision=6, revoked=True)
     trace = uuid4()
+    requester = uuid4()
     with repository.transaction():
-        result = repository.revoke(revoked, 5, REVOKE_REASON, trace)
+        result = repository.revoke(revoked, 5, REVOKE_REASON, trace, requester)
         receipt = CommandReceipt(
             previous.owner_id,
             uuid4(),
@@ -521,6 +522,12 @@ def test_repository_revoke_after_reference_drift_preserves_current_configuration
     assert len(database.generations) == 1
     assert repository.command(receipt.actor_id, receipt.idempotency_key) == receipt
     assert sum("outbox " in sql for sql, _ in database.writes) == 2
+    revision_write = next(
+        args
+        for statement, args in database.writes
+        if statement.startswith("INSERT INTO platform_model_credentials.binding_revision ")
+    )
+    assert revision_write[8] == requester
 
 
 @pytest.mark.parametrize("reference", [None, "credential://another/registry/reference"])
@@ -531,7 +538,8 @@ def test_repository_reprovision_after_reference_drift_binds_only_fresh_generatio
     repository, database = _repository_with_database(monkeypatch, reference)
     previous = database.binding
     replacement = _replacement(database)
-    result = repository.provision(replacement, 5, PROVISION_REASON, uuid4())
+    requester = uuid4()
+    result = repository.provision(replacement, 5, PROVISION_REASON, uuid4(), requester)
     assert isinstance(result.configuration, ModelConfiguration)
     assert result.configuration.credential_reference == replacement.reference
     assert replacement.reference not in (reference, previous.reference)
@@ -540,6 +548,12 @@ def test_repository_reprovision_after_reference_drift_binds_only_fresh_generatio
     assert database.generations[previous.generation] == previous
     assert replacement.owner_id == previous.owner_id
     assert replacement.endpoint == "https://changed.invalid/v2"
+    revision_write = next(
+        args
+        for statement, args in database.writes
+        if statement.startswith("INSERT INTO platform_model_credentials.binding_revision ")
+    )
+    assert revision_write[8] == requester
 
 
 @pytest.mark.parametrize("reference", [None, "credential://another/registry/reference"])
@@ -576,7 +590,7 @@ def test_repository_reference_recovery_cannot_bypass_owner_revision_or_source(
     method = repository.provision if operation == "provision" else repository.revoke
     reason = PROVISION_REASON if operation == "provision" else REVOKE_REASON
     with pytest.raises(CredentialError, match="^" + code + "$"):
-        method(binding, expected, reason, uuid4())
+        method(binding, expected, reason, uuid4(), uuid4())
     assert database.writes == [] and database.record.revision == 5
 
 
@@ -587,7 +601,7 @@ def test_repository_reference_drift_does_not_allow_provision_for_disabled_regist
 ) -> None:
     repository, database = _repository_with_database(monkeypatch, reference, disabled=True)
     with pytest.raises(CredentialError, match="^credential_test_only$"):
-        repository.provision(_replacement(database), 5, PROVISION_REASON, uuid4())
+        repository.provision(_replacement(database), 5, PROVISION_REASON, uuid4(), uuid4())
     assert database.writes == [] and database.record.disabled
 
 

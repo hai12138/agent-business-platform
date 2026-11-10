@@ -34,7 +34,7 @@ class CredentialStore(Protocol):
     ) -> bool | None: ...
     def activate(self, committed: CredentialBinding) -> None: ...
     def available(self, binding: CredentialBinding) -> bool: ...
-    def reject_secret_in_text(self, registry_id: UUID, owner_id: UUID, text: str) -> None: ...
+    def reject_secret_in_text(self, registry_id: UUID, text: str) -> None: ...
     def resolve(self, binding: CredentialBinding) -> SecretStr: ...
     def discard(self, generation: UUID) -> None: ...
 
@@ -51,7 +51,7 @@ class CredentialAuthority(Protocol):
         *,
         initial_provision: bool = False,
     ) -> None:
-        """Check current enabled Human, explicit TEST grants and stored owner/scope."""
+        """Check current enabled Human, explicit TEST grants and custodian storage facts."""
         ...
 
 
@@ -76,6 +76,7 @@ class CredentialRepository(Protocol):
         expected_revision: int,
         reason: str,
         trace: UUID,
+        requested_by: UUID,
     ) -> MetadataRecord:
         """Atomic registry CAS/reference revision, binding and identity-only Outbox."""
         ...
@@ -86,6 +87,7 @@ class CredentialRepository(Protocol):
         expected_revision: int,
         reason: str,
         trace: UUID,
+        requested_by: UUID,
     ) -> MetadataRecord:
         """Atomic registry CAS/revision, revoked binding and identity-only Outbox."""
         ...

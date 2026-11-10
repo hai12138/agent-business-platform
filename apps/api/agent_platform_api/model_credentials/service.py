@@ -125,7 +125,7 @@ class ModelCredentialService:
         *,
         operation: Literal["read", "provision", "revoke", "test", "use"],
     ) -> None:
-        if subject.kind != SubjectKind.HUMAN or owner_id not in (None, subject.id):
+        if subject.kind != SubjectKind.HUMAN:
             raise CredentialError("credential_denied")
         self.authority.require(subject, "model_registry", "read", registry_id, owner_id, trace)
         self.authority.require(subject, "model_credential", "read", registry_id, owner_id, trace)
@@ -220,10 +220,6 @@ class ModelCredentialService:
             )
             return self._state(record, binding)
 
-    def _reveal_authority(self, registry: UUID, owner: UUID, actor: Subject, trace: UUID) -> None:
-        self._require(actor, registry, owner, trace, operation="use")
-        self.authority.require(actor, "model_registry", "update", registry, owner, trace)
-
     def reveal_status(
         self, registry_id: UUID, actor: Subject, trace: UUID
     ) -> CredentialRevealStatus:
@@ -234,7 +230,6 @@ class ModelCredentialService:
                 actor, registry_id, binding.owner_id if binding else None, trace, operation="read"
             )
             status: Literal["missing", "stored", "revoked", "expired", "unavailable"] = "missing"
-            allowed = False
             if binding:
                 status = "unavailable"
                 if binding.revoked:
@@ -248,56 +243,20 @@ class ModelCredentialService:
                     and binding.session_id == self.store.session_id
                 ):
                     status = "stored"
-                if self._reveal_enabled and status == "stored":
-                    try:
-                        self._reveal_authority(registry_id, binding.owner_id, actor, trace)
-                        allowed = True
-                    except (AccessDeniedError, CredentialError):
-                        pass
             return CredentialRevealStatus(
                 registry_id=record.id,
                 registry_revision=record.revision,
                 generation=binding.generation if binding else None,
                 status=status,
                 feature_enabled=self._reveal_enabled,
-                reveal_allowed=allowed,
+                reveal_allowed=False,
             )
 
     def reveal(
         self, registry_id: UUID, request: RevealCredential, actor: Subject, trace: UUID
     ) -> RevealedCredential:
-        """The separately enabled explicit owner response is not a Provider dispatch."""
-        if not self._reveal_enabled:
-            raise CredentialError("credential_reveal_unconfigured")
-        if request.confirmed is not True:
-            raise CredentialError("credential_denied")
-        with self.repository.transaction():
-            record, binding = self._current(registry_id)
-            if binding is None:
-                raise CredentialError("credential_unavailable")
-            self._reveal_authority(registry_id, binding.owner_id, actor, trace)
-            binding = self.use_binding(
-                registry_id, request.expected_revision, request.generation, actor, trace
-            )
-            secret = self.store.resolve(binding)
-            # Keep the security latch, and fail closed if state/authority changes during resolution.
-            current_record, current_binding = self._current(registry_id)
-            self._reveal_authority(registry_id, binding.owner_id, actor, trace)
-            if (
-                current_binding != binding
-                or not self._matches(current_record, binding)
-                or binding.revoked
-                or binding.expires_at is not None
-                and binding.expires_at <= self.store.clock()
-                or self.repository.committed_binding(binding.generation) != binding
-            ):
-                raise CredentialError("credential_unavailable")
-            return RevealedCredential(
-                registry_id=record.id,
-                registry_revision=record.revision,
-                generation=binding.generation,
-                secret=secret,
-            )
+        """A9: shared credentials never expose plaintext; the endpoint stays denied."""
+        raise CredentialError("credential_denied")
 
     def use_binding(
         self,
@@ -365,8 +324,9 @@ class ModelCredentialService:
                     trace,
                     operation="provision",
                 )
-                self.store.reject_secret_in_text(registry_id, subject.id, request.reason)
-                receipt = self.repository.command(subject.id, request.idempotency_key)
+                self.store.reject_secret_in_text(registry_id, request.reason)
+                custodian = binding.owner_id if binding else subject.id
+                receipt = self.repository.command(custodian, request.idempotency_key)
                 if receipt:
                     if (
                         receipt.operation != "provision"
@@ -394,7 +354,7 @@ class ModelCredentialService:
                     registry_id,
                     record.revision + 1,
                     uuid4(),
-                    subject.id,
+                    custodian,
                     self.store.session_id,
                     config.provider,
                     config.model_id,
@@ -406,13 +366,13 @@ class ModelCredentialService:
                 self.store.stage(staged, request, subject.id)
                 # User reason text may contain an old key. Persist only this owned description.
                 updated = self.repository.provision(
-                    staged, record.revision, PROVISION_REASON, trace
+                    staged, record.revision, PROVISION_REASON, trace, subject.id
                 )
                 if not self._matches(updated, staged):
                     raise CredentialError("credential_unavailable")
                 self.repository.save_command(
                     CommandReceipt(
-                        subject.id,
+                        custodian,
                         request.idempotency_key,
                         "provision",
                         registry_id,
@@ -448,8 +408,9 @@ class ModelCredentialService:
                 trace,
                 operation="revoke",
             )
-            self.store.reject_secret_in_text(registry_id, subject.id, request.reason)
-            receipt = self.repository.command(subject.id, request.idempotency_key)
+            self.store.reject_secret_in_text(registry_id, request.reason)
+            custodian = binding.owner_id if binding else subject.id
+            receipt = self.repository.command(custodian, request.idempotency_key)
             if receipt:
                 if (
                     receipt.operation != "revoke"
@@ -467,10 +428,12 @@ class ModelCredentialService:
             if binding is None or binding.generation != request.generation:
                 raise CredentialError("credential_generation_conflict")
             revoked = replace(binding, registry_revision=record.revision + 1, revoked=True)
-            updated = self.repository.revoke(revoked, record.revision, REVOKE_REASON, trace)
+            updated = self.repository.revoke(
+                revoked, record.revision, REVOKE_REASON, trace, subject.id
+            )
             self.repository.save_command(
                 CommandReceipt(
-                    subject.id,
+                    custodian,
                     request.idempotency_key,
                     "revoke",
                     registry_id,
@@ -513,7 +476,8 @@ class ModelCredentialService:
             self._require(
                 subject, registry_id, binding.owner_id if binding else None, trace, operation="test"
             )
-            receipt = self.repository.command(subject.id, request.idempotency_key)
+            custodian = binding.owner_id if binding else subject.id
+            receipt = self.repository.command(custodian, request.idempotency_key)
             if receipt:
                 if (
                     receipt.operation != "test"
@@ -537,14 +501,18 @@ class ModelCredentialService:
             )
             if not self.repository.save_test(
                 ConnectionTestRecord(
-                    result, subject.id, binding, self._provider_selection(binding)
+                    result,
+                    binding.owner_id,
+                    binding,
+                    self._provider_selection(binding),
+                    requested_by=subject.id,
                 ),
                 None,
             ):
                 raise CredentialError("connection_test_conflict")
             self.repository.save_command(
                 CommandReceipt(
-                    subject.id,
+                    custodian,
                     request.idempotency_key,
                     "test",
                     registry_id,
@@ -571,15 +539,13 @@ class ModelCredentialService:
             )
             if retained is None or retained.result.registry_id != registry_id:
                 raise CredentialError("connection_test_not_found")
-            if retained.owner_id != subject.id:
-                raise CredentialError("credential_denied")
             return retained.result
 
     def _test_current(self, retained: ConnectionTestRecord, trace: UUID) -> CredentialBinding:
         result = retained.result
         record, binding = self._current(result.registry_id)
         self._require(
-            Subject(retained.owner_id, SubjectKind.HUMAN),
+            Subject(retained.requested_by or retained.owner_id, SubjectKind.HUMAN),
             result.registry_id,
             binding.owner_id if binding else None,
             trace,
@@ -630,7 +596,11 @@ class ModelCredentialService:
             retained = self.repository.test(test_id)
             if retained is None:
                 raise CredentialError("connection_test_not_found")
-        with event_context(actor_id=retained.owner_id, actor_kind="human", trace_id=trace):
+        with event_context(
+            actor_id=retained.requested_by or retained.owner_id,
+            actor_kind="human",
+            trace_id=trace,
+        ):
             return self._run_once(test_id, trace)
 
     def _run_once(self, test_id: UUID, trace: UUID) -> ConnectionTest:
@@ -703,7 +673,7 @@ class ModelCredentialService:
     def _run_provider(self, claimed: ConnectionTestRecord, trace: UUID) -> ConnectionTest:
         """Budget claim precedes all credential resolution; never use the synthetic seam."""
         provider = self._provider
-        subject = Subject(claimed.owner_id, SubjectKind.HUMAN)
+        subject = Subject(claimed.requested_by or claimed.owner_id, SubjectKind.HUMAN)
         probe: dict[str, JsonValue] = dict(CONNECTION_PROBE)
         try:
             if provider is None or claimed.provider_admission_id is None:

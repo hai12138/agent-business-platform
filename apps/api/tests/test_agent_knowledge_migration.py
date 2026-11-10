@@ -47,13 +47,20 @@ def test_down_restores_original_function_and_blocks_retained_knowledge_with_writ
     assert "DELETE " not in down and "DROP " not in down and "TRUNCATE " not in down
 
 
-def test_manifest_adds_only_0078_and_retains_all_73_original_pins() -> None:
+def test_manifest_adds_only_0078_and_0079_and_retains_all_73_original_pins() -> None:
     manifest = json.loads((ROOT / "infra/local-acceptance/migrations.json").read_text())
     rows = manifest["migrations"]
-    assert len(rows) == 74
-    legacy = json.dumps(rows[:-1], sort_keys=True, separators=(",", ":")).encode()
+    assert len(rows) == 75
+    legacy = json.dumps(rows[:73], sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(legacy).hexdigest() == LEGACY_MANIFEST_HASH
-    assert rows[-1]["path"] == "migrations/platform/0078_agent_published_knowledge_guard.up.sql"
+    assert (
+        rows[73]["path"]
+        == "migrations/platform/0078_agent_published_knowledge_guard.up.sql"
+    )
+    assert (
+        rows[74]["path"]
+        == "migrations/platform/0079_credential_test_requester.up.sql"
+    )
     for row in rows:
         assert (
             hashlib.sha256((ROOT / row["path"]).read_text().encode()).hexdigest() == row["sha256"]

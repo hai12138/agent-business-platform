@@ -96,8 +96,9 @@ for its finite V1 mapping. `menu_models/access` is a Platform ALL/TEST capabilit
 current and future TEST Registry operations, credential read/provision/use/revoke,
 and supporting Model Policy read. Services still ask their exact operation; the
 central authorization layer resolves this menu grant after invariant checks. Existing
-policies and members are never rewritten automatically. Explicit DENY, immutable
-credential Human Owner, absent facts, unknown actions and execution admission still deny.
+policies and members are never rewritten automatically. Explicit DENY, the immutable
+credential custodian (A9: a storage fact that never authorizes), absent facts, unknown
+actions and execution admission still deny.
 
 `installation_admin/access` is a reserved Human capability for all known implemented
 functions within this installation/environment. It does not create Business facts,

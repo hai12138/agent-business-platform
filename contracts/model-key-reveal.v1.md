@@ -2,6 +2,8 @@
 
 Authority: CR-S6-MODEL-REVEAL-001 and the Human's follow-up: a saved Key must be shown in full each time its configuration editor is opened. This is a narrow exception to the ordinary write-only credential response rule. Code and synthetic verification are authorized; activation of the live API remains separately controlled.
 
+CR-PLATFORM-SIMPLIFY-001 A9 supersedes plaintext display: 凭据由登记保管人记录、按操作人角色授权；保管人不构成授权；后台执行以发起人授权；不提供明文查看. `reveal-status` always reports `reveal_allowed=false` and `reveal` always rejects with `credential_denied` for every caller, including the custodian. The endpoint, request shape and status metadata below are retained for compatibility; no plaintext is ever returned.
+
 ## Boundary
 
 Trusted composition defaults `reveal_enabled=false`. No browser setting, environment fallback, role grant or startup migration enables it. An enabled service still requires an authenticated, currently authorized Human equal to the immutable credential owner, the exact current TEST registry revision and generation, and current `model_registry/read` + `model_registry/update` + `model_credential/read` + `model_credential/use`. Existing menu, environment, scope, DENY and disabled-state checks apply. Service identities and other Humans cannot reveal material. State and authority are rechecked after resolution and before return.

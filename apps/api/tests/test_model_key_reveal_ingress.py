@@ -88,11 +88,12 @@ def test_exact_reveal_routes_reach_existing_owner_service(method: str, suffix: s
     fixture, _service, app = configured()
     before = list(fixture.repository.persisted)
     result = read(fixture, app, method, suffix)
-    assert result.status == 200
     if method == "GET":
-        assert result.body["reveal_allowed"] is True and MATERIAL not in str(result.body)
+        assert result.status == 200
+        assert result.body["reveal_allowed"] is False and MATERIAL not in str(result.body)
     else:
-        assert result.body["secret"] == MATERIAL
+        assert result.status == 403 and result.body == {"code": "credential_denied"}
+        assert MATERIAL not in str(result.body)
     assert result.headers[b"cache-control"] == b"no-store"
     assert result.headers[b"pragma"] == b"no-cache"
     assert fixture.repository.persisted == before and fixture.transport.calls == 0
@@ -123,10 +124,10 @@ def test_existing_owner_action_and_feature_boundaries_remain(
         fixture.authority.denied.add(("model_credential", "read"))
     monkeypatch.setattr(fixture.store, "resolve", lambda *_: pytest.fail("must not resolve"))
     result = read(fixture, app, "GET", "reveal-status")
-    assert result.status == (200 if fault == "feature_off" else 403)
-    if fault == "feature_off":
-        assert result.body["feature_enabled"] is False
+    assert result.status == (403 if fault in {"service", "read_denied"} else 200)
+    if result.status == 200:
         assert result.body["reveal_allowed"] is False
+        assert result.body["feature_enabled"] is (fault != "feature_off")
     assert MATERIAL not in str(result.body) and fixture.transport.calls == 0
 
 

@@ -16,8 +16,7 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
 }));
 const row:CredentialTarget={id:'25ed537d-1f09-479d-8f40-b37b31d99bab',revision:7,selected_revision:7,disabled:false,configuration:{environment:'TEST'}};
-const status:KeyRevealStatus={registry_id:row.id,registry_revision:row.revision,generation:'a8800000-0000-4000-8000-0000000000bb',status:'stored',feature_enabled:true,reveal_allowed:true};
-const secret='SYNTHETIC_REVEAL_ONLY';
+const status:KeyRevealStatus={registry_id:row.id,registry_revision:row.revision,generation:'a8800000-0000-4000-8000-0000000000bb',status:'stored',feature_enabled:false,reveal_allowed:false};
 const onReplace=vi.fn();
 function render(patch:Partial<Parameters<typeof SavedModelKey>[0]>={}){h.cursor=0;h.effects=[];return SavedModelKey({row,generation:accessToken.snapshot(),onReplace,...patch});}
 const cleanups:Array<()=>void>=[];
@@ -28,48 +27,46 @@ function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return 
 beforeEach(()=>{vi.setSystemTime(0);accessToken.accept('synthetic-key-display',600);h.slots=[];h.cursor=0;h.effects=[];onReplace.mockClear();});
 afterEach(()=>{cleanups.splice(0).forEach(cleanup=>cleanup());vi.restoreAllMocks();accessToken.clear();});
 
-it('labels saved credentials in Chinese while retaining an isolated read-only secret and replacement action',async()=>{
+it('labels saved credentials in Chinese, states plaintext is unsupported and keeps replacement',async()=>{
   const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status);
-  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockResolvedValue(secret);
-  expect(renderToStaticMarkup(render())).toContain('正在核对并读取已保存密钥…');
+  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
+  expect(renderToStaticMarkup(render())).toContain('正在核对已保存密钥状态…');
   const cleanup=mount();await flush();
   const node=render(),html=renderToStaticMarkup(node),nodes=elements(node);
   expect(html).toContain('已保存的 API 密钥');
   expect(html).toContain("留空保留已保存的密钥。");
-  const display=nodes.find(item=>item.props.role==='textbox');
-  expect(display?.props).toMatchObject({'aria-label':'已保存密钥的只读显示','aria-readonly':'true',children:secret});
+  expect(html).toContain('已保存，不支持查看明文');
+  expect(nodes.some(item=>item.props.role==='textbox')).toBe(false);
   expect(nodes.some(item=>item.type==='input')).toBe(false);
   const replace=nodes.find(item=>item.type===Button&&item.props.children==='更换密钥');
   expect(replace).toBeDefined();
   (replace!.props.onClick as ()=>void)();
   expect(onReplace).toHaveBeenCalledOnce();
   expect(read).toHaveBeenCalledExactlyOnceWith(row,expect.any(AbortSignal));
-  expect(reveal).toHaveBeenCalledExactlyOnceWith(row,status,expect.any(AbortSignal));
-  cleanup();
+  expect(reveal).not.toHaveBeenCalled();cleanup();
 });
 
-it('immediately hides a saved value for inactive, dirty, saving, revision and session changes',async()=>{
+it('hides the saved status for dirty, saving, revision and session changes',async()=>{
   vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status);
-  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockResolvedValue(secret);
+  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
   render();const cleanup=mount();await flush();
-  expect(renderToStaticMarkup(render())).toContain(secret);
-  for(const patch of [{active:false},{dirty:true},{saving:true},{generation:accessToken.snapshot()+1},{row:{...row,revision:8,selected_revision:8}},{row:{...row,selected_revision:6}}]){
-    expect(renderToStaticMarkup(render(patch))).not.toContain(secret);
+  expect(renderToStaticMarkup(render())).toContain('已保存，不支持查看明文');
+  for(const patch of [{dirty:true},{saving:true},{generation:accessToken.snapshot()+1},{row:{...row,revision:8,selected_revision:8}},{row:{...row,selected_revision:6}}]){
+    expect(renderToStaticMarkup(render(patch))).not.toContain('已保存，不支持查看明文');
   }
   expect(renderToStaticMarkup(render({dirty:true}))).toContain("配置已修改，旧密钥已隐藏；重新打开可读取当前保存的密钥。");
   expect(renderToStaticMarkup(render({row:{...row,selected_revision:6}}))).toContain('测试环境当前修订');
-  expect(reveal).toHaveBeenCalledOnce();cleanup();
+  expect(reveal).not.toHaveBeenCalled();cleanup();
 });
 
-it('rejects a late reveal after closing and does not restart it',async()=>{
-  let resolve!:(value:string)=>void;
-  vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status);
-  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockReturnValue(new Promise(done=>{resolve=done;}));
+it('rejects a late status after closing and does not restart it',async()=>{
+  let resolve!:(value:KeyRevealStatus)=>void;
+  vi.spyOn(ModelKeyRevealClient.prototype,'status').mockReturnValue(new Promise(done=>{resolve=done;}));
+  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
   render();const cleanup=mount();await flush();cleanup();
-  resolve(secret);await flush();
-  expect(renderToStaticMarkup(render({active:false}))).not.toContain(secret);
-  expect((reveal.mock.calls[0][2] as AbortSignal).aborted).toBe(true);
-  expect(reveal).toHaveBeenCalledOnce();
+  resolve(status);await flush();
+  expect(renderToStaticMarkup(render({active:false}))).not.toContain('已保存，不支持查看明文');
+  expect(reveal).not.toHaveBeenCalled();cleanup();
 });
 
 it('shows bounded Chinese read errors without exposing an untrusted response',async()=>{
@@ -82,35 +79,38 @@ it('shows bounded Chinese read errors without exposing an untrusted response',as
   expect(reveal).not.toHaveBeenCalled();cleanup();
 });
 
+it.each([{status:'missing' as const,text:'尚未保存 API 密钥。'},{status:'revoked' as const,text:'已保存的密钥已撤销。'},{status:'expired' as const,text:'原临时密钥已过期。'}])('renders the $status notice without any plaintext path',async({status:kind,text})=>{
+  vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue({...status,status:kind,generation:kind==='missing'?null:status.generation});
+  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
+  render();const cleanup=mount();await flush();
+  expect(renderToStaticMarkup(render())).toContain(text);
+  expect(renderToStaticMarkup(render())).not.toContain('已保存，不支持查看明文');
+  expect(reveal).not.toHaveBeenCalled();cleanup();
+});
+
 function expireAndRecover(){vi.setSystemTime(600001);expect(accessToken.checkAvailability()).toBe(false);expect(accessToken.rotate('recovered-key',600,accessToken.credentialSnapshot())).toBe(true);}
-it('synchronously clears displayed plaintext and never resurfaces it on recovery before effects run',async()=>{
-  vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status);const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockResolvedValue(secret);
-  render();const cleanup=mount();await flush();const node=render(),display=elements(node).find(item=>item.props.role==='textbox')!,dom={textContent:secret};
-  expect(display).toBeDefined();if(display.props.ref)(display.props.ref as {current:unknown}).current=dom;
-  expireAndRecover();expect(dom.textContent).toBe('');expect(renderToStaticMarkup(render())).not.toContain(secret);expect(reveal).toHaveBeenCalledOnce();cleanup();
+it('aborts the status read on expiry and does not publish it into recovered state',async()=>{
+  let settle!:(value:KeyRevealStatus)=>void;const late=new Promise<KeyRevealStatus>(done=>{settle=done;});
+  const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockImplementation(()=>late);
+  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
+  render();const cleanup=mount();await flush();expireAndRecover();settle(status);await flush();
+  expect((read.mock.calls[0][1] as AbortSignal).aborted).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('已保存，不支持查看明文');expect(reveal).not.toHaveBeenCalled();cleanup();
 });
-it.each(['status','reveal'] as const)('aborts late %s on expiry and does not publish it into recovered state',async phase=>{
-  let settle!:(value:KeyRevealStatus|string)=>void;const late=new Promise<KeyRevealStatus|string>(done=>{settle=done;});
-  const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockImplementation(()=>phase==='status'?late as Promise<KeyRevealStatus>:Promise.resolve(status));
-  const reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockImplementation(()=>late as Promise<string>);
-  render();const cleanup=mount();await flush();expireAndRecover();settle(phase==='status'?status:secret);await flush();
-  expect((read.mock.calls[0][1] as AbortSignal).aborted).toBe(true);expect(renderToStaticMarkup(render())).not.toContain(secret);expect(reveal).toHaveBeenCalledTimes(phase==='status'?0:1);cleanup();
-});
-it('retains an already shown key across ordinary credential rotation without another read',async()=>{
-  const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status),reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockResolvedValue(secret);
+it('retains the stored notice across ordinary credential rotation without another read',async()=>{
+  const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status),reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
   render();const cleanup=mount();await flush();expect(accessToken.rotate('normal-key-rotation',600,accessToken.credentialSnapshot())).toBe(true);
-  expect(renderToStaticMarkup(render())).toContain(secret);expect(read).toHaveBeenCalledOnce();expect(reveal).toHaveBeenCalledOnce();cleanup();
+  expect(renderToStaticMarkup(render())).toContain('已保存，不支持查看明文');expect(read).toHaveBeenCalledOnce();expect(reveal).not.toHaveBeenCalled();cleanup();
 });
 
 afterAll(()=>vi.useRealTimers());
 
-it('checks availability again after synchronous recovery before starting a secret read',()=>{
+it('checks availability again after synchronous recovery before starting a status read',()=>{
   const read=vi.spyOn(ModelKeyRevealClient.prototype,'status'),reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');render();
   const unsubscribe=track(accessToken.subscribe(()=>{if(!accessToken.isAvailable())accessToken.rotate('nested-key-recovery',600,accessToken.credentialSnapshot());}));vi.setSystemTime(600001);const cleanup=mount();
   expect(read).not.toHaveBeenCalled();expect(reveal).not.toHaveBeenCalled();unsubscribe();cleanup();
 });
-it('allows a fresh recovery read without resurrecting the old display or replaying a write',async()=>{
-  const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status),reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal').mockResolvedValue(secret);
-  render();const cleanup=mount();await flush();expect(renderToStaticMarkup(render())).toContain(secret);expireAndRecover();expect(renderToStaticMarkup(render())).not.toContain(secret);
-  const stopFresh=h.effects.at(-1)!();await flush();expect(renderToStaticMarkup(render())).toContain(secret);expect(read).toHaveBeenCalledTimes(2);expect(reveal).toHaveBeenCalledTimes(2);stopFresh?.();cleanup();
+it('allows a fresh recovery read of status without replaying',async()=>{
+  const read=vi.spyOn(ModelKeyRevealClient.prototype,'status').mockResolvedValue(status),reveal=vi.spyOn(ModelKeyRevealClient.prototype,'reveal');
+  render();const cleanup=mount();await flush();expect(renderToStaticMarkup(render())).toContain('已保存，不支持查看明文');expireAndRecover();expect(renderToStaticMarkup(render())).not.toContain('已保存，不支持查看明文');
+  const stopFresh=h.effects.at(-1)!();await flush();expect(renderToStaticMarkup(render())).toContain('已保存，不支持查看明文');expect(read).toHaveBeenCalledTimes(2);expect(reveal).not.toHaveBeenCalled();stopFresh?.();cleanup();
 });

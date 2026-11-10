@@ -287,8 +287,11 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             confirmed=True,
             offer_hash=snapshot_hash(offer.model_dump(mode="json")),
         )
+        custodian = self.credentials.repository.credential(offer.registry_id)
+        if custodian is None:
+            raise CredentialError("credential_unavailable")
         value = super()._admission(
-            policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+            policy, offer, command, identity=uuid4(), owner=custodian.owner_id, trace=trace
         )
         options = value.configuration.deepseek
         assert options is not None
@@ -327,7 +330,6 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         self,
         test: ConnectionTest,
         state: CredentialState,
-        actor: Subject,
         completion: ProviderCompletion | None,
     ) -> bool:
         """Verify immutable associations, never reuse the old authority or expiry."""
@@ -360,8 +362,8 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         binding = saved.binding
         return (
             saved.result == test
-            and saved.owner_id == actor.id == state.owner_id
-            and binding.owner_id == actor.id == admission.owner_id == claim.owner_id
+            and saved.owner_id == state.owner_id == binding.owner_id
+            and binding.owner_id == admission.owner_id == claim.owner_id
             and (binding.registry_id, binding.registry_revision, binding.generation)
             == (test.registry_id, test.registry_revision, test.credential_generation)
             == (admission.registry_id, admission.registry_revision, admission.credential_generation)
@@ -369,6 +371,8 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             == (admission.provider_name, admission.model_name, admission.configuration.endpoint)
             and claim.id == claim.source_id == test.id
             and claim.source == "connection_test"
+            and (claim.requested_by or claim.owner_id)
+            == (saved.requested_by or saved.owner_id)
             and claim.business_id is None
             and admission.business_id is None
             and claim.admission_id == admission.id
@@ -404,7 +408,9 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
     ) -> ConnectionTest:
         with self.credentials.repository.transaction():
             # Retain replay semantics even after expiry/configuration changes.
-            previous = self.credentials.repository.command(actor.id, command.idempotency_key)
+            prior_binding = self.credentials.repository.credential(registry)
+            custodian = prior_binding.owner_id if prior_binding else actor.id
+            previous = self.credentials.repository.command(custodian, command.idempotency_key)
             if previous is None:
                 offer = self.offer(registry, actor, trace)
                 binding = self.credentials.use_binding(
@@ -421,7 +427,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 if not isinstance(policy, ModelExecutionPolicy):
                     raise CredentialError("connection_test_unconfigured")
                 admission = self._admission(
-                    policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+                    policy, offer, command, identity=uuid4(), owner=binding.owner_id, trace=trace
                 )
                 _, execution = self._execution()
                 execution.admitted_ids = frozenset({admission.id})
@@ -452,7 +458,6 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             retained = self.credentials.repository.test(row[0])
             if (
                 retained is None
-                or retained.owner_id != actor.id
                 or (
                     retained.result.registry_id,
                     retained.result.registry_revision,
@@ -468,7 +473,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 result = result.model_copy(update={"diagnostic_code": completion.diagnostic_code})
             if state.status != "available":
                 return result.model_copy(update={"runtime_blocker": "credential_unavailable"})
-            if not self._connection_proven(test, state, actor, completion):
+            if not self._connection_proven(test, state, completion):
                 return result.model_copy(update={"runtime_blocker": "connection_unverified"})
             policy = self.policy()
             if self.closed or not isinstance(policy, ModelExecutionPolicy):

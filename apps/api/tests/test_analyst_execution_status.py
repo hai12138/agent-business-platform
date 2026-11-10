@@ -44,6 +44,7 @@ def fixture(
             source="analyst_job",
             admission_id=admission.id,
             owner_id=conversation.owner_id,
+            requested_by=conversation.owner_id,
             business_id=conversation.business_id,
             context_hash=job.context_hash,
             evidence_hash=snapshot_hash(admission.configuration.evidence.model_dump(mode="json")),
@@ -165,7 +166,7 @@ def test_legacy_status_does_not_fabricate_provider_receipts(turn_status: str) ->
 @pytest.mark.parametrize(
     ("table", "field", "value"),
     [
-        ("claims", "owner_id", uuid4()),
+        ("claims", "requested_by", uuid4()),
         ("claims", "business_id", uuid4()),
         ("claims", "admission_id", uuid4()),
         ("claims", "source_id", uuid4()),
@@ -174,7 +175,6 @@ def test_legacy_status_does_not_fabricate_provider_receipts(turn_status: str) ->
         ("claims", "context_hash", "b" * 64),
         ("claims", "evidence_hash", "b" * 64),
         ("admissions", "id", uuid4()),
-        ("admissions", "owner_id", uuid4()),
         ("admissions", "business_id", uuid4()),
         ("admissions", "business_revision", 99),
         ("admissions", "approved_context_hash", "b" * 64),
@@ -192,6 +192,17 @@ def test_mismatched_ledger_is_finite_conflict_not_pending(
     status, body = request(app(case), path(turn))
     assert status == 409 and body == {"detail": "analyst_execution_status_not_ready"}
     assert case.state.data == before
+
+
+def test_status_binds_claim_requester_not_custodian_owner() -> None:
+    """A9/R5: claim.owner_id is custodian storage metadata; requested_by is the turn owner."""
+    case, turn = fixture(status=None)
+    claim = case.state.data["claims"][turn.job.id]
+    case.state.data["claims"][turn.job.id] = claim.model_copy(
+        update={"owner_id": uuid4(), "requested_by": turn.owner_id}
+    )
+    status, body = request(app(case), path(turn))
+    assert status == 200 and body["execution_state"] == "pending"
 
 
 @pytest.mark.parametrize("missing", ["admissions", "claims"])

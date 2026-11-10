@@ -236,3 +236,14 @@ to make down possible. The offline `tools.local_acceptance.agent_knowledge_guard
 module prints rollback-only SQL exercising the exact new expression; it opens no database.
 Actual trigger, Outbox/idempotency and up/down/up validation remain separate PostgreSQL
 checks and must preserve the target's existing facts.
+
+## 0079 Credential test requester
+
+Approved CR-PLATFORM-SIMPLIFY-001 step 3a (A9) adds one nullable
+`requested_by uuid REFERENCES platform_identity.platform_users(id) ON DELETE RESTRICT`
+column to `platform_model_credentials.connection_test`, recording the Human who
+requested a shared TEST credential connection test. No backfill, no change to
+existing columns, constraints, foreign keys or triggers; the custodian `owner_id`
+and its composite foreign keys are unchanged. Down drops only the additive column.
+The ordered local manifest now contains 75 migrations, retaining the prior 74 pins.
+Apply 0079 explicitly in one transaction; API startup never runs it.

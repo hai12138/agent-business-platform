@@ -117,6 +117,7 @@ def test_complete_registered_plan_preserves_prior_facts_and_rolls_back_as_one(pg
     assert names[core_end:] == [
         "migrations/platform/0077_business_policy_runtime_audit.up.sql",
         "migrations/platform/0078_agent_published_knowledge_guard.up.sql",
+        "migrations/platform/0079_credential_test_requester.up.sql",
     ]
     # A deliberate failure after every real statement must undo the entire fresh installation.
     with pytest.raises(psycopg.errors.UndefinedTable):
@@ -140,11 +141,23 @@ def test_complete_registered_plan_preserves_prior_facts_and_rolls_back_as_one(pg
         assert len(relations(c)) == 6
         # Later approved migrations are outside the unchanged BPP core assertion.
         # 0077 adds its audit table; 0078 changes exactly the published-knowledge guard.
+        # 0079 adds exactly one additive requester foreign key on connection_test.
         for _, statement in plan[core_end:]:
             c.execute(statement)
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")
         complete = old_snapshot(c)
-        assert complete[0] == before[0] and complete[2] == before[2]
+        assert complete[0] == before[0]
+        requester_fk = (
+            "platform_model_credentials",
+            "connection_test",
+            "connection_test_requested_by_fkey",
+            "FOREIGN KEY (requested_by) REFERENCES "
+            "platform_identity.platform_users(id) ON DELETE RESTRICT",
+        )
+        assert requester_fk in complete[2]
+        assert [constraint for constraint in complete[2] if constraint != requester_fk] == (
+            before[2]
+        )
         before_functions = {(schema, name): body for schema, name, body in before[1]}
         after_functions = {(schema, name): body for schema, name, body in complete[1]}
         assert before_functions.keys() == after_functions.keys()

@@ -1,4 +1,4 @@
-"""Original owner-only credential authority plus a separately qualified current content port."""
+"""Requester credential authority plus a separately qualified current content port."""
 
 from uuid import UUID
 
@@ -28,8 +28,7 @@ class CredentialOwnerAuthority:
                 subject,
                 trace_id,
             )
-        if (binding.owner_id, binding.provider, binding.model_id, binding.endpoint) != (
-            subject.id,
+        if (binding.provider, binding.model_id, binding.endpoint) != (
             admission.provider,
             admission.upstream_model,
             admission.endpoint,

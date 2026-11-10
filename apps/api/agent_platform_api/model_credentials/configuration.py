@@ -82,7 +82,11 @@ class ModelConfigurationService:
                 if saved.revision != receipt[1]:
                     raise CredentialError("credential_revision_conflict")
                 if command.secret is not None:
-                    old = credentials.repository.command(actor.id, command.idempotency_key)
+                    prior_binding = credentials.repository.credential(saved.id)
+                    custodian = (
+                        prior_binding.owner_id if prior_binding else actor.id
+                    )
+                    old = credentials.repository.command(custodian, command.idempotency_key)
                     if old is None:
                         raise CredentialError("credential_commit_unknown")
                     request = ProvisionCredential(
@@ -109,9 +113,7 @@ class ModelConfigurationService:
                     )
                 if previous.revision != command.expected_revision:
                     raise CredentialError("credential_revision_conflict")
-                credentials.store.reject_secret_in_text(
-                    identity, actor.id, config.model_dump_json()
-                )
+                credentials.store.reject_secret_in_text(identity, config.model_dump_json())
                 binding = credentials.repository.credential(identity)
                 if binding is not None:
                     credentials._require(actor, identity, binding.owner_id, trace, operation="read")

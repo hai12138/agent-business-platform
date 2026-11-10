@@ -154,11 +154,9 @@ class NormalExecutionAuthority:
             or configuration.embedding_dimensions not in (None, expected.dimensions)
         ):
             raise ExecutionError("knowledge_model_changed")
-        binding = self.credentials.use_binding(
+        self.credentials.use_binding(
             model.id, model.revision, expected.credential_generation, owner, trace
         )
-        if binding.owner_id != budget.owner_id:
-            raise ExecutionError("knowledge_credential_owner_changed")
 
     def require(self, command: ExecutionCommand, budget: ExecutionBudget) -> None:
         try:

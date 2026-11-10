@@ -10,7 +10,8 @@ must not be inferred from these legacy metadata flags.
 Approved CR-S6-V1-MENU-ADMIN-001 lets the central service satisfy the exact TEST model
 operations below through `menu_models/access` or `installation_admin/access`. It does
 not require a separate ALLOW per new model or ordinary action. Explicit DENY, current
-facts, credential Owner, exact revision and confirmation requirements are unchanged.
+facts, the credential custodian (A9 storage fact, never an authorization input),
+exact revision and confirmation requirements are unchanged.
 No existing grant or assignment is automatically widened. Other protocols stay unsupported.
 
 Authority: CR-S6-001 A1+A2+A3, approved 2026-10-04 04:51:11 UTC. This is

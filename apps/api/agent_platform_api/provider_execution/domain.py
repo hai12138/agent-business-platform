@@ -108,7 +108,8 @@ class ProviderAdmission(Definition):
 class ProviderClaim(Definition):
     id: UUID  # Stable workload id: no new claim for a retry/admission replacement.
     admission_id: UUID
-    owner_id: UUID
+    owner_id: UUID  # Credential custodian; admission-pinned storage fact (A9).
+    requested_by: UUID | None = None  # Human who initiated the workload (A9).
     source: Literal["connection_test", "analyst_job", "agent_intent"]
     source_id: UUID
     business_id: UUID | None = None

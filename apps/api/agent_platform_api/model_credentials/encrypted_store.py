@@ -67,7 +67,6 @@ class EncryptedCredentialStore:
             if (
                 binding.storage != self.storage
                 or binding.session_id != key.id
-                or binding.owner_id != actor_id
                 or binding.revoked
                 or binding.expires_at is not None
             ):
@@ -87,7 +86,7 @@ class EncryptedCredentialStore:
                 connection.execute(
                     "DELETE FROM platform_model_credentials.encrypted_material "
                     "WHERE registry_id=%s AND owner_id=%s",
-                    (binding.registry_id, actor_id),
+                    (binding.registry_id, binding.owner_id),
                 )
                 connection.execute(
                     "INSERT INTO platform_model_credentials.encrypted_material "
@@ -96,7 +95,7 @@ class EncryptedCredentialStore:
                     (
                         binding.generation,
                         binding.registry_id,
-                        actor_id,
+                        binding.owner_id,
                         key.id,
                         nonce,
                         ciphertext,
@@ -140,10 +139,9 @@ class EncryptedCredentialStore:
         entry = self._read(generation)
         if entry is None:
             return None
-        metadata, value = entry
+        value = entry[1]
         return (
-            metadata["owner_id"] == str(actor_id)
-            and value["expected_revision"] == request.expected_revision
+            value["expected_revision"] == request.expected_revision
             and value["idempotency_key"] == str(request.idempotency_key)
             and compare_digest(str(value["secret"]), request.secret.get_secret_value())
         )
@@ -168,12 +166,12 @@ class EncryptedCredentialStore:
         except CredentialError:
             return False
 
-    def reject_secret_in_text(self, registry_id: UUID, owner_id: UUID, text: str) -> None:
+    def reject_secret_in_text(self, registry_id: UUID, text: str) -> None:
         with platform_connection(self.dsn) as connection:
             rows = connection.execute(
                 "SELECT generation FROM platform_model_credentials.encrypted_material "
-                "WHERE registry_id=%s AND owner_id=%s",
-                (registry_id, owner_id),
+                "WHERE registry_id=%s",
+                (registry_id,),
             ).fetchall()
         for row in rows:
             entry = self._read(row[0])

@@ -120,7 +120,7 @@ class ManualConnectionProbe:
                 offer_hash=snapshot_hash(offer.model_dump(mode="json")),
             )
             admission = self._admission(
-                policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+                policy, offer, command, identity=uuid4(), owner=binding.owner_id, trace=trace
             )
             _, execution = self._execution()
             execution.admitted_ids = frozenset({admission.id})
@@ -161,7 +161,8 @@ class ManualConnectionProbe:
                 from .configured_model import connection_policy_for
 
                 selected_policy = connection_policy_for(self.policy(), record)
-                previous = self.credentials.repository.command(actor.id, command.idempotency_key)
+                custodian = binding.owner_id if binding else actor.id
+                previous = self.credentials.repository.command(custodian, command.idempotency_key)
                 if previous:
                     if (
                         previous.operation != "test"
@@ -177,7 +178,12 @@ class ManualConnectionProbe:
                 if policy is None:
                     raise CredentialError("connection_test_unconfigured")
                 admission = self._admission(
-                    policy, offer, command, identity=uuid4(), owner=actor.id, trace=trace
+                    policy,
+                    offer,
+                    command,
+                    identity=uuid4(),
+                    owner=binding.owner_id if binding else actor.id,
+                    trace=trace,
                 )
                 credentials, execution = self._execution()
                 execution.admitted_ids = frozenset({admission.id})

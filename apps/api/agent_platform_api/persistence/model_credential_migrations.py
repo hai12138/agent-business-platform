@@ -6,7 +6,9 @@ from .migrations import MIGRATION_ROOT
 
 
 class ModelCredentialMigrationRunner:
-    """Explicit only; seven credential metadata tables, no grants or secret material."""
+    """Explicit only; credential metadata tables and the A9 test requester column."""
+
+    _FILES = ("0061_model_credentials", "0079_credential_test_requester")
 
     def __init__(self, dsn: str, migration_root: Path = MIGRATION_ROOT) -> None:
         self.dsn, self.root = dsn, migration_root
@@ -19,7 +21,9 @@ class ModelCredentialMigrationRunner:
         self._execute("down")
 
     def _execute(self, direction: str) -> None:
+        names = self._FILES if direction == "up" else tuple(reversed(self._FILES))
         with psycopg.connect(self.dsn) as connection:
-            connection.execute(
-                (self.root / f"0061_model_credentials.{direction}.sql").read_text(encoding="utf-8")
-            )
+            for name in names:
+                connection.execute(
+                    (self.root / f"{name}.{direction}.sql").read_text(encoding="utf-8")
+                )
