@@ -218,7 +218,7 @@ def confirmed_admission(
     owner: UUID,
     trace: UUID,
 ) -> ProviderAdmission:
-    """Build only after current authority/egress and aggregate ceilings are checked.
+    """Build only after current authority/egress checks are complete.
 
     A caller must persist this and its exact test/receipt atomically, and may dispatch
     only the new test after commit. Construction itself is never execution approval.

@@ -20,10 +20,11 @@ Two additional routes share all existing HTTPS, authentication, closed-input, si
 no-store and error-redaction requirements:
 
 - GET `/connection-tests/readiness`: returns `model-probe-readiness/1`, exact registry
-  revision, non-secret credential status/expiry and eight separate status/code checks:
-  model, credential, permission, runtime, profile, binding, egress, budget. It does not
+  revision, non-secret credential status/expiry and seven separate status/code checks:
+  model, credential, permission, runtime, profile, binding, egress. It does not
   expose a Key, reserve money, create an admission, perform DNS or call a supplier.
   Configuration readiness is not supplier connectivity or commercial-model qualification.
+  A10 removed the former cumulative fee/attempt check; readiness no longer reports it.
 - POST `/connection-tests/setup-preview`: additionally requires current
   `installation_admin/access`. Closed input contains expected_revision, currency,
   per_call_minor_units, total_minor_units, attempt_limit and expires_at. Positive
@@ -33,8 +34,9 @@ no-store and error-redaction requirements:
   target. Status is always draft_not_applied; writes_model_policy, grants_egress and
   dispatches are false. No shared policy or actual configuration is changed.
 
-Missing runtime, expired/missing profile, missing exact policy binding, mandatory egress
-and unconfigured budget are distinct from exhausted capacity. A draft still needs qualified
+Missing runtime, expired/missing profile, missing exact policy binding and mandatory
+egress are distinct readiness outcomes; A10 removed the cumulative fee/attempt cap, so
+no exhausted-capacity outcome remains. A draft still needs qualified
 model/tariff, versioned provider/destination/budget references, public IP pins, egress,
 operator approval and explicit runtime loading. This entry never invents these values.
 
@@ -248,8 +250,10 @@ setting describes the default; it does not grant or override real dispatch eligi
 The existing adapter currently supports only `deepseek-chat/1`; the embedded
 `deepseek-flash` literal remains commercially unqualified and is not a selected model.
 Budget/attempt counters aggregate per admission ID, not across a shared budget reference.
-The operator must partition the approved total across the exact admitted set; there is
-no shared cross-admission money pool or automatic retry. Synthetic socket tests of the
+A10 removed the cumulative connection-test cap: stored `attempt_limit`/`total_minor_units`
+fields and per-admission one-attempt/money invariants remain as accounting records only
+and never block a later confirmed test. There is no shared cross-admission money pool,
+cap reset or automatic retry. Synthetic socket tests of the
 real adapter can produce its `real_provider` discriminator but never constitute actual
 supplier evidence, activate policy, publish an Agent or satisfy V1. See the historical
 connection record and `docs/tasks/S6-real-http-runtime-wiring-20261009.md` for current
@@ -263,8 +267,8 @@ to pre-author a dispatch snapshot containing a future credential generation. It 
 not approve real use or change legacy routes, grants, default composition or migrations.
 
 - GET `/v1/model-registry/{id}/connection-tests/offer` returns closed
-  `{offer, offer_hash}` after current owner/test/use/read, exact model-policy, egress
-  and remaining allocation checks. GET never resolves a secret or dispatches.
+  `{offer, offer_hash}` after current owner/test/use/read, exact model-policy and egress
+  checks. GET never resolves a secret or dispatches.
 - POST `/v1/model-registry/{id}/connection-tests/confirm` accepts only
   `expected_revision`, `credential_generation`, `idempotency_key`, `offer_hash`, and
   literal Boolean `confirmed: true`. It returns the existing ConnectionTest DTO (202).
@@ -295,11 +299,12 @@ are explicit inputs, not values selected by the browser. No actual policy is shi
 Each confirmed probe stores a one-attempt child allocation under the operator's stable
 budget ID. The child version is its admission UUID; optional `probe_policy_hash` and
 `probe_budget_parent_version` preserve the approved source. These fields are omitted
-from legacy serialization. Under the existing security transaction latch, all admissions
-sharing this budget ID count their full reserved ceilings against total money and
-attempt caps, including failed, unknown and unexecuted allocations. Changing a credential
-generation or idempotency key does not reset this cap. The legacy runtime has no new
-shared budget accounting; operators must not reuse this budget ID for other workflows.
+from legacy serialization. A10 removed the cumulative cap: admissions sharing this
+budget ID no longer count their reserved ceilings against shared total money or attempt
+caps, and changing a credential generation or idempotency key cannot be blocked by
+prior allocations. Per-admission attempt/money accounting is unchanged; the legacy
+runtime has no new shared budget accounting, and operators must not reuse this budget
+ID for other workflows.
 
 Only the existing exact DeepSeek endpoint, `deepseek-chat/1` and `deepseek-flash`
 literal are implemented. Supplier qualification remains pending. Unsupported models,

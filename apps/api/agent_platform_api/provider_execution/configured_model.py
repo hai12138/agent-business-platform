@@ -267,8 +267,6 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 updated_at=now,
                 reason="Exact model execution binding",
             )
-            if connection_test:
-                self._capacity(policy)
             return make_offer(policy, record, binding, selected)
 
     def _business_candidate(
@@ -390,6 +388,8 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         if isinstance(error, CredentialError):
             if error.code == "connection_test_capacity_exceeded":
                 return "budget_exhausted"
+            if error.code == "connection_test_busy":
+                return "runtime_unconfigured"
             if error.code in ("credential_generation_conflict", "credential_revision_conflict"):
                 return "configuration_changed"
             if error.code == "credential_denied":
@@ -571,7 +571,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
     ) -> None:
         """Explicit selected new turn only. No automatic recovery of accepted/historical work."""
         if not slot_owned and not self.slot.acquire(blocking=False):
-            raise CredentialError("connection_test_capacity_exceeded")
+            raise CredentialError("connection_test_busy")
         try:
             require_standalone_dispatch()
             with self.credentials.repository.transaction():

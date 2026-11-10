@@ -38,6 +38,7 @@ class CredentialError(Exception):
             "connection_test_unconfigured",
             "connection_test_conflict",
             "connection_test_capacity_exceeded",
+            "connection_test_busy",
             "model_configuration_unconfigured",
             "credential_reveal_unconfigured",
         }

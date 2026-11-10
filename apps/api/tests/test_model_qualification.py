@@ -17,7 +17,6 @@ from agent_platform_api.analyst.domain import AnalystError
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.provider_execution.configured_model import (
     ConfiguredModelRuntime,
@@ -172,13 +171,6 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> MemoryRuntime:
                 ]
                 tests.sort(key=lambda item: (item.created_at, item.id), reverse=True)
                 return Rows((tests[0].id,) if tests else None)
-            assert "FROM platform_provider_execution.admission WHERE budget_id=%s" in query
-            admissions = [
-                item
-                for item in case.state.data["admissions"].values()
-                if item.configuration.budget_reference.resource_id == parameters[0]
-            ]
-            return Rows((len(admissions), sum(item.total_minor_units for item in admissions)))
 
     @contextmanager
     def connection(_dsn: str) -> Iterator[Connection]:
@@ -186,9 +178,6 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> MemoryRuntime:
 
     monkeypatch.setattr(
         "agent_platform_api.provider_execution.configured_model.platform_connection", connection
-    )
-    monkeypatch.setattr(
-        "agent_platform_api.provider_execution.manual_probe.platform_connection", connection
     )
     return result
 
@@ -391,7 +380,7 @@ def exhausted(runtime: MemoryRuntime, mode: str) -> None:
     )
 
 
-def test_analyst_profile_ignores_aggregate_modes_but_preserves_probe_limit(
+def test_analyst_profile_ignores_aggregate_modes_without_probe_cap(
     runtime: MemoryRuntime,
 ) -> None:
     assert runtime.current_policy.analyst_budget_mode == "enforced"
@@ -401,8 +390,9 @@ def test_analyst_profile_ignores_aggregate_modes_but_preserves_probe_limit(
     assert observed.analyst_execution_profile == "business-analyst-max/1"
     exhausted(runtime, "meter_only")
     assert qualification(runtime).runtime_eligible
-    with pytest.raises(CredentialError, match="connection_test_capacity_exceeded"):
-        runtime.offer(runtime.case.registry_id, runtime.case.actor, uuid4())
+    # A10: the former cumulative attempt/money cap no longer blocks a fresh offer.
+    offer = runtime.offer(runtime.case.registry_id, runtime.case.actor, uuid4())
+    assert offer.registry_id == runtime.case.registry_id
     assert len(runtime.case.state.data["admissions"]) == runtime.wire.sent == 1
 
 

@@ -15,7 +15,6 @@ from agent_platform_api.model_credentials.domain import (
 )
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.model_governance.domain import PolicyConfiguration
-from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
@@ -126,30 +125,13 @@ class ManualConnectionProbe:
             execution.admitted_ids = frozenset({admission.id})
             # Current model/policy read and mandatory egress checks; no key resolution or I/O.
             execution._current(admission, actor, trace, "connection_test", None)
-            self._capacity(policy)
             return offer
-
-    def _capacity(self, policy: ConnectionProbePolicy) -> None:
-        # Reserve the full admission ceiling, including unexecuted/unknown/failed requests.
-        # The shared security latch serializes this check with the new admission insert.
-        with platform_connection(self.dsn) as connection:
-            row = connection.execute(
-                "SELECT count(*),coalesce(sum(total_minor_units),0) "
-                "FROM platform_provider_execution.admission WHERE budget_id=%s",
-                (policy.budget.resource_id,),
-            ).fetchone()
-        if (
-            row is None
-            or int(row[0]) >= policy.attempt_limit
-            or (int(row[1]) + policy.max_cost_minor_units > policy.total_minor_units)
-        ):
-            raise CredentialError("connection_test_capacity_exceeded")
 
     def confirm(
         self, registry: UUID, command: ConfirmConnectionProbe, actor: Subject, trace: UUID
     ) -> ConnectionTest:
         if not self.slot.acquire(blocking=False):
-            raise CredentialError("connection_test_capacity_exceeded")
+            raise CredentialError("connection_test_busy")
         handed_off = False
         try:
             with self.credentials.repository.transaction():

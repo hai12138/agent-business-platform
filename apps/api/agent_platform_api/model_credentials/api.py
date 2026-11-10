@@ -429,7 +429,7 @@ async def invoke_configured_model(
     except (AnalystError, RevisionConflict):
         raise AccessConflictError() from None
     if not probe.slot.acquire(blocking=False):
-        raise CredentialError("connection_test_capacity_exceeded")
+        raise CredentialError("connection_test_busy")
     handed_off = False
     try:
         provider_analyst = ProviderAnalystService(analyst.service, probe.repository)

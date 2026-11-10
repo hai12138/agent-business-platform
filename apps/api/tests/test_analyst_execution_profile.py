@@ -25,7 +25,7 @@ PROFILE = "business-analyst-max/1"
 
 
 def test_analyst_profile_ignores_agent_settings_and_aggregate_money(
-    runtime: MemoryRuntime, monkeypatch: pytest.MonkeyPatch
+    runtime: MemoryRuntime,
 ) -> None:
     case = runtime.case
     record = case.credential_repository.record
@@ -36,17 +36,8 @@ def test_analyst_profile_ignores_agent_settings_and_aggregate_money(
             )
         }
     )
-    checks = 0
-
-    def full(_policy: object) -> None:
-        nonlocal checks
-        checks += 1
-        raise CredentialError("connection_test_capacity_exceeded")
-
-    monkeypatch.setattr(runtime, "_capacity", full)
     result = runtime.qualification(case.registry_id, case.actor, uuid4())
     assert result.runtime_eligible and result.analyst_execution_profile == PROFILE
-    assert checks == 0
     conversation, turn = case.start_turn()
     _, admission, execution = runtime._analyst_candidate(
         case.registry_id,
@@ -70,9 +61,10 @@ def test_analyst_profile_ignores_agent_settings_and_aggregate_money(
     execution._current(admission, case.actor, uuid4(), "analyst_job", conversation.business_id)
     with pytest.raises(ExecutionError, match="provider_workload_mismatch"):
         execution._current(admission, case.actor, uuid4(), "connection_test", None)
-    with pytest.raises(CredentialError, match="connection_test_capacity_exceeded"):
-        runtime.offer(case.registry_id, case.actor, uuid4())
-    assert checks == 1 and runtime.wire.sent == 1
+    # A10: no cumulative connection-test cap; a fresh offer is never blocked by history.
+    offer = runtime.offer(case.registry_id, case.actor, uuid4())
+    assert offer.registry_id == case.registry_id
+    assert runtime.wire.sent == 1
 
 
 def test_legacy_configuration_roundtrip_and_probe_keep_their_bounds(runtime: MemoryRuntime) -> None:

@@ -301,9 +301,9 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     )
     assert probe.requests == transport.sent == 1
     assert probe.wire["thinking"] == {"type": "disabled"}
-    # A consumed connection-test attempt must not impose an Analyst quota.
-    with pytest.raises(setup.CredentialError, match="connection_test_capacity_exceeded"):
-        runtime.offer(model.id, actor, uuid4())
+    # A10: a consumed connection-test attempt imposes no cumulative cap; offers stay open.
+    again = runtime.offer(model.id, actor, uuid4())
+    assert again.registry_id == model.id
     modeling = setup.ModelingService(setup.PostgresBusinessRepository(dsn))
     analyst = setup.AnalystApplication(
         setup.ModelingApplication(secured.access, modeling), setup.PostgresAnalystRepository(dsn)

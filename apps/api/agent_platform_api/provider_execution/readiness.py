@@ -37,9 +37,7 @@ class EgressRead(Protocol):
 
 
 class ReadinessCheck(Definition):
-    key: Literal[
-        "model", "credential", "permission", "runtime", "profile", "binding", "egress", "budget"
-    ]
+    key: Literal["model", "credential", "permission", "runtime", "profile", "binding", "egress"]
     status: Literal["ready", "blocked", "unknown"]
     code: str
 
@@ -143,7 +141,6 @@ class ProbeDiagnostics:
                     "profile",
                     "binding",
                     "egress",
-                    "budget",
                 ],
                 status: Literal["ready", "blocked", "unknown"],
                 code: str,
@@ -259,14 +256,6 @@ class ProbeDiagnostics:
                     egress,
                 )
                 add("egress", "ready" if decision.allowed else "blocked", decision.code)
-            if policy is None or probe is None:
-                add("budget", "unknown", "budget_not_configured")
-            else:
-                try:
-                    probe._capacity(policy)
-                    add("budget", "ready", "ready")
-                except CredentialError:
-                    add("budget", "blocked", "connection_test_capacity_exceeded")
             return ProbeReadiness(
                 registry_id=identity,
                 registry_revision=record.revision,

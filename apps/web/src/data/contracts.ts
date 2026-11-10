@@ -30,7 +30,7 @@ export const releaseConflictCodes = ['release_channel_not_declared', 'release_ch
 export type ReleaseConflictCode = typeof releaseConflictCodes[number];
 export const accountReasonCodes = ['account_username_exists','account_binding_unconfirmed','account_not_found','identity_admin_unavailable','last_administrator','account_role_unavailable'] as const;
 export type AccountReasonCode = typeof accountReasonCodes[number];
-export type HttpReasonCode='analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|ReleaseConflictCode|AccountReasonCode;
+export type HttpReasonCode='analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|'connection_test_busy'|ReleaseConflictCode|AccountReasonCode;
 export class HttpResponseError extends DataError {
   constructor(public readonly status:number,code:DataError['code'],message:string,public readonly reasonCode?:HttpReasonCode){super(code,message);this.name='HttpResponseError';}
 }

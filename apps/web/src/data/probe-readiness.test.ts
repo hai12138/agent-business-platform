@@ -1,17 +1,22 @@
 import {describe,expect,it} from 'vitest';
 import {readProbeReadiness,readProbeSetupPreview,readinessKeys,readinessLabels,readinessMessages} from './probe-readiness';
 const id='aa000000-0000-4000-8000-000000000001';
-const report={schema_version:'model-probe-readiness/1',registry_id:id,registry_revision:2,credential_status:'missing',credential_expires_at:null,ready:false,checks:readinessKeys.map(key=>({key,status:'blocked',code:key==='budget'?'budget_not_configured':'probe_runtime_not_loaded'}))};
+const report={schema_version:'model-probe-readiness/1',registry_id:id,registry_revision:2,credential_status:'missing',credential_expires_at:null,ready:false,checks:readinessKeys.map(key=>({key,status:'blocked',code:'probe_runtime_not_loaded'}))};
 describe('closed readiness receipt',()=>{
  it('localizes credential guidance without changing readiness keys or admitting unknown codes',()=>{
-  expect(readinessKeys).toEqual(['model','credential','permission','runtime','profile','binding','egress','budget']);
+  expect(readinessKeys).toEqual(['model','credential','permission','runtime','profile','binding','egress']);
   expect(readinessLabels.credential).toBe('API 密钥');
   expect(['credential_missing','credential_expired','credential_revoked','credential_unavailable','permission_requires_credential'].map(code=>readinessMessages[code])).toEqual(['尚未录入密钥','密钥已到期；先完成测试配置，再录入新密钥','密钥已撤销','当前密钥在本服务中不可用','保存本人密钥后确认测试权限']);
-  expect(Object.keys(readinessMessages)).toEqual(['ready','binding_created_on_confirmation','allowed','model_disabled','provider_profile_unsupported','credential_missing','credential_expired','credential_revoked','credential_unavailable','permission_requires_credential','connection_test_denied','probe_runtime_not_loaded','probe_profile_missing_or_expired','probe_profile_target_mismatch','model_policy_binding_missing','model_policy_ambiguous','provider_policy_unqualified','missing_mandatory_policy','destination_requires_probe_profile','budget_not_configured','connection_test_capacity_exceeded','explicit_deny','policy_disabled','egress_restricted','invalid_egress_facts','ambiguous_egress_policy']);
+  expect(Object.keys(readinessMessages)).toEqual(['ready','binding_created_on_confirmation','allowed','model_disabled','provider_profile_unsupported','credential_missing','credential_expired','credential_revoked','credential_unavailable','permission_requires_credential','connection_test_denied','probe_runtime_not_loaded','probe_profile_missing_or_expired','probe_profile_target_mismatch','model_policy_binding_missing','model_policy_ambiguous','provider_policy_unqualified','missing_mandatory_policy','destination_requires_probe_profile','connection_test_busy','explicit_deny','policy_disabled','egress_restricted','invalid_egress_facts','ambiguous_egress_policy']);
   for(const code of ['constructor','__proto__','future_code'])expect(()=>readProbeReadiness({...report,checks:report.checks.map(check=>({...check,code}))},id,2)).toThrow('连接测试就绪信息无效');
   expect(readProbeReadiness(report,id,2)).toBe(report);
  });
- it('distinguishes missing budget from exhausted capacity',()=>{expect(readProbeReadiness(report,id,2).checks.find(c=>c.key==='budget')?.code).toBe('budget_not_configured');});
+ it('maps the busy slot to its own message without a cumulative cap code',()=>{
+  expect(readinessMessages.connection_test_busy).toBe('已有测试正在进行，请稍后再试');
+  expect(readinessMessages).not.toHaveProperty('budget_not_configured');
+  expect(readinessMessages).not.toHaveProperty('connection_test_capacity_exceeded');
+  expect(readProbeReadiness({...report,checks:report.checks.map(check=>({...check,code:'connection_test_busy'}))},id,2).checks[0].code).toBe('connection_test_busy');
+ });
  it.each([{registry_revision:3},{registry_id:'other'},{ready:true},{checks:report.checks.slice(1)},{checks:report.checks.map(c=>({...c,code:'raw supplier secret'}))},{secret:'unexpected'}])('rejects stale, incomplete, unsafe response %o',patch=>{expect(()=>readProbeReadiness({...report,...patch},id,2)).toThrow();});
  it('rejects duplicate checks',()=>{expect(()=>readProbeReadiness({...report,checks:report.checks.map(()=>report.checks[0])},id,2)).toThrow();});
 });

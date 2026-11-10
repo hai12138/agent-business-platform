@@ -302,7 +302,7 @@ def test_busy_slot_stays_owned_and_no_second_thread_is_created(
     try:
         response = invoke(runtime, conversation.id, turn.id)
         assert response.status == 409
-        assert response.body == {"code": "connection_test_capacity_exceeded"}
+        assert response.body == {"code": "connection_test_busy"}
         assert runtime.slot.locked() and not threads.instances and runtime.wire.sent == 1
     finally:
         runtime.slot.release()

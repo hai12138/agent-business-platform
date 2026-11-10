@@ -4,12 +4,12 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from test_model_credentials import Fixture
 from test_probe_confirmation import fixture
 
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.model_credentials.domain import CredentialError
+from agent_platform_api.model_credentials.domain import CredentialError, ProvisionCredential
 from agent_platform_api.provider_execution.readiness import ProbeDiagnostics, ProbeSetupInput
 
 
@@ -43,7 +43,6 @@ def test_reports_all_independent_missing_conditions_without_secret_or_network():
         "profile": "probe_profile_missing_or_expired",
         "binding": "model_policy_binding_missing",
         "egress": "missing_mandatory_policy",
-        "budget": "budget_not_configured",
     }
     assert not report.ready and case.repository.persisted == [] and not case.repository.tests
     assert case.transport.calls == 0
@@ -100,7 +99,7 @@ def test_preview_closed_and_bounded_input(patch):
         ProbeSetupInput.model_validate(command(1).model_dump() | patch)
 
 
-def test_configured_profile_binding_egress_budget_and_permission_are_independent():
+def test_configured_profile_binding_egress_and_permission_are_independent():
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -149,7 +148,6 @@ def test_configured_profile_binding_egress_budget_and_permission_are_independent
         closed=False,
         policy=lambda: policy,
         access=SimpleNamespace(require=lambda operation: None),
-        _capacity=lambda policy: None,
     )
     diagnostics = ProbeDiagnostics(
         case.service, Metadata(), SimpleNamespace(policies=lambda: (egress_policy,)), probe
@@ -159,13 +157,7 @@ def test_configured_profile_binding_egress_budget_and_permission_are_independent
         return {item.key: item.code for item in diagnostics.read(row.id, case.actor).checks}
 
     assert codes()["binding"] == "ready" and codes()["profile"] == "ready"
-    assert codes()["egress"] == "allowed" and codes()["budget"] == "ready"
-
-    def exhausted(policy):
-        raise CredentialError("connection_test_capacity_exceeded")
-
-    probe._capacity = exhausted
-    assert codes()["budget"] == "connection_test_capacity_exceeded"
+    assert codes()["egress"] == "allowed" and "budget" not in codes()
 
     def denied(operation):
         raise AccessDeniedError()
@@ -176,5 +168,84 @@ def test_configured_profile_binding_egress_budget_and_permission_are_independent
         update={"expires_at": datetime.now(UTC) - timedelta(seconds=1)}
     )
     assert codes()["profile"] == "probe_profile_missing_or_expired"
-    assert codes()["budget"] == "budget_not_configured"
     assert not case.repository.persisted and not case.repository.tests and case.transport.calls == 0
+
+
+def test_readiness_ready_has_no_cumulative_budget_check():
+    """A10: every remaining check ready yields ready=true; no budget key exists."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from agent_platform_api.business.domain import ResourceReference
+    from agent_platform_api.capability.egress import EgressPolicy
+    from agent_platform_api.model_governance.domain import PolicyConfiguration
+
+    case, _ = configured()
+    policy, _, _, _, _, _ = fixture()
+    provisioned = case.repository.record
+    case.service.provision(
+        provisioned.id,
+        ProvisionCredential(
+            expected_revision=provisioned.revision,
+            secret=SecretStr("synthetic-only-not-a-real-key"),
+            reason="synthetic readiness setup",
+            idempotency_key=uuid4(),
+        ),
+        case.actor,
+        uuid4(),
+    )
+    row = case.repository.record
+    binding = row.model_copy(
+        update={
+            "id": uuid4(),
+            "configuration": PolicyConfiguration(
+                name="Synthetic probe",
+                scope="platform",
+                pool="platform_ai",
+                environment="TEST",
+                bindings={
+                    "business_modeling": ResourceReference(
+                        resource_id=row.id, version=str(row.revision)
+                    )
+                },
+                data_location="cloud",
+                cloud_fallback=False,
+            ),
+        }
+    )
+
+    class Metadata:
+        def ids(self, *args):
+            return (binding.id,)
+
+        def get(self, *args):
+            return binding
+
+    egress_policy = EgressPolicy(
+        id=uuid4(),
+        revision=1,
+        scope="platform",
+        environment="TEST",
+        destinations=(policy.destination.resource_id,),
+        classifications=("Public",),
+    )
+    probe = SimpleNamespace(
+        closed=False,
+        policy=lambda: policy,
+        access=SimpleNamespace(require=lambda operation: None),
+    )
+    diagnostics = ProbeDiagnostics(
+        case.service, Metadata(), SimpleNamespace(policies=lambda: (egress_policy,)), probe
+    )
+    report = diagnostics.read(row.id, case.actor)
+    codes = {item.key: item.code for item in report.checks}
+    assert set(codes) == {
+        "model",
+        "credential",
+        "permission",
+        "runtime",
+        "profile",
+        "binding",
+        "egress",
+    }
+    assert report.ready and all(item.status == "ready" for item in report.checks)

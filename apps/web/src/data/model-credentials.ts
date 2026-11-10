@@ -52,6 +52,7 @@ export function readConnectionTest(value:unknown,id:string,revision:number,gener
 /** Only bounded messages cross the credential UI boundary, including malformed JSON and transport errors. */
 export function credentialError(error:unknown):DataError{
   if(error instanceof HttpResponseError&&error.status===503)return new HttpResponseError(503,'unsupported','凭据服务尚未启用或暂不可用；输入已清空，未确认保存或连接');
+  if(error instanceof HttpResponseError&&error.reasonCode==='connection_test_busy')return new DataError('conflict','已有测试正在进行，请稍后再试');
   if(error instanceof DataError){
     if(error.code==='permission')return new DataError('permission','当前会话或凭据权限不足；输入已清空，请重新确认权限');
     if(error.code==='conflict')return new DataError('conflict','模型或凭据修订已变化；输入已清空，请读取当前状态后再操作');

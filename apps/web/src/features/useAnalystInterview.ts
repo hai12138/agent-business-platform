@@ -20,7 +20,10 @@ function httpFailure(reason: unknown): string | undefined {
       return '当前请求被拒绝（403），请核对访问与调用条件。';
     }
     if (reason.status === 404) return '请求的模型或业务记录不存在（404），请重新读取当前状态。';
-    if (reason.status === 409) return '当前状态暂未就绪或已经变化（409），请重新读取当前状态。';
+    if (reason.status === 409) {
+      if(reason.reasonCode==='connection_test_busy')return '已有测试正在进行，请稍后再试';
+      return '当前状态暂未就绪或已经变化（409），请重新读取当前状态。';
+    }
     if (reason.status === 429) return '当前请求受到调用限制（429），请核对调用条件。';
     return '请求未完成（状态码：' + reason.status + '），请读取当前状态并检查服务。';
   }

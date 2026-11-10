@@ -137,15 +137,17 @@ def test_click_commits_once_never_scans_history_and_aggregates_allocations(conne
     second = probe.confirm(registry, command(probe.offer(registry, actor, uuid4())), actor, uuid4())
     probe.thread.join(10)
     assert case.service.get_test(registry, second.id, actor, uuid4()).status == "passed"
-    with pytest.raises(CredentialError, match="capacity"):
-        probe.offer(registry, actor, uuid4())
-    assert case.transport.sent == 2
+    # A10: the cumulative attempt/money cap is gone; history never blocks a new confirm.
+    third = probe.confirm(registry, command(probe.offer(registry, actor, uuid4())), actor, uuid4())
+    probe.thread.join(10)
+    assert case.service.get_test(registry, third.id, actor, uuid4()).status == "passed"
+    assert case.transport.sent == 3
     with psycopg.connect(case.ledger.source.source.dsn) as connection:
         assert connection.execute(
             "SELECT count(*),sum(total_minor_units) FROM platform_provider_execution.admission "
             "WHERE budget_id=%s",
             (policy.budget.resource_id,),
-        ).fetchone() == (2, 10)
+        ).fetchone() == (3, 15)
     probe.close()
 
 

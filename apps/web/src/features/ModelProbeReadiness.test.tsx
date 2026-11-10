@@ -18,6 +18,6 @@ it('explains saved-key expiry in Chinese without changing readiness facts',()=>{
  h.capture=true;let node;try{node=ModelProbeReadiness({row,generation:1});}finally{h.capture=false;}
  const html=renderToStaticMarkup(node);
  expect(html).toContain('当前密钥到期时间：');expect(html).toContain('配置缺项无需通过反复录入密钥解决。');
- expect(html).toContain('测试权限：已就绪');expect(html).toContain('费用与次数：已就绪');
+ expect(html).toContain('测试权限：已就绪');expect(html).toContain('外发范围：已就绪');expect(html).not.toContain('费用与次数');
  expect(html).not.toContain('当前 Key');expect(value).toEqual(before);
 });

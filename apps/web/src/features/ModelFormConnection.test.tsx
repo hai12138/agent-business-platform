@@ -51,8 +51,8 @@ function qualification(row:MetadataRecord<ModelConfiguration>,test:ConnectionTes
 function quote(row:MetadataRecord<ModelConfiguration>,minor=211,currency='CNY',expiresAt=new Date(Date.now()+60_000).toISOString()){
   return {offer_hash:'a'.repeat(64),offer:{registry_id:row.id,registry_revision:row.revision,credential_generation:credentialGeneration,policy_id:policyId,policy_revision:1,operator_policy_hash:'b'.repeat(64),protocol:'deepseek-chat/1' as const,endpoint:row.configuration.endpoint,model_id:row.configuration.model_id,currency,max_cost_minor_units:minor,attempts:1 as const,expires_at:expiresAt,probe:'Synthetic connection check' as const}};
 }
-function readiness(row:MetadataRecord<ModelConfiguration>,blocked?:'budget'|'profile'){
-  const checks=readinessKeys.map(key=>({key,status:blocked===key||blocked==='budget'&&key==='budget'||blocked==='profile'&&key==='profile'?'blocked':'ready',code:blocked==='budget'&&key==='budget'?'connection_test_capacity_exceeded':blocked==='profile'&&key==='profile'?'probe_profile_missing_or_expired':'ready'}));
+function readiness(row:MetadataRecord<ModelConfiguration>,blocked?:'profile'){
+  const checks=readinessKeys.map(key=>({key,status:key===blocked?'blocked':'ready',code:key===blocked?'probe_profile_missing_or_expired':'ready'}));
   return {schema_version:'model-probe-readiness/1',registry_id:row.id,registry_revision:row.revision,credential_status:'available',credential_expires_at:null,ready:checks.every(item=>item.status==='ready'),checks};
 }
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
@@ -168,7 +168,7 @@ it('ignores a late response after the model changes',async()=>{
   second();
 });
 
-it('does not confirm when the offer is expired or the budget is exhausted',async()=>{
+it('does not confirm when the offer is expired or readiness is blocked',async()=>{
   const historical=connection(primary,oldTestId);
   const openedAt=Date.now();
   const request=route((path)=>path.endsWith('/qualification')?qualification(primary,historical):path.endsWith('/offer')?quote(primary,211,'CNY',new Date(openedAt+60_000).toISOString()):readiness(primary,'profile'));
@@ -187,11 +187,11 @@ it('does not confirm when the offer is expired or the budget is exhausted',async
   cleanup();
   h.slots=[];
   vi.spyOn(Date,'now').mockRestore();
-  const blocked=route((path)=>path.endsWith('/qualification')?qualification(primary,historical):path.endsWith('/offer')?Promise.reject(new Error('synthetic capacity')):readiness(primary,'budget'));
+  const blocked=route((path)=>path.endsWith('/qualification')?qualification(primary,historical):path.endsWith('/offer')?Promise.reject(new Error('synthetic capacity')):readiness(primary,'profile'));
   const next=mount(render());
   await flush();
   const node=render();
-  expect(renderToStaticMarkup(node)).toContain('费用与次数：已达到批准的费用或次数上限');
+  expect(renderToStaticMarkup(node)).toContain('测试配置：测试配置缺失或已到期');
   expect(button(node).props.disabled).toBe(true);
   expect(activate(node)).toBe('disabled');
   expect(button(node,'更新测试条件').props.disabled).toBe(false);
@@ -761,9 +761,9 @@ it.each(['qualification','offer','readiness'] as const)('ignores late %s after e
   const late=deferred<unknown>(),onChanged=vi.fn(),onCredentialState=vi.fn();
   const request=route(path=>path.endsWith('/'+phase)?late.promise:path.endsWith('/qualification')?qualification(primary,null):Promise.reject(new Error('no offer')));
   mount(viewWith({onChanged,onCredentialState}));await flush();const reads=request.mock.calls.length;onChanged.mockClear();onCredentialState.mockClear();recover();
-  late.resolve(phase==='qualification'?qualification(primary,null):phase==='offer'?quote(primary):readiness(primary,'budget'));await flush();
+  late.resolve(phase==='qualification'?qualification(primary,null):phase==='offer'?quote(primary):readiness(primary,'profile'));await flush();
   expect(onChanged).not.toHaveBeenCalled();expect(onCredentialState).not.toHaveBeenCalled();expect(request).toHaveBeenCalledTimes(reads);
-  expect(button(render()).props.disabled).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('已达到批准的费用或次数上限');
+  expect(button(render()).props.disabled).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('测试配置缺失或已到期');
 });
 it('rechecks ownership after synchronous qualification and pending callbacks',async()=>{
   const onChanged=vi.fn(),request=route(path=>path.endsWith('/qualification')?qualification(primary,null):quote(primary));
