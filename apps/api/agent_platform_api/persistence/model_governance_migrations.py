@@ -13,11 +13,19 @@ class ModelGovernanceMigrationRunner:
 
     def up(self) -> None:
         with psycopg.connect(self.dsn) as connection:
-            for name in ("0048_model_registry", "0049_model_policy"):
+            for name in (
+                "0048_model_registry",
+                "0049_model_policy",
+                "0080_model_purpose_defaults",
+            ):
                 connection.execute((self.root / f"{name}.up.sql").read_text(encoding="utf-8"))
 
     def down(self) -> None:
         """Only newly owned disposable fixtures; never operational rollback."""
         with psycopg.connect(self.dsn) as connection:
-            for name in ("0049_model_policy", "0048_model_registry"):
+            for name in (
+                "0080_model_purpose_defaults",
+                "0049_model_policy",
+                "0048_model_registry",
+            ):
                 connection.execute((self.root / f"{name}.down.sql").read_text(encoding="utf-8"))

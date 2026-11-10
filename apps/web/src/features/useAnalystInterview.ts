@@ -7,10 +7,12 @@ import { DataError, HttpResponseError, type RecordModel } from '../data/contract
 import { platform } from '../data/service';
 import { navigate, useLocation } from '../ui/router';
 import { ConfiguredAnalystClient, modelExecutionMessage, type ModelQualification } from '../data/model-execution';
+import { ModelDefaultsClient, preferredModelDefault } from '../data/model-defaults';
 import type { MetadataRecord, ModelConfiguration } from '../data/model-governance';
 
 const analyst = createAnalystWorkspace(platform);
 const configured = new ConfiguredAnalystClient(platform.http);
+const modelDefaults = new ModelDefaultsClient(platform.http);
 function httpFailure(reason: unknown): string | undefined {
   if (reason instanceof HttpResponseError) {
     if (reason.status === 401) return '当前会话已失效（401），请重新登录。';
@@ -107,7 +109,15 @@ export function useAnalystInterview() {
     if(!current()){if(readOwner(identifier)){setModelQualification(undefined);setModelLoading(false);}return;}
     if(routeNeedsRestore||scopeGeneration!==generation)setModels([]);
     setModelQualification(undefined);setModelError('');setModelLoading(true);
-    void configured.models().then(rows=>{if(current())setModels(rows);}).catch(reason=>{if(current())setModelError(httpFailure(reason)??'无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(current())setModelLoading(false);});
+    void configured.models().then(async rows=>{
+      if(!current())return;
+      setModels(rows);
+      try{
+        const defaults=await modelDefaults.defaults();
+        const target=preferredModelDefault(defaults,'business_analysis',registryId=>rows.some(row=>row.id===registryId));
+        if(current()&&target)setModelId(currentId=>currentId||target);
+      }catch{/* 默认模型不可用时沿用当前选择行为 */}
+    }).catch(reason=>{if(current())setModelError(httpFailure(reason)??'无法读取可用模型，请确认当前账号的模型权限后刷新。');}).finally(()=>{if(current())setModelLoading(false);});
     return()=>{active=false;};
   },[api,generation,routeEpoch,availability]);
   useEffect(()=>{

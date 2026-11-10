@@ -816,6 +816,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/model-policies/[^/]+/revisions/[1-9][0-9]*/execution", path
     ):
         return _Route(None)  # Current policy/Agent read authority, no provider invocation.
+    if method == "GET" and path == "/v1/model-defaults":
+        return _Route(None)
+    if method == "PUT" and re.fullmatch(r"/v1/model-defaults/[^/]+", path):
+        return _Route(None)
     if method == "POST" and re.fullmatch(
         r"/v1/data-sources/[^/]+/discovery/postgresql", path
     ):

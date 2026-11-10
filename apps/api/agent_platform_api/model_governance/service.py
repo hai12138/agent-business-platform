@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from psycopg.errors import UniqueViolation
@@ -21,6 +22,8 @@ from agent_platform_api.persistence.model_governance_repository import (
 
 from .domain import (
     PLATFORM_TASKS,
+    PURPOSE_TYPES,
+    PURPOSES,
     ConstraintProjection,
     Environment,
     Kind,
@@ -30,6 +33,9 @@ from .domain import (
     MetadataRecord,
     ModelConfiguration,
     PolicyConfiguration,
+    Purpose,
+    PurposeDefaultItem,
+    PurposeDefaults,
     tightening,
 )
 
@@ -333,4 +339,93 @@ class ModelGovernanceService:
                 parent_policy=config.parent_policy,
                 limits=limits,
                 reasons=tuple(reasons),
+            )
+
+    @staticmethod
+    def _default_item(
+        purpose: Purpose, row: dict[str, Any] | None
+    ) -> PurposeDefaultItem:
+        required = PURPOSE_TYPES[purpose]
+        if row is None:
+            return PurposeDefaultItem(
+                purpose=purpose,
+                registry_id=None,
+                model_name=None,
+                type_required=required,
+                status="unset",
+                revision=0,
+            )
+        unavailable = (
+            bool(row["disabled"])
+            or row["model_environment"] != "TEST"
+            or row["model_type"] != required
+        )
+        return PurposeDefaultItem(
+            purpose=purpose,
+            registry_id=row["registry_id"],
+            model_name=row["model_name"],
+            type_required=required,
+            status="unavailable" if unavailable else "set",
+            revision=int(row["revision"]),
+        )
+
+    def defaults(self, subject: Subject, trace: UUID) -> PurposeDefaults:
+        with self.repository.transaction():
+            self._require(subject, "model_registry", "read", None, "TEST", trace)
+            rows = {str(row["purpose"]): row for row in self.repository.purpose_defaults()}
+            return PurposeDefaults(
+                items=tuple(
+                    self._default_item(purpose, rows.get(purpose)) for purpose in PURPOSES
+                )
+            )
+
+    def save_default(
+        self,
+        purpose: Purpose,
+        registry_id: UUID | None,
+        expected_revision: int | None,
+        subject: Subject,
+        trace: UUID,
+    ) -> PurposeDefaultItem:
+        expected = expected_revision if expected_revision is not None else 0
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace),
+            self.repository.transaction(),
+        ):
+            if registry_id is not None:
+                record = self.get("registry", registry_id, subject, trace)
+                config = record.configuration
+                assert isinstance(config, ModelConfiguration)
+                if record.disabled or config.environment != "TEST":
+                    raise MetadataError("model_default_unavailable")
+                if config.type != PURPOSE_TYPES[purpose]:
+                    raise MetadataError("model_default_type_mismatch")
+                self._require(
+                    subject, "model_registry", "update", registry_id, "TEST", trace
+                )
+            else:
+                self._require(subject, "model_registry", "update", None, "TEST", trace)
+            try:
+                revision = self.repository.put_purpose_default(
+                    purpose, registry_id, subject.id, trace, expected
+                )
+            except UniqueViolation as error:
+                raise MetadataError("metadata_revision_conflict") from error
+            if registry_id is None:
+                return PurposeDefaultItem(
+                    purpose=purpose,
+                    registry_id=None,
+                    model_name=None,
+                    type_required=PURPOSE_TYPES[purpose],
+                    status="unset",
+                    revision=0,
+                )
+            assert revision is not None
+            return PurposeDefaultItem(
+                purpose=purpose,
+                registry_id=registry_id,
+                model_name=config.name,
+                type_required=PURPOSE_TYPES[purpose],
+                status="set",
+                revision=revision,
             )

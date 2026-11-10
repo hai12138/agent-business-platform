@@ -209,3 +209,33 @@ class ConstraintProjection(Definition):
     reasons: tuple[str, ...]
     runtime_eligible: Literal[False] = False
     effective: Literal[False] = False
+
+
+Purpose = Literal[
+    "business_analysis", "agent_default", "knowledge_embedding", "knowledge_rerank"
+]
+PURPOSES: tuple[Purpose, ...] = (
+    "business_analysis",
+    "agent_default",
+    "knowledge_embedding",
+    "knowledge_rerank",
+)
+PURPOSE_TYPES: dict[Purpose, str] = {
+    "business_analysis": "Chat",
+    "agent_default": "Chat",
+    "knowledge_embedding": "Embedding",
+    "knowledge_rerank": "Reranker",
+}
+
+
+class PurposeDefaultItem(Definition):
+    purpose: Purpose
+    registry_id: UUID | None
+    model_name: str | None
+    type_required: str
+    status: Literal["set", "unset", "unavailable"]
+    revision: int = Field(ge=0)
+
+
+class PurposeDefaults(Definition):
+    items: tuple[PurposeDefaultItem, ...]

@@ -4,6 +4,7 @@ import {accessToken} from '../data/access';
 import {DataError} from '../data/contracts';
 import {AgentAssemblyClient,type AgentResourceReference} from '../data/agent-assembly';
 import {ModelGovernanceClient,policyLimitIssues,constraintReasonLabels,type MetadataRecord,type PolicyConfiguration} from '../data/model-governance';
+import {ModelDefaultsClient,preferredModelDefault} from '../data/model-defaults';
 import {platform} from '../data/service';
 import {modelTasks} from '../data/system-admin';
 import {modelDisplay,modelError} from '../data/model-display';
@@ -12,7 +13,7 @@ import {Link} from '../ui/router';
 import {AgentTabs} from './BusinessAgentShared';
 import {useRuntimeRead} from './RuntimeInteraction';
 
-const client=new ModelGovernanceClient(platform.http),agents=new AgentAssemblyClient(platform.http);
+const client=new ModelGovernanceClient(platform.http),agents=new AgentAssemblyClient(platform.http),modelDefaults=new ModelDefaultsClient(platform.http);
 const limitFields=[['concurrency','模型并发上限'],['modeling_concurrency','建模并发上限'],['evaluation_concurrency','后台评估并发'],['requests_per_minute','每分钟请求数'],['tokens_per_minute','每分钟词元'],['timeout_seconds','请求超时（秒）'],['max_output_tokens','输出词元上限'],['context_tokens','上下文词元上限'],['retry_limit','重试次数上限'],['daily_tokens','每日词元上限']] as const;
 const refValue=(ref:AgentResourceReference|null|undefined)=>ref?ref.resource_id+'@'+ref.version:'';
 function ref(value:string):AgentResourceReference|null{if(!value)return null;const [resource_id,version]=value.split('@');return {resource_id,version};}
@@ -21,13 +22,14 @@ export function RealModelPolicy({agentId}:{agentId?:string}){
   return <PolicySession key={(agentId??'platform')+':'+generation} agentId={agentId} generation={generation}/>;
 }
 function PolicySession({agentId,generation}:{agentId?:string;generation:number}){
-  const read=useCallback(async()=>({models:await client.models(),policies:await client.policies(),agent:agentId?await agents.get(agentId):undefined}),[agentId]);
+  const read=useCallback(async()=>({models:await client.models(),policies:await client.policies(),agent:agentId?await agents.get(agentId):undefined,defaults:await modelDefaults.defaults().catch(()=>undefined)}),[agentId]);
   const state=useRuntimeRead(read);
   const [pool,setPool]=useState<PolicyConfiguration['pool']>(agentId?'agent_runtime':'platform_ai'),[environment,setEnvironment]=useState<'TEST'|'PROD'>('TEST');
   const [draft,setDraft]=useState<PolicyConfiguration>(),[base,setBase]=useState<MetadataRecord<PolicyConfiguration>>();
   const [reason,setReason]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const stored=state.data?.policies.find(row=>row.configuration.scope===(agentId?'agent':'platform')&&row.configuration.agent_id===(agentId??null)&&row.configuration.pool===pool&&row.configuration.environment===environment);
-  const config=draft??stored?.configuration??{name:agentId?'智能体模型策略':'平台模型策略',scope:agentId?'agent':'platform',pool,environment,agent_id:agentId??null,parent_policy:null,bindings:{},limits:{},data_location:'cloud',cloud_fallback:false} satisfies PolicyConfiguration;
+  const preferredFast=(()=>{if(!agentId||pool!=='agent_runtime')return undefined;const target=preferredModelDefault(state.data?.defaults,'agent_default',registryId=>{const row=state.data?.models.find(item=>item.id===registryId);return !!row&&!row.disabled&&row.configuration.environment===environment&&row.configuration.type==='Chat';});if(!target)return undefined;return state.data?.models.find(row=>row.id===target);})();
+  const config=draft??stored?.configuration??{name:agentId?'智能体模型策略':'平台模型策略',scope:agentId?'agent':'platform',pool,environment,agent_id:agentId??null,parent_policy:null,bindings:preferredFast?{fast:{resource_id:preferredFast.id,version:String(preferredFast.revision)}}:{},limits:{},data_location:'cloud',cloud_fallback:false} satisfies PolicyConfiguration;
   const limitIssues=policyLimitIssues(config.limits);
   const change=(value:PolicyConfiguration)=>{if(!draft)setBase(stored);setDraft(value);};
   const current=()=>generation===accessToken.snapshot();

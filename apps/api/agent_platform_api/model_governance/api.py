@@ -20,6 +20,9 @@ from .domain import (
     MetadataRecord,
     ModelConfiguration,
     PolicyConfiguration,
+    Purpose,
+    PurposeDefaultItem,
+    PurposeDefaults,
 )
 from .execution_read import ModelExecutionRead, execution_read
 from .service import ModelGovernanceService
@@ -87,6 +90,11 @@ class EnableModel(DisableModel):
         if value is not True:
             raise ValueError("explicit_confirmation_required")
         return value
+
+
+class UpdatePurposeDefault(Definition):
+    registry_id: UUID | None
+    expected_revision: int | None = Field(ge=0, strict=True)
 
 
 def get_service(request: Request) -> ModelGovernanceService:
@@ -235,6 +243,20 @@ def execution_projection(
 )
 def projection(identity: UUID, service: Service, actor: Actor) -> ConstraintProjection:
     return service.projection(identity, actor, uuid4())
+
+
+@router.get("/v1/model-defaults", response_model=PurposeDefaults)
+def purpose_defaults(service: Service, actor: Actor) -> PurposeDefaults:
+    return service.defaults(actor, uuid4())
+
+
+@router.put("/v1/model-defaults/{purpose}", response_model=PurposeDefaultItem)
+def update_purpose_default(
+    purpose: Purpose, body: UpdatePurposeDefault, service: Service, actor: Actor
+) -> PurposeDefaultItem:
+    return service.save_default(
+        purpose, body.registry_id, body.expected_revision, actor, uuid4()
+    )
 
 
 async def metadata_error(_request: Request, error: Exception) -> JSONResponse:

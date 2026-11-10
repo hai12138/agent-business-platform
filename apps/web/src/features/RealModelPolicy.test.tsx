@@ -52,3 +52,30 @@ it('renders bounded constraint explanations with own-property fallback and prese
  for(const text of ['超时或每日词元上限未配置','每日词元上限','1.50 CNY','尚未满足的配置条件（错误码：future_constraint）','尚未满足的配置条件（错误码：constructor）','尚未满足的配置条件（错误码：__proto__）'])expect(html).toContain(text);
  expect(h.reads).toEqual(before);
 });
+
+const agentDefault=(status='set',registryId:string|null='model-raw')=>({items:[
+ {purpose:'business_analysis',registry_id:null,model_name:null,type_required:'Chat',status:'unset',revision:0},
+ {purpose:'agent_default',registry_id:registryId,model_name:registryId?'Chat（虚构）':null,type_required:'Chat',status,revision:registryId?1:0},
+ {purpose:'knowledge_embedding',registry_id:null,model_name:null,type_required:'Embedding',status:'unset',revision:0},
+ {purpose:'knowledge_rerank',registry_id:null,model_name:null,type_required:'Reranker',status:'unset',revision:0}]});
+const agentChat={id:'model-raw',revision:7,configuration:{name:'Chat（虚构）',environment:'TEST',type:'Chat'},disabled:false};
+const agentRead=(defaults:unknown,model:unknown=agentChat)=>({agent:{configuration:{name:'Agent（虚构）'}},models:[model],policies:[],defaults});
+
+it('prefills the fast binding from an eligible agent default on a new agent policy',()=>{
+ h.reads=[agentRead(agentDefault()),undefined,[]];
+ const tree=view('agent-raw');
+ expect(find<Parameters<typeof Select>[0]>(field(tree,'快速模型'),Select).props.value).toBe('model-raw@7');
+});
+
+it.each([
+ ['absent defaults',undefined,agentChat],
+ ['unset default',agentDefault('unset',null),agentChat],
+ ['unavailable default',agentDefault('unavailable'),agentChat],
+ ['disabled model',agentDefault(),{...agentChat,disabled:true}],
+ ['non-chat model',agentDefault(),{...agentChat,configuration:{...agentChat.configuration,type:'Embedding'}}],
+ ['non-test model',agentDefault(),{...agentChat,configuration:{...agentChat.configuration,environment:'PROD'}}],
+] as const)('keeps the fast binding empty when the agent default is %s',(_label,defaults,model)=>{
+ h.reads=[agentRead(defaults,model??agentChat),undefined,[]];
+ const tree=view('agent-raw');
+ expect(find<Parameters<typeof Select>[0]>(field(tree,'快速模型'),Select).props.value).toBe('');
+});

@@ -18,7 +18,7 @@ export const navigation: NavigationItem[] = [
   ] },
   { label: '组织与安全', path: '/security/users', icon: 'shield', children: [{ label: '人员', path: '/security/users' }, { label: '组织架构', path: '/security/organizations' }, { label: '业务角色', path: '/security/business-roles' }, { label: '审计', path: '/security/audit' }] },
   { label: '系统设置', path: '/settings/models', icon: 'setting', children: [
-    { label: '模型配置', path: '/settings/models', sub: [{ label: '模型配置', path: '/settings/models' }, { label: '平台模型策略', path: '/settings/model-policy' }] },
+    { label: '模型配置', path: '/settings/models' },
     { label: '集成身份', path: '/settings/integration-identities' },
   ] },
 ];

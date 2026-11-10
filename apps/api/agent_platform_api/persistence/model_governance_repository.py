@@ -2,7 +2,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
-from uuid import UUID, uuid4
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from psycopg import sql
 from psycopg.rows import dict_row
@@ -213,3 +214,106 @@ class PostgresModelGovernanceRepository:
                 (event_id, kind, identity, revision, operation, actor, trace, now, Jsonb(event)),
             )
             return self.get(kind, identity)
+
+    def purpose_defaults(self) -> tuple[dict[str, Any], ...]:
+        with platform_connection(self.dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                "SELECT d.purpose,d.registry_id,d.revision,r.disabled,"
+                "v.configuration->>'name' AS model_name,"
+                "v.configuration->>'type' AS model_type,"
+                "v.configuration->>'environment' AS model_environment "
+                "FROM platform_model_governance.purpose_default d "
+                "JOIN platform_model_governance.registry r ON r.id=d.registry_id "
+                "JOIN platform_model_governance.registry_revision v "
+                "ON v.aggregate_id=r.id AND v.revision=r.revision"
+            ).fetchall()
+        return tuple(rows)
+
+    def put_purpose_default(
+        self,
+        purpose: str,
+        registry_id: UUID | None,
+        actor: UUID,
+        trace: UUID,
+        expected: int,
+    ) -> int | None:
+        """Optimistic per-purpose write; returns the new entry revision or None when cleared."""
+        now = datetime.now(UTC)
+        aggregate_id = uuid5(
+            NAMESPACE_URL, f"agent-business-platform/model-purpose-default/{purpose}"
+        )
+        with platform_connection(self.dsn) as connection:
+            row = connection.execute(
+                "SELECT revision FROM platform_model_governance.purpose_default "
+                "WHERE purpose=%s FOR UPDATE",
+                (purpose,),
+            ).fetchone()
+            current = int(row[0]) if row else 0
+            if current != expected:
+                raise MetadataError("metadata_revision_conflict")
+            if registry_id is None and row is None:
+                return None
+            latest = connection.execute(
+                "SELECT COALESCE(MAX(revision),0)+1 FROM "
+                "platform_model_governance.purpose_default_revision "
+                "WHERE aggregate_id=%s",
+                (aggregate_id,),
+            ).fetchone()
+            revision = int(latest[0]) if latest else 1
+            connection.execute(
+                "INSERT INTO platform_model_governance.purpose_default_revision "
+                "(aggregate_id,revision,registry_id,actor_id,trace_id,created_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s)",
+                (aggregate_id, revision, registry_id, actor, trace, now),
+            )
+            if registry_id is None:
+                connection.execute(
+                    "DELETE FROM platform_model_governance.purpose_default "
+                    "WHERE purpose=%s",
+                    (purpose,),
+                )
+                operation = "purpose_default.cleared"
+            elif row is None:
+                connection.execute(
+                    "INSERT INTO platform_model_governance.purpose_default "
+                    "(purpose,aggregate_id,registry_id,revision,updated_by,"
+                    "updated_at,trace_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    (purpose, aggregate_id, registry_id, revision, actor, now, trace),
+                )
+                operation = "purpose_default.set"
+            else:
+                connection.execute(
+                    "UPDATE platform_model_governance.purpose_default "
+                    "SET registry_id=%s,revision=%s,updated_by=%s,"
+                    "updated_at=%s,trace_id=%s WHERE purpose=%s",
+                    (registry_id, revision, actor, now, trace, purpose),
+                )
+                operation = "purpose_default.set"
+            event_id = uuid4()
+            event = {
+                "schema": "model-governance.v1",
+                "id": str(event_id),
+                "aggregate_type": "purpose_default",
+                "aggregate_id": str(aggregate_id),
+                "revision": revision,
+                "operation": operation,
+                "actor_id": str(actor),
+                "trace_id": str(trace),
+            }
+            connection.execute(
+                "INSERT INTO platform_model_governance.outbox "
+                "(id,aggregate_type,aggregate_id,revision,operation,actor_id,trace_id,"
+                "occurred_at,payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    event_id,
+                    "purpose_default",
+                    aggregate_id,
+                    revision,
+                    operation,
+                    actor,
+                    trace,
+                    now,
+                    Jsonb(event),
+                ),
+            )
+            return None if operation == "purpose_default.cleared" else revision

@@ -164,3 +164,14 @@ catalog identity/name/version/metadata usability, never configuration, endpoint 
 Historical metadata reads remain supported by their original API but are not new modeling candidates.
 This projection neither changes legacy non-executing flags nor certifies the separate current
 execution qualification. No provider/secret port, policy save or model selection is invoked.
+
+## Purpose defaults — CR-PLATFORM-SIMPLIFY-001 3b-1
+
+Migration 0080 adds `platform_model_governance.purpose_default`, a closed set of
+four per-purpose default model references (`business_analysis`, `agent_default`,
+`knowledge_embedding`, `knowledge_rerank`) exposed by `GET /v1/model-defaults` and
+`PUT /v1/model-defaults/{purpose}`. The wire shape, statuses, optimistic revision,
+authorization and non-authority limits are specified in
+[model-defaults.v1](model-defaults.v1.md). Defaults store model identity only;
+they never pin revisions, select execution models or alter policies, bindings,
+knowledge pins, credentials or operator configuration.

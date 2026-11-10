@@ -301,6 +301,10 @@
     {
       "path": "migrations/platform/0079_credential_test_requester.up.sql",
       "sha256": "175476761578b22a2f893c6e7fa77592817d3f6e6e6b49e18be813bf8c27215a"
+    },
+    {
+      "path": "migrations/platform/0080_model_purpose_defaults.up.sql",
+      "sha256": "17e4c42e7c1132ff70a0670bfdb0e43a676e0b924e53a00710c8c3bbedb6a7ed"
     }
   ]
 }

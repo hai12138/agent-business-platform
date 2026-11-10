@@ -82,14 +82,20 @@ it('renders hidden area routes with level-1 tabs and no active selection', () =>
   }
 });
 
-it('shows the settings level-1 groups and the model level-2 row on model destinations', () => {
-  h.location = '/settings/model-policy';
+it('shows the settings level-1 groups without a model level-2 row', () => {
+  h.location = '/settings/models';
   const found = rows();
-  expect(found).toHaveLength(2);
+  expect(found).toHaveLength(1);
   expect(labels(found[0])).toEqual([['/settings/models', '模型配置'], ['/settings/integration-identities', '集成身份']]);
   expect(found[0].props.value).toBe('/settings/models');
-  expect(labels(found[1])).toEqual([['/settings/models', '模型配置'], ['/settings/model-policy', '平台模型策略']]);
-  expect(found[1].props.value).toBe('/settings/model-policy');
+});
+
+it('keeps the hidden model policy route reachable with no active tab', () => {
+  h.location = '/settings/model-policy';
+  const found = rows();
+  expect(found).toHaveLength(1);
+  expect(labels(found[0])).toEqual([['/settings/models', '模型配置'], ['/settings/integration-identities', '集成身份']]);
+  expect(found[0].props.value).toBe('');
 });
 
 it('marks only the integration identities tab on its destination', () => {

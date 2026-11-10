@@ -614,3 +614,29 @@ it('dispatches one actual invocation for one serialized card message',async()=>{
  expect(h.analyst.send).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
  expect(questionPair().questions.draft?.retired).toBe(true);
 });
+
+const defaultsPayload=(registryId:string|null,status='set')=>({items:[
+ {purpose:'business_analysis',registry_id:registryId,model_name:registryId?'Chat（虚构）':null,type_required:'Chat',status,revision:registryId?1:0},
+ {purpose:'agent_default',registry_id:null,model_name:null,type_required:'Chat',status:'unset',revision:0},
+ {purpose:'knowledge_embedding',registry_id:null,model_name:null,type_required:'Embedding',status:'unset',revision:0},
+ {purpose:'knowledge_rerank',registry_id:null,model_name:null,type_required:'Reranker',status:'unset',revision:0}]});
+function mockDefaults(payload:unknown){h.request.mockImplementation(async(path:string,method?:string)=>{if(path==='/model-defaults'){if(payload instanceof Error)throw payload;return payload;}return method==='POST'?{conversation_id:id(1),turn_id:id(2)}:q;});}
+
+it('prefills the business analysis model from an eligible platform default',async()=>{
+ vi.stubGlobal('window',{location:new URL('https://app.invalid/businesses/new')});
+ mockDefaults(defaultsPayload(row.id));
+ const state=await mount();
+ expect(state.modelId).toBe(row.id);
+});
+
+it.each([
+ ['no default',defaultsPayload(null,'unset')],
+ ['unavailable default',defaultsPayload(row.id,'unavailable')],
+ ['default outside selectable models',defaultsPayload(id(999))],
+ ['defaults read failure',new DataError('network','synthetic defaults loss')],
+] as const)('keeps the model choice empty when the default is %s',async(_label,payload)=>{
+ vi.stubGlobal('window',{location:new URL('https://app.invalid/businesses/new')});
+ mockDefaults(payload);
+ const state=await mount();
+ expect(state.modelId).toBe('');
+});

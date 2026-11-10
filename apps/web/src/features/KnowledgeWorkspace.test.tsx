@@ -2,6 +2,7 @@ import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNod
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {ContentClient,type ContentAsset,type ContentCapabilities,type ContentOperation,type ContentReceipt} from '../data/content';
+import {ModelGovernanceClient} from '../data/model-governance';
 import {HttpResponseError,type Module,type RecordModel} from '../data/contracts';
 import {platform} from '../data/service';
 import * as resources from '../data/resources';
@@ -145,4 +146,45 @@ it('publication read failure never falls through to a legacy retrieval write pat
  const view=()=>workspace(Retrieval);await mount(view);await mount(view);
  expect(renderToStaticMarkup(view())).toContain('synthetic publication read failure');
  expect(elements(view()).some(element=>element.type===ContentPublicationReview||element.type===KnowledgeExecutionPanel)).toBe(false);
+});
+
+const embModel='33333333-3333-4333-8333-333333333333',rerankModel='44444444-4444-4444-8444-444444444444';
+const apiModelRow=(mid:string,type:'Embedding'|'Reranker')=>({id:mid,revision:2,selected_revision:2,disabled:false,configuration:{name:type+'（虚构）',provider:'synthetic',model_id:'m-'+type,endpoint:'https://model.example.test/v1',type,location:'cloud',environment:'TEST',credential_reference:null}});
+const apiQualification=(mid:string)=>({registry_id:mid,registry_revision:2,credential:{registry_id:mid,registry_revision:2,credential_reference:'credential://encrypted/'+other+'/'+id,generation:id,owner_id:other,status:'available',expires_at:null,storage:'encrypted_postgres',test_admission:'provider'},test:{id:other,registry_id:mid,registry_revision:2,credential_generation:id,status:'passed',evidence_kind:'real_provider',code:null,attempt_count:1,created_at:'2026-10-18T00:00:00Z',completed_at:'2026-10-18T00:00:00Z',provider_completion_id:other},runtime_eligible:true,evidence_kind:'real_provider'});
+const knowledgeDefaults=(embedding:string|null,rerank:string|null)=>({items:[
+ {purpose:'business_analysis',registry_id:null,model_name:null,type_required:'Chat',status:'unset',revision:0},
+ {purpose:'agent_default',registry_id:null,model_name:null,type_required:'Chat',status:'unset',revision:0},
+ {purpose:'knowledge_embedding',registry_id:embedding,model_name:embedding?'Embedding（虚构）':null,type_required:'Embedding',status:embedding?'set':'unset',revision:embedding?1:0},
+ {purpose:'knowledge_rerank',registry_id:rerank,model_name:rerank?'Reranker（虚构）':null,type_required:'Reranker',status:rerank?'set':'unset',revision:rerank?1:0}]});
+
+async function apiKnowledgeDialog(defaultsPayload:unknown){
+ vi.mocked(platform.modeFor).mockReturnValue('api');
+ vi.spyOn(ModelGovernanceClient.prototype,'models').mockResolvedValue([apiModelRow(embModel,'Embedding'),apiModelRow(rerankModel,'Reranker')] as never);
+ vi.spyOn(platform.http,'request').mockImplementation(async(path:string)=>{
+  if(path==='/model-defaults'){if(defaultsPayload instanceof Error)throw defaultsPayload;return defaultsPayload;}
+  const match=/^\/model-registry\/([^/]+)\/connection-tests\/qualification$/.exec(path);
+  if(match)return apiQualification(match[1]);
+  throw new Error('unexpected request '+path);
+ });
+ const view=()=>workspace(Knowledge);
+ await mount(view);
+ click(view(),'新建知识库');
+ for(let i=0;i<40;i++)await Promise.resolve();
+ return view();
+}
+
+it('prefills the create dialog embedding and rerank selects from platform defaults',async()=>{
+ const dialog=await apiKnowledgeDialog(knowledgeDefaults(embModel,rerankModel));
+ expect(find<Parameters<typeof Select>[0]>(field(dialog,'向量模型'),Select).props.value).toBe(embModel);
+ expect(find<Parameters<typeof Select>[0]>(field(dialog,'重排模型'),Select).props.value).toBe(rerankModel);
+});
+
+it.each([
+ ['no defaults',new Error('defaults unavailable（虚构）')],
+ ['unset defaults',knowledgeDefaults(null,null)],
+ ['defaults outside admitted models',knowledgeDefaults(id,other)],
+] as const)('keeps knowledge model selects empty when %s',async(_label,payload)=>{
+ const dialog=await apiKnowledgeDialog(payload);
+ expect(find<Parameters<typeof Select>[0]>(field(dialog,'向量模型'),Select).props.value).toBe('');
+ expect(find<Parameters<typeof Select>[0]>(field(dialog,'重排模型'),Select).props.value).toBe('');
 });
