@@ -160,5 +160,6 @@ class ModelApprovalReader:
                 f"model-usage-approval/{registry_id}@{revision}"
             ),
             allow_analyst="business_analysis" in row["purposes"],
+            allow_agent="agent" in row["purposes"],
             analyst_budget_mode="meter_only",
         )

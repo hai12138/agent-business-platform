@@ -57,6 +57,9 @@ class ModelExecutionPolicy(ConnectionProbePolicy):
     registry_id: UUID
     execution_approval_reference: str = Field(min_length=1, max_length=500)
     allow_analyst: bool = Field(strict=True)
+    # Page approvals may additionally authorize Agent intent use (3b-3b); file
+    # policies never carry it, so they cannot admit Agent workloads.
+    allow_agent: bool = Field(default=False, strict=True)
     # Retained for old policies/probes. Analyst profiles use technical accounting bounds.
     analyst_budget_mode: Literal["enforced", "meter_only"] = "enforced"
 

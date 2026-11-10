@@ -99,7 +99,7 @@ def configured(case: ConnectionCase):
         case.ledger.source.source.dsn,
         case.service,
         case.ledger.source.source.secured.access,
-        lambda: policy,
+        lambda _registry_id: policy,
         case.transport,
     )
     return probe, policy

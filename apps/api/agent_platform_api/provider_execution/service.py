@@ -380,6 +380,7 @@ class ProviderExecutionService:
         trace: UUID,
         business_id: UUID | None = None,
         eligibility: Callable[[], bool] | None = None,
+        requested_by: UUID | None = None,
     ) -> ProviderOutcome:
         require_standalone_dispatch()
         if self.transport is None:
@@ -413,7 +414,7 @@ class ProviderExecutionService:
                 source=source,
                 admission_id=admission.id,
                 owner_id=admission.owner_id,
-                requested_by=subject.id,
+                requested_by=subject.id if requested_by is None else requested_by,
                 business_id=business_id,
                 context_hash=digest,
                 evidence_hash=snapshot_hash(

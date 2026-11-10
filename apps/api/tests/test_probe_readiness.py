@@ -146,7 +146,7 @@ def test_configured_profile_binding_egress_and_permission_are_independent():
     )
     probe = SimpleNamespace(
         closed=False,
-        policy=lambda: policy,
+        policy=lambda _registry_id: policy,
         access=SimpleNamespace(require=lambda operation: None),
     )
     diagnostics = ProbeDiagnostics(
@@ -164,7 +164,7 @@ def test_configured_profile_binding_egress_and_permission_are_independent():
 
     probe.access.require = denied
     assert codes()["permission"] == "connection_test_denied"
-    probe.policy = lambda: policy.model_copy(
+    probe.policy = lambda _registry_id: policy.model_copy(
         update={"expires_at": datetime.now(UTC) - timedelta(seconds=1)}
     )
     assert codes()["profile"] == "probe_profile_missing_or_expired"
@@ -231,7 +231,7 @@ def test_readiness_ready_has_no_cumulative_budget_check():
     )
     probe = SimpleNamespace(
         closed=False,
-        policy=lambda: policy,
+        policy=lambda _registry_id: policy,
         access=SimpleNamespace(require=lambda operation: None),
     )
     diagnostics = ProbeDiagnostics(

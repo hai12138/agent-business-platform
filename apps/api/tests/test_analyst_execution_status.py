@@ -77,7 +77,11 @@ def fixture(
 def app(case: IntegrationCase) -> FastAPI:
     application = app_for(case)
     probe = ManualConnectionProbe(
-        "unused-offline", case.credentials, case.access, lambda: None, SyntheticTransport()
+        "unused-offline",
+        case.credentials,
+        case.access,
+        lambda _registry_id: None,
+        SyntheticTransport(),
     )
     probe.repository = case.ledger
     application.state.manual_connection_probe = probe

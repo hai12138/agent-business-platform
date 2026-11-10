@@ -7,7 +7,9 @@ from pydantic import AwareDatetime, Field, field_validator, model_validator
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 ApprovalPurpose = Literal["connection_test", "business_analysis", "agent"]
-ApprovalStatus = Literal["none", "active", "expired", "revoked", "stale"]
+ApprovalStatus = Literal[
+    "none", "active", "expired", "revoked", "stale", "reapproval_required"
+]
 APPROVAL_PURPOSES: tuple[ApprovalPurpose, ...] = (
     "connection_test",
     "business_analysis",

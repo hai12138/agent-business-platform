@@ -5,13 +5,10 @@ Agent instruction, the presented capability labels and the user input. No retry.
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime
-from pathlib import Path
 from threading import Lock
-from typing import Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime, Field, JsonValue, model_validator
+from pydantic import JsonValue
 
 from agent_platform_api.agent.context import LayeredContext
 from agent_platform_api.agent.errors import AgentError
@@ -39,7 +36,6 @@ from .configured_model import ConfiguredModelRuntime, ModelExecutionPolicy
 from .domain import ExecutionError, ProviderAdmission
 from .policy_limits import PolicyUsageRepository
 from .probe_confirmation import ConfirmConnectionProbe, confirmed_admission
-from .probe_policy_file import read_private_json
 from .service import ProviderExecutionService
 from .transport import AdmittedHTTPStransport, ExecutionTransport
 
@@ -59,48 +55,18 @@ _TASK = (
 )
 
 
-class AgentIntentOperatorConfiguration(Definition):
-    """Owner-private operator decision; never derived from HTTP input or environment."""
+class AgentIntentModelScope(Definition):
+    """Approval-derived per-Agent intent binding, re-resolved on every use.
 
-    schema_version: Literal["agent-intent-operator/1"]
-    environment: Literal["TEST"]
-    registry_id: UUID
+    `agent_policy` is the exact Agent policy revision carried by the routing
+    claim; `registry_id`/`approved_by` come from the current usage approval for
+    the policy's selected model. The approval approver is the execution actor;
+    the triggering Human stays the claim requester.
+    """
+
     agent_policy: ResourceReference
-    credential_owner_id: UUID
-    approved_by: str = Field(min_length=1, max_length=200)
-    approval_reference: str = Field(min_length=1, max_length=500)
-    expires_at: AwareDatetime
-
-    @model_validator(mode="after")
-    def exact(self) -> Self:
-        version = self.agent_policy.version
-        if (
-            not version.isascii()
-            or not version.isdecimal()
-            or str(int(version)) != version
-            or int(version) < 1
-            or not self.approved_by.strip()
-            or not self.approval_reference.strip()
-        ):
-            raise ValueError("agent_intent_operator_invalid")
-        return self
-
-
-class AgentIntentOperatorReader:
-    def __init__(self, path: Path) -> None:
-        if not path.is_absolute() or ".." in path.parts:
-            raise ValueError("agent_intent_operator_path")
-        self.path = path
-
-    def read(self) -> AgentIntentOperatorConfiguration | None:
-        raw = read_private_json(self.path)
-        if raw is None:
-            return None
-        try:
-            value = AgentIntentOperatorConfiguration.model_validate(raw)
-        except ValueError:
-            return None
-        return value if value.expires_at > datetime.now(UTC) else None
+    registry_id: UUID
+    approved_by: UUID
 
 
 def intent_prompt(context: LayeredContext) -> dict[str, JsonValue]:
@@ -127,17 +93,17 @@ def intent_prompt(context: LayeredContext) -> dict[str, JsonValue]:
 
 
 class RealAgentIntentProvider:
-    """IntentProvider for an exact operator-approved Agent policy; one call per claim."""
+    """IntentProvider for one exact Agent policy bound to its approved model."""
 
     def __init__(
         self,
         runtime: ConfiguredModelRuntime,
-        operator: Callable[[], AgentIntentOperatorConfiguration | None],
+        scope: Callable[[], AgentIntentModelScope | None],
         *,
         transport: ExecutionTransport | None = None,
         policy_usage: PolicyUsageRepository | None = None,
     ) -> None:
-        self.runtime, self.operator = runtime, operator
+        self.runtime, self.scope = runtime, scope
         self.transport: ExecutionTransport = transport or AdmittedHTTPStransport()
         self._slot = Lock()
         self.policy_usage = policy_usage
@@ -153,36 +119,36 @@ class RealAgentIntentProvider:
             or {item.reference for item in context.layers[2].items} != set(claim.allowed)
         ):
             raise AgentError("agent_intent_workload_unavailable")
-        operator = self.operator()
-        if operator is None or context.layers[1].model_policy != operator.agent_policy:
+        scope = self.scope()
+        if scope is None or context.layers[1].model_policy != scope.agent_policy:
             raise AgentError("agent_intent_unconfigured")
         if self.policy_usage is not None:
-            effective = resolve_policy(self.runtime.metadata, operator.agent_policy, "fast")
+            effective = resolve_policy(self.runtime.metadata, scope.agent_policy, "fast")
             if effective.policy.configuration.agent_id != context.layers[1].agent_id:
                 raise AgentError("agent_model_policy_context_mismatch")
         prompt = intent_prompt(context)
-        actor = Subject(claim.owner_id, SubjectKind.HUMAN)
         with self._slot:
             with self.runtime.credentials.repository.transaction():
-                policy, admission, execution = self._candidate(operator, actor, claim.trace_id)
+                policy, admission, execution = self._candidate(scope, claim.trace_id)
                 self.runtime.repository.admit(admission)
             approved = (
                 snapshot_hash(policy.model_dump(mode="json")),
-                snapshot_hash(operator.model_dump(mode="json")),
+                snapshot_hash(scope.model_dump(mode="json")),
             )
+            actor = Subject(UUID(str(policy.approved_by)), SubjectKind.HUMAN)
 
             def eligible() -> bool:
-                current_policy, current_operator = (
-                    self.runtime.policy(operator.registry_id),
-                    self.operator(),
+                current_policy, current_scope = (
+                    self.runtime.policy(scope.registry_id),
+                    self.scope(),
                 )
                 return (
                     not self.runtime.closed
                     and current_policy is not None
-                    and current_operator is not None
+                    and current_scope is not None
                     and (
                         snapshot_hash(current_policy.model_dump(mode="json")),
-                        snapshot_hash(current_operator.model_dump(mode="json")),
+                        snapshot_hash(current_scope.model_dump(mode="json")),
                     )
                     == approved
                 )
@@ -195,6 +161,7 @@ class RealAgentIntentProvider:
                 subject=actor,
                 trace=claim.trace_id,
                 eligibility=eligible,
+                requested_by=claim.owner_id,
             )
         result = IntentClassification.model_validate(outcome.output)
         presented = {item.reference.publication_id for item in context.layers[2].items}
@@ -203,27 +170,33 @@ class RealAgentIntentProvider:
         return result
 
     def _candidate(
-        self, operator: AgentIntentOperatorConfiguration, actor: Subject, trace: UUID
+        self, scope: AgentIntentModelScope, trace: UUID
     ) -> tuple[ModelExecutionPolicy, ProviderAdmission, ProviderExecutionService]:
         runtime = self.runtime
-        policy = runtime.policy(operator.registry_id)
+        policy = runtime.policy(scope.registry_id)
         if (
             runtime.closed
             or not isinstance(policy, ModelExecutionPolicy)
-            or policy.registry_id != operator.registry_id
+            or not policy.allow_agent
+            or policy.registry_id != scope.registry_id
         ):
             raise CredentialError("connection_test_unconfigured")
-        qualified = runtime.qualification(operator.registry_id, actor, trace)
+        try:
+            approver = UUID(str(policy.approved_by))
+        except (TypeError, ValueError):
+            raise CredentialError("connection_test_unconfigured") from None
+        actor = Subject(approver, SubjectKind.HUMAN)
+        qualified = runtime.qualification(scope.registry_id, actor, trace)
         # A passed connection proof for the current credential is required. The Analyst-only
         # switch is not an Agent permission and is not consulted here.
         if not qualified.runtime_eligible and qualified.runtime_blocker != "business_disabled":
             raise CredentialError("credential_unavailable")
-        record = runtime.metadata.get("registry", operator.registry_id)
+        record = runtime.metadata.get("registry", scope.registry_id)
         config = record.configuration
         if not isinstance(config, ModelConfiguration):
             raise ExecutionError("provider_policy_unqualified")
         offer = runtime._build_offer(
-            operator.registry_id, actor, trace, policy, connection_test=False
+            scope.registry_id, actor, trace, policy, connection_test=False
         )
         command = ConfirmConnectionProbe(
             expected_revision=offer.registry_revision,
@@ -232,7 +205,7 @@ class RealAgentIntentProvider:
             confirmed=True,
             offer_hash=snapshot_hash(offer.model_dump(mode="json")),
         )
-        credential = runtime.credentials.repository.credential(operator.registry_id)
+        credential = runtime.credentials.repository.credential(scope.registry_id)
         if credential is None:
             raise CredentialError("connection_test_unconfigured")
         value = confirmed_admission(
@@ -251,7 +224,7 @@ class RealAgentIntentProvider:
             max_tokens = min(max_tokens, settings.max_output_tokens)
             timeout = min(timeout, settings.timeout_seconds)
         if self.policy_usage is not None:
-            effective = resolve_policy(runtime.metadata, operator.agent_policy, "fast")
+            effective = resolve_policy(runtime.metadata, scope.agent_policy, "fast")
             if effective.model != value.configuration.evidence.model:
                 raise ExecutionError("provider_policy_unqualified")
             max_tokens = min(max_tokens, effective.limits.max_output_tokens or max_tokens)
@@ -268,7 +241,7 @@ class RealAgentIntentProvider:
             update={
                 "pool": "agent_runtime",
                 "task": "intent_classification",
-                "policy": operator.agent_policy,
+                "policy": scope.agent_policy,
             }
         )
         options_key = (
@@ -289,8 +262,8 @@ class RealAgentIntentProvider:
         admission = ProviderAdmission.model_validate(
             value.model_dump()
             | {
-                "policy_id": operator.agent_policy.resource_id,
-                "policy_revision": int(operator.agent_policy.version),
+                "policy_id": scope.agent_policy.resource_id,
+                "policy_revision": int(scope.agent_policy.version),
                 "configuration": configuration.model_dump(),
                 "total_minor_units": estimate,
                 "attempt_limit": 1,

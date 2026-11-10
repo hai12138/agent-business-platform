@@ -1,11 +1,8 @@
 """CR-S6-AGENT-INTENT-REAL-001 with memory-only ports; no DB, socket or real model call."""
 
-import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
@@ -27,11 +24,12 @@ from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.intent_workload import routing_workload
 from agent_platform_api.agent.model_policy import AgentTestModelBinding, AgentTestModelPolicies
 from agent_platform_api.agent.routing_domain import RoutingClaim
-from agent_platform_api.authorization.domain import PrincipalFacts, Subject
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_governance.domain import (
     Limits,
+    MetadataError,
     MetadataRecord,
     PolicyConfiguration,
 )
@@ -40,8 +38,7 @@ from agent_platform_api.provider_boundary import (
     ProviderOperatorConfiguration,
 )
 from agent_platform_api.provider_execution.agent_intent import (
-    AgentIntentOperatorConfiguration,
-    AgentIntentOperatorReader,
+    AgentIntentModelScope,
     RealAgentIntentProvider,
     intent_prompt,
 )
@@ -90,16 +87,25 @@ class IntentWire:
 
 
 class Records:
-    def __init__(self, runtime: MemoryRuntime, *records: MetadataRecord) -> None:
+    def __init__(
+        self,
+        runtime: MemoryRuntime,
+        *records: MetadataRecord,
+        registries: tuple[MetadataRecord, ...] = (),
+    ) -> None:
         self.registry = runtime.case.metadata.credentials
+        self.extra_registries = {record.id: record for record in registries}
         self.records = {item.id: item for item in (runtime.case.metadata.policy, *records)}
 
     def get(self, kind: str, identity: UUID, revision: int | None = None) -> MetadataRecord:
         if kind == "registry":
-            record = self.registry.record
-            assert record.id == identity
-            return record
-        return self.records[identity]
+            if identity == self.registry.record.id:
+                return self.registry.record
+            if identity in self.extra_registries:
+                return self.extra_registries[identity]
+        elif identity in self.records:
+            return self.records[identity]
+        raise MetadataError("metadata_not_found")
 
 
 @dataclass
@@ -107,7 +113,7 @@ class Case:
     runtime: MemoryRuntime
     provider: RealAgentIntentProvider
     wire: IntentWire
-    operator: AgentIntentOperatorConfiguration
+    scope: AgentIntentModelScope
     context: LayeredContext
     claim: RoutingClaim
     agent_policy: MetadataRecord
@@ -216,19 +222,14 @@ def case(runtime: MemoryRuntime, monkeypatch: pytest.MonkeyPatch) -> Case:
         return original(value, admission)
 
     monkeypatch.setattr(ledger, "workload_current", workload)
-    operator = AgentIntentOperatorConfiguration(
-        schema_version="agent-intent-operator/1",
-        environment="TEST",
-        registry_id=runtime.case.registry_id,
+    scope = AgentIntentModelScope(
         agent_policy=reference,
-        credential_owner_id=actor,
-        approved_by="Synthetic operator",
-        approval_reference="CR-S6-AGENT-INTENT-REAL-001 synthetic",
-        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        registry_id=runtime.case.registry_id,
+        approved_by=actor,
     )
     wire = IntentWire((UUID(int=10),))
-    provider = RealAgentIntentProvider(runtime, lambda: operator, transport=wire)
-    return Case(runtime, provider, wire, operator, context, claim, agent_policy, parent, current)
+    provider = RealAgentIntentProvider(runtime, lambda: scope, transport=wire)
+    return Case(runtime, provider, wire, scope, context, claim, agent_policy, parent, current)
 
 
 def admissions(case: Case) -> list[ProviderAdmission]:
@@ -261,12 +262,12 @@ def test_one_exact_agent_admission_minimised_prompt_and_no_second_call(case: Cas
         "agent_runtime",
         "intent_classification",
     )
-    assert configuration.evidence.policy == case.operator.agent_policy
+    assert configuration.evidence.policy == case.scope.agent_policy
     assert (admission.policy_id, admission.policy_revision) == (case.agent_policy.id, 1)
     assert admission.business_id is None and admission.attempt_limit == 1
     assert (
         admission.probe_policy_hash is None
-        and admission.owner_id == case.operator.credential_owner_id
+        and admission.owner_id == case.runtime.case.actor.id
     )
     assert configuration.allowed_context == "agent-context/1"
     options = configuration.deepseek
@@ -289,20 +290,9 @@ def test_one_exact_agent_admission_minimised_prompt_and_no_second_call(case: Cas
         ProviderAdmission.model_validate(admission.model_dump() | {"attempt_limit": 2})
 
 
-def test_non_custodian_triggering_human_is_claim_requester(
-    case: Case, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A9/R4: intent execution authorizes the routing-claim human, not the custodian."""
+def test_non_custodian_triggering_human_is_claim_requester(case: Case) -> None:
+    """A9/R4 + 3b-3b: the approver authorizes; the routing-claim Human is requested_by."""
     other = uuid4()
-    directory = case.runtime.case.access.directory
-    principal = directory.principal
-
-    def widened(subject: Subject) -> PrincipalFacts:
-        if subject.id == other:
-            return PrincipalFacts(subject, enabled=True, platform_roles=(directory.role,))
-        return principal(subject)
-
-    monkeypatch.setattr(directory, "principal", widened)
     claim = case.claim.model_copy(update={"owner_id": other})
 
     result = case.classify(claim)
@@ -316,8 +306,8 @@ def test_non_custodian_triggering_human_is_claim_requester(
     assert admission.owner_id == custodian
 
 
-@pytest.mark.parametrize("fault", ["none", "test_adapter", "hash", "allowed", "operator", "policy"])
-def test_workload_and_operator_gate_denies_before_admission_or_send(case: Case, fault: str) -> None:
+@pytest.mark.parametrize("fault", ["none", "test_adapter", "hash", "allowed", "scope", "policy"])
+def test_workload_and_scope_gate_denies_before_admission_or_send(case: Case, fault: str) -> None:
     claim: RoutingClaim | None = case.claim
     if fault == "test_adapter":
         claim = case.claim.model_copy(update={"evidence_kind": "test_adapter"})
@@ -325,13 +315,13 @@ def test_workload_and_operator_gate_denies_before_admission_or_send(case: Case, 
         claim = case.claim.model_copy(update={"context_hash": "e" * 64})
     elif fault == "allowed":
         claim = case.claim.model_copy(update={"allowed": ()})
-    elif fault == "operator":
-        case.provider.operator = lambda: None
+    elif fault == "scope":
+        case.provider.scope = lambda: None
     elif fault == "policy":
-        other = case.operator.model_copy(
+        other = case.scope.model_copy(
             update={"agent_policy": ResourceReference(resource_id=uuid4(), version="1")}
         )
-        case.provider.operator = lambda: other
+        case.provider.scope = lambda: other
     with pytest.raises(AgentError):
         if fault == "none":
             case.provider.classify(case.context)
@@ -459,26 +449,21 @@ def test_real_provider_evidence_kind_is_explicit_and_test_adapter_is_default() -
         assert resolved.evidence.evidence_kind == kind
 
 
-def test_operator_file_is_private_exact_and_expiring(case: Case, tmp_path: Path) -> None:
-    os.chmod(tmp_path, 0o700)
-    path = tmp_path / "agent-intent.json"
-    reader = AgentIntentOperatorReader(path)
-    assert reader.read() is None
-    path.write_text(case.operator.model_dump_json())
-    path.chmod(0o600)
-    assert reader.read() == case.operator
-    path.chmod(0o644)
-    assert reader.read() is None
-    path.chmod(0o600)
-    for update in (
-        {"expires_at": (datetime.now(UTC) - timedelta(seconds=1)).isoformat()},
-        {"agent_policy": {"resource_id": str(uuid4()), "version": "latest"}},
-        {"environment": "PROD"},
-    ):
-        path.write_text(json.dumps(case.operator.model_dump(mode="json") | update))
-        assert reader.read() is None
-    with pytest.raises(ValueError):
-        AgentIntentOperatorReader(Path("relative.json"))
+def test_scope_requires_agent_purpose_and_approver_identity(case: Case) -> None:
+    """3b-3b: no approval purpose or a non-UUID approver fails closed before admission."""
+    runtime = case.runtime
+    assert runtime.current_policy is not None
+    runtime.current_policy = runtime.current_policy.model_copy(
+        update={"allow_agent": False}
+    )
+    with pytest.raises(CredentialError):
+        case.classify()
+    runtime.current_policy = runtime.current_policy.model_copy(
+        update={"allow_agent": True, "approved_by": "not-a-uuid"}
+    )
+    with pytest.raises(CredentialError):
+        case.classify()
+    assert admissions(case) == [] and case.wire.contexts == []
 
 
 def test_bounded_dialogue_reply_uses_same_single_accounted_call(case: Case) -> None:

@@ -22,7 +22,7 @@ describe('readModelApproval',()=>{
     expect(approval.price_reference?.version).toBe('2026-10-16-official');
     expect(approval.allowed_addresses).toEqual(['3.173.21.63']);
   });
-  it.each(['none','active','expired','revoked','stale'])('accepts status %s',(status)=>{
+  it.each(['none','active','expired','revoked','stale','reapproval_required'])('accepts status %s',(status)=>{
     expect(readModelApproval({...row,status,revision:0,purposes:[]}).status).toBe(status);
   });
   it.each([
@@ -84,7 +84,7 @@ describe('ModelApprovalsClient',()=>{
 
 describe('labels',()=>{
   it('covers every status and purpose',()=>{
-    for(const status of ['none','active','expired','revoked','stale'] as const)expect(approvalStatusLabels[status]).toBeTruthy();
+    for(const status of ['none','active','expired','revoked','stale','reapproval_required'] as const)expect(approvalStatusLabels[status]).toBeTruthy();
     for(const purpose of ['connection_test','business_analysis','agent'] as const)expect(approvalPurposeLabels[purpose]).toBeTruthy();
     expect(approvalStatusLabels.stale).toContain('重新批准');
   });

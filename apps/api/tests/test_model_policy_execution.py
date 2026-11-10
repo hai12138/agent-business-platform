@@ -9,6 +9,7 @@ from test_agent_intent_provider import case as case
 from test_model_qualification import offline as offline
 from test_model_qualification import runtime as runtime
 
+from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.model_policy import AgentTestModelPolicies
 from agent_platform_api.authorization.http import _route
 from agent_platform_api.business.domain import ResourceReference
@@ -36,19 +37,19 @@ def records_for(case: Case) -> Records:
 
 
 def candidate(case: Case) -> ProviderAdmission:
-    return case.provider._candidate(case.operator, case.runtime.case.actor, case.claim.trace_id)[1]
+    return case.provider._candidate(case.scope, case.claim.trace_id)[1]
 
 
 def test_exact_policy_inherits_and_never_selects_an_unbound_model(case: Case) -> None:
     records = records_for(case)
     parent = case.parent.configuration.model_copy(update={"limits": Limits(concurrency=3)})
     records.records[case.parent.id] = case.parent.model_copy(update={"configuration": parent})
-    selected = resolve_policy(records, case.operator.agent_policy, "fast")
+    selected = resolve_policy(records, case.scope.agent_policy, "fast")
     assert selected.limits.concurrency == 3
-    assert selected.model.resource_id == case.operator.registry_id
+    assert selected.model.resource_id == case.scope.registry_id
     assert len(selected.chain) == 2
     with pytest.raises(MetadataError, match="execution_task_unbound"):
-        resolve_policy(records, case.operator.agent_policy, "reasoning")
+        resolve_policy(records, case.scope.agent_policy, "reasoning")
 
 
 @pytest.mark.parametrize("target", ["parent", "agent_policy"])
@@ -56,14 +57,14 @@ def test_current_disable_blocks_retained_revisions(case: Case, target: str) -> N
     row = getattr(case, target)
     records_for(case).records[row.id] = row.model_copy(update={"disabled": True})
     with pytest.raises(MetadataError, match="unavailable"):
-        resolve_policy(case.runtime.metadata, case.operator.agent_policy, "fast")
+        resolve_policy(case.runtime.metadata, case.scope.agent_policy, "fast")
 
 
 def test_selected_policy_revision_is_not_the_current_revision(case: Case) -> None:
     original = case.agent_policy
     # Repository returns selected historical content plus current lifecycle/revision metadata.
     records_for(case).records[original.id] = original.model_copy(update={"revision": 2})
-    result = resolve_policy(case.runtime.metadata, case.operator.agent_policy, "fast")
+    result = resolve_policy(case.runtime.metadata, case.scope.agent_policy, "fast")
     assert result.policy.reference.version == "1"
     with pytest.raises(MetadataError, match="revision_mismatch"):
         resolve_policy(
@@ -77,7 +78,7 @@ def test_current_model_change_requires_explicit_rebinding(case: Case) -> None:
         update={"revision": record.revision + 1}
     )
     with pytest.raises(MetadataError, match="model_revision_changed"):
-        resolve_policy(case.runtime.metadata, case.operator.agent_policy, "fast")
+        resolve_policy(case.runtime.metadata, case.scope.agent_policy, "fast")
 
 
 @pytest.mark.parametrize(
@@ -163,18 +164,19 @@ def test_selected_lower_output_and_timeout_are_in_actual_admission(case: Case) -
 
 
 def test_resolver_survives_knowledge_composition_and_rejects_other_policy(case: Case) -> None:
-    resolver = GovernedAgentPolicyResolver(lambda: case.runtime, lambda: case.operator)
+    resolver = GovernedAgentPolicyResolver(lambda: case.runtime)
     policies = AgentTestModelPolicies((), resolver=resolver).with_knowledge(None)
     assert (
         policies.resolve(
-            case.operator.agent_policy,
+            case.scope.agent_policy,
             pool="agent_runtime",
             task="intent_classification",
             environment="TEST",
         ).evidence.policy
-        == case.operator.agent_policy
+        == case.scope.agent_policy
     )
-    assert resolver(ResourceReference(resource_id=case.parent.id, version="1")) is None
+    with pytest.raises(AgentError, match="agent_model_policy_scope_mismatch"):
+        resolver(ResourceReference(resource_id=case.parent.id, version="1"))
 
 
 def test_parent_and_child_are_both_checked(case: Case) -> None:
@@ -182,7 +184,7 @@ def test_parent_and_child_are_both_checked(case: Case) -> None:
         def usage(self, policy_id: object, now: object = None) -> PolicyUsage:
             return PolicyUsage(active=1 if policy_id == case.parent.id else 0)
 
-    effective = resolve_policy(case.runtime.metadata, case.operator.agent_policy, "fast")
+    effective = resolve_policy(case.runtime.metadata, case.scope.agent_policy, "fast")
     assert effective.parent is not None
     parent = replace(
         effective.parent,
@@ -228,7 +230,7 @@ def test_execution_read_reports_unbound_scope_without_losing_usage(
     result = reads.execution_read(
         "unused",
         case.runtime.metadata,
-        case.operator.agent_policy,
+        case.scope.agent_policy,
         case.agent_policy.configuration,
         unbound,
     )

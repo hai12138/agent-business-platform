@@ -2,7 +2,7 @@ import {platformId} from './access';
 import {DataError} from './contracts';
 
 export type ApprovalPurpose='connection_test'|'business_analysis'|'agent';
-export type ApprovalStatus='none'|'active'|'expired'|'revoked'|'stale';
+export type ApprovalStatus='none'|'active'|'expired'|'revoked'|'stale'|'reapproval_required';
 export interface ApprovalPriceReference{resource_id:string;version:string}
 export interface ModelApproval{
   registry_id:string;registry_revision:number;revision:number;status:ApprovalStatus;
@@ -20,7 +20,7 @@ export interface ApprovalInput{
 interface Transport{request(path:string,method?:string,body?:unknown):Promise<unknown>}
 const invalid=():never=>{throw new DataError('validation','使用批准响应无效；未采用返回数据');};
 const object=(v:unknown):Record<string,unknown>=>{if(!v||typeof v!=='object'||Array.isArray(v))throw invalid();return v as Record<string,unknown>;};
-const statuses=new Set<string>(['none','active','expired','revoked','stale']);
+const statuses=new Set<string>(['none','active','expired','revoked','stale','reapproval_required']);
 const purposes=new Set<string>(['connection_test','business_analysis','agent']);
 const strings=(v:unknown):string[]=>{if(!Array.isArray(v)||v.some(item=>typeof item!=='string'))throw invalid();return v as string[];};
 const nullableString=(v:unknown)=>v===null?null:typeof v==='string'?v:invalid();
@@ -70,6 +70,7 @@ export class ModelApprovalsClient{
 }
 
 export const approvalStatusLabels:Record<ApprovalStatus,string>={
-  none:'未批准',active:'已批准',expired:'已过期',revoked:'已撤销',stale:'模型已修改，需重新批准'};
+  none:'未批准',active:'已批准',expired:'已过期',revoked:'已撤销',stale:'模型已修改，需重新批准',
+  reapproval_required:'批准人已停用或失去权限，需重新批准'};
 export const approvalPurposeLabels:Record<ApprovalPurpose,string>={
-  connection_test:'连接测试',business_analysis:'业务分析',agent:'智能体（下一阶段生效）'};
+  connection_test:'连接测试',business_analysis:'业务分析',agent:'智能体'};

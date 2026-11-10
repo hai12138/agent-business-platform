@@ -282,7 +282,7 @@ def test_configured_multiturn_proposal_confirm_and_database_restart(
     probe = SocketPlan("Synthetic connection OK")
     transport = host_factory(probe)
     runtime = setup.ConfiguredModelRuntime(
-        dsn, credentials, secured.access, lambda: policy, transport
+        dsn, credentials, secured.access, lambda _registry_id: policy, transport
     )
     accepted = runtime.confirm(
         model.id, command(runtime.offer(model.id, actor, uuid4())), actor, uuid4()

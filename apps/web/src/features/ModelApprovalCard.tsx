@@ -99,6 +99,7 @@ export function ModelApprovalCard({registryId,config}:{registryId:string;config:
         <p><span className={'badge '+(approval.status==='active'?'badge-ok':'badge-warn')}>{statusLabel}</span>{approval.protocol?' · '+approval.protocol:''}</p>
         {approval.status==='none'&&<Alert tone="amber">该模型尚未获得使用批准；连接测试与业务分析不可用。</Alert>}
         {approval.status==='stale'&&<Alert tone="amber">模型已修改，需重新批准。</Alert>}
+        {approval.status==='reapproval_required'&&<Alert tone="amber">批准人已停用或失去权限，需重新批准。</Alert>}
         {!canUpdate&&<p className="muted">当前账号没有批准或外发策略修改权限；使用批准只读。</p>}
         {notice&&<Alert>{notice}</Alert>}
         {error&&<Alert tone="red">{error}</Alert>}

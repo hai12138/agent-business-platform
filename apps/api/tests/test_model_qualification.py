@@ -65,7 +65,11 @@ class MemoryRuntime(ConfiguredModelRuntime):
         self.case, self.current_policy = case, policy
         self.wire = SyntheticTransport()
         super().__init__(
-            "unused-offline", case.credentials, case.access, lambda: self.current_policy, self.wire
+            "unused-offline",
+            case.credentials,
+            case.access,
+            lambda _registry_id: self.current_policy,
+            self.wire,
         )
         self.metadata, self.repository = case.metadata, case.ledger
 
@@ -111,6 +115,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> MemoryRuntime:
         registry_id=case.registry_id,
         execution_approval_reference="Synthetic business approval",
         allow_analyst=True,
+        allow_agent=True,
         endpoint="https://api.deepseek.com/chat/completions",
         provider=template.configuration.evidence.provider,
         destination=template.configuration.evidence.destination,
@@ -122,7 +127,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> MemoryRuntime:
         deepseek=options,
         allowed_addresses=("1.1.1.1",),
         expires_at=datetime.now(UTC) + timedelta(hours=1),
-        approved_by="Synthetic fixture",
+        approved_by=str(case.actor.id),
         approval_reference="No real request authorized",
     )
     result = MemoryRuntime(case, policy)

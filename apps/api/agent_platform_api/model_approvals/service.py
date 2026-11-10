@@ -156,12 +156,47 @@ class ModelApprovalService:
             return "expired"
         return "active"
 
+    def _approver_current(
+        self, registry_id: UUID, approved_by: Any, trace: UUID
+    ) -> bool:
+        """True while the approval approver may still use the credential (3b-3b).
+
+        The approval stays immutable history; this derives the current
+        `model_credential/use` decision for its approver so Agent intent and the
+        status card can fail closed when that authority is lost.
+        """
+        try:
+            subject = Subject(UUID(str(approved_by)), SubjectKind.HUMAN)
+        except (TypeError, ValueError):
+            return False
+        snapshot = self.access.repository.policy_snapshot()
+        if not snapshot.initialized:
+            return False
+        decision = self.access.authorization.authorize(
+            AuthorizationContext(
+                self.access.directory.principal(subject),
+                "use",
+                ResourceFacts(
+                    "model_credential",
+                    PermissionDomain.PLATFORM,
+                    registry_id,
+                    environment="TEST",
+                ),
+            ),
+            snapshot.policies,
+            policy_version=snapshot.version,
+            trace_id=str(trace),
+        )
+        self.access.repository.append_audit(decision)
+        return decision.allowed
+
     def _item(
         self,
         registry_id: UUID,
         row: dict[str, Any] | None,
         record: MetadataRecord,
         resolved: tuple[str, ...],
+        trace: UUID,
     ) -> ModelApprovalItem:
         revision = int(record.revision)
         status = (
@@ -169,6 +204,12 @@ class ModelApprovalService:
             if row is not None
             else "none"
         )
+        if (
+            status == "active"
+            and row is not None
+            and not self._approver_current(registry_id, row["approved_by"], trace)
+        ):
+            status = "reapproval_required"
         if row is None:
             return ModelApprovalItem(
                 registry_id=registry_id,
@@ -208,7 +249,7 @@ class ModelApprovalService:
         row = self.repository.get(registry_id)
         endpoint = row["endpoint"] if row is not None else self._endpoint(record)
         resolved = self._resolved(endpoint) if endpoint else ()
-        return self._item(registry_id, row, record, resolved)
+        return self._item(registry_id, row, record, resolved, trace)
 
     def resolve(self, registry_id: UUID, subject: Subject, trace: UUID) -> tuple[str, ...]:
         record = self._registry(registry_id, subject, trace)
@@ -330,7 +371,7 @@ class ModelApprovalService:
             self._ensure_egress(destination_id, subject, trace)
             row = self.repository.get(registry_id)
             assert row is not None
-        return self._item(registry_id, row, record, resolved)
+        return self._item(registry_id, row, record, resolved, trace)
 
     def revoke(
         self,
@@ -377,4 +418,6 @@ class ModelApprovalService:
             )
             updated = self.repository.get(registry_id)
             assert updated is not None
-        return self._item(registry_id, updated, record, self._resolved(updated["endpoint"]))
+        return self._item(
+            registry_id, updated, record, self._resolved(updated["endpoint"]), trace
+        )

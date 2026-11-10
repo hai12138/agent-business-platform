@@ -341,7 +341,9 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         trace_id=uuid4(),
     )
     transport = SyntheticExecution()
-    runtime = ConfiguredModelRuntime(dsn, credentials, secured.access, lambda: policy, transport)
+    runtime = ConfiguredModelRuntime(
+        dsn, credentials, secured.access, lambda _registry_id: policy, transport
+    )
     from agent_platform_api.provider_execution.readiness import ProbeDiagnostics
 
     readiness = ProbeDiagnostics(credentials, metadata.repository, egress, runtime).read(
@@ -381,7 +383,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     assert transport.sent == 1
     other_policy = policy.model_copy(update={"id": uuid4(), "registry_id": other.id})
     other_runtime = ConfiguredModelRuntime(
-        dsn, credentials, secured.access, lambda: other_policy, transport
+        dsn, credentials, secured.access, lambda _registry_id: other_policy, transport
     )
     other_runtime.confirm(
         other.id, command(other_runtime.offer(other.id, actor, uuid4())), actor, uuid4()
