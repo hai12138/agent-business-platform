@@ -15,6 +15,7 @@ import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnecti
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
 import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {bailianConfigured,openaiCompatibleConfigured} from './ManualModelProbe';
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
@@ -115,7 +116,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       {modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。依赖统计尚未接入。</Alert>:<>
 
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
-        <Field label="协议" hint="型号须与已配置的适配器匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
+        <Field label="协议" hint="型号须与已配置的适配器匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':bailianConfigured(form)?'dashscope-compatible/1':openaiCompatibleConfigured(form)?'openai-compatible/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="dashscope-compatible/1">阿里百炼兼容模式 · dashscope-compatible/1</option><option value="openai-compatible/1">OpenAI 兼容 · openai-compatible/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}
@@ -129,7 +130,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
             <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
             {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
           </div>
-          <p className="muted">当前真实测试仅支持 deepseek-chat/1。</p>
+          <p className="muted">真实连接测试适配器支持 deepseek-chat/1、dashscope-compatible/1 与 openai-compatible/1；其他协议仅保存配置。</p>
         </Disclosure>
         <Disclosure title="调用策略（已有默认值，可按需修改）">
           <p className="muted">参数随版本保存，并受部署限额约束。</p>

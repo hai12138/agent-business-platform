@@ -83,7 +83,7 @@ it('PROD creation remains metadata only and never opens TEST key entry',async()=
   const record={...saved(),configuration:{...initialModelConfiguration(),environment:'PROD' as const}};vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(record);change(open(),{environment:'PROD'});click(view(),'保存配置');await flush();expect(elements(view()).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);expect(elements(view()).some(e=>e.type===SavedModelKey)).toBe(true);
 });
 it('applies declared defaults without overwriting custom existing endpoints or models',()=>{
-  const original=initialModelConfiguration();expect(applyModelProviderPreset(original,'OpenAI-compatible')).toMatchObject({provider:'OpenAI-compatible',model_id:'',endpoint:''});
+  const original=initialModelConfiguration();expect(applyModelProviderPreset(original,'OpenAI-compatible')).toMatchObject({provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1'});
   expect(applyModelProviderPreset({...original,model_id:'custom-model',endpoint:'https://custom.invalid/approved'},'OpenAI-compatible')).toMatchObject({model_id:'custom-model',endpoint:'https://custom.invalid/approved'});
   expect(applyModelProviderPreset({...original,provider:'OpenAI-compatible',model_id:'',endpoint:''},'DeepSeek')).toMatchObject({model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions'});
   expect(modelConnectionFieldErrors({...original,endpoint:'https://user:secret@api.invalid'}).endpoint).not.toContain('user:secret');

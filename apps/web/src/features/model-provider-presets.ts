@@ -4,7 +4,8 @@ import type {ModelConfiguration} from '../data/model-governance';
 export const modelProviderPresets=[
   {value:'DeepSeek',label:'DeepSeek',endpointExample:'https://api.deepseek.com/chat/completions',modelExample:'deepseek-flash',hint:'使用完整 /chat/completions 地址；可编辑示例不代表已获准调用。'},
   {value:'阿里百炼',label:'阿里百炼',endpointExample:'https://dashscope.aliyuncs.com/compatible-mode/v1',modelExample:'text-embedding-v4',hint:'使用百炼兼容模式根地址。对话、向量、视觉和重排模型都可以，模型 ID 按百炼文档填写。示例不是唯一可用型号。'},
-  {value:'OpenAI-compatible',label:'OpenAI 兼容协议（仅配置）',endpointExample:'https://api.example.com/v1',modelExample:'my-chat-model',hint:'兼容声明不代表已接入；当前没有对应的真实测试适配器。'},
+  {value:'OpenAI-compatible',label:'OpenAI 兼容（通用）',endpointExample:'https://api.example.com/v1',modelExample:'my-chat-model',hint:'填写根地址，平台按模型类型调用 /chat/completions、/embeddings 或 /rerank。启用前需管理员批准。'},
+  {value:'OpenAI-compatible-local',label:'本地模型（Ollama / vLLM）',endpointExample:'http://localhost:11434/v1',modelExample:'llama3.1',hint:'本地 OpenAI 兼容服务根地址，仅限 localhost、127.0.0.1 或 [::1] 的 HTTP 地址；启用前需管理员批准。'},
 ] as const;
 export const customModelProvider='__custom_provider__';
 export function modelProviderChoice(provider:string){return modelProviderPresets.some(item=>item.value===provider)?provider:customModelProvider;}
@@ -31,11 +32,12 @@ export function modelConnectionIssues(value:ModelConfiguration):string[]{
 // Source: https://api-docs.deepseek.com/ (checked 2026-10-09).
 export function initialModelConfiguration():ModelConfiguration{return {name:'DeepSeek 测试模型',provider:'DeepSeek',model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};}
 export const initialModelReason='创建模型配置草稿';
-const presetFillsExample=(provider:string)=>provider==='DeepSeek'||provider==='阿里百炼';
+const presetFillsExample=(provider:string)=>provider==='DeepSeek'||provider==='阿里百炼'||provider==='OpenAI-compatible'||provider==='OpenAI-compatible-local';
 export function applyModelProviderPreset(form:ModelConfiguration,provider:string):ModelConfiguration{
   if(provider===customModelProvider)return {...form,provider:''};
   const previous=modelProviderPresets.find(item=>item.value===form.provider),next=modelProviderPresets.find(item=>item.value===provider);
   const nextForm:ModelConfiguration={...form,provider,
+    location:provider==='OpenAI-compatible-local'?'local':form.location,
     endpoint:!form.endpoint||form.endpoint===previous?.endpointExample?(presetFillsExample(provider)?next!.endpointExample:''):form.endpoint,
     model_id:!form.model_id||form.model_id===previous?.modelExample?(presetFillsExample(provider)?next!.modelExample:''):form.model_id};
   return nextForm;

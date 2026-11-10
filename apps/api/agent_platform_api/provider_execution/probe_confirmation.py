@@ -17,8 +17,12 @@ from agent_platform_api.model_governance.domain import MetadataRecord, ModelConf
 from agent_platform_api.provider_boundary import (
     DashScopeEmbeddingOptions,
     DeepSeekChatOptions,
+    OpenAICompatibleOptions,
     dashscope_compatible_endpoint,
     dashscope_operation_endpoint,
+    openai_compatible_endpoint,
+    openai_compatible_local_http,
+    openai_operation_endpoint,
 )
 
 from .domain import CONNECTION_PROBE, Digest, ProviderAdmission
@@ -33,7 +37,9 @@ class ConnectionProbePolicy(Definition):
     environment: Literal["TEST"] = "TEST"
     action: Literal["allow_confirmed_connection_probe"] = "allow_confirmed_connection_probe"
     provider_name: str = Field(default="DeepSeek", min_length=1, max_length=80)
-    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1"] = "deepseek-chat/1"
+    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1", "openai-compatible/1"] = (
+        "deepseek-chat/1"
+    )
     endpoint: str = Field(min_length=1, max_length=2048)
     provider: ResourceReference
     destination: ResourceReference
@@ -43,6 +49,9 @@ class ConnectionProbePolicy(Definition):
     total_minor_units: int = Field(strict=True, gt=0, le=1_000_000_000)
     attempt_limit: int = Field(strict=True, gt=0, le=100)
     deepseek: DeepSeekChatOptions | None = None
+    openai_compatible: OpenAICompatibleOptions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     embedding: DashScopeEmbeddingOptions | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -64,7 +73,12 @@ class ConnectionProbePolicy(Definition):
             raise ValueError("connection_probe_policy_invalid")
         for address in self.allowed_addresses:
             parsed = ip_address(address)
-            if not parsed.is_global or parsed.is_multicast or str(parsed) != address:
+            local = self.protocol == "openai-compatible/1" and parsed.is_loopback
+            if (
+                not (parsed.is_global or local)
+                or parsed.is_multicast
+                or str(parsed) != address
+            ):
                 raise ValueError("connection_probe_destination_invalid")
         for reference in (self.provider, self.destination, self.budget):
             if reference.version.lower() in ("latest", "current") or any(
@@ -74,27 +88,38 @@ class ConnectionProbePolicy(Definition):
         if self.protocol == "deepseek-chat/1":
             if (
                 self.deepseek is None
+                or self.openai_compatible is not None
                 or self.embedding is not None
                 or self.endpoint != "https://api.deepseek.com/chat/completions"
             ):
                 raise ValueError("connection_probe_policy_invalid")
+        elif self.protocol == "dashscope-compatible/1":
+            if (
+                self.embedding is None
+                or self.deepseek is not None
+                or self.openai_compatible is not None
+                or self.provider_name != "阿里百炼"
+                or not dashscope_compatible_endpoint(self.endpoint)
+            ):
+                raise ValueError("connection_probe_policy_invalid")
         elif (
-            self.embedding is None
+            self.openai_compatible is None
             or self.deepseek is not None
-            or self.provider_name != "阿里百炼"
-            or not dashscope_compatible_endpoint(self.endpoint)
+            or self.embedding is not None
+            or not openai_compatible_endpoint(self.endpoint)
         ):
             raise ValueError("connection_probe_policy_invalid")
         return self
 
     def price_valid_until(self) -> datetime:
-        options = self.deepseek if self.deepseek is not None else self.embedding
+        options = self.deepseek or self.embedding or self.openai_compatible
         assert options is not None
         return options.price_valid_until
 
     def qualified_model(self) -> str:
-        assert self.deepseek is not None
-        return self.deepseek.model
+        options = self.deepseek or self.openai_compatible
+        assert options is not None
+        return options.model
 
     def supports(self, record: MetadataRecord) -> bool:
         config = record.configuration
@@ -103,7 +128,6 @@ class ConnectionProbePolicy(Definition):
         common = (
             not record.disabled
             and config.environment == "TEST"
-            and config.location == "cloud"
             and config.provider == self.provider_name
             and bool(config.model_id.strip())
         )
@@ -111,12 +135,25 @@ class ConnectionProbePolicy(Definition):
             return False
         if self.protocol == "dashscope-compatible/1":
             return (
-                config.type in ("Chat", "Embedding", "Vision", "Reranker")
+                config.location == "cloud"
+                and config.type in ("Chat", "Embedding", "Vision", "Reranker")
                 and dashscope_compatible_endpoint(config.endpoint)
+            )
+        if self.protocol == "openai-compatible/1":
+            options = self.openai_compatible
+            if options is None or not openai_compatible_endpoint(config.endpoint):
+                return False
+            return (
+                config.type == options.model_type
+                and config.model_id == options.model
+                and config.endpoint == self.endpoint
+                and config.location
+                == ("local" if openai_compatible_local_http(config.endpoint) else "cloud")
             )
         assert self.deepseek is not None
         return (
-            config.type == "Chat"
+            config.location == "cloud"
+            and config.type == "Chat"
             and config.endpoint == self.endpoint
             and config.model_id == self.deepseek.model
         )
@@ -144,7 +181,9 @@ class ConnectionProbeOffer(Definition):
     policy_id: UUID
     policy_revision: int
     operator_policy_hash: Digest
-    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1"] = "deepseek-chat/1"
+    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1", "openai-compatible/1"] = (
+        "deepseek-chat/1"
+    )
     endpoint: str = Field(min_length=1, max_length=2048)
     model_id: str = Field(min_length=1, max_length=200)
     currency: str
@@ -192,7 +231,13 @@ def make_offer(
         endpoint=(
             dashscope_operation_endpoint(config.endpoint, config.type)
             if policy.protocol == "dashscope-compatible/1"
-            else policy.endpoint
+            else (
+                openai_operation_endpoint(
+                    policy.endpoint, policy.openai_compatible.model_type
+                )
+                if policy.openai_compatible is not None
+                else policy.endpoint
+            )
         ),
         model_id=(
             config.model_id
@@ -269,11 +314,17 @@ def confirmed_admission(
             ),
             protocol=policy.protocol,
             deepseek=policy.deepseek,
+            openai_compatible=policy.openai_compatible,
             embedding=policy.embedding,
             endpoint=policy.endpoint,
             allowed_context=(
                 "embedding-probe/1"
                 if policy.protocol == "dashscope-compatible/1"
+                or (
+                    policy.protocol == "openai-compatible/1"
+                    and policy.openai_compatible is not None
+                    and policy.openai_compatible.model_type != "Chat"
+                )
                 else "analyst-context/1"
             ),
             # A durable per-click allocation, with the parent's budget ID retained for

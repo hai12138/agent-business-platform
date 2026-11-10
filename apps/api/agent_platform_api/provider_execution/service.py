@@ -40,6 +40,7 @@ from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
     ProviderBoundaryError,
+    chat_options,
 )
 
 from .configuration_binding import ConfigurationBindings
@@ -138,9 +139,13 @@ class ProviderExecutionService:
             admission.policy_revision if agent_profile and self.policy_usage is not None else None,
         )
         config, selected = registry.configuration, policy.configuration
+        openai = admission.configuration.openai_compatible
         accepted_types = (
             ("Chat", "Embedding", "Vision", "Reranker")
             if admission.configuration.protocol == "dashscope-compatible/1"
+            else (openai.model_type,)
+            if admission.configuration.protocol == "openai-compatible/1"
+            and openai is not None
             else ("Chat",)
         )
         if (
@@ -179,9 +184,9 @@ class ProviderExecutionService:
             and config.call_settings is not None
             and (
                 admission.configuration.timeout_seconds > config.call_settings.timeout_seconds
-                or admission.configuration.deepseek is not None
-                and admission.configuration.deepseek.max_tokens
-                > config.call_settings.max_output_tokens
+                or (chat := chat_options(admission.configuration)) is not None
+                and chat.max_tokens is not None
+                and chat.max_tokens > config.call_settings.max_output_tokens
             )
         ):
             raise ExecutionError("provider_policy_unqualified")
@@ -277,7 +282,7 @@ class ProviderExecutionService:
             or inherited.data_location != selected.data_location
         ):
             raise ExecutionError("provider_policy_unqualified")
-        options = admission.configuration.deepseek
+        options = chat_options(admission.configuration)
         for limits in (selected.limits, inherited.limits):
             # Single attempt, no retry: any retry ceiling is already satisfied.
             unenforced = limits.model_dump(
@@ -288,7 +293,11 @@ class ProviderExecutionService:
                 or limits.timeout_seconds is not None
                 and admission.configuration.timeout_seconds > limits.timeout_seconds
                 or limits.max_output_tokens is not None
-                and (options is None or options.max_tokens > limits.max_output_tokens)
+                and (
+                    options is None
+                    or options.max_tokens is None
+                    or options.max_tokens > limits.max_output_tokens
+                )
             ):
                 raise ExecutionError("provider_policy_unqualified")
 
@@ -514,6 +523,10 @@ class ProviderExecutionService:
                 evidence_kind=self.transport.evidence_kind,
                 cost_minor_units=result.cost_minor_units
                 if admission.configuration.protocol == "deepseek-chat/1"
+                or (
+                    admission.configuration.protocol == "openai-compatible/1"
+                    and chat_options(admission.configuration) is not None
+                )
                 else claim.reserved_minor_units,
                 input_tokens=result.input_tokens,
                 output_tokens=result.output_tokens,

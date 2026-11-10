@@ -8,6 +8,7 @@ from agent_platform_api.business.domain import Definition
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     ProviderOperatorConfiguration,
+    openai_compatible_local_http,
 )
 
 CONNECTION_PROBE = {"probe": "model-connection/1", "question": "Synthetic connection check"}
@@ -65,6 +66,10 @@ class ProviderAdmission(Definition):
             self.model_name != self.configuration.deepseek.model
         ):
             raise ValueError("provider_model_mismatch")
+        if self.configuration.openai_compatible is not None and (
+            self.model_name != self.configuration.openai_compatible.model
+        ):
+            raise ValueError("provider_model_mismatch")
         if (self.business_id is None) != (self.business_revision is None):
             raise ValueError("provider_business_scope_mismatch")
         if (self.business_id is None) != (self.approved_context_hash is None):
@@ -98,9 +103,17 @@ class ProviderAdmission(Definition):
             raise ValueError("provider_admission_scope_mismatch")
         if len(set(self.allowed_addresses)) != len(self.allowed_addresses):
             raise ValueError("provider_destination_invalid")
+        local = (
+            self.configuration.protocol == "openai-compatible/1"
+            and openai_compatible_local_http(self.configuration.endpoint)
+        )
         for value in self.allowed_addresses:
             address = ip_address(value)
-            if str(address) != value or not address.is_global or address.is_multicast:
+            if (
+                str(address) != value
+                or address.is_multicast
+                or not (address.is_global or (local and address.is_loopback))
+            ):
                 raise ValueError("provider_destination_invalid")
         return self
 

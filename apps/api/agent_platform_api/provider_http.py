@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, JsonValue, SecretStr, TypeAdapter
 
+from agent_platform_api import openai_compatible_protocol
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.domain import Definition, ResourceReference
@@ -22,6 +23,8 @@ from agent_platform_api.provider_boundary import (
     ProviderBoundaryError,
     ProviderOperatorConfiguration,
     RealProviderEvidence,
+    chat_options,
+    openai_operation_endpoint,
     require_provider_configuration,
 )
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
@@ -83,7 +86,7 @@ class ProviderHttpClient:
         configuration: ProviderOperatorConfiguration | None,
         resolve_credential: Callable[[ResourceReference], SecretStr],
         *,
-        connection_factory: Callable[[str, int, int], http.client.HTTPSConnection] | None = None,
+        connection_factory: Callable[[str, int, int], http.client.HTTPConnection] | None = None,
     ) -> None:
         self._configuration = configuration
         self._resolve_credential = resolve_credential
@@ -126,12 +129,15 @@ class ProviderHttpClient:
         evidence = configuration.evidence
         if cancelled():
             raise ProviderBoundaryError("provider_cancelled")
-        deepseek_request = (
-            prepare_request(configuration, context)
-            if configuration.protocol == "deepseek-chat/1"
-            else None
-        )
-        connection: http.client.HTTPSConnection | None = None
+        wire_request: bytes | None = None
+        if configuration.protocol == "deepseek-chat/1":
+            wire_request = prepare_request(configuration, context)
+        elif configuration.protocol == "openai-compatible/1":
+            options = configuration.openai_compatible
+            if options is None or options.model_type != "Chat":
+                raise ProviderBoundaryError("provider_protocol_unqualified")
+            wire_request = openai_compatible_protocol.prepare_request(configuration, context)
+        connection: http.client.HTTPConnection | None = None
         attempted = False
         failure_stage = ProviderStage.DISPATCH_FAILED
 
@@ -139,8 +145,8 @@ class ProviderHttpClient:
             # Sample monotonic first so mapping a wall-clock price cutoff cannot
             # extend its validity by the time spent obtaining the wall-clock sample.
             started = time.monotonic()
-            options = configuration.deepseek
-            if configuration.protocol != "deepseek-chat/1":
+            options = chat_options(configuration)
+            if configuration.protocol not in ("deepseek-chat/1", "openai-compatible/1"):
                 return float("inf")
             if options is None:
                 raise ProviderBoundaryError("provider_price_unavailable")
@@ -169,8 +175,8 @@ class ProviderHttpClient:
             evidence_hash = snapshot_hash(evidence.model_dump(mode="json"))
             input_hash = snapshot_hash({"context_kind": context_kind, "context": context})
             request = (
-                deepseek_request
-                if deepseek_request is not None
+                wire_request
+                if wire_request is not None
                 else json.dumps(
                     {
                         "protocol": configuration.protocol,
@@ -189,13 +195,18 @@ class ProviderHttpClient:
                     allow_nan=False,
                 ).encode("utf-8")
             )
+            port = target.port or (443 if target.scheme == "https" else 80)
             connection = (
-                self._connection_factory(
-                    target.hostname, target.port or 443, configuration.timeout_seconds
-                )
+                self._connection_factory(target.hostname, port, configuration.timeout_seconds)
                 if self._connection_factory is not None
-                else http.client.HTTPSConnection(
-                    target.hostname, target.port or 443, timeout=configuration.timeout_seconds
+                else (
+                    http.client.HTTPSConnection(
+                        target.hostname, port, timeout=configuration.timeout_seconds
+                    )
+                    if target.scheme == "https"
+                    else http.client.HTTPConnection(
+                        target.hostname, port, timeout=configuration.timeout_seconds
+                    )
                 )
             )
             deadline = (
@@ -232,7 +243,14 @@ class ProviderHttpClient:
             observe(ProviderStage.REQUEST_ENTERED)
             connection.request(
                 "POST",
-                target.path or "/",
+                (
+                    urlsplit(
+                        openai_operation_endpoint(configuration.endpoint, "Chat")
+                    ).path
+                    or "/"
+                    if configuration.protocol == "openai-compatible/1"
+                    else target.path or "/"
+                ),
                 body=request,
                 headers={
                     "Content-Type": "application/json",
@@ -289,9 +307,13 @@ class ProviderHttpClient:
             )
             observe(ProviderStage.RESPONSE_DECODED)
             failure_stage = ProviderStage.VALIDATION_FAILED
-            if deepseek_request is not None:
+            if configuration.protocol == "deepseek-chat/1":
                 output, cost, input_tokens, output_tokens = parse_response_with_usage(
                     configuration, raw
+                )
+            elif configuration.protocol == "openai-compatible/1":
+                output, cost, input_tokens, output_tokens = (
+                    openai_compatible_protocol.parse_response_with_usage(configuration, raw)
                 )
             else:
                 parsed = _ProviderResponse.model_validate(raw)

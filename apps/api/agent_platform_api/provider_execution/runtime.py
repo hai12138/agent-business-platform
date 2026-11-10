@@ -25,6 +25,7 @@ from agent_platform_api.persistence.egress_repository import PostgresEgressRepos
 from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
+from agent_platform_api.provider_boundary import chat_options
 
 from .repository import ProviderExecutionRepository
 from .service import ProviderExecutionService
@@ -122,9 +123,10 @@ class ProviderRuntime:
             and hashes.get(identity) == snapshot_hash(admission.model_dump(mode="json"))
             and admission.expires_at > now
             and not self.provider.repository.revoked(identity)
-            and admission.configuration.protocol == "deepseek-chat/1"
-            and admission.configuration.deepseek is not None
-            and admission.configuration.deepseek.price_valid_until > now
+            and admission.configuration.protocol
+            in ("deepseek-chat/1", "openai-compatible/1")
+            and (options := chat_options(admission.configuration)) is not None
+            and options.price_valid_until > now
         )
 
     def _allowed(self, source: str, identity: UUID, admission: UUID) -> bool:

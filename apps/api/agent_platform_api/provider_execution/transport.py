@@ -6,11 +6,19 @@ from urllib.parse import urlsplit
 from pydantic import JsonValue, SecretStr
 
 from agent_platform_api.business.domain import ResourceReference
-from agent_platform_api.provider_boundary import dashscope_compatible_endpoint
+from agent_platform_api.provider_boundary import (
+    dashscope_compatible_endpoint,
+    openai_compatible_endpoint,
+    openai_operation_endpoint,
+)
 from agent_platform_api.provider_http import ProviderHttpClient, ProviderUsageResult
 
 from .deadline import NetworkDeadline
-from .destination import PinnedHTTPSConnection, resolve_destination
+from .destination import (
+    PinnedHTTPConnection,
+    PinnedHTTPSConnection,
+    resolve_destination,
+)
 from .domain import ExecutionError, ProviderAdmission, ProviderClaim
 from .observer import ProviderStage, exception_class, observe_failure
 
@@ -61,9 +69,14 @@ class AdmittedHTTPStransport:
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
-        if admission.configuration.protocol == "dashscope-compatible/1":
+        protocol = admission.configuration.protocol
+        if protocol == "dashscope-compatible/1":
             return self._probe_dashscope(admission, resolve, cancelled)
-        if admission.configuration.protocol != "deepseek-chat/1":
+        if protocol == "openai-compatible/1":
+            options = admission.configuration.openai_compatible
+            if options is not None and options.model_type != "Chat":
+                return self._probe_openai(admission, resolve, cancelled)
+        if protocol not in ("deepseek-chat/1", "openai-compatible/1"):
             raise ExecutionError("provider_protocol_unqualified")
         deadline = NetworkDeadline(admission.configuration.timeout_seconds)
 
@@ -72,9 +85,15 @@ class AdmittedHTTPStransport:
                 raise ExecutionError("provider_credential_mismatch")
             return resolve()
 
-        def connection(request_host: str, request_port: int, timeout: int) -> PinnedHTTPSConnection:
+        plain_http = urlsplit(admission.configuration.endpoint).scheme == "http"
+
+        def connection(
+            request_host: str, request_port: int, timeout: int
+        ) -> "PinnedHTTPConnection | PinnedHTTPSConnection":
             if (request_host, request_port) != (host, port):
                 raise ExecutionError("provider_destination_denied")
+            if plain_http:
+                return PinnedHTTPConnection(host, port, address, deadline)
             return PinnedHTTPSConnection(host, port, address, deadline)
 
         try:
@@ -186,6 +205,114 @@ class AdmittedHTTPStransport:
                     raise ExecutionError("provider_rejected")
             elif not isinstance(parsed.get("choices"), list) or not parsed["choices"]:
                 raise ExecutionError("provider_rejected")
+            usage = parsed.get("usage") if isinstance(parsed, dict) else None
+            tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+            return ProviderUsageResult(
+                output="ok",
+                cost_minor_units=1,
+                input_tokens=tokens if isinstance(tokens, int) and tokens > 0 else 1,
+                output_tokens=0,
+                content_kind="connection_probe",
+            )
+        finally:
+            deadline.close()
+            if connection is not None:
+                connection.close()
+
+    def _probe_openai(
+        self,
+        admission: ProviderAdmission,
+        resolve: Callable[[], SecretStr],
+        cancelled: Callable[[], bool],
+    ) -> ProviderUsageResult:
+        """One short OpenAI-compatible embedding/rerank call; vectors are not stored."""
+        options = admission.configuration.openai_compatible
+        endpoint = admission.configuration.endpoint
+        if (
+            options is None
+            or options.model_type == "Chat"
+            or not openai_compatible_endpoint(endpoint)
+        ):
+            raise ExecutionError("provider_protocol_unqualified")
+        deadline = NetworkDeadline(admission.configuration.timeout_seconds)
+        connection: PinnedHTTPSConnection | PinnedHTTPConnection | None = None
+        try:
+            if cancelled():
+                raise ExecutionError("provider_cancelled")
+            host, port, address = resolve_destination(admission, deadline)
+            plain = urlsplit(endpoint).scheme == "http"
+            connection = (
+                PinnedHTTPConnection(host, port, address, deadline)
+                if plain
+                else PinnedHTTPSConnection(host, port, address, deadline)
+            )
+            connection.connect()
+            secret = resolve().get_secret_value()
+            printable = bool(secret) and len(secret) <= 8192
+            printable = printable and all(33 <= ord(char) <= 126 for char in secret)
+            if not printable:
+                raise ExecutionError("provider_credential_unavailable")
+            path = urlsplit(
+                openai_operation_endpoint(endpoint, options.model_type)
+            ).path
+            if options.model_type == "Embedding":
+                request_body: dict[str, object] = {
+                    "model": options.model,
+                    "input": ["ping"],
+                }
+            else:
+                request_body = {
+                    "model": options.model,
+                    "query": "ping",
+                    "documents": ["pong"],
+                }
+            body = json.dumps(request_body, separators=(",", ":")).encode()
+            connection.request(
+                "POST",
+                path,
+                body=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + secret,
+                },
+            )
+            del secret
+            response = connection.getresponse()
+            payload = response.read(65537)
+            if response.status != 200 or len(payload) > 65536:
+                raise ExecutionError("provider_rejected")
+            parsed = json.loads(payload)
+            if not isinstance(parsed, dict) or "error" in parsed:
+                raise ExecutionError("provider_rejected")
+            if options.model_type == "Embedding":
+                rows = parsed.get("data")
+                vector = (
+                    rows[0].get("embedding")
+                    if isinstance(rows, list) and rows and isinstance(rows[0], dict)
+                    else None
+                )
+                if (
+                    not isinstance(vector, list)
+                    or not vector
+                    or any(
+                        type(item) not in (int, float) or item != item for item in vector
+                    )
+                ):
+                    raise ExecutionError("provider_rejected")
+            else:
+                results = parsed.get("results")
+                if not isinstance(results, list) or not results:
+                    raise ExecutionError("provider_rejected")
+                first = results[0]
+                score = first.get("relevance_score")
+                if (
+                    not isinstance(first, dict)
+                    or type(first.get("index")) is not int
+                    or type(score) not in (int, float)
+                    or score != score
+                ):
+                    raise ExecutionError("provider_rejected")
             usage = parsed.get("usage") if isinstance(parsed, dict) else None
             tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
             return ProviderUsageResult(

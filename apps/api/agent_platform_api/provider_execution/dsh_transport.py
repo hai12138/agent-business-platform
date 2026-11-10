@@ -248,7 +248,10 @@ class DshExecutionTransport(_DshExecutionTransport):
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
-        if admission.configuration.protocol == "dashscope-compatible/1":
+        if admission.configuration.protocol in (
+            "dashscope-compatible/1",
+            "openai-compatible/1",
+        ):
             from .transport import AdmittedHTTPStransport
 
             return AdmittedHTTPStransport().run(admission, context, resolve, cancelled)

@@ -32,6 +32,7 @@ from agent_platform_api.provider_boundary import (
     AGENT_INTENT_MAX_OUTPUT_BYTES,
     AGENT_INTENT_MAX_TOKENS,
     AGENT_INTENT_TIMEOUT_SECONDS,
+    chat_options,
 )
 
 from .configured_model import ConfiguredModelRuntime, ModelExecutionPolicy
@@ -234,8 +235,12 @@ class RealAgentIntentProvider:
         value = confirmed_admission(
             policy, offer, command, identity=uuid4(), owner=credential.owner_id, trace=trace
         )
-        options = value.configuration.deepseek
-        assert options is not None
+        options = chat_options(value.configuration)
+        assert (
+            options is not None
+            and options.max_tokens is not None
+            and options.output_minor_units_per_million is not None
+        )
         settings = config.call_settings
         max_tokens = min(AGENT_INTENT_MAX_TOKENS, options.max_tokens)
         timeout = AGENT_INTENT_TIMEOUT_SECONDS
@@ -263,6 +268,9 @@ class RealAgentIntentProvider:
                 "policy": operator.agent_policy,
             }
         )
+        options_key = (
+            "deepseek" if value.configuration.deepseek is not None else "openai_compatible"
+        )
         configuration = value.configuration.model_copy(
             update={
                 "evidence": evidence,
@@ -272,7 +280,7 @@ class RealAgentIntentProvider:
                 "max_output_bytes": AGENT_INTENT_MAX_OUTPUT_BYTES,
                 "max_cost_minor_units": estimate,
                 "allowed_context": "agent-context/1",
-                "deepseek": options.model_copy(update={"max_tokens": max_tokens}),
+                options_key: options.model_copy(update={"max_tokens": max_tokens}),
             }
         )
         admission = ProviderAdmission.model_validate(

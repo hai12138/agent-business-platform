@@ -35,6 +35,7 @@ from agent_platform_api.provider_boundary import (
     ANALYST_EXECUTION_PROFILE,
     ANALYST_MAX_TOKENS,
     DashScopeEmbeddingOptions,
+    chat_options,
     dashscope_compatible_endpoint,
 )
 
@@ -173,31 +174,31 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         config = record.configuration
         assert isinstance(config, ModelConfiguration)
         settings = config.call_settings
-        if settings is None or admission.configuration.protocol == "dashscope-compatible/1":
-            if settings is None:
-                return admission
-            operator = admission.configuration.model_copy(
-                update={
-                    "timeout_seconds": min(
-                        settings.timeout_seconds, admission.configuration.timeout_seconds
-                    )
-                }
-            )
-            return ProviderAdmission.model_validate(
-                admission.model_dump() | {"configuration": operator}
-            )
-        options = admission.configuration.deepseek
-        assert options is not None
+        if settings is None:
+            return admission
         operator = admission.configuration.model_copy(
             update={
                 "timeout_seconds": min(
                     settings.timeout_seconds, admission.configuration.timeout_seconds
-                ),
-                "deepseek": options.model_copy(
-                    update={"max_tokens": min(settings.max_output_tokens, options.max_tokens)}
-                ),
+                )
             }
         )
+        options = chat_options(operator)
+        if options is not None and options.max_tokens is not None:
+            options_key = (
+                "deepseek"
+                if operator.deepseek is not None
+                else "openai_compatible"
+            )
+            operator = operator.model_copy(
+                update={
+                    options_key: options.model_copy(
+                        update={
+                            "max_tokens": min(settings.max_output_tokens, options.max_tokens)
+                        }
+                    )
+                }
+            )
         return ProviderAdmission.model_validate(
             admission.model_dump() | {"configuration": operator}
         )
@@ -244,6 +245,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 NAMESPACE_URL, f"model-binding:{registry}:{record.revision}:{binding.generation}"
             )
             now = datetime.now(UTC)
+            saved = record.configuration
             selected = MetadataRecord(
                 id=identity,
                 revision=1,
@@ -253,7 +255,9 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                     scope="platform",
                     pool="platform_ai",
                     environment="TEST",
-                    data_location="cloud",
+                    data_location=(
+                        saved.location if isinstance(saved, ModelConfiguration) else "cloud"
+                    ),
                     cloud_fallback=False,
                     bindings={
                         "business_modeling": ResourceReference(
@@ -291,8 +295,11 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         value = super()._admission(
             policy, offer, command, identity=uuid4(), owner=custodian.owner_id, trace=trace
         )
-        options = value.configuration.deepseek
-        assert options is not None
+        options = chat_options(value.configuration)
+        assert (
+            options is not None
+            and options.output_minor_units_per_million is not None
+        )
         # A positive reservation is an accounting representation, not a user budget.
         # Use the existing ledger's hard input-usage range (including provider framing)
         # and the Analyst output bound; do not inherit probe/Agent monetary ceilings.
@@ -303,6 +310,9 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         ) // 1000000
         if not 1 <= estimate <= 1000000:
             raise ExecutionError("provider_accounting_range_exceeded")
+        options_key = (
+            "deepseek" if value.configuration.deepseek is not None else "openai_compatible"
+        )
         configuration = value.configuration.model_copy(
             update={
                 "execution_profile": ANALYST_EXECUTION_PROFILE,
@@ -310,7 +320,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 "max_input_bytes": 131072,
                 "max_output_bytes": 262144,
                 "max_cost_minor_units": estimate,
-                "deepseek": options.model_copy(update={"max_tokens": ANALYST_MAX_TOKENS}),
+                options_key: options.model_copy(update={"max_tokens": ANALYST_MAX_TOKENS}),
             }
         )
         return ProviderAdmission.model_validate(

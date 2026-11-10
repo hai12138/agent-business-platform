@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {applyModelProviderPreset,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp} from './model-provider-presets';
+import {applyModelProviderPreset,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -34,6 +34,22 @@ describe('model connection form validation',()=>{
     expect(next).toMatchObject({provider:'阿里百炼',model_id:'text-embedding-v4',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1',type:'Chat',credential_reference:null});
     expect(modelProviderHelp('阿里百炼').hint).toContain('对话、向量、视觉和重排模型都可以');
     expect(modelConnectionIssues(next)).toEqual([]);
+  });
+  it('fills the generic OpenAI-compatible preset with a root endpoint and approval hint',()=>{
+    const next=applyModelProviderPreset({...config,provider:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model_id:'deepseek-flash'},'OpenAI-compatible');
+    expect(next).toMatchObject({provider:'OpenAI-compatible',endpoint:'https://api.example.com/v1',model_id:'my-chat-model',location:'cloud'});
+    const help=modelProviderHelp('OpenAI-compatible');
+    expect(modelProviderPresets.find(item=>item.value==='OpenAI-compatible')?.label).toBe('OpenAI 兼容（通用）');
+    expect(help.hint).toContain('/chat/completions');
+    expect(help.hint).toContain('管理员批准');
+    expect(help.hint).not.toContain('仅配置');
+    expect(modelConnectionIssues(next)).toEqual([]);
+  });
+  it('fills the local model preset with a loopback HTTP endpoint and local location',()=>{
+    const next=applyModelProviderPreset(config,'OpenAI-compatible-local');
+    expect(next).toMatchObject({provider:'OpenAI-compatible-local',endpoint:'http://localhost:11434/v1',model_id:'llama3.1',location:'local'});
+    expect(modelConnectionIssues(next)).toEqual([]);
+    expect(modelProviderChoice('OpenAI-compatible-local')).toBe('OpenAI-compatible-local');
   });
   it('localizes provider and address feedback without changing validation or exposing supplied secrets',()=>{
     expect(modelConnectionIssues({...config,provider:''})).toEqual(['供应商 / 兼容协议须填写 1–80 个字符']);

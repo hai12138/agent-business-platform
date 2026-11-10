@@ -6,7 +6,7 @@ import type {CredentialState} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {Button} from '../ui/components';
-import {ManualModelProbe,readProbeQuote,supportsManualProbe,type ProbeQuote,bailianOperation} from './ManualModelProbe';
+import {ManualModelProbe,readProbeQuote,supportsManualProbe,type ProbeQuote,bailianOperation,openaiCompatibleConfigured,openaiOperation} from './ManualModelProbe';
 import {initialModelConfiguration} from './model-provider-presets';
 const h=vi.hoisted(()=>({slots:[] as unknown[],cursor:0}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return [h.slots[i],(v:unknown)=>{h.slots[i]=v;}];},useRef:(initial:unknown)=>{const i=h.cursor++;if(!(i in h.slots))h.slots[i]={current:initial};return h.slots[i];},useEffect:()=>{}}));
@@ -36,6 +36,24 @@ it('accepts a Bailian quote for any saved compatible model',()=>{
   const offered=quote();
   offered.offer={...offered.offer,protocol:'dashscope-compatible/1',endpoint:bailianOperation(configuration),model_id:'qwen-plus'};
   expect(readProbeQuote(offered,bailian,state).offer.endpoint).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions');
+});
+it('accepts OpenAI-compatible cloud and local quotes bound to the operation endpoint',()=>{
+  const cloud={...row.configuration,provider:'OpenAI-compatible',type:'Chat' as const,model_id:'my-chat-model',endpoint:'https://api.example.com/v1'};
+  const cloudRow={...row,configuration:cloud},offered=quote();
+  offered.offer={...offered.offer,protocol:'openai-compatible/1',endpoint:openaiOperation(cloud),model_id:'my-chat-model'};
+  expect(readProbeQuote(offered,cloudRow,state).offer.endpoint).toBe('https://api.example.com/v1/chat/completions');
+  const local={...row.configuration,provider:'OpenAI-compatible-local',type:'Embedding' as const,model_id:'nomic-embed',endpoint:'http://localhost:11434/v1',location:'local' as const};
+  const localRow={...row,configuration:local},localOffer=quote();
+  localOffer.offer={...localOffer.offer,protocol:'openai-compatible/1',endpoint:openaiOperation(local),model_id:'nomic-embed'};
+  expect(readProbeQuote(localOffer,localRow,state).offer.endpoint).toBe('http://localhost:11434/v1/embeddings');
+  for(const patch of [{endpoint:'https://api.example.com/v1/rerank'},{endpoint:'https://api.example.com/v1'},{protocol:'deepseek-chat/1' as const}]){const bad=quote();bad.offer={...bad.offer,protocol:'openai-compatible/1',endpoint:openaiOperation(cloud),model_id:'my-chat-model',...patch};expect(()=>readProbeQuote(bad,cloudRow,state)).toThrow();}
+});
+it('gates the probe flow on OpenAI-compatible shape while leaving approval to the server',()=>{
+  expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1'})).toBe(true);
+  expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible-local',type:'Reranker',model_id:'m',endpoint:'http://127.0.0.1:8000/v1',location:'local'})).toBe(true);
+  for(const change of [{endpoint:'http://api.example.com/v1'},{endpoint:'http://localhost:11434/v1'},{location:'local' as const},{type:'Vision' as const},{environment:'PROD' as const},{endpoint:'https://api.example.com/v1?key=1'},{endpoint:'http://127.1:8000/v1',location:'local' as const}])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1',...change})).toBe(false);
+  const node=view(true,state,{...row,configuration:{...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1'}});
+  expect(button(node,'读取本次测试条件')).toBeTruthy();
 });
 it('does no automatic request, requires explicit confirmation, and locks duplicate submits',async()=>{
   const request=vi.spyOn(platform.http,'request').mockResolvedValueOnce(quote());
@@ -94,7 +112,7 @@ it('localizes the probe explanation while showing the exact offered content, pri
 });
 it('localizes unsupported-type guidance without admitting that configuration',()=>{
   const unsupported={...row,configuration:{...row.configuration,type:'Embedding' as const}};
-  expect(renderToStaticMarkup(view(true,state,unsupported))).toContain("当前配置不支持真实连接测试，仅可保存。真实测试适配器仅支持 DeepSeek deepseek-chat/1。");
+  expect(renderToStaticMarkup(view(true,state,unsupported))).toContain("当前配置不支持真实连接测试，仅可保存。真实测试适配器支持 DeepSeek deepseek-chat/1、阿里百炼兼容模式与 OpenAI 兼容协议。");
   expect(supportsManualProbe(unsupported.configuration)).toBe(false);
 });
 it('localizes a real-provider receipt without treating it as intelligent-agent eligibility',async()=>{

@@ -162,6 +162,12 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
   合并页面以本 CR 为准，Figma 80/81 仍作为组件参考。
 - **3b-2 OpenAI 兼容通用接口。** 新协议：对话 `/chat/completions`、向量 `/embeddings`；云端 HTTPS 与本地
   `localhost` 端点；地址固定与外发校验沿用既有机制。重排另行确定格式。
+  3b-2 设计（2026-11-10）：新协议 `openai-compatible/1`，与 `deepseek-chat/1` 并列，不改后者。端点填根地址
+  （如 `https://api.moonshot.cn/v1`、`http://localhost:11434/v1`），按模型类型拼接：Chat `/chat/completions`、
+  Embedding `/embeddings`、Reranker `/rerank`（`{model,query,documents}` → `results[].index/relevance_score`，
+  Jina/vLLM/Xinference 通用格式）。HTTPS 任意主机；HTTP 仅限 `localhost`/`127.0.0.1`/`[::1]` 且模型位置为本地。
+  价格与上限选项与 DeepSeek 同构；响应缺少用量时按单次上限计量。业务分析与智能体意图两种执行配置都接受该协议；
+  连接测试支持三种类型。启用仍需批准记录（3b-3 前由运维文件提供），本段只做协议、传输与测试。
 - **3b-3 页面批准。** 由页面记录供应商地址、价格、外发范围与有效期的批准，取代 `policy.json` /
   `scope.json` / `agent-intent.json`；智能体意图改为使用智能体所选模型。安全检查保留。
 

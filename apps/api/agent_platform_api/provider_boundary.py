@@ -95,6 +95,53 @@ def dashscope_operation_endpoint(saved: str, model_type: str) -> str:
     return DASHSCOPE_COMPATIBLE_ROOT + suffix
 
 
+OPENAI_COMPATIBLE_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+OPENAI_OPERATION_PATHS = {
+    "Chat": "/chat/completions",
+    "Embedding": "/embeddings",
+    "Reranker": "/rerank",
+}
+
+
+def openai_compatible_endpoint(value: str) -> bool:
+    """Root address only: https any host, or http loopback for local models."""
+    try:
+        target = urlsplit(value)
+    except ValueError:
+        return False
+    if (
+        target.username is not None
+        or target.password is not None
+        or target.query
+        or target.fragment
+        or any(ord(character) <= 32 for character in value)
+    ):
+        return False
+    try:
+        port = target.port
+    except ValueError:
+        return False
+    if port is not None and not 1 <= port <= 65535:
+        return False
+    if target.scheme == "https" and target.hostname:
+        return True
+    return target.scheme == "http" and target.hostname in OPENAI_COMPATIBLE_LOOPBACK_HOSTS
+
+
+def openai_compatible_local_http(value: str) -> bool:
+    """True when the stored root is plain http; loopback-only by endpoint rules."""
+    try:
+        return urlsplit(value).scheme == "http"
+    except ValueError:
+        return False
+
+
+def openai_operation_endpoint(saved: str, model_type: str) -> str:
+    """Operation URL = stored root + the model type's fixed path."""
+    root = saved.rstrip("/")
+    return root + OPENAI_OPERATION_PATHS[model_type]
+
+
 class DashScopeEmbeddingOptions(Definition):
     """Price ceiling for any Bailian compatible-mode model. The registry supplies the model id."""
 
@@ -131,6 +178,50 @@ class DeepSeekChatOptions(Definition):
         return self
 
 
+class OpenAICompatibleOptions(Definition):
+    """Explicit operator ceilings for the generic OpenAI-compatible wire."""
+
+    model_type: Literal["Chat", "Embedding", "Reranker"]
+    model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+    max_tokens: int | None = Field(default=None, gt=0, le=393216, strict=True)
+    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    output_minor_units_per_million: int | None = Field(
+        default=None, gt=0, le=1000000000, strict=True
+    )
+    price_reference: ResourceReference
+    price_valid_until: AwareDatetime
+    json_mode: bool = True
+
+    @model_validator(mode="after")
+    def exact_fields(self) -> Self:
+        if self.model_type == "Chat":
+            if self.max_tokens is None or self.output_minor_units_per_million is None:
+                raise ValueError("openai_compatible_chat_options_incomplete")
+        elif (
+            self.max_tokens is not None
+            or self.output_minor_units_per_million is not None
+            or not self.json_mode
+        ):
+            raise ValueError("openai_compatible_options_invalid")
+        version = self.price_reference.version
+        if version.lower() in ("latest", "current") or any(mark in version for mark in ("*", "?")):
+            raise ValueError("exact_provider_price_reference_required")
+        return self
+
+
+def chat_options(
+    configuration: "ProviderOperatorConfiguration",
+) -> DeepSeekChatOptions | OpenAICompatibleOptions | None:
+    """Chat wire options whichever protocol carries them; None for non-Chat."""
+    if configuration.protocol == "deepseek-chat/1":
+        return configuration.deepseek
+    if configuration.protocol == "openai-compatible/1":
+        options = configuration.openai_compatible
+        if options is not None and options.model_type == "Chat":
+            return options
+    return None
+
+
 class ProviderOperatorConfiguration(Definition):
     """Explicit trusted input only; no env lookup or HTTP request can create approval.
 
@@ -141,8 +232,16 @@ class ProviderOperatorConfiguration(Definition):
     model_config = ConfigDict(str_strip_whitespace=False)
 
     evidence: RealProviderEvidence
-    protocol: Literal["s5-structured-json/1", "deepseek-chat/1", "dashscope-compatible/1"]
+    protocol: Literal[
+        "s5-structured-json/1",
+        "deepseek-chat/1",
+        "dashscope-compatible/1",
+        "openai-compatible/1",
+    ]
     deepseek: DeepSeekChatOptions | None = None
+    openai_compatible: OpenAICompatibleOptions | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     embedding: DashScopeEmbeddingOptions | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -160,37 +259,40 @@ class ProviderOperatorConfiguration(Definition):
 
     @model_validator(mode="after")
     def closed_destination(self) -> Self:
+        chat = chat_options(self)
         if self.execution_profile is None:
             if self.timeout_seconds > 120:
                 raise ValueError("provider_timeout_limit_invalid")
         elif self.execution_profile == AGENT_INTENT_EXECUTION_PROFILE:
             if (
-                self.protocol != "deepseek-chat/1"
+                self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
                 or self.evidence.pool != "agent_runtime"
                 or self.evidence.task != "intent_classification"
                 or self.allowed_context != "agent-context/1"
                 or self.timeout_seconds > AGENT_INTENT_TIMEOUT_SECONDS
                 or self.max_input_bytes != AGENT_INTENT_MAX_INPUT_BYTES
                 or self.max_output_bytes != AGENT_INTENT_MAX_OUTPUT_BYTES
-                or self.deepseek is None
-                or self.deepseek.max_tokens > AGENT_INTENT_MAX_TOKENS
+                or chat is None
+                or chat.max_tokens is None
+                or chat.max_tokens > AGENT_INTENT_MAX_TOKENS
             ):
                 raise ValueError("agent_intent_execution_profile_invalid")
         elif (
-            self.protocol != "deepseek-chat/1"
+            self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
             or self.evidence.pool != "platform_ai"
             or self.evidence.task != "business_modeling"
             or self.allowed_context != "analyst-context/1"
             or self.timeout_seconds != 600
             or self.max_input_bytes != 131072
             or self.max_output_bytes != 262144
-            or self.deepseek is None
-            or self.deepseek.max_tokens not in (ANALYST_MAX_TOKENS, ANALYST_HISTORICAL_MAX_TOKENS)
+            or chat is None
+            or chat.max_tokens not in (ANALYST_MAX_TOKENS, ANALYST_HISTORICAL_MAX_TOKENS)
         ):
             raise ValueError("analyst_execution_profile_invalid")
         if self.protocol == "deepseek-chat/1":
             if (
                 self.deepseek is None
+                or self.openai_compatible is not None
                 or self.embedding is not None
                 or self.endpoint != "https://api.deepseek.com/chat/completions"
             ):
@@ -199,20 +301,38 @@ class ProviderOperatorConfiguration(Definition):
             if (
                 self.embedding is None
                 or self.deepseek is not None
+                or self.openai_compatible is not None
                 or self.execution_profile is not None
                 or self.allowed_context != "embedding-probe/1"
                 or not dashscope_compatible_endpoint(self.endpoint)
             ):
                 raise ValueError("dashscope_embedding_configuration_invalid")
-        elif self.deepseek is not None or self.embedding is not None:
+        elif self.protocol == "openai-compatible/1":
+            if (
+                self.openai_compatible is None
+                or self.deepseek is not None
+                or self.embedding is not None
+                or not openai_compatible_endpoint(self.endpoint)
+            ):
+                raise ValueError("openai_compatible_configuration_invalid")
+        elif (
+            self.deepseek is not None
+            or self.openai_compatible is not None
+            or self.embedding is not None
+        ):
             raise ValueError("deepseek_configuration_invalid")
         try:
             target = urlsplit(self.endpoint)
             port = target.port
         except ValueError:
             raise ValueError("provider_destination_invalid") from None
+        local_http = (
+            self.protocol == "openai-compatible/1"
+            and target.scheme == "http"
+            and target.hostname in OPENAI_COMPATIBLE_LOOPBACK_HOSTS
+        )
         if (
-            target.scheme != "https"
+            (target.scheme != "https" and not local_http)
             or not target.hostname
             or target.username is not None
             or target.password is not None
@@ -222,7 +342,11 @@ class ProviderOperatorConfiguration(Definition):
             or (port is not None and not 1 <= port <= 65535)
         ):
             raise ValueError("provider_destination_invalid")
-        if self.protocol == "dashscope-compatible/1":
+        if self.protocol == "dashscope-compatible/1" or (
+            self.protocol == "openai-compatible/1"
+            and self.openai_compatible is not None
+            and self.openai_compatible.model_type != "Chat"
+        ):
             expected = "embedding-probe/1"
         elif self.evidence.pool == "agent_runtime":
             expected = "agent-context/1"

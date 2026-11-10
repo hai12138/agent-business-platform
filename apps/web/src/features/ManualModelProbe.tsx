@@ -27,9 +27,29 @@ export function bailianOperation(config:ModelConfiguration){
   const suffix=config.type==='Embedding'?'/embeddings':config.type==='Reranker'?'/reranks':'/chat/completions';
   return 'https://dashscope.aliyuncs.com/compatible-mode/v1'+suffix;
 }
+export function openaiCompatibleConfigured(config:ModelConfiguration){
+  // The DeepSeek branch claims its exact endpoint first; non-Chat types stay unsupported.
+  if(config.provider==='DeepSeek'&&config.endpoint==='https://api.deepseek.com/chat/completions')return false;
+  if(config.environment!=='TEST'||!['Chat','Embedding','Reranker'].includes(config.type)||!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id)||config.endpoint.split('').some(char=>char.charCodeAt(0)<=32))return false;
+  try{
+    const url=new URL(config.endpoint);
+    if(url.username!==''||url.password!==''||url.search!==''||url.hash!=='')return false;
+    if(url.port!==''&&(Number(url.port)<1||Number(url.port)>65535))return false;
+    // url.hostname is normalized (127.1 becomes 127.0.0.1); judge the raw authority.
+    const authority=config.endpoint.match(/^https?:\/\/([^/?#]+)/i)?.[1]??'';
+    const host=authority.replace(/:\d+$/,'').toLowerCase();
+    const loopback=host==='localhost'||host==='127.0.0.1'||host==='[::1]';
+    if(url.protocol==='https:')return config.location==='cloud';
+    return url.protocol==='http:'&&loopback&&config.location==='local';
+  }catch{return false;}
+}
+export function openaiOperation(config:ModelConfiguration){
+  const suffix=config.type==='Chat'?'/chat/completions':config.type==='Embedding'?'/embeddings':config.type==='Reranker'?'/rerank':'';
+  return config.endpoint.replace(/\/+$/,'')+suffix;
+}
 export interface ProbeQuote {
   offer_hash:string;
-  offer:{registry_id:string;registry_revision:number;credential_generation:string;policy_id:string;policy_revision:number;operator_policy_hash:string;protocol:'deepseek-chat/1'|'dashscope-compatible/1';endpoint:string;model_id:string;currency:string;max_cost_minor_units:number;attempts:1;expires_at:string;probe:'Synthetic connection check'};
+  offer:{registry_id:string;registry_revision:number;credential_generation:string;policy_id:string;policy_revision:number;operator_policy_hash:string;protocol:'deepseek-chat/1'|'dashscope-compatible/1'|'openai-compatible/1';endpoint:string;model_id:string;currency:string;max_cost_minor_units:number;attempts:1;expires_at:string;probe:'Synthetic connection check'};
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest=/^[0-9a-f]{64}$/;
@@ -41,7 +61,8 @@ export function readProbeQuote(value:unknown,row:MetadataRecord<ModelConfigurati
   const keys=['registry_id','registry_revision','credential_generation','policy_id','policy_revision','operator_policy_hash','protocol','endpoint','model_id','currency','max_cost_minor_units','attempts','expires_at','probe'];
   const deepseek=o.protocol==='deepseek-chat/1'&&supportsManualProbe(row.configuration)&&o.endpoint===row.configuration.endpoint;
   const bailian=o.protocol==='dashscope-compatible/1'&&bailianConfigured(row.configuration)&&o.endpoint===bailianOperation(row.configuration);
-  if(Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k))||!(deepseek||bailian)
+  const openai=o.protocol==='openai-compatible/1'&&openaiCompatibleConfigured(row.configuration)&&o.endpoint===openaiOperation(row.configuration);
+  if(Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k))||!(deepseek||bailian||openai)
     ||o.registry_id!==row.id||o.registry_revision!==row.revision||o.credential_generation!==state.generation
     ||typeof o.policy_id!=='string'||!uuid.test(o.policy_id)||!Number.isSafeInteger(o.policy_revision)||Number(o.policy_revision)<1
     ||typeof o.operator_policy_hash!=='string'||!digest.test(o.operator_policy_hash)
@@ -57,7 +78,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
   const lock=useRef(false),active=useRef(true);
   useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
   const current=()=>active.current&&accessToken.snapshot()===generation;
-  const supported=supportsManualProbe(row.configuration);
+  const supported=supportsManualProbe(row.configuration)||bailianConfigured(row.configuration)||openaiCompatibleConfigured(row.configuration);
   const canStart=allowed&&supported&&!row.disabled&&state.status==='available'&&!!state.generation;
   const path='/model-registry/'+row.id+'/connection-tests';
   async function run(action:'quote'|'confirm'|'refresh'){
@@ -83,7 +104,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
     }catch(failure){if(current()){setReadinessRefresh(n=>n+1);setError(action==='quote'?'尚未生成测试确认，请查看上方就绪检查的具体缺项。未发起模型调用。':credentialError(failure).message);}}
     finally{lock.current=false;if(current())setBusy(false);}
   }
-  if(!supported)return <Alert tone="amber">当前配置不支持真实连接测试，仅可保存。真实测试适配器仅支持 DeepSeek deepseek-chat/1。</Alert>;
+  if(!supported)return <Alert tone="amber">当前配置不支持真实连接测试，仅可保存。真实测试适配器支持 DeepSeek deepseek-chat/1、阿里百炼兼容模式与 OpenAI 兼容协议。</Alert>;
   return <div className="stack" aria-label="单次连接探针确认">
     <ModelProbeReadiness key={generation+':'+row.id+':'+row.revision} row={row} generation={generation} refreshKey={readinessRefresh}/>
     <p>读取确认内容不会调用模型。只有下方明确确认并点击，才提交一次固定探针；不会执行历史测试或业务分析助手任务。</p>

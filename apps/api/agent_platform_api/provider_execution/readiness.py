@@ -18,7 +18,11 @@ from agent_platform_api.model_governance.domain import (
     ModelConfiguration,
     PolicyConfiguration,
 )
-from agent_platform_api.provider_boundary import dashscope_compatible_endpoint
+from agent_platform_api.provider_boundary import (
+    dashscope_compatible_endpoint,
+    openai_compatible_endpoint,
+    openai_compatible_local_http,
+)
 
 from .manual_probe import ManualConnectionProbe
 
@@ -76,7 +80,9 @@ class ProbeSetupPreview(Definition):
     registry_revision: int
     credential_generation: UUID | None
     endpoint: str = Field(min_length=1, max_length=2048)
-    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1"] = "deepseek-chat/1"
+    protocol: Literal["deepseek-chat/1", "dashscope-compatible/1", "openai-compatible/1"] = (
+        "deepseek-chat/1"
+    )
     model_id: str = Field(min_length=1, max_length=200)
     proposed: ProbeSetupInput
     required_operator_inputs: tuple[str, ...] = (
@@ -98,17 +104,26 @@ def supported(record: MetadataRecord) -> bool:
         isinstance(c, ModelConfiguration)
         and not record.disabled
         and c.environment == "TEST"
-        and c.location == "cloud"
         and bool(c.model_id.strip())
     ):
         return False
     if c.provider == "阿里百炼" and dashscope_compatible_endpoint(c.endpoint):
-        return c.type in ("Chat", "Embedding", "Vision", "Reranker")
-    return (
-        c.type == "Chat"
-        and c.provider == "DeepSeek"
+        return c.location == "cloud" and c.type in (
+            "Chat",
+            "Embedding",
+            "Vision",
+            "Reranker",
+        )
+    if (
+        c.provider == "DeepSeek"
         and c.endpoint == "https://api.deepseek.com/chat/completions"
-    )
+    ):
+        return c.location == "cloud" and c.type == "Chat"
+    if openai_compatible_endpoint(c.endpoint):
+        return c.type in ("Chat", "Embedding", "Reranker") and c.location == (
+            "local" if openai_compatible_local_http(c.endpoint) else "cloud"
+        )
+    return False
 
 
 class ProbeDiagnostics:
@@ -277,13 +292,27 @@ class ProbeDiagnostics:
                 raise CredentialError("connection_test_unconfigured")
             assert isinstance(record.configuration, ModelConfiguration)
             # No authorization, snapshot, policy, reservation, DNS or transport is created.
-            bailian = record.configuration.provider == "阿里百炼"
+            config = record.configuration
+            bailian = config.provider == "阿里百炼"
+            deepseek = (
+                config.provider == "DeepSeek"
+                and config.endpoint == "https://api.deepseek.com/chat/completions"
+            )
+            protocol: Literal[
+                "deepseek-chat/1", "dashscope-compatible/1", "openai-compatible/1"
+            ] = (
+                "dashscope-compatible/1"
+                if bailian
+                else "deepseek-chat/1"
+                if deepseek
+                else "openai-compatible/1"
+            )
             return ProbeSetupPreview(
                 registry_id=identity,
                 registry_revision=record.revision,
                 credential_generation=binding.generation if binding else None,
-                endpoint=record.configuration.endpoint,
-                protocol="dashscope-compatible/1" if bailian else "deepseek-chat/1",
+                endpoint=config.endpoint,
+                protocol=protocol,
                 model_id=record.configuration.model_id,
                 proposed=command,
             )

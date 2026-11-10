@@ -11,6 +11,7 @@ from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
 from agent_platform_api.model_governance.domain import Limits, Money
 from agent_platform_api.model_governance.execution import EffectiveModelPolicy
 from agent_platform_api.persistence.connection import platform_connection
+from agent_platform_api.provider_boundary import chat_options
 
 from .domain import ExecutionError, ProviderAdmission
 
@@ -27,8 +28,12 @@ class PolicyUsage:
 
 
 def reserved_tokens(admission: ProviderAdmission) -> int:
-    options = admission.configuration.deepseek
-    if admission.configuration.protocol != "deepseek-chat/1" or options is None:
+    options = chat_options(admission.configuration)
+    if (
+        admission.configuration.protocol not in ("deepseek-chat/1", "openai-compatible/1")
+        or options is None
+        or options.max_tokens is None
+    ):
         raise ExecutionError("policy_token_bound_unavailable")
     # Retain the codec's documented full-context bound. A guessed tokenizer must not
     # turn a configured token ceiling into best-effort accounting.
@@ -37,8 +42,8 @@ def reserved_tokens(admission: ProviderAdmission) -> int:
 
 def check_limits(limits: Limits, usage: PolicyUsage, admission: ProviderAdmission) -> None:
     config, tokens = admission.configuration, reserved_tokens(admission)
-    options = config.deepseek
-    assert options is not None
+    options = chat_options(config)
+    assert options is not None and options.max_tokens is not None
     checks = (
         (limits.concurrency, usage.active + 1, "concurrency"),
         (limits.requests_per_minute, usage.minute_requests + 1, "request_rate"),
@@ -87,6 +92,8 @@ class PolicyUsageRepository:
                     a.payload->'configuration'->>'currency' currency,
                     CASE WHEN f.status='passed' THEN f.input_tokens+f.output_tokens
                       ELSE %(context)s+COALESCE((a.payload->'configuration'->'deepseek'
+                        ->>'max_tokens')::bigint,
+                        (a.payload->'configuration'->'openai_compatible'
                         ->>'max_tokens')::bigint,0) END tokens,
                     CASE WHEN f.status='passed' THEN f.cost_minor_units
                       ELSE c.reserved_minor_units END cost
