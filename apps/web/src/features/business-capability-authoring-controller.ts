@@ -1,7 +1,7 @@
 import {accessToken,type AccessService,type MemoryAccessToken} from '../data/access';
-import {BusinessModelingRepository,proposalDefinition,realBlueprint} from '../data/business-api';
+import {BusinessModelingRepository,decodeBlueprint,proposalDefinition,realBlueprint} from '../data/business-api';
 import {capabilityInterview,canonicalCapabilityValue,usableCapabilityRoles,type CapabilityDraftInput} from '../data/business-capability-authoring';
-import type {Interview} from '../data/business-modeling-contract';
+import type {CapabilityDeclaration,CapabilityDeclarationV4,Interview} from '../data/business-modeling-contract';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
 
 type Pending={kind:'propose';base:RecordModel;interview:Interview}|{kind:'confirm'|'reject';base:RecordModel;proposal:RecordModel};
@@ -53,6 +53,20 @@ export class CapabilityAuthoringController {
    const rights=await this.permissions();if(!this.owns())return;this.publish({rights});if(!rights.propose)throw new DataError('permission','当前人员缺少生成业务提案权限');
    const roles=usableCapabilityRoles(await this.model.resources(this.state.business.id,'business_role'));if(!this.owns())return;this.publish({roles});
    const base=this.state.business,interview=capabilityInterview(base,input,roles);if(!this.retain({kind:'propose',base,interview}))return;sent=true;
+   const proposal=await this.model.propose(base,interview);if(!this.owns())return;this.verifyProposal(proposal,base,interview);
+   this.publish({pending:undefined,proposal,saved:undefined,message:'能力草稿提案已保存，尚未写入业务；请审阅后独立确认。'});
+  }catch(error){this.failed(error,sent);}
+ });}
+ proposeCapabilities(capabilities:(CapabilityDeclaration|CapabilityDeclarationV4)[],statement:string){return this.run(async()=>{
+  if(this.state.pending||this.state.conflict||this.state.proposal?.status==='Needs Confirmation')return;
+  let sent=false;
+  try{
+   const rights=await this.permissions();if(!this.owns())return;this.publish({rights});if(!rights.propose)throw new DataError('permission','当前人员缺少生成业务提案权限');
+   const roles=usableCapabilityRoles(await this.model.resources(this.state.business.id,'business_role'));if(!this.owns())return;this.publish({roles});
+   const base=this.state.business,before=realBlueprint(base);
+   try{decodeBlueprint({...before,capabilities});}catch(error){this.publish({message:'能力定义未通过校验：'+(error instanceof Error?error.message:'请检查字段')});return;}
+   const interview:Interview={statement:statement.trim()||'调整业务能力声明列表。',operations:[{kind:'set_capabilities',value:capabilities}]};
+   if(!this.retain({kind:'propose',base,interview}))return;sent=true;
    const proposal=await this.model.propose(base,interview);if(!this.owns())return;this.verifyProposal(proposal,base,interview);
    this.publish({pending:undefined,proposal,saved:undefined,message:'能力草稿提案已保存，尚未写入业务；请审阅后独立确认。'});
   }catch(error){this.failed(error,sent);}

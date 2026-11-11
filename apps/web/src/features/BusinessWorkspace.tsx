@@ -40,7 +40,7 @@ export function Businesses() {
 }
 
 // UI waits may end on session loss; the interview hook still owns unknown writes.
-function useInterviewActions(key:string,api:boolean) {
+export function useInterviewActions(key:string,api:boolean) {
   const epoch=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
   const generation=accessToken.sessionSnapshot();
   const scope=useRef({key,api,epoch,generation});
