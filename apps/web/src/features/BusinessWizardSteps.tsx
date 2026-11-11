@@ -5,7 +5,7 @@ import type { BusinessBlueprint, CapabilityDeclaration, CapabilityDeclarationV4,
 import { platform } from '../data/service';
 import { access } from '../data/access';
 import { adminError } from '../data/admin-display';
-import type { RecordModel } from '../data/contracts';
+import { HttpResponseError, type RecordModel } from '../data/contracts';
 import { Alert, Button, Card, Empty, Field, Input, Modal, Select, Skeleton, Status, Table, Textarea } from '../ui/components';
 import { Link } from '../ui/router';
 import { BlueprintProjection } from './BusinessAgentShared';
@@ -477,10 +477,15 @@ export function CompleteStep({ ctx }: { ctx: WizardContext }) {
     if (!conversation || readOnly || freezing || !testReady) return;
     setFreezing(true); setFreezeError('');
     try {
-      const version = await interview.analyst.freeze(conversation, draft.revision);
+      const [freshConversation, freshDraft] = await Promise.all([interview.analyst.get(conversation.id), platform.get('businesses', draft.id)]);
+      if (freshDraft.revision !== draft.revision) interview.setDraft(freshDraft);
+      const version = await interview.analyst.freeze(freshConversation, freshDraft.revision);
       setFrozen(version);
     } catch (reason) {
-      setFreezeError(errorText(reason));
+      if (reason instanceof HttpResponseError && reason.status === 409) {
+        try { interview.setDraft(await platform.get('businesses', draft.id)); } catch { /* best-effort reload */ }
+        setFreezeError('业务内容刚刚有更新，已重新读取最新内容；请核对就绪检查后再次点击“生成测试版本”。');
+      } else setFreezeError(errorText(reason));
       refreshReadiness();
     } finally { setFreezing(false); }
   };

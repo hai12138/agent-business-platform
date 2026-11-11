@@ -123,7 +123,7 @@ export function EgressSection({ ctx }: { ctx: WizardContext }) {
         <h4>待确认的外发规则变更</h4>
         <ul>{pendingFields(pendingProposal, blueprint).map(item => <li key={item.id}>{item.name}：{nameOfPolicy(item.policy)}</li>)}</ul>
         <div className="actions">
-          <Button disabled={!state.rights?.confirm || !!state.pending || busy} busy={busy} onClick={() => void controller.finish(true).then(refreshReadiness)}>确认写入</Button>
+          <Button disabled={!state.rights?.confirm || !!state.pending || busy} busy={busy} onClick={() => void controller.finish(true).then(() => { const saved = controller.snapshot().saved; if (saved) interview.setDraft(saved); refreshReadiness(); })}>确认写入</Button>
           <Button variant="secondary" disabled={!!state.pending || busy} onClick={() => void controller.finish(false)}>放弃</Button>
         </div>
       </div>}

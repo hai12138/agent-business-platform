@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { adaptBusiness, realBlueprint } from '../data/business-api';
+import { adaptBusiness, proposalDefinition, realBlueprint } from '../data/business-api';
 import type { BusinessVersion, Readiness } from '../data/business-modeling-contract';
 import { businessWorkspace } from '../data/business-workspace';
 import { access, accessToken } from '../data/access';
@@ -117,7 +117,7 @@ function interviewState(overrides: Record<string, unknown> = {}) {
     sessionKey: 'test-session',
     conversation: { id: CONVERSATION, business_id: BUSINESS, owner_id: OWNER, revision: 1, status: 'active' },
     draft: draftRecord(), turn: undefined, proposal: undefined,
-    analyst: { resources: vi.fn(), readiness: vi.fn(), bind: vi.fn(), freeze: vi.fn() },
+    analyst: { resources: vi.fn(), readiness: vi.fn(), bind: vi.fn(), freeze: vi.fn(), get: vi.fn() },
     ...overrides,
   };
 }
@@ -208,7 +208,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); accessToken.clear(); });
 
 function analystMocks() {
-  return h.interview.analyst as { resources: ReturnType<typeof vi.fn>; readiness: ReturnType<typeof vi.fn>; bind: ReturnType<typeof vi.fn>; freeze: ReturnType<typeof vi.fn> };
+  return h.interview.analyst as { resources: ReturnType<typeof vi.fn>; readiness: ReturnType<typeof vi.fn>; bind: ReturnType<typeof vi.fn>; freeze: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn> };
 }
 
 it('gates later steps until a workflow or pending proposal exists and derives the resume step', () => {
@@ -418,17 +418,38 @@ it('groups readiness facts and freezes a test-ready business', async () => {
   expect(page).toContain('前往处理');
   expect(buttons(tree, '生成测试版本')[0].disabled).toBe(true);
 
-  const freeze = analystMocks().freeze;
-  freeze.mockResolvedValue({ id: id(99), revision: 4, integrity_hash: 'abc123' } as unknown as BusinessVersion);
+  const { freeze, get } = analystMocks();
+  // The wizard copy is one revision behind the server (e.g. a confirmed egress change); freeze must use the fresh revision.
+  const serverDraft = draftRecord(draft.revision + 1);
+  vi.spyOn(platform, 'get').mockResolvedValue(serverDraft);
+  get.mockResolvedValue({ id: CONVERSATION, business_id: BUSINESS, owner_id: OWNER, revision: 2, status: 'active' });
+  freeze.mockResolvedValue({ id: id(99), revision: serverDraft.revision, integrity_hash: 'abc123' } as unknown as BusinessVersion);
   const readyCtx = ctxFor(draft, { readiness: { ...readiness, test_ready: true, facts: readiness.facts.map(fact => fact.state === 'MissingDependency' ? { ...fact, state: 'Ready' as const } : fact) } });
   tree = render(() => CompleteStep({ ctx: readyCtx }));
   expect(buttons(tree, '生成测试版本')[0].disabled).not.toBe(true);
   buttons(tree, '生成测试版本')[0].onClick!();
   await flush();
-  expect(freeze).toHaveBeenCalledWith(expect.objectContaining({ id: CONVERSATION }), draft.revision);
+  expect(freeze).toHaveBeenCalledWith(expect.objectContaining({ id: CONVERSATION, revision: 2 }), serverDraft.revision);
+  expect(h.interview.setDraft).toHaveBeenCalledWith(serverDraft);
   tree = render(() => CompleteStep({ ctx: readyCtx }));
   expect(html(tree)).toContain('测试版本已生成');
   expect(html(tree)).toContain('前往装配智能体');
+});
+
+it('explains a freeze revision conflict in Chinese and reloads the draft', async () => {
+  const draft = draftRecord();
+  const { freeze, get } = analystMocks();
+  vi.spyOn(platform, 'get').mockResolvedValue(draft);
+  get.mockResolvedValue({ id: CONVERSATION, business_id: BUSINESS, owner_id: OWNER, revision: 1, status: 'active' });
+  freeze.mockRejectedValue(new HttpResponseError(409, 'conflict', '服务请求失败（409）'));
+  const readyCtx = ctxFor(draft, { readiness: { facts: [{ key: 'workflow', state: 'Ready', detail: '流程已连接', mandatory: true, requirement_state: null }], design_ready: true, test_ready: true, production_ready: false, evidence_origin: 'authoritative' } });
+  let tree = render(() => CompleteStep({ ctx: readyCtx }));
+  buttons(tree, '生成测试版本')[0].onClick!();
+  await flush();
+  tree = render(() => CompleteStep({ ctx: readyCtx }));
+  expect(html(tree)).toContain('已重新读取最新内容');
+  expect(html(tree)).not.toContain('409');
+  expect(h.interview.setDraft).toHaveBeenCalledWith(draft);
 });
 
 it('keeps non-owner views read-only across steps', async () => {
@@ -567,9 +588,9 @@ it('proposes a set_data_schema change that only touches egress_policy, then conf
   const draft = setupEgress();
   const original = realBlueprint(draft);
   const propose = vi.spyOn(platform.http.businesses, 'propose').mockImplementation(async (record, interviewValue) => proposalRecord(record, interviewValue));
-  const confirm = vi.spyOn(platform.http.businesses, 'confirm').mockImplementation(async record => {
-    const operation = realBlueprint(record);
-    return adaptBusiness({ id: BUSINESS, draft_id: id(2), owner_id: OWNER, revision: record.revision + 1, blueprint: wireBlueprint({ fields: operation.fields.map(field => field.classification === 'Internal' ? field : { ...field, egress_policy: { resource_id: POLICY_OWN, version: '1' } }), ui_fields: [] }), created_at: 'x', updated_at: 'x' });
+  const confirm = vi.spyOn(platform.http.businesses, 'confirm').mockImplementation(async (record, proposal) => {
+    const proposed = proposalDefinition(proposal).proposed;
+    return adaptBusiness({ id: BUSINESS, draft_id: id(2), owner_id: OWNER, revision: record.revision + 1, blueprint: wireBlueprint({ fields: proposed.fields, ui_fields: proposed.ui_fields }), created_at: 'x', updated_at: 'x' });
   });
   const ctx = ctxFor(draft);
   let tree = await mountEgress(ctx);
@@ -592,6 +613,7 @@ it('proposes a set_data_schema change that only touches egress_policy, then conf
   buttons(tree, '确认写入')[0].onClick!();
   await flush(); await flush(); await flush();
   expect(confirm).toHaveBeenCalledTimes(1);
+  expect(h.interview.setDraft).toHaveBeenCalledWith(expect.objectContaining({ revision: draft.revision + 1 }));
 });
 
 it('reloads the draft and says so when the business changed underneath the confirmation', async () => {
