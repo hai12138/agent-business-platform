@@ -176,3 +176,47 @@ it('reports a rejected generation request in Chinese', async () => {
   expect(page).toContain('请先在系统设置');
   expect(page).not.toContain('routing_case_generation_model_unavailable');
 });
+
+const historyItem = (n: number, createdAt: string) => ({
+  run: { id: u(n), configurationId: u(5), channel: 'web', cases: [], createdAt },
+  state: 'completed',
+  summary: { total: 19, passed: 5, failed: 14, error: 0, pending: 0, byCapability: [], negatives: { total: 0, passed: 0 } },
+});
+
+it('lists the history newest first, whatever order the API returned', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([
+    historyItem(51, '2026-11-11T01:00:00Z'), historyItem(52, '2026-11-11T08:54:17Z'), historyItem(53, '2026-11-10T08:00:00Z'),
+  ] as never);
+  const tree = await mount();
+  const table = [...raw(tree)].find(element => element.props.caption === '历史自动测试')!;
+  expect((table.props.rows as { run: { id: string } }[]).map(row => row.run.id)).toEqual([u(52), u(51), u(53)]);
+  const time = (table.props.columns as { key: string; render: (row: unknown) => unknown }[]).find(column => column.key === 'time')!;
+  expect(time.render(historyItem(52, '2026-11-11T08:54:17Z'))).toBe('2026-11-11 16:54:17');
+});
+
+it('查看 loads that run, shows which run is being viewed and scrolls the results into view, also for the same run again', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([historyItem(50, '2026-11-11T08:54:17Z')] as never);
+  const decoded = await new RoutingEvaluationClient({ request: async () => completed('failed') }).read(u(50));
+  const read = vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(decoded);
+  let tree = await mount();
+  expect(html(tree)).not.toContain('正在查看');
+  const open = (current: unknown) => {
+    const table = [...raw(current)].find(element => element.props.caption === '历史自动测试')!;
+    const column = (table.props.columns as { key: string; render: (row: unknown) => { props: { onClick: () => void } } }[]).find(item => item.key === 'open')!;
+    column.render(historyItem(50, '2026-11-11T08:54:17Z')).props.onClick();
+  };
+  open(tree); await flush();
+  tree = render();
+  expect(read).toHaveBeenCalledWith(u(50));
+  expect(html(tree)).toContain('正在查看：2026-11-11 08:00:00');
+  const scroll = vi.fn();
+  const resultsRef = h.slots.find(slot => !!slot && typeof slot === 'object' && 'current' in slot && (slot as { current: unknown }).current === null) as { current: unknown };
+  resultsRef.current = { scrollIntoView: scroll };
+  h.effects.forEach(effect => effect());
+  expect(scroll).toHaveBeenCalledTimes(1);
+  open(tree); await flush();
+  render(); h.effects.forEach(effect => effect());
+  expect(scroll).toHaveBeenCalledTimes(2);
+});

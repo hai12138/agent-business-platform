@@ -1,3 +1,4 @@
+import { formatDate } from '../ui/datetime';
 import { useEffect, useState } from 'react';
 import { adminError } from '../data/admin-display';
 import { userDisplay } from '../data/user-display';
@@ -27,7 +28,7 @@ function PreviewDashboard(){
           {data.businesses.slice(0,3).map(({record,readiness,facts,associations})=><div className="dashboard-business" key={record.id}>
             <div className="inline"><span className={'dashboard-metric-icon tone-'+(record.fields.dashboard_icon==='doc-purple'?'purple':'blue')}><img src={'/assets/dashboard-'+(['cart','wrench','doc-purple'].includes(String(record.fields.dashboard_icon))?String(record.fields.dashboard_icon):'doc')+'.svg'} alt=""/></span><div><Link href={'/businesses/'+record.id}>{record.name}</Link><p className="muted" title={record.description}>{record.description}</p></div><Status value={record.status}/></div>
             <div className="dashboard-readiness"><Status value={readiness}/><small className="muted" title={facts.filter(fact=>fact.state!=='Confirmed'&&fact.state!=='Not Applicable').map(fact=>fact.label).join('、')}>{facts.filter(fact=>fact.state!=='Confirmed'&&fact.state!=='Not Applicable').map(fact=>fact.label).slice(0,2).join('、')||'关键事实已确认'}</small></div>
-            <small className="muted dashboard-business-footer"><span>角色 {associations.roles}</span><span title="尚未记录数据集引用">数据集 {associations.datasets??'—'}</span><span>关联智能体 {associations.agents}</span><span>· {new Date(record.updatedAt).toLocaleDateString()} 更新</span></small>
+            <small className="muted dashboard-business-footer"><span>角色 {associations.roles}</span><span title="尚未记录数据集引用">数据集 {associations.datasets??'—'}</span><span>关联智能体 {associations.agents}</span><span>· {formatDate(record.updatedAt)} 更新</span></small>
           </div>)}
         </Card>
         <div className="stack">
@@ -36,7 +37,7 @@ function PreviewDashboard(){
         </div>
       </div>
       <div className="dashboard-bottom">
-        <Card title="最近变更" actions={<Link href="/businesses">全部 ›</Link>}>{data.changes.map(row=><div className="dashboard-summary" key={row.id}><div><Link href={dashboardRecordPath(row)}>{row.name}</Link><p className="muted">{userDisplay(row.status)} · {String(row.fields.version??'草稿')}</p></div><small className="muted">{new Date(row.updatedAt).toLocaleDateString()}</small></div>)}</Card>
+        <Card title="最近变更" actions={<Link href="/businesses">全部 ›</Link>}>{data.changes.map(row=><div className="dashboard-summary" key={row.id}><div><Link href={dashboardRecordPath(row)}>{row.name}</Link><p className="muted">{userDisplay(row.status)} · {String(row.fields.version??'草稿')}</p></div><small className="muted">{formatDate(row.updatedAt)}</small></div>)}</Card>
         <Card title="待接入数据需求" actions={<Link href="/resources/data-sources">全部 ›</Link>}>{data.dataNeeds.length?data.dataNeeds.map(row=><div className="dashboard-summary" key={row.id}><div><Link href={'/businesses/'+row.id}>{String(row.fields.gap_name)}</Link><p className="muted">{row.name} · {String(row.fields.gap_input??'')}</p></div></div>):<Empty title="暂无待接入需求"/>}</Card>
         <Card title="知识需求提醒" actions={<Link href="/resources/requirements">全部 ›</Link>}>{data.needs.length?data.needs.slice(0,3).map(row=><div className="dashboard-summary" key={row.id}><div><Link href={'/resources/requirements/'+row.id}>{row.name}</Link><p className="muted" title={row.description}>{row.description}</p></div><Status value={row.status}/></div>):<Empty title="暂无待确认知识需求"/>}</Card>
       </div>

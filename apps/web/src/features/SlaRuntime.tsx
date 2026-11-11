@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import {platform} from '../data/service';
@@ -19,7 +20,7 @@ export function useAutomationOperation(client:Pick<SlaClient,'subscribe'|'pendin
  return {busy,error,pending,run,valid};
 }
 const phase={queued:'等待派发',deploying:'部署结果待核实',deployed:'定时器已部署',starting:'启动结果待核实',waiting:'等待到期',fired:'已到期',suppressed:'任务已结束，停止提醒',failed:'定时器失败'};
-const when=(date:string)=>new Date(date).toLocaleString();
+const when=(date:string)=>formatDateTime(date);
 function Feedback({error}:{error:string}){return error?<Alert tone="red">{error}</Alert>:null;}
 export function SlaRuntimePanel({deploymentId}:{deploymentId:string}){const session=useSyncExternalStore(accessToken.subscribe,snapshot,snapshot);return <Runtime key={deploymentId+session} deploymentId={deploymentId}/>;}
 function Runtime({deploymentId}:{deploymentId:string}){

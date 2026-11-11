@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import type {AccountLabel} from '../data/account-labels';
@@ -41,5 +42,5 @@ export function BusinessAnalystResume({businessId}:{businessId:string}){
     return <Link href={'/businesses/new?analyst='+encodeURIComponent(row.id)}>{own&&row.status==='active'?'继续业务分析':'查看业务分析记录'}</Link>;
   };
   const by=(row:AnalystConversation)=>api?' · 创建人：'+creator(row.owner_id):'';
-  return <div className="stack">{link(latest)}{by(latest)}{result.rows.length>1&&<details><summary>其他分析会话（{result.rows.length-1}）</summary>{result.rows.slice(1).map(row=><p key={row.id}>{link(row)}{by(row)} · {new Date(row.created_at).toLocaleString()}</p>)}</details>}</div>;
+  return <div className="stack">{link(latest)}{by(latest)}{result.rows.length>1&&<details><summary>其他分析会话（{result.rows.length-1}）</summary>{result.rows.slice(1).map(row=><p key={row.id}>{link(row)}{by(row)} · {formatDateTime(row.created_at)}</p>)}</details>}</div>;
 }

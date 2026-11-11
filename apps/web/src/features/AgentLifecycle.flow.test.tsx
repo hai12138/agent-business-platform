@@ -1,3 +1,4 @@
+import { PeoplePicker } from './EntryPickers';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -35,6 +36,7 @@ const form = (retainedId: string | null = null) => render(TestForm, { configurat
 function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] { return Children.toArray(node).flatMap(child => isValidElement<Record<string, unknown>>(child) ? [child, ...elements(child.props.children as ReactNode), ...elements(child.props.footer as ReactNode), ...elements(child.props.actions as ReactNode)] : []); }
 function button(node: ReactNode, label: string) { const result = elements(node).find(element => element.type === Button && element.props.children === label); expect(result).toBeDefined(); return result!; }
 function click(node: ReactNode, label: string) { (button(node, label).props.onClick as () => void)(); }
+function picked(node: ReactNode, label: string) { return elements(node).find(element => element.type === PeoplePicker && element.props.label === label)!.props as { ids: string[]; onChange: (ids: string[]) => void }; }
 function value(node: ReactNode, label: string) { return elements(node).find(element => element.type === Field && element.props.label === label)!.props.children as ReactElement<{ value: string; onChange: (event: { target: { value: string } }) => void }>; }
 function strictEffects() { const effects = [...h.effects]; const cleanups = effects.map(effect => effect()); cleanups.forEach(cleanup => cleanup?.()); effects.forEach(effect => effect()); }
 async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
@@ -52,8 +54,8 @@ it('configuration save remains active after StrictMode cleanup/replay and single
 
 it('a denied configuration preserves input and never reports saved success', async () => {
   vi.spyOn(client, 'configure').mockRejectedValue(new HttpResponseError(403, 'permission', 'denied'));
-  const node = entry(); strictEffects(); value(node, '测试环境人员受众 ID').props.onChange({ target: { value: id } }); click(entry(), '保存测试环境入口'); await flush();
-  expect(saved).not.toHaveBeenCalled(); expect(value(entry(), '测试环境人员受众 ID').props.value).toBe(id); expect(button(entry(), '保存测试环境入口').props.disabled).toBe(false);
+  const node = entry(); strictEffects(); picked(node, '测试环境人员受众').onChange([id]); click(entry(), '保存测试环境入口'); await flush();
+  expect(saved).not.toHaveBeenCalled(); expect(picked(entry(), '测试环境人员受众').ids).toEqual([id]); expect(button(entry(), '保存测试环境入口').props.disabled).toBe(false);
 });
 
 it('uncertain configuration response locks writes and only readback can report matching success', async () => {

@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { access, accessToken, platformId } from '../data/access';
 import { agentWriteUncertain } from '../data/agent-runtime-test';
@@ -14,7 +15,7 @@ const channelNames: Record<ChannelKind, string> = { web: 'Web', h5: 'H5', wecom:
 const stateNames = { enabled: '测试环境已启用', disabled: '已停用', stale: '配置待重验', unavailable: '待启用', active: '可用', paused: '已暂停' };
 const environmentName = (value: Environment) => value === 'TEST' ? '测试环境' : '生产环境';
 const short = (s: string) => s.slice(0, 8);
-const time = (s: string) => new Date(s).toLocaleString();
+const time = (s: string) => formatDateTime(s);
 const errorText = releaseErrorMessage;
 interface Draft { operation: Operation; target: string | null; name: string; fields: Record<string, unknown> }
 export function RealReleaseCenter({ view = 'overview' }: { view?: string }) {

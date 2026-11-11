@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useCallback} from 'react';
 import {platform} from '../data/service';
 import {readModelExecution} from '../data/policy-execution';
@@ -21,7 +22,7 @@ export function ModelPolicyExecution({identity,revision}:{identity:string;revisi
     <h3>本策略最近 {data.call_limit} 次调用</h3>
     <div style={{maxHeight:360,overflowY:'auto'}}>{data.calls.length?data.calls.map(call=><div key={call.id} style={{padding:'12px 0',borderBottom:'1px solid var(--border)',overflowWrap:'anywhere'}}>
       <strong>{stateNames[call.state]}</strong><small> · 策略修订 {call.policy_revision} · {call.evidence_kind==='real_provider'?'真实模型':call.evidence_kind==='synthetic_transport'?'合成验证':'用量待核实'}</small>
-      <p>{new Date(call.created_at).toLocaleString('zh-CN')} · 模型修订 {call.model.version}</p>
+      <p>{formatDateTime(call.created_at)} · 模型修订 {call.model.version}</p>
       <p>{call.cost_minor_units===null?'预占 '+(call.reserved_minor_units/100).toFixed(2):'计量 '+(call.cost_minor_units/100).toFixed(2)} {call.currency} · 输入 {call.input_tokens??'—'} / 输出 {call.output_tokens??'—'}</p>
       <Link href={'/runtime/traces?q='+encodeURIComponent(call.trace_id)}>查看关联执行</Link>
     </div>):<Empty title="暂无调用记录"/>}</div>

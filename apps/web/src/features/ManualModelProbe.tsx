@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useRef,useState} from 'react';
 import {accessToken} from '../data/access';
 import {credentialError,readConnectionTest,type ConnectionTest,type CredentialState} from '../data/model-credentials';
@@ -109,7 +110,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
     <ModelProbeReadiness key={generation+':'+row.id+':'+row.revision} row={row} generation={generation} refreshKey={readinessRefresh}/>
     <p>读取确认内容不会调用模型。只有下方明确确认并点击，才提交一次固定探针；不会执行历史测试或业务分析助手任务。</p>
     <Button variant="secondary" disabled={!canStart||busy||submitted} onClick={()=>void run('quote')}>读取本次测试条件</Button>
-    {quote&&<Alert><p>目标：{quote.offer.endpoint} · {quote.offer.model_id}</p><p>发送内容：{quote.offer.probe}（公开级别合成内容，附固定结构化响应要求）</p><p>费用上限：{quote.offer.max_cost_minor_units} 最小货币单位（{quote.offer.currency}）；最多 1 次，不自动重试。有效至 {quote.offer.expires_at}。</p><label><input type="checkbox" checked={confirmed} disabled={busy||submitted} onChange={e=>setConfirmed(e.target.checked)}/>我确认向上述目标发送固定探针，并接受本次费用上限。</label></Alert>}
+    {quote&&<Alert><p>目标：{quote.offer.endpoint} · {quote.offer.model_id}</p><p>发送内容：{quote.offer.probe}（公开级别合成内容，附固定结构化响应要求）</p><p>费用上限：{quote.offer.max_cost_minor_units} 最小货币单位（{quote.offer.currency}）；最多 1 次，不自动重试。有效至 {formatDateTime(quote.offer.expires_at)}。</p><label><input type="checkbox" checked={confirmed} disabled={busy||submitted} onChange={e=>setConfirmed(e.target.checked)}/>我确认向上述目标发送固定探针，并接受本次费用上限。</label></Alert>}
     <Button disabled={!canStart||busy||submitted||!confirmed||!quote||Date.parse(quote.offer.expires_at)<=Date.now()} onClick={()=>void run('confirm')}>确认并执行一次连接测试</Button>
     {error&&<Alert tone="amber">{error}</Alert>}
     {submitted&&!result&&<Alert tone="amber">结果待核实，请读取原记录，勿重复提交。</Alert>}

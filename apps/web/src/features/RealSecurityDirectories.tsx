@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {accessToken} from '../data/access';
 import {accountName,type AccountLabel} from '../data/account-labels';
@@ -20,7 +21,7 @@ import './security-directories.css';
 
 type ReadState<T>={loading:boolean;error?:string;data?:T;reload:()=>void};
 export type SecurityDirectoryView='users'|'user'|'organizations'|'providers'|'bindings';
-function date(value:string|null){return value===null?'—':new Date(value).toLocaleString('zh-CN',{hour12:false});}
+function date(value:string|null){return value===null?'—':formatDateTime(value);}
 function Id({children}:{children:string}){return <code className="security-stable-id">{children}</code>;}
 function AccountIdentity({id,labels}:{id:string;labels:ReadonlyMap<string,AccountLabel>}){return <><strong>{accountName(id,labels)}</strong><Id>{id}</Id></>;}
 function ReadResult<T>({state,children}:{state:ReadState<T>;children:(data:T)=>ReactNode}){

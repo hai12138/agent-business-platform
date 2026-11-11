@@ -95,6 +95,17 @@ describe('unfinished instances card', () => {
     return render;
   }
 
+  it('lists the newest instance first', async () => {
+    h.instances.mockResolvedValue([
+      { ...row('1'), updated_at: '2026-11-11T01:00:00Z' }, { ...row('2'), updated_at: '2026-11-11T09:00:00Z' }, { ...row('3'), updated_at: '2026-11-10T09:00:00Z' },
+    ]);
+    const render = await mount();
+    const table = elements(render()).find(item => item.type === Table)!;
+    expect((table.props.rows as { id: string }[]).map(item => item.id)).toEqual(['2', '1', '3']);
+    const time = (table.props.columns as { key: string; render: (row: unknown) => unknown }[]).find(column => column.key === 'updated')!;
+    expect(time.render({ updated_at: '2026-11-11T08:54:17.5Z' })).toBe('2026-11-11 16:54:17');
+  });
+
   it('lists only non-ended instances', async () => {
     h.instances.mockResolvedValue([row('1'), row('2', 'completed'), row('3', 'intervention_required'), row('4', 'cancelled')]);
     const render = await mount();

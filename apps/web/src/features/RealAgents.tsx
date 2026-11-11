@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
 import { accountName } from '../data/account-labels';
@@ -85,7 +86,7 @@ function AgentCentreSession({ generation }: { generation: number }) {
     <PageHeader title="智能体中心" description="管理智能体与版本。" actions={<><Button variant="secondary" disabled={!agent} onClick={() => agent && navigate('/agents/' + agent.id + '/versions')}>更多操作</Button><Button onClick={() => setCreate(true)}>创建智能体</Button></>} />
     {error && <Alert tone="red">{error}；当前显示上次已读取的目录，不能据此假定当前权限仍有效。</Alert>}
     <div className="formal-agent-list"><Card><div className="filter-bar"><Input aria-label="搜索智能体" placeholder="搜索智能体名称、描述或标签…" value={query} onChange={event => setQuery(event.target.value)} /><Button variant="secondary" onClick={() => setSequence(value => value + 1)}>最近更新</Button></div>
-      <p className="muted spaced">当前目录页 {rows.length} 个智能体；按平台权限读取</p><div className="stack spaced">{rows.map(row => <button key={row.id} className={'formal-agent-choice ' + (agent?.id === row.id ? 'formal-selected' : '')} onClick={() => setSelected(row.id)}><div>{row.configuration.name} <Status value="草稿" /></div><p>{row.configuration.description}</p><small className="muted">草稿修订 {row.revision} · 发布能力引用 {row.configuration.publication_ids.length} · 更新 {row.updated_at}</small></button>)}</div>
+      <p className="muted spaced">当前目录页 {rows.length} 个智能体；按平台权限读取</p><div className="stack spaced">{rows.map(row => <button key={row.id} className={'formal-agent-choice ' + (agent?.id === row.id ? 'formal-selected' : '')} onClick={() => setSelected(row.id)}><div>{row.configuration.name} <Status value="草稿" /></div><p>{row.configuration.description}</p><small className="muted">草稿修订 {row.revision} · 发布能力引用 {row.configuration.publication_ids.length} · 更新 {formatDateTime(row.updated_at)}</small></button>)}</div>
       {!rows.length && <Empty title="暂无匹配的智能体" />}
     </Card>{agent ? <Card title={agent.configuration.name} actions={<Status value="草稿" />}><p className="muted">{agent.configuration.description}</p><Tabs value={tab} onChange={setTab} tabs={[{ id: 'overview', label: '概览' }, { id: 'business', label: '关联业务' }, { id: 'capability', label: '能力' }, { id: 'knowledge', label: '知识' }, { id: 'testing', label: '测试' }, { id: 'releases', label: '发布' }]} />
       <div className="formal-metrics"><div>关联业务<strong>{factsReady && !unreadReferences.length ? actualGroups.length : '待读取'}</strong></div><div>业务能力<strong>{agent.configuration.publication_ids.length}</strong></div><div>补充知识引用<strong>{agent.configuration.extra_knowledge.length}</strong></div><div>部署<strong>独立核查</strong></div></div>

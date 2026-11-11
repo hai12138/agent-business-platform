@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useEffect,useState,type ReactNode } from 'react';
 import type { RecordModel } from '../data/contracts';
 import { stringList } from '../data/runtime';
@@ -54,7 +55,7 @@ export function ModelRegistryView({records,loading,error,onReload,selected,onSel
     {metadataOnly&&selected.fields.type==='Embedding'&&<div><dt>文本向量声明维度</dt><dd>{selected.fields.embedding_dimensions||'未配置'} · 尚未真实验证</dd></div>}
     <div><dt>部署位置</dt><dd>{modelDisplay(selected.fields.location??'未指定')} / {modelDisplay(selected.fields.environment??'未指定')}</dd></div>
     <div><dt>声明上下文</dt><dd>{Number(selected.fields.context)>0?Number(selected.fields.context).toLocaleString()+' 词元':'未声明'}</dd></div>
-    <div><dt>最近检测</dt><dd>{selectedConnection?(selectedConnection.checkedAt?new Date(selectedConnection.checkedAt).toLocaleString():selectedConnection.status==='not_tested'?'未检测':'—'):selected.fields.verified_at?new Date(String(selected.fields.verified_at)).toLocaleString():selected.fields.health==='healthy'&&selected.source==='mock'?'合成数据（无检测时间）':'未检测'}</dd></div>
+    <div><dt>最近检测</dt><dd>{selectedConnection?(selectedConnection.checkedAt?formatDateTime(selectedConnection.checkedAt):selectedConnection.status==='not_tested'?'未检测':'—'):selected.fields.verified_at?formatDateTime(String(selected.fields.verified_at)):selected.fields.health==='healthy'&&selected.source==='mock'?'合成数据（无检测时间）':'未检测'}</dd></div>
    </dl>
    {selectedConnection?.message&&<p className="muted">{selectedConnection.message}</p>}
    {selected.status==='Draft'&&<p className="muted">r{String(selected.fields.model_revision??selected.revision)} 修订草稿 · 既有生产引用不变</p>}

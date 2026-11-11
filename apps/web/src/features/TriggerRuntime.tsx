@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useRef,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import {platform} from '../data/service';
@@ -11,7 +12,7 @@ import {useAutomationOperation} from './SlaRuntime';
 const storage=()=>{try{return window.sessionStorage;}catch{return undefined;}};
 export const triggers=new TriggerClient(platform.http,accessToken,typeof window==='undefined'?undefined:storage());
 const snapshot=()=>accessToken.snapshot()+':'+accessToken.availabilitySnapshot();
-const when=(date:string)=>new Date(date).toLocaleString();
+const when=(date:string)=>formatDateTime(date);
 const phases:Record<string,string>={queued:'等待派发',deploying:'部署结果待核实',deployed:'定时器已部署',starting:'启动结果待核实',waiting:'等待到期',fired:'已到期',suppressed:'已停止',failed:'定时器失败'};
 export function TriggerRuntimePanel({deploymentId}:{deploymentId:string}){const session=useSyncExternalStore(accessToken.subscribe,snapshot,snapshot);return <Runtime key={deploymentId+session} deploymentId={deploymentId}/>;}
 function Runtime({deploymentId}:{deploymentId:string}){

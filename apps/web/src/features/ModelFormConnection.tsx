@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import {DataError,HttpResponseError} from '../data/contracts';
@@ -213,7 +214,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
   const waiting=!!visibleResult&&unfinished(visibleResult);
   const heldOpen=held?.phase==='inflight'||held?.phase==='unverified';
   return <div className="stack" aria-label="模型连接测试">
-    <p className="muted">{currentState?.storage==='encrypted_postgres'?(currentState.status==='available'?'API 密钥已加密持久保存，重启后可恢复；没有默认过期时间，留空保留。':'当前采用加密持久存储；密钥尚未可用，请保存或核对存储状态。'):(currentState?.status==='available'?`当前为临时存储，有效至 ${currentState.expires_at}；重启须重新输入。`:currentState?'API 密钥尚未可用，请核对当前凭据状态。':'正在核对凭据和测试状态。')} {currentState?.storage==='process_memory'&&'本服务尚未启用持久化，临时密钥最长 30 分钟。'}</p>
+    <p className="muted">{currentState?.storage==='encrypted_postgres'?(currentState.status==='available'?'API 密钥已加密持久保存，重启后可恢复；没有默认过期时间，留空保留。':'当前采用加密持久存储；密钥尚未可用，请保存或核对存储状态。'):(currentState?.status==='available'?`当前为临时存储，有效至 ${formatDateTime(currentState.expires_at)}；重启须重新输入。`:currentState?'API 密钥尚未可用，请核对当前凭据状态。':'正在核对凭据和测试状态。')} {currentState?.storage==='process_memory'&&'本服务尚未启用持久化，临时密钥最长 30 分钟。'}</p>
     {!dirty&&currentState&&quote&&!heldOpen&&<p>测试向 {quote.offer.model_id} 发送一条固定测试内容，最多 1 次，费用上限 {testFee(quote)}。点击即确认本次调用。</p>}
     <Button variant="secondary" disabled={unavailable||busy||saving||row.disabled||dirty} onClick={()=>void preflight()}>更新测试条件</Button>
     <Button variant="secondary" disabled={unavailable||busy||saving||row.disabled||heldOpen||(!dirty&&(waiting||!offerReady))} onClick={()=>void test()}>测试连接</Button>

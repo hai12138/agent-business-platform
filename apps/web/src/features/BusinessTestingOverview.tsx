@@ -1,3 +1,5 @@
+import { adaptBusiness } from '../data/business-api';
+import { formatDate } from '../ui/datetime';
 import { useEffect, useRef, useState } from 'react';
 import { AgentAssemblyClient } from '../data/agent-assembly';
 import { AgentRuntimeTestClient } from '../data/agent-runtime-test';
@@ -10,7 +12,23 @@ import { Alert, Button, Card, ErrorState, Input, PageHeader, Pagination, Skeleto
 import { Link } from '../ui/router';
 
 const PAGE_SIZE = 8;
-const formatDate = (value: string) => { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(); };
+
+
+const BUSINESS_PAGE = 100;
+/** The API lists oldest first in pages of 100; read every page and show the newest business first. */
+export async function loadBusinessesNewestFirst(): Promise<{ id: string; name: string }[]> {
+  const found: { id: string; name: string; createdAt: string }[] = [];
+  for (let offset = 0; ; offset += BUSINESS_PAGE) {
+    const page = await platform.http.request('/businesses?limit=' + BUSINESS_PAGE + '&offset=' + offset);
+    if (!Array.isArray(page)) throw new Error('业务目录响应无效');
+    for (const raw of page) {
+      const record = adaptBusiness(raw);
+      found.push({ id: record.id, name: record.name, createdAt: String((raw as { created_at?: unknown }).created_at ?? '') });
+    }
+    if (page.length < BUSINESS_PAGE) break;
+  }
+  return found.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(({ id, name }) => ({ id, name }));
+}
 
 /** Real-mode 业务测试 overview: per-business publication and agent test state. */
 export function BusinessTestingOverview() {
@@ -25,10 +43,10 @@ export function BusinessTestingOverview() {
   useEffect(() => {
     (async () => {
       try {
-        const list = await platform.http.businesses.list();
+        const list = await loadBusinessesNewestFirst();
         const facts = await loadAgentTestFacts(new AgentAssemblyClient(platform.http), new AgentRuntimeTestClient(platform.http));
         if (!mounted.current) return;
-        setBusinesses(list.map(item => ({ id: item.id, name: item.name })));
+        setBusinesses(list);
         setDeps({ versions: id => platform.http.businesses.versions(id), publications: new BusinessTestPublicationClient(platform.http), ...facts });
       } catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : '业务测试概览读取失败'); }
     })();

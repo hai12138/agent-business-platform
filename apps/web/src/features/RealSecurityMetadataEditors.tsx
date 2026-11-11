@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {accessToken} from '../data/access';
 import {adminDisplay} from '../data/admin-display';
@@ -14,7 +15,7 @@ const emptyProfile:HumanProfile={name:'',username:'',phone:'',email:null};
 function message(reason:unknown){return reason instanceof HttpResponseError?'服务请求失败（'+reason.status+'）':'未能读取有效资料，请重试或重新登录。';}
 function maskPhone(value:string){return value.slice(0,3)+'••••'+value.slice(-2);}
 function maskEmail(value:string|null){if(!value)return '未填写';const at=value.indexOf('@');return value.slice(0,1)+'•••'+value.slice(at);}
-function stamp(value:string|null){return value===null?'未建立':new Date(value).toLocaleString('zh-CN',{hour12:false});}
+function stamp(value:string|null){return value===null?'未建立':formatDateTime(value);}
 
 /** Two governed editors share draft mechanics only; each supplies its own typed command. */
 function useMetadataDraft<S extends Revision,D>({identity,load,draftOf,normalize,save,onSaved}:{identity:string;load:()=>Promise<S>;draftOf:(snapshot:S)=>D;normalize:(draft:D)=>D;save:(revision:number,draft:D)=>Promise<S>;onSaved:(snapshot:S)=>void}){

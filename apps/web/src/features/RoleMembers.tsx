@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useState, useSyncExternalStore } from 'react';
 import { accountName } from '../data/account-labels';
 import { adminError } from '../data/admin-display';
@@ -26,7 +27,7 @@ export function RoleMembers({ role, rows, onChanged }: { role: RecordModel; rows
     {!rows ? <Skeleton /> : !visible.length ? <Empty title="暂无成员" /> : <Table rows={visible} rowKey={row => row.id} columns={[
       { key: 'name', title: '账号', render: row => <><strong>{accountName(row.platform_user_id, labels)}</strong><small className="muted"> · {row.platform_user_id}</small></> },
       { key: 'status', title: '状态', render: row => row.status === 'active' ? '有效' : '已撤销' },
-      { key: 'action', title: '操作', render: row => row.status === 'active' ? <Button variant="secondary" disabled={!canRevoke || locked} onClick={() => controller.select(row)}>撤销成员</Button> : <time>{row.revoked_at ? new Date(row.revoked_at).toLocaleString() : '—'}</time> },
+      { key: 'action', title: '操作', render: row => row.status === 'active' ? <Button variant="secondary" disabled={!canRevoke || locked} onClick={() => controller.select(row)}>撤销成员</Button> : <time>{row.revoked_at ? formatDateTime(row.revoked_at) : '—'}</time> },
     ]} />}
     {state.phase === 'done' && <Alert>{state.message}</Alert>}
     {state.phase === 'unknown' && <Alert tone="amber" title="撤销结果待核实"><p>{adminError(state.message)}</p><Button variant="secondary" busy={reading} onClick={async () => { setReading(true); try { await controller.recover(); onChanged(); } finally { setReading(false); } }}>读取原成员关系</Button></Alert>}

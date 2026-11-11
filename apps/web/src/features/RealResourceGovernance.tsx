@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import {assetLocation,resourceGovernance,resourceKinds,type Asset,type AssetGraph,type AssetPage,type AssetQuery,type ResourceKind} from '../data/resource-governance';
@@ -29,7 +30,7 @@ export function ResourceGraphPanel({kind,id,version}:{kind:ResourceKind;id:strin
  const g=result.graph!;
  return <div className="stack spaced"><div className="resource-graph-heading"><h3>{g.asset.name}</h3><Button variant="secondary" onClick={()=>setRefresh(n=>n+1)}>刷新引用</Button></div><p>{resourceKinds[g.asset.kind]} · {states[g.asset.state]??g.asset.state}</p>
  <Field label="查看版本"><Select aria-label="查看资源版本" value={g.asset.key} onChange={e=>{const chosen=g.versions.find(v=>v.key===e.target.value);if(chosen)navigate(assetLocation(chosen));}}>{g.versions.map(a=><option key={a.key} value={a.key}>{assetVersion(a)} · {states[a.state]??a.state}</option>)}</Select></Field>
- <AssetRelationships key={g.asset.key} graph={g}/><div className="actions"><Link className="button button-secondary" href={g.asset.href}>打开所属页面</Link><Link href={'/security/audit?q='+g.asset.id}>操作记录</Link></div><small className="muted">读取时间 {new Date(g.observed_at).toLocaleString('zh-CN')}</small></div>;
+ <AssetRelationships key={g.asset.key} graph={g}/><div className="actions"><Link className="button button-secondary" href={g.asset.href}>打开所属页面</Link><Link href={'/security/audit?q='+g.asset.id}>操作记录</Link></div><small className="muted">读取时间 {formatDateTime(g.observed_at)}</small></div>;
 }
 export function ResourceImpactDialog({kind,id,onClose}:{kind:ResourceKind;id:string;onClose:()=>void}){return <Modal open title="资源依赖影响" onClose={onClose} scrollBody footer={<Button variant="secondary" onClick={onClose}>返回资源</Button>}><ResourceGraphPanel kind={kind} id={id}/></Modal>;}
 

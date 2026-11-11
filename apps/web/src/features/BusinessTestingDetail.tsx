@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useEffect, useRef, useState } from 'react';
 import { AgentAssemblyClient, type AgentDraft } from '../data/agent-assembly';
 import { AgentRuntimeTestClient } from '../data/agent-runtime-test';
@@ -14,7 +15,7 @@ import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
 import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 import { UnfinishedTestInstances } from './TerminateTestInstances';
 
-const formatTime = (value: string | null) => { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString(); };
+const formatTime = formatDateTime;
 
 interface Loaded { name: string; versionId?: string; revision?: number; caps: CapabilityResultRow[]; agents: AgentTestSummary[]; drafts: AgentDraft[] }
 

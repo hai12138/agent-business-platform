@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import type {RecordModel} from '../data/contracts';
@@ -26,7 +27,7 @@ export function SourceConnectionEvidence({source}:{source:RecordModel}){
    <p style={{overflowWrap:'anywhere'}}>{row.endpoint}</p>
    {row.tests.length?row.tests.map(test=><div key={test.capabilityKey}>
     <Link href={'/resources/capabilities?selected='+test.capabilityKey}>{test.name}</Link>
-    <p>{row.kind==='event'?'签名样本验证':'契约测试'}{test.passed?'通过':'未通过'} · {new Date(test.testedAt).toLocaleString()}</p>
+    <p>{row.kind==='event'?'签名样本验证':'契约测试'}{test.passed?'通过':'未通过'} · {formatDateTime(test.testedAt)}</p>
     <small style={{overflowWrap:'anywhere'}}>{test.reference}</small>
    </div>):<p className="muted">此配置尚无已采用的测试证据。</p>}
   </div>)}

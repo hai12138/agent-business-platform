@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import {HttpResponseError} from '../data/contracts';
@@ -29,7 +30,7 @@ export function ContentConfigurationPanel({assetId,revision,historical,disabled,
   {shown.error&&<Alert tone="red">{resourceError(shown.error)}</Alert>}
   {shown.pending&&<Alert tone="amber" title="处理版本待核实"><Button busy={shown.busy} onClick={()=>void run(true)}>核实原处理版本</Button></Alert>}
   {shown.loading?<Skeleton/>:<div className="stack">
-   <Field label="处理版本"><Select value={selected??''} disabled={disabled||shown.busy||shown.pending} onChange={event=>onSelect(event.target.value)}><option value="">使用唯一处理版本</option>{selected&&!shown.items.some(item=>item.id===selected)&&<option value={selected}>已选处理版本（其他页）</option>}{shown.items.map((item,index)=><option key={item.id} value={item.id}>处理版本 {offset+index+1} · {modelName(item.configuration.embedding.id)} · {new Date(item.created_at).toLocaleString()}</option>)}</Select></Field>
+   <Field label="处理版本"><Select value={selected??''} disabled={disabled||shown.busy||shown.pending} onChange={event=>onSelect(event.target.value)}><option value="">使用唯一处理版本</option>{selected&&!shown.items.some(item=>item.id===selected)&&<option value={selected}>已选处理版本（其他页）</option>}{shown.items.map((item,index)=><option key={item.id} value={item.id}>处理版本 {offset+index+1} · {modelName(item.configuration.embedding.id)} · {formatDateTime(item.created_at)}</option>)}</Select></Field>
    {(offset>0||shown.next!==null)&&<div className="actions"><Button variant="secondary" disabled={offset===0||shown.busy} onClick={()=>setOffset(Math.max(0,offset-20))}>上一页处理版本</Button><Button variant="secondary" disabled={shown.next===null||shown.busy} onClick={()=>setOffset(shown.next??offset)}>下一页处理版本</Button></div>}
    {!historical&&!disabled&&<><Field label="来源处理方案"><Select value={choice} disabled={shown.busy||shown.pending} onChange={event=>setChoice(event.target.value)}><option value="">请选择处理配置</option>{shown.choices.map((item,index)=><option key={item.reference.id+':'+item.reference.revision} value={item.reference.id+':'+item.reference.revision}>{modelName(item.configuration.embedding.id)} · 配置 {index+1} / r{item.reference.revision}</option>)}</Select></Field>
     <Button busy={shown.busy} disabled={!choice||!hasSources||shown.pending} onClick={()=>void run()}>保存处理版本</Button><p className="muted">固定当前来源与模型配置；确认预算后开始处理。</p></>}

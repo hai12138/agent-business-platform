@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
 import { AgentRuntimeTestClient, type AgentTestConfiguration } from '../data/agent-runtime-test';
@@ -17,7 +18,7 @@ const NONE = '';
 const OUTCOME_TEXT: Record<EvaluationOutcome, string> = {
   single_match: '选中了能力', ambiguous: '识别为多个能力', no_match: '没有匹配任何能力', clarification_required: '要求补充信息',
 };
-const formatTime = (value: string) => { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString(); };
+const formatTime = formatDateTime;
 
 export function RoutingEvaluationPanel({ businessName, version, rows }: { businessName: string; version: FrozenAgentVersion; rows: readonly CapabilityResultRow[] }) {
   const tests = useMemo(() => new AgentRuntimeTestClient(platform.http), []);
@@ -38,13 +39,19 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
   const [active, setActive] = useState<EvaluationReadback>();
   const [previous, setPrevious] = useState<EvaluationListItem[]>([]);
   const mounted = useRef(true);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const [viewTick, setViewTick] = useState(0);
   const polling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generationPolling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(polling.current); clearTimeout(generationPolling.current); }; }, []);
 
+  useEffect(() => {
+    if (viewTick > 0) resultsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [viewTick]);
+
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value).catch(() => []);
-    if (mounted.current) setPrevious(items);
+    if (mounted.current) setPrevious([...items].sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt)));
   }, [client]);
 
   useEffect(() => {
@@ -119,7 +126,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
   };
   const open = async (id: string) => {
     setError('');
-    try { const readback = await client.read(id); if (mounted.current) { setActive(readback); if (readback.state !== 'completed') follow(id, configuration); } }
+    try { const readback = await client.read(id); if (mounted.current) { setActive(readback); setViewTick(value => value + 1); if (readback.state !== 'completed') follow(id, configuration); } }
     catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : '读取测试失败'); }
   };
   const label = (id: string | null) => id === null ? '不应匹配任何能力' : (names.get(id) ?? '未知能力');
@@ -153,7 +160,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
     <Checkbox label={'我确认运行 ' + cases.length + ' 次模型调用并接受产生的费用'} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
     <Button disabled={!confirmed || !valid || busy} onClick={() => void submit()}>{busy ? '测试进行中…' : '开始自动测试'}</Button>
     {error && <Alert tone="red">{error}</Alert>}
-    {active && <>
+    {active && <div ref={resultsRef}>
+      <p><strong>正在查看：{formatTime(active.run.createdAt)}</strong></p>
       <h4>{active.state === 'completed' ? '测试结果' : '测试进行中：已完成 ' + (active.summary.total - active.summary.pending) + ' / ' + active.summary.total}</h4>
       <p>总体通过率 {passRate(active.summary)}%（通过 {active.summary.passed}，未通过 {active.summary.failed}，出错 {active.summary.error}，等待 {active.summary.pending}）</p>
       <Table caption="按能力通过率" rows={[...active.summary.byCapability.map(item => ({ key: item.publicationId, name: label(item.publicationId), total: item.total, passed: item.passed })), ...(active.summary.negatives.total ? [{ key: 'negatives', name: '反例（不应匹配）', total: active.summary.negatives.total, passed: active.summary.negatives.passed }] : [])]} rowKey={row => row.key} columns={[
@@ -166,7 +174,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
         { key: 'actual', title: '实际', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') },
         { key: 'verdict', title: '判定', render: row => <Status value={row.verdict === 'error' ? '出错' : '未通过'} /> },
       ]} />}
-    </>}
+    </div>}
     {previous.length > 0 && <Table caption="历史自动测试" rows={previous} rowKey={row => row.run.id} columns={[
       { key: 'time', title: '时间', render: row => formatTime(row.run.createdAt) },
       { key: 'rate', title: '通过率', render: row => row.state === 'completed' ? passRate(row.summary) + '%' : '进行中' },

@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useEffect,useMemo,useState,useSyncExternalStore } from 'react';
 import { organizationMembers,organizationTree,securityUsers,SecurityOverviewQuery } from '../data/security-overview';
 import './security-overview.css';
@@ -23,7 +24,7 @@ function useSecurityOverview(){
 function OverviewMetrics({items}:{items:{label:string;value:number|null;note:string}[]}){
   return <div className={'security-overview-metrics metrics-'+items.length}>{items.map(item=><Card key={item.label}><small>{item.label}</small><p className="security-metric-value">{item.value??'未记录'}</p><small className="muted">{item.note}</small></Card>)}</div>;
 }
-const dateLabel=(value:string)=>Number.isNaN(Date.parse(value))?'未记录':new Date(value).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+const dateLabel=(value:string)=>Number.isNaN(Date.parse(value))?'未记录':formatDateTime(value);
 export function Organizations({actorId='u1'}:{actorId?:string}={}){
   const data=useSecurityOverview();const view=data.view;const [selected,setSelected]=useState('');const [treeQuery,setTreeQuery]=useState('');const [query,setQuery]=useState('');const [page,setPage]=useState(1);
   const active=view?.units.find(unit=>unit.id===(selected||view.defaultUnitId));

@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterAll,afterEach,beforeEach,expect,it,vi} from 'vitest';
@@ -733,7 +734,7 @@ it('shows current list/detail facts and time without fabricating capabilities or
   const props={records:rows,selected:rows[0],loading:false,error:'',onReload:vi.fn(),onSelect:vi.fn(),onTest:vi.fn(),onEdit:vi.fn(),onImpact:vi.fn(),onSynchronize:vi.fn(),busy:false,connectionStates:states};
   const view=(metadataOnly:boolean)=>{h.slots=[];h.cursor=0;h.effects=[];return ModelRegistryView({...props,metadataOnly});};
   const tree=view(true),html=renderToStaticMarkup(tree),metric=elements(tree).find(e=>e.type===Card&&elements(e.props.children as ReactNode).some(p=>p.type==='p'&&p.props.children==='连接测试通过'))!;
-  expect(html.match(/>连接测试通过<\/span>/g)).toHaveLength(2);expect(html).toContain('模拟测试通过');expect(html).toContain(new Date(completedAt).toLocaleString());
+  expect(html.match(/>连接测试通过<\/span>/g)).toHaveLength(2);expect(html).toContain('模拟测试通过');expect(html).toContain(formatDateTime(completedAt));
   expect(elements(metric).find(e=>e.type==='strong')?.props.children).toBe(1);expect(html).toContain('业务调用尚未开放');expect(html).toContain('没有已验证能力');expect(html).not.toContain('✓');
   const preview=renderToStaticMarkup(view(false));expect(preview).toContain('未测试');expect(preview).not.toContain('连接测试通过');expect(preview).not.toContain('模拟测试通过');
 });

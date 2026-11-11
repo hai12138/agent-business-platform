@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { displayAgentChannel } from './agent-display';
 import {useCallback,useSyncExternalStore} from 'react';
 import {access,accessToken} from '../data/access';
@@ -36,7 +37,7 @@ function VersionProvenance({version,labels}:{version:FrozenAgentVersion;labels:R
       <p>能力版本：{capability.capability_version}</p><p>发布 ID：{capability.publication_id}</p><p>候选 ID：{capability.candidate_id}</p>
       <p>来源业务：{capability.business_id} / {capability.business_version_id}</p><p>业务摘要：<code>{capability.business_hash}</code></p><p>发布摘要：<code>{capability.digest}</code></p>
     </Card>)}
-    <p>冻结人：<strong>{accountName(version.actor_id,labels)}</strong> <small>{version.actor_id}</small> · 冻结时间：{version.frozen_at}</p>
+    <p>冻结人：<strong>{accountName(version.actor_id,labels)}</strong> <small>{version.actor_id}</small> · 冻结时间：{formatDateTime(version.frozen_at)}</p>
   </div></details>;
 }
 
@@ -51,7 +52,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
     <AgentTabs id={draft.id} view={view}/>
     <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {versions.length} 个已冻结智能体版本</Alert>
     {view==='overview'?<div className="formal-overview">
-      <Card title="智能体定义"><p>{configuration.description||'尚未填写用途说明'}</p><p>智能体 ID：{draft.id}</p><p>当前草稿修订：{draft.revision}</p><p>创建人：<strong>{accountName(draft.created_by,labels)}</strong> <small>{draft.created_by}</small></p><p>更新：{draft.updated_at}</p>
+      <Card title="智能体定义"><p>{configuration.description||'尚未填写用途说明'}</p><p>智能体 ID：{draft.id}</p><p>当前草稿修订：{draft.revision}</p><p>创建人：<strong>{accountName(draft.created_by,labels)}</strong> <small>{draft.created_by}</small></p><p>更新：{formatDateTime(draft.updated_at)}</p>
         <h3 className="spaced">交互与路由</h3><p>渠道意图：{configuration.channel_intent.length?configuration.channel_intent.map(displayAgentChannel).join(' / '):'尚未配置'}</p>
         <h3 className="spaced">交互指令</h3><p style={{whiteSpace:'pre-wrap'}}>{configuration.instruction||'尚未填写'}</p>
       </Card>
@@ -79,7 +80,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
       <Card title="补充知识"><Table caption="补充知识精确引用" rows={configuration.extra_knowledge} rowKey={reference=>reference.resource_id+':'+reference.version} columns={[{key:'id',title:'知识资产 ID',render:reference=>reference.resource_id},{key:'version',title:'精确版本',render:reference=>reference.version}]}/>{!configuration.extra_knowledge.length&&<Empty title="草稿尚未选择补充知识"/>}</Card>
     </div>:<Card title="已冻结智能体版本"><p>冻结版本保留当时的装配与依赖。</p>
       <Table caption="智能体冻结版本" rows={versions} rowKey={version=>version.id} columns={[
-        {key:'version',title:'智能体版本 ID',render:version=>version.id},{key:'revision',title:'源草稿修订',render:version=>version.revision},{key:'time',title:'冻结时间',render:version=>version.frozen_at},
+        {key:'version',title:'智能体版本 ID',render:version=>version.id},{key:'revision',title:'源草稿修订',render:version=>version.revision},{key:'time',title:'冻结时间',render:version=>formatDateTime(version.frozen_at)},
         {key:'capabilities',title:'能力数',render:version=>version.capabilities.length},{key:'state',title:'状态',render:()=> '已冻结'},
         {key:'provenance',title:'精确依赖',render:version=><VersionProvenance version={version} labels={labels}/>},
         {key:'test',title:'测试环境',render:version=><Link href={'/testing?agent='+draft.id+'&version='+version.id}>进入此版本测试环境</Link>},

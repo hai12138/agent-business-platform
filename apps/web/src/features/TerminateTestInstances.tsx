@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDateTime } from '../ui/datetime';
 import { isOpenInstance, terminateAll, terminateError, terminateInstance, type BatchResult } from '../data/runtime-terminate';
 import { runtimeClient } from '../data/runtime-client';
 import type { RuntimeSummary } from '../data/workflow-runtime-contract';
@@ -33,7 +34,7 @@ export function UnfinishedTestInstances({ businessId }: { businessId: string }) 
   const [busy, setBusy] = useState(false), [results, setResults] = useState<Record<string, BatchResult>>({}), [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    runtimeClient.instances(businessId).then(items => { if (live) setRows(items.filter(isOpenInstance)); }).catch(reason => { if (live) setError(terminateError(reason)); });
+    runtimeClient.instances(businessId).then(items => { if (live) setRows(items.filter(isOpenInstance).sort((a, b) => b.updated_at.localeCompare(a.updated_at))); }).catch(reason => { if (live) setError(terminateError(reason)); });
     return () => { live = false; };
   }, [businessId, tick]);
   async function run(reason: string) {
@@ -50,7 +51,7 @@ export function UnfinishedTestInstances({ businessId }: { businessId: string }) 
         { key: 'id', title: '流程', render: row => row.id.slice(0, 8) },
         { key: 'version', title: '版本', render: row => row.version_id.slice(0, 8) },
         { key: 'state', title: '状态', render: row => runtimeLabel(row.workflow_state) },
-        { key: 'updated', title: '更新时间', render: row => row.updated_at },
+        { key: 'updated', title: '更新时间', render: row => formatDateTime(row.updated_at) },
         { key: 'result', title: '终止结果', render: row => results[row.id]?.message ?? '—' },
       ]} />
       <div><Button variant="secondary" disabled={busy} onClick={() => setOpen(true)}>{failed.length ? '重试失败项' : '全部终止'}</Button></div></>}

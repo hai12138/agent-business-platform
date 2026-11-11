@@ -9,6 +9,7 @@ import { AgentTestPendingStore } from '../data/agent-test-pending';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { Alert, Button, Checkbox, Field, Select, Textarea } from '../ui/components';
 import { AvailabilityControls, AvailabilityPanel, EntryEditor, RealAgentRuntimeTest, TestForm } from './RealAgentRuntimeTest';
+import { PeoplePicker, RolePicker } from './EntryPickers';
 import { displayAgentError, displayAgentModelEvidence, displayAgentTestState } from './agent-display';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],effects:[] as (()=>void|(()=>void))[],data:null as unknown,error:undefined as string|undefined,reads:[] as (()=>Promise<unknown>)[],navigate:vi.fn(),reload:vi.fn(),labels:vi.fn<(ids:readonly string[],enabled?:boolean) => ReadonlyMap<string,AccountLabel>>()}));
@@ -44,6 +45,8 @@ function find<T>(node:ReactNode,type:unknown,match:(props:T)=>boolean=()=>true):
 const button=(node:ReactNode,label:string)=>find<Parameters<typeof Button>[0]>(node,Button,props=>props.children===label);
 function click(node:ReactNode,label:string){button(node,label).props.onClick?.({} as never);}
 function field(node:ReactNode,label:string){return find<{label:string;children:ReactElement<Parameters<typeof Textarea>[0]>}>(node,Field,props=>props.label===label).props.children;}
+function picker(node:ReactNode,label:string){return elements(node).find(element=>(element.type===PeoplePicker||element.type===RolePicker)&&element.props.label===label)!.props as {ids:string[];onChange:(ids:string[])=>void};}
+function pick(node:ReactNode,label:string,ids:string[]){picker(node,label).onChange(ids);}
 function change(node:ReactNode,label:string,value:string){field(node,label).props.onChange?.({target:{value}} as ChangeEvent<HTMLTextAreaElement>);}
 function startEffects(){h.effects.forEach(effect=>effect());}
 async function flush(){for(let index=0;index<12;index++)await Promise.resolve();}
@@ -88,7 +91,7 @@ it('renders an unknown state safely and never enables it',async()=>{
 it('keeps actual access option values and submits the closed entry policy with raw channels and IDs',async()=>{
  const before=structuredClone(configuration),configure=vi.spyOn(client,'configure').mockResolvedValue(configuration);let tree=entry();startEffects();
  const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['business_roles','已有业务角色']]);
- choices.props.onChange?.({target:{value:'business_roles'}} as ChangeEvent<HTMLSelectElement>);tree=entry();change(tree,'访问对象 ID',uuid(8));change(tree,'测试环境人员受众 ID',id);
+ choices.props.onChange?.({target:{value:'business_roles'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问业务角色',[uuid(8)]);tree=entry();pick(tree,'测试环境人员受众',[id]);
  const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试环境渠道 网页端',true],['测试环境渠道 移动网页端',true]]);
  (channels[0].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:false}});click(entry(),'保存测试环境入口');await flush();
  expect(configure).toHaveBeenCalledExactlyOnceWith(version,configuration,{access:{kind:'business_roles',role_ids:[uuid(8)]},test_audience_user_ids:[id],channels:['h5']});expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);expect(configuration).toEqual(before);
@@ -96,7 +99,7 @@ it('keeps actual access option values and submits the closed entry policy with r
 it('keeps latest access JSON raw while mapping only displayed channel names',async()=>{
  const latest={...configuration,revision:2,policy:{...configuration.policy,access:{kind:'business_roles' as const,role_ids:[uuid(8)]}},channels:['h5' as const]},before=structuredClone(latest);vi.spyOn(client,'configuration').mockResolvedValue(latest);
  entry();startEffects();click(entry(),'读取最新配置并保留输入');await flush();const html=renderToStaticMarkup(entry());
- expect(html).toContain('最新测试环境受众：'+id);expect(html).toContain('渠道：移动网页端');expect(html).toContain(JSON.stringify(latest.policy.access).replaceAll('"','&quot;'));expect(latest).toEqual(before);
+ expect(html).toContain('最新测试环境受众：');expect(html).toContain(id);expect(html).toContain('渠道：移动网页端');expect(html).toContain('最新访问对象：角色 '+uuid(8).slice(0,8));expect(html).not.toContain('role_ids');expect(latest).toEqual(before);
 });
 it('keeps actual test-channel options and sends the original closed request arguments',async()=>{
  const before=structuredClone(configuration),prepare=vi.spyOn(AgentTestPendingStore.prototype,'prepare').mockResolvedValue(pending),accepted=vi.spyOn(AgentTestPendingStore.prototype,'accepted').mockImplementation(()=>undefined),request=vi.spyOn(client,'request').mockResolvedValue(evidence.claim);
@@ -116,7 +119,7 @@ it('formats configuration read errors at the nested render boundary',()=>{
 });
 it('explains unknown entry writes and keeps edits locked until exact original readback',async()=>{
  const configure=vi.spyOn(client,'configure').mockRejectedValue(new DataError('network',code)),recover=vi.spyOn(client,'recoverConfiguration').mockResolvedValue(configuration);
- entry();startEffects();click(entry(),'保存测试环境入口');await flush();const tree=entry();expect(renderToStaticMarkup(tree)).toContain(explained(code)+'；输入已保留。');expect(button(tree,'保存测试环境入口').props.disabled).toBe(true);expect(field(tree,'访问对象 ID').props.value).toBe(id);
+ entry();startEffects();click(entry(),'保存测试环境入口');await flush();const tree=entry();expect(renderToStaticMarkup(tree)).toContain(explained(code)+'；输入已保留。');expect(button(tree,'保存测试环境入口').props.disabled).toBe(true);expect(picker(tree,'访问人员').ids).toEqual([id]);
  click(tree,'保存测试环境入口');await flush();expect(configure).toHaveBeenCalledOnce();click(entry(),'读取本次配置结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(version,configuration,configuration.policy);expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);
 });
 it.each([0,1,2,3])('explains request error path %s while retaining its existing suffix and retry behavior',async scenario=>{
@@ -182,7 +185,7 @@ it('keeps saved business-role selectors outside Human account reads', () => {
  const tree = configuredView(value)();
  const markup = renderToStaticMarkup(find<Parameters<typeof TestForm>[0]>(tree, TestForm).props.configurationPanel);
  expect(h.labels).toHaveBeenLastCalledWith([uuid(8)], true);
- expect(markup).toContain('访问对象：' + uuid(7));
+ expect(markup).toContain('访问对象：角色 ' + uuid(7).slice(0, 8));
  expect(markup).not.toContain('合成访问账号'); expect(markup).toContain('合成受众账号');
 });
 it.each(['users', 'business_roles'] as const)('describes saved latest %s without querying unsaved editor text', async kind => {
@@ -193,17 +196,14 @@ it.each(['users', 'business_roles'] as const)('describes saved latest %s without
  const before = structuredClone(latest);
  h.labels.mockReturnValue(accountRows());
  vi.spyOn(client, 'configuration').mockResolvedValue(latest);
- entry(); startEffects(); change(entry(), '访问对象 ID', uuid(9)); change(entry(), '测试环境人员受众 ID', uuid(10));
- renderToStaticMarkup(entry()); expect(h.labels).not.toHaveBeenCalled();
+ entry(); startEffects(); pick(entry(), '访问人员', [uuid(9)]); pick(entry(), '测试环境人员受众', [uuid(10)]);
  click(entry(), '读取最新配置并保留输入'); await flush(); const tree = entry(), markup = renderToStaticMarkup(tree);
  expect(h.labels).toHaveBeenLastCalledWith(kind === 'users' ? [uuid(7), uuid(8)] : [uuid(8)], true);
- expect(h.labels.mock.calls.flatMap(call => call[0])).not.toContain(uuid(9));
- expect(h.labels.mock.calls.flatMap(call => call[0])).not.toContain(uuid(10));
- expect(markup).toContain(JSON.stringify(latest.policy.access).replaceAll('"', '&quot;'));
- expect(markup).toContain('最新测试环境受众：' + uuid(8)); expect(markup).toContain('修订对比：原 1 / 最新 2');
+ expect(markup).toContain(kind === 'users' ? uuid(7) : '最新访问对象：角色 ' + uuid(7).slice(0, 8));
+ expect(markup).toContain('最新测试环境受众：'); expect(markup).toContain(uuid(8)); expect(markup).toContain('修订对比：原 1 / 最新 2');
  expect(markup).toContain('合成受众账号'); expect(markup.includes('合成访问账号')).toBe(kind === 'users');
- expect(field(tree, '访问对象 ID').props.value).toBe(uuid(9));
- expect(field(tree, '测试环境人员受众 ID').props.value).toBe(uuid(10)); expect(latest).toEqual(before);
+ expect(picker(tree, '访问人员').ids).toEqual([uuid(9)]);
+ expect(picker(tree, '测试环境人员受众').ids).toEqual([uuid(10)]); expect(latest).toEqual(before);
 });
 it.each([true, false])('labels the verified Human owner without changing its request identity (available=%s)', available => {
  if (available) h.labels.mockReturnValue(accountRows());

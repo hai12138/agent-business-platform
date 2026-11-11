@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
@@ -106,7 +107,7 @@ it('localizes the probe explanation while showing the exact offered content, pri
   expect(renderToStaticMarkup(view())).toContain('不会执行历史测试或业务分析助手任务');
   (button(view(),'读取本次测试条件').props.onClick as ()=>void)();await flush();
   const html=renderToStaticMarkup(view());expect(html).toContain('发送内容：Synthetic connection check（公开级别合成内容，附固定结构化响应要求）');
-  expect(html).toContain('费用上限：5 最小货币单位（USD）；最多 1 次，不自动重试。有效至 '+offered.offer.expires_at);
+  expect(html).toContain('费用上限：5 最小货币单位（USD）；最多 1 次，不自动重试。有效至 '+formatDateTime(offered.offer.expires_at));
   expect(html).toContain(offered.offer.endpoint);expect(html).toContain(offered.offer.model_id);
   expect(request.mock.calls).toEqual([[`/model-registry/${id}/connection-tests/offer`]]);expect(readProbeQuote(offered,row,state)).toBe(offered);
 });

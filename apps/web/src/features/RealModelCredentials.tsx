@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {accessToken} from '../data/access';
 import {HttpResponseError} from '../data/contracts';
@@ -101,7 +102,7 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     <Alert>临时凭据有效期 30 分钟，服务重启后需重新填写。</Alert>
     <p>模型：{row.configuration.name} · 已保存修订 {row.revision}</p><p className="muted">供应商：{row.configuration.provider} · 模型 ID：{row.configuration.model_id}。请使用该模型供应商签发的 API 密钥；平台登录密码不是 API 密钥。</p>
     {!secureEntry&&readable&&<Alert tone="amber">请在可信 HTTPS 页面录入 API 密钥。</Alert>}
-    {!readable?<Alert tone="amber">配置已保存，密钥读取权限未就绪。请联系访问管理员。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {state.expires_at}</>}</p>}
+    {!readable?<Alert tone="amber">配置已保存，密钥读取权限未就绪。请联系访问管理员。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {formatDateTime(state.expires_at)}</>}</p>}
     {row.disabled&&<Alert tone="amber">模型已停用，仅可读取或撤销凭据。</Alert>}
     {readable&&!writable&&!row.disabled&&<Alert tone="amber">密钥录入权限未就绪，请联系访问管理员。</Alert>}
     <details className="model-config-help"><summary>查看模型菜单权限说明</summary></details>

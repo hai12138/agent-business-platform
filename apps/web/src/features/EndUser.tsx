@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { submitOnEnter } from '../ui/submit-on-enter';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { InteractionSchema, RecordModel, Scalar } from '../data/contracts';
@@ -15,7 +16,7 @@ import './user-side.css';
 
 const errorText=(reason:unknown)=>reason instanceof Error?reason.message:'操作未完成，请重试';
 const readSchema=(record:RecordModel):InteractionSchema=>JSON.parse(String(record.fields.schema));
-const timeText=(value:string)=>new Date(value).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+const timeText=(value:string)=>formatDateTime(value);
 export const conversationHref=(agentId:string,mobile=false,conversationId?:string)=>{const base=mobile?'/h5?agent='+encodeURIComponent(agentId):'/conversation/'+agentId;return conversationId?base+(base.includes('?')?'&':'?')+'conversation='+encodeURIComponent(conversationId):base;};
 const instanceHref=(id:string,mobile=false)=>(mobile?'/h5/instances/':'/my-work/instances/')+id;
 function displayValue(value:Scalar|undefined,precision?:number){return value===undefined||value===''?'—':typeof value==='number'&&precision!==undefined?value.toLocaleString('zh-CN',{minimumFractionDigits:precision,maximumFractionDigits:precision}):String(value);}

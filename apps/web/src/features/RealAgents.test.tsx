@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { Children, isValidElement, type ChangeEvent, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -64,7 +65,7 @@ it.each(['available','unavailable'] as const)('labels only the current Human cre
 it('renders translated centre tabs while retaining source names, reference versions and exact navigation',async()=>{
  const agent=draft(),catalogue=groups(),original=structuredClone({agent,catalogue}),tree=await loaded([agent],catalogue),html=renderToStaticMarkup(tree);
  for(const expected of ['智能体中心','管理智能体与版本。','搜索智能体名称、描述或标签…','智能体依赖关系','尚无已冻结智能体版本','补充知识引用','运行状态未读取'])expect(html).toContain(expected);
- for(const raw of [agent.configuration.name,agent.configuration.description,catalogue[0].name,versionId,agent.updated_at])expect(html).toContain(raw);
+ for(const raw of [agent.configuration.name,agent.configuration.description,catalogue[0].name,versionId,formatDateTime(agent.updated_at)])expect(html).toContain(raw);
  const tabs=find<Parameters<typeof Tabs>[0]>(tree,Tabs);expect(tabs.props.tabs.map(tab=>[tab.id,tab.label])).toEqual([['overview','概览'],['business','关联业务'],['capability','能力'],['knowledge','知识'],['testing','测试'],['releases','发布']]);
  for(const [key,label,raw] of [['business','关联的已发布业务',versionId],['capability','已发布业务能力','cap.raw.3'],['knowledge','固定知识版本','knowledge.raw.2'],['releases','部署与渠道','读取该智能体的精确上下文']] as const){tabs.props.onChange(key);const markup=renderToStaticMarkup(view());expect(markup).toContain(label);expect(markup).toContain(raw);}
  click(view(),'编辑装配');expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/builder');

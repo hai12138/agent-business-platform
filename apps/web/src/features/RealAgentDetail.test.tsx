@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {accessToken} from '../data/access';
@@ -28,7 +29,7 @@ it.each([
   expect(reads.labels).toHaveBeenCalledExactlyOnceWith(ids,ids.length>0);
   for(const subject of ids){expect(markup).toContain('Synthetic account '+humans.indexOf(subject));expect(markup).toContain(subject);}
   expect(markup).toContain(resource);expect(markup).toContain('href="/agents/'+id+'/builder"');expect(namedDetail).toEqual(original);
-  if(view==='capabilities'||view==='versions')for(const value of [publication,versionId,owner,'capability-r9','c'.repeat(64),detail.versions[0].frozen_at])expect(markup).toContain(value);
+  if(view==='capabilities'||view==='versions')for(const value of [publication,versionId,owner,'capability-r9','c'.repeat(64),formatDateTime(detail.versions[0].frozen_at)])expect(markup).toContain(value);
 });
 it.each(['overview','capabilities','versions'] as const)('keeps complete Human IDs with unavailable accounts in %s',view=>{
   reads.labels.mockReturnValue(new Map<string,AccountLabel>(humans.map(subject=>[subject,{platform_user_id:subject,status:'unavailable',username:null}])));
