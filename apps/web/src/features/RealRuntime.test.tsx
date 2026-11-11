@@ -6,6 +6,7 @@ import type { AccountLabel } from '../data/account-labels';
 import type { RuntimeDetail, RuntimeEvent, RuntimeSummary, RuntimeTask, RuntimeTimeline as Timeline } from '../data/workflow-runtime-contract';
 import { Button, ErrorState, Input, PageHeader, Pagination, Select, Table, Tabs } from '../ui/components';
 import { RuntimeInteraction } from './RuntimeInteraction';
+import { TerminateTestInstance } from './TerminateTestInstances';
 import { RealRuntimeDetail, RealRuntimeList, RealWorkItems, RuntimeStateCards, RuntimeTimeline } from './RealRuntime';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,slots:[] as unknown[],data:undefined as unknown,error:undefined as string|undefined,loading:false,reads:[] as (()=>Promise<unknown>)[],reload:vi.fn(),timeline:{instance_id:'instance-synthetic',events:[],diagnostics:[]},labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
@@ -102,4 +103,17 @@ it('does not query applicant labels before a successful detail read or for timel
   view(()=>RealRuntimeDetail({id:summary.id}));expect(h.labels).toHaveBeenLastCalledWith([],false);
  }
  h.labels.mockClear();html(<RuntimeTimeline value={{instance_id:summary.id,events:[event('custom',1,'system'),event('custom',2,'human')],diagnostics:[]}}/>);expect(h.labels).not.toHaveBeenCalled();
+});
+
+it('offers 终止测试流程 on the instance card only for non-ended instances',()=>{
+ for(const [state,visible] of [['running',true],['intervention_required',true],['starting',true],['completed',false],['cancelled',false]] as const){
+  const current={...summary,workflow_state:state};
+  h.data={summary:current,fields:[],workflow_nodes:[],tasks:[],next_task_cursor:null} satisfies RuntimeDetail;
+  const tree=view(()=>RealRuntimeDetail({id:summary.id}));
+  const header=find<Parameters<typeof PageHeader>[0]>(tree,PageHeader);
+  const control=find<Parameters<typeof TerminateTestInstance>[0]>(header.props.actions,TerminateTestInstance);
+  expect(control.props.instance.id).toBe(summary.id);
+  expect(control.props.instance.workflow_state).toBe(state);
+  expect(renderToStaticMarkup(<TerminateTestInstance instance={current}/>).includes('终止测试流程')).toBe(visible);
+ }
 });

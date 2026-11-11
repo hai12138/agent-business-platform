@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { access } from '../data/access';
 import type { BusinessVersion } from '../data/business-modeling-contract';
 import { BusinessTestPublicationClient } from '../data/business-test-publication';
+import { AttachmentClient } from '../data/attachments';
+import { ContentClient } from '../data/content';
 import { runtimeClient } from '../data/runtime-client';
 import { platform } from '../data/service';
 import { PublishAllCapabilities, buildPublishAllDeps, publishError } from './PublishAllCapabilities';
@@ -165,3 +167,74 @@ it('ends only for completed or cancelled instances and otherwise reports the mis
   read.mockResolvedValue(detail([], 'running'));
   await expect(deps.openTask(u(7))).rejects.toThrow(/没有产生下一个待办/);
 });
+
+describe_file_fields();
+function describe_file_fields() {
+  const FILE = u(31), INSTANCE = u(77), ATTACHMENT = u(88);
+  const withFile = () => {
+    const base = version();
+    const blueprint = base.blueprint as unknown as { fields: unknown[]; ui_fields: unknown[]; capabilities: { input_fields: string[] }[]; runtime_definition: { human_tasks: { editable_field_ids?: string[] }[] } };
+    blueprint.fields.push({ id: FILE, name: '简历附件', field_type: 'file', required: true, validation, classification: 'Internal', source: { kind: 'PlatformOwned', source: null, external_key: null, sync_direction: null }, egress_policy: null, code: null });
+    blueprint.ui_fields.push({ field_id: FILE, label: '简历附件', section: 'x', order: 1, visible: true, editable: true, node_ids: [] });
+    blueprint.capabilities[0].input_fields.push(FILE);
+    return base;
+  };
+  const taskView = () => ({ task: { id: u(60), nodeId: u(10), state: 'assigned' as const, revision: 3 }, actions: [{ action: 'approve' as const, enabled: true }], editableFieldIds: [u(30), FILE], instanceId: INSTANCE });
+  const build = () => buildPublishAllDeps({ version: withFile(), ownerId: ME, client: new BusinessTestPublicationClient(platform.http), data: [], wait: 0 }, () => undefined);
+  function attachmentMocks(media: string[] = ['text/plain', 'text/markdown']) {
+    vi.spyOn(ContentClient.prototype, 'capabilities').mockResolvedValue({ media_types: media } as never);
+    vi.spyOn(AttachmentClient.prototype, 'currentRevision').mockResolvedValue(5);
+    const upload = vi.spyOn(AttachmentClient.prototype, 'upload').mockResolvedValue(undefined as never);
+    const attach = vi.spyOn(AttachmentClient.prototype, 'attach').mockResolvedValue(undefined as never);
+    const page = vi.spyOn(AttachmentClient.prototype, 'page').mockResolvedValue([{ id: ATTACHMENT, purpose: '测试-简历附件', state: 'attached' }] as never);
+    return { upload, attach, page };
+  }
+
+  it('uploads 测试-简历附件.txt, attaches it and sends its id on the ordinary task path', async () => {
+    const mocks = attachmentMocks();
+    const action = vi.spyOn(runtimeClient.repository, 'action').mockResolvedValue({ id: 'c1' } as never);
+    vi.spyOn(runtimeClient.repository, 'receipt').mockResolvedValue({ state: 'succeeded', id: 'c1', error_code: null } as never);
+    const deps = build();
+    await deps.plainTask(taskView(), 'approve', 'key-1');
+    const [file, caps, revision] = mocks.upload.mock.calls[0] as unknown as [File, { media_types: string[] }, number];
+    expect(file.name).toBe('测试-简历附件.txt');
+    expect(file.type).toBe('text/plain');
+    expect(await file.text()).toBe('Agent业务产出平台一键发布测试生成的示例文件，仅用于测试环境。');
+    expect(revision).toBe(5);
+    expect(caps.media_types).toContain('text/plain');
+    expect(mocks.attach).toHaveBeenCalledWith('测试-简历附件');
+    const body = action.mock.calls[0][1] as { fields: Record<string, unknown>; action: string };
+    expect(body.action).toBe('approve');
+    expect(body.fields[FILE]).toBe(ATTACHMENT);
+    await deps.plainTask(taskView(), 'approve', 'key-2');
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the same attachment id through the capability task test', async () => {
+    const mocks = attachmentMocks();
+    const intent = { id: 'intent-1' };
+    const submit = vi.fn(async () => intent);
+    const actionClient = vi.spyOn(BusinessTestPublicationClient.prototype, 'action').mockReturnValue({ submit } as never);
+    vi.spyOn(BusinessTestPublicationClient.prototype, 'prepare').mockResolvedValue({ id: 'cand-1', declaration: { input_fields: [u(30), FILE] } } as never);
+    vi.spyOn(BusinessTestPublicationClient.prototype, 'receipt').mockResolvedValue({ state: 'succeeded', id: 'c1', error_code: null } as never);
+    vi.spyOn(BusinessTestPublicationClient.prototype, 'evidence').mockResolvedValue({ state: 'passed' } as never);
+    const deps = build();
+    const candidate = await deps.prepare({ capabilityId: u(200), operation: 'start', nodeId: null, taskAction: null } as never);
+    await deps.taskTest(candidate, taskView(), 'approve', 'key-3');
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+    const input = actionClient.mock.calls[0][2] as { fields: Record<string, unknown>; kind: string };
+    expect(input.kind).toBe('task_action');
+    expect(input.fields[FILE]).toBe(ATTACHMENT);
+  });
+
+  it('does not upload for claim, and fails the step in Chinese when text/plain is not allowed', async () => {
+    const mocks = attachmentMocks(['application/pdf']);
+    vi.spyOn(runtimeClient.repository, 'action').mockResolvedValue({ id: 'c1' } as never);
+    vi.spyOn(runtimeClient.repository, 'receipt').mockResolvedValue({ state: 'succeeded', id: 'c1', error_code: null } as never);
+    const deps = build();
+    await deps.plainTask({ ...taskView(), actions: [{ action: 'claim' as const, enabled: true }] }, 'claim', 'key-4');
+    expect(mocks.upload).not.toHaveBeenCalled();
+    await expect(deps.plainTask(taskView(), 'approve', 'key-5')).rejects.toThrow('当前环境不允许上传纯文本测试文件，无法自动填写附件字段「简历附件」。');
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+}

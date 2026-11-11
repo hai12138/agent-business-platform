@@ -78,3 +78,12 @@ describe('readiness detail text', () => {
     expect(html).not.toContain('>Human task');
   });
 });
+
+describe('file field readiness fact', () => {
+  const detail = 'File field cannot be required at start; collect it in a human task';
+  it('has a Chinese text, is enumerated, and is emitted by the backend source', () => {
+    expect(READINESS_DETAIL_STRINGS).toContain(detail);
+    expect(readinessDetailText('field/a/file-start', detail)).toBe('附件字段不能在发起时必填，请在人工步骤中收集');
+    expect(readinessSource).toContain(detail);
+  });
+});

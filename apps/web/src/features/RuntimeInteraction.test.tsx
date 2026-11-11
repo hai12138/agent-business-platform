@@ -234,3 +234,30 @@ it('allows the current close after policy recheck while rejecting old close call
  expect(button(view(),'取消').props.disabled).toBe(false);
  find<Parameters<typeof Modal>[0]>(view(),Modal).props.onClose();expect(changed).toHaveBeenCalledOnce();expect(dialog()).toBeUndefined();
 });
+
+const fileField=(value:string|null,readonly=false):RuntimeField=>({id:id('f'),label:'简历附件',section:'',field_type:'file',required:true,readonly,validation:{minimum:null,maximum:null,min_length:null,max_length:null,choices:[]},value}) as RuntimeField;
+
+it('start forms show a hint for file fields instead of the old approved-capability text',()=>{
+ const markup=renderToStaticMarkup(<RuntimeFields fields={[fileField(null)]} values={{}} onChange={()=>undefined}/>);
+ expect(markup).toContain('发起后在待办中上传');
+ expect(markup).not.toContain('需要已批准的附件能力');
+});
+
+it('task forms give an editable file field a select of this instance and an upload input',()=>{
+ const markup=renderToStaticMarkup(<RuntimeFields instanceId={id('1')} fields={[fileField(null)]} values={{}} onChange={()=>undefined}/>);
+ expect(markup).toContain('请选择本流程已有附件');
+ expect(markup).toContain('type="file"');
+ expect(markup).toContain('上传文件 简历附件');
+});
+
+it('read-only file fields never print the attachment id',()=>{
+ const attachment=id('a');
+ const markup=renderToStaticMarkup(<RuntimeFields instanceId={id('1')} fields={[fileField(attachment,true)]} values={{}}/>);
+ expect(markup).toContain('已附加文件');
+ expect(markup).not.toContain(attachment);
+});
+
+it('the task dialog passes its task instance to the fields',async()=>{
+ const view=await open();
+ expect(find<Parameters<typeof RuntimeFields>[0]>(view(),RuntimeFields).props.instanceId).toBe(id('2'));
+});

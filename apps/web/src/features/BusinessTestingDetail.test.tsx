@@ -8,6 +8,7 @@ import { platform } from '../data/service';
 import { BusinessTestingDetail } from './BusinessTestingDetail';
 import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
 import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
+import { UnfinishedTestInstances } from './TerminateTestInstances';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => void | (() => void))[] }));
 vi.mock('react', async original => ({
@@ -71,6 +72,9 @@ it('shows capability results, related agents and embeds the conversation test fo
   const evaluation = [...raw(tree)].find(element => element.type === RoutingEvaluationPanel)!;
   expect((evaluation.props.version as { id: string }).id).toBe(u(702));
   expect(evaluation.props.businessName).toBe('招聘业务');
+  expect(page).toContain('未结束的测试流程');
+  const unfinished = [...raw(tree)].find(element => element.type === UnfinishedTestInstances)!;
+  expect(unfinished.props.businessId).toBe(BUSINESS);
 });
 
 it('offers the generate-agent card instead of a conversation test when no agent includes the business', async () => {

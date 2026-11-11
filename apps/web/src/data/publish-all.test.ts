@@ -380,3 +380,18 @@ describe('role preflight for applicant nodes', () => {
     expect(rows.every(row => row.blocked === null)).toBe(true);
   });
 });
+
+describe('preflight text for file fields', () => {
+  const fileVersion = () => version({
+    fields: [{ id: u(31), name: '简历附件', field_type: 'file', required: true, validation, classification: 'Internal', source: { kind: 'PlatformOwned', source: null, external_key: null, sync_direction: null }, egress_policy: null, code: null }],
+    ui_fields: [{ field_id: u(31), label: '简历附件', section: 'x', order: 0, visible: true, editable: true, node_ids: [] }],
+  });
+
+  it('announces the automatic test file instead of skipping the field', () => {
+    const [datum] = generateTestData(fileVersion(), [u(31)]);
+    expect(datum.skipped).toBe('将自动上传测试文件 测试-简历附件.txt');
+    expect(datum.skipped).not.toContain('暂不支持自动填写附件');
+    expect(datum.value).toBeUndefined();
+    expect(dataRecord([datum])).toEqual({});
+  });
+});

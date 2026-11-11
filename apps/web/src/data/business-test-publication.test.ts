@@ -250,3 +250,18 @@ it('rejects parent list rows from a different candidate digest or declaration be
   expect(() => matchingCandidatePublication({ ...item, candidate: { ...f.candidate, declaration: { ...f.candidate.declaration, name: 'other' } } }, f.candidate)).toThrow();
   expect(await f.client.read({ id: f.publication.id, test_id: f.publication.test_id, revision: 1 }, f.candidate)).toEqual(f.publication);
 });
+
+it.each([
+  ['required_business_field', 422, '必填字段未填写'],
+  ['file_field_requires_instance', 422, '附件字段需要在流程待办中上传，发起时不能填写'],
+  ['attachment_not_on_instance', 422, '所选附件不属于此流程或已移除'],
+  ['attachment_referenced_by_field', 409, '该附件已被字段引用，不能移除'],
+  ['instance_already_ended', 409, '该测试流程已经结束'],
+])('maps the runtime code %s to its Chinese sentence instead of the generic status text', (code, status, text) => {
+  expect(businessPublicationError(new HttpResponseError(status, status === 409 ? 'conflict' : 'validation', 'x', code as never))).toBe(text);
+});
+
+it('keeps the generic sentences for 409 and 422 without a known detail code', () => {
+  expect(businessPublicationError(new HttpResponseError(409, 'conflict', 'x'))).toContain('前置条件不满足');
+  expect(businessPublicationError(new HttpResponseError(422, 'validation', 'x'))).toContain('提交字段不符合既有契约');
+});
