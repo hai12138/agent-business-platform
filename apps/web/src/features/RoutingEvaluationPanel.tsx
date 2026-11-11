@@ -11,7 +11,6 @@ import {
 } from '../data/routing-case-generation';
 import { platform } from '../data/service';
 import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
-import { Link } from '../ui/router';
 
 const POLL_MS = 2000;
 const NONE = '';
@@ -97,7 +96,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
   }, [generator]);
 
   if (configuration === undefined) return <Skeleton />;
-  if (!configuration) return <Alert tone="blue">这个智能体版本还没有配置测试入口。请先在 <Link href={'/agents/' + version.agent_id}>智能体页</Link> 配置测试入口，再回来运行自动测试。{error && ' ' + error}</Alert>;
+  if (!configuration) return <Alert tone="blue">这个智能体版本还没有配置测试环境入口。请先在本页上方「对话测试」中点击「配置测试环境入口」，保存后刷新本页即可运行自动测试。{error && ' ' + error}</Alert>;
 
   const trimmed = cases.map(item => item.utterance.trim());
   const valid = cases.length > 0 && cases.length <= MAX_EVALUATION_CASES && trimmed.every(text => text && text.length <= 2000) &&
