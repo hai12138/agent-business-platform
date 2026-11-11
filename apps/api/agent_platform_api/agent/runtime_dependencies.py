@@ -5,6 +5,7 @@ owning service loads the stored Frozen Business Version and holds its platform t
 Human Business, S3, machine-execution and egress authority remain independent checks.
 """
 
+from typing import Protocol
 from uuid import UUID
 
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -23,6 +24,7 @@ from agent_platform_api.business.resources import (
 )
 from agent_platform_api.business.version import BusinessVersion, snapshot_hash
 from agent_platform_api.capability.contracts import CapabilityReference
+from agent_platform_api.capability.egress import EgressPolicy
 from agent_platform_api.capability.errors import CapabilityError
 from agent_platform_api.capability.runtime import ProviderFactory
 from agent_platform_api.capability.service import CapabilityRegistry
@@ -30,6 +32,60 @@ from agent_platform_api.capability.testing import ContractTestRepository
 from agent_platform_api.events.context import current_event_context
 
 from .errors import PublicationError
+
+
+class EgressPolicies(Protocol):
+    def policies(self) -> tuple[EgressPolicy, ...]: ...
+
+
+class FrozenEgressCatalog:
+    """Trusted exact egress reads for a Frozen snapshot; never a subject permission check.
+
+    Only `ResourceKind.EGRESS` is answered here, and only for current, enabled TEST policies
+    that apply to this Business (platform scope, or its own Business scope). There is no
+    discovery. Every other kind is delegated unchanged.
+    """
+
+    def __init__(self, base: ResourceCatalog, egress: EgressPolicies, business_id: UUID) -> None:
+        self.base, self.egress, self.business_id = base, egress, business_id
+
+    def search(self, kind: ResourceKind, query: str) -> tuple[RegistryResource, ...]:
+        return () if kind == ResourceKind.EGRESS else self.base.search(kind, query)
+
+    def _current(self, resource_id: UUID) -> RegistryResource | None:
+        for policy in self.egress.policies():
+            if policy.id != resource_id:
+                continue
+            if (
+                policy.environment != "TEST"
+                or not policy.enabled
+                or policy.scope == "deployment"
+                or (policy.scope == "business" and policy.business_id != self.business_id)
+            ):
+                return None
+            return RegistryResource(
+                id=policy.id,
+                kind=ResourceKind.EGRESS,
+                name="出域策略 " + str(policy.id),
+                version=str(policy.revision),
+            )
+        return None
+
+    def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None:
+        return self._current(resource_id) if kind == ResourceKind.EGRESS else self.base.get(
+            kind, resource_id
+        )
+
+    def get_version(
+        self, kind: ResourceKind, resource_id: UUID, version: str
+    ) -> RegistryResource | None:
+        if kind == ResourceKind.EGRESS:
+            value = self._current(resource_id)
+            return value if value is not None and value.version == version else None
+        if isinstance(self.base, VersionedResourceCatalog):
+            return self.base.get_version(kind, resource_id, version)
+        value = self.base.get(kind, resource_id)
+        return value if value is not None and value.version == version else None
 
 
 class RuntimeDependencyValidator:
@@ -41,15 +97,25 @@ class RuntimeDependencyValidator:
         registry: CapabilityRegistry | None = None,
         tests: ContractTestRepository | None = None,
         providers: ProviderFactory | None = None,
+        egress: EgressPolicies | None = None,
     ) -> None:
         self.policies = policies
+        self.egress = egress
         self.resolver = ResourceResolver(_RuntimeCatalog(base, registry, tests, providers))
+
+    def frozen_resolver(self, version: BusinessVersion) -> ResourceResolver:
+        """Egress dependencies resolve by exact trusted reads; unset egress fails closed."""
+        if self.egress is None:
+            return self.resolver
+        return ResourceResolver(
+            FrozenEgressCatalog(self.resolver.catalog, self.egress, version.business_id)
+        )
 
     def require(self, version: BusinessVersion) -> None:
         """Require current exact dependencies, never the publisher's identity or permissions."""
         if snapshot_hash(version.model_dump(mode="json")) != version.integrity_hash:
             raise PublicationError("authoritative_dependencies_required")
-        resolver = self.resolver
+        resolver = self.frozen_resolver(version)
         if policy_references(version.blueprint):
             if self.policies is None:
                 raise PublicationError("authoritative_dependencies_required")

@@ -15,6 +15,7 @@ from agent_platform_api.business.domain import (
 )
 from agent_platform_api.business.policy_resolution import policy_references
 from agent_platform_api.business.readiness import evaluate
+from agent_platform_api.business.resources import ResourceResolver
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
@@ -22,7 +23,7 @@ from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage
 
 from .authorization import AgentAuthorization
 from .errors import PublicationError
-from .runtime_dependencies import RuntimeDependencyValidator
+from .runtime_dependencies import FrozenEgressCatalog, RuntimeDependencyValidator
 
 
 class CapabilityMapping(Definition):
@@ -161,7 +162,14 @@ class BusinessPublicationService:
         if policy_references(version.blueprint):
             self.runtime_dependencies.require(version)
         else:
-            readiness = evaluate(version.blueprint, self.modeling.resolver)
+            resolver = self.modeling.resolver
+            if self.runtime_dependencies.egress is not None:
+                resolver = ResourceResolver(
+                    FrozenEgressCatalog(
+                        resolver.catalog, self.runtime_dependencies.egress, version.business_id
+                    )
+                )
+            readiness = evaluate(version.blueprint, resolver)
             if not readiness.test_ready or readiness.evidence_origin != "authoritative":
                 raise PublicationError("authoritative_dependencies_required")
 
