@@ -32,7 +32,7 @@ function PublicationSession({ businessId }: { businessId: string }) {
   }, [businessId]);
   const state = useRuntimeRead(read), versions = state.data?.versions ?? [];
   const version = versions.find(item => item.id === requestedVersion) ?? (!requestedVersion ? versions.at(-1) : undefined);
-  return <div className="stack"><Alert title="业务能力 · 测试环境生命周期">选择版本与能力，测试通过后发布到测试环境。</Alert>
+  return <div className="stack"><Alert title="业务能力 · 测试环境生命周期">选择版本与能力，测试通过后发布到测试环境。</Alert><p><Link href={'/testing/businesses/' + businessId}>查看此业务的测试结果</Link></p>
     {state.loading ? <Skeleton /> : state.error ? <><Alert tone="red">{state.error}</Alert><Button variant="secondary" onClick={state.reload}>重新读取业务版本</Button></> : <>
       <Card title="不可变业务版本"><Field label="业务版本"><Select value={version?.id ?? ''} onChange={event => navigate('/businesses/' + businessId + '/capabilities?version=' + event.target.value)}><option value="">请选择已冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version ? <Empty title="尚无可用的已冻结业务版本" description="请先在设计器声明能力并冻结版本。" action={<Link href={'/businesses/' + businessId + '/designer'}>返回业务设计器</Link>} /> : <><p>修订 {version.revision} · {displayBusinessState(version.status)}</p><p className="muted">哈希 {version.integrity_hash}</p></>}

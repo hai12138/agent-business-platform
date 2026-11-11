@@ -27,17 +27,17 @@ function HumanAccountPeople({ ids, enabled }: { ids: readonly string[]; enabled:
   return <AccountPeople ids={ids} labels={labels} />;
 }
 
-export function RealAgentRuntimeTest({ agentId }: { agentId: string }) {
+export function RealAgentRuntimeTest({ agentId, version, embedded = false }: { agentId: string; version?: string; embedded?: boolean }) {
   const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
   const location = useLocation();
-  return <AgentTestSession key={agentId + ':' + generation + ':' + location} agentId={agentId} />;
+  return <AgentTestSession key={agentId + ':' + generation + ':' + (embedded ? version : location)} agentId={agentId} forcedVersion={version} embedded={embedded} />;
 }
 
-function AgentTestSession({ agentId }: { agentId: string }) {
+function AgentTestSession({ agentId, forcedVersion, embedded = false }: { agentId: string; forcedVersion?: string; embedded?: boolean }) {
   const [assembly] = useState(() => new AgentAssemblyClient(platform.http));
   const [client] = useState(() => new AgentRuntimeTestClient(platform.http));
   const location = useLocation(), params = new URLSearchParams(location.split('?')[1]);
-  const desiredRevision = params.get('revision'), requestedVersion = params.get('version'), retainedId = params.get('claim');
+  const desiredRevision = embedded ? null : params.get('revision'), requestedVersion = forcedVersion ?? (embedded ? null : params.get('version')), retainedId = embedded ? null : params.get('claim');
   const [selected, setSelected] = useState('');
   const read = useCallback(async () => {
     const [draft, versions, session] = await Promise.all([assembly.get(agentId), assembly.versions(agentId), access.session()]);
@@ -50,7 +50,7 @@ function AgentTestSession({ agentId }: { agentId: string }) {
   return <><PageHeader title="调试与测试" description="配置、测试并启用智能体。" actions={<Link className="button button-secondary" href={'/agents/' + agentId + '/builder'}>返回智能体装配</Link>} />
     <div className="test-workspace agent-test-lifecycle"><Card title="目标候选版本">
       {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : <><p>{state.data?.draft.configuration.name}</p><p>智能体 {agentId}</p><p>当前草稿修订 {state.data?.draft.revision}</p>
-        <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId} onChange={event => { setSelected(event.target.value); navigate('/testing?agent=' + agentId + '&version=' + event.target.value); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
+        <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId || embedded} onChange={event => { setSelected(event.target.value); if (!embedded) navigate('/testing?agent=' + agentId + '&version=' + event.target.value); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version && <Alert tone="amber">当前草稿尚未冻结，请先完成版本配置。</Alert>}</>}
     </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
   </>;

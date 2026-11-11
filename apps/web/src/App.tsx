@@ -10,6 +10,8 @@ import {RealRuntimeDetail,RealRuntimeList,RealWorkItems} from './features/RealRu
 import {RealUserRuntime} from './features/RealUserRuntime';
 import {RealRuntimeTest} from './features/RealRuntimeTest';
 import {RealAgentRuntimeTest} from './features/RealAgentRuntimeTest';
+import {BusinessTestingOverview} from './features/BusinessTestingOverview';
+import {BusinessTestingDetail} from './features/BusinessTestingDetail';
 import {platform} from './data/service';
 import { RealReleaseCenter } from './features/RealReleaseCenter';
 import { ReleaseWorkspace as Releases } from './features/ReleaseWorkspace';
@@ -78,6 +80,10 @@ function ProductRoutes() {
   if(realAccessEnabled&&path==='/settings/integration-identities') return <AppShell><IntegrationIdentities/></AppShell>;
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
   if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;
+  const testingBusiness=matchRoute('/testing/businesses/:id',path);
+  if(testingBusiness&&(realRuntimeEnabled()||platform.modeFor('agents')==='api'))return <AppShell requireVerifiedIdentity><BusinessTestingDetail key={testingBusiness.id} businessId={testingBusiness.id}/></AppShell>;
+  if(path==='/testing/workflows'&&realRuntimeEnabled())return <AppShell><RealRuntimeTest/></AppShell>;
+  if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&platform.modeFor('businesses')==='api')return <AppShell requireVerifiedIdentity><BusinessTestingOverview/></AppShell>;
   if(path==='/testing'||path==='/testing/regression') return <AppShell>{path==='/testing'&&realRuntimeEnabled()?<RealRuntimeTest/>:<Testing regression={path.endsWith('regression')}/>}</AppShell>;
   if(path.startsWith('/releases')) return <AppShell>{realAccessEnabled?<RealReleaseCenter view={path.endsWith('channels')?'channels':path.endsWith('versions')?'versions':'overview'}/>:<Releases channels={path.endsWith('channels')} versions={path.endsWith('versions')}/>}</AppShell>;
   if(path==='/runtime/approvals'||path==='/my-work') return <AppShell>{realRuntimeEnabled()?<RealWorkItems/>:<MyWork actorId={actorId}/>}</AppShell>;

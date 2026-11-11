@@ -10,7 +10,7 @@ export const productRoutePatterns = [
   '/resources/retrieval', '/resources/data-sources', '/resources/data-sources/:id',
   '/resources/capabilities', '/resources/capabilities/:id', '/resources/events', '/resources/events/:id',
   '/resources/plugins', '/resources/plugins/:id', '/resources/assets', '/resources/assets/:id', '/resources/dependencies',
-  '/testing', '/testing/regression', '/releases', '/releases/versions', '/releases/channels',
+  '/testing', '/testing/regression', '/testing/businesses/:id', '/testing/workflows', '/releases', '/releases/versions', '/releases/channels',
   '/runtime', '/runtime/approvals', '/runtime/traces', '/runtime/:id',
   '/security/users', '/security/users/:id', '/security/organizations', '/security/platform-roles',
   '/security/business-roles', '/security/identity-providers', '/security/identity-bindings', '/security/audit',

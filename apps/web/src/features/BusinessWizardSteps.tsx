@@ -500,6 +500,7 @@ export function CompleteStep({ ctx }: { ctx: WizardContext }) {
       <GenerateAgentFromBusiness businessId={draft.id} />
       <div className="actions">
         <Link href={'/businesses/' + draft.id + '/capabilities'}>查看已发布业务能力</Link>
+        <Link href={'/testing/businesses/' + draft.id}>业务测试</Link>
         <Link href={'/businesses/' + draft.id}>返回业务详情</Link>
       </div>
     </div>
