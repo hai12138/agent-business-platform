@@ -55,8 +55,14 @@ it.each(['unknown response','mismatched receipt'])('never retries after %s',asyn
   await expect(client.invoke(row,conversation,turn)).rejects.toThrow();await expect(client.invoke(row,conversation,turn)).rejects.toThrow('已经提交');
   expect(request.mock.calls.filter(c=>c[1]==='POST')).toHaveLength(1);
 });
-it.each(['qualification revoked','foreign owner','completed turn','foreign conversation','session changed','disabled model'])('blocks dispatch on %s',async fault=>{
-  const q=qualified();if(fault==='qualification revoked')q.runtime_eligible=false;if(fault==='foreign owner')q.credential.owner_id=id(92);
+it('dispatches with a platform-shared credential whose custodian differs from the conversation owner',async()=>{
+  const q=qualified();q.credential.owner_id=id(92);
+  const request=vi.fn(async(_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:turn.id}:q);
+  await new ConfiguredAnalystClient({request}).invoke(row,conversation,turn);
+  expect(request.mock.calls.filter(c=>c[1]==='POST')).toHaveLength(1);
+});
+it.each(['qualification revoked','completed turn','foreign conversation','session changed','disabled model'])('blocks dispatch on %s',async fault=>{
+  const q=qualified();if(fault==='qualification revoked')q.runtime_eligible=false;
   const request=vi.fn(async()=>q),client=new ConfiguredAnalystClient({request});
   const selected=fault==='disabled model'?{...row,disabled:true}:row;
   const selectedTurn=fault==='completed turn'?{...turn,status:'questions' as const}:fault==='foreign conversation'?{...turn,conversation_id:id(22)}:turn;

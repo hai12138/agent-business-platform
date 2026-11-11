@@ -102,7 +102,6 @@ export class ConfiguredAnalystClient {
     const q = await this.qualification(row);
     if (!current()) throw invalid();
     if (!q.runtime_eligible) throw new DataError('conflict', modelExecutionMessage(q));
-    if(q.credential.owner_id!==conversation.owner_id)throw invalid();
     // Retain after every outcome. Reads and regular invoke cannot reset an uncertain attempt.
     this.attempted.add(key);
     onDispatch();
