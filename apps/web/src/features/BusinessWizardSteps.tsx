@@ -15,6 +15,7 @@ import { readinessDetail } from '../data/readiness-text';
 import { EGRESS_SECTION_ID } from '../data/business-wizard-egress';
 import { EgressSection } from './BusinessWizardEgress';
 import { PublishAllCapabilities } from './PublishAllCapabilities';
+import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
 import { deriveCapabilitySuggestions, capabilityRowSummary } from './business-wizard-capabilities';
 import {
   REQUIREMENT_CREATE_LINKS, adoptAllPlan, completionGroups, completionTarget, pendingBlockerText,
@@ -496,6 +497,7 @@ export function CompleteStep({ ctx }: { ctx: WizardContext }) {
       <Alert tone="blue" title="版本已固定">业务定义已生成不可变测试版本，可用于智能体装配与测试。</Alert>
       <p className="muted">版本 {frozen.id} · 修订 {frozen.revision} · 完整性 {String(frozen.integrity_hash ?? '').slice(0, 16)}…</p>
       <PublishAllCapabilities businessId={draft.id} versionId={frozen.id} />
+      <GenerateAgentFromBusiness businessId={draft.id} />
       <div className="actions">
         <Link href={'/businesses/' + draft.id + '/capabilities'}>查看已发布业务能力</Link>
         <Link href={'/businesses/' + draft.id}>返回业务详情</Link>
