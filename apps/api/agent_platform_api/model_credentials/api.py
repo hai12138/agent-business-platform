@@ -29,6 +29,7 @@ from agent_platform_api.provider_execution.configured_model import (
     ConfiguredModelRuntime,
     ModelQualification,
 )
+from agent_platform_api.provider_execution.diagnostics import report_background_failure
 from agent_platform_api.provider_execution.domain import ExecutionError
 from agent_platform_api.provider_execution.manual_probe import ManualConnectionProbe
 from agent_platform_api.provider_execution.probe_confirmation import (
@@ -462,9 +463,9 @@ async def invoke_configured_model(
                     provider_analyst,
                     slot_owned=True,
                 )
-            except Exception:
+            except Exception as error:
                 # Retained turn/accounting facts remain authoritative; never retry or log payloads.
-                pass
+                report_background_failure(error)
 
         previous_thread = probe.thread
         probe.thread = Thread(

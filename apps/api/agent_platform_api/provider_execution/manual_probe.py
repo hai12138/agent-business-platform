@@ -20,6 +20,7 @@ from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
 
+from .diagnostics import report_background_failure
 from .domain import ProviderAdmission
 from .probe_confirmation import (
     ConfirmConnectionProbe,
@@ -201,9 +202,9 @@ class ManualConnectionProbe:
                         # Fresh thread/context. Its first DB read waits for the HTTP security
                         # transaction to commit. A rolled-back test cannot be dispatched.
                         credentials.run_once(accepted.id, trace)
-                    except Exception:
+                    except Exception as error:
                         # Do not log request/credential/provider material or retry an unknown.
-                        pass
+                        report_background_failure(error)
                     finally:
                         self.slot.release()
 

@@ -309,6 +309,10 @@
     {
       "path": "migrations/platform/0081_model_usage_approvals.up.sql",
       "sha256": "9cd7ca4d268230604f19c695ea333441fed5d5a5ac38563821433abdbac43a76"
+    },
+    {
+      "path": "migrations/platform/0082_admission_guard_shared_credentials.up.sql",
+      "sha256": "493361530ec963469f2b60f732a2901d7651e97b009079e642655f926d313f6c"
     }
   ]
 }
