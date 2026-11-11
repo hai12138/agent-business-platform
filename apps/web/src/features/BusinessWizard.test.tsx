@@ -7,7 +7,11 @@ import { businessWorkspace } from '../data/business-workspace';
 import { access, accessToken } from '../data/access';
 import { platform } from '../data/service';
 import { BusinessWizard } from './BusinessWizard';
-import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, type WizardContext } from './BusinessWizardSteps';
+import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, completionFactLabel, type WizardContext } from './BusinessWizardSteps';
+import { EgressSection } from './BusinessWizardEgress';
+import { HttpResponseError } from '../data/contracts';
+import { ModelApprovalsClient } from '../data/model-approvals';
+import { ModelGovernanceClient } from '../data/model-governance';
 import type { useAnalystInterview } from './useAnalystInterview';
 
 const h = vi.hoisted(() => ({
@@ -454,4 +458,198 @@ it('keeps non-owner views read-only across steps', async () => {
   expect(resourcesPage).toContain('采用推荐');
   for (const button of buttons(tree, '采用推荐')) expect(button.disabled).toBe(true);
   for (const button of buttons(tree, '全部采用推荐')) expect(button.disabled).toBe(true);
+});
+
+
+/* ---------------------------------- 敏感数据外发规则 ---------------------------------- */
+
+const POLICY_OWN = id(200), POLICY_PLATFORM = id(201), DESTINATION = id(210);
+function sensitiveFields() {
+  const base = wireBlueprint().fields[0];
+  return [
+    base,
+    { ...base, id: id(21), name: '候选人姓名', classification: 'Sensitive' },
+    { ...base, id: id(22), name: '期望薪资', classification: 'Restricted' },
+  ];
+}
+function egressDraft(revision = 3) {
+  return draftRecord(revision, { fields: sensitiveFields(), ui_fields: [] });
+}
+function policyWire(identity: string, scope: 'business' | 'platform', classifications = ['Public']) {
+  return { id: identity, revision: 1, scope, business_id: scope === 'business' ? BUSINESS : null, deployment_id: null, environment: 'TEST', destinations: [DESTINATION], classifications, effect: 'allow', enabled: true };
+}
+function candidateResource(identity: string) {
+  return { id: identity, kind: 'data_egress_policy', name: '出域策略 ' + identity, version: '1', usable: true, published: true, coverage: [], validity_verified: true, access_verified: true, evidence_origin: 'authoritative' };
+}
+function setupEgress(draft = egressDraft(), candidates = [POLICY_PLATFORM, POLICY_OWN]) {
+  h.interview = interviewState({ draft });
+  analystMocks().resources.mockResolvedValue({ state: candidates.length > 1 ? 'ambiguous_candidate' : candidates.length ? 'candidate' : 'missing_dependency', candidates: candidates.map(candidateResource), resource: candidates.length === 1 ? candidateResource(candidates[0]) : null });
+  vi.spyOn(platform.http, 'request').mockImplementation((async (path: string) => {
+    if (path === '/data-egress-policies/' + POLICY_OWN) return policyWire(POLICY_OWN, 'business');
+    if (path === '/data-egress-policies/' + POLICY_PLATFORM) return policyWire(POLICY_PLATFORM, 'platform', ['Public', 'Internal']);
+    throw new Error('unexpected ' + path);
+  }) as never);
+  vi.spyOn(ModelGovernanceClient.prototype, 'models').mockResolvedValue([{ id: id(220), configuration: { provider: 'DeepSeek' } }] as never);
+  vi.spyOn(ModelApprovalsClient.prototype, 'get').mockResolvedValue({ destination_id: DESTINATION } as never);
+  vi.spyOn(access, 'decide').mockResolvedValue({ decision: 'allow', subject_type: 'human', subject_id: OWNER } as never);
+  vi.spyOn(platform.http.businesses, 'get').mockResolvedValue(draft);
+  vi.spyOn(platform.http.businesses, 'resources').mockResolvedValue([] as never);
+  vi.spyOn(platform.http.businesses, 'proposals').mockResolvedValue([]);
+  return draft;
+}
+async function mountEgress(ctx: WizardContext) {
+  render(() => EgressSection({ ctx }));
+  h.effects.forEach(effect => effect());
+  await flush(); await flush();
+  return render(() => EgressSection({ ctx }));
+}
+function selectValues(tree: ReactNode) {
+  const found: { label: string; value: unknown; disabled: unknown; options: string[]; onChange: (event: { target: { value: string } }) => void }[] = [];
+  for (const element of walkLive(tree)) {
+    if (element.type === 'select') {
+      const options: string[] = [];
+      for (const option of walkLive(element.props.children)) if (option.type === 'option') options.push(textOf(option.props.children));
+      found.push({ label: String(element.props['aria-label']), value: element.props.value, disabled: element.props.disabled, options, onChange: element.props.onChange as never });
+    }
+  }
+  return found;
+}
+function proposalRecord(record: { id: string; revision: number }, interviewValue: unknown) {
+  const operation = (interviewValue as { operations: { fields: unknown[]; ui_fields: unknown[] }[] }).operations[0];
+  const proposal = {
+    id: id(95), business_id: record.id, base_revision: record.revision, interview: interviewValue,
+    proposed: { ...realBlueprint(record as never), fields: operation.fields, ui_fields: operation.ui_fields },
+    diff: [], actor_id: OWNER, created_at: '2026-10-14T00:00:00Z', trace_id: id(96), status: 'pending', provider: 'deterministic',
+  };
+  return { id: id(95), module: 'proposals', source: 'api', name: '业务变更提案', description: '外发规则', status: 'Needs Confirmation', revision: record.revision, updatedAt: 'x', links: [record.id], fields: { target: record.id, base_revision: record.revision, s2_proposal: JSON.stringify(proposal), change_kind: 'structured' } } as never;
+}
+
+it('hides the egress section unless classified fields lack an egress rule', async () => {
+  const draft = setupEgress(draftRecord());
+  expect(html(await mountEgress(ctxFor(draft)))).toBe('');
+  fresh();
+  const done = sensitiveFields().map(field => field.classification === 'Internal' ? field : { ...field, egress_policy: { resource_id: POLICY_OWN, version: '1' } });
+  const ctx = ctxFor(draftRecord(3, { fields: done, ui_fields: [] }));
+  expect(html(await mountEgress(ctx))).toBe('');
+});
+
+it('lists classified fields with levels, readable rules and preselects the business rule', async () => {
+  const draft = setupEgress();
+  const tree = await mountEgress(ctxFor(draft));
+  const page = html(tree);
+  expect(page).toContain('敏感数据外发规则');
+  expect(page).toContain('以下字段包含个人或敏感信息，需要指定适用的外发规则。外发规则决定这些数据能否发送到外部模型或系统；所选规则只允许公开数据外发时，这些字段不会被发送。');
+  expect(page).toContain('候选人姓名');
+  expect(page).toContain('期望薪资');
+  expect(page).not.toContain('报销金额');
+  expect(page).toContain('敏感');
+  expect(page).toContain('高度敏感');
+  const selects = selectValues(tree);
+  expect(selects.map(item => item.label)).toEqual(['候选人姓名外发规则', '期望薪资外发规则']);
+  expect(selects.map(item => item.value)).toEqual([POLICY_OWN, POLICY_OWN]);
+  expect(selects[0].options).toContain('本业务外发规则：仅允许公开数据，发送至 DeepSeek');
+  expect(selects[0].options).toContain('平台外发规则：允许公开、内部数据，发送至 DeepSeek');
+});
+
+it('lets 全部使用本业务规则 reset every field to the business rule', async () => {
+  const draft = setupEgress();
+  const ctx = ctxFor(draft);
+  let tree = await mountEgress(ctx);
+  selectValues(tree)[0].onChange({ target: { value: POLICY_PLATFORM } });
+  tree = render(() => EgressSection({ ctx }));
+  expect(selectValues(tree).map(item => item.value)).toEqual([POLICY_PLATFORM, POLICY_OWN]);
+  buttons(tree, '全部使用本业务规则')[0].onClick!();
+  tree = render(() => EgressSection({ ctx }));
+  expect(selectValues(tree).map(item => item.value)).toEqual([POLICY_OWN, POLICY_OWN]);
+});
+
+it('proposes a set_data_schema change that only touches egress_policy, then confirms separately', async () => {
+  const draft = setupEgress();
+  const original = realBlueprint(draft);
+  const propose = vi.spyOn(platform.http.businesses, 'propose').mockImplementation(async (record, interviewValue) => proposalRecord(record, interviewValue));
+  const confirm = vi.spyOn(platform.http.businesses, 'confirm').mockImplementation(async record => {
+    const operation = realBlueprint(record);
+    return adaptBusiness({ id: BUSINESS, draft_id: id(2), owner_id: OWNER, revision: record.revision + 1, blueprint: wireBlueprint({ fields: operation.fields.map(field => field.classification === 'Internal' ? field : { ...field, egress_policy: { resource_id: POLICY_OWN, version: '1' } }), ui_fields: [] }), created_at: 'x', updated_at: 'x' });
+  });
+  const ctx = ctxFor(draft);
+  let tree = await mountEgress(ctx);
+  selectValues(tree)[1].onChange({ target: { value: POLICY_PLATFORM } });
+  tree = render(() => EgressSection({ ctx }));
+  buttons(tree, '保存外发规则')[0].onClick!();
+  await flush(); await flush(); await flush();
+  expect(propose).toHaveBeenCalledTimes(1);
+  expect(confirm).not.toHaveBeenCalled();
+  const sent = propose.mock.calls[0][1] as { statement: string; operations: { kind: string; fields: typeof original.fields; ui_fields: unknown[] }[] };
+  expect(sent.operations).toHaveLength(1);
+  expect(sent.operations[0].kind).toBe('set_data_schema');
+  expect(sent.operations[0].ui_fields).toEqual(original.ui_fields);
+  expect(sent.operations[0].fields.map(field => field.egress_policy)).toEqual([null, { resource_id: POLICY_OWN, version: '1' }, { resource_id: POLICY_PLATFORM, version: '1' }]);
+  expect(sent.operations[0].fields.map(field => ({ ...field, egress_policy: null }))).toEqual(original.fields.map(field => ({ ...field, egress_policy: null })));
+  expect(sent.statement).toContain('候选人姓名');
+  tree = render(() => EgressSection({ ctx }));
+  expect(html(tree)).toContain('待确认的外发规则变更');
+  expect(html(tree)).toContain('候选人姓名：本业务外发规则：仅允许公开数据，发送至 DeepSeek');
+  buttons(tree, '确认写入')[0].onClick!();
+  await flush(); await flush(); await flush();
+  expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it('reloads the draft and says so when the business changed underneath the confirmation', async () => {
+  const draft = setupEgress();
+  vi.spyOn(platform.http.businesses, 'propose').mockImplementation(async (record, interviewValue) => proposalRecord(record, interviewValue));
+  vi.spyOn(platform.http.businesses, 'confirm').mockRejectedValue(new HttpResponseError(409, 'conflict', '业务修订已变化'));
+  const fresher = draftRecord(4, { fields: sensitiveFields(), ui_fields: [] });
+  const get = vi.spyOn(platform, 'get').mockResolvedValue(fresher);
+  const ctx = ctxFor(draft);
+  let tree = await mountEgress(ctx);
+  buttons(tree, '保存外发规则')[0].onClick!();
+  await flush(); await flush(); await flush();
+  tree = render(() => EgressSection({ ctx }));
+  buttons(tree, '确认写入')[0].onClick!();
+  await flush(); await flush(); await flush();
+  render(() => EgressSection({ ctx }));
+  h.effects.forEach(effect => effect());
+  await flush();
+  expect(get).toHaveBeenCalledWith('businesses', BUSINESS);
+  expect(h.interview.setDraft).toHaveBeenCalledWith(fresher);
+  expect(html(render(() => EgressSection({ ctx })))).toContain('已重新读取最新内容');
+});
+
+it('explains when no egress rule exists and stays read-only for non-owners', async () => {
+  const draft = setupEgress(egressDraft(), []);
+  const empty = html(await mountEgress(ctxFor(draft)));
+  expect(empty).toContain('没有可用的外发规则，请联系管理员在资源中心配置');
+
+  fresh();
+  setupEgress();
+  const tree = await mountEgress(ctxFor(draft, { readOnly: true }));
+  expect(selectValues(tree).every(item => item.disabled === true)).toBe(true);
+  expect(buttons(tree, '保存外发规则')).toHaveLength(0);
+  expect(buttons(tree, '全部使用本业务规则')).toHaveLength(0);
+  expect(html(tree)).toContain('仅可查看');
+});
+
+it('relabels field egress facts as 外发规则未指定 / 已指定', () => {
+  const definition = realBlueprint(egressDraft());
+  expect(completionFactLabel('field/' + id(21) + '/egress', definition)).toBe('字段「候选人姓名」外发规则未指定');
+  expect(completionFactLabel('field/' + id(21) + '/egress', definition, true)).toBe('字段「候选人姓名」外发规则已指定');
+});
+
+it('sends 前往处理 for a field egress fact to step 3 and scrolls to the egress section', () => {
+  vi.useFakeTimers();
+  const scroll = vi.fn();
+  vi.stubGlobal('document', { getElementById: () => ({ scrollIntoView: scroll }) });
+  const goStep = vi.fn();
+  const readiness: Readiness = { facts: [{ key: 'field/' + id(21) + '/egress', state: 'NeedsConfirmation', detail: 'Classified data requires an explicit egress policy reference', mandatory: true, requirement_state: null }], design_ready: false, test_ready: false, production_ready: false, evidence_origin: 'authoritative' };
+  const tree = render(() => CompleteStep({ ctx: ctxFor(egressDraft(), { readiness, goStep }) }));
+  const page = html(tree);
+  expect(page).toContain('字段「候选人姓名」外发规则未指定');
+  expect(page).toContain('包含敏感信息的字段必须指定外发规则');
+  expect(page).not.toContain('Classified data');
+  buttons(tree, '前往处理')[0].onClick!();
+  vi.advanceTimersByTime(100);
+  expect(goStep).toHaveBeenCalledWith('resources');
+  expect(scroll).toHaveBeenCalled();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });

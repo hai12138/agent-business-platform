@@ -175,6 +175,19 @@ export function requirementRows(blueprint: BusinessBlueprint, facts: Readiness['
   });
 }
 
+const pad = (value: number) => String(value).padStart(2, '0');
+/** ISO-timestamp versions read as a local date and time; any other version keeps its own text. */
+export function displayResourceVersion(version: string): string {
+  const match = version.match(/^v?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))$/);
+  if (match) {
+    const date = new Date(match[1]);
+    if (!Number.isNaN(date.getTime())) {
+      return `版本 ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+  }
+  return version.startsWith('v') ? version : 'v' + version;
+}
+
 export interface RequirementCreateLink { href: string; label: string }
 /** Best existing destination for missing resources; kinds without a management page get no link. */
 export const REQUIREMENT_CREATE_LINKS: Partial<Record<ResourceKind, RequirementCreateLink>> = {

@@ -1,4 +1,5 @@
 import type { RecordModel } from './contracts';
+import {readinessDetailText} from './readiness-text';
 import { platform, type PlatformService } from './service';
 import { BusinessWorkspaceService } from './business-workspace';
 export class DashboardService {
@@ -20,7 +21,7 @@ export class DashboardService {
     const needs=requirements.filter(row=>row.status!=='Confirmed');
     for(const {record,facts} of businessFacts.filter(row=>row.record.status==='Draft'&&row.record.fields.owner_id===actorId)){
       const fact=facts.find(item=>item.state==='Needs Confirmation'||item.state==='Missing Dependency');
-      if(fact)todo.push({id:'design-'+record.id,name:'确认 '+record.name+' '+fact.label,description:fact.detail,path:'/businesses/'+record.id+'/designer',status:fact.state});
+      if(fact)todo.push({id:'design-'+record.id,name:'确认 '+record.name+' '+fact.label,description:readinessDetailText(fact.label,fact.detail),path:'/businesses/'+record.id+'/designer',status:fact.state});
     }
     for(const need of needs.filter(row=>businesses.some(business=>business.id===row.fields.business&&business.fields.owner_id===actorId)))todo.push({id:need.id,name:'补充 '+need.name,description:need.description,path:'/resources/requirements/'+need.id,status:need.status});
     for(const agent of agents.filter(row=>row.status==='Draft'&&row.fields.owner_id===actorId))todo.push({id:'test-'+agent.id,name:'确认 '+agent.name+' 测试',description:'当前草稿尚未形成已发布版本',path:'/agents/'+agent.id+'/builder',status:agent.status});

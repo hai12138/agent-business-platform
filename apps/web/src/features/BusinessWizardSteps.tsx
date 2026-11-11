@@ -11,10 +11,13 @@ import { Link } from '../ui/router';
 import { BlueprintProjection } from './BusinessAgentShared';
 import { CapabilityAuthoringController } from './business-capability-authoring-controller';
 import { canonicalCapabilityValue } from '../data/business-capability-authoring';
+import { readinessDetail } from '../data/readiness-text';
+import { EGRESS_SECTION_ID } from '../data/business-wizard-egress';
+import { EgressSection } from './BusinessWizardEgress';
 import { deriveCapabilitySuggestions, capabilityRowSummary } from './business-wizard-capabilities';
 import {
   REQUIREMENT_CREATE_LINKS, adoptAllPlan, completionGroups, completionTarget, pendingBlockerText,
-  requirementRows, runAdoptAll, summarizeBlueprintChange, type ChangeSection, type RequirementRow,
+  displayResourceVersion, requirementRows, runAdoptAll, summarizeBlueprintChange, type ChangeSection, type RequirementRow,
 } from '../data/business-wizard';
 import type { WizardStepId } from '../data/business-wizard';
 import type { useAnalystInterview } from './useAnalystInterview';
@@ -47,7 +50,7 @@ const stateLabel = (state: string) => STATE_LABELS[state] ?? state;
 function errorText(reason: unknown) { return adminError(reason instanceof Error ? reason.message : String(reason)); }
 
 /** Readable label for a readiness fact key, resolved against the current blueprint. */
-export function completionFactLabel(key: string, definition: BusinessBlueprint): string {
+export function completionFactLabel(key: string, definition: BusinessBlueprint, ready = false): string {
   const requirement = key.match(/^requirement\/(.+)$/);
   if (requirement) {
     const need = definition.requirements.find(item => item.id === requirement[1]);
@@ -71,7 +74,7 @@ export function completionFactLabel(key: string, definition: BusinessBlueprint):
   const field = key.match(/^field\/(.+)\/(.+)$/);
   if (field) {
     const item = definition.fields.find(entry => entry.id === field[1]);
-    return '字段「' + (item?.name ?? field[1].slice(0, 8)) + '」' + (field[2] === 'egress' ? '出域策略' : field[2]);
+    return '字段「' + (item?.name ?? field[1].slice(0, 8)) + '」' + (field[2] === 'egress' ? (ready ? '外发规则已指定' : '外发规则未指定') : field[2]);
   }
   const known: Record<string, string> = {
     workflow: '流程完整性', 'workflow/executable': '流程可执行', data_schema: '数据字段',
@@ -260,7 +263,7 @@ export function ResourcesStep({ ctx }: { ctx: WizardContext }) {
 
   const adoptableCount = adoptAllPlan(rows, resolutions).length;
 
-  if (!rows.length) return <Card title="角色和资源"><Empty title="暂无资源需求" description="流程确认后，角色、资料与能力需求会列在这里。" /></Card>;
+  if (!rows.length) return <div className="stack"><Card title="角色和资源"><Empty title="暂无资源需求" description="流程确认后，角色、资料与能力需求会列在这里。" /></Card><EgressSection ctx={ctx} /></div>;
 
   return <div className="stack">
     <Card title="角色和资源" actions={<Button variant="secondary" disabled={readOnly || adopting || !conversation || adoptableCount === 0} busy={adopting} onClick={() => void adoptAll()}>全部采用推荐（{adoptableCount}）</Button>}>
@@ -282,7 +285,7 @@ export function ResourcesStep({ ctx }: { ctx: WizardContext }) {
           const result = results[row.id];
           if (result?.ok) return <span className="muted">已采用 {result.ok}</span>;
           if (result?.error) return <span className="business-wizard-error">{result.error}</span>;
-          if (row.bound) return <span className="muted">{nameOf(row)}{row.boundVersion ? ' · v' + row.boundVersion : ''}</span>;
+          if (row.bound) return <span className="muted">{nameOf(row)}{row.boundVersion ? ' · ' + displayResourceVersion(row.boundVersion) : ''}</span>;
           return null;
         } },
         { key: 'action', title: '操作', render: row => {
@@ -299,7 +302,7 @@ export function ResourcesStep({ ctx }: { ctx: WizardContext }) {
             return <span className="actions">
               <Select aria-label={row.description + '候选资源'} value={selected[row.id] ?? ''} onChange={event => setSelected(prev => ({ ...prev, [row.id]: event.target.value }))}>
                 <option value="">选择资源</option>
-                {resolution.candidates.map(item => <option key={item.id} value={item.id}>{item.name} · v{item.version}</option>)}
+                {resolution.candidates.map(item => <option key={item.id} value={item.id}>{item.name} · {displayResourceVersion(item.version)}</option>)}
               </Select>
               <Button variant="secondary" disabled={readOnly || !selected[row.id] || busyId === row.id} busy={busyId === row.id} onClick={() => { const resource = adoptResource(row); if (resource) void doBind(row, resource); }}>采用</Button>
             </span>;
@@ -310,6 +313,7 @@ export function ResourcesStep({ ctx }: { ctx: WizardContext }) {
       ]} />
       {resolutions[kinds[0] ?? '']?.error && <Alert tone="amber">部分资源目录读取失败，可逐项「重新检查」。</Alert>}
     </Card>
+    <EgressSection ctx={ctx} />
   </div>;
 }
 
@@ -462,6 +466,12 @@ export function CompleteStep({ ctx }: { ctx: WizardContext }) {
   const groups = completionGroups(readiness);
   const blocker = pendingBlockerText(groups);
   const testReady = readiness?.test_ready === true;
+  const handleGoTo = (key: string) => {
+    goStep(completionTarget(key));
+    if (/^field\/.+\/egress$/.test(key) && typeof document !== 'undefined') {
+      setTimeout(() => document.getElementById(EGRESS_SECTION_ID)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 60);
+    }
+  };
 
   const freeze = async () => {
     if (!conversation || readOnly || freezing || !testReady) return;
@@ -496,10 +506,10 @@ export function CompleteStep({ ctx }: { ctx: WizardContext }) {
         {groups.filter(group => group.facts.length).map(group => <div className="business-wizard-group" key={group.id}>
           <h4>{group.label}{group.pending ? '（' + group.pending + ' 项待处理）' : ''}</h4>
           <ul>{group.facts.map(fact => <li key={fact.key}>
-            <span>{completionFactLabel(fact.key, definition)}</span>
+            <span>{completionFactLabel(fact.key, definition, fact.state === 'Confirmed')}</span>
             <Status value={stateLabel(fact.state)} />
-            <span className="muted">{fact.detail}</span>
-            {fact.mandatory && pendingBlockerStates.has(fact.state) && <Button variant="secondary" onClick={() => goStep(completionTarget(fact.key))}>前往处理</Button>}
+            <span className="muted" title={readinessDetail(fact.key, fact.detail).title}>{readinessDetail(fact.key, fact.detail).text}</span>
+            {fact.mandatory && pendingBlockerStates.has(fact.state) && <Button variant="secondary" onClick={() => handleGoTo(fact.key)}>前往处理</Button>}
           </li>)}</ul>
         </div>)}
       </>}
