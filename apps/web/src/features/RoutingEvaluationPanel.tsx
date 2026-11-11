@@ -348,6 +348,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         { key: 'name', title: '能力', render: row => row.name },
         { key: 'passed', title: '通过', render: row => row.passed + ' / ' + row.total },
       ]} />
+      {active.state === 'completed' && !canRepair(active) && active.summary.passed < active.summary.total && <Alert tone="blue" title="一键修复不可用">本次没有通过的用例都属于「当时能力不可用」或「出错」，改写智能体说明解决不了。请先在「未结束的测试流程」中终止卡住的流程，再重新运行自动测试（运行前会先准备对应待办）；之后如仍有识别类失败，这里会出现一键修复。</Alert>}
       {canRepair(active) && <div className="stack">
         <h4>一键修复</h4>
         <p>让业务分析模型根据失败用例改写智能体说明；不会自动应用或发布。</p>

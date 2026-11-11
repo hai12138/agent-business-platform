@@ -77,10 +77,13 @@ afterEach(() => vi.restoreAllMocks());
 
 it('offers 一键修复 only when a repairable failure exists', async () => {
   const { tree } = await mountWith(['passed', 'capability_unavailable']);
-  expect(html(tree)).not.toContain('一键修复');
+  expect(html(tree)).not.toContain('让业务分析模型根据失败用例改写智能体说明');
+  expect(html(tree)).toContain('一键修复不可用');
+  expect(html(tree)).toContain('「当时能力不可用」');
   h.slots = [];
   const repairable = await mountWith(['passed', 'not_recognized']);
-  expect(html(repairable.tree)).toContain('一键修复');
+  expect(html(repairable.tree)).toContain('让业务分析模型根据失败用例改写智能体说明');
+  expect(html(repairable.tree)).not.toContain('一键修复不可用');
 });
 
 it('needs the cost confirmation, then shows old and new instruction side by side with the rationale', async () => {
