@@ -1,3 +1,4 @@
+import { HttpResponseError } from './contracts';
 import type { BusinessVersion, DataField } from './business-modeling-contract';
 import { publicationDeclaration, type PublicationMapping, type PublicationOperation } from './business-test-publication';
 import type { RuntimeActionName, RuntimeValue } from './workflow-runtime-contract';
@@ -29,6 +30,19 @@ const operationOf = (declaration: Declaration): RuntimeActionName | 'start' | nu
 const rolesOf = (declaration: Declaration): string[] =>
   ((declaration as { authorization_requirement?: { any_of_roles?: { resource_id: string }[] } }).authorization_requirement?.any_of_roles ?? []).map(role => role.resource_id);
 export const taskRoles = (task: HumanTask): string[] => task.assignment.scope?.role_ids ?? [];
+
+/** The node role as the backend derives it (runtime/task_service.py `_node_role`): one confirmed ROLE requirement. */
+export function nodeRole(blueprint: BusinessVersion['blueprint'], nodeId: string): string | null {
+  const needs = (blueprint.requirements ?? []).filter(need => need.source_node_id === nodeId && need.kind === 'business_role' && need.confirmed);
+  if (needs.length !== 1) return null;
+  return (blueprint.bindings ?? []).find(binding => binding.requirement_id === needs[0].id)?.reference.resource_id ?? null;
+}
+
+/** Roles the runner needs for a node: scope roles plus the node role; applicants are the runner in TEST. */
+export const requiredNodeRoles = (blueprint: BusinessVersion['blueprint'], task: HumanTask): string[] => {
+  const role = nodeRole(blueprint, task.node_id);
+  return [...new Set([...taskRoles(task), ...(role ? [role] : [])])];
+};
 
 /** Deterministic mapping per capability; ambiguity is left for an explicit pick. */
 export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] {
@@ -86,7 +100,7 @@ export function summarizePlan(version: BusinessVersion, rows: CapabilityPlanRow[
   const tasks = version.blueprint.runtime_definition?.human_tasks ?? [];
   const runnable = rows.filter(rowRunnable);
   const rejects = runnable.filter(row => row.taskAction === 'reject');
-  const roles = [...new Set(tasks.flatMap(taskRoles))];
+  const roles = [...new Set(tasks.flatMap(task => requiredNodeRoles(version.blueprint, task)))];
   return { runnable: runnable.length, main: runnable.length > rejects.length ? 1 : 0, rejectInstances: rejects.length, skipped: rows.length - runnable.length, roles };
 }
 
@@ -168,6 +182,19 @@ export interface PublishAllDeps {
 
 const MAX_STEPS = 40;
 
+export const VERSION_BLOCKED_MESSAGE = '测试版本的依赖当前无法核验（例如字段外发规则不可用），未发起任何测试流程。';
+export const isVersionBlocked = (reason: unknown) =>
+  reason instanceof HttpResponseError && reason.status === 409 && reason.reasonCode === 'authoritative_dependencies_required';
+
+/** A task the engine could not assign stops the run; the reason names the step and the cause. */
+export function interventionReason(errorCode: string | null | undefined, stepName: string): string {
+  const step = '「' + stepName + '」';
+  if (errorCode === 'required_human_unavailable') return step + '指定的处理人当前不可用（未启用、资料不全或没有该步骤所需的业务角色），测试流程无法继续。';
+  if (errorCode === 'no_eligible_human') return step + '没有可处理的人员（无人持有所需业务角色），测试流程无法继续。';
+  if (errorCode === 'assignment_rule_unresolved' || errorCode === 'assignment_rule_not_unique') return step + '的分配规则无法确定处理人，测试流程无法继续。';
+  return step + '需要人工介入，测试流程无法继续。';
+}
+
 /**
  * Sequential, server-driven execution. The next step is always read from the server;
  * rejecting, cancelling or withdrawing is only ever done for a reject capability's own test.
@@ -191,10 +218,11 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
     await deps.publish(candidate);
     set(row, { status: 'published' });
   }
+  let versionBlocked = false;
   async function prepared(row: CapabilityPlanRow): Promise<PublishCandidate | undefined> {
     set(row, { status: 'preparing' });
     try { const candidate = await deps.prepare(row); set(row, { status: 'testing' }); return candidate; }
-    catch (reason) { fail(row, reason); return undefined; }
+    catch (reason) { if (isVersionBlocked(reason)) versionBlocked = true; fail(row, reason); return undefined; }
   }
   const pendingFor = (action: RuntimeActionName | 'start', nodeId: string | null) => {
     for (const row of todo.values()) {
@@ -225,6 +253,17 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
   try { deploymentId = await deps.ensureDeployment(); }
   catch (reason) { for (const row of todo.values()) fail(row, reason); return result; }
 
+  const first = pendingFor('start', null) ?? [...todo.values()].find(row => result[row.capabilityId].status === 'pending');
+  if (first) {
+    try { await deps.prepare(first); }
+    catch (reason) {
+      if (isVersionBlocked(reason)) {
+        for (const row of todo.values()) set(row, { status: 'failed', reason: VERSION_BLOCKED_MESSAGE });
+        return result;
+      }
+    }
+  }
+
   const mainRows = [...todo.values()].filter(row => row.taskAction !== 'reject');
   const rejectRows = [...todo.values()].filter(row => row.taskAction === 'reject');
 
@@ -239,6 +278,7 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
           catch (reason) { fail(startRow, reason); }
         }
       }
+      if (versionBlocked) throw new Error(VERSION_BLOCKED_MESSAGE);
       if (!instanceId) instanceId = (await deps.plainStart(deploymentId, deps.newKey())).instanceId;
     } catch (reason) {
       for (const row of mainRows) if (result[row.capabilityId].status === 'pending') fail(row, reason);
@@ -269,6 +309,7 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
   for (const row of rejectRows) {
     if (result[row.capabilityId].status !== 'pending') continue;
     try {
+      if (versionBlocked) throw new Error(VERSION_BLOCKED_MESSAGE);
       const { instanceId } = await deps.plainStart(deploymentId, deps.newKey());
       let target: TaskView | undefined;
       for (let step = 0; step < MAX_STEPS; step++) {

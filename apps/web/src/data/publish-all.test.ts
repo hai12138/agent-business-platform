@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BusinessVersion } from './business-modeling-contract';
+import { HttpResponseError } from './contracts';
 import {
-  dataRecord, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testValueFor,
+  VERSION_BLOCKED_MESSAGE, nodeRole, requiredNodeRoles, dataRecord, generateTestData, interventionReason, isVersionBlocked, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testValueFor,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView,
 } from './publish-all';
 import type { RuntimeActionName } from './workflow-runtime-contract';
@@ -264,5 +265,118 @@ describe('publish-all orchestration', () => {
     const result = await runPublishAll(server.deps, rows);
     expect(Object.values(result)[0].status).toBe('skipped');
     expect(server.deployment).not.toHaveBeenCalled();
+  });
+});
+
+const blocked = () => new HttpResponseError(409, 'conflict', '服务请求失败（409）', 'authoritative_dependencies_required');
+
+describe('version-level prepare failure', () => {
+  it('stops before any instance is started and fails every row with the version-level reason', async () => {
+    const server = fakeServer();
+    (server.deps.prepare as ReturnType<typeof vi.fn>).mockRejectedValue(blocked());
+    const result = await runPublishAll(server.deps, planCapabilities(version()));
+    expect(statuses(result).every(status => status === 'failed')).toBe(true);
+    expect(Object.values(result).every(state => state.reason === VERSION_BLOCKED_MESSAGE)).toBe(true);
+    expect(server.deps.plainStart).not.toHaveBeenCalled();
+    expect(server.deps.startTest).not.toHaveBeenCalled();
+    expect(server.deps.publish).not.toHaveBeenCalled();
+    expect(server.instances.size).toBe(0);
+  });
+
+  it('recognises only a 409 with the dependency code', () => {
+    expect(isVersionBlocked(blocked())).toBe(true);
+    expect(isVersionBlocked(new HttpResponseError(409, 'conflict', 'x'))).toBe(false);
+    expect(isVersionBlocked(new HttpResponseError(403, 'permission', 'x', 'authoritative_dependencies_required'))).toBe(false);
+    expect(isVersionBlocked(new Error('x'))).toBe(false);
+  });
+
+  it('keeps the per-row behaviour for other prepare failures', async () => {
+    const server = fakeServer();
+    const prepare = server.deps.prepare as ReturnType<typeof vi.fn>;
+    const original = prepare.getMockImplementation() as (row: CapabilityPlanRow) => Promise<unknown>;
+    prepare.mockImplementation(async (row: CapabilityPlanRow) => {
+      if (row.operation === 'start') throw new Error('候选暂时无法生成');
+      return original(row);
+    });
+    const result = await runPublishAll(server.deps, planCapabilities(version({ capabilities: [capabilities()[0], capabilities()[1]] })));
+    expect(server.deps.plainStart).toHaveBeenCalledTimes(1);
+    const states = Object.values(result);
+    expect(states.filter(state => state.status === 'failed').map(state => state.reason)).toContain('候选暂时无法生成');
+    expect(states.some(state => state.status === 'published')).toBe(true);
+  });
+});
+
+describe('tasks the engine could not assign', () => {
+  const reasons: [string | null, string][] = [
+    ['required_human_unavailable', '「提交应聘申请」指定的处理人当前不可用（未启用、资料不全或没有该步骤所需的业务角色），测试流程无法继续。'],
+    ['no_eligible_human', '「提交应聘申请」没有可处理的人员（无人持有所需业务角色），测试流程无法继续。'],
+    ['assignment_rule_unresolved', '「提交应聘申请」的分配规则无法确定处理人，测试流程无法继续。'],
+    ['assignment_rule_not_unique', '「提交应聘申请」的分配规则无法确定处理人，测试流程无法继续。'],
+    ['something_else', '「提交应聘申请」需要人工介入，测试流程无法继续。'],
+    [null, '「提交应聘申请」需要人工介入，测试流程无法继续。'],
+  ];
+  it.each(reasons)('words %s readably', (code, text) => {
+    expect(interventionReason(code, '提交应聘申请')).toBe(text);
+  });
+
+  it('marks the main chain dependent and gives reject rows the same reason', async () => {
+    const server = fakeServer();
+    const reason = interventionReason('required_human_unavailable', '提交应聘申请');
+    (server.deps.openTask as ReturnType<typeof vi.fn>).mockRejectedValue(new Error(reason));
+    const rows = planCapabilities(version());
+    const result = await runPublishAll(server.deps, rows);
+    const byRow = (name: string) => result[byName(rows, name).capabilityId];
+    expect(byRow('办理「提交应聘申请」').status).toBe('dependent');
+    expect(byRow('办理「提交应聘申请」').reason).toBe('依赖的测试流程未完成：' + reason);
+    expect(byRow('办理「简历筛选」·驳回').status).toBe('failed');
+    expect(byRow('办理「简历筛选」·驳回').reason).toBe(reason);
+    expect(Object.values(result).some(state => state.reason === '测试流程已结束，但没有走到此步骤')).toBe(false);
+    expect(Object.values(result).some(state => state.reason?.includes('没有走到「驳回」'))).toBe(false);
+  });
+
+  it('only reports a finished flow when the instance actually finished', async () => {
+    const server = fakeServer();
+    (server.deps.openTask as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    const rows = planCapabilities(version({ capabilities: [capabilities()[0], capabilities()[2]] }));
+    const result = await runPublishAll(server.deps, rows);
+    expect(Object.values(result).some(state => state.reason === '测试流程已结束，但没有走到此步骤')).toBe(true);
+  });
+});
+
+describe('role preflight for applicant nodes', () => {
+  const SUBMIT_ROLE = u(150);
+  const bound = () => version({
+    requirements: [
+      { id: u(160), kind: 'business_role', description: '应聘者', source_node_id: NODES[0].id, origin: 'blueprint_analysis', mandatory: true, confirmed: true },
+      { id: u(161), kind: 'business_role', description: '审核', source_node_id: NODES[1].id, origin: 'blueprint_analysis', mandatory: true, confirmed: true },
+    ],
+    bindings: [
+      { requirement_id: u(160), reference: { resource_id: SUBMIT_ROLE, version: 'v1' }, confirmed_by: u(1), confirmed_at: 'x' },
+      { requirement_id: u(161), reference: { resource_id: ROLE.screen, version: 'v1' }, confirmed_by: u(1), confirmed_at: 'x' },
+    ],
+  });
+
+  it('adds the node role of an applicant submit node to the scope roles of the pool nodes', () => {
+    const summary = summarizePlan(bound(), planCapabilities(bound()));
+    expect(summary.roles.sort()).toEqual([SUBMIT_ROLE, ROLE.screen, ROLE.first, ROLE.second, ROLE.clerk].sort());
+  });
+
+  it('mirrors the backend single-confirmed-requirement rule', () => {
+    const blueprint = bound().blueprint;
+    expect(nodeRole(blueprint, NODES[0].id)).toBe(SUBMIT_ROLE);
+    expect(nodeRole(blueprint, NODES[2].id)).toBeNull();
+    const twice = { ...blueprint, requirements: [...blueprint.requirements, { ...blueprint.requirements[0], id: u(162) }] };
+    expect(nodeRole(twice, NODES[0].id)).toBeNull();
+    const unconfirmed = { ...blueprint, requirements: blueprint.requirements.map(need => ({ ...need, confirmed: false })) };
+    expect(nodeRole(unconfirmed, NODES[0].id)).toBeNull();
+    const unbound = { ...blueprint, bindings: [] };
+    expect(nodeRole(unbound, NODES[0].id)).toBeNull();
+    const task = blueprint.runtime_definition!.human_tasks.find(item => item.node_id === NODES[1].id)!;
+    expect(requiredNodeRoles(blueprint, task)).toEqual([ROLE.screen]);
+  });
+
+  it('does not change the by-role narrowing of ambiguous task capabilities', () => {
+    const rows = planCapabilities(bound());
+    expect(rows.every(row => row.blocked === null)).toBe(true);
   });
 });

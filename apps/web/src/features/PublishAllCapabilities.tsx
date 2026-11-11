@@ -6,7 +6,7 @@ import {
 } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
 import {
-  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
+  ROW_STATUS_TEXT, dataRecord, interventionReason, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView, type TestDatum,
 } from '../data/publish-all';
 import { platform } from '../data/service';
@@ -43,6 +43,7 @@ export interface PublishAllContext {
 export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: string, state: RowState) => void): PublishAllDeps {
   const { version, ownerId, client } = context, wait = context.wait ?? 1000;
   const candidates = new Map<string, BusinessTestCandidate>();
+  const stepName = (nodeId: string) => version.blueprint.workflow?.nodes.find(node => node.id === nodeId)?.name ?? nodeId;
   const repository = runtimeClient.repository;
   const values = dataRecord(context.data);
   const pick = (ids: readonly string[]) => Object.fromEntries(ids.filter(id => id in values).map(id => [id, values[id]])) as Record<string, RuntimeValue>;
@@ -122,10 +123,12 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
         const detail = await runtimeClient.detail(instanceId);
         const open = detail.tasks.find(task => OPEN.has(task.state) && !task.pending_command_id);
         if (open) return view(open.id, open.revision);
+        const stuck = detail.tasks.find(task => task.state === 'intervention_required');
+        if (stuck) throw new Error(interventionReason(stuck.error_code, stepName(stuck.node_id)));
         if (detail.summary.workflow_state === 'completed' || detail.summary.workflow_state === 'cancelled') return undefined;
         await sleep(wait);
       }
-      return undefined;
+      throw new Error('测试流程在等待时间内没有产生下一个待办，请到运行时核对。');
     },
   };
 }

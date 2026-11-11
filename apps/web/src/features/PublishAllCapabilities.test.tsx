@@ -145,3 +145,23 @@ it('reports readable errors without raw codes', () => {
   expect(publishError(new Error('测试流程没有走到「驳回」所在的步骤。'))).toBe('测试流程没有走到「驳回」所在的步骤。');
   expect(publishError('x')).toContain('结果待核实');
 });
+
+const detail = (tasks: unknown[], state = 'running') => ({ summary: { workflow_state: state }, tasks }) as never;
+
+it('stops with a readable reason at an unassignable task and does not wait for it', async () => {
+  const deps = buildPublishAllDeps({ version: version(), ownerId: ME, client: new BusinessTestPublicationClient(platform.http), data: [], wait: 0 }, () => undefined);
+  const read = vi.spyOn(runtimeClient, 'detail').mockResolvedValue(detail([{ id: u(5), node_id: 'n1', state: 'intervention_required', error_code: 'required_human_unavailable', pending_command_id: null, revision: 1 }]));
+  await expect(deps.openTask(u(7))).rejects.toThrow(/指定的处理人当前不可用/);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('ends only for completed or cancelled instances and otherwise reports the missing task', async () => {
+  const deps = buildPublishAllDeps({ version: version(), ownerId: ME, client: new BusinessTestPublicationClient(platform.http), data: [], wait: 0 }, () => undefined);
+  const read = vi.spyOn(runtimeClient, 'detail');
+  read.mockResolvedValue(detail([], 'completed'));
+  await expect(deps.openTask(u(7))).resolves.toBeUndefined();
+  read.mockResolvedValue(detail([], 'cancelled'));
+  await expect(deps.openTask(u(7))).resolves.toBeUndefined();
+  read.mockResolvedValue(detail([], 'running'));
+  await expect(deps.openTask(u(7))).rejects.toThrow(/没有产生下一个待办/);
+});
