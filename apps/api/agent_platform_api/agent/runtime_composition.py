@@ -14,6 +14,9 @@ from agent_platform_api.persistence.agent_availability_repository import (
 from agent_platform_api.persistence.agent_invocation_repository import (
     PostgresAgentInvocationRepository,
 )
+from agent_platform_api.persistence.agent_routing_evaluation_repository import (
+    PostgresAgentRoutingEvaluationRepository,
+)
 from agent_platform_api.persistence.agent_runtime_action_test_repository import (
     PostgresAgentRuntimeActionTestRepository,
 )
@@ -42,6 +45,7 @@ from .model_policy import AgentTestModelPolicies
 from .operations import ConversationOperationRecovery
 from .router import AgentRouter, IntentClassification
 from .routing import ConversationRouting
+from .routing_evaluation import AgentRoutingEvaluations
 from .runtime_action_test_admission import AgentRuntimeActionTestAdmission
 from .runtime_evidence import AgentRuntimeTesting
 from .runtime_interaction import ConversationInteractionService
@@ -61,6 +65,7 @@ class AgentRuntimeServices:
     confirmations: ConversationActions
     execution: ConversationActionExecution
     testing: AgentRuntimeTesting
+    routing_evaluations: AgentRoutingEvaluations
     operations: ConversationOperationRecovery
 
 
@@ -138,6 +143,13 @@ def build_agent_runtime_services(
     testing = AgentRuntimeTesting(
         evidence_repository, entry, publications.publications, model_policies, knowledge=knowledge
     )
+    routing_evaluations = AgentRoutingEvaluations(
+        PostgresAgentRoutingEvaluationRepository(dsn),
+        entry,
+        publications.publications,
+        model_policies,
+        knowledge=knowledge,
+    )
     execution = ConversationActionExecution(
         PostgresActionExecutionRepository(dsn),
         confirmations,
@@ -170,6 +182,7 @@ def build_agent_runtime_services(
         confirmations=confirmations,
         execution=execution,
         testing=testing,
+        routing_evaluations=routing_evaluations,
         operations=ConversationOperationRecovery(
             PostgresConversationOperationsRepository(dsn), confirmations, execution, invocations
         ),

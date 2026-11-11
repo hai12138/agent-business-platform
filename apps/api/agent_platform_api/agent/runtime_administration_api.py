@@ -21,6 +21,12 @@ from .my_work import (
     AgentMyWorkService,
     AgentTaskPage,
 )
+from .routing_evaluation_domain import (
+    AgentRoutingEvaluationListItem,
+    AgentRoutingEvaluationReadback,
+    AgentRoutingEvaluationRequest,
+    AgentRoutingEvaluationRun,
+)
 from .runtime_composition import AgentRuntimeServices
 from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
 from .runtime_test_readback import AgentRuntimeTestReadback, AgentRuntimeTestReadbackService
@@ -81,6 +87,42 @@ def read_test(identifier: UUID, services: Services, actor: Actor) -> AgentRuntim
     return AgentRuntimeTestReadbackService(
         services.testing, services.turns, services.invocations
     ).read(identifier, subject=actor, trace_id=uuid4())
+
+
+@router.post(
+    "/v1/agent-runtime-configurations/{identifier}/routing-evaluations",
+    response_model=AgentRoutingEvaluationRun,
+    status_code=202,
+)
+def request_routing_evaluation(
+    identifier: UUID, body: AgentRoutingEvaluationRequest, services: Services, actor: Actor
+) -> AgentRoutingEvaluationRun:
+    return services.routing_evaluations.request(
+        identifier, body, subject=actor, trace_id=uuid4()
+    )
+
+
+@router.get(
+    "/v1/agent-runtime-configurations/{identifier}/routing-evaluations",
+    response_model=tuple[AgentRoutingEvaluationListItem, ...],
+)
+def list_routing_evaluations(
+    identifier: UUID, services: Services, actor: Actor,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[AgentRoutingEvaluationListItem, ...]:
+    return services.routing_evaluations.list(
+        identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
+    )
+
+
+@router.get(
+    "/v1/routing-evaluations/{identifier}", response_model=AgentRoutingEvaluationReadback
+)
+def read_routing_evaluation(
+    identifier: UUID, services: Services, actor: Actor
+) -> AgentRoutingEvaluationReadback:
+    return services.routing_evaluations.read(identifier, subject=actor, trace_id=uuid4())
 
 
 @router.get(

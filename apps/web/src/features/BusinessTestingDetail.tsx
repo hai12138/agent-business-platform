@@ -11,6 +11,7 @@ import { Alert, Button, Card, ErrorState, Field, PageHeader, Select, Skeleton, S
 import { Link } from '../ui/router';
 import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
 import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
+import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 
 const formatTime = (value: string | null) => { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString(); };
 
@@ -76,5 +77,9 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
           <Field label="智能体版本"><Select aria-label="对话测试的智能体" value={chosen.agentId} onChange={event => setSelected(event.target.value)}>{state.agents.filter(agent => agent.latestVersion).map(agent => <option key={agent.agentId} value={agent.agentId}>{agent.name} · 修订 {agent.latestVersion!.revision}</option>)}</Select></Field>
           <RealAgentRuntimeTest key={chosen.agentId + ':' + chosen.latestVersion.id} agentId={chosen.agentId} version={chosen.latestVersion.id} embedded />
         </> : <Alert tone="blue">先生成并冻结智能体，再在这里做对话测试。</Alert>}
+      </Card>
+
+      <Card title="自动测试">
+        {chosen?.latestVersion ? <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} /> : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
       </Card></div></>;
 }

@@ -1,0 +1,95 @@
+import { expect, it } from 'vitest';
+import type { FrozenAgentVersion } from './agent-assembly';
+import type { AgentTestConfiguration } from './agent-runtime-test';
+import type { CapabilityResultRow } from './business-testing';
+import { DataError } from './contracts';
+import {
+  RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, seedCapabilities, seedCases,
+} from './routing-evaluation';
+
+const u = (n: number) => 'a7700000-0000-4000-8000-' + String(n).padStart(12, '0');
+const digest = 'ab'.repeat(32);
+const cap = (n: number) => ({ publication_id: u(n), candidate_id: u(n), digest, business_id: u(1), business_version_id: u(2), business_hash: digest, capability_id: u(100 + n), capability_version: '1' });
+const version = { id: u(3), agent_id: u(4), revision: 1, capabilities: [cap(10), cap(11), cap(12)], configuration: { publication_ids: [u(10), u(11), u(12)] } } as unknown as FrozenAgentVersion;
+const configuration = { id: u(5), revision: 2, digest, version, channels: ['web'] } as unknown as AgentTestConfiguration;
+const rows: CapabilityResultRow[] = [
+  { capabilityId: u(110), name: '发起招聘', kind: 'Action', published: true, enabled: true, testId: null, publishedAt: null, operation: 'start' },
+  { capabilityId: u(111), name: '查询招聘进度', kind: 'Query', published: true, enabled: true, testId: null, publishedAt: null, operation: null },
+  { capabilityId: u(112), name: '初试面试', kind: 'Action', published: true, enabled: true, testId: null, publishedAt: null, operation: 'approve' },
+];
+const run = (cases: unknown[] = [{ utterance: 'a', expected_publication_id: u(10) }]) => ({ id: u(50), configuration_id: u(5), channel: 'web', created_at: '2026-11-11T00:00:00Z', cases });
+const summary = (over: Record<string, unknown> = {}) => ({ total: 1, passed: 0, failed: 0, error: 0, pending: 1, by_capability: [], negatives: { total: 0, passed: 0 }, ...over });
+
+it('seeds positive cases per capability kind plus negatives with distinct utterances', () => {
+  const capabilities = seedCapabilities(version, rows);
+  expect(capabilities.map(item => item.name)).toEqual(['发起招聘', '查询招聘进度', '初试面试']);
+  const cases = seedCases('招聘', capabilities);
+  expect(cases).toEqual([
+    { utterance: '我要发起招聘', expectedPublicationId: u(10) },
+    { utterance: '帮我新建一个招聘', expectedPublicationId: u(10) },
+    { utterance: '查一下招聘的进度', expectedPublicationId: u(11) },
+    { utterance: '初试面试', expectedPublicationId: u(12) },
+    { utterance: '今天天气怎么样', expectedPublicationId: null },
+    { utterance: '帮我写一首诗', expectedPublicationId: null },
+  ]);
+  expect(new Set(cases.map(item => item.utterance)).size).toBe(cases.length);
+});
+
+it('posts the exact configuration revision and trimmed cases, then validates the returned run', async () => {
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  const client = new RoutingEvaluationClient({ request: async (path, method, body) => { calls.push({ path, method, body }); return run([{ utterance: '查进度', expected_publication_id: u(10) }, { utterance: '天气', expected_publication_id: null }]); } });
+  const created = await client.request(configuration, 'web', [{ utterance: ' 查进度 ', expectedPublicationId: u(10) }, { utterance: '天气', expectedPublicationId: null }], 'routing-eval:k1');
+  expect(created.id).toBe(u(50));
+  expect(calls).toEqual([{ path: '/agent-runtime-configurations/' + u(5) + '/routing-evaluations', method: 'POST', body: { expected_configuration_revision: 2, channel: 'web', idempotency_key: 'routing-eval:k1', cases: [{ utterance: '查进度', expected_publication_id: u(10) }, { utterance: '天气', expected_publication_id: null }] } }]);
+});
+
+it.each([
+  ['empty', []],
+  ['duplicate', [{ utterance: 'a', expectedPublicationId: u(10) }, { utterance: ' a ', expectedPublicationId: null }]],
+  ['no positive', [{ utterance: 'a', expectedPublicationId: null }]],
+  ['foreign capability', [{ utterance: 'a', expectedPublicationId: u(99) }]],
+  ['blank', [{ utterance: '  ', expectedPublicationId: u(10) }]],
+  ['too long', [{ utterance: 'x'.repeat(2001), expectedPublicationId: u(10) }]],
+  ['too many', Array.from({ length: 51 }, (_, index) => ({ utterance: 'u' + index, expectedPublicationId: u(10) }))],
+])('refuses to send %s cases', async (_name, cases) => {
+  let sent = 0;
+  const client = new RoutingEvaluationClient({ request: async () => { sent++; return run(); } });
+  await expect(client.request(configuration, 'web', cases, 'k')).rejects.toBeInstanceOf(DataError);
+  expect(sent).toBe(0);
+});
+
+it('rejects a run for another configuration and a malformed channel key', async () => {
+  const other = new RoutingEvaluationClient({ request: async () => ({ ...run(), configuration_id: u(6) }) });
+  await expect(other.request(configuration, 'web', [{ utterance: 'a', expectedPublicationId: u(10) }], 'k')).rejects.toBeInstanceOf(DataError);
+  const client = new RoutingEvaluationClient({ request: async () => run() });
+  await expect(client.request(configuration, 'web', [{ utterance: 'a', expectedPublicationId: u(10) }], 'bad key')).rejects.toBeInstanceOf(DataError);
+  await expect(client.request(configuration, 'h5', [{ utterance: 'a', expectedPublicationId: u(10) }], 'k')).rejects.toBeInstanceOf(DataError);
+});
+
+it('reads a readback and checks results against the run and summary', async () => {
+  const body = { run: run([{ utterance: 'a', expected_publication_id: u(10) }, { utterance: 'b', expected_publication_id: null }]), state: 'running',
+    results: [{ case_index: 0, verdict: 'passed', outcome: 'single_match', selected_publication_ids: [u(10)], error_code: null }],
+    summary: summary({ total: 2, passed: 1, pending: 1, by_capability: [{ publication_id: u(10), total: 1, passed: 1 }], negatives: { total: 1, passed: 0 } }) };
+  const client = new RoutingEvaluationClient({ request: async () => body });
+  const readback = await client.read(u(50));
+  expect(readback.state).toBe('running');
+  expect(readback.results[0]).toMatchObject({ caseIndex: 0, verdict: 'passed', selectedPublicationIds: [u(10)] });
+  expect(passRate(readback.summary)).toBe(100);
+  for (const broken of [
+    { ...body, results: [{ ...body.results[0], case_index: 5 }] },
+    { ...body, results: [{ ...body.results[0], verdict: 'error' }] },
+    { ...body, summary: { ...body.summary, pending: 0 } },
+    { ...body, state: 'done' },
+    { ...body, run: { ...body.run, id: u(51) } },
+  ]) await expect(new RoutingEvaluationClient({ request: async () => broken }).read(u(50))).rejects.toBeInstanceOf(DataError);
+});
+
+it('lists runs of this configuration only and maps error codes to Chinese', async () => {
+  const items = [{ run: run(), summary: summary(), state: 'pending' }];
+  expect(await new RoutingEvaluationClient({ request: async () => items }).list(configuration)).toHaveLength(1);
+  await expect(new RoutingEvaluationClient({ request: async () => [{ ...items[0], run: { ...run(), configuration_id: u(9) } }] }).list(configuration)).rejects.toBeInstanceOf(DataError);
+  expect(evaluationErrorText('routing_failed')).toBe('识别过程出错');
+  expect(evaluationErrorText('whatever_unknown')).toBe('识别过程出错');
+  expect(evaluationRequestError(new Error('routing_evaluation_duplicate_utterance'))).toBe('用例话术不能重复');
+  expect(evaluationRequestError(new Error('boom'))).toBe('自动测试未能提交，请稍后重试');
+});

@@ -313,6 +313,10 @@
     {
       "path": "migrations/platform/0082_admission_guard_shared_credentials.up.sql",
       "sha256": "493361530ec963469f2b60f732a2901d7651e97b009079e642655f926d313f6c"
+    },
+    {
+      "path": "migrations/platform/0083_agent_routing_evaluation.up.sql",
+      "sha256": "126da2ea0c5b4d77e33cfb69cc921e610258b4a2ce7111803b7a057f3ba3c376"
     }
   ]
 }

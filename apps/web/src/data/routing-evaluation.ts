@@ -1,0 +1,156 @@
+import { platformId } from './access';
+import { DataError } from './contracts';
+import type { AssembledCapability } from './agent-assembly';
+import type { CapabilityResultRow } from './business-testing';
+import type { AgentTestConfiguration } from './agent-runtime-test';
+
+interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
+
+export const MAX_EVALUATION_CASES = 50;
+export type EvaluationVerdict = 'passed' | 'failed' | 'error';
+export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
+export type EvaluationState = 'pending' | 'running' | 'completed';
+export interface EvaluationCase { utterance: string; expectedPublicationId: string | null }
+export interface EvaluationResult {
+  caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; errorCode: string | null;
+}
+export interface EvaluationSummary {
+  total: number; passed: number; failed: number; error: number; pending: number;
+  byCapability: { publicationId: string; total: number; passed: number }[]; negatives: { total: number; passed: number };
+}
+export interface EvaluationRun { id: string; configurationId: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string }
+export interface EvaluationReadback { run: EvaluationRun; results: EvaluationResult[]; summary: EvaluationSummary; state: EvaluationState }
+export interface EvaluationListItem { run: EvaluationRun; summary: EvaluationSummary; state: EvaluationState }
+
+const invalid = () => new DataError('validation', '路由测试返回的数据无效');
+const object = (value: unknown): Record<string, unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
+  return value as Record<string, unknown>;
+};
+const count = (value: unknown) => { if (!Number.isSafeInteger(value) || Number(value) < 0) throw invalid(); return Number(value); };
+const states: EvaluationState[] = ['pending', 'running', 'completed'];
+const verdicts: EvaluationVerdict[] = ['passed', 'failed', 'error'];
+const outcomes: EvaluationOutcome[] = ['single_match', 'ambiguous', 'no_match', 'clarification_required'];
+
+export function decodeRun(value: unknown): EvaluationRun {
+  const row = object(value);
+  if (!Array.isArray(row.cases) || !row.cases.length || row.cases.length > MAX_EVALUATION_CASES || (row.channel !== 'web' && row.channel !== 'h5') || typeof row.created_at !== 'string') throw invalid();
+  return {
+    id: platformId(row.id), configurationId: platformId(row.configuration_id), channel: row.channel, createdAt: row.created_at,
+    cases: row.cases.map(item => {
+      const entry = object(item);
+      if (typeof entry.utterance !== 'string' || !entry.utterance.trim()) throw invalid();
+      return { utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id) };
+    }),
+  };
+}
+
+export function decodeSummary(value: unknown, run: EvaluationRun): EvaluationSummary {
+  const row = object(value), negatives = object(row.negatives);
+  if (!Array.isArray(row.by_capability)) throw invalid();
+  const summary: EvaluationSummary = {
+    total: count(row.total), passed: count(row.passed), failed: count(row.failed), error: count(row.error), pending: count(row.pending),
+    byCapability: row.by_capability.map(item => { const entry = object(item); return { publicationId: platformId(entry.publication_id), total: count(entry.total), passed: count(entry.passed) }; }),
+    negatives: { total: count(negatives.total), passed: count(negatives.passed) },
+  };
+  if (summary.total !== run.cases.length || summary.passed + summary.failed + summary.error + summary.pending !== summary.total) throw invalid();
+  return summary;
+}
+
+function decodeResult(value: unknown, run: EvaluationRun): EvaluationResult {
+  const row = object(value);
+  const index = count(row.case_index);
+  if (index >= run.cases.length || !verdicts.includes(row.verdict as EvaluationVerdict) || !Array.isArray(row.selected_publication_ids)) throw invalid();
+  if (row.outcome !== null && !outcomes.includes(row.outcome as EvaluationOutcome)) throw invalid();
+  if ((row.verdict === 'error') !== (typeof row.error_code === 'string')) throw invalid();
+  return {
+    caseIndex: index, verdict: row.verdict as EvaluationVerdict, outcome: row.outcome as EvaluationOutcome | null,
+    selectedPublicationIds: row.selected_publication_ids.map(platformId), errorCode: typeof row.error_code === 'string' ? row.error_code : null,
+  };
+}
+
+function decodeState(value: unknown): EvaluationState {
+  if (!states.includes(value as EvaluationState)) throw invalid();
+  return value as EvaluationState;
+}
+
+export class RoutingEvaluationClient {
+  constructor(private readonly transport: Transport) {}
+  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string): Promise<EvaluationRun> {
+    const allowed = new Set(configuration.version.configuration.publication_ids);
+    const texts = cases.map(item => item.utterance.trim());
+    if (!configuration.channels.includes(channel) || !cases.length || cases.length > MAX_EVALUATION_CASES || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
+      texts.some(text => !text || text.length > 2000) || new Set(texts).size !== texts.length ||
+      cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) || cases.every(item => item.expectedPublicationId === null)) throw invalid();
+    const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
+      expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
+      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId })),
+    }));
+    if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
+    return run;
+  }
+  async read(id: string): Promise<EvaluationReadback> {
+    const row = object(await this.transport.request('/routing-evaluations/' + platformId(id)));
+    const run = decodeRun(row.run);
+    if (run.id !== id || !Array.isArray(row.results)) throw invalid();
+    const results = row.results.map(item => decodeResult(item, run));
+    if (new Set(results.map(item => item.caseIndex)).size !== results.length) throw invalid();
+    const summary = decodeSummary(row.summary, run);
+    if (summary.pending !== run.cases.length - results.length) throw invalid();
+    return { run, results, summary, state: decodeState(row.state) };
+  }
+  async list(configuration: AgentTestConfiguration, limit = 10): Promise<EvaluationListItem[]> {
+    const rows = await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations?limit=' + limit + '&offset=0');
+    if (!Array.isArray(rows)) throw invalid();
+    return rows.map(item => {
+      const row = object(item), run = decodeRun(row.run);
+      if (run.configurationId !== configuration.id) throw invalid();
+      return { run, summary: decodeSummary(row.summary, run), state: decodeState(row.state) };
+    });
+  }
+}
+
+export interface SeedCapability { publicationId: string; name: string; kind: 'Query' | 'Action'; operation: string | null }
+
+export function seedCapabilities(version: { capabilities: readonly AssembledCapability[] }, rows: readonly CapabilityResultRow[]): SeedCapability[] {
+  return version.capabilities.flatMap(capability => {
+    const row = rows.find(item => item.capabilityId === capability.capability_id);
+    return row ? [{ publicationId: capability.publication_id, name: row.name, kind: row.kind, operation: row.operation }] : [];
+  });
+}
+
+export const NEGATIVE_UTTERANCES = ['今天天气怎么样', '帮我写一首诗'];
+
+export function seedCases(businessName: string, capabilities: readonly SeedCapability[]): EvaluationCase[] {
+  const cases: EvaluationCase[] = [];
+  const add = (utterance: string, expectedPublicationId: string | null) => {
+    if (!cases.some(item => item.utterance === utterance)) cases.push({ utterance, expectedPublicationId });
+  };
+  for (const capability of capabilities) {
+    if (capability.kind === 'Query') add('查一下' + businessName + '的进度', capability.publicationId);
+    else if (capability.operation === 'start') { add('我要发起' + businessName, capability.publicationId); add('帮我新建一个' + businessName, capability.publicationId); }
+    else add(capability.name, capability.publicationId);
+  }
+  NEGATIVE_UTTERANCES.forEach(text => add(text, null));
+  return cases.slice(0, MAX_EVALUATION_CASES);
+}
+
+export const passRate = (summary: EvaluationSummary) => summary.total - summary.pending ? Math.round(summary.passed * 100 / (summary.total - summary.pending)) : 0;
+
+const ERROR_TEXT: Record<string, string> = {
+  routing_evaluation_duplicate_utterance: '用例话术不能重复',
+  routing_evaluation_positive_case_required: '至少需要一条应匹配某个能力的用例',
+  routing_evaluation_expected_capability_invalid: '预期能力不属于这个智能体版本',
+  routing_evaluation_source_mismatch: '智能体或能力来源已变化，请刷新后重新运行',
+  routing_evaluation_idempotency_conflict: '这次测试请求与之前重复但内容不同，请重新发起',
+  routing_evaluation_not_found: '没有找到这次测试',
+  agent_runtime_revision_conflict: '测试入口已被修改，请刷新后重新运行',
+  routing_failed: '识别过程出错',
+  agent_intent_provider_unavailable: '模型暂时不可用',
+};
+export const evaluationErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? '识别过程出错') : '';
+export const evaluationRequestError = (reason: unknown) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  const code = Object.keys(ERROR_TEXT).find(key => message.includes(key));
+  return code ? ERROR_TEXT[code] : '自动测试未能提交，请稍后重试';
+};

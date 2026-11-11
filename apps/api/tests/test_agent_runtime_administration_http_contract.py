@@ -17,6 +17,9 @@ def test_runtime_administration_routes_fail_closed_without_composition(
     base = f"/v1/agent-runtime-configurations/{identifier}"
     for method, url, body in (
         ("POST", base + "/tests", {}),
+        ("POST", base + "/routing-evaluations", {}),
+        ("GET", base + "/routing-evaluations", None),
+        ("GET", "/v1/routing-evaluations/" + identifier, None),
         ("GET", base + "/availability", None),
         ("POST", base + "/deploy", {}),
         ("POST", base + "/disable", {}),
