@@ -23,6 +23,12 @@ ROUTING_CASE_TIMEOUT_SECONDS = 120
 ROUTING_CASE_MAX_INPUT_BYTES = 131072
 ROUTING_CASE_MAX_OUTPUT_BYTES = 65536
 ROUTING_CASE_MAX_TOKENS = 4096
+# CR-PLATFORM-SIMPLIFY-001 5f-2: one bounded TEST agent-instruction repair (business_modeling).
+INSTRUCTION_REPAIR_EXECUTION_PROFILE = "agent-instruction-repair/1"
+INSTRUCTION_REPAIR_TIMEOUT_SECONDS = 120
+INSTRUCTION_REPAIR_MAX_INPUT_BYTES = 131072
+INSTRUCTION_REPAIR_MAX_OUTPUT_BYTES = 65536
+INSTRUCTION_REPAIR_MAX_TOKENS = 4096
 
 
 class ProviderBoundaryError(Exception):
@@ -256,6 +262,7 @@ class ProviderOperatorConfiguration(Definition):
             "business-analyst-max/1",
             "agent-intent-classification/1",
             "routing-case-generation/1",
+            "agent-instruction-repair/1",
         ]
         | None
     ) = Field(default=None, exclude_if=lambda value: value is None)
@@ -267,7 +274,11 @@ class ProviderOperatorConfiguration(Definition):
     max_output_bytes: int = Field(gt=0, le=1048576, strict=True)
     timeout_seconds: int = Field(gt=0, le=600, strict=True)
     allowed_context: Literal[
-        "agent-context/1", "analyst-context/1", "embedding-probe/1", "routing-case-context/1"
+        "agent-context/1",
+        "analyst-context/1",
+        "embedding-probe/1",
+        "routing-case-context/1",
+        "instruction-repair-context/1",
     ]
 
     @model_validator(mode="after")
@@ -304,6 +315,20 @@ class ProviderOperatorConfiguration(Definition):
                 or chat.max_tokens > ROUTING_CASE_MAX_TOKENS
             ):
                 raise ValueError("routing_case_execution_profile_invalid")
+        elif self.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE:
+            if (
+                self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
+                or self.evidence.pool != "platform_ai"
+                or self.evidence.task != "business_modeling"
+                or self.allowed_context != "instruction-repair-context/1"
+                or self.timeout_seconds > INSTRUCTION_REPAIR_TIMEOUT_SECONDS
+                or self.max_input_bytes != INSTRUCTION_REPAIR_MAX_INPUT_BYTES
+                or self.max_output_bytes != INSTRUCTION_REPAIR_MAX_OUTPUT_BYTES
+                or chat is None
+                or chat.max_tokens is None
+                or chat.max_tokens > INSTRUCTION_REPAIR_MAX_TOKENS
+            ):
+                raise ValueError("instruction_repair_execution_profile_invalid")
         elif (
             self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
             or self.evidence.pool != "platform_ai"
@@ -377,6 +402,8 @@ class ProviderOperatorConfiguration(Definition):
             expected = "embedding-probe/1"
         elif self.execution_profile == ROUTING_CASE_EXECUTION_PROFILE:
             expected = "routing-case-context/1"
+        elif self.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE:
+            expected = "instruction-repair-context/1"
         elif self.evidence.pool == "agent_runtime":
             expected = "agent-context/1"
         else:

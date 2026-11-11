@@ -16,6 +16,15 @@ MAX_CASES = 50
 
 type RoutingOutcome = Literal["single_match", "ambiguous", "no_match", "clarification_required"]
 type RoutingVerdict = Literal["passed", "failed", "error"]
+type RoutingCategory = Literal[
+    "passed",
+    "capability_unavailable",
+    "not_recognized",
+    "clarification",
+    "wrong_capability",
+    "negative_matched",
+    "error",
+]
 type RoutingEvaluationOperation = Literal[
     "runtime.routing_evaluation_requested",
     "runtime.routing_evaluation_case_recorded",
@@ -115,9 +124,36 @@ class AgentRoutingEvaluationSummary(Definition):
     negatives: RoutingNegativeSummary
 
 
+class AgentRoutingEvaluationResultView(AgentRoutingEvaluationResult):
+    """Readback only: server-derived analysis, never stored and never model text."""
+
+    presented_publication_ids: tuple[UUID, ...] = ()
+    category: RoutingCategory
+
+
+def result_category(
+    expected: UUID | None,
+    result: AgentRoutingEvaluationResult,
+    presented: tuple[UUID, ...],
+) -> RoutingCategory:
+    if result.verdict == "error":
+        return "error"
+    if result.verdict == "passed":
+        return "passed"
+    if expected is None:
+        return "negative_matched"
+    if expected not in presented:
+        return "capability_unavailable"
+    if result.outcome == "clarification_required":
+        return "clarification"
+    if not result.selected_publication_ids:
+        return "not_recognized"
+    return "wrong_capability"
+
+
 class AgentRoutingEvaluationReadback(Definition):
     run: AgentRoutingEvaluationRun
-    results: tuple[AgentRoutingEvaluationResult, ...]
+    results: tuple[AgentRoutingEvaluationResultView, ...]
     summary: AgentRoutingEvaluationSummary
     state: Literal["pending", "running", "completed"]
 
@@ -167,6 +203,37 @@ def summarize(
     )
 
 
+ROUTING_PASS_THRESHOLD = 0.9
+
+
+class RoutingGate(Definition):
+    passed: bool
+    rate_percent: int
+    observed_at: datetime
+    uncovered_publication_ids: tuple[UUID, ...]
+    has_negative: bool
+
+
+def routing_gate(
+    run: AgentRoutingEvaluationRun, results: tuple[AgentRoutingEvaluationResult, ...]
+) -> RoutingGate:
+    """Pass rate >= threshold, every capability has a positive case, at least one negative."""
+    summary = summarize(run, results)
+    covered = {item.publication_id for item in summary.by_capability}
+    uncovered = tuple(
+        item.publication_id for item in run.capabilities if item.publication_id not in covered
+    )
+    has_negative = summary.negatives.total > 0
+    rate = summary.passed / summary.total if summary.total else 0.0
+    return RoutingGate(
+        passed=rate >= ROUTING_PASS_THRESHOLD and not uncovered and has_negative,
+        rate_percent=round(rate * 100),
+        observed_at=run.created_at,
+        uncovered_publication_ids=uncovered,
+        has_negative=has_negative,
+    )
+
+
 def evaluation_state(
     run: AgentRoutingEvaluationRun, results: tuple[AgentRoutingEvaluationResult, ...]
 ) -> Literal["pending", "running", "completed"]:
@@ -185,5 +252,8 @@ class AgentRoutingEvaluationRepository(Protocol):
     def runs(
         self, configuration_id: UUID, actor_id: UUID, limit: int, offset: int
     ) -> tuple[AgentRoutingEvaluationRun, ...]: ...
+    def latest_completed(
+        self, agent_version_id: UUID, agent_hash: str
+    ) -> AgentRoutingEvaluationRun | None: ...
     def results(self, run_id: UUID) -> tuple[AgentRoutingEvaluationResult, ...]: ...
     def add_result(self, result: AgentRoutingEvaluationResult) -> None: ...

@@ -105,3 +105,21 @@ whole result with `routing_case_generation_output_invalid`. Only stable codes ar
 profile check, openai-compatible chat context allow-list, source/profile pairing, and the claim branch
 (request exists for the requester, has no result, business_analysis default and a current
 `business_analysis` approval by the pinned approver on the pinned registry).
+
+## Readback analysis, instruction repair and release gate (5f)
+
+- `GET /v1/routing-evaluations/{id}` results add `presented_publication_ids` (routing claim `allowed` for the
+  result's turn; empty without a turn) and `category` (`passed`, `capability_unavailable`, `not_recognized`,
+  `clarification`, `wrong_capability`, `negative_matched`, `error`), derived server-side and never stored; no
+  model clarification text is returned.
+- `POST /v1/routing-evaluations/{run_id}/repairs` (`idempotency_key`; run owner only, run completed, at least
+  one failure in `not_recognized/clarification/wrong_capability/negative_matched`), `GET` the same path (list),
+  `GET /v1/instruction-repairs/{id}`. One provider call per request under profile `agent-instruction-repair/1`
+  (`business_analysis` default model and approval; claim source `agent_instruction_repair`). The result stores only
+  `instruction` (1-4000) and `rationale` (<=500) or an error code. Migration 0086 adds the immutable tables and
+  the admission guard branch. A repair never changes the agent; the client applies it through the existing agent
+  draft, freeze and test-entry APIs.
+- Release check `routing_evaluation_passed` (`release_governance/source.py`): the latest completed run for the
+  candidate's agent version (same version id and hash, any actor) needs pass rate >= 90% (platform constant),
+  every capability of the version with at least one positive case and at least one negative case. The check
+  carries `rate_percent`, `observed_at`, `uncovered_publication_ids`, `has_negative`.

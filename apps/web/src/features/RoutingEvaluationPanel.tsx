@@ -5,12 +5,21 @@ import { AgentRuntimeTestClient, type AgentTestConfiguration } from '../data/age
 import type { CapabilityResultRow } from '../data/business-testing';
 import {
   MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, seedCapabilities, seedCases,
-  type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
+  CATEGORY_TEXT, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
 import {
   NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, generationCountValid, generationErrorText, generationRequestError, generationTotal,
 } from '../data/routing-case-generation';
 import { platform } from '../data/service';
+import { access } from '../data/access';
+import type { BusinessVersion } from '../data/business-modeling-contract';
+import { requiredNodeRoles } from '../data/publish-all';
+import { planPreparation, planSummaryText, planTaskContexts, runPreparation, type ExistingTask, type PreparationResult } from '../data/routing-preparation';
+import { terminateAll, type BatchResult } from '../data/runtime-terminate';
+import { runtimeClient } from '../data/runtime-client';
+import { AgentAssemblyClient } from '../data/agent-assembly';
+import { APPLY_STEPS, InstructionRepairClient, applyRepair, canRepair, compareRuns, repairErrorText, repairRequestError, type ApplyProgress, type RepairReadback, type StepResult } from '../data/instruction-repair';
+import { assignMissingRoles, buildTestRuntimeDriver, listExistingTasks, readRoleStates, type RoleState } from '../data/test-runtime-driver';
 import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
 
 const POLL_MS = 2000;
@@ -20,7 +29,7 @@ const OUTCOME_TEXT: Record<EvaluationOutcome, string> = {
 };
 const formatTime = formatDateTime;
 
-export function RoutingEvaluationPanel({ businessName, version, rows }: { businessName: string; version: FrozenAgentVersion; rows: readonly CapabilityResultRow[] }) {
+export function RoutingEvaluationPanel({ businessName, version, rows, businessVersion }: { businessName: string; version: FrozenAgentVersion; rows: readonly CapabilityResultRow[]; businessVersion?: BusinessVersion }) {
   const tests = useMemo(() => new AgentRuntimeTestClient(platform.http), []);
   const client = useMemo(() => new RoutingEvaluationClient(platform.http), []);
   const capabilities = useMemo(() => seedCapabilities(version, rows), [version, rows]);
@@ -38,16 +47,58 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
   const [error, setError] = useState('');
   const [active, setActive] = useState<EvaluationReadback>();
   const [previous, setPrevious] = useState<EvaluationListItem[]>([]);
+  const [ownerId, setOwnerId] = useState('');
+  const [existing, setExisting] = useState<ExistingTask[]>();
+  const [roles, setRoles] = useState<RoleState[]>([]);
+  const [preparation, setPreparation] = useState<PreparationResult>();
+  const [phase, setPhase] = useState('');
+  const [cleanup, setCleanup] = useState<BatchResult[]>([]);
+  const created = useRef<string[]>([]);
+  const repairClient = useMemo(() => new InstructionRepairClient(platform.http), []);
+  const assembly = useMemo(() => new AgentAssemblyClient(platform.http), []);
+  const [repair, setRepair] = useState<RepairReadback>();
+  const [repairConfirmed, setRepairConfirmed] = useState(false);
+  const [repairBusy, setRepairBusy] = useState(false);
+  const [repairError, setRepairError] = useState('');
+  const [applying, setApplying] = useState(false);
+  const [applyResults, setApplyResults] = useState<StepResult[]>([]);
+  const [applyError, setApplyError] = useState('');
+  const [baseline, setBaseline] = useState<EvaluationReadback>();
+  const applyProgress = useRef<ApplyProgress>({});
+  const repairPolling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
   const resultsRef = useRef<HTMLDivElement>(null);
   const [viewTick, setViewTick] = useState(0);
   const polling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generationPolling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(polling.current); clearTimeout(generationPolling.current); }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(polling.current); clearTimeout(generationPolling.current); clearTimeout(repairPolling.current); }; }, []);
 
   useEffect(() => {
     if (viewTick > 0) resultsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [viewTick]);
+
+  const nodeIdOf = useCallback((stepName: string) => businessVersion?.blueprint.workflow?.nodes.find(node => node.name === stepName)?.id ?? null, [businessVersion]);
+  const needsPlan = useMemo(() => businessVersion ? planTaskContexts(cases, capabilities, nodeIdOf) : { needs: [], unresolved: [] }, [businessVersion, cases, capabilities, nodeIdOf]);
+  const needKey = needsPlan.needs.map(need => need.key).join(',');
+  const driver = useMemo(() => businessVersion && ownerId ? buildTestRuntimeDriver({ version: businessVersion, ownerId, comment: '自动测试待办准备', keyPrefix: 'routing-prep' }) : undefined, [businessVersion, ownerId]);
+  useEffect(() => {
+    if (!businessVersion || !needsPlan.needs.length) return;
+    let live = true;
+    (async () => {
+      const session = await access.session();
+      const owner = session.subject_id;
+      const nodes = needsPlan.needs.map(need => need.nodeId);
+      const probe = buildTestRuntimeDriver({ version: businessVersion, ownerId: owner, comment: '自动测试待办准备', keyPrefix: 'routing-prep' });
+      const [tasks, held] = await Promise.all([
+        listExistingTasks(probe, businessVersion, owner, nodes).catch(() => []),
+        readRoleStates(businessVersion.business_id, owner, [...new Set((businessVersion.blueprint.runtime_definition?.human_tasks ?? []).flatMap(task => requiredNodeRoles(businessVersion.blueprint, task)))]),
+      ]);
+      if (live && mounted.current) { setOwnerId(owner); setExisting(tasks); setRoles(held); }
+    })().catch(reason => { if (live && mounted.current) setError(reason instanceof Error ? reason.message : '待办准备信息读取失败'); });
+    return () => { live = false; };
+  }, [businessVersion, needKey]);
+  const preparationPlan = useMemo(() => existing ? planPreparation(needsPlan.needs, existing) : undefined, [existing, needsPlan]);
+  const missingRoles = roles.filter(role => !role.held);
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value).catch(() => []);
@@ -63,6 +114,16 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
     }).catch(reason => { if (mounted.current) { setConfiguration(null); setError(reason instanceof Error ? reason.message : '测试入口读取失败'); } });
   }, [tests, version, refreshList]);
 
+  const finish = useCallback(async () => {
+    const ids = created.current;
+    created.current = [];
+    if (!ids.length) return;
+    setPhase('正在清理自动创建的测试流程…');
+    const summaries = await Promise.all(ids.map(id => runtimeClient.detail(id).then(detail => detail.summary).catch(() => undefined)));
+    const results = await terminateAll(summaries.filter((item): item is NonNullable<typeof item> => !!item && item.workflow_state !== 'completed' && item.workflow_state !== 'cancelled'), '自动测试结束后自动清理', () => undefined);
+    if (mounted.current) { setCleanup(results); setPhase(''); }
+  }, []);
+
   const follow = useCallback((id: string, value: AgentTestConfiguration) => {
     clearTimeout(polling.current);
     const tick = async () => {
@@ -70,7 +131,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
         const readback = await client.read(id);
         if (!mounted.current) return;
         setActive(readback);
-        if (readback.state === 'completed') { setBusy(false); await refreshList(value); return; }
+        if (readback.state === 'completed') { setBusy(false); await refreshList(value); await finish(); return; }
       } catch (reason) {
         if (!mounted.current) return;
         setError(reason instanceof Error ? reason.message : '读取测试进度失败');
@@ -78,7 +139,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
       polling.current = setTimeout(() => void tick(), POLL_MS);
     };
     void tick();
-  }, [client, refreshList]);
+  }, [client, refreshList, finish]);
 
   const followGeneration = useCallback((id: string, value: AgentTestConfiguration) => {
     clearTimeout(generationPolling.current);
@@ -109,13 +170,62 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
   const valid = cases.length > 0 && cases.length <= MAX_EVALUATION_CASES && trimmed.every(text => text && text.length <= 2000) &&
     new Set(trimmed).size === trimmed.length && cases.some(item => item.expectedPublicationId !== null);
   const update = (index: number, patch: Partial<EvaluationCase>) => setCases(list => list.map((item, position) => position === index ? { ...item, ...patch } : item));
-  const submit = async () => {
-    setBusy(true); setError(''); setActive(undefined);
+  const execute = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
+    setBusy(true); setError(''); setActive(undefined); setCleanup([]); setPreparation(undefined);
     try {
-      const run = await client.request(configuration, configuration.channels[0], cases, 'routing-eval:' + crypto.randomUUID());
-      follow(run.id, configuration);
-    } catch (reason) { if (mounted.current) { setError(evaluationRequestError(reason)); setBusy(false); } }
+      if (needsPlan.needs.length && preparationPlan && driver) {
+        setPhase('正在准备待办…');
+        const format = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败';
+        const outcome = await runPreparation({
+          ensureDeployment: () => driver.ensureDeployment(), start: (deploymentId, key) => driver.plainStart(deploymentId, key), openTask: instanceId => driver.openTask(instanceId),
+          act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + crypto.randomUUID(),
+        }, preparationPlan, format);
+        created.current = outcome.createdInstanceIds;
+        if (mounted.current) { setPreparation(outcome); setPhase(''); }
+      }
+      const run = await client.request(target, target.channels[0], runCases, 'routing-eval:' + crypto.randomUUID());
+      follow(run.id, target);
+    } catch (reason) { if (mounted.current) { setError(evaluationRequestError(reason)); setBusy(false); setPhase(''); } await finish(); }
   };
+  const submit = () => execute(configuration, cases);
+  const requestRepair = async () => {
+    if (!active) return;
+    setRepairBusy(true); setRepairError(''); setRepair(undefined); setApplyResults([]); setApplyError(''); applyProgress.current = {};
+    const runId = active.run.id;
+    try {
+      const run = await repairClient.request(runId, 'instruction-repair:' + crypto.randomUUID());
+      const tick = async () => {
+        try {
+          const readback = await repairClient.read(run.id, runId);
+          if (!mounted.current) return;
+          if (readback.state !== 'pending') { setRepair(readback); setRepairBusy(false); return; }
+        } catch (reason) {
+          if (!mounted.current) return;
+          setRepairError(repairRequestError(reason)); setRepairBusy(false); return;
+        }
+        repairPolling.current = setTimeout(() => void tick(), POLL_MS);
+      };
+      await tick();
+    } catch (reason) { if (mounted.current) { setRepairError(repairRequestError(reason)); setRepairBusy(false); } }
+  };
+  const applyAndRerun = async () => {
+    if (!repair?.instruction || !active || applying) return;
+    setApplying(true); setApplyError('');
+    const before = baseline ?? active;
+    try {
+      const progress = await applyRepair({
+        getDraft: id => assembly.get(id), saveDraft: (id, expected, next) => assembly.save(id, expected, next),
+        freeze: (id, expected) => assembly.freeze(id, expected), configure: (next, policy) => tests.configure(next, null, policy),
+      }, { version, configuration }, repair.instruction, applyProgress.current,
+      result => setApplyResults(list => [...list.filter(item => item.step !== result.step), result]),
+      reason => reason instanceof Error ? reason.message : '操作失败');
+      if (!mounted.current || !progress.configuration) return;
+      setBaseline(before);
+      await execute(progress.configuration, before.run.cases);
+    } catch (reason) { if (mounted.current) setApplyError(reason instanceof Error ? reason.message : '应用修复失败'); }
+    finally { if (mounted.current) setApplying(false); }
+  };
+  const comparison = baseline && active && active.state === 'completed' && active.run.id !== baseline.run.id ? compareRuns(baseline, active) : undefined;
   const generationValid = generationCountValid(capabilities.length, perCapability, negativeCount);
   const generate = async () => {
     setGenerating(true); setGenerationNotice(undefined);
@@ -156,10 +266,26 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
       <Button variant="secondary" onClick={() => setCases(seedCases(businessName, capabilities))}>恢复模板用例</Button>
     </div>
     {!valid && <p className="muted">用例需非空且不重复（最多 {MAX_EVALUATION_CASES} 条），并且至少一条应匹配某个能力。</p>}
+    {needsPlan.needs.length > 0 && <div className="stack">
+      <h4>办理类用例的待办准备</h4>
+      {!preparationPlan ? <p className="muted">正在读取现有待办…</p> : <p>{planSummaryText(preparationPlan)}</p>}
+      {roles.length > 0 && <ul>{roles.map(role => <li key={role.id}>{role.name}：{role.held ? '你已持有' : '你尚未持有'}{role.result ? ' · ' + role.result : ''}</li>)}</ul>}
+      {missingRoles.length > 0 && <Button variant="secondary" onClick={() => void assignMissingRoles(roles, ownerId, reason => reason instanceof Error ? reason.message : '分配失败').then(next => { if (mounted.current) setRoles(next); })}>为我分配所需业务角色</Button>}
+      {needsPlan.unresolved.map(item => <Alert key={item.publicationId} tone="amber">{names.get(item.publicationId) ?? '能力'}：{item.reason}</Alert>)}
+    </div>}
+    {phase && <Alert tone="blue">{phase}</Alert>}
+    {preparation && preparation.unavailable.length > 0 && <Alert tone="amber" title="部分待办未能准备">{preparation.unavailable.map(item => <p key={item.publicationId}>{names.get(item.publicationId) ?? '能力'}：{item.reason}</p>)}</Alert>}
+    {cleanup.length > 0 && <Alert tone={cleanup.every(item => item.ok) ? 'green' : 'amber'} title="自动清理结果">{cleanup.map(item => <p key={item.id}>{item.id.slice(0, 8)}：{item.message}</p>)}{cleanup.some(item => !item.ok) && <p>失败的流程可在页面下方「未结束的测试流程」中处理。</p>}</Alert>}
     <p>将进行 {cases.length} 次模型调用（产生费用）</p>
     <Checkbox label={'我确认运行 ' + cases.length + ' 次模型调用并接受产生的费用'} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-    <Button disabled={!confirmed || !valid || busy} onClick={() => void submit()}>{busy ? '测试进行中…' : '开始自动测试'}</Button>
+    <Button disabled={!confirmed || !valid || busy || (needsPlan.needs.length > 0 && (!preparationPlan || !driver))} onClick={() => void submit()}>{busy ? '测试进行中…' : '开始自动测试'}</Button>
     {error && <Alert tone="red">{error}</Alert>}
+    {(applying || applyResults.length > 0) && <div className="stack"><h4>应用修复进度</h4><ul>{APPLY_STEPS.map(item => { const result = applyResults.find(entry => entry.step === item.step); return <li key={item.step}>{item.label}：{result ? (result.ok ? '完成' : '失败：' + result.message) : '等待'}</li>; })}</ul>{applyError && <Alert tone="red">{applyError}</Alert>}</div>}
+    {comparison && <Alert tone="blue" title="修复前后对比">
+      <p>通过率：{comparison.before.rate}% → {comparison.after.rate}%</p>
+      {Object.keys({ ...comparison.before.byCategory, ...comparison.after.byCategory }).filter(key => key !== 'passed').map(key => <p key={key}>{CATEGORY_TEXT[key as keyof typeof CATEGORY_TEXT].reason}：{comparison.before.byCategory[key] ?? 0} → {comparison.after.byCategory[key] ?? 0}</p>)}
+      <p>新版本已冻结，尚未发布；发布前请刷新页面并选择新版本。</p>
+    </Alert>}
     {active && <div ref={resultsRef}>
       <p><strong>正在查看：{formatTime(active.run.createdAt)}</strong></p>
       <h4>{active.state === 'completed' ? '测试结果' : '测试进行中：已完成 ' + (active.summary.total - active.summary.pending) + ' / ' + active.summary.total}</h4>
@@ -168,10 +294,28 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
         { key: 'name', title: '能力', render: row => row.name },
         { key: 'passed', title: '通过', render: row => row.passed + ' / ' + row.total },
       ]} />
+      {canRepair(active) && <div className="stack">
+        <h4>一键修复</h4>
+        <p>让业务分析模型根据失败用例改写智能体说明；不会自动应用或发布。</p>
+        <Checkbox label="我确认调用一次业务分析模型并接受产生的费用" checked={repairConfirmed} onChange={event => setRepairConfirmed(event.target.checked)} />
+        <Button variant="secondary" disabled={!repairConfirmed || repairBusy || applying} onClick={() => void requestRepair()}>{repairBusy ? '生成中…' : '一键修复'}</Button>
+        {repairError && <Alert tone="red">{repairError}</Alert>}
+        {repair?.state === 'failed' && <Alert tone="red">{repairErrorText(repair.errorCode)}</Alert>}
+        {repair?.state === 'completed' && repair.instruction && <>
+          <div className="grid-2">
+            <div><h5>当前说明</h5><pre aria-label="当前说明">{version.configuration.instruction || '（空）'}</pre></div>
+            <div><h5>修复后的说明</h5><pre aria-label="修复后的说明">{repair.instruction}</pre></div>
+          </div>
+          <p>理由：{repair.rationale}</p>
+          <Button disabled={applying || busy} onClick={() => void applyAndRerun()}>{applying ? '应用中…' : applyResults.some(item => !item.ok) ? '重试应用并重跑' : '应用并重跑'}</Button>
+        </>}
+      </div>}
       {failures.length > 0 && <Table caption="未通过与出错的用例" rows={failures} rowKey={row => String(row.caseIndex)} columns={[
         { key: 'utterance', title: '用户话术', render: row => active.run.cases[row.caseIndex].utterance },
         { key: 'expected', title: '预期', render: row => label(active.run.cases[row.caseIndex].expectedPublicationId) },
         { key: 'actual', title: '实际', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') },
+        { key: 'category', title: '原因', render: row => row.category === 'passed' ? '—' : CATEGORY_TEXT[row.category].reason },
+        { key: 'suggestion', title: '建议', render: row => row.category === 'passed' ? '—' : CATEGORY_TEXT[row.category].suggestion },
         { key: 'verdict', title: '判定', render: row => <Status value={row.verdict === 'error' ? '出错' : '未通过'} /> },
       ]} />}
     </div>}

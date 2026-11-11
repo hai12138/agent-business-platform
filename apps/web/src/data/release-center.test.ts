@@ -51,3 +51,16 @@ it('explains the real binding rejection without treating a status alone as that 
  expect(releaseErrorMessage(new HttpResponseError(409,'conflict','服务请求失败（409）'))).toBe('服务请求失败（409）');
  expect(releaseErrorMessage(new HttpResponseError(403,'permission','服务请求失败（403）','release_channel_not_declared'))).toBe('服务请求失败（403）');
 });
+
+it('decodes the routing-evaluation check fields and tolerates older checks without them', async () => {
+  const { ReleaseCenterClient } = await import('./release-center');
+  const id = 'a9100000-0000-4000-8000-000000000001', digest = 'ab'.repeat(32);
+  const checks = [
+    { code: 'routing_evaluation_passed', passed: false, source_id: id, source_hash: digest, rate_percent: 80, observed_at: '2026-11-11T08:00:00Z', uncovered_publication_ids: [id], has_negative: true },
+    { code: 'immutable_content', passed: true, source_id: null, source_hash: null },
+  ];
+  const client = new ReleaseCenterClient({ request: async () => ({ id, candidate_id: id, content_hash: digest, checks, checked_at: '2026-11-11T08:00:00Z' }) } as never);
+  const preflight = await client.preflight(id);
+  expect(preflight.checks[0]).toMatchObject({ rate_percent: 80, observed_at: '2026-11-11T08:00:00Z', uncovered_publication_ids: [id], has_negative: true });
+  expect(preflight.checks[1]).toMatchObject({ rate_percent: null, observed_at: null, uncovered_publication_ids: [], has_negative: null });
+});

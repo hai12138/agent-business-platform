@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from pydantic import Field, JsonValue, SecretStr, TypeAdapter
 
 from agent_platform_api import openai_compatible_protocol
+from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
@@ -21,6 +22,7 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
+    INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
     ProviderOperatorConfiguration,
@@ -48,7 +50,11 @@ class ProviderUsageResult:
     # A connection probe is plain completed text, not an Analyst business response.
     # Existing transports keep their original typed Analyst result by default.
     content_kind: Literal[
-        "analyst", "connection_probe", "agent_intent", "routing_case_generation"
+        "analyst",
+        "connection_probe",
+        "agent_intent",
+        "routing_case_generation",
+        "instruction_repair",
     ] = "analyst"
 
 
@@ -248,10 +254,7 @@ class ProviderHttpClient:
             connection.request(
                 "POST",
                 (
-                    urlsplit(
-                        openai_operation_endpoint(configuration.endpoint, "Chat")
-                    ).path
-                    or "/"
+                    urlsplit(openai_operation_endpoint(configuration.endpoint, "Chat")).path or "/"
                     if configuration.protocol == "openai-compatible/1"
                     else target.path or "/"
                 ),
@@ -332,10 +335,15 @@ class ProviderHttpClient:
                 output = parsed.output
                 cost, input_tokens, output_tokens = parsed.cost_minor_units, 0, 0
             routing_cases = configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
+            instruction_repair = (
+                configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
+            )
             if evidence.task == "intent_classification":
                 IntentClassification.model_validate(output)
             elif routing_cases:
                 RoutingCaseOutput.model_validate(output)
+            elif instruction_repair:
+                InstructionRepairOutput.model_validate(output)
             else:
                 TypeAdapter(AnalystResponse).validate_python(output)
             observe(ProviderStage.RESPONSE_VALIDATED)
@@ -348,6 +356,8 @@ class ProviderHttpClient:
                 if evidence.task == "intent_classification"
                 else "routing_case_generation"
                 if routing_cases
+                else "instruction_repair"
+                if instruction_repair
                 else "analyst",
             )
         except ProviderBoundaryError as error:

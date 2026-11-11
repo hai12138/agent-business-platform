@@ -79,6 +79,20 @@ class PostgresAgentRoutingEvaluationRepository:
             ).fetchall()
         return tuple(self._run(row[0], row[1]) for row in rows)
 
+    def latest_completed(
+        self, agent_version_id: UUID, agent_hash: str
+    ) -> AgentRoutingEvaluationRun | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT r.payload,r.integrity_hash FROM platform_agent.routing_evaluation_runs r "
+                "WHERE r.agent_version_id=%s AND r.agent_hash=%s AND "
+                "(SELECT count(*) FROM platform_agent.routing_evaluation_results x "
+                "WHERE x.run_id=r.id)=jsonb_array_length(r.payload->'cases') "
+                "ORDER BY r.created_at DESC,r.id DESC LIMIT 1",
+                (agent_version_id, agent_hash),
+            ).fetchone()
+        return self._run(row[0], row[1]) if row else None
+
     def _event(
         self,
         connection: object,

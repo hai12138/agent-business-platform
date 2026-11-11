@@ -14,13 +14,17 @@ from .errors import AgentError
 from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .publication import BusinessPublicationService
+from .routing_domain import RoutingRepository
 from .routing_evaluation_domain import (
     AgentRoutingEvaluationListItem,
     AgentRoutingEvaluationReadback,
     AgentRoutingEvaluationRepository,
     AgentRoutingEvaluationRequest,
+    AgentRoutingEvaluationResult,
+    AgentRoutingEvaluationResultView,
     AgentRoutingEvaluationRun,
     evaluation_state,
+    result_category,
     summarize,
 )
 
@@ -34,8 +38,10 @@ class AgentRoutingEvaluations:
         model_policies: AgentTestModelPolicies,
         *,
         knowledge: AgentKnowledge | None = None,
+        routing: RoutingRepository | None = None,
     ) -> None:
         self.repository, self.entry = repository, entry
+        self.routing = routing
         self.publications = publications
         self.knowledge = knowledge
         self.model_policies = model_policies.with_knowledge(knowledge)
@@ -153,10 +159,31 @@ class AgentRoutingEvaluations:
             results = self.repository.results(run.id)
             return AgentRoutingEvaluationReadback(
                 run=run,
-                results=results,
+                results=self.analysed(run, results),
                 summary=summarize(run, results),
                 state=evaluation_state(run, results),
             )
+
+    def analysed(
+        self, run: AgentRoutingEvaluationRun, results: tuple[AgentRoutingEvaluationResult, ...]
+    ) -> tuple[AgentRoutingEvaluationResultView, ...]:
+        views = []
+        for result in results:
+            claim = (
+                self.routing.claim_for_turn(result.turn_id)
+                if self.routing is not None and result.turn_id is not None
+                else None
+            )
+            presented = tuple(item.publication_id for item in claim.allowed) if claim else ()
+            expected = run.cases[result.case_index].expected_publication_id
+            views.append(
+                AgentRoutingEvaluationResultView(
+                    **result.model_dump(),
+                    presented_publication_ids=presented,
+                    category=result_category(expected, result, presented),
+                )
+            )
+        return tuple(views)
 
     def list(
         self,

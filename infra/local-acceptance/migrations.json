@@ -325,6 +325,10 @@
     {
       "path": "migrations/platform/0085_runtime_test_instance_terminate.up.sql",
       "sha256": "3fe2c85d29376bbefdb5645722c34b60f052238eb8ffe44a209fec8e277c3020"
+    },
+    {
+      "path": "migrations/platform/0086_agent_instruction_repair.up.sql",
+      "sha256": "e38f7ae7e3972dbf22898f87ccc1cb997d0f112e54615575dbc30aac1c9265aa"
     }
   ]
 }

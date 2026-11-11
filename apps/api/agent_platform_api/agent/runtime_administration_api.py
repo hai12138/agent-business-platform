@@ -14,6 +14,11 @@ from .availability_domain import (
     AgentRuntimeDisableRequest,
 )
 from .entry_discovery import AgentEntryDiscovery, AgentRuntimeEntryItem
+from .instruction_repair_domain import (
+    AgentInstructionRepair,
+    AgentInstructionRepairReadback,
+    AgentInstructionRepairRequest,
+)
 from .my_work import (
     AgentInstancePage,
     AgentMyWorkPage,
@@ -155,6 +160,40 @@ def list_routing_case_generations(
     return services.routing_case_generations.list(
         identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
     )
+
+
+@router.post(
+    "/v1/routing-evaluations/{identifier}/repairs",
+    response_model=AgentInstructionRepair,
+    status_code=202,
+)
+def request_instruction_repair(
+    identifier: UUID, body: AgentInstructionRepairRequest, services: Services, actor: Actor
+) -> AgentInstructionRepair:
+    return services.instruction_repairs.request(identifier, body, subject=actor, trace_id=uuid4())
+
+
+@router.get(
+    "/v1/routing-evaluations/{identifier}/repairs",
+    response_model=tuple[AgentInstructionRepairReadback, ...],
+)
+def list_instruction_repairs(
+    identifier: UUID, services: Services, actor: Actor,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[AgentInstructionRepairReadback, ...]:
+    return services.instruction_repairs.list(
+        identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
+    )
+
+
+@router.get(
+    "/v1/instruction-repairs/{identifier}", response_model=AgentInstructionRepairReadback
+)
+def read_instruction_repair(
+    identifier: UUID, services: Services, actor: Actor
+) -> AgentInstructionRepairReadback:
+    return services.instruction_repairs.read(identifier, subject=actor, trace_id=uuid4())
 
 
 @router.get(

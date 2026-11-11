@@ -542,7 +542,7 @@ def test_conversation_replay_and_existing_reads_survive_release_pause_but_not_re
 
 def test_preflight_checks_each_current_knowledge_and_model_source_without_provider_call() -> None:
     from types import SimpleNamespace
-    from unittest.mock import Mock
+    from unittest.mock import MagicMock, Mock
 
     from agent_platform_api.agent.assembly import AgentAssemblyService
     from agent_platform_api.agent.availability import AgentRuntimeAvailability
@@ -602,6 +602,23 @@ def test_preflight_checks_each_current_knowledge_and_model_source_without_provid
     model = Mock()
     model.evidence = evidence
     availability.model_policies.resolve.return_value = model
+    capability = source.version.capabilities[0]
+    passing_run = SimpleNamespace(
+        id=uuid4(),
+        integrity_hash="a" * 64,
+        created_at=datetime.now(UTC),
+        capabilities=source.version.capabilities,
+        cases=(
+            SimpleNamespace(expected_publication_id=capability.publication_id),
+            SimpleNamespace(expected_publication_id=None),
+        ),
+    )
+    runtime.routing_evaluations = MagicMock()
+    runtime.routing_evaluations.repository.latest_completed.return_value = passing_run
+    runtime.routing_evaluations.repository.results.return_value = (
+        SimpleNamespace(case_index=0, verdict="passed"),
+        SimpleNamespace(case_index=1, verdict="passed"),
+    )
     reader = PlatformReleaseSource(Mock(spec=AgentAssemblyService), runtime)
     current_actor = Subject(uuid4(), SubjectKind.HUMAN)
     trace = uuid4()
@@ -611,6 +628,7 @@ def test_preflight_checks_each_current_knowledge_and_model_source_without_provid
         "knowledge_publication",
         "model_binding",
         "capability_query_execution",
+        "routing_evaluation_passed",
     }
     availability.knowledge.validate.assert_called_once_with(
         (reference,), subject=current_actor, trace_id=trace

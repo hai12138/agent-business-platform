@@ -6,12 +6,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, JsonValue, TypeAdapter
 
+from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
 from agent_platform_api.provider_boundary import (
+    INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
     OpenAICompatibleOptions,
     ProviderBoundaryError,
@@ -86,6 +88,8 @@ def prepare_request(configuration: ProviderOperatorConfiguration, context: JsonV
         if configuration.evidence.task == "intent_classification"
         else RoutingCaseOutput.model_json_schema()
         if configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
+        else InstructionRepairOutput.model_json_schema()
+        if configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
         else TypeAdapter(AnalystResponse).json_schema()
     )
     request: dict[str, Any] = {

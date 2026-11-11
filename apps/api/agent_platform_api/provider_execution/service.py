@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
+from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import ProviderAnalystOutcome
@@ -40,6 +41,7 @@ from agent_platform_api.persistence.model_governance_repository import (
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
+    INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
     chat_options,
@@ -115,7 +117,12 @@ class ProviderExecutionService:
         routing_profile = (
             admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
         )
-        if (analyst_profile or agent_profile or routing_profile) and connection_test:
+        repair_profile = (
+            admission.configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
+        )
+        if (analyst_profile or agent_profile or routing_profile or repair_profile) and (
+            connection_test
+        ):
             raise ExecutionError("provider_workload_mismatch")
         if (
             admission.id not in self.admitted_ids
@@ -149,8 +156,7 @@ class ProviderExecutionService:
             ("Chat", "Embedding", "Vision", "Reranker")
             if admission.configuration.protocol == "dashscope-compatible/1"
             else (openai.model_type,)
-            if admission.configuration.protocol == "openai-compatible/1"
-            and openai is not None
+            if admission.configuration.protocol == "openai-compatible/1" and openai is not None
             else ("Chat",)
         )
         if (
@@ -328,14 +334,21 @@ class ProviderExecutionService:
         subject: Subject,
         trace: UUID,
         source: Literal[
-            "connection_test", "analyst_job", "agent_intent", "routing_case_generation"
+            "connection_test",
+            "analyst_job",
+            "agent_intent",
+            "routing_case_generation",
+            "agent_instruction_repair",
         ],
         business: UUID | None,
     ) -> tuple[tuple[UUID, int], ...]:
-        if (source == "agent_intent") != (
-            admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
-        ) or (source == "routing_case_generation") != (
-            admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
+        if (
+            (source == "agent_intent")
+            != (admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE)
+            or (source == "routing_case_generation")
+            != (admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE)
+            or (source == "agent_instruction_repair")
+            != (admission.configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE)
         ):
             raise ExecutionError("provider_workload_mismatch")
         snapshot = self._current_platform(
@@ -358,7 +371,12 @@ class ProviderExecutionService:
                 raise AccessDeniedError(decision)
         policies = self.egress.policies()
         destination = admission.configuration.evidence.destination.resource_id
-        if source in ("connection_test", "agent_intent", "routing_case_generation"):
+        if source in (
+            "connection_test",
+            "agent_intent",
+            "routing_case_generation",
+            "agent_instruction_repair",
+        ):
             # Agent intent and routing-case content is limited to platform-scope Public TEST egress.
             if business is not None:
                 raise ExecutionError("provider_workload_mismatch")
@@ -382,7 +400,11 @@ class ProviderExecutionService:
         self,
         admission_id: UUID,
         source: Literal[
-            "connection_test", "analyst_job", "agent_intent", "routing_case_generation"
+            "connection_test",
+            "analyst_job",
+            "agent_intent",
+            "routing_case_generation",
+            "agent_instruction_repair",
         ],
         source_id: UUID,
         context: JsonValue,
@@ -522,6 +544,7 @@ class ProviderExecutionService:
             elif result.content_kind == "analyst" and source not in (
                 "agent_intent",
                 "routing_case_generation",
+                "agent_instruction_repair",
             ):
                 validated: ProviderAnalystOutcome = TypeAdapter(
                     ProviderAnalystOutcome
@@ -534,6 +557,12 @@ class ProviderExecutionService:
                 and source == "routing_case_generation"
             ):
                 output = RoutingCaseOutput.model_validate(result.output).model_dump(mode="json")
+            elif (
+                result.content_kind == "instruction_repair" and source == "agent_instruction_repair"
+            ):
+                output = InstructionRepairOutput.model_validate(result.output).model_dump(
+                    mode="json"
+                )
             else:
                 raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
             observation.emit(ProviderStage.RESPONSE_VALIDATED)

@@ -1,3 +1,4 @@
+import type { BusinessVersion } from '../data/business-modeling-contract';
 import { formatDateTime } from '../ui/datetime';
 import { useEffect, useRef, useState } from 'react';
 import { AgentAssemblyClient, type AgentDraft } from '../data/agent-assembly';
@@ -17,7 +18,7 @@ import { UnfinishedTestInstances } from './TerminateTestInstances';
 
 const formatTime = formatDateTime;
 
-interface Loaded { name: string; versionId?: string; revision?: number; caps: CapabilityResultRow[]; agents: AgentTestSummary[]; drafts: AgentDraft[] }
+interface Loaded { businessVersion?: BusinessVersion; name: string; versionId?: string; revision?: number; caps: CapabilityResultRow[]; agents: AgentTestSummary[]; drafts: AgentDraft[] }
 
 export function BusinessTestingDetail({ businessId }: { businessId: string }) {
   const [state, setState] = useState<Loaded>();
@@ -38,7 +39,7 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
         const related = existingAgentsWithBusiness(facts.agents, facts.agentVersions, ids);
         if (!mounted.current) return;
         setState({
-          name: record.name, versionId: version?.id, revision: version?.revision, caps: version ? capabilityResults(version, items) : [],
+          businessVersion: version, name: record.name, versionId: version?.id, revision: version?.revision, caps: version ? capabilityResults(version, items) : [],
           agents: related.map(agent => facts.agentTests[agent.id]), drafts: facts.agents,
         });
         setError('');
@@ -84,6 +85,6 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
       <Card title="未结束的测试流程"><UnfinishedTestInstances businessId={businessId} /></Card>
 
       <Card title="自动测试">
-        {chosen?.latestVersion ? <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} /> : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
+        {chosen?.latestVersion ? <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} businessVersion={state.businessVersion} /> : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
       </Card></div></>;
 }

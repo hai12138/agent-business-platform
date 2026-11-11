@@ -68,7 +68,7 @@ it('rejects a run for another configuration and a malformed channel key', async 
 
 it('reads a readback and checks results against the run and summary', async () => {
   const body = { run: run([{ utterance: 'a', expected_publication_id: u(10) }, { utterance: 'b', expected_publication_id: null }]), state: 'running',
-    results: [{ case_index: 0, verdict: 'passed', outcome: 'single_match', selected_publication_ids: [u(10)], error_code: null }],
+    results: [{ case_index: 0, verdict: 'passed', outcome: 'single_match', selected_publication_ids: [u(10)], error_code: null, presented_publication_ids: [u(10)], category: 'passed' }],
     summary: summary({ total: 2, passed: 1, pending: 1, by_capability: [{ publication_id: u(10), total: 1, passed: 1 }], negatives: { total: 1, passed: 0 } }) };
   const client = new RoutingEvaluationClient({ request: async () => body });
   const readback = await client.read(u(50));

@@ -234,6 +234,12 @@ def test_worker_records_pass_fail_error_resumes_and_never_invokes_capabilities(
     readback = setup.services.routing_evaluations.read(run.id, subject=owner, trace_id=uuid4())
     assert readback.state == "completed"
     assert (readback.summary.passed, readback.summary.failed, readback.summary.error) == (2, 2, 1)
+    presented = set(setup.publications)
+    assert [item.category for item in readback.results] == [
+        "passed", "not_recognized", "passed", "negative_matched", "error",
+    ]
+    assert all(set(item.presented_publication_ids) == presented for item in readback.results[:4])
+    assert "secret" not in readback.model_dump_json()
     assert (readback.summary.negatives.total, readback.summary.negatives.passed) == (2, 1)
     assert count(routing_evaluation_database, "platform_agent.invocations") == 0
     assert count(routing_evaluation_database, "platform_agent.runtime_test_claims") == 0

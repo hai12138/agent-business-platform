@@ -4,38 +4,22 @@ import type { BusinessVersion } from '../data/business-modeling-contract';
 import {
   BusinessTestPublicationClient, businessPublicationError, publicationMapping, type BusinessTestCandidate,
 } from '../data/business-test-publication';
-import { AttachmentClient } from '../data/attachments';
-import { accessToken } from '../data/access';
-import { ContentClient } from '../data/content';
 import { DataError, HttpResponseError } from '../data/contracts';
 import {
-  ROW_STATUS_TEXT, TEST_FILE_CONTENT, dataRecord, testFileName, testFilePurpose, interventionReason, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
-  type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView, type TestDatum,
+  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
+  type CapabilityPlanRow, type PublishAllDeps, type RowState, type TestDatum,
 } from '../data/publish-all';
 import { platform } from '../data/service';
 import { runtimeClient } from '../data/runtime-client';
-import type { RuntimeActionName, RuntimeValue } from '../data/workflow-runtime-contract';
+import type { RuntimeValue } from '../data/workflow-runtime-contract';
 import { Alert, Button, Checkbox, Card, Input, Select, Skeleton, Table } from '../ui/components';
 import { Link } from '../ui/router';
 import { actionLabels } from './RuntimeInteraction';
-
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-const OPEN = new Set(['unclaimed', 'assigned', 'in_progress']);
+import { buildTestRuntimeDriver, pollCommand } from '../data/test-runtime-driver';
 
 export function publishError(reason: unknown): string {
   if (reason instanceof HttpResponseError || reason instanceof DataError) return businessPublicationError(reason);
   return reason instanceof Error && reason.message ? reason.message : businessPublicationError(reason);
-}
-
-async function pollCommand<T extends { state: string; error_code?: string | null }>(read: () => Promise<T>, tries = 60, wait = 1000): Promise<T> {
-  for (let i = 0; i < tries; i++) {
-    const receipt = await read();
-    if (receipt.state === 'succeeded') return receipt;
-    if (receipt.state === 'failed') throw new Error('测试命令执行失败' + (receipt.error_code ? '（' + receipt.error_code + '）' : '') + '。');
-    if (receipt.state === 'outcome_unknown') throw new Error('测试命令结果未知，请先到运行时核对，不要重复执行。');
-    await sleep(wait);
-  }
-  throw new Error('等待测试命令完成超时，请稍后重试。');
 }
 
 export interface PublishAllContext {
@@ -46,74 +30,15 @@ export interface PublishAllContext {
 export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: string, state: RowState) => void): PublishAllDeps {
   const { version, ownerId, client } = context, wait = context.wait ?? 1000;
   const candidates = new Map<string, BusinessTestCandidate>();
-  const stepName = (nodeId: string) => version.blueprint.workflow?.nodes.find(node => node.id === nodeId)?.name ?? nodeId;
-  const repository = runtimeClient.repository;
   const values = dataRecord(context.data);
-  const pick = (ids: readonly string[]) => Object.fromEntries(ids.filter(id => id in values).map(id => [id, values[id]])) as Record<string, RuntimeValue>;
+  const driver = buildTestRuntimeDriver({ version, ownerId, values, wait });
+  const { pick, testFiles, taskBody } = driver;
   const candidateOf = (id: string) => { const value = candidates.get(id); if (!value) throw new Error('候选已失效，请重试。'); return value; };
-  const view = async (taskId: string, revisionHint?: number): Promise<TaskView> => {
-    const interaction = await runtimeClient.interaction(taskId);
-    return {
-      task: { id: interaction.task.id, nodeId: interaction.task.node_id, state: interaction.task.state as 'unclaimed', revision: revisionHint ?? interaction.task.revision },
-      actions: interaction.actions.map(item => ({ action: item.action, enabled: item.enabled })),
-      editableFieldIds: interaction.fields.filter(field => !field.readonly).map(field => field.id),
-      instanceId: interaction.task.instance_id,
-    };
-  };
-  const memory = new Map<string, string>();
-  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); } };
-  const uploaded = new Map<string, string>();
-  const FILE_ACTIONS = new Set<RuntimeActionName>(['submit', 'approve', 'complete']);
-  /** Test files live only in memory-backed recovery storage; nothing is left in localStorage. */
-  const testFiles = async (current: TaskView, action: RuntimeActionName, ids: readonly string[]) => {
-    const out: Record<string, RuntimeValue> = {};
-    const fields = version.blueprint.fields.filter(field => field.field_type === 'file' && ids.includes(field.id));
-    if (!fields.length || !FILE_ACTIONS.has(action)) return out;
-    if (!current.instanceId) throw new Error('无法确定流程实例，不能上传测试附件。');
-    const caps = await new ContentClient(platform.http).capabilities();
-    for (const field of fields) {
-      const cacheKey = current.instanceId + ':' + field.id;
-      if (!uploaded.has(cacheKey)) {
-        if (!caps.media_types.includes('text/plain')) throw new Error('当前环境不允许上传纯文本测试文件，无法自动填写附件字段「' + field.name + '」。');
-        const attachments = new AttachmentClient(platform.http, current.instanceId, ownerId, storage, accessToken, 'instance');
-        const revision = await attachments.currentRevision();
-        if (revision === null) throw new Error('流程状态已变化，无法上传测试附件。');
-        await attachments.upload(new File([TEST_FILE_CONTENT], testFileName(field.name), { type: 'text/plain' }), caps, revision);
-        await attachments.attach(testFilePurpose(field.name));
-        const row = (await attachments.page()).find(item => item.purpose === testFilePurpose(field.name) && item.state === 'attached');
-        if (!row) throw new Error('测试附件未能关联到流程。');
-        uploaded.set(cacheKey, row.id);
-      }
-      out[field.id] = uploaded.get(cacheKey)!;
-    }
-    return out;
-  };
-  const startFields = async (deploymentId: string) => {
-    const start = await runtimeClient.startInteraction(deploymentId);
-    return pick(start.fields.filter(field => !field.readonly).map(field => field.id));
-  };
-  const taskBody = (current: TaskView, action: RuntimeActionName, key: string, fields: Record<string, RuntimeValue>) => ({
-    action, expected_revision: current.task.revision, idempotency_key: key, confirmed: true as const, comment: '一键发布测试', target_user_id: null, fields,
-  });
   return {
     newKey: () => 'publish-all-' + crypto.randomUUID(),
     onRow,
     format: publishError,
-    async ensureDeployment() {
-      const find = async () => (await runtimeClient.deployments(version.business_id)).find(item => item.version_id === version.id);
-      const existing = await find();
-      if (existing?.ready) return existing.id;
-      if (!existing) {
-        const command = await repository.deploy(version.business_id, version.id, 'publish-all-deploy-' + crypto.randomUUID());
-        await pollCommand(() => repository.receipt(command.id), 90, wait);
-      }
-      for (let i = 0; i < 60; i++) {
-        const current = await find();
-        if (current?.ready) return current.id;
-        await sleep(wait);
-      }
-      throw new Error('测试部署尚未就绪，请稍后重试。');
-    },
+    ensureDeployment: () => driver.ensureDeployment(),
     async prepare(row) {
       const mapping = publicationMapping(version, row.capabilityId, row.operation!, row.nodeId ?? '', row.taskAction ?? '');
       const candidate = await client.prepare(version, mapping);
@@ -141,27 +66,9 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
       const evidence = await client.evidence(intent, item);
       if (evidence.state !== 'passed') throw new Error('操作测试未通过。');
     },
-    async plainStart(deploymentId, key) {
-      const command = await repository.start(deploymentId, await startFields(deploymentId), key);
-      await pollCommand(() => repository.receipt(command.id), 90, wait);
-      return { instanceId: command.target_id };
-    },
-    async plainTask(current, action, key) {
-      const command = await repository.action(current.task.id, taskBody(current, action, key, { ...pick(current.editableFieldIds), ...(await testFiles(current, action, current.editableFieldIds)) }));
-      await pollCommand(() => repository.receipt(command.id), 90, wait);
-    },
-    async openTask(instanceId) {
-      for (let i = 0; i < 30; i++) {
-        const detail = await runtimeClient.detail(instanceId);
-        const open = detail.tasks.find(task => OPEN.has(task.state) && !task.pending_command_id);
-        if (open) return view(open.id, open.revision);
-        const stuck = detail.tasks.find(task => task.state === 'intervention_required');
-        if (stuck) throw new Error(interventionReason(stuck.error_code, stepName(stuck.node_id)));
-        if (detail.summary.workflow_state === 'completed' || detail.summary.workflow_state === 'cancelled') return undefined;
-        await sleep(wait);
-      }
-      throw new Error('测试流程在等待时间内没有产生下一个待办，请到运行时核对。');
-    },
+    plainStart: (deploymentId, key) => driver.plainStart(deploymentId, key),
+    plainTask: (current, action, key) => driver.plainTask(current, action, key),
+    openTask: instanceId => driver.openTask(instanceId),
   };
 }
 

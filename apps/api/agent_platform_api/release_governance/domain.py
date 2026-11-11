@@ -57,6 +57,10 @@ class Check(Definition):
     passed: bool
     source_id: UUID | None = None
     source_hash: Hash | None = None
+    rate_percent: int | None = None
+    observed_at: datetime | None = None
+    uncovered_publication_ids: tuple[UUID, ...] = ()
+    has_negative: bool | None = None
 
 
 class Source(Definition):

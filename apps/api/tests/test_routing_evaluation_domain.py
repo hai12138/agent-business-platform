@@ -9,6 +9,7 @@ from agent_platform_api.agent.routing_evaluation_domain import (
     AgentRoutingEvaluationResult,
     AgentRoutingEvaluationRun,
     evaluation_state,
+    result_category,
     routing_verdict,
     summarize,
 )
@@ -88,10 +89,62 @@ def test_summary_counts_per_capability_and_negatives() -> None:
     )
     summary = summarize(run, results)
     assert (summary.total, summary.passed, summary.failed, summary.error, summary.pending) == (
-        5, 2, 1, 1, 1,
+        5,
+        2,
+        1,
+        1,
+        1,
     )
     by = {item.publication_id: (item.total, item.passed) for item in summary.by_capability}
     assert by == {A: (2, 1), B: (1, 0)}
     assert (summary.negatives.total, summary.negatives.passed) == (2, 1)
     assert evaluation_state(run, results) == "running"
     assert evaluation_state(run, results + (_result(run, 2, "passed"),)) == "completed"
+
+
+def _category_result(
+    verdict: str, outcome: str | None, selected: tuple[UUID, ...]
+) -> AgentRoutingEvaluationResult:
+    return AgentRoutingEvaluationResult(
+        id=uuid4(),
+        run_id=uuid4(),
+        run_hash="a" * 64,
+        case_index=0,
+        outcome=outcome,  # type: ignore[arg-type]
+        selected_publication_ids=selected,
+        verdict=verdict,  # type: ignore[arg-type]
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        created_at=__import__("datetime").datetime.now(__import__("datetime").UTC),
+        integrity_hash="b" * 64,
+    )
+
+
+@pytest.mark.parametrize(
+    ("expected", "verdict", "outcome", "selected", "presented", "category"),
+    [
+        (A, "error", None, (), (), "error"),
+        (A, "passed", "single_match", (A,), (A,), "passed"),
+        (None, "passed", "no_match", (), (A,), "passed"),
+        (None, "failed", "single_match", (A,), (A,), "negative_matched"),
+        (None, "failed", "ambiguous", (A, B), (A, B), "negative_matched"),
+        (A, "failed", "no_match", (), (B,), "capability_unavailable"),
+        (A, "failed", "clarification_required", (), (), "capability_unavailable"),
+        (A, "failed", "clarification_required", (), (A,), "clarification"),
+        (A, "failed", "no_match", (), (A,), "not_recognized"),
+        (A, "failed", "single_match", (B,), (A, B), "wrong_capability"),
+        (A, "failed", "ambiguous", (A, B), (A, B), "wrong_capability"),
+    ],
+)
+def test_category_is_derived_from_presented_capabilities_and_outcome(
+    expected: UUID | None,
+    verdict: str,
+    outcome: str | None,
+    selected: tuple[UUID, ...],
+    presented: tuple[UUID, ...],
+    category: str,
+) -> None:
+    assert (
+        result_category(expected, _category_result(verdict, outcome, selected), presented)
+        == category
+    )

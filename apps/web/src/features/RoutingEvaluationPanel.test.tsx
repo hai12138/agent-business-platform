@@ -52,8 +52,8 @@ afterEach(() => vi.restoreAllMocks());
 const run = { id: u(50), configuration_id: u(5), channel: 'web', created_at: '2026-11-11T00:00:00Z', cases: [{ utterance: '我要发起招聘', expected_publication_id: u(10) }, { utterance: '今天天气怎么样', expected_publication_id: null }] };
 const completed = (verdict: 'passed' | 'failed') => ({
   run, state: 'completed',
-  results: [{ case_index: 0, verdict: 'passed', outcome: 'single_match', selected_publication_ids: [u(10)], error_code: null },
-    { case_index: 1, verdict, outcome: verdict === 'failed' ? 'single_match' : 'no_match', selected_publication_ids: verdict === 'failed' ? [u(11)] : [], error_code: null }],
+  results: [{ case_index: 0, verdict: 'passed', outcome: 'single_match', selected_publication_ids: [u(10)], error_code: null, presented_publication_ids: [u(10), u(11)], category: 'passed' },
+    { case_index: 1, verdict, outcome: verdict === 'failed' ? 'single_match' : 'no_match', selected_publication_ids: verdict === 'failed' ? [u(11)] : [], error_code: null, presented_publication_ids: [u(10), u(11)], category: verdict === 'failed' ? 'negative_matched' : 'passed' }],
   summary: { total: 2, passed: verdict === 'passed' ? 2 : 1, failed: verdict === 'failed' ? 1 : 0, error: 0, pending: 0, by_capability: [{ publication_id: u(10), total: 1, passed: 1 }], negatives: { total: 1, passed: verdict === 'passed' ? 1 : 0 } },
 });
 

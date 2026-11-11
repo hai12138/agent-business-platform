@@ -6,6 +6,7 @@ from uuid import UUID
 
 from agent_platform_api.agent.assembly import AgentAssemblyService
 from agent_platform_api.agent.errors import AgentError, PublicationError
+from agent_platform_api.agent.routing_evaluation_domain import routing_gate
 from agent_platform_api.agent.runtime_composition import AgentRuntimeServices
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -125,9 +126,29 @@ class PlatformReleaseSource:
                 source_hash=source.availability.model_evidence_hash,
             )
         )
+        checks.append(self._routing_check(source))
         # Existing entry, workload and dispatcher graph is TEST-only. Never relabel those grants.
         checks.append(Check(code="environment_runtime", passed=candidate.environment == "TEST"))
         return tuple(checks)
+
+    def _routing_check(self, source: Source) -> Check:
+        repository = self.runtime.routing_evaluations.repository
+        version = source.version
+        with repository.transaction():
+            run = repository.latest_completed(version.id, version.integrity_hash)
+            if run is None:
+                return Check(code="routing_evaluation_passed", passed=False)
+            gate = routing_gate(run, repository.results(run.id))
+        return Check(
+            code="routing_evaluation_passed",
+            passed=gate.passed,
+            source_id=run.id,
+            source_hash=run.integrity_hash,
+            rate_percent=gate.rate_percent,
+            observed_at=gate.observed_at,
+            uncovered_publication_ids=gate.uncovered_publication_ids,
+            has_negative=gate.has_negative,
+        )
 
     def verify_channel(self, channel: Channel) -> tuple[Check, ...]:
         kind = channel.configuration.settings.kind

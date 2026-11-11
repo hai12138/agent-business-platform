@@ -11,6 +11,9 @@ from agent_platform_api.persistence.action_execution_repository import (
 from agent_platform_api.persistence.agent_availability_repository import (
     PostgresAgentAvailabilityRepository,
 )
+from agent_platform_api.persistence.agent_instruction_repair_repository import (
+    PostgresAgentInstructionRepairRepository,
+)
 from agent_platform_api.persistence.agent_invocation_repository import (
     PostgresAgentInvocationRepository,
 )
@@ -42,6 +45,8 @@ from .composition import PublicationServices
 from .context import LayeredContext
 from .conversation import ConversationService
 from .entry import AgentEntryService, AgentRuntimeAdministration
+from .instruction_repair import AgentInstructionRepairs
+from .instruction_repair_domain import InstructionRepairGenerator, InstructionRepairModels
 from .invocations import AgentInvocationService
 from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
@@ -72,6 +77,7 @@ class AgentRuntimeServices:
     testing: AgentRuntimeTesting
     routing_evaluations: AgentRoutingEvaluations
     routing_case_generations: AgentRoutingCaseGenerations
+    instruction_repairs: AgentInstructionRepairs
     operations: ConversationOperationRecovery
 
 
@@ -100,6 +106,8 @@ def build_agent_runtime_services(
     knowledge: AgentKnowledge | None = None,
     routing_case_models: RoutingCaseModels | None = None,
     routing_case_generator: RoutingCaseGenerator | None = None,
+    instruction_repair_models: InstructionRepairModels | None = None,
+    instruction_repair_generator: InstructionRepairGenerator | None = None,
 ) -> AgentRuntimeServices:
     """Compose API/worker services from explicit operator configuration, without any I/O.
 
@@ -157,6 +165,7 @@ def build_agent_runtime_services(
         publications.publications,
         model_policies,
         knowledge=knowledge,
+        routing=routing_repository,
     )
     routing_case_generations = AgentRoutingCaseGenerations(
         PostgresAgentRoutingCaseRepository(dsn),
@@ -164,6 +173,15 @@ def build_agent_runtime_services(
         publications.publications,
         routing_case_models,
         routing_case_generator,
+        knowledge=knowledge,
+    )
+    instruction_repairs = AgentInstructionRepairs(
+        PostgresAgentInstructionRepairRepository(dsn),
+        routing_evaluations,
+        entry,
+        publications.publications,
+        instruction_repair_models,
+        instruction_repair_generator,
         knowledge=knowledge,
     )
     execution = ConversationActionExecution(
@@ -200,6 +218,7 @@ def build_agent_runtime_services(
         testing=testing,
         routing_evaluations=routing_evaluations,
         routing_case_generations=routing_case_generations,
+        instruction_repairs=instruction_repairs,
         operations=ConversationOperationRecovery(
             PostgresConversationOperationsRepository(dsn), confirmations, execution, invocations
         ),

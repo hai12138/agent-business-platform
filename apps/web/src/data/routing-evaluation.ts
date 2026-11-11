@@ -10,9 +10,11 @@ export const MAX_EVALUATION_CASES = 50;
 export type EvaluationVerdict = 'passed' | 'failed' | 'error';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
 export type EvaluationState = 'pending' | 'running' | 'completed';
+export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'negative_matched' | 'error';
 export interface EvaluationCase { utterance: string; expectedPublicationId: string | null }
 export interface EvaluationResult {
   caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; errorCode: string | null;
+  presentedPublicationIds: string[]; category: EvaluationCategory;
 }
 export interface EvaluationSummary {
   total: number; passed: number; failed: number; error: number; pending: number;
@@ -30,6 +32,7 @@ const object = (value: unknown): Record<string, unknown> => {
 const count = (value: unknown) => { if (!Number.isSafeInteger(value) || Number(value) < 0) throw invalid(); return Number(value); };
 const states: EvaluationState[] = ['pending', 'running', 'completed'];
 const verdicts: EvaluationVerdict[] = ['passed', 'failed', 'error'];
+const categories: EvaluationCategory[] = ['passed', 'capability_unavailable', 'not_recognized', 'clarification', 'wrong_capability', 'negative_matched', 'error'];
 const outcomes: EvaluationOutcome[] = ['single_match', 'ambiguous', 'no_match', 'clarification_required'];
 
 export function decodeRun(value: unknown): EvaluationRun {
@@ -63,9 +66,11 @@ function decodeResult(value: unknown, run: EvaluationRun): EvaluationResult {
   if (index >= run.cases.length || !verdicts.includes(row.verdict as EvaluationVerdict) || !Array.isArray(row.selected_publication_ids)) throw invalid();
   if (row.outcome !== null && !outcomes.includes(row.outcome as EvaluationOutcome)) throw invalid();
   if ((row.verdict === 'error') !== (typeof row.error_code === 'string')) throw invalid();
+  if (!categories.includes(row.category as EvaluationCategory) || !Array.isArray(row.presented_publication_ids)) throw invalid();
   return {
     caseIndex: index, verdict: row.verdict as EvaluationVerdict, outcome: row.outcome as EvaluationOutcome | null,
     selectedPublicationIds: row.selected_publication_ids.map(platformId), errorCode: typeof row.error_code === 'string' ? row.error_code : null,
+    presentedPublicationIds: row.presented_publication_ids.map(platformId), category: row.category as EvaluationCategory,
   };
 }
 
@@ -110,12 +115,42 @@ export class RoutingEvaluationClient {
   }
 }
 
-export interface SeedCapability { publicationId: string; name: string; kind: 'Query' | 'Action'; operation: string | null }
+export type TaskActionKind = 'claim' | 'approve' | 'reject' | 'complete' | 'submit';
+export interface SeedCapability { publicationId: string; name: string; kind: 'Query' | 'Action'; operation: string | null; stepName?: string | null; taskAction?: TaskActionKind | null }
+
+const ACTION_WORDS: Record<string, TaskActionKind> = { 认领: 'claim', 批准: 'approve', 驳回: 'reject', 完成: 'complete' };
+/** Platform-generated names: 办理「步骤」·动作, or 办理「步骤」for the submit action. */
+export function parseTaskCapabilityName(name: string): { stepName: string; action: TaskActionKind } | null {
+  const match = /^办理「(.+?)」(?:·(.+))?$/.exec(name);
+  if (!match) return null;
+  if (match[2] === undefined) return { stepName: match[1], action: 'submit' };
+  const action = ACTION_WORDS[match[2]];
+  return action ? { stepName: match[1], action } : null;
+}
+
+export const TASK_TEMPLATES: Record<TaskActionKind, (step: string) => string> = {
+  claim: step => '我来处理' + step + '这一步',
+  approve: step => step + '通过',
+  reject: step => step + '不通过，退回',
+  complete: step => step + '已完成',
+  submit: step => '提交' + step,
+};
+
+export const CATEGORY_TEXT: Record<Exclude<EvaluationCategory, 'passed'>, { reason: string; suggestion: string }> = {
+  capability_unavailable: { reason: '当时没有向模型提供这个能力', suggestion: '当时没有可执行该动作的待办或缺少权限，请使用待办准备后重跑' },
+  not_recognized: { reason: '模型没有选中任何能力', suggestion: '模型没有把这句话对应到预期能力，可补充智能体说明或调整能力描述' },
+  clarification: { reason: '模型追问了补充信息', suggestion: '模型认为信息不足而追问，可在说明中写明默认处理当前待办' },
+  wrong_capability: { reason: '选中了其他能力或同时选中多个', suggestion: '被识别成了其他能力，需要让相近能力的描述更有区分度' },
+  negative_matched: { reason: '不相关的话被识别成了业务能力', suggestion: '不相关的话被识别成了业务能力，需要在说明中限定适用范围' },
+  error: { reason: '识别过程出错', suggestion: '稍后重试；持续出错请检查模型配置' },
+};
 
 export function seedCapabilities(version: { capabilities: readonly AssembledCapability[] }, rows: readonly CapabilityResultRow[]): SeedCapability[] {
   return version.capabilities.flatMap(capability => {
     const row = rows.find(item => item.capabilityId === capability.capability_id);
-    return row ? [{ publicationId: capability.publication_id, name: row.name, kind: row.kind, operation: row.operation }] : [];
+    if (!row) return [];
+    const task = row.operation === 'task_action' ? parseTaskCapabilityName(row.name) : null;
+    return [{ publicationId: capability.publication_id, name: row.name, kind: row.kind, operation: row.operation, stepName: task?.stepName ?? null, taskAction: task?.action ?? null }];
   });
 }
 
@@ -129,6 +164,7 @@ export function seedCases(businessName: string, capabilities: readonly SeedCapab
   for (const capability of capabilities) {
     if (capability.kind === 'Query') add('查一下' + businessName + '的进度', capability.publicationId);
     else if (capability.operation === 'start') { add('我要发起' + businessName, capability.publicationId); add('帮我新建一个' + businessName, capability.publicationId); }
+    else if (capability.taskAction && capability.stepName) add(TASK_TEMPLATES[capability.taskAction](capability.stepName), capability.publicationId);
     else add(capability.name, capability.publicationId);
   }
   NEGATIVE_UTTERANCES.forEach(text => add(text, null));

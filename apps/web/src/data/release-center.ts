@@ -7,7 +7,7 @@ export type Environment = 'TEST' | 'PROD';
 export type Operation = 'capture' | 'preflight' | 'promote' | 'pause' | 'resume' | 'disable' | 'rollback' | 'channel_create' | 'channel_update' | 'channel_verify' | 'channel_bind';
 export type Kind = 'candidate' | 'deployment' | 'channel';
 export type ChannelKind = 'web' | 'h5' | 'wecom' | 'feishu' | 'api';
-export interface Check { code: string; passed: boolean; source_id: string | null; source_hash: string | null }
+export interface Check { code: string; passed: boolean; source_id: string | null; source_hash: string | null; rate_percent?: number | null; observed_at?: string | null; uncovered_publication_ids?: string[]; has_negative?: boolean | null }
 export interface Source { version: FrozenAgentVersion; configuration: { id: string; revision: number; policy: AgentEntryPolicy }; availability: { revision: number; enabled: boolean } | null }
 export interface TestVersion extends Source { state: 'enabled' | 'disabled' | 'stale' | 'unavailable' }
 export interface Candidate { id: string; owner_id: string; environment: Environment; source: Source; content_hash: string; captured_at: string }
@@ -32,7 +32,7 @@ const env = (v: unknown) => choice(v, ['TEST', 'PROD'] as const);
 const array = <T>(v: unknown, decode: (v: unknown) => T, max = 100): T[] => { if (!Array.isArray(v) || v.length > max) throw invalid(); return v.map(decode); };
 const nullableId = (v: unknown) => v === null ? null : platformId(v);
 const operations: readonly Operation[] = ['capture', 'preflight', 'promote', 'pause', 'resume', 'disable', 'rollback', 'channel_create', 'channel_update', 'channel_verify', 'channel_bind'];
-const check = (v: unknown): Check => { const r = obj(v); return { code: str(r.code), passed: bool(r.passed), source_id: nullableId(r.source_id), source_hash: r.source_hash === null ? null : hash(r.source_hash) }; };
+const check = (v: unknown): Check => { const r = obj(v); return { code: str(r.code), passed: bool(r.passed), source_id: nullableId(r.source_id), source_hash: r.source_hash === null ? null : hash(r.source_hash), rate_percent: Number.isInteger(r.rate_percent) ? Number(r.rate_percent) : null, observed_at: typeof r.observed_at === 'string' ? r.observed_at : null, uncovered_publication_ids: Array.isArray(r.uncovered_publication_ids) ? r.uncovered_publication_ids.map(platformId) : [], has_negative: typeof r.has_negative === 'boolean' ? r.has_negative : null }; };
 function source(value: unknown): Source {
   const r = obj(value), version = decodeVersion(r.version), c = obj(r.configuration), a = r.availability === null ? null : obj(r.availability);
   if (c.agent_id !== version.agent_id || c.agent_version_id !== version.id || c.agent_hash !== version.integrity_hash || c.environment !== 'TEST') throw invalid();
@@ -76,7 +76,8 @@ export class ReleaseJournal {
   begin(p: Pending) { if (this.read(p.actor)) throw new DataError('conflict', '请先核实原请求'); const raw = JSON.stringify(p); this.storage.setItem(this.key(p.actor), raw); if (this.storage.getItem(this.key(p.actor)) !== raw) throw invalid(); }
   clear(p: Pending) { const current = this.read(p.actor); if (!current || current.actor !== p.actor || current.key !== p.key || current.operation !== p.operation || current.hash !== p.hash || current.target !== p.target) throw invalid(); this.storage.removeItem(this.key(p.actor)); }
 }
-export const checkLabels: Record<string, string> = { immutable_content: '版本内容摘要', test_availability_current: '测试启用与依赖', capability_execution: '能力执行证据', capability_query_execution: '查询执行证据', capability_action_execution: '操作执行证据', knowledge_publication: '已发布知识与来源', model_binding: '模型绑定与测试证据', environment_runtime: '目标环境运行链', channel_adapter: '渠道适配器' };
+export const checkLabels: Record<string, string> = { immutable_content: '版本内容摘要', test_availability_current: '测试启用与依赖', capability_execution: '能力执行证据', capability_query_execution: '查询执行证据', capability_action_execution: '操作执行证据', knowledge_publication: '已发布知识与来源', model_binding: '模型绑定与测试证据', environment_runtime: '目标环境运行链', channel_adapter: '渠道适配器', routing_evaluation_passed: '自动测试通过率' };
+export const ROUTING_GATE_PERCENT = 90;
 
 const conflictMessages: Record<ReleaseConflictCode, string> = {
   release_channel_not_declared: '该版本未声明此渠道。请在智能体版本及测试入口配置中声明后重新发布。',

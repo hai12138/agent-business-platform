@@ -985,6 +985,12 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/agent-runtime-configurations/[^/]+/routing-evaluations", path
     ):
         return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/instruction-repairs/[^/]+", path):
+        return _Route(None)
+    if method in ("GET", "POST") and re.fullmatch(
+        r"/v1/routing-evaluations/[^/]+/repairs", path
+    ):
+        return _Route(None)
     # Analyst ownership does not grant modeling authority; each operation applies its S2 action.
     if method in ("GET", "POST") and path == "/v1/analyst-conversations":
         return _Route(None)
