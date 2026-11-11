@@ -7,9 +7,11 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, JsonValue, TypeAdapter
 
 from agent_platform_api.agent.router import IntentClassification
+from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.provider_boundary import (
+    ROUTING_CASE_EXECUTION_PROFILE,
     DeepSeekChatOptions,
     ProviderBoundaryError,
     ProviderOperatorConfiguration,
@@ -84,6 +86,8 @@ def prepare_request(configuration: ProviderOperatorConfiguration, context: JsonV
     schema = (
         IntentClassification.model_json_schema()
         if configuration.evidence.task == "intent_classification"
+        else RoutingCaseOutput.model_json_schema()
+        if configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
         else TypeAdapter(AnalystResponse).json_schema()
     )
     return json.dumps(

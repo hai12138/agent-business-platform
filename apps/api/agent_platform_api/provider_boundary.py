@@ -17,6 +17,12 @@ AGENT_INTENT_TIMEOUT_SECONDS = 60
 AGENT_INTENT_MAX_INPUT_BYTES = 131072
 AGENT_INTENT_MAX_OUTPUT_BYTES = 65536
 AGENT_INTENT_MAX_TOKENS = 1024
+# CR-PLATFORM-SIMPLIFY-001 5d-2: one bounded TEST routing-case generation (business_modeling).
+ROUTING_CASE_EXECUTION_PROFILE = "routing-case-generation/1"
+ROUTING_CASE_TIMEOUT_SECONDS = 120
+ROUTING_CASE_MAX_INPUT_BYTES = 131072
+ROUTING_CASE_MAX_OUTPUT_BYTES = 65536
+ROUTING_CASE_MAX_TOKENS = 4096
 
 
 class ProviderBoundaryError(Exception):
@@ -245,9 +251,14 @@ class ProviderOperatorConfiguration(Definition):
     embedding: DashScopeEmbeddingOptions | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    execution_profile: Literal["business-analyst-max/1", "agent-intent-classification/1"] | None = (
-        Field(default=None, exclude_if=lambda value: value is None)
-    )
+    execution_profile: (
+        Literal[
+            "business-analyst-max/1",
+            "agent-intent-classification/1",
+            "routing-case-generation/1",
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
     endpoint: str = Field(min_length=1, max_length=2048, repr=False)
     budget_reference: ResourceReference
     currency: str = Field(pattern="^[A-Z]{3}$")
@@ -255,7 +266,9 @@ class ProviderOperatorConfiguration(Definition):
     max_input_bytes: int = Field(gt=0, le=1048576, strict=True)
     max_output_bytes: int = Field(gt=0, le=1048576, strict=True)
     timeout_seconds: int = Field(gt=0, le=600, strict=True)
-    allowed_context: Literal["agent-context/1", "analyst-context/1", "embedding-probe/1"]
+    allowed_context: Literal[
+        "agent-context/1", "analyst-context/1", "embedding-probe/1", "routing-case-context/1"
+    ]
 
     @model_validator(mode="after")
     def closed_destination(self) -> Self:
@@ -277,6 +290,20 @@ class ProviderOperatorConfiguration(Definition):
                 or chat.max_tokens > AGENT_INTENT_MAX_TOKENS
             ):
                 raise ValueError("agent_intent_execution_profile_invalid")
+        elif self.execution_profile == ROUTING_CASE_EXECUTION_PROFILE:
+            if (
+                self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
+                or self.evidence.pool != "platform_ai"
+                or self.evidence.task != "business_modeling"
+                or self.allowed_context != "routing-case-context/1"
+                or self.timeout_seconds > ROUTING_CASE_TIMEOUT_SECONDS
+                or self.max_input_bytes != ROUTING_CASE_MAX_INPUT_BYTES
+                or self.max_output_bytes != ROUTING_CASE_MAX_OUTPUT_BYTES
+                or chat is None
+                or chat.max_tokens is None
+                or chat.max_tokens > ROUTING_CASE_MAX_TOKENS
+            ):
+                raise ValueError("routing_case_execution_profile_invalid")
         elif (
             self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
             or self.evidence.pool != "platform_ai"
@@ -348,6 +375,8 @@ class ProviderOperatorConfiguration(Definition):
             and self.openai_compatible.model_type != "Chat"
         ):
             expected = "embedding-probe/1"
+        elif self.execution_profile == ROUTING_CASE_EXECUTION_PROFILE:
+            expected = "routing-case-context/1"
         elif self.evidence.pool == "agent_runtime":
             expected = "agent-context/1"
         else:

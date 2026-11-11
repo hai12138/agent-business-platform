@@ -53,3 +53,55 @@ turn and response belong to the run's actor and agent version.
 
 Every case is a billed provider call; at most 50 cases per run. Provider limits (rpm, daily tokens) of
 the bound model policy apply per call.
+
+## 5d-2: model-generated cases (CR-PLATFORM-SIMPLIFY-001 step 5d-2)
+
+Generates the case table for a routing evaluation with one call to the business analysis model. It
+never runs an evaluation and never invokes a capability.
+
+### HTTP
+
+- `POST /v1/agent-runtime-configurations/{id}/routing-case-generations` -> 202
+  `AgentRoutingCaseGeneration`. Body `{expected_configuration_revision, channel: web|h5,
+  positives_per_capability (1..5, default 3), negative_count (0..10, default 4), idempotency_key}`.
+  Admission equals the 5d-1 admission; additionally the `business_analysis` model default must exist
+  with a current usage approval for purpose `business_analysis`, otherwise
+  `routing_case_generation_model_unavailable`. `capabilities x positives + negatives <= 50`
+  (`routing_case_generation_count_invalid`). Other codes: `routing_case_generation_source_mismatch`,
+  `routing_case_generation_idempotency_conflict`.
+- `GET /v1/routing-case-generations/{id}` -> `{generation, result|null, state: pending|completed|failed}`;
+  requires `agent_test_runtime/read` on the agent version and the requesting Human.
+- `GET /v1/agent-runtime-configurations/{id}/routing-case-generations?limit&offset` -> the caller's own
+  generations, newest first.
+
+### Execution
+
+A trusted worker runs `AgentRoutingCaseGenerationWorker.run(id)`: replay admission, re-resolve the
+model (a change of default model, approval or approver stores
+`routing_case_generation_model_changed` and makes no call), build the minimised prompt, make at most
+one provider call (no retry), validate, store one immutable result. Execution profile
+`routing-case-generation/1` (pool `platform_ai`, task `business_modeling`, binding `business_modeling`,
+context `routing-case-context/1`), 4096 output tokens, 120 s, 131072 input / 65536 output bytes.
+Provider claim source `routing_case_generation`; claim id = source id = generation id. The usage
+approval approver is the execution actor; the requesting Human is the claim requester.
+
+Prompt `routing-case-prompt/1` carries only: business name/description, capability
+publication_id/name/kind/description/business_name, `positives_per_capability`, `negative_count`.
+Output `{"positives": [{"publication_id": UUID, "utterance": str}], "negatives": [str]}`.
+
+### Platform validation
+
+publication_id must belong to the agent version; utterances are trimmed, 2-200 characters and unique
+across the output; each capability is truncated to `positives_per_capability` and negatives to
+`negative_count`. Fewer valid positives for any capability or fewer negatives than requested fails the
+whole result with `routing_case_generation_output_invalid`. Only stable codes are stored
+(`routing_case_generation_failed` for any other failure); provider exception text is never stored.
+
+### Persistence (migration 0084)
+
+`platform_agent.routing_case_generations`, `routing_case_results` (one per generation) and
+`routing_case_outbox` (`runtime.routing_case_generation_requested|completed`), immutable. Adds source
+`routing_case_generation` to `claim_source_check` and extends `source_guard` at four anchors: admission
+profile check, openai-compatible chat context allow-list, source/profile pairing, and the claim branch
+(request exists for the requester, has no result, business_analysis default and a current
+`business_analysis` approval by the pinned approver on the pinned registry).

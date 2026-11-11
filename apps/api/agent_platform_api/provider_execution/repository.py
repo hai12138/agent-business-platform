@@ -224,6 +224,14 @@ class ProviderExecutionRepository:
                         admission.credential_generation,
                     ),
                 ).fetchone()
+            elif claim.source == "routing_case_generation":
+                row = connection.execute(
+                    "SELECT 1 FROM platform_agent.routing_case_generations g "
+                    "WHERE g.id=%s AND g.actor_id=%s AND NOT EXISTS ("
+                    "SELECT 1 FROM platform_agent.routing_case_results r "
+                    "WHERE r.generation_id=g.id)",
+                    (claim.source_id, claim.requested_by),
+                ).fetchone()
             elif claim.source == "agent_intent":
                 row = connection.execute(
                     "SELECT 1 FROM platform_conversation.routing_claims r "

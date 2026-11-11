@@ -6,8 +6,11 @@ import {
   MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, seedCapabilities, seedCases,
   type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
+import {
+  NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, generationCountValid, generationErrorText, generationRequestError, generationTotal,
+} from '../data/routing-case-generation';
 import { platform } from '../data/service';
-import { Alert, Button, Checkbox, Input, Select, Skeleton, Status, Table } from '../ui/components';
+import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
 import { Link } from '../ui/router';
 
 const POLL_MS = 2000;
@@ -25,13 +28,20 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
   const [configuration, setConfiguration] = useState<AgentTestConfiguration | null | undefined>();
   const [cases, setCases] = useState<EvaluationCase[]>(() => seedCases(businessName, capabilities));
   const [confirmed, setConfirmed] = useState(false);
+  const generator = useMemo(() => new RoutingCaseGenerationClient(platform.http), []);
+  const [perCapability, setPerCapability] = useState(POSITIVES_RANGE.initial);
+  const [negativeCount, setNegativeCount] = useState(NEGATIVES_RANGE.initial);
+  const [generationConfirmed, setGenerationConfirmed] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [generationNotice, setGenerationNotice] = useState<{ tone: 'green' | 'red'; text: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [active, setActive] = useState<EvaluationReadback>();
   const [previous, setPrevious] = useState<EvaluationListItem[]>([]);
   const mounted = useRef(true);
   const polling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(polling.current); }; }, []);
+  const generationPolling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(polling.current); clearTimeout(generationPolling.current); }; }, []);
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value).catch(() => []);
@@ -64,6 +74,28 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
     void tick();
   }, [client, refreshList]);
 
+  const followGeneration = useCallback((id: string, value: AgentTestConfiguration) => {
+    clearTimeout(generationPolling.current);
+    const tick = async () => {
+      try {
+        const readback = await generator.read(id, value);
+        if (!mounted.current) return;
+        if (readback.state === 'completed' && readback.cases) {
+          const generated = casesFromGeneration(readback.cases);
+          setCases(generated); setConfirmed(false); setGenerating(false);
+          setGenerationNotice({ tone: 'green', text: '已生成 ' + generated.length + ' 条用例，可以修改后再运行自动测试' });
+          return;
+        }
+        if (readback.state === 'failed') { setGenerating(false); setGenerationNotice({ tone: 'red', text: generationErrorText(readback.errorCode) }); return; }
+      } catch (reason) {
+        if (!mounted.current) return;
+        setGenerationNotice({ tone: 'red', text: reason instanceof Error ? reason.message : '读取生成进度失败' });
+      }
+      generationPolling.current = setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
+  }, [generator]);
+
   if (configuration === undefined) return <Skeleton />;
   if (!configuration) return <Alert tone="blue">这个智能体版本还没有配置测试入口。请先在 <Link href={'/agents/' + version.agent_id}>智能体页</Link> 配置测试入口，再回来运行自动测试。{error && ' ' + error}</Alert>;
 
@@ -78,6 +110,14 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
       follow(run.id, configuration);
     } catch (reason) { if (mounted.current) { setError(evaluationRequestError(reason)); setBusy(false); } }
   };
+  const generationValid = generationCountValid(capabilities.length, perCapability, negativeCount);
+  const generate = async () => {
+    setGenerating(true); setGenerationNotice(undefined);
+    try {
+      const run = await generator.request(configuration, configuration.channels[0], perCapability, negativeCount, 'routing-cases:' + crypto.randomUUID());
+      followGeneration(run.id, configuration);
+    } catch (reason) { if (mounted.current) { setGenerationNotice({ tone: 'red', text: generationRequestError(reason) }); setGenerating(false); } }
+  };
   const open = async (id: string) => {
     setError('');
     try { const readback = await client.read(id); if (mounted.current) { setActive(readback); if (readback.state !== 'completed') follow(id, configuration); } }
@@ -88,6 +128,17 @@ export function RoutingEvaluationPanel({ businessName, version, rows }: { busine
 
   return <div className="stack">
     <Alert tone="amber">每条用例会调用一次模型做意图识别（产生费用），只判断是否选中预期能力，不会执行任何查询或操作。</Alert>
+    <div className="stack">
+      <h4>由模型生成用例</h4>
+      <div className="actions">
+        <Field label="每个能力的正例数（1–5）"><Input type="number" aria-label="每个能力的正例数" min={POSITIVES_RANGE.min} max={POSITIVES_RANGE.max} value={perCapability} onChange={event => setPerCapability(Number(event.target.value))} /></Field>
+        <Field label="反例数（0–10）"><Input type="number" aria-label="反例数" min={NEGATIVES_RANGE.min} max={NEGATIVES_RANGE.max} value={negativeCount} onChange={event => setNegativeCount(Number(event.target.value))} /></Field>
+      </div>
+      <p>将生成 {generationTotal(capabilities.length, perCapability, negativeCount)} 条用例{generationValid ? '' : '（需不超过 ' + MAX_EVALUATION_CASES + ' 条，且数量在允许范围内）'}。将调用一次业务分析模型（产生费用），生成结果会替换下面的用例表，仍可修改。</p>
+      <Checkbox label="我确认调用一次业务分析模型并接受产生的费用" checked={generationConfirmed} onChange={event => setGenerationConfirmed(event.target.checked)} />
+      <Button variant="secondary" disabled={!generationConfirmed || !generationValid || generating} onClick={() => void generate()}>{generating ? '生成中…' : '由模型生成用例'}</Button>
+      {generationNotice && <Alert tone={generationNotice.tone === 'green' ? 'green' : 'red'}>{generationNotice.text}</Alert>}
+    </div>
     <Table caption="自动测试用例" rows={cases.map((item, index) => ({ ...item, index }))} rowKey={row => String(row.index)} columns={[
       { key: 'utterance', title: '用户话术', render: row => <Input aria-label={'话术 ' + (row.index + 1)} value={row.utterance} maxLength={2000} onChange={event => update(row.index, { utterance: event.target.value })} /> },
       { key: 'expected', title: '预期能力', render: row => <Select aria-label={'预期能力 ' + (row.index + 1)} value={row.expectedPublicationId ?? NONE} onChange={event => update(row.index, { expectedPublicationId: event.target.value || null })}>

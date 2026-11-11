@@ -21,6 +21,11 @@ from .my_work import (
     AgentMyWorkService,
     AgentTaskPage,
 )
+from .routing_case_domain import (
+    AgentRoutingCaseGeneration,
+    AgentRoutingCaseGenerationReadback,
+    AgentRoutingCaseGenerationRequest,
+)
 from .routing_evaluation_domain import (
     AgentRoutingEvaluationListItem,
     AgentRoutingEvaluationReadback,
@@ -123,6 +128,43 @@ def read_routing_evaluation(
     identifier: UUID, services: Services, actor: Actor
 ) -> AgentRoutingEvaluationReadback:
     return services.routing_evaluations.read(identifier, subject=actor, trace_id=uuid4())
+
+
+@router.post(
+    "/v1/agent-runtime-configurations/{identifier}/routing-case-generations",
+    response_model=AgentRoutingCaseGeneration,
+    status_code=202,
+)
+def request_routing_case_generation(
+    identifier: UUID, body: AgentRoutingCaseGenerationRequest, services: Services, actor: Actor
+) -> AgentRoutingCaseGeneration:
+    return services.routing_case_generations.request(
+        identifier, body, subject=actor, trace_id=uuid4()
+    )
+
+
+@router.get(
+    "/v1/agent-runtime-configurations/{identifier}/routing-case-generations",
+    response_model=tuple[AgentRoutingCaseGenerationReadback, ...],
+)
+def list_routing_case_generations(
+    identifier: UUID, services: Services, actor: Actor,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[AgentRoutingCaseGenerationReadback, ...]:
+    return services.routing_case_generations.list(
+        identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
+    )
+
+
+@router.get(
+    "/v1/routing-case-generations/{identifier}",
+    response_model=AgentRoutingCaseGenerationReadback,
+)
+def read_routing_case_generation(
+    identifier: UUID, services: Services, actor: Actor
+) -> AgentRoutingCaseGenerationReadback:
+    return services.routing_case_generations.read(identifier, subject=actor, trace_id=uuid4())
 
 
 @router.get(

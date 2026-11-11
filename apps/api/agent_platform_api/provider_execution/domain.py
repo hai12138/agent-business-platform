@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
+    ROUTING_CASE_EXECUTION_PROFILE,
     ProviderOperatorConfiguration,
     openai_compatible_local_http,
 )
@@ -81,6 +82,12 @@ class ProviderAdmission(Definition):
             or self.attempt_limit != 1
         ):
             raise ValueError("provider_admission_scope_mismatch")
+        if self.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE and (
+            self.business_id is not None
+            or self.probe_policy_hash is not None
+            or self.attempt_limit != 1
+        ):
+            raise ValueError("provider_admission_scope_mismatch")
         if (
             (evidence.pool, evidence.task)
             != (
@@ -123,7 +130,7 @@ class ProviderClaim(Definition):
     admission_id: UUID
     owner_id: UUID  # Credential custodian; admission-pinned storage fact (A9).
     requested_by: UUID | None = None  # Human who initiated the workload (A9).
-    source: Literal["connection_test", "analyst_job", "agent_intent"]
+    source: Literal["connection_test", "analyst_job", "agent_intent", "routing_case_generation"]
     source_id: UUID
     business_id: UUID | None = None
     context_hash: Digest

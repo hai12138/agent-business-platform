@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
 import { AgentRuntimeTestClient } from '../data/agent-runtime-test';
 import type { CapabilityResultRow } from '../data/business-testing';
+import { RoutingCaseGenerationClient } from '../data/routing-case-generation';
 import { RoutingEvaluationClient } from '../data/routing-evaluation';
 import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 
@@ -108,4 +109,69 @@ it('submits confirmed cases, polls to completion and lists failed rows with expe
   expect(page).toContain('查询招聘进度');
   expect(page).toContain('选中了能力');
   vi.useRealTimers();
+});
+
+const generationRun = { id: u(60), configurationId: u(5), positivesPerCapability: 3, negativeCount: 4 };
+const generatedReadback = (state: 'completed' | 'failed') => ({
+  run: generationRun, state,
+  cases: state === 'completed' ? { positives: [{ publicationId: u(10), utterance: '帮我发起一次招聘' }, { publicationId: u(11), utterance: '招聘现在到哪一步了' }], negatives: ['讲个笑话'] } : null,
+  errorCode: state === 'failed' ? 'routing_case_generation_output_invalid' : null,
+});
+const generateButton = (tree: unknown) => [...raw(tree)].find(element => JSON.stringify(element.props.children) === '"由模型生成用例"' && 'onClick' in element.props)!;
+const generationCheckbox = (tree: unknown) => [...raw(tree)].find(element => typeof element.props.label === 'string' && element.props.label.startsWith('我确认调用一次业务分析模型'))!;
+
+it('gates model generation on confirmation, shows the cost note and replaces the case table on success', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([]);
+  const request = vi.spyOn(RoutingCaseGenerationClient.prototype, 'request').mockResolvedValue(generationRun);
+  const read = vi.spyOn(RoutingCaseGenerationClient.prototype, 'read').mockResolvedValue(generatedReadback('completed'));
+  let tree = await mount();
+  const page = html(tree);
+  expect(page).toContain('将调用一次业务分析模型（产生费用）');
+  expect(page).toContain('将生成 10 条用例');
+  expect(generateButton(tree).props.disabled).toBe(true);
+  (generationCheckbox(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  tree = render();
+  expect(generateButton(tree).props.disabled).toBe(false);
+  await (generateButton(tree).props.onClick as () => Promise<void>)();
+  await flush();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0].slice(1, 4)).toEqual(['web', 3, 4]);
+  expect(String(request.mock.calls[0][4])).toMatch(/^routing-cases:/);
+  expect(read).toHaveBeenCalledTimes(1);
+  const after = html(render());
+  expect(after).toContain('已生成 3 条用例');
+  expect(after).toContain('帮我发起一次招聘');
+  expect(after).toContain('讲个笑话');
+  expect(after).not.toContain('我要发起招聘');
+});
+
+it('shows the Chinese mapped error when generation fails and keeps the existing cases', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([]);
+  vi.spyOn(RoutingCaseGenerationClient.prototype, 'request').mockResolvedValue(generationRun);
+  vi.spyOn(RoutingCaseGenerationClient.prototype, 'read').mockResolvedValue(generatedReadback('failed'));
+  let tree = await mount();
+  (generationCheckbox(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  tree = render();
+  await (generateButton(tree).props.onClick as () => Promise<void>)();
+  await flush();
+  const page = html(render());
+  expect(page).toContain('模型生成的用例数量不足或内容无效');
+  expect(page).not.toContain('routing_case_generation');
+  expect(page).toContain('我要发起招聘');
+});
+
+it('reports a rejected generation request in Chinese', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([]);
+  vi.spyOn(RoutingCaseGenerationClient.prototype, 'request').mockRejectedValue(new Error('routing_case_generation_model_unavailable'));
+  let tree = await mount();
+  (generationCheckbox(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  tree = render();
+  await (generateButton(tree).props.onClick as () => Promise<void>)();
+  await flush();
+  const page = html(render());
+  expect(page).toContain('请先在系统设置');
+  expect(page).not.toContain('routing_case_generation_model_unavailable');
 });

@@ -14,12 +14,14 @@ from pydantic import Field, JsonValue, SecretStr, TypeAdapter
 
 from agent_platform_api import openai_compatible_protocol
 from agent_platform_api.agent.router import IntentClassification
+from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
+    ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
     ProviderOperatorConfiguration,
     RealProviderEvidence,
@@ -45,7 +47,9 @@ class ProviderUsageResult:
     output_tokens: int
     # A connection probe is plain completed text, not an Analyst business response.
     # Existing transports keep their original typed Analyst result by default.
-    content_kind: Literal["analyst", "connection_probe", "agent_intent"] = "analyst"
+    content_kind: Literal[
+        "analyst", "connection_probe", "agent_intent", "routing_case_generation"
+    ] = "analyst"
 
 
 class _ProviderResponse(Definition):
@@ -327,8 +331,11 @@ class ProviderHttpClient:
                     raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
                 output = parsed.output
                 cost, input_tokens, output_tokens = parsed.cost_minor_units, 0, 0
+            routing_cases = configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
             if evidence.task == "intent_classification":
                 IntentClassification.model_validate(output)
+            elif routing_cases:
+                RoutingCaseOutput.model_validate(output)
             else:
                 TypeAdapter(AnalystResponse).validate_python(output)
             observe(ProviderStage.RESPONSE_VALIDATED)
@@ -337,7 +344,11 @@ class ProviderHttpClient:
                 cost,
                 input_tokens,
                 output_tokens,
-                "agent_intent" if evidence.task == "intent_classification" else "analyst",
+                "agent_intent"
+                if evidence.task == "intent_classification"
+                else "routing_case_generation"
+                if routing_cases
+                else "analyst",
             )
         except ProviderBoundaryError as error:
             observe_failure(failure_stage, exception_class(failure_stage, error))

@@ -1,0 +1,175 @@
+"""Immutable model-generated routing test cases (CR-PLATFORM-SIMPLIFY-001 5d-2)."""
+
+from contextlib import AbstractContextManager
+from datetime import datetime
+from typing import Literal, Protocol
+from uuid import UUID
+
+from pydantic import ConfigDict, Field, JsonValue
+
+from agent_platform_api.business.domain import Definition
+
+from .domain import AssembledCapability
+
+MAX_GENERATED_CASES = 50
+UTTERANCE_MIN, UTTERANCE_MAX = 2, 200
+
+type RoutingCaseOperation = Literal[
+    "runtime.routing_case_generation_requested", "runtime.routing_case_generation_completed"
+]
+
+
+class AgentRoutingCaseGenerationRequest(Definition):
+    expected_configuration_revision: int = Field(ge=1)
+    channel: Literal["web", "h5"]
+    positives_per_capability: int = Field(default=3, ge=1, le=5)
+    negative_count: int = Field(default=4, ge=0, le=10)
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+
+
+class RoutingCaseModel(Definition):
+    """Current business_analysis default model with a valid usage approval."""
+
+    registry_id: UUID
+    approval_reference: str = Field(min_length=1, max_length=300)
+    approved_by: UUID
+
+
+class AgentRoutingCaseGeneration(Definition):
+    id: UUID
+    configuration_id: UUID
+    configuration_revision: int = Field(ge=1)
+    configuration_digest: str = Field(pattern="^[a-f0-9]{64}$")
+    agent_id: UUID
+    agent_version_id: UUID
+    agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    capabilities: tuple[AssembledCapability, ...] = Field(min_length=1, max_length=100)
+    environment: Literal["TEST"] = "TEST"
+    channel: Literal["web", "h5"]
+    positives_per_capability: int = Field(ge=1, le=5)
+    negative_count: int = Field(ge=0, le=10)
+    model: RoutingCaseModel
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+    actor_id: UUID
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class GeneratedPositive(Definition):
+    publication_id: UUID
+    utterance: str = Field(min_length=UTTERANCE_MIN, max_length=UTTERANCE_MAX)
+
+
+class AgentRoutingCaseGenerationResult(Definition):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    id: UUID
+    generation_id: UUID
+    generation_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    positives: tuple[GeneratedPositive, ...] = Field(default=(), max_length=MAX_GENERATED_CASES)
+    negatives: tuple[str, ...] = Field(default=(), max_length=10)
+    error_code: str | None = Field(default=None, min_length=1, max_length=120)
+    actor_id: UUID
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class AgentRoutingCaseGenerationEvent(Definition):
+    id: UUID
+    generation_id: UUID
+    operation: RoutingCaseOperation
+    actor_id: UUID
+    trace_id: UUID
+    occurred_at: datetime
+
+
+class AgentRoutingCaseGenerationReadback(Definition):
+    generation: AgentRoutingCaseGeneration
+    result: AgentRoutingCaseGenerationResult | None
+    state: Literal["pending", "completed", "failed"]
+
+
+class RoutingCaseOutputPositive(Definition):
+    publication_id: UUID
+    utterance: str = Field(max_length=2000)
+
+
+class RoutingCaseOutput(Definition):
+    """Provider output structure; platform validation follows in `validate_generated`."""
+
+    positives: tuple[RoutingCaseOutputPositive, ...] = Field(
+        default=(), max_length=MAX_GENERATED_CASES
+    )
+    negatives: tuple[str, ...] = Field(default=(), max_length=MAX_GENERATED_CASES)
+
+
+class RoutingCaseModels(Protocol):
+    def current(self) -> RoutingCaseModel | None: ...
+
+
+class RoutingCaseGenerator(Protocol):
+    """One provider call at most; returns validated structure or raises a stable code."""
+
+    def generate(
+        self, generation: AgentRoutingCaseGeneration, prompt: dict[str, JsonValue]
+    ) -> RoutingCaseOutput: ...
+
+
+class AgentRoutingCaseRepository(Protocol):
+    def transaction(self) -> AbstractContextManager[None]: ...
+    def generation(self, identifier: UUID) -> AgentRoutingCaseGeneration: ...
+    def existing(
+        self, configuration_id: UUID, actor_id: UUID, key: str
+    ) -> AgentRoutingCaseGeneration | None: ...
+    def add_generation(self, generation: AgentRoutingCaseGeneration) -> None: ...
+    def generations(
+        self, configuration_id: UUID, actor_id: UUID, limit: int, offset: int
+    ) -> tuple[AgentRoutingCaseGeneration, ...]: ...
+    def result(self, generation_id: UUID) -> AgentRoutingCaseGenerationResult | None: ...
+    def add_result(self, result: AgentRoutingCaseGenerationResult) -> None: ...
+
+
+def validate_generated(
+    output: RoutingCaseOutput,
+    capabilities: tuple[AssembledCapability, ...],
+    positives_per_capability: int,
+    negative_count: int,
+) -> tuple[tuple[GeneratedPositive, ...], tuple[str, ...]] | None:
+    """Platform validation; None means the whole generation is invalid."""
+    allowed = [item.publication_id for item in capabilities]
+    seen: set[str] = set()
+    kept: dict[UUID, list[str]] = {identifier: [] for identifier in allowed}
+
+    def usable(text: str) -> str | None:
+        value = text.strip()
+        if not UTTERANCE_MIN <= len(value) <= UTTERANCE_MAX or value in seen:
+            return None
+        return value
+
+    for item in output.positives:
+        if item.publication_id not in kept:
+            continue
+        value = usable(item.utterance)
+        if value is None or len(kept[item.publication_id]) >= positives_per_capability:
+            continue
+        seen.add(value)
+        kept[item.publication_id].append(value)
+    negatives: list[str] = []
+    for text in output.negatives:
+        value = usable(text)
+        if value is None or len(negatives) >= negative_count:
+            continue
+        seen.add(value)
+        negatives.append(value)
+    if len(negatives) < negative_count or any(
+        len(values) < positives_per_capability for values in kept.values()
+    ):
+        return None
+    positives = tuple(
+        GeneratedPositive(publication_id=identifier, utterance=value)
+        for identifier in allowed
+        for value in kept[identifier]
+    )
+    return positives, tuple(negatives)

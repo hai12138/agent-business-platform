@@ -14,6 +14,9 @@ from agent_platform_api.persistence.agent_availability_repository import (
 from agent_platform_api.persistence.agent_invocation_repository import (
     PostgresAgentInvocationRepository,
 )
+from agent_platform_api.persistence.agent_routing_case_repository import (
+    PostgresAgentRoutingCaseRepository,
+)
 from agent_platform_api.persistence.agent_routing_evaluation_repository import (
     PostgresAgentRoutingEvaluationRepository,
 )
@@ -45,6 +48,8 @@ from .model_policy import AgentTestModelPolicies
 from .operations import ConversationOperationRecovery
 from .router import AgentRouter, IntentClassification
 from .routing import ConversationRouting
+from .routing_case_domain import RoutingCaseGenerator, RoutingCaseModels
+from .routing_case_generation import AgentRoutingCaseGenerations
 from .routing_evaluation import AgentRoutingEvaluations
 from .runtime_action_test_admission import AgentRuntimeActionTestAdmission
 from .runtime_evidence import AgentRuntimeTesting
@@ -66,6 +71,7 @@ class AgentRuntimeServices:
     execution: ConversationActionExecution
     testing: AgentRuntimeTesting
     routing_evaluations: AgentRoutingEvaluations
+    routing_case_generations: AgentRoutingCaseGenerations
     operations: ConversationOperationRecovery
 
 
@@ -92,6 +98,8 @@ def build_agent_runtime_services(
     model_policies: AgentTestModelPolicies,
     *,
     knowledge: AgentKnowledge | None = None,
+    routing_case_models: RoutingCaseModels | None = None,
+    routing_case_generator: RoutingCaseGenerator | None = None,
 ) -> AgentRuntimeServices:
     """Compose API/worker services from explicit operator configuration, without any I/O.
 
@@ -150,6 +158,14 @@ def build_agent_runtime_services(
         model_policies,
         knowledge=knowledge,
     )
+    routing_case_generations = AgentRoutingCaseGenerations(
+        PostgresAgentRoutingCaseRepository(dsn),
+        entry,
+        publications.publications,
+        routing_case_models,
+        routing_case_generator,
+        knowledge=knowledge,
+    )
     execution = ConversationActionExecution(
         PostgresActionExecutionRepository(dsn),
         confirmations,
@@ -183,6 +199,7 @@ def build_agent_runtime_services(
         execution=execution,
         testing=testing,
         routing_evaluations=routing_evaluations,
+        routing_case_generations=routing_case_generations,
         operations=ConversationOperationRecovery(
             PostgresConversationOperationsRepository(dsn), confirmations, execution, invocations
         ),

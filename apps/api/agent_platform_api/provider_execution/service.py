@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
 from agent_platform_api.agent.router import IntentClassification
+from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import ProviderAnalystOutcome
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import (
@@ -39,6 +40,7 @@ from agent_platform_api.persistence.model_governance_repository import (
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
+    ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
     chat_options,
 )
@@ -110,7 +112,10 @@ class ProviderExecutionService:
         """Current common checks; a read-only candidate does not authorize dispatch."""
         analyst_profile = admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE
         agent_profile = admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
-        if (analyst_profile or agent_profile) and connection_test:
+        routing_profile = (
+            admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
+        )
+        if (analyst_profile or agent_profile or routing_profile) and connection_test:
             raise ExecutionError("provider_workload_mismatch")
         if (
             admission.id not in self.admitted_ids
@@ -322,11 +327,15 @@ class ProviderExecutionService:
         admission: ProviderAdmission,
         subject: Subject,
         trace: UUID,
-        source: Literal["connection_test", "analyst_job", "agent_intent"],
+        source: Literal[
+            "connection_test", "analyst_job", "agent_intent", "routing_case_generation"
+        ],
         business: UUID | None,
     ) -> tuple[tuple[UUID, int], ...]:
         if (source == "agent_intent") != (
             admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
+        ) or (source == "routing_case_generation") != (
+            admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
         ):
             raise ExecutionError("provider_workload_mismatch")
         snapshot = self._current_platform(
@@ -349,8 +358,8 @@ class ProviderExecutionService:
                 raise AccessDeniedError(decision)
         policies = self.egress.policies()
         destination = admission.configuration.evidence.destination.resource_id
-        if source in ("connection_test", "agent_intent"):
-            # Agent intent content is limited to platform-scope Public TEST egress.
+        if source in ("connection_test", "agent_intent", "routing_case_generation"):
+            # Agent intent and routing-case content is limited to platform-scope Public TEST egress.
             if business is not None:
                 raise ExecutionError("provider_workload_mismatch")
             result = EgressService().decide_test(
@@ -372,7 +381,9 @@ class ProviderExecutionService:
     def execute(
         self,
         admission_id: UUID,
-        source: Literal["connection_test", "analyst_job", "agent_intent"],
+        source: Literal[
+            "connection_test", "analyst_job", "agent_intent", "routing_case_generation"
+        ],
         source_id: UUID,
         context: JsonValue,
         *,
@@ -508,13 +519,21 @@ class ProviderExecutionService:
                 ):
                     raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
                 output: JsonValue = result.output
-            elif result.content_kind == "analyst" and source != "agent_intent":
+            elif result.content_kind == "analyst" and source not in (
+                "agent_intent",
+                "routing_case_generation",
+            ):
                 validated: ProviderAnalystOutcome = TypeAdapter(
                     ProviderAnalystOutcome
                 ).validate_python(result.output)
                 output = validated.model_dump(mode="json")
             elif result.content_kind == "agent_intent" and source == "agent_intent":
                 output = IntentClassification.model_validate(result.output).model_dump(mode="json")
+            elif (
+                result.content_kind == "routing_case_generation"
+                and source == "routing_case_generation"
+            ):
+                output = RoutingCaseOutput.model_validate(result.output).model_dump(mode="json")
             else:
                 raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
             observation.emit(ProviderStage.RESPONSE_VALIDATED)
