@@ -80,6 +80,16 @@ class PostgresAgentRoutingCaseRepository:
             ).fetchall()
         return tuple(self._generation(row[0], row[1]) for row in rows)
 
+    def has_pending(self, configuration_id: UUID, actor_id: UUID) -> bool:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM platform_agent.routing_case_generations g "
+                "WHERE g.configuration_id=%s AND g.actor_id=%s AND NOT EXISTS ("
+                "SELECT 1 FROM platform_agent.routing_case_results r WHERE r.generation_id=g.id))",
+                (configuration_id, actor_id),
+            ).fetchone()
+        return bool(row and row[0])
+
     def _event(
         self,
         connection: object,

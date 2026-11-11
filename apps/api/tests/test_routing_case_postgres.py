@@ -211,13 +211,19 @@ def test_request_admission_counts_model_idempotency_and_owner_only_read(
 
     path = f"/v1/agent-runtime-configurations/{configured.id}/routing-case-generations"
     body = request(configured.revision, "gen-http").model_dump(mode="json")
-    status, created = access_request(app, "POST", path, body, headers=bearer("reader-token"))
-    assert status == 202 and isinstance(created, dict)
+    with pytest.raises(AgentError, match="routing_case_generation_in_progress"):
+        service.request(
+            configured.id, request(configured.revision, "gen-5"), subject=owner, trace_id=uuid4()
+        )
+    status, rejected = access_request(app, "POST", path, body, headers=bearer("reader-token"))
+    assert status == 409 and isinstance(rejected, dict)
+    assert rejected["code"] == "routing_case_generation_in_progress"
+    created = {"id": str(run.id)}
     read_path = "/v1/routing-case-generations/" + str(created["id"])
     status, read = access_request(app, "GET", read_path, headers=bearer("reader-token"))
     assert status == 200 and isinstance(read, dict) and read["state"] == "pending"
     status, listed = access_request(app, "GET", path, headers=bearer("reader-token"))
-    assert status == 200 and isinstance(listed, list) and len(listed) == 2
+    assert status == 200 and isinstance(listed, list) and len(listed) == 1
     assert access_request(app, "GET", read_path)[0] == 401
     assert access_request(app, "GET", read_path, headers=bearer("admin-token"))[0] == 403
     with pytest.raises(AccessDeniedError):

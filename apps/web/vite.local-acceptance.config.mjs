@@ -173,7 +173,11 @@ export function localConfig(cert, key) {
           target: localOrigins.api, changeOrigin: true, secure: true, agent,
           followRedirects: false,
           configure(proxy) {
-            proxy.on("error", (_error, _request, response) => {
+            proxy.on("error", (error, request, response) => {
+              // One finite line per upstream failure: time, method, path without query, error code only.
+              const path = String(request?.url ?? "").split("?")[0].slice(0, 200);
+              const code = /^[A-Z0-9_]{1,40}$/.test(String(error?.code ?? "")) ? error.code : "UNKNOWN";
+              console.error(`local_api_proxy_error ${new Date().toISOString()} ${request?.method ?? "-"} ${path} ${code}`);
               if ("writeHead" in response && !response.headersSent) {
                 response.writeHead(502, { "Cache-Control": "private, no-store",
                   "Pragma": "no-cache", "Expires": "0", "Content-Type": "application/json" });

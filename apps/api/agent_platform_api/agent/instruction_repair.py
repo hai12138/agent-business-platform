@@ -122,6 +122,8 @@ class AgentInstructionRepairs:
             model = self.models.current() if self.models is not None else None
             if model is None:
                 raise AgentError("instruction_repair_model_unavailable")
+            if self.repository.has_pending(run.id, subject.id):
+                raise AgentError("instruction_repair_in_progress")
             repair = AgentInstructionRepair(
                 id=uuid4(),
                 run_id=run.id,

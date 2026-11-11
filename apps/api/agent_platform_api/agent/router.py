@@ -1,4 +1,5 @@
-from typing import Literal, Protocol, Self
+from collections.abc import Callable
+from typing import Any, Literal, Protocol, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -172,6 +173,7 @@ class AgentRouter:
                 )
             capabilities: list[CapabilityContext] = []
             runtime: list[RuntimeContext] = []
+            listings: dict[tuple[str, UUID], tuple[Any, ...]] = {}
             for reference in agent.capabilities:
                 try:
                     candidate = self.queries.publications.resolve_available(
@@ -221,6 +223,7 @@ class AgentRouter:
                             mapping.node_id,
                             subject,
                             trace_id,
+                            listings,
                         )
                         if not projections:
                             continue
@@ -231,6 +234,7 @@ class AgentRouter:
                             reference.business_version_id,
                             subject,
                             trace_id,
+                            listings,
                         )
                         if not projections:
                             continue
@@ -244,6 +248,7 @@ class AgentRouter:
                             mapping.node_id,
                             subject,
                             trace_id,
+                            listings,
                         )
                         if not projections:
                             continue
@@ -269,6 +274,25 @@ class AgentRouter:
                 user_input=text,
             )
 
+    @staticmethod
+    def _listing(
+        listings: dict[tuple[str, UUID], tuple[Any, ...]],
+        key: tuple[str, UUID],
+        fetch: Callable[[UUID | None], Any],
+    ) -> tuple[Any, ...]:
+        """All pages of one read-only listing, fetched once per prepare() call."""
+        if key not in listings:
+            items: list[Any] = []
+            after: UUID | None = None
+            while True:
+                page = fetch(after)
+                items.extend(page.items)
+                if page.next_cursor is None:
+                    break
+                after = page.next_cursor
+            listings[key] = tuple(items)
+        return listings[key]
+
     def _query_targets(
         self,
         publication_id: UUID,
@@ -278,44 +302,43 @@ class AgentRouter:
         node_id: str | None,
         subject: Subject,
         trace_id: UUID,
+        listings: dict[tuple[str, UUID], tuple[Any, ...]],
     ) -> tuple[RuntimeContext, ...]:
         contexts: list[RuntimeContext] = []
-        after: UUID | None = None
-        while True:
-            if operation == "instance":
-                instances = self.queries.queries.instances(
+        if operation == "instance":
+            items = self._listing(
+                listings,
+                ("instances", business_id),
+                lambda after: self.queries.queries.instances(
                     subject, business_id=business_id, after_id=after
-                )
-                targets = tuple(
-                    item.id for item in instances.items if item.version_id == version_id
-                )
-                next_cursor = instances.next_cursor
-            else:
-                tasks = self.queries.queries.my_work(
+                ),
+            )
+            targets = tuple(item.id for item in items if item.version_id == version_id)
+        else:
+            items = self._listing(
+                listings,
+                ("work", business_id),
+                lambda after: self.queries.queries.my_work(
                     subject, business_id=business_id, after_id=after
+                ),
+            )
+            targets = tuple(item.id for item in items if item.node_id == node_id)
+        for target in targets:
+            try:
+                # Enumeration grants nothing: the shared Query module re-resolves the
+                # exact version, owner and capability/S3 permissions for every target.
+                projection = self.queries.query(
+                    publication_id,
+                    QueryInput(target_id=target),
+                    subject=subject,
+                    trace_id=trace_id,
                 )
-                targets = tuple(item.id for item in tasks.items if item.node_id == node_id)
-                next_cursor = tasks.next_cursor
-            for target in targets:
-                try:
-                    # Enumeration grants nothing: the shared Query module re-resolves the
-                    # exact version, owner and capability/S3 permissions for every target.
-                    projection = self.queries.query(
-                        publication_id,
-                        QueryInput(target_id=target),
-                        subject=subject,
-                        trace_id=trace_id,
-                    )
-                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
-                    continue
-                contexts.append(
-                    RuntimeContext(publication_id=publication_id, projection=projection)
-                )
-                if len(contexts) > 100:
-                    raise AgentError("router_context_limit_exceeded")
-            if next_cursor is None:
-                return tuple(contexts)
-            after = next_cursor
+            except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                continue
+            contexts.append(RuntimeContext(publication_id=publication_id, projection=projection))
+            if len(contexts) > 100:
+                raise AgentError("router_context_limit_exceeded")
+        return tuple(contexts)
 
     def _starts(
         self,
@@ -324,35 +347,37 @@ class AgentRouter:
         version_id: UUID,
         subject: Subject,
         trace_id: UUID,
+        listings: dict[tuple[str, UUID], tuple[Any, ...]],
     ) -> tuple[RuntimeContext, ...]:
         if self.actions is None:
             return ()
+        actions = self.actions
         contexts: list[RuntimeContext] = []
-        after: UUID | None = None
-        while True:
-            page = self.actions.queries.deployments(
+        deployments = self._listing(
+            listings,
+            ("deployments", business_id),
+            lambda after: actions.queries.deployments(
                 subject, business_id=business_id, after_id=after
-            )
-            for deployment in page.items:
-                if deployment.version_id != version_id or not deployment.ready:
-                    continue
-                try:
-                    projected = self.actions.inspect(
-                        publication_id,
-                        StartTarget(deployment_id=deployment.id),
-                        subject=subject,
-                        trace_id=trace_id,
-                    )
-                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
-                    continue
-                contexts.append(
-                    RuntimeContext(publication_id=publication_id, projection=projected.interaction)
+            ),
+        )
+        for deployment in deployments:
+            if deployment.version_id != version_id or not deployment.ready:
+                continue
+            try:
+                projected = actions.inspect(
+                    publication_id,
+                    StartTarget(deployment_id=deployment.id),
+                    subject=subject,
+                    trace_id=trace_id,
                 )
-                if len(contexts) > 100:
-                    raise AgentError("router_context_limit_exceeded")
-            if page.next_cursor is None:
-                return tuple(contexts)
-            after = page.next_cursor
+            except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                continue
+            contexts.append(
+                RuntimeContext(publication_id=publication_id, projection=projected.interaction)
+            )
+            if len(contexts) > 100:
+                raise AgentError("router_context_limit_exceeded")
+        return tuple(contexts)
 
     def _tasks(
         self,
@@ -361,32 +386,34 @@ class AgentRouter:
         node_id: str | None,
         subject: Subject,
         trace_id: UUID,
+        listings: dict[tuple[str, UUID], tuple[Any, ...]],
     ) -> tuple[RuntimeContext, ...]:
         if self.actions is None:
             return ()
+        actions = self.actions
         contexts: list[RuntimeContext] = []
-        after: UUID | None = None
-        while True:
-            page = self.actions.queries.my_work(subject, business_id=business_id, after_id=after)
-            for task in page.items:
-                if task.node_id != node_id:
-                    continue
-                try:
-                    # The shared projection verifies exact version, original owner, current
-                    # task state and the independently granted mapped action before any model.
-                    projected = self.actions.inspect(
-                        publication_id,
-                        TaskTarget(task_id=task.id),
-                        subject=subject,
-                        trace_id=trace_id,
-                    )
-                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
-                    continue
-                contexts.append(
-                    RuntimeContext(publication_id=publication_id, projection=projected.interaction)
+        tasks = self._listing(
+            listings,
+            ("work", business_id),
+            lambda after: actions.queries.my_work(subject, business_id=business_id, after_id=after),
+        )
+        for task in tasks:
+            if task.node_id != node_id:
+                continue
+            try:
+                # The shared projection verifies exact version, original owner, current
+                # task state and the independently granted mapped action before any model.
+                projected = actions.inspect(
+                    publication_id,
+                    TaskTarget(task_id=task.id),
+                    subject=subject,
+                    trace_id=trace_id,
                 )
-                if len(contexts) > 100:
-                    raise AgentError("router_context_limit_exceeded")
-            if page.next_cursor is None:
-                return tuple(contexts)
-            after = page.next_cursor
+            except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                continue
+            contexts.append(
+                RuntimeContext(publication_id=publication_id, projection=projected.interaction)
+            )
+            if len(contexts) > 100:
+                raise AgentError("router_context_limit_exceeded")
+        return tuple(contexts)

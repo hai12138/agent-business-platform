@@ -101,13 +101,18 @@ async function drive(deps: PreparationDeps, deploymentId: string, need: TaskCont
 }
 
 /** Creates the planned instances; never throws, reports per-capability reasons and the instances to clean up. */
-export async function runPreparation(deps: PreparationDeps, plan: PreparationPlan, format: (reason: unknown) => string): Promise<PreparationResult> {
+export async function runPreparation(deps: PreparationDeps, plan: PreparationPlan, format: (reason: unknown) => string, onProgress: (done: number, total: number) => void = () => undefined): Promise<PreparationResult> {
   const result: PreparationResult = { createdInstanceIds: [], unavailable: [], ready: 0 };
+  const total = plan.reuse.length + plan.create.length;
+  let done = 0;
+  const step = () => { done += 1; onProgress(done, total); };
+  onProgress(0, total);
   for (const { need, taskId } of plan.reuse) {
     try {
       const missing = checkActions(need, await deps.interaction(taskId));
       if (missing.length) result.unavailable.push(...missing); else result.ready += 1;
     } catch (reason) { result.unavailable.push(...need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) }))); }
+    step();
   }
   if (!plan.create.length) return result;
   let deploymentId: string;
@@ -124,6 +129,7 @@ export async function runPreparation(deps: PreparationDeps, plan: PreparationPla
     } catch (reason) {
       result.unavailable.push(...need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) })));
     }
+    step();
   }
   return result;
 }

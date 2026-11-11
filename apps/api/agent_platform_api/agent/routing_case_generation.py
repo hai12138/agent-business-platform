@@ -121,6 +121,8 @@ class AgentRoutingCaseGenerations:
             model = self.models.current() if self.models is not None else None
             if model is None:
                 raise AgentError("routing_case_generation_model_unavailable")
+            if self.repository.has_pending(configuration_id, subject.id):
+                raise AgentError("routing_case_generation_in_progress")
             generation = AgentRoutingCaseGeneration(
                 id=uuid4(),
                 configuration_id=configuration.id,

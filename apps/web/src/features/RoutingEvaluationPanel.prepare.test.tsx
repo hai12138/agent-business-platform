@@ -10,7 +10,7 @@ import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 
 const h = vi.hoisted(() => ({
   slots: [] as unknown[], cursor: 0, effects: [] as (() => void | (() => void))[],
-  start: vi.fn(), openTask: vi.fn(), plainTask: vi.fn(), terminateAll: vi.fn(), detail: vi.fn(), listTasks: vi.fn(), roles: vi.fn(), assign: vi.fn(),
+  contexts: [] as { values?: Record<string, unknown> }[], start: vi.fn(), openTask: vi.fn(), plainTask: vi.fn(), terminateAll: vi.fn(), detail: vi.fn(), listTasks: vi.fn(), roles: vi.fn(), assign: vi.fn(),
 }));
 vi.mock('react', async original => ({
   ...await original<typeof import('react')>(),
@@ -30,7 +30,7 @@ vi.mock('../data/access', async original => ({ ...await original<typeof import('
 vi.mock('../data/runtime-client', () => ({ runtimeClient: { detail: (...args: unknown[]) => h.detail(...args) } }));
 vi.mock('../data/runtime-terminate', () => ({ terminateAll: (...args: unknown[]) => h.terminateAll(...args) }));
 vi.mock('../data/test-runtime-driver', () => ({
-  buildTestRuntimeDriver: () => ({
+  buildTestRuntimeDriver: (context: { values?: Record<string, unknown> }) => (h.contexts.push(context), {
     ensureDeployment: async () => 'dep-1', plainStart: (...args: unknown[]) => h.start(...args), openTask: (...args: unknown[]) => h.openTask(...args),
     plainTask: (...args: unknown[]) => h.plainTask(...args), view: async () => ({ task: { id: 't', nodeId: 'n1', state: 'assigned', revision: 1 }, actions: [{ action: 'approve', enabled: true }], editableFieldIds: [] }),
   }),
@@ -47,7 +47,8 @@ const rows: CapabilityResultRow[] = [
   { capabilityId: u(110), name: '办理「初试」·批准', kind: 'Action', published: true, enabled: true, testId: null, publishedAt: null, operation: 'task_action' },
   { capabilityId: u(111), name: '查询招聘进度', kind: 'Query', published: true, enabled: true, testId: null, publishedAt: null, operation: 'instance' },
 ];
-const businessVersion = { id: u(2), business_id: u(1), blueprint: { workflow: { nodes: [{ id: 'n1', name: '初试' }] }, runtime_definition: { human_tasks: [] } } } as unknown as BusinessVersion;
+const validation = { max_length: null, min_length: null, minimum: null, maximum: null, choices: [] };
+const businessVersion = { id: u(2), business_id: u(1), blueprint: { fields: [{ id: u(900), name: '候选人姓名', field_type: 'text', required: true, validation }, { id: u(901), name: '简历附件', field_type: 'file', required: true, validation }], ui_fields: [], workflow: { nodes: [{ id: 'n1', name: '初试' }] }, runtime_definition: { human_tasks: [] } } } as unknown as BusinessVersion;
 const configuration = { id: u(5), revision: 2, digest, version, channels: ['web'] };
 
 function* raw(node: unknown): Generator<{ type?: unknown; props: Record<string, unknown> }> {
@@ -63,6 +64,7 @@ const render = () => { h.cursor = 0; h.effects = []; return RoutingEvaluationPan
 const html = (tree: ReactNode) => renderToStaticMarkup(<>{tree}</>);
 async function mount() { render(); h.effects.forEach(effect => effect()); await flush(); const tree = render(); return tree; }
 const confirm = (tree: unknown) => [...raw(tree)].find(item => typeof item.props.label === 'string' && item.props.label.startsWith('我确认运行'))!;
+const button = (tree: unknown, label: string) => [...raw(tree)].find(item => JSON.stringify(item.props.children) === JSON.stringify(label) && 'onClick' in item.props);
 const startButton = (tree: unknown) => [...raw(tree)].find(item => JSON.stringify(item.props.children) === '"开始自动测试"')!;
 
 const completed = (verdicts: ('passed' | 'failed')[]) => ({
@@ -71,7 +73,7 @@ const completed = (verdicts: ('passed' | 'failed')[]) => ({
 });
 
 beforeEach(() => {
-  h.slots = []; h.effects = [];
+  h.slots = []; h.effects = []; h.contexts = [];
   for (const mock of [h.start, h.openTask, h.plainTask, h.terminateAll, h.detail, h.listTasks, h.roles, h.assign]) mock.mockReset();
   vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
   vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([]);
@@ -130,18 +132,77 @@ it('still cleans up when the evaluation request fails, and points failed cleanup
   expect(page).toContain('未结束的测试流程');
 });
 
-it('reports capabilities whose todo could not be prepared and still runs the evaluation', async () => {
-  h.openTask.mockResolvedValue({ task: { id: 't', nodeId: 'n1', state: 'assigned', revision: 1 }, actions: [{ action: 'reject', enabled: true }], editableFieldIds: [], instanceId: 'inst-1' });
-  const request = vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
-  vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(completed(['passed']) as never);
+const failedPreparation = () => h.openTask.mockResolvedValue({ task: { id: 't', nodeId: 'n1', state: 'assigned', revision: 1 }, actions: [{ action: 'reject', enabled: true }], editableFieldIds: [], instanceId: 'inst-1' });
+async function startPreparation() {
   let tree = await mount();
   (confirm(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
   tree = render();
   await (startButton(tree).props.onClick as () => Promise<void>)();
   await flush();
-  expect(html(render())).toContain('无法准备待办：「初试」的待办当前不提供所需动作');
+}
+
+it('generates the test data like the one-click publish and submits it, showing it in the plan', async () => {
+  const page = html(await mount());
+  expect(page).toContain('准备待办的测试数据');
+  expect(page).toContain('候选人姓名');
+  expect(page).toContain('测试-候选人姓名');
+  expect(page).toContain('将自动上传测试文件 测试-简历附件.txt');
+  vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
+  vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(completed(['passed']) as never);
+  await startPreparation();
+  const values = h.contexts.map(context => context.values).find(value => value && Object.keys(value).length);
+  expect(values).toEqual({ [u(900)]: '测试-候选人姓名' });
+});
+
+it('stops without any model call when a todo could not be prepared, and cleans up on the default choice', async () => {
+  failedPreparation();
+  const request = vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
+  await startPreparation();
+  const failed = html(render());
+  expect(failed).toContain('无法准备待办：「初试」的待办当前不提供所需动作');
+  expect(failed).toContain('终止已新建的流程并停止');
+  expect(failed).toContain('仍然运行（这些用例将判为能力不可用）');
+  expect(request).not.toHaveBeenCalled();
+  expect(h.terminateAll).not.toHaveBeenCalled();
+  expect(button(render(), '开始自动测试')!.props.disabled).toBe(true);
+  await (button(render(), '终止已新建的流程并停止')!.props.onClick as () => Promise<void>)();
+  await flush();
+  expect(request).not.toHaveBeenCalled();
+  expect(h.terminateAll).toHaveBeenCalledTimes(1);
+  expect(html(render())).not.toContain('仍然运行');
+});
+
+it('runs anyway on request and still terminates the created instances afterwards', async () => {
+  failedPreparation();
+  const request = vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
+  vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(completed(['passed']) as never);
+  await startPreparation();
+  await (button(render(), '仍然运行（这些用例将判为能力不可用）')!.props.onClick as () => Promise<void>)();
+  await flush();
   expect(request).toHaveBeenCalledTimes(1);
   expect(h.terminateAll).toHaveBeenCalledTimes(1);
+});
+
+it('shows the preparation progress with stage and counter, and disables the buttons while it runs', async () => {
+  let release: () => void = () => undefined;
+  h.start.mockImplementation(() => new Promise(resolve => { release = () => resolve({ instanceId: 'inst-1' }); }));
+  let tree = await mount();
+  (confirm(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  tree = render();
+  const running = (startButton(tree).props.onClick as () => Promise<void>)();
+  await flush();
+  const page = html(render());
+  expect(page).toContain('准备待办');
+  expect(page).toContain('0 / 1');
+  expect(page).toContain('progress-fill');
+  expect(button(render(), '由模型生成用例')!.props.disabled).toBe(true);
+  expect(button(render(), '测试进行中…') ?? button(render(), '开始自动测试')).toBeDefined();
+  vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
+  vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(completed(['passed']) as never);
+  release();
+  await running;
+  await flush();
+  expect(html(render())).toContain('自动清理结果');
 });
 
 it('renders the category reason and suggestion for each failed row', async () => {

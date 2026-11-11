@@ -82,6 +82,8 @@ const ERROR_TEXT: Record<string, string> = {
   routing_case_generation_model_changed: '业务分析模型或其批准已变化，请重新生成',
   routing_case_generation_output_invalid: '模型生成的用例数量不足或内容无效，请重试',
   routing_case_generation_failed: '模型生成失败，请稍后重试',
+  routing_case_generation_in_progress: '已有一次用例生成正在进行，请等它完成',
+  routing_evaluation_in_progress: '已有一次自动测试正在进行，请等它完成后再开始',
   routing_case_generation_count_invalid: '生成数量超过 50 条上限，请减少每个能力的正例数或反例数',
   routing_case_generation_source_mismatch: '智能体或能力来源已变化，请刷新后重新生成',
   routing_case_generation_idempotency_conflict: '这次生成请求与之前重复但内容不同，请重新发起',
@@ -90,6 +92,8 @@ const ERROR_TEXT: Record<string, string> = {
 export const generationErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? ERROR_TEXT.routing_case_generation_failed) : '';
 export const generationRequestError = (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
+  const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;
+  if (reasonCode && reasonCode in ERROR_TEXT) return ERROR_TEXT[reasonCode];
   const code = Object.keys(ERROR_TEXT).find(key => message.includes(key));
   return code ? ERROR_TEXT[code] : '用例生成未能提交，请稍后重试';
 };

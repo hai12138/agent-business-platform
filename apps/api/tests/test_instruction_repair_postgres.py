@@ -165,16 +165,7 @@ def test_request_validation_pinning_idempotency_and_authorization(
     publications = entry_authority.assembly.frozen.configuration.publication_ids
 
     holder = SimpleNamespace(publications=publications, revision=configured.revision)
-    pending = services.routing_evaluations.request(
-        configured.id,
-        request_for(holder, [("还没跑", publications[0])], "eval-pending"),  # type: ignore[arg-type]
-        subject=owner,
-        trace_id=uuid4(),
-    )
     ask = AgentInstructionRepairRequest(idempotency_key="repair-1")
-    with pytest.raises(AgentError, match="instruction_repair_run_incomplete"):
-        repairs.request(pending.id, ask, subject=owner, trace_id=uuid4())
-
     good = completed_run(
         services,
         intent,
@@ -192,6 +183,15 @@ def test_request_validation_pinning_idempotency_and_authorization(
         configured,
         [("我要查", True, True), ("没人懂", True, False), ("写诗", False, True)],
     )
+    pending = services.routing_evaluations.request(
+        configured.id,
+        request_for(holder, [("还没跑", publications[0])], "eval-pending"),  # type: ignore[arg-type]
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    with pytest.raises(AgentError, match="instruction_repair_run_incomplete"):
+        repairs.request(pending.id, ask, subject=owner, trace_id=uuid4())
+
     with pytest.raises(AccessDeniedError):
         repairs.request(failing.id, ask, subject=other, trace_id=uuid4())
     models.model = None
@@ -214,13 +214,22 @@ def test_request_validation_pinning_idempotency_and_authorization(
 
     path = f"/v1/routing-evaluations/{failing.id}/repairs"
     body = {"idempotency_key": "repair-http"}
-    status, created = access_request(app, "POST", path, body, headers=bearer("reader-token"))  # type: ignore[arg-type]
-    assert status == 202 and isinstance(created, dict)
+    with pytest.raises(AgentError, match="instruction_repair_in_progress"):
+        repairs.request(
+            failing.id,
+            AgentInstructionRepairRequest(idempotency_key="repair-second"),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+    status, rejected = access_request(app, "POST", path, body, headers=bearer("reader-token"))  # type: ignore[arg-type]
+    assert status == 409 and isinstance(rejected, dict)
+    assert rejected["code"] == "instruction_repair_in_progress"
+    created = {"id": str(repair.id)}
     read_path = "/v1/instruction-repairs/" + str(created["id"])
     status, read = access_request(app, "GET", read_path, headers=bearer("reader-token"))  # type: ignore[arg-type]
     assert status == 200 and isinstance(read, dict) and read["state"] == "pending"
     status, listed = access_request(app, "GET", path, headers=bearer("reader-token"))  # type: ignore[arg-type]
-    assert status == 200 and isinstance(listed, list) and len(listed) == 2
+    assert status == 200 and isinstance(listed, list) and len(listed) == 1
     assert access_request(app, "GET", read_path)[0] == 401  # type: ignore[arg-type]
     assert access_request(app, "GET", read_path, headers=bearer("admin-token"))[0] == 403  # type: ignore[arg-type]
     assert access_request(app, "POST", path, body, headers=bearer("admin-token"))[0] == 403  # type: ignore[arg-type]

@@ -181,12 +181,16 @@ const ERROR_TEXT: Record<string, string> = {
   routing_evaluation_idempotency_conflict: '这次测试请求与之前重复但内容不同，请重新发起',
   routing_evaluation_not_found: '没有找到这次测试',
   agent_runtime_revision_conflict: '测试入口已被修改，请刷新后重新运行',
+  routing_evaluation_in_progress: '已有一次自动测试正在进行，请等它完成后再开始',
   routing_failed: '识别过程出错',
   agent_intent_provider_unavailable: '模型暂时不可用',
 };
 export const evaluationErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? '识别过程出错') : '';
 export const evaluationRequestError = (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
+  const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;
+  if (reasonCode && reasonCode in ERROR_TEXT) return ERROR_TEXT[reasonCode];
+  if (reason instanceof Error && reason.name === 'DataError' && /平台服务|请求超时|连接失败/.test(message)) return message;
   const code = Object.keys(ERROR_TEXT).find(key => message.includes(key));
   return code ? ERROR_TEXT[code] : '自动测试未能提交，请稍后重试';
 };

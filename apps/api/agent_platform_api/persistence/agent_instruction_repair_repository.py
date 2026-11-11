@@ -75,6 +75,17 @@ class PostgresAgentInstructionRepairRepository:
             ).fetchall()
         return tuple(self._repair(row[0], row[1]) for row in rows)
 
+    def has_pending(self, run_id: UUID, actor_id: UUID) -> bool:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM platform_agent.instruction_repairs g "
+                "WHERE g.run_id=%s AND g.actor_id=%s AND NOT EXISTS ("
+                "SELECT 1 FROM platform_agent.instruction_repair_results r "
+                "WHERE r.repair_id=g.id))",
+                (run_id, actor_id),
+            ).fetchone()
+        return bool(row and row[0])
+
     def _event(
         self,
         connection: object,

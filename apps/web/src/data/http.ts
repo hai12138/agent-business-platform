@@ -1,12 +1,13 @@
 import { BusinessModelingRepository } from './business-api';
 import { IntegrationRepository } from './integration-api';
-import { DataError, HttpResponseError, releaseConflictCodes, runtimeReasonCodes, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
+import { DataError, HttpResponseError, inProgressCodes, releaseConflictCodes, runtimeReasonCodes, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
 import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
 /** A refusal reason is optional evidence, not unbounded server text. */
+export const BUSY_TEXT = '平台服务暂时无法连接（可能正忙），请稍后重试';
 async function denialReason(response:Response,path:string):Promise<HttpReasonCode|undefined>{
   const accountRoute=path==='/people'||/^\/platform-users\/[^/]+\/account(?:\/|$)/.test(path);
-  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator','account_role_unavailable']:path.startsWith('/platform-users/')?['last_administrator']:path.startsWith('/model-registry/')?['connection_test_busy']:path.startsWith('/business-capability-publications')?['authoritative_dependencies_required']:/^\/business-instances\/[^/]+\/(?:terminate|attachments)/.test(path)?runtimeReasonCodes:[]):response.status===422&&(path.startsWith('/human-tasks/')||path.startsWith('/business-capability-publications')||path==='/business-instances')?runtimeReasonCodes:response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
+  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator','account_role_unavailable']:path.startsWith('/platform-users/')?['last_administrator']:path.startsWith('/model-registry/')?['connection_test_busy']:path.startsWith('/business-capability-publications')?['authoritative_dependencies_required']:/^\/business-instances\/[^/]+\/(?:terminate|attachments)/.test(path)?runtimeReasonCodes:/(?:\/routing-evaluations|\/routing-case-generations|\/repairs)(?:\/|$)/.test(path)?inProgressCodes:[]):response.status===422&&(path.startsWith('/human-tasks/')||path.startsWith('/business-capability-publications')||path==='/business-instances')?runtimeReasonCodes:response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
   if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
   const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return undefined;
   const reader=response.body.getReader();let timer:ReturnType<typeof setTimeout>|undefined;
@@ -72,7 +73,8 @@ export class HttpRepository implements Repository {
   private async perform(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal:AbortSignal,eventHeaders:undefined|{'X-Event-Timestamp':string;'X-Event-Signature':string},bearer:string,credential:number):Promise<unknown>{
     let response: Response;
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal }); }
-    catch { throw new DataError('network', '连接失败，请检查服务后重试'); }
+    catch (error) { throw new DataError('network', error instanceof Error && error.name === 'TimeoutError' ? '请求超时，平台服务可能正忙，请稍后重试' : '连接失败，请检查服务后重试'); }
+    if (response.status === 502 || response.status === 504) throw new DataError('network', BUSY_TEXT);
     if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const reason=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',reason);}
     return response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();
   }

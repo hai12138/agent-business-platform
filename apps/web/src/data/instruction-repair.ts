@@ -64,6 +64,7 @@ const ERROR_TEXT: Record<string, string> = {
   instruction_repair_model_changed: '业务分析模型或其批准已变化，请重新发起修复',
   instruction_repair_output_invalid: '模型给出的说明不符合要求，请重试',
   instruction_repair_failed: '模型修复失败，请稍后重试',
+  instruction_repair_in_progress: '已有一次说明修复正在进行，请等它完成',
   instruction_repair_source_mismatch: '智能体或能力来源已变化，请刷新后重新发起',
   instruction_repair_run_incomplete: '这次自动测试尚未完成，不能修复',
   instruction_repair_nothing_repairable: '这次自动测试没有可通过修改说明解决的失败',
@@ -72,6 +73,8 @@ const ERROR_TEXT: Record<string, string> = {
 export const repairErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? ERROR_TEXT.instruction_repair_failed) : '';
 export const repairRequestError = (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
+  const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;
+  if (reasonCode && reasonCode in ERROR_TEXT) return ERROR_TEXT[reasonCode];
   const code = Object.keys(ERROR_TEXT).find(key => message.includes(key));
   return code ? ERROR_TEXT[code] : '说明修复未能提交，请稍后重试';
 };

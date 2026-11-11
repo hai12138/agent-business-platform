@@ -79,6 +79,17 @@ class PostgresAgentRoutingEvaluationRepository:
             ).fetchall()
         return tuple(self._run(row[0], row[1]) for row in rows)
 
+    def has_incomplete(self, configuration_id: UUID, actor_id: UUID) -> bool:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM platform_agent.routing_evaluation_runs r "
+                "WHERE r.configuration_id=%s AND r.actor_id=%s AND "
+                "(SELECT count(*) FROM platform_agent.routing_evaluation_results x "
+                "WHERE x.run_id=r.id)<jsonb_array_length(r.payload->'cases'))",
+                (configuration_id, actor_id),
+            ).fetchone()
+        return bool(row and row[0])
+
     def latest_completed(
         self, agent_version_id: UUID, agent_hash: str
     ) -> AgentRoutingEvaluationRun | None:

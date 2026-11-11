@@ -181,8 +181,16 @@ describe("closed local Vite profile", () => {
     expect(next).not.toHaveBeenCalled();
     let failure;
     config.server.proxy["^/api(?:/|$)"].configure({ on(event, handler) { expect(event).toBe("error"); failure = handler; } });
-    failure(new Error("must-not-leak"), {}, response);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    failure(Object.assign(new Error("must-not-leak"), { code: "ECONNRESET" }), { method: "POST", url: "/api/v1/human-tasks/abc/actions?token=secret", headers: { authorization: "Bearer secret" } }, response);
     expect(response.end).toHaveBeenLastCalledWith('{"code":"local_api_unavailable"}');
+    expect(logged).toHaveBeenCalledTimes(1);
+    const line = String(logged.mock.calls[0][0]);
+    expect(line).toMatch(/^local_api_proxy_error \d{4}-\d\d-\d\dT[\d:.]+Z POST \/api\/v1\/human-tasks\/abc\/actions ECONNRESET$/);
+    expect(line).not.toMatch(/secret|must-not-leak|Bearer/);
+    failure(new Error("x"), {}, response);
+    expect(String(logged.mock.calls[1][0])).toMatch(/ - {1,2}UNKNOWN$/);
+    logged.mockRestore();
   });
   it("rejects symlink and publicly readable selected keys before reading their content", () => {
     const folder = mkdtempSync(join(tmpdir(), "synthetic-local-vite-")); folders.push(folder);

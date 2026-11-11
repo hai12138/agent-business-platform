@@ -126,6 +126,8 @@ class AgentRoutingEvaluations:
                 ):
                     raise AgentError("routing_evaluation_idempotency_conflict")
                 return previous
+            if self.repository.has_incomplete(configuration.id, subject.id):
+                raise AgentError("routing_evaluation_in_progress")
             run = AgentRoutingEvaluationRun(
                 id=uuid4(),
                 configuration_id=configuration.id,

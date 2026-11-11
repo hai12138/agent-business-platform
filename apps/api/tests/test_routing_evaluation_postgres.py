@@ -109,7 +109,9 @@ def build(dsn: str, scenario: EntryAuthorityScenario) -> Setup:
     assert policy is not None
     model = ScriptedIntentModel()
     services = build_agent_runtime_services(
-        dsn, source.services, scenario.administration,
+        dsn,
+        source.services,
+        scenario.administration,
         AgentTestModelPolicies((AgentTestModelBinding(policy, "eval-test-adapter", "1", model),)),
     )
     authority = source.services.publications.authority
@@ -120,8 +122,13 @@ def build(dsn: str, scenario: EntryAuthorityScenario) -> Setup:
         agent_runtime_services=services,
     )
     return Setup(
-        scenario, services, model, configured.id, configured.revision,
-        version.configuration.publication_ids, app,
+        scenario,
+        services,
+        model,
+        configured.id,
+        configured.revision,
+        version.configuration.publication_ids,
+        app,
     )
 
 
@@ -163,7 +170,8 @@ def test_request_admission_idempotency_validation_and_owner_only_read(
         service.request(
             setup.configuration_id,
             request_for(setup, [("别的话", first)], "eval-1"),
-            subject=owner, trace_id=uuid4(),
+            subject=owner,
+            trace_id=uuid4(),
         )
     for cases, code in (
         ([("a", first), ("a", None)], "routing_evaluation_duplicate_utterance"),
@@ -172,27 +180,42 @@ def test_request_admission_idempotency_validation_and_owner_only_read(
     ):
         with pytest.raises(AgentError, match=code):
             service.request(
-                setup.configuration_id, request_for(setup, cases, "eval-bad"),
-                subject=owner, trace_id=uuid4(),
+                setup.configuration_id,
+                request_for(setup, cases, "eval-bad"),
+                subject=owner,
+                trace_id=uuid4(),
             )
     stale = request.model_copy(update={"expected_configuration_revision": setup.revision + 1})
     with pytest.raises(AgentError, match="agent_runtime_revision_conflict"):
-        service.request(setup.configuration_id, stale.model_copy(update={"idempotency_key": "s"}),
-                        subject=owner, trace_id=uuid4())
+        service.request(
+            setup.configuration_id,
+            stale.model_copy(update={"idempotency_key": "s"}),
+            subject=owner,
+            trace_id=uuid4(),
+        )
     readback = service.read(run.id, subject=owner, trace_id=uuid4())
     assert readback.state == "pending" and readback.summary.pending == 2
     assert count(routing_evaluation_database, "platform_agent.routing_evaluation_outbox") == 1
     assert setup.model.seen == []
 
+    with pytest.raises(AgentError, match="routing_evaluation_in_progress"):
+        service.request(
+            setup.configuration_id,
+            request_for(setup, [("另一批", first)], "eval-second"),
+            subject=owner,
+            trace_id=uuid4(),
+        )
     path = f"/v1/agent-runtime-configurations/{setup.configuration_id}/routing-evaluations"
     body = request_for(setup, [("http 查询", first)], "eval-http").model_dump(mode="json")
-    status, created = access_request(setup.app, "POST", path, body, headers=bearer("reader-token"))  # type: ignore[arg-type]
-    assert status == 202 and isinstance(created, dict)
+    status, rejected = access_request(setup.app, "POST", path, body, headers=bearer("reader-token"))  # type: ignore[arg-type]
+    assert status == 409 and isinstance(rejected, dict)
+    assert rejected["code"] == "routing_evaluation_in_progress"
+    created = {"id": str(run.id)}
     read_path = "/v1/routing-evaluations/" + str(created["id"])
     status, read = access_request(setup.app, "GET", read_path, headers=bearer("reader-token"))  # type: ignore[arg-type]
     assert status == 200 and isinstance(read, dict) and read["state"] == "pending"
     status, listed = access_request(setup.app, "GET", path, headers=bearer("reader-token"))  # type: ignore[arg-type]
-    assert status == 200 and isinstance(listed, list) and len(listed) == 2
+    assert status == 200 and isinstance(listed, list) and len(listed) == 1
     assert listed[0]["run"]["id"] == created["id"]
     assert access_request(setup.app, "GET", read_path)[0] == 401  # type: ignore[arg-type]
     assert access_request(setup.app, "GET", read_path, headers=bearer("admin-token"))[0] == 403  # type: ignore[arg-type]
@@ -209,11 +232,17 @@ def test_worker_records_pass_fail_error_resumes_and_never_invokes_capabilities(
     first = setup.publications[0]
     setup.model.choices = {"我要查": (first,), "写诗": (first,)}
     cases: list[tuple[str, UUID | None]] = [
-        ("我要查", first), ("没人懂", first), ("天气", None), ("写诗", None), ("boom", first),
+        ("我要查", first),
+        ("没人懂", first),
+        ("天气", None),
+        ("写诗", None),
+        ("boom", first),
     ]
     run = setup.services.routing_evaluations.request(
-        setup.configuration_id, request_for(setup, cases, "eval-worker"),
-        subject=owner, trace_id=uuid4(),
+        setup.configuration_id,
+        request_for(setup, cases, "eval-worker"),
+        subject=owner,
+        trace_id=uuid4(),
     )
     worker = AgentRoutingEvaluationWorker(
         setup.services.routing_evaluations, setup.services.invocations.routing
@@ -236,7 +265,11 @@ def test_worker_records_pass_fail_error_resumes_and_never_invokes_capabilities(
     assert (readback.summary.passed, readback.summary.failed, readback.summary.error) == (2, 2, 1)
     presented = set(setup.publications)
     assert [item.category for item in readback.results] == [
-        "passed", "not_recognized", "passed", "negative_matched", "error",
+        "passed",
+        "not_recognized",
+        "passed",
+        "negative_matched",
+        "error",
     ]
     assert all(set(item.presented_publication_ids) == presented for item in readback.results[:4])
     assert "secret" not in readback.model_dump_json()
@@ -256,9 +289,16 @@ def test_worker_records_pass_fail_error_resumes_and_never_invokes_capabilities(
 
 def _forge(run: object, **changes: object) -> AgentRoutingEvaluationResult:
     base = AgentRoutingEvaluationResult(
-        id=uuid4(), run_id=run.id, run_hash=run.integrity_hash, case_index=0,  # type: ignore[attr-defined]
-        verdict="error", error_code="routing_failed", actor_id=run.actor_id,  # type: ignore[attr-defined]
-        trace_id=run.trace_id, created_at=datetime.now(UTC), integrity_hash="0" * 64,  # type: ignore[attr-defined]
+        id=uuid4(),
+        run_id=run.id,
+        run_hash=run.integrity_hash,
+        case_index=0,  # type: ignore[attr-defined]
+        verdict="error",
+        error_code="routing_failed",
+        actor_id=run.actor_id,  # type: ignore[attr-defined]
+        trace_id=run.trace_id,
+        created_at=datetime.now(UTC),
+        integrity_hash="0" * 64,  # type: ignore[attr-defined]
     ).model_copy(update=changes)
     return base.model_copy(update={"integrity_hash": snapshot_hash(base.model_dump(mode="json"))})
 
@@ -270,8 +310,10 @@ def test_database_guards_reject_foreign_actor_bad_index_and_mutation(
     owner = entry_authority.assembly.source.subject
     first = setup.publications[0]
     run = setup.services.routing_evaluations.request(
-        setup.configuration_id, request_for(setup, [("a", first), ("b", None)], "eval-guard"),
-        subject=owner, trace_id=uuid4(),
+        setup.configuration_id,
+        request_for(setup, [("a", first), ("b", None)], "eval-guard"),
+        subject=owner,
+        trace_id=uuid4(),
     )
     repository = setup.services.routing_evaluations.repository
     with repository.transaction(), pytest.raises(psycopg.Error):
@@ -298,3 +340,33 @@ def test_database_guards_reject_foreign_actor_bad_index_and_mutation(
             with pytest.raises(psycopg.Error):
                 connection.execute(sql)
             connection.rollback()
+
+
+def test_a_new_run_is_allowed_after_the_previous_one_completed_and_replay_never_blocks(
+    routing_evaluation_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    setup = build(routing_evaluation_database, entry_authority)
+    owner = entry_authority.assembly.source.subject
+    service = setup.services.routing_evaluations
+    first = setup.publications[0]
+    setup.model.choices = {"一": (first,)}
+    request = request_for(setup, [("一", first)], "eval-a")
+    run = service.request(setup.configuration_id, request, subject=owner, trace_id=uuid4())
+    with pytest.raises(AgentError, match="routing_evaluation_in_progress"):
+        service.request(
+            setup.configuration_id,
+            request_for(setup, [("二", first)], "eval-b"),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+    assert service.admit(run.id) == run
+    assert service.request(setup.configuration_id, request, subject=owner, trace_id=uuid4()) == run
+    AgentRoutingEvaluationWorker(service, setup.services.invocations.routing).run(run.id)
+    assert not service.repository.has_incomplete(setup.configuration_id, owner.id)
+    second = service.request(
+        setup.configuration_id,
+        request_for(setup, [("二", first)], "eval-b"),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    assert second.id != run.id
