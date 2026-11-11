@@ -171,6 +171,7 @@ def test_legacy_status_does_not_fabricate_provider_receipts(turn_status: str) ->
     ("table", "field", "value"),
     [
         ("claims", "requested_by", uuid4()),
+        ("claims", "owner_id", uuid4()),
         ("claims", "business_id", uuid4()),
         ("claims", "admission_id", uuid4()),
         ("claims", "source_id", uuid4()),
@@ -202,8 +203,14 @@ def test_status_binds_claim_requester_not_custodian_owner() -> None:
     """A9/R5: claim.owner_id is custodian storage metadata; requested_by is the turn owner."""
     case, turn = fixture(status=None)
     claim = case.state.data["claims"][turn.job.id]
+    custodian = uuid4()
+    admissions = case.state.data["admissions"]
+    admissions[turn.job.provider_admission_id] = admissions[
+        turn.job.provider_admission_id
+    ].model_copy(update={"owner_id": custodian})
+    assert custodian != turn.owner_id
     case.state.data["claims"][turn.job.id] = claim.model_copy(
-        update={"owner_id": uuid4(), "requested_by": turn.owner_id}
+        update={"owner_id": custodian, "requested_by": turn.owner_id}
     )
     status, body = request(app(case), path(turn))
     assert status == 200 and body["execution_state"] == "pending"

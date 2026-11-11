@@ -145,7 +145,7 @@ describe('account label session isolation', () => {
     );
   });
 
-  it('forwards cancellation through HttpRepository without retrying', async () => {
+  it('rejects an aborted caller through HttpRepository without cancelling the shared GET or retrying', async () => {
     const f = fixture(), controller = new AbortController();
     const fetcher = vi.fn<typeof fetch>().mockImplementation((_input, init) =>
       new Promise<Response>((_resolve, reject) => {
@@ -155,8 +155,8 @@ describe('account label session isolation', () => {
     const client = new AccountLabelClient(new HttpRepository('/synthetic', fetcher, f.token), f.token);
     const result = client.read([id], controller.signal);
     controller.abort();
-    expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
     await expect(result).rejects.toMatchObject({ code: 'network' });
+    expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(false);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

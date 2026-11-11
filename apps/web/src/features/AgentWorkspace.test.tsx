@@ -50,7 +50,7 @@ it.each(['future-state','constructor','__proto__','toString'])('keeps unknown sn
 it('keeps the center tab key and all detail navigation targets behind translated labels',()=>{
  const tabs=find<Parameters<typeof Tabs>[0]>(tree(),Tabs);expect(tabs.props.tabs.find(tab=>tab.id==='capability')?.label).toBe('能力');tabs.props.onChange('capability');expect(renderToStaticMarkup(tree())).toContain('已发布业务能力');
  const nav=AgentTabs({id:'agent-draft',view:'builder'}),links=elements(nav).filter(element=>element.type===Link);
- expect(links.map(link=>[link.props.href,link.props.children])).toEqual([['/agents/agent-draft','概览'],['/agents/agent-draft/builder','装配'],['/agents/agent-draft/capabilities','能力'],['/agents/agent-draft/knowledge','知识'],['/agents/agent-draft/model-policy','模型策略'],['/testing?agent=agent-draft','测试'],['/agents/agent-draft/versions','版本'],['/releases?agent=agent-draft','发布']]);
+ expect(links.map(link=>[link.props.href,link.props.children])).toEqual([['/agents/agent-draft','概览'],['/agents/agent-draft/builder','装配'],['/agents/agent-draft/capabilities','能力'],['/agents/agent-draft/knowledge','知识'],['/agents/agent-draft/model-policy','模型策略'],['/testing?agent=agent-draft','测试'],['/agents/agent-draft/versions','版本'],['/releases?agent=agent-draft','发布'],['/resources/assets/agent-draft?kind=agent','资源引用']]);
  expect(renderToStaticMarkup(nav)).toContain('aria-label="智能体详情"');expect(links[1].props.className).toBe('active');
 });
 it('creates the same draft payload through translated fields without translating arbitrary input',async()=>{

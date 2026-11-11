@@ -372,7 +372,9 @@ def test_cancelled_generation_cannot_apply_late_output(runtime: MemoryRuntime) -
     assert not case.state.data["proposals"]
 
 
-@pytest.mark.parametrize("fault", ["source", "source_id", "owner_id", "context_hash"])
+@pytest.mark.parametrize(
+    "fault", ["source", "source_id", "owner_id", "requested_by", "context_hash"]
+)
 def test_unknown_retention_requires_exact_claim_association(
     runtime: MemoryRuntime, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
