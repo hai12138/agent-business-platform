@@ -11,6 +11,7 @@ import type { RuntimeActionName, RuntimeStart, RuntimeValue, TaskInteraction } f
 import { Alert, Button, Card, Checkbox, Empty, Field, Input, Select, Skeleton, Table, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
+import { PublishAllCapabilities } from './PublishAllCapabilities';
 import { actionLabels, RuntimeFields, useRuntimeRead } from './RuntimeInteraction';
 import { displayBusinessCapabilityKind, displayBusinessCommandState, displayBusinessState, displayBusinessTestState } from './business-display';
 
@@ -35,6 +36,7 @@ function PublicationSession({ businessId }: { businessId: string }) {
       <Card title="不可变业务版本"><Field label="业务版本"><Select value={version?.id ?? ''} onChange={event => navigate('/businesses/' + businessId + '/capabilities?version=' + event.target.value)}><option value="">请选择已冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version ? <Empty title="尚无可用的已冻结业务版本" description="请先在设计器声明能力并冻结版本。" action={<Link href={'/businesses/' + businessId + '/designer'}>返回业务设计器</Link>} /> : <><p>修订 {version.revision} · {displayBusinessState(version.status)}</p><p className="muted">哈希 {version.integrity_hash}</p></>}
       </Card>
+      {version && state.data && version.status === 'Frozen' && <PublishAllCapabilities key={'all:' + version.id} businessId={businessId} versionId={version.id} />}
       {version && state.data && <VersionPublication key={version.id} version={version} ownerId={state.data.ownerId} client={client} retainedCandidate={retainedCandidate} />}
     </>}
   </div>;

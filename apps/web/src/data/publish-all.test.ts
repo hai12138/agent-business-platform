@@ -1,0 +1,268 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { BusinessVersion } from './business-modeling-contract';
+import {
+  dataRecord, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testValueFor,
+  type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView,
+} from './publish-all';
+import type { RuntimeActionName } from './workflow-runtime-contract';
+
+const u = (n: number) => 'a9000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const VERSION_ID = u(2), BUSINESS_ID = u(1);
+const ROLE = { applicant: u(100), screen: u(101), first: u(102), second: u(103), clerk: u(104) };
+const validation: { minimum: number | null; maximum: number | null; min_length: number | null; max_length: number | null; choices: string[] } = { minimum: null, maximum: null, min_length: null, max_length: null, choices: [] };
+
+interface NodeSpec { id: string; name: string; actions: RuntimeActionName[]; role: string | null; applicant?: boolean }
+const NODES: NodeSpec[] = [
+  { id: u(10), name: '提交应聘申请', actions: ['submit'], role: null, applicant: true },
+  { id: u(11), name: '简历筛选', actions: ['claim', 'approve', 'reject'], role: ROLE.screen },
+  { id: u(12), name: '初试', actions: ['claim', 'approve', 'reject'], role: ROLE.first },
+  { id: u(13), name: '复试', actions: ['claim', 'approve', 'reject'], role: ROLE.second },
+  { id: u(14), name: '录用通知', actions: ['claim', 'complete'], role: ROLE.clerk },
+  { id: u(15), name: '入职办理', actions: ['claim', 'complete'], role: ROLE.clerk },
+];
+const FIELDS = [
+  { id: u(30), name: '候选人姓名', field_type: 'text', required: true },
+  { id: u(31), name: '联系电话', field_type: 'text', required: true },
+  { id: u(32), name: '简历附件', field_type: 'file', required: true },
+  { id: u(33), name: '审核意见', field_type: 'text', required: false },
+];
+const requirement = (operation: string | null, roles: string[]) => ({ scope: 'all', action: operation === null ? 'query' : 'action', resource_ids: [], resource_type: 'business_capability', workflow_operation: operation, any_of_roles: roles.map(role => ({ resource_id: role, version: '1' })) });
+function capability(n: number, name: string, kind: 'Query' | 'Action', operation: string | null, roles: string[], input: string[] = [], output: string[] = []) {
+  return { id: u(200 + n), kind, name, intent: 'sync', version: '1.0.0', semantics: '', input_fields: input, side_effects: [], output_fields: output, authorization_requirement: requirement(operation, roles), capability_requirement_ids: [] };
+}
+function capabilities() {
+  const all = [ROLE.applicant, ROLE.screen, ROLE.first, ROLE.second, ROLE.clerk];
+  const list = [
+    capability(0, '发起「测试业务」', 'Action', 'start', all, [u(30), u(31), u(32)]),
+    capability(1, '查询「测试业务」进度', 'Query', null, all, [], FIELDS.map(field => field.id)),
+    capability(2, '办理「提交应聘申请」', 'Action', 'submit', [ROLE.applicant], [u(30)]),
+  ];
+  let n = 3;
+  for (const node of NODES.slice(1)) for (const action of node.actions) {
+    list.push(capability(n++, '办理「' + node.name + '」·' + ({ claim: '认领', approve: '批准', reject: '驳回', complete: '完成' } as Record<string, string>)[action], 'Action', action, [node.role!], [u(33)]));
+  }
+  return list;
+}
+function version(override: Record<string, unknown> = {}): BusinessVersion {
+  return {
+    id: VERSION_ID, business_id: BUSINESS_ID, revision: 10, status: 'Frozen', integrity_hash: 'a'.repeat(64), dependencies: [],
+    blueprint: {
+      schema_version: '4',
+      workflow: { id: u(5), revision: 1, bpmn_xml: '<definitions/>', nodes: NODES.map(node => ({ id: node.id, name: node.name, kind: 'human_task' })) },
+      fields: FIELDS.map(field => ({ ...field, validation, classification: 'Internal', source: { kind: 'PlatformOwned', source: null, external_key: null, sync_direction: null }, egress_policy: null, code: null })),
+      ui_fields: FIELDS.map((field, order) => ({ field_id: field.id, label: field.name, section: 'x', order, visible: true, editable: true, node_ids: [] })),
+      capabilities: capabilities(),
+      runtime_definition: { human_tasks: NODES.map(node => ({ node_id: node.id, assignment: node.role ? { mode: 'pool', user_ids: [], scope: { role_ids: [node.role], organization_unit_ids: [] } } : { mode: 'designated', user_ids: [], applicant: true }, actions: node.actions.map(action => ({ action, actor: action === 'claim' ? 'candidate' : 'assignee', outcome: null, target_node_id: null, confirmation: true })), forbid_self_approval: false, editable_field_ids: [u(33)] })), status_mappings: [] },
+      ...override,
+    },
+  } as unknown as BusinessVersion;
+}
+const byName = (rows: CapabilityPlanRow[], name: string) => rows.find(row => row.name === name)!;
+
+describe('capability mapping derivation', () => {
+  const rows = planCapabilities(version());
+  it('maps start, query and unique task actions', () => {
+    expect(byName(rows, '发起「测试业务」')).toMatchObject({ operation: 'start', blocked: null });
+    expect(byName(rows, '查询「测试业务」进度')).toMatchObject({ operation: 'instance', blocked: null });
+    expect(byName(rows, '办理「提交应聘申请」')).toMatchObject({ operation: 'task_action', taskAction: 'submit', nodeId: NODES[0].id, decidedBy: '唯一' });
+  });
+  it('resolves shared actions by name, including the two clerk nodes', () => {
+    expect(byName(rows, '办理「简历筛选」·批准')).toMatchObject({ nodeId: NODES[1].id, decidedBy: '按名称' });
+    expect(byName(rows, '办理「录用通知」·完成')).toMatchObject({ nodeId: NODES[4].id, decidedBy: '按名称' });
+    expect(byName(rows, '办理「入职办理」·认领')).toMatchObject({ nodeId: NODES[5].id, decidedBy: '按名称' });
+    expect(rows.filter(rowNeedsChoice)).toHaveLength(0);
+    expect(rows.filter(rowRunnable)).toHaveLength(16);
+  });
+  it('falls back to the required role, and otherwise asks for a choice', () => {
+    const renamed = planCapabilities(version({ capabilities: capabilities().map(item => item.name.includes('初试') ? { ...item, name: '初试批准' } : item.name.includes('录用通知') ? { ...item, name: '录用通知完成' } : item) }));
+    expect(renamed.find(row => row.name === '初试批准' || row.name.startsWith('初试'))).toMatchObject({ nodeId: expect.any(String) });
+    const first = renamed.filter(row => row.name.startsWith('初试'));
+    expect(first.every(row => row.nodeId === NODES[2].id && row.decidedBy === '按角色')).toBe(true);
+    const clerk = renamed.find(row => row.name === '录用通知完成')!;
+    expect(clerk.nodeId).toBeNull();
+    expect(clerk.candidates.map(item => item.name).sort()).toEqual(['入职办理', '录用通知']);
+    expect(rowNeedsChoice(clerk)).toBe(true);
+    expect(rowRunnable(clerk)).toBe(false);
+  });
+  it('blocks queries with inputs or invisible outputs and legacy declarations', () => {
+    const invalid = planCapabilities(version({ capabilities: [capability(1, '查询', 'Query', null, [ROLE.screen], [u(30)])] }));
+    expect(invalid[0].blocked).toContain('输入字段');
+    const hidden = planCapabilities(version({ capabilities: [capability(1, '查询', 'Query', null, [ROLE.screen], [], [u(99)])] }));
+    expect(hidden[0].blocked).toContain('不在可见');
+    const legacy = planCapabilities(version({ capabilities: [{ ...capability(1, '旧式', 'Action', 'start', []), authorization_requirement: undefined, authorization: { resource_id: u(70), version: '1' } }] }));
+    expect(legacy[0].blocked).toBeTruthy();
+    expect(legacy[0].operation).toBeNull();
+  });
+  it('skips capabilities already published for the same mapping', () => {
+    const marked = markPublished(rows, [{ capabilityId: u(200), mapping: { operation: 'start', node_id: null, task_action: null } }]);
+    expect(marked[0].published).toBe(true);
+    expect(marked.filter(row => row.published)).toHaveLength(1);
+    expect(rowRunnable(marked[0])).toBe(false);
+  });
+  it('counts one main instance plus one per reject capability', () => {
+    const summary = summarizePlan(version(), rows);
+    expect(summary).toMatchObject({ runnable: 16, main: 1, rejectInstances: 3, skipped: 0 });
+    expect(summary.roles.sort()).toEqual([ROLE.screen, ROLE.first, ROLE.second, ROLE.clerk].sort());
+  });
+});
+
+describe('test data', () => {
+  const field = (name: string, field_type: string, v: Partial<typeof validation> = {}) => ({ name, field_type: field_type as 'text', validation: { ...validation, ...v } });
+  it('generates a value per field type', () => {
+    const today = new Date(2026, 10, 11, 8, 30);
+    expect(testValueFor(field('姓名', 'text'), today)).toBe('测试-姓名');
+    expect(testValueFor(field('联系电话', 'text'), today)).toBe('13800000000');
+    expect(testValueFor(field('电子邮箱', 'text'), today)).toBe('test@example.invalid');
+    expect(testValueFor(field('金额', 'integer'), today)).toBe(1);
+    expect(testValueFor(field('金额', 'decimal', { minimum: 5 }), today)).toBe(5);
+    expect(testValueFor(field('是否', 'boolean'), today)).toBe(true);
+    expect(testValueFor(field('日期', 'date'), today)).toBe('2026-11-11');
+    expect(testValueFor(field('类别', 'choice', { choices: ['甲', '乙'] }), today)).toBe('甲');
+    expect(testValueFor(field('长文本', 'text', { max_length: 3 }), today)).toBe('测试-');
+    expect(testValueFor(field('附件', 'file'), today)).toBeUndefined();
+  });
+  it('skips attachments with a reason and keeps the rest', () => {
+    const data = generateTestData(version(), [u(30), u(31), u(32), u(30)]);
+    expect(data.map(item => item.fieldId)).toEqual([u(30), u(31), u(32)]);
+    expect(data[2].skipped).toContain('附件');
+    expect(dataRecord(data)).toEqual({ [u(30)]: '测试-候选人姓名', [u(31)]: '13800000000' });
+  });
+});
+
+/* ---------------------------------- orchestrator with a fake server ---------------------------------- */
+
+function fakeServer(options: { failTask?: (nodeName: string, action: string) => boolean } = {}) {
+  const instances = new Map<string, { index: number; claimed: boolean; done: boolean }>();
+  const log: string[] = [];
+  const rowStates: Record<string, RowState[]> = {};
+  let counter = 0;
+  const deployment = vi.fn(async () => 'dep-1');
+  const start = (via: string) => { const id = 'inst-' + ++counter; instances.set(id, { index: 0, claimed: false, done: false }); log.push('start:' + via + ':' + id); return { instanceId: id }; };
+  const move = (id: string, action: string) => {
+    const instance = instances.get(id)!;
+    if (action === 'claim') instance.claimed = true;
+    else if (action === 'reject') instance.done = true;
+    else { instance.index += 1; instance.claimed = false; if (instance.index >= NODES.length) instance.done = true; }
+  };
+  const view = (id: string): TaskView | undefined => {
+    const instance = instances.get(id)!;
+    if (instance.done) return undefined;
+    const node = NODES[instance.index];
+    const claim = node.actions.includes('claim');
+    const open = !claim || instance.claimed;
+    return {
+      task: { id: id + ':' + instance.index, nodeId: node.id, state: claim && !instance.claimed ? 'unclaimed' : 'assigned', revision: 1 },
+      actions: node.actions.map(action => ({ action, enabled: action === 'claim' ? !instance.claimed : open })),
+      editableFieldIds: [u(33)],
+    };
+  };
+  const nodeOf = (task: TaskView) => NODES.find(node => node.id === task.task.nodeId)!;
+  const prepared = new Map<string, CapabilityPlanRow>();
+  const deps: PublishAllDeps = {
+    newKey: () => 'k' + ++counter,
+    ensureDeployment: deployment,
+    prepare: vi.fn(async row => { log.push('prepare:' + row.name); prepared.set('cand:' + row.capabilityId, row); return { id: 'cand:' + row.capabilityId }; }),
+    publish: vi.fn(async candidate => { log.push('publish:' + prepared.get(candidate.id)!.name); }),
+    queryTest: vi.fn(async (candidate, instanceId) => { log.push('query:' + prepared.get(candidate.id)!.name + ':' + instanceId); }),
+    startTest: vi.fn(async candidate => { log.push('test-start:' + prepared.get(candidate.id)!.name); return start('capability'); }),
+    taskTest: vi.fn(async (candidate, task, action) => {
+      const name = prepared.get(candidate.id)!.name;
+      log.push('test:' + name);
+      if (options.failTask?.(nodeOf(task).name, action)) throw new Error('测试失败：' + name);
+      move(task.task.id.split(':')[0], action);
+    }),
+    plainStart: vi.fn(async () => start('plain')),
+    plainTask: vi.fn(async (task, action) => { log.push('plain:' + nodeOf(task).name + ':' + action); move(task.task.id.split(':')[0], action); }),
+    openTask: vi.fn(async id => view(id)),
+    format: reason => reason instanceof Error ? reason.message : String(reason),
+    onRow: (id, state) => { (rowStates[id] ??= []).push(state); },
+  };
+  return { deps, log, instances, rowStates, deployment };
+}
+const statuses = (result: Record<string, RowState>) => Object.values(result).map(state => state.status);
+
+describe('publish-all orchestration', () => {
+  it('publishes the 16 capabilities of the recruiting business through 4 instances', async () => {
+    const server = fakeServer();
+    const rows = planCapabilities(version());
+    const result = await runPublishAll(server.deps, rows);
+    expect(statuses(result).every(status => status === 'published')).toBe(true);
+    expect(server.instances.size).toBe(4);
+    expect(server.deployment).toHaveBeenCalledTimes(1);
+    expect(server.deps.plainStart).toHaveBeenCalledTimes(3);
+    expect(server.deps.startTest).toHaveBeenCalledTimes(1);
+    expect(server.deps.publish).toHaveBeenCalledTimes(16);
+    // reject capabilities run on their own instances and are never exercised on the main one
+    const log = server.log;
+    expect(log.filter(line => line.startsWith('test:') && line.includes('驳回'))).toHaveLength(3);
+    expect(log.filter(line => line.startsWith('plain:') && line.endsWith(':reject'))).toHaveLength(0);
+    // prepare -> test -> publish for the first capability
+    const index = (text: string) => log.indexOf(text);
+    expect(index('prepare:发起「测试业务」')).toBeLessThan(index('test-start:发起「测试业务」'));
+    expect(index('test-start:发起「测试业务」')).toBeLessThan(index('publish:发起「测试业务」'));
+    expect(index('publish:发起「测试业务」')).toBeLessThan(index('query:查询「测试业务」进度:inst-1'.replace('inst-1', log.find(line => line.startsWith('start:capability'))!.split(':')[2])));
+    // claim goes through its capability, then the forward action (approve before complete)
+    expect(index('test:办理「简历筛选」·认领')).toBeLessThan(index('test:办理「简历筛选」·批准'));
+    expect(log.some(line => line.startsWith('plain:'))).toBe(true);
+  });
+
+  it('claims and forwards through ordinary actions when no capability test is pending', async () => {
+    const server = fakeServer();
+    const rows = planCapabilities(version({ capabilities: [capabilities()[0]] }));
+    const result = await runPublishAll(server.deps, rows);
+    expect(statuses(result)).toEqual(['published']);
+    const plain = server.log.filter(line => line.startsWith('plain:'));
+    expect(plain.slice(0, 3)).toEqual(['plain:提交应聘申请:submit', 'plain:简历筛选:claim', 'plain:简历筛选:approve']);
+    expect(plain).not.toContainEqual(expect.stringContaining('reject'));
+    expect(plain.at(-1)).toBe('plain:入职办理:complete');
+  });
+
+  it('isolates a failing step and marks later main-chain rows as dependent', async () => {
+    const server = fakeServer({ failTask: (node, action) => node === '初试' && action === 'approve' });
+    const rows = planCapabilities(version());
+    const result = await runPublishAll(server.deps, rows);
+    const state = (name: string) => result[byName(rows, name).capabilityId];
+    expect(state('办理「初试」·批准')).toMatchObject({ status: 'failed' });
+    expect(state('办理「复试」·批准').status).toBe('dependent');
+    expect(state('办理「复试」·批准').reason).toContain('依赖的测试流程未完成');
+    expect(state('办理「入职办理」·完成').status).toBe('dependent');
+    expect(state('办理「简历筛选」·批准').status).toBe('published');
+    expect(state('查询「测试业务」进度').status).toBe('published');
+    expect(state('办理「复试」·驳回').status).toBe('published');
+    expect(state('办理「初试」·驳回').status).toBe('published');
+  });
+
+  it('retries only the failed rows on a new main instance without re-testing published ones', async () => {
+    const server = fakeServer({ failTask: (node, action) => node === '初试' && action === 'approve' });
+    const rows = planCapabilities(version());
+    const first = await runPublishAll(server.deps, rows);
+    const retryIds = new Set(rows.filter(row => ['failed', 'dependent'].includes(first[row.capabilityId].status)).map(row => row.capabilityId));
+    expect(retryIds.size).toBeGreaterThan(0);
+    const healthy = fakeServer();
+    const next = await runPublishAll(healthy.deps, rows.map(row => ({ ...row, published: first[row.capabilityId].status === 'published' })), retryIds);
+    expect(statuses(next).every(status => status === 'published')).toBe(true);
+    expect(healthy.deps.startTest).not.toHaveBeenCalled();
+    expect(healthy.deps.plainStart).toHaveBeenCalledTimes(1);
+    expect(healthy.deps.publish).toHaveBeenCalledTimes(retryIds.size);
+    expect(healthy.deps.queryTest).not.toHaveBeenCalled();
+    const retested = (healthy.deps.prepare as ReturnType<typeof vi.fn>).mock.calls.map(call => (call[0] as CapabilityPlanRow).capabilityId);
+    expect(new Set(retested)).toEqual(retryIds);
+  });
+
+  it('fails every row with a readable reason when the deployment cannot be ensured', async () => {
+    const server = fakeServer();
+    server.deployment.mockRejectedValue(new Error('测试部署尚未就绪'));
+    const result = await runPublishAll(server.deps, planCapabilities(version()));
+    expect(statuses(result).every(status => status === 'failed')).toBe(true);
+    expect(Object.values(result)[0].reason).toBe('测试部署尚未就绪');
+    expect(server.deps.prepare).not.toHaveBeenCalled();
+  });
+
+  it('skips blocked and ambiguous rows and never runs without anything to do', async () => {
+    const server = fakeServer();
+    const rows = planCapabilities(version({ capabilities: [capability(1, '查询', 'Query', null, [ROLE.screen], [u(30)])] }));
+    const result = await runPublishAll(server.deps, rows);
+    expect(Object.values(result)[0].status).toBe('skipped');
+    expect(server.deployment).not.toHaveBeenCalled();
+  });
+});

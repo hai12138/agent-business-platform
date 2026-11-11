@@ -433,7 +433,7 @@ it('groups readiness facts and freezes a test-ready business', async () => {
   expect(h.interview.setDraft).toHaveBeenCalledWith(serverDraft);
   tree = render(() => CompleteStep({ ctx: readyCtx }));
   expect(html(tree)).toContain('测试版本已生成');
-  expect(html(tree)).toContain('前往装配智能体');
+  expect(html(tree)).toContain('一键发布全部能力');
 });
 
 it('explains a freeze revision conflict in Chinese and reloads the draft', async () => {

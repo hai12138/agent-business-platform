@@ -1,0 +1,296 @@
+import type { BusinessVersion, DataField } from './business-modeling-contract';
+import { publicationDeclaration, type PublicationMapping, type PublicationOperation } from './business-test-publication';
+import type { RuntimeActionName, RuntimeValue } from './workflow-runtime-contract';
+
+/* ------------------------------------------------------------------ planning (pure) */
+
+type Declaration = BusinessVersion['blueprint']['capabilities'][number];
+type HumanTask = NonNullable<BusinessVersion['blueprint']['runtime_definition']>['human_tasks'][number];
+
+export interface NodeChoice { nodeId: string; name: string }
+export interface CapabilityPlanRow {
+  capabilityId: string;
+  name: string;
+  kind: 'Query' | 'Action';
+  operation: PublicationOperation | null;
+  taskAction: RuntimeActionName | null;
+  nodeId: string | null;
+  decidedBy: '唯一' | '按名称' | '按角色' | null;
+  candidates: NodeChoice[];
+  blocked: string | null;
+  published: boolean;
+}
+
+const FORWARD: RuntimeActionName[] = ['approve', 'complete', 'submit'];
+export const FORWARD_ACTIONS: readonly RuntimeActionName[] = FORWARD;
+
+const operationOf = (declaration: Declaration): RuntimeActionName | 'start' | null =>
+  (declaration as { authorization_requirement?: { workflow_operation?: string | null } }).authorization_requirement?.workflow_operation as RuntimeActionName | 'start' | null ?? null;
+const rolesOf = (declaration: Declaration): string[] =>
+  ((declaration as { authorization_requirement?: { any_of_roles?: { resource_id: string }[] } }).authorization_requirement?.any_of_roles ?? []).map(role => role.resource_id);
+export const taskRoles = (task: HumanTask): string[] => task.assignment.scope?.role_ids ?? [];
+
+/** Deterministic mapping per capability; ambiguity is left for an explicit pick. */
+export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] {
+  const blueprint = version.blueprint;
+  const tasks = blueprint.runtime_definition?.human_tasks ?? [];
+  const nodeName = (id: string) => blueprint.workflow?.nodes.find(node => node.id === id)?.name ?? id;
+  const visible = new Set(blueprint.ui_fields.filter(field => field.visible).map(field => field.field_id));
+  return blueprint.capabilities.map(declaration => {
+    const row: CapabilityPlanRow = {
+      capabilityId: declaration.id, name: declaration.name, kind: declaration.kind === 'Query' ? 'Query' : 'Action',
+      operation: null, taskAction: null, nodeId: null, decidedBy: null, candidates: [], blocked: null, published: false,
+    };
+    try { publicationDeclaration(version, declaration.id); }
+    catch (reason) { return { ...row, blocked: reason instanceof Error ? reason.message : '此声明无法自动发布' }; }
+    if (declaration.kind === 'Query') {
+      if (declaration.input_fields.length) return { ...row, blocked: '该查询声明了输入字段，当前查询映射不支持。' };
+      if (!declaration.output_fields.every(id => visible.has(id))) return { ...row, blocked: '该查询的输出字段不在可见界面字段内，无法映射。' };
+      return { ...row, operation: 'instance' };
+    }
+    if (declaration.kind !== 'Action') return { ...row, blocked: '暂不支持发布此类型的能力。' };
+    if (declaration.output_fields.length) return { ...row, blocked: '该操作声明了输出字段，当前操作映射不支持。' };
+    const operation = operationOf(declaration);
+    if (operation === null) return { ...row, blocked: '缺少明确的工作流操作，无法确定执行映射。' };
+    if (operation === 'start') return { ...row, operation: 'start' };
+    let candidates = tasks.filter(task => task.actions.some(item => item.action === operation));
+    if (!candidates.length) return { ...row, blocked: '流程中没有声明该动作的人工步骤。' };
+    const base: CapabilityPlanRow = { ...row, operation: 'task_action', taskAction: operation as RuntimeActionName };
+    if (candidates.length === 1) return { ...base, nodeId: candidates[0].node_id, decidedBy: '唯一', candidates: [{ nodeId: candidates[0].node_id, name: nodeName(candidates[0].node_id) }] };
+    const quoted = [...declaration.name.matchAll(/「([^」]+)」/g)].map(match => match[1]);
+    const byName = candidates.filter(task => quoted.includes(nodeName(task.node_id)));
+    if (byName.length) candidates = byName;
+    if (byName.length === 1) return { ...base, nodeId: byName[0].node_id, decidedBy: '按名称', candidates: [{ nodeId: byName[0].node_id, name: nodeName(byName[0].node_id) }] };
+    const required = rolesOf(declaration);
+    const byRole = candidates.filter(task => taskRoles(task).length > 0 && taskRoles(task).some(role => required.includes(role)) && taskRoles(task).every(role => required.includes(role)));
+    if (byRole.length) candidates = byRole;
+    if (byRole.length === 1) return { ...base, nodeId: byRole[0].node_id, decidedBy: '按角色', candidates: [{ nodeId: byRole[0].node_id, name: nodeName(byRole[0].node_id) }] };
+    return { ...base, candidates: candidates.map(task => ({ nodeId: task.node_id, name: nodeName(task.node_id) })) };
+  });
+}
+
+/** Mark rows already published for the same capability and mapping. */
+export function markPublished(rows: CapabilityPlanRow[], published: { capabilityId: string; mapping: Pick<PublicationMapping, 'operation' | 'node_id' | 'task_action'> }[]): CapabilityPlanRow[] {
+  return rows.map(row => ({
+    ...row,
+    published: !!row.operation && published.some(item => item.capabilityId === row.capabilityId && item.mapping.operation === row.operation
+      && (item.mapping.node_id ?? null) === (row.nodeId ?? null) && (item.mapping.task_action ?? null) === (row.taskAction ?? null)),
+  }));
+}
+
+export const rowRunnable = (row: CapabilityPlanRow): boolean => !!row.operation && !row.blocked && !row.published && (row.operation !== 'task_action' || !!row.nodeId);
+export const rowNeedsChoice = (row: CapabilityPlanRow): boolean => row.operation === 'task_action' && !row.blocked && !row.nodeId;
+
+export interface PublishPlanSummary { runnable: number; main: number; rejectInstances: number; skipped: number; roles: string[] }
+export function summarizePlan(version: BusinessVersion, rows: CapabilityPlanRow[]): PublishPlanSummary {
+  const tasks = version.blueprint.runtime_definition?.human_tasks ?? [];
+  const runnable = rows.filter(rowRunnable);
+  const rejects = runnable.filter(row => row.taskAction === 'reject');
+  const roles = [...new Set(tasks.flatMap(taskRoles))];
+  return { runnable: runnable.length, main: runnable.length > rejects.length ? 1 : 0, rejectInstances: rejects.length, skipped: rows.length - runnable.length, roles };
+}
+
+/* ------------------------------------------------------------------ test data */
+
+export interface TestDatum { fieldId: string; label: string; value: RuntimeValue | undefined; skipped: string | null }
+const pad = (value: number) => String(value).padStart(2, '0');
+
+export function testValueFor(field: Pick<DataField, 'name' | 'field_type' | 'validation'>, today = new Date()): RuntimeValue | undefined {
+  const { validation } = field;
+  const name = field.name;
+  switch (field.field_type) {
+    case 'text': {
+      let value = /电话|手机|phone/i.test(name) ? '13800000000' : /邮箱|邮件|email/i.test(name) ? 'test@example.invalid' : '测试-' + name;
+      if (validation.max_length !== null && value.length > validation.max_length) value = value.slice(0, Math.max(validation.max_length, 0));
+      if (validation.min_length !== null && value.length < validation.min_length) value = value.padEnd(validation.min_length, '测');
+      return value;
+    }
+    case 'integer': case 'decimal': {
+      let value = 1;
+      if (validation.minimum !== null && value < validation.minimum) value = validation.minimum;
+      if (validation.maximum !== null && value > validation.maximum) value = validation.maximum;
+      return field.field_type === 'integer' ? Math.ceil(value) : value;
+    }
+    case 'boolean': return true;
+    case 'date': return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    case 'datetime': return today.toISOString();
+    case 'choice': return validation.choices[0];
+    default: return undefined;
+  }
+}
+
+/** Test data for the given field ids; unsupported types are skipped with a reason. */
+export function generateTestData(version: BusinessVersion, fieldIds: readonly string[], today = new Date()): TestDatum[] {
+  const labels = new Map(version.blueprint.ui_fields.map(field => [field.field_id, field.label]));
+  return [...new Set(fieldIds)].map(fieldId => {
+    const field = version.blueprint.fields.find(item => item.id === fieldId);
+    if (!field) return { fieldId, label: fieldId.slice(0, 8), value: undefined, skipped: '字段定义不存在，已跳过' };
+    const label = labels.get(fieldId) ?? field.name;
+    const value = testValueFor(field, today);
+    if (value === undefined) return { fieldId, label, value, skipped: field.field_type === 'file' ? '暂不支持自动填写附件，已留空' : '没有可用的测试值，已留空' };
+    return { fieldId, label, value, skipped: null };
+  });
+}
+
+export const dataRecord = (data: readonly TestDatum[]): Record<string, RuntimeValue> =>
+  Object.fromEntries(data.filter(item => item.value !== undefined).map(item => [item.fieldId, item.value as RuntimeValue]));
+
+/* ------------------------------------------------------------------ execution */
+
+export type RowStatus = 'pending' | 'preparing' | 'testing' | 'published' | 'failed' | 'skipped' | 'dependent';
+export const ROW_STATUS_TEXT: Record<RowStatus, string> = {
+  pending: '等待执行', preparing: '准备中', testing: '测试中', published: '已发布', failed: '失败', skipped: '已跳过', dependent: '依赖的测试流程未完成',
+};
+export interface RowState { status: RowStatus; reason?: string }
+
+export interface PublishCandidate { id: string }
+export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number }
+export interface TaskOption { action: RuntimeActionName; enabled: boolean }
+export interface TaskView { task: OpenTask; actions: TaskOption[]; editableFieldIds: string[] }
+
+export interface PublishAllDeps {
+  newKey(): string;
+  ensureDeployment(): Promise<string>;
+  prepare(row: CapabilityPlanRow): Promise<PublishCandidate>;
+  publish(candidate: PublishCandidate): Promise<void>;
+  queryTest(candidate: PublishCandidate, instanceId: string): Promise<void>;
+  /** Submit a capability action test, wait for the command, record evidence; resolves the command target. */
+  startTest(candidate: PublishCandidate, deploymentId: string, key: string): Promise<{ instanceId: string }>;
+  taskTest(candidate: PublishCandidate, view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
+  /** Ordinary runtime start / task action (no evidence); waits for the command. */
+  plainStart(deploymentId: string, key: string): Promise<{ instanceId: string }>;
+  plainTask(view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
+  /** Open tasks of an instance as the server reports them, waiting briefly for the next one. */
+  openTask(instanceId: string): Promise<TaskView | undefined>;
+  format(reason: unknown): string;
+  onRow(rowId: string, state: RowState): void;
+}
+
+const MAX_STEPS = 40;
+
+/**
+ * Sequential, server-driven execution. The next step is always read from the server;
+ * rejecting, cancelling or withdrawing is only ever done for a reject capability's own test.
+ */
+export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRow[], only?: ReadonlySet<string>): Promise<Record<string, RowState>> {
+  const result: Record<string, RowState> = {};
+  const set = (row: CapabilityPlanRow, state: RowState) => { result[row.capabilityId] = state; deps.onRow(row.capabilityId, state); };
+  const todo = new Map<string, CapabilityPlanRow>();
+  for (const row of rows) {
+    if (row.published) set(row, { status: 'published' });
+    else if (!rowRunnable(row)) set(row, { status: 'skipped', reason: row.blocked ?? '需要先选择对应的人工步骤' });
+    else if (!only || only.has(row.capabilityId)) { todo.set(row.capabilityId, row); set(row, { status: 'pending' }); }
+    else set(row, { status: 'skipped', reason: '本次未选择重试' });
+  }
+  if (!todo.size) return result;
+
+  const fail = (row: CapabilityPlanRow, reason: unknown) => set(row, { status: 'failed', reason: deps.format(reason) });
+  const dependentOnRest = (reason: string, group: readonly CapabilityPlanRow[]) => { for (const row of group) if (result[row.capabilityId].status === 'pending') set(row, { status: 'dependent', reason }); };
+
+  async function passed(row: CapabilityPlanRow, candidate: PublishCandidate) {
+    await deps.publish(candidate);
+    set(row, { status: 'published' });
+  }
+  async function prepared(row: CapabilityPlanRow): Promise<PublishCandidate | undefined> {
+    set(row, { status: 'preparing' });
+    try { const candidate = await deps.prepare(row); set(row, { status: 'testing' }); return candidate; }
+    catch (reason) { fail(row, reason); return undefined; }
+  }
+  const pendingFor = (action: RuntimeActionName | 'start', nodeId: string | null) => {
+    for (const row of todo.values()) {
+      if (result[row.capabilityId].status !== 'pending') continue;
+      if (action === 'start' ? row.operation === 'start' : row.operation === 'task_action' && row.taskAction === action && row.nodeId === nodeId) return row;
+    }
+    return undefined;
+  };
+  /** One task step: through its capability test when one is pending, otherwise the ordinary action. */
+  async function stepTask(view: TaskView, action: RuntimeActionName): Promise<boolean> {
+    const row = pendingFor(action, view.task.nodeId);
+    const key = deps.newKey();
+    if (!row) { await deps.plainTask(view, action, key); return true; }
+    const candidate = await prepared(row);
+    if (!candidate) { await deps.plainTask(view, action, deps.newKey()); return false; }
+    try { await deps.taskTest(candidate, view, action, key); await passed(row, candidate); return true; }
+    catch (reason) { fail(row, reason); throw reason; }
+  }
+  const usable = (view: TaskView, action: RuntimeActionName) => view.actions.some(item => item.action === action && item.enabled);
+  async function advance(view: TaskView): Promise<void> {
+    if (view.task.state === 'unclaimed' && usable(view, 'claim')) { await stepTask(view, 'claim'); return; }
+    const forward = FORWARD.find(action => usable(view, action));
+    if (!forward) throw new Error('当前步骤没有可执行的前进动作，测试流程无法继续。');
+    await stepTask(view, forward);
+  }
+
+  let deploymentId: string;
+  try { deploymentId = await deps.ensureDeployment(); }
+  catch (reason) { for (const row of todo.values()) fail(row, reason); return result; }
+
+  const mainRows = [...todo.values()].filter(row => row.taskAction !== 'reject');
+  const rejectRows = [...todo.values()].filter(row => row.taskAction === 'reject');
+
+  if (mainRows.length) {
+    let instanceId: string | undefined;
+    const startRow = pendingFor('start', null);
+    try {
+      if (startRow) {
+        const candidate = await prepared(startRow);
+        if (candidate) {
+          try { instanceId = (await deps.startTest(candidate, deploymentId, deps.newKey())).instanceId; await passed(startRow, candidate); }
+          catch (reason) { fail(startRow, reason); }
+        }
+      }
+      if (!instanceId) instanceId = (await deps.plainStart(deploymentId, deps.newKey())).instanceId;
+    } catch (reason) {
+      for (const row of mainRows) if (result[row.capabilityId].status === 'pending') fail(row, reason);
+      instanceId = undefined;
+    }
+    if (instanceId) {
+      for (const row of mainRows.filter(item => item.operation === 'instance')) {
+        if (result[row.capabilityId].status !== 'pending') continue;
+        const candidate = await prepared(row);
+        if (!candidate) continue;
+        try { await deps.queryTest(candidate, instanceId); await passed(row, candidate); } catch (reason) { fail(row, reason); }
+      }
+      try {
+        for (let step = 0; step < MAX_STEPS; step++) {
+          const view = await deps.openTask(instanceId);
+          if (!view) break;
+          await advance(view);
+        }
+      } catch (reason) {
+        dependentOnRest('依赖的测试流程未完成：' + deps.format(reason), mainRows);
+      }
+    }
+    for (const row of mainRows) if (result[row.capabilityId].status === 'pending') {
+      set(row, { status: 'failed', reason: '测试流程已结束，但没有走到此步骤' });
+    }
+  }
+
+  for (const row of rejectRows) {
+    if (result[row.capabilityId].status !== 'pending') continue;
+    try {
+      const { instanceId } = await deps.plainStart(deploymentId, deps.newKey());
+      let target: TaskView | undefined;
+      for (let step = 0; step < MAX_STEPS; step++) {
+        const view = await deps.openTask(instanceId);
+        if (!view) break;
+        if (view.task.nodeId === row.nodeId) {
+          if (view.task.state === 'unclaimed' && usable(view, 'claim')) { await deps.plainTask(view, 'claim', deps.newKey()); continue; }
+          target = view; break;
+        }
+        const forward = view.task.state === 'unclaimed' && usable(view, 'claim') ? 'claim' as const : FORWARD.find(action => usable(view, action));
+        if (!forward) throw new Error('当前步骤没有可执行的前进动作，测试流程无法继续。');
+        await deps.plainTask(view, forward, deps.newKey());
+      }
+      if (!target) throw new Error('测试流程没有走到「驳回」所在的步骤。');
+      if (!usable(target, 'reject')) throw new Error('此步骤当前不能执行驳回。');
+      const candidate = await prepared(row);
+      if (!candidate) continue;
+      await deps.taskTest(candidate, target, 'reject', deps.newKey());
+      await passed(row, candidate);
+    } catch (reason) {
+      if (result[row.capabilityId].status !== 'failed') fail(row, reason);
+    }
+  }
+  return result;
+}
