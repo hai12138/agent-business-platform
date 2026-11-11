@@ -107,21 +107,22 @@ export async function runPreparation(deps: PreparationDeps, plan: PreparationPla
   let done = 0;
   const step = () => { done += 1; onProgress(done, total); };
   onProgress(0, total);
+  const create = [...plan.create];
   for (const { need, taskId } of plan.reuse) {
+    // A reused task may have ended since the plan was read; then the need gets a new instance instead.
     try {
       const missing = checkActions(need, await deps.interaction(taskId));
-      if (missing.length) result.unavailable.push(...missing); else result.ready += 1;
-    } catch (reason) { result.unavailable.push(...need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) }))); }
-    step();
+      if (missing.length) create.push(need); else { result.ready += 1; step(); }
+    } catch { create.push(need); }
   }
-  if (!plan.create.length) return result;
+  if (!create.length) return result;
   let deploymentId: string;
   try { deploymentId = await deps.ensureDeployment(); }
   catch (reason) {
-    result.unavailable.push(...plan.create.flatMap(need => need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) }))));
+    result.unavailable.push(...create.flatMap(need => need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) }))));
     return result;
   }
-  for (const need of plan.create) {
+  for (const need of create) {
     try {
       const view = await drive(deps, deploymentId, need, result.createdInstanceIds);
       const missing = checkActions(need, view);

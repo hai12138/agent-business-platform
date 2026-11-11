@@ -205,6 +205,21 @@ it('shows the preparation progress with stage and counter, and disables the butt
   expect(html(render())).toContain('自动清理结果');
 });
 
+it('plans again from the current tasks when it runs, so an ended reused task never causes a failure', async () => {
+  h.listTasks.mockResolvedValueOnce([{ taskId: 'task-1', nodeId: 'n1', state: 'assigned', mine: true, enabledActions: ['approve'] }]).mockResolvedValue([]);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
+  vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(completed(['passed']) as never);
+  expect(html(await mount())).toContain('将复用 1 个现有待办，新建 0 个测试流程');
+  let tree = render();
+  (confirm(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  tree = render();
+  await (startButton(tree).props.onClick as () => Promise<void>)();
+  await flush();
+  expect(h.listTasks).toHaveBeenCalledTimes(2);
+  expect(h.start).toHaveBeenCalledTimes(1);
+  expect(html(render())).not.toContain('部分待办未能准备');
+});
+
 it('renders the category reason and suggestion for each failed row', async () => {
   const run = { id: u(50), configurationId: u(5), channel: 'web', createdAt: '2026-11-11T00:00:00Z', cases: [{ utterance: '初试通过', expectedPublicationId: u(10) }] };
   const readback = {

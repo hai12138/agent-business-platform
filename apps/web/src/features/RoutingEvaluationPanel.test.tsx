@@ -220,3 +220,31 @@ it('查看 loads that run, shows which run is being viewed and scrolls the resul
   render(); h.effects.forEach(effect => effect());
   expect(scroll).toHaveBeenCalledTimes(2);
 });
+
+it('lists unfinished runs with their i / N progress and refreshes the history while one is unfinished', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  const running = { ...historyItem(61, '2026-11-11T08:54:17Z'), state: 'running', summary: { ...historyItem(61, '').summary, total: 19, pending: 7, passed: 4, failed: 8 } };
+  const done = { ...running, state: 'completed', summary: { ...running.summary, pending: 0 } };
+  const list = vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValueOnce([running] as never).mockResolvedValue([done] as never);
+  render(); h.effects.forEach(effect => effect()); await flush();
+  let tree = render();
+  const rate = () => {
+    const table = [...raw(tree)].find(element => element.props.caption === '历史自动测试')!;
+    return (table.props.columns as { key: string; render: (row: unknown) => unknown }[]).find(column => column.key === 'rate')!.render;
+  };
+  expect(rate()(running)).toBe('进行中 12 / 19');
+  expect(rate()(done)).toBe('21%');
+  const before = list.mock.calls.length;
+  const refresh = h.effects.slice(-1)[0];
+  refresh();
+  await vi.advanceTimersByTimeAsync(4100);
+  await flush();
+  expect(list.mock.calls.length).toBe(before + 1);
+  tree = render();
+  const after = list.mock.calls.length;
+  h.effects.slice(-1)[0]();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(list.mock.calls.length).toBe(after);
+  vi.useRealTimers();
+});

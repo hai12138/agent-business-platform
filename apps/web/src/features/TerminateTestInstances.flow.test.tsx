@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpResponseError } from '../data/contracts';
 import { TERMINATE_FORBIDDEN } from '../data/runtime-terminate';
 import { Alert, Button, Checkbox, Table, Textarea } from '../ui/components';
+import { ProgressBlock } from '../ui/Progress';
 import { TerminateTestInstance, UnfinishedTestInstances } from './TerminateTestInstances';
 
 const h = vi.hoisted(() => ({
@@ -83,8 +84,28 @@ describe('single instance dialog', () => {
     (dialogElement.props.onConfirm as (reason: string) => void)('原因');
     await flush();
     tree = render(instance);
-    const shown = elements(tree).find(item => typeof item.type === 'function' && item.props.title === '终止测试流程')!;
-    expect(shown.props.error).toBe(TERMINATE_FORBIDDEN);
+    expect(elements(tree).find(item => typeof item.type === 'function' && item.props.title === '终止测试流程')).toBeUndefined();
+    expect(elements(tree).some(item => item.type === Alert && item.props.children === TERMINATE_FORBIDDEN)).toBe(true);
+  });
+
+  it('closes the dialog at once, shows 终止中… and a progress block while it runs in the background', async () => {
+    const instance = { id: 'i1', revision: 1, workflow_state: 'running' };
+    let tree = render(instance);
+    (press(tree, '终止测试流程').props.onClick as () => void)();
+    tree = render(instance);
+    const dialogElement = elements(tree).find(item => typeof item.type === 'function' && item.props.title === '终止测试流程')!;
+    let release: () => void = () => undefined;
+    h.request.mockImplementation(() => new Promise(resolve => { release = () => resolve({ id: 'cmd' }); }));
+    (dialogElement.props.onConfirm as (reason: string) => void)('原因');
+    await flush();
+    tree = render(instance);
+    expect(elements(tree).find(item => typeof item.type === 'function' && item.props.title === '终止测试流程')).toBeUndefined();
+    expect(press(tree, '终止中…').props.busy).toBe(true);
+    const progress = elements(tree).find(item => item.type === ProgressBlock)!;
+    expect(progress.props).toMatchObject({ stage: '终止测试流程', done: 0, total: 1 });
+    release();
+    await flush();
+    expect(press(render(instance), '终止测试流程').props.busy).toBe(false);
   });
 });
 
@@ -137,5 +158,33 @@ describe('unfinished instances card', () => {
     await flush();
     expect(order).toEqual(['/business-instances/2/terminate']);
     expect(Alert).toBeDefined();
+  });
+
+  it('closes the reason dialog at once and shows per-row 终止中…/排队中 plus overall progress while it runs', async () => {
+    h.instances.mockResolvedValue([row('1'), row('2'), row('3')]);
+    const render = await mount();
+    (press(render(), '全部终止').props.onClick as () => void)();
+    const dialogElement = () => elements(render()).find(item => typeof item.type === 'function' && item.props.title === '全部终止');
+    const releases: (() => void)[] = [];
+    h.request.mockImplementation(() => new Promise(resolve => { releases.push(() => resolve({ id: 'cmd' })); }));
+    (dialogElement()!.props.onConfirm as (reason: string) => void)('批量原因');
+    await flush();
+    expect(dialogElement()).toBeUndefined();
+    const progress = () => elements(render()).find(item => item.type === ProgressBlock)!;
+    expect(progress().props).toMatchObject({ stage: '终止测试流程', done: 0, total: 3 });
+    const cell = (id: string) => ((elements(render()).find(item => item.type === Table)!.props.columns as { key: string; render: (row: unknown) => ReactNode }[]).find(column => column.key === 'result')!.render(row(id)));
+    const text = (node: ReactNode) => JSON.stringify(node);
+    expect(text(cell('1'))).toContain('终止中…');
+    expect(text(cell('2'))).toContain('排队中');
+    expect(text(cell('1'))).toContain('spinner');
+    releases[0]();
+    await flush();
+    expect(progress().props).toMatchObject({ done: 1, total: 3 });
+    expect(cell('1')).toBe('已终止');
+    expect(text(cell('2'))).toContain('终止中…');
+    expect(press(render(), '全部终止').props.disabled).toBe(true);
+    releases[1](); await flush();
+    releases[2](); await flush();
+    expect(elements(render()).find(item => item.type === ProgressBlock)).toBeUndefined();
   });
 });

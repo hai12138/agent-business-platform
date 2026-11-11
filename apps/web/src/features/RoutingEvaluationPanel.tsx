@@ -121,6 +121,12 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     }).catch(reason => { if (mounted.current) { setConfiguration(null); setError(reason instanceof Error ? reason.message : '测试入口读取失败'); } });
   }, [tests, version, refreshList]);
 
+  useEffect(() => {
+    if (!configuration || !previous.some(item => item.state !== 'completed')) return;
+    const timer = setTimeout(() => void refreshList(configuration), POLL_MS * 2);
+    return () => clearTimeout(timer);
+  }, [previous, configuration, refreshList]);
+
   const finish = useCallback(async () => {
     const ids = created.current;
     created.current = [];
@@ -184,14 +190,18 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const execute = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
     setBusy(true); setError(''); setActive(undefined); setCleanup([]); setPreparation(undefined);
     try {
-      if (needsPlan.needs.length && preparationPlan && driver) {
+      if (needsPlan.needs.length && preparationPlan && driver && businessVersion) {
         setPhase('正在准备待办…');
-        setProgress({ stage: '准备待办', done: 0, total: preparationPlan.reuse.length + preparationPlan.create.length });
+        // Tasks may have been ended since the page read them (e.g. cleaned up from the 未结束 card): plan again from now.
+        const fresh = await listExistingTasks(driver, businessVersion, ownerId, needsPlan.needs.map(need => need.nodeId)).catch(() => existing ?? []);
+        const livePlan = planPreparation(needsPlan.needs, fresh);
+        if (mounted.current) setExisting(fresh);
+        setProgress({ stage: '准备待办', done: 0, total: livePlan.reuse.length + livePlan.create.length });
         const format = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败';
         const outcome = await runPreparation({
           ensureDeployment: () => driver.ensureDeployment(), start: (deploymentId, key) => driver.plainStart(deploymentId, key), openTask: instanceId => driver.openTask(instanceId),
           act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + crypto.randomUUID(),
-        }, preparationPlan, format, (done, total) => { if (mounted.current) setProgress({ stage: '准备待办', done, total }); });
+        }, livePlan, format, (done, total) => { if (mounted.current) setProgress({ stage: '准备待办', done, total }); });
         created.current = outcome.createdInstanceIds;
         if (mounted.current) { setPreparation(outcome); setPhase(''); setProgress(undefined); }
         if (outcome.unavailable.length) {
@@ -376,7 +386,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     </div>}
     {previous.length > 0 && <Table caption="历史自动测试" rows={previous} rowKey={row => row.run.id} columns={[
       { key: 'time', title: '时间', render: row => formatTime(row.run.createdAt) },
-      { key: 'rate', title: '通过率', render: row => row.state === 'completed' ? passRate(row.summary) + '%' : '进行中' },
+      { key: 'rate', title: '通过率', render: row => row.state === 'completed' ? passRate(row.summary) + '%' : '进行中 ' + (row.summary.total - row.summary.pending) + ' / ' + row.summary.total },
       { key: 'count', title: '用例数', render: row => row.summary.total },
       { key: 'open', title: '操作', render: row => <Button variant="secondary" onClick={() => void open(row.run.id)}>查看</Button> },
     ]} />}

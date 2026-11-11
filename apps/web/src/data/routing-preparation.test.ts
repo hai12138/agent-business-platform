@@ -129,6 +129,25 @@ describe('preparation run', () => {
     expect(result.unavailable).toHaveLength(1);
   });
 
+  it('falls back to a new instance when a reused task has ended since the plan was read', async () => {
+    const d = deps([view('n-first', 'assigned', ['approve'])]);
+    d.interaction = async () => view('n-first', 'assigned', []);
+    const need = { key: 'n-first:mine', nodeId: 'n-first', stepName: '初试', state: 'mine' as const, actions: ['approve' as const], publicationIds: ['p'] };
+    const progress: [number, number][] = [];
+    const result = await runPreparation(d, { reuse: [{ need, taskId: 't-ended' }], create: [] }, String, (done, total) => progress.push([done, total]));
+    expect(result).toMatchObject({ ready: 1, unavailable: [], createdInstanceIds: ['inst-1'] });
+    expect(progress.at(-1)).toEqual([1, 1]);
+  });
+
+  it('falls back to a new instance when reading a reused task fails', async () => {
+    const d = deps([view('n-first', 'assigned', ['approve'])]);
+    d.interaction = async () => { throw new Error('gone'); };
+    const need = { key: 'n-first:mine', nodeId: 'n-first', stepName: '初试', state: 'mine' as const, actions: ['approve' as const], publicationIds: ['p'] };
+    const result = await runPreparation(d, { reuse: [{ need, taskId: 't' }], create: [] }, String);
+    expect(result.ready).toBe(1);
+    expect(result.createdInstanceIds).toHaveLength(1);
+  });
+
   it('checks reused tasks through the interaction', async () => {
     const d = deps([]);
     const need = { key: 'n-first:mine', nodeId: 'n-first', stepName: '初试', state: 'mine' as const, actions: ['approve' as const], publicationIds: ['p'] };
