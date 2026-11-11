@@ -1,3 +1,4 @@
+import { modelOutputErrorText } from './model-output-errors';
 import { platformId } from './access';
 import type { AgentDraft, FrozenAgentVersion } from './agent-assembly';
 import type { AgentTestConfiguration } from './agent-runtime-test';
@@ -75,7 +76,7 @@ const ERROR_TEXT: Record<string, string> = {
   failure_diagnosis_idempotency_conflict: '这次诊断请求与之前重复但内容不同，请重新发起',
   failure_diagnosis_preparation_invalid: '待办准备记录无效，请重新运行自动测试',
 };
-export const diagnosisErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? ERROR_TEXT.failure_diagnosis_failed) : '';
+export const diagnosisErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? modelOutputErrorText(code) ?? ERROR_TEXT.failure_diagnosis_failed) : '';
 export const diagnosisRequestError = (reason: unknown) => {
   const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;
   if (reasonCode && reasonCode in ERROR_TEXT) return ERROR_TEXT[reasonCode];

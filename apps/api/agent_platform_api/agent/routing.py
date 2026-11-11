@@ -8,8 +8,12 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
-from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.persistence.connection import (
+    platform_shared_latch,
+    require_standalone_dispatch,
+)
 
+from .context import LayeredContext
 from .errors import AgentError
 from .intent_workload import routing_workload
 from .router import AgentRouter, IntentClassification
@@ -32,13 +36,46 @@ class ConversationRouting:
         router: AgentRouter,
         *,
         model_evidence: Literal["test_adapter", "real_provider"],
+        read_latch: Literal["exclusive", "shared"] = "exclusive",
     ) -> None:
         self.repository, self.turns, self.router = repository, turns, router
         self.model_evidence = model_evidence
+        # "shared" (evaluation worker only): read-only context building holds the security latch
+        # shared like HTTP GETs; every write keeps its own exclusive transaction and checks.
+        self.read_latch = read_latch
+
+    def _context_under_shared_latch(
+        self, conversation_id: UUID, text: str, subject: Subject, trace_id: UUID, *, cached: bool
+    ) -> LayeredContext:
+        with platform_shared_latch(), self.repository.transaction():
+            return self.router.prepare(
+                conversation_id,
+                text,
+                subject=subject,
+                trace_id=trace_id,
+                capability_cache=self.router.capability_cache if cached else None,
+            )
 
     def run(self, turn_id: UUID) -> AssistantResponse:
         """Trusted worker: derive owner/input from storage; never accept uploaded model output."""
         require_standalone_dispatch()
+        prebuilt: LayeredContext | None = None
+        if self.read_latch == "shared":
+            with platform_shared_latch(), self.repository.transaction():
+                early = self.turns.repository.get(turn_id)
+                early_text = (
+                    self.turns.repository.message(early.message_id).text
+                    if early.status == "accepted"
+                    else None
+                )
+            if early_text is not None:
+                prebuilt = self._context_under_shared_latch(
+                    early.conversation_id,
+                    early_text,
+                    Subject(early.owner_id, SubjectKind.HUMAN),
+                    early.trace_id,
+                    cached=True,
+                )
         with self.repository.transaction():
             accepted = self.turns.repository.get(turn_id)
             subject = Subject(accepted.owner_id, SubjectKind.HUMAN)
@@ -55,12 +92,16 @@ class ConversationRouting:
             if conversation.revision != accepted.conversation_revision:
                 raise AgentError("conversation_revision_conflict")
             message = self.turns.repository.message(accepted.message_id)
-            context = self.router.prepare(
-                conversation.id,
-                message.text,
-                subject=subject,
-                trace_id=accepted.trace_id,
-                capability_cache=self.router.capability_cache,
+            context = (
+                prebuilt
+                if prebuilt is not None
+                else self.router.prepare(
+                    conversation.id,
+                    message.text,
+                    subject=subject,
+                    trace_id=accepted.trace_id,
+                    capability_cache=self.router.capability_cache,
+                )
             )
             now = datetime.now(UTC)
             claim = RoutingClaim(
@@ -101,6 +142,16 @@ class ConversationRouting:
                     if knowledge_text is not None
                     else self.router.classify(context)
                 )
+            reply_context: LayeredContext | None = None
+            if (
+                self.read_latch == "shared"
+                and (knowledge_text is not None or classification.dialogue_reply is not None)
+                and not classification.matching_publication_ids
+                and not classification.clarification
+            ):
+                reply_context = self._context_under_shared_latch(
+                    conversation.id, message.text, subject, claim.trace_id, cached=False
+                )
             with (
                 event_context(actor_id=subject.id, actor_kind="human", trace_id=claim.trace_id),
                 self.repository.transaction(),
@@ -126,8 +177,12 @@ class ConversationRouting:
                 text = _RESPONSE_TEXT[decision.outcome]
                 if decision.outcome == "no_match":
                     # Re-resolve source and current authority before retaining any free text.
-                    current_context = self.router.prepare(
-                        conversation.id, message.text, subject=subject, trace_id=claim.trace_id
+                    current_context = (
+                        reply_context
+                        if reply_context is not None
+                        else self.router.prepare(
+                            conversation.id, message.text, subject=subject, trace_id=claim.trace_id
+                        )
                     )
                     if knowledge_text is not None:
                         text = (

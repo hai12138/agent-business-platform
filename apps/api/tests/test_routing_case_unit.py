@@ -347,3 +347,15 @@ def test_drift_between_request_and_worker_makes_no_provider_call(
     generation = SimpleNamespace(model=pinned)
     with pytest.raises(AgentError, match="routing_case_generation_model_changed"):
         provider.generate(generation, {})  # type: ignore[arg-type]
+
+
+def test_generation_rule_is_named_and_omitted_keys_are_accepted() -> None:
+    from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput, check_generated
+
+    assert RoutingCaseOutput.model_validate({}).positives == ()
+    capability = SimpleNamespace(publication_id=UUID(int=1))
+    assert check_generated(RoutingCaseOutput.model_validate({}), (capability,), 1, 0) == "coverage"  # type: ignore[arg-type]
+    ok = RoutingCaseOutput.model_validate(
+        {"positives": [{"publication_id": str(UUID(int=1)), "utterance": "我要办理"}]}
+    )
+    assert not isinstance(check_generated(ok, (capability,), 1, 0), str)  # type: ignore[arg-type]

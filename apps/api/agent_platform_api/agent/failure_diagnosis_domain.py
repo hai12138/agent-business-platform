@@ -162,11 +162,11 @@ class OutputCapabilityFix(Definition):
 class FailureDiagnosisOutput(Definition):
     """Provider output structure; platform validation follows in `validate_diagnosis`."""
 
-    cases: tuple[OutputCase, ...] = Field(max_length=50)
-    corpus_fixes: tuple[OutputCorpusFix, ...] = Field(max_length=50)
-    instruction: str | None = Field(max_length=40000)
-    capability_fixes: tuple[OutputCapabilityFix, ...] = Field(max_length=100)
-    flow_request: str | None = Field(max_length=20000)
+    cases: tuple[OutputCase, ...] = Field(default=(), max_length=50)
+    corpus_fixes: tuple[OutputCorpusFix, ...] = Field(default=(), max_length=50)
+    instruction: str | None = Field(default=None, max_length=40000)
+    capability_fixes: tuple[OutputCapabilityFix, ...] = Field(default=(), max_length=100)
+    flow_request: str | None = Field(default=None, max_length=20000)
 
 
 class FailureDiagnosisModels(Protocol):
@@ -202,39 +202,43 @@ class AgentFailureDiagnosisResultBody(Definition):
     flow_request: str | None
 
 
-def validate_diagnosis(
+def check_diagnosis(
     output: FailureDiagnosisOutput,
     *,
     to_classify: tuple[int, ...],
     platform_flow: tuple[int, ...],
     publication_ids: frozenset[UUID],
     other_utterances: frozenset[str],
-) -> AgentFailureDiagnosisResultBody | None:
-    """Platform validation per CR 5g; None means the whole diagnosis is invalid."""
+) -> AgentFailureDiagnosisResultBody | str:
+    """Platform validation per CR 5g; a returned string is the rejecting rule."""
     classes: dict[int, tuple[str, str]] = {}
     for item in output.cases:
-        if item.case_index in classes or len(item.reason.strip()) > REASON_MAX:
-            return None
+        if item.case_index in classes:
+            return "coverage"
+        if len(item.reason.strip()) > REASON_MAX:
+            return "too_long"
         classes[item.case_index] = (item.klass, item.reason.strip())
     if set(classes) != set(to_classify):
-        return None
+        return "coverage"
     wanted_corpus = {index for index, (klass, _) in classes.items() if klass == "corpus"}
     fixes: dict[int, CorpusFix] = {}
     taken = set(other_utterances)
     for fix in output.corpus_fixes:
         utterance = fix.utterance.strip()
+        if fix.case_index in fixes or fix.case_index not in wanted_corpus:
+            return "class_fix_mismatch"
         if (
-            fix.case_index in fixes
-            or fix.case_index not in wanted_corpus
-            or not UTTERANCE_MIN <= len(utterance) <= UTTERANCE_MAX
-            or utterance in taken
+            not UTTERANCE_MIN <= len(utterance) <= UTTERANCE_MAX
             or len(fix.reason.strip()) > REASON_MAX
-            or (
-                fix.expected_publication_id is not None
-                and fix.expected_publication_id not in publication_ids
-            )
         ):
-            return None
+            return "too_long"
+        if utterance in taken:
+            return "duplicate_utterance"
+        if (
+            fix.expected_publication_id is not None
+            and fix.expected_publication_id not in publication_ids
+        ):
+            return "unknown_publication"
         taken.add(utterance)
         fixes[fix.case_index] = CorpusFix(
             case_index=fix.case_index,
@@ -243,32 +247,36 @@ def validate_diagnosis(
             reason=fix.reason.strip(),
         )
     if set(fixes) != wanted_corpus:
-        return None
+        return "class_fix_mismatch"
     has_instruction = any(klass == "instruction" for klass, _ in classes.values())
     instruction = (output.instruction or "").strip()
-    if has_instruction != bool(instruction) or len(instruction) > INSTRUCTION_MAX:
-        return None
+    if has_instruction != bool(instruction):
+        return "class_fix_mismatch"
+    if len(instruction) > INSTRUCTION_MAX:
+        return "too_long"
     has_capability = any(klass == "capability" for klass, _ in classes.values())
     capability_fixes: list[CapabilityFix] = []
     seen: set[UUID] = set()
     for fix_item in output.capability_fixes:
         description = fix_item.description.strip()
-        if (
-            fix_item.publication_id not in publication_ids
-            or fix_item.publication_id in seen
-            or not 1 <= len(description) <= DESCRIPTION_MAX
-        ):
-            return None
+        if fix_item.publication_id not in publication_ids:
+            return "unknown_publication"
+        if fix_item.publication_id in seen:
+            return "class_fix_mismatch"
+        if not 1 <= len(description) <= DESCRIPTION_MAX:
+            return "too_long"
         seen.add(fix_item.publication_id)
         capability_fixes.append(
             CapabilityFix(publication_id=fix_item.publication_id, description=description)
         )
     if has_capability != bool(capability_fixes):
-        return None
+        return "class_fix_mismatch"
     needs_flow = bool(platform_flow) or any(klass == "flow" for klass, _ in classes.values())
     flow = (output.flow_request or "").strip()
-    if needs_flow != bool(flow) or len(flow) > FLOW_REQUEST_MAX:
-        return None
+    if needs_flow != bool(flow):
+        return "class_fix_mismatch"
+    if len(flow) > FLOW_REQUEST_MAX:
+        return "too_long"
     return AgentFailureDiagnosisResultBody(
         cases=tuple(
             CaseClassification.model_validate(
@@ -281,3 +289,21 @@ def validate_diagnosis(
         capability_fixes=tuple(capability_fixes),
         flow_request=flow or None,
     )
+
+
+def validate_diagnosis(
+    output: FailureDiagnosisOutput,
+    *,
+    to_classify: tuple[int, ...],
+    platform_flow: tuple[int, ...],
+    publication_ids: frozenset[UUID],
+    other_utterances: frozenset[str],
+) -> AgentFailureDiagnosisResultBody | None:
+    checked = check_diagnosis(
+        output,
+        to_classify=to_classify,
+        platform_flow=platform_flow,
+        publication_ids=publication_ids,
+        other_utterances=other_utterances,
+    )
+    return None if isinstance(checked, str) else checked

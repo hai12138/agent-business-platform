@@ -441,3 +441,123 @@ def test_model_resolution_and_drift_use_the_business_analysis_approval(
     runtime.policy = lambda _id: approved()  # type: ignore[attr-defined]
     with pytest.raises(AgentError, match="failure_diagnosis_model_changed"):
         provider.generate(SimpleNamespace(model=pinned), {})  # type: ignore[arg-type]
+
+
+def _with(output: FailureDiagnosisOutput, **changes: object) -> FailureDiagnosisOutput:
+    return FailureDiagnosisOutput.model_validate(output.model_dump(by_alias=True) | changes)
+
+
+def test_omitted_nullable_and_list_keys_are_accepted_but_extra_keys_are_not() -> None:
+    minimal = FailureDiagnosisOutput.model_validate(
+        {"cases": [{"case_index": 1, "class": "instruction", "reason": "r"}], "instruction": "x"}
+    )
+    assert (
+        minimal.flow_request is None
+        and minimal.capability_fixes == ()
+        and minimal.corpus_fixes == ()
+    )
+    assert _check(minimal) is not None
+    assert FailureDiagnosisOutput.model_validate({}).cases == ()
+    with pytest.raises(ValidationError):
+        FailureDiagnosisOutput.model_validate({"cases": [], "note": "extra"})
+
+
+@pytest.mark.parametrize(
+    ("mutation", "rule"),
+    [
+        ({"cases": ()}, "coverage"),
+        ({"cases": [{"case_index": 1, "class": "instruction", "reason": "r"}] * 2}, "coverage"),
+        ({"cases": [{"case_index": 1, "class": "instruction", "reason": "r" * 201}]}, "too_long"),
+        ({"instruction": None}, "class_fix_mismatch"),
+        ({"instruction": "x" * 4001}, "too_long"),
+        ({"flow_request": "多余"}, "class_fix_mismatch"),
+        (
+            {"capability_fixes": [{"publication_id": str(A), "description": "多余"}]},
+            "class_fix_mismatch",
+        ),
+        (
+            {
+                "cases": [{"case_index": 1, "class": "capability", "reason": "r"}],
+                "instruction": None,
+                "capability_fixes": [{"publication_id": str(UUID(int=99)), "description": "d"}],
+            },
+            "unknown_publication",
+        ),
+        (
+            {
+                "cases": [{"case_index": 1, "class": "capability", "reason": "r"}],
+                "instruction": None,
+                "capability_fixes": [{"publication_id": str(A), "description": "d" * 2001}],
+            },
+            "too_long",
+        ),
+        (
+            {
+                "cases": [{"case_index": 1, "class": "corpus", "reason": "r"}],
+                "instruction": None,
+                "corpus_fixes": [
+                    {
+                        "case_index": 1,
+                        "utterance": "别的话",
+                        "expected_publication_id": None,
+                        "reason": "r",
+                    }
+                ],
+            },
+            "duplicate_utterance",
+        ),
+        (
+            {
+                "cases": [{"case_index": 1, "class": "corpus", "reason": "r"}],
+                "instruction": None,
+                "corpus_fixes": [
+                    {
+                        "case_index": 1,
+                        "utterance": "新说法",
+                        "expected_publication_id": str(UUID(int=99)),
+                        "reason": "r",
+                    }
+                ],
+            },
+            "unknown_publication",
+        ),
+        (
+            {"cases": [{"case_index": 1, "class": "corpus", "reason": "r"}], "instruction": None},
+            "class_fix_mismatch",
+        ),
+    ],
+)
+def test_each_rejected_output_names_its_rule(mutation: dict[str, object], rule: str) -> None:
+    from agent_platform_api.agent.failure_diagnosis_domain import check_diagnosis
+
+    output = _with(_output(), **mutation)
+    checked = check_diagnosis(
+        output,
+        to_classify=(1,),
+        platform_flow=(),
+        publication_ids=frozenset({A, B}),
+        other_utterances=frozenset({"别的话"}),
+    )
+    assert checked == rule
+
+
+def test_failure_codes_pass_agent_and_provider_codes_but_hide_everything_else() -> None:
+    from agent_platform_api.agent.output_rules import OUTPUT_RULES, failure_code, invalid_output
+
+    assert (
+        failure_code(AgentError("failure_diagnosis_model_changed"), "fallback", AgentError)
+        == "failure_diagnosis_model_changed"
+    )
+    assert (
+        failure_code(RuntimeError("provider_response_unproven"), "fallback", AgentError)
+        == "provider_response_unproven"
+    )
+    assert failure_code(RuntimeError("secret provider text"), "fallback", AgentError) == "fallback"
+    assert failure_code(RuntimeError("provider_" + "x" * 90), "fallback", AgentError) == "fallback"
+    assert (
+        invalid_output("routing_case_generation", "coverage")
+        == "routing_case_generation_output_invalid:coverage"
+    )
+    assert all(len(invalid_output("failure_diagnosis", rule)) <= 120 for rule in OUTPUT_RULES)
+    with pytest.raises(ValueError, match="output_rule_unknown"):
+        invalid_output("x", "bogus")

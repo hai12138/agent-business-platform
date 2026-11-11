@@ -287,7 +287,7 @@ def test_worker_prompt_validation_single_call_and_stable_failure_codes(
 
     short = submit("short", positives=per)
     generator.output = valid_output(publication, count=0, negatives=2)
-    assert worker.run(short.id).error_code == "routing_case_generation_output_invalid"
+    assert worker.run(short.id).error_code == "routing_case_generation_output_invalid:coverage"
     assert len(generator.calls) == 2
 
     boom = submit("boom", positives=per)

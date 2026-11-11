@@ -101,6 +101,7 @@ class AgentRoutingEvaluationWorker:
                 capability_cache=self.capability_cache,
             ),
             model_evidence=model.evidence.evidence_kind,
+            read_latch="shared",
         )
         response = routing.run(turn.id)
         decision = response.decision

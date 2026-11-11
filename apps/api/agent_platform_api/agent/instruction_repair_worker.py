@@ -12,11 +12,11 @@ from .instruction_repair import AgentInstructionRepairs
 from .instruction_repair_domain import (
     AgentInstructionRepair,
     AgentInstructionRepairResult,
-    validate_repair,
+    check_repair,
 )
+from .output_rules import failure_code, invalid_output
 
 _FAILED = "instruction_repair_failed"
-_INVALID = "instruction_repair_output_invalid"
 
 
 class AgentInstructionRepairWorker:
@@ -38,12 +38,12 @@ class AgentInstructionRepairWorker:
             repair = self.repairs.admit(identifier)
             prompt = self.repairs.prompt(repair)
             output = self.repairs.generator.generate(repair, prompt)
-            checked = validate_repair(output)
-            if checked is None:
-                return self._record(repair, error=_INVALID)
+            checked = check_repair(output)
+            if isinstance(checked, str):
+                return self._record(repair, error=invalid_output("instruction_repair", checked))
             return self._record(repair, instruction=checked[0], rationale=checked[1])
         except Exception as error:  # noqa: BLE001 -- finite code only, never provider text
-            code = str(error) if isinstance(error, AgentError) and str(error) else _FAILED
+            code = failure_code(error, _FAILED, AgentError)
             return self._record(repair, error=code[:120])
 
     def _record(

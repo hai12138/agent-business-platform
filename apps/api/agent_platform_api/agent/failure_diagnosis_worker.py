@@ -11,11 +11,11 @@ from .failure_diagnosis_domain import (
     AgentFailureDiagnosis,
     AgentFailureDiagnosisResult,
     AgentFailureDiagnosisResultBody,
-    validate_diagnosis,
+    check_diagnosis,
 )
+from .output_rules import failure_code, invalid_output
 
 _FAILED = "failure_diagnosis_failed"
-_INVALID = "failure_diagnosis_output_invalid"
 
 
 class AgentFailureDiagnosisWorker:
@@ -37,18 +37,20 @@ class AgentFailureDiagnosisWorker:
             diagnosis = self.diagnoses.admit(identifier)
             prompt = self.diagnoses.prompt(diagnosis)
             output = self.diagnoses.generator.generate(diagnosis, prompt)
-            body = validate_diagnosis(
+            body = check_diagnosis(
                 output,
                 to_classify=diagnosis.to_classify,
                 platform_flow=diagnosis.platform_flow,
                 publication_ids=frozenset(item.publication_id for item in diagnosis.capabilities),
                 other_utterances=self.diagnoses.other_utterances(diagnosis),
             )
-            if body is None:
-                return self._record(diagnosis, body=None, error=_INVALID)
+            if isinstance(body, str):
+                return self._record(
+                    diagnosis, body=None, error=invalid_output("failure_diagnosis", body)
+                )
             return self._record(diagnosis, body=body, error=None)
         except Exception as error:  # noqa: BLE001 -- finite code only, never provider text
-            code = str(error) if isinstance(error, AgentError) and str(error) else _FAILED
+            code = failure_code(error, _FAILED, AgentError)
             return self._record(diagnosis, body=None, error=code[:120])
 
     def _record(

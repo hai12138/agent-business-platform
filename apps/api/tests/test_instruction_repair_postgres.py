@@ -285,7 +285,7 @@ def test_worker_makes_one_call_stores_only_the_result_and_never_the_provider_tex
         (
             "w2",
             InstructionRepairOutput(instruction="x" * 4001, rationale="r"),
-            "instruction_repair_output_invalid",
+            "instruction_repair_output_invalid:too_long",
         ),
         ("w3", RuntimeError("secret provider text"), "instruction_repair_failed"),
     ):

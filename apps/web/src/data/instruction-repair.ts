@@ -1,3 +1,4 @@
+import { modelOutputErrorText } from './model-output-errors';
 import { platformId } from './access';
 import type { AgentConfiguration, AgentDraft, FrozenAgentVersion } from './agent-assembly';
 import type { AgentTestConfiguration } from './agent-runtime-test';
@@ -70,7 +71,7 @@ const ERROR_TEXT: Record<string, string> = {
   instruction_repair_nothing_repairable: '这次自动测试没有可通过修改说明解决的失败',
   instruction_repair_idempotency_conflict: '这次修复请求与之前重复但内容不同，请重新发起',
 };
-export const repairErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? ERROR_TEXT.instruction_repair_failed) : '';
+export const repairErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? modelOutputErrorText(code) ?? ERROR_TEXT.instruction_repair_failed) : '';
 export const repairRequestError = (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
   const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;

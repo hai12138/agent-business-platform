@@ -342,7 +342,7 @@ def test_worker_makes_one_call_stores_platform_classes_and_never_provider_text(
             FailureDiagnosisOutput(
                 cases=(), corpus_fixes=(), instruction=None, capability_fixes=(), flow_request=None
             ),
-            "failure_diagnosis_output_invalid",
+            "failure_diagnosis_output_invalid:coverage",
         ),
         ("w3", RuntimeError("secret provider text"), "failure_diagnosis_failed"),
     ):

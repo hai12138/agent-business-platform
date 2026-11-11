@@ -225,3 +225,18 @@ def test_drift_between_request_and_worker_makes_no_provider_call(
     runtime.policy = lambda _id: approved()  # type: ignore[attr-defined]
     with pytest.raises(AgentError, match="instruction_repair_model_changed"):
         provider.generate(SimpleNamespace(model=pinned), {})  # type: ignore[arg-type]
+
+
+def test_repair_output_accepts_omitted_keys_and_names_the_rule() -> None:
+    from agent_platform_api.agent.instruction_repair_domain import (
+        InstructionRepairOutput,
+        check_repair,
+    )
+
+    assert check_repair(InstructionRepairOutput.model_validate({})) == "coverage"
+    assert check_repair(InstructionRepairOutput.model_validate({"instruction": "x"})) == "coverage"
+    assert (
+        check_repair(InstructionRepairOutput(instruction="x" * 4001, rationale="r")) == "too_long"
+    )
+    assert check_repair(InstructionRepairOutput(instruction="x", rationale="r" * 501)) == "too_long"
+    assert check_repair(InstructionRepairOutput(instruction=" 新 ", rationale=" r ")) == ("新", "r")

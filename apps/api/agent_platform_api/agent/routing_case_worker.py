@@ -8,16 +8,16 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
 from .errors import AgentError
+from .output_rules import failure_code, invalid_output
 from .routing_case_domain import (
     AgentRoutingCaseGeneration,
     AgentRoutingCaseGenerationResult,
     GeneratedPositive,
-    validate_generated,
+    check_generated,
 )
 from .routing_case_generation import AgentRoutingCaseGenerations
 
 _FAILED = "routing_case_generation_failed"
-_INVALID = "routing_case_generation_output_invalid"
 
 
 class AgentRoutingCaseGenerationWorker:
@@ -39,18 +39,20 @@ class AgentRoutingCaseGenerationWorker:
             generation = self.generations.admit(identifier)
             prompt = self.generations.prompt(generation)
             output = self.generations.generator.generate(generation, prompt)
-            checked = validate_generated(
+            checked = check_generated(
                 output,
                 generation.capabilities,
                 generation.positives_per_capability,
                 generation.negative_count,
             )
-            if checked is None:
-                return self._record(generation, error=_INVALID)
+            if isinstance(checked, str):
+                return self._record(
+                    generation, error=invalid_output("routing_case_generation", checked)
+                )
             positives: tuple[GeneratedPositive, ...] = checked[0]
             return self._record(generation, positives=positives, negatives=checked[1])
         except Exception as error:  # noqa: BLE001 -- finite code only, never provider text
-            code = str(error) if isinstance(error, AgentError) and str(error) else _FAILED
+            code = failure_code(error, _FAILED, AgentError)
             return self._record(generation, error=code[:120])
 
     def _record(

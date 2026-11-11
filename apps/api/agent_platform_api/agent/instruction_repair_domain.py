@@ -90,8 +90,8 @@ class AgentInstructionRepairReadback(Definition):
 class InstructionRepairOutput(Definition):
     """Provider output structure; platform validation follows in `validate_repair`."""
 
-    instruction: str = Field(max_length=20000)
-    rationale: str = Field(max_length=5000)
+    instruction: str = Field(default="", max_length=20000)
+    rationale: str = Field(default="", max_length=5000)
 
 
 class InstructionRepairModels(Protocol):
@@ -119,9 +119,16 @@ class AgentInstructionRepairRepository(Protocol):
     def add_result(self, result: AgentInstructionRepairResult) -> None: ...
 
 
-def validate_repair(output: InstructionRepairOutput) -> tuple[str, str] | None:
-    """Platform validation; None means the whole result is invalid."""
+def check_repair(output: InstructionRepairOutput) -> tuple[str, str] | str:
+    """Platform validation; a returned string is the rejecting rule."""
     instruction, rationale = output.instruction.strip(), output.rationale.strip()
-    if not 1 <= len(instruction) <= INSTRUCTION_MAX or not 1 <= len(rationale) <= RATIONALE_MAX:
-        return None
+    if not instruction or not rationale:
+        return "coverage"
+    if len(instruction) > INSTRUCTION_MAX or len(rationale) > RATIONALE_MAX:
+        return "too_long"
     return instruction, rationale
+
+
+def validate_repair(output: InstructionRepairOutput) -> tuple[str, str] | None:
+    checked = check_repair(output)
+    return None if isinstance(checked, str) else checked

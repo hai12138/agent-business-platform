@@ -1,3 +1,4 @@
+import { modelOutputErrorText } from './model-output-errors';
 import { platformId } from './access';
 import { DataError } from './contracts';
 import type { AgentTestConfiguration } from './agent-runtime-test';
@@ -89,7 +90,7 @@ const ERROR_TEXT: Record<string, string> = {
   routing_case_generation_idempotency_conflict: '这次生成请求与之前重复但内容不同，请重新发起',
   agent_runtime_revision_conflict: '测试入口已被修改，请刷新后重新生成',
 };
-export const generationErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? ERROR_TEXT.routing_case_generation_failed) : '';
+export const generationErrorText = (code: string | null) => code ? (ERROR_TEXT[code] ?? modelOutputErrorText(code) ?? ERROR_TEXT.routing_case_generation_failed) : '';
 export const generationRequestError = (reason: unknown) => {
   const message = reason instanceof Error ? reason.message : String(reason);
   const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;

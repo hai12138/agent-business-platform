@@ -132,13 +132,13 @@ class AgentRoutingCaseRepository(Protocol):
     def add_result(self, result: AgentRoutingCaseGenerationResult) -> None: ...
 
 
-def validate_generated(
+def check_generated(
     output: RoutingCaseOutput,
     capabilities: tuple[AssembledCapability, ...],
     positives_per_capability: int,
     negative_count: int,
-) -> tuple[tuple[GeneratedPositive, ...], tuple[str, ...]] | None:
-    """Platform validation; None means the whole generation is invalid."""
+) -> tuple[tuple[GeneratedPositive, ...], tuple[str, ...]] | str:
+    """Platform validation; a returned string is the rejecting rule."""
     allowed = [item.publication_id for item in capabilities]
     seen: set[str] = set()
     kept: dict[UUID, list[str]] = {identifier: [] for identifier in allowed}
@@ -167,10 +167,20 @@ def validate_generated(
     if len(negatives) < negative_count or any(
         len(values) < positives_per_capability for values in kept.values()
     ):
-        return None
+        return "coverage"
     positives = tuple(
         GeneratedPositive(publication_id=identifier, utterance=value)
         for identifier in allowed
         for value in kept[identifier]
     )
     return positives, tuple(negatives)
+
+
+def validate_generated(
+    output: RoutingCaseOutput,
+    capabilities: tuple[AssembledCapability, ...],
+    positives_per_capability: int,
+    negative_count: int,
+) -> tuple[tuple[GeneratedPositive, ...], tuple[str, ...]] | None:
+    checked = check_generated(output, capabilities, positives_per_capability, negative_count)
+    return None if isinstance(checked, str) else checked
