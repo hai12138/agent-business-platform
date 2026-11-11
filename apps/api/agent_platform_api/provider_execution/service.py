@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
+from agent_platform_api.agent.failure_diagnosis_domain import FailureDiagnosisOutput
 from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
@@ -41,6 +42,7 @@ from agent_platform_api.persistence.model_governance_repository import (
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
+    FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
@@ -120,9 +122,16 @@ class ProviderExecutionService:
         repair_profile = (
             admission.configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
         )
-        if (analyst_profile or agent_profile or routing_profile or repair_profile) and (
-            connection_test
-        ):
+        diagnosis_profile = (
+            admission.configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE
+        )
+        if (
+            analyst_profile
+            or agent_profile
+            or routing_profile
+            or repair_profile
+            or diagnosis_profile
+        ) and (connection_test):
             raise ExecutionError("provider_workload_mismatch")
         if (
             admission.id not in self.admitted_ids
@@ -339,6 +348,7 @@ class ProviderExecutionService:
             "agent_intent",
             "routing_case_generation",
             "agent_instruction_repair",
+            "routing_failure_diagnosis",
         ],
         business: UUID | None,
     ) -> tuple[tuple[UUID, int], ...]:
@@ -349,6 +359,8 @@ class ProviderExecutionService:
             != (admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE)
             or (source == "agent_instruction_repair")
             != (admission.configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE)
+            or (source == "routing_failure_diagnosis")
+            != (admission.configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE)
         ):
             raise ExecutionError("provider_workload_mismatch")
         snapshot = self._current_platform(
@@ -376,6 +388,7 @@ class ProviderExecutionService:
             "agent_intent",
             "routing_case_generation",
             "agent_instruction_repair",
+            "routing_failure_diagnosis",
         ):
             # Agent intent and routing-case content is limited to platform-scope Public TEST egress.
             if business is not None:
@@ -405,6 +418,7 @@ class ProviderExecutionService:
             "agent_intent",
             "routing_case_generation",
             "agent_instruction_repair",
+            "routing_failure_diagnosis",
         ],
         source_id: UUID,
         context: JsonValue,
@@ -545,6 +559,7 @@ class ProviderExecutionService:
                 "agent_intent",
                 "routing_case_generation",
                 "agent_instruction_repair",
+                "routing_failure_diagnosis",
             ):
                 validated: ProviderAnalystOutcome = TypeAdapter(
                     ProviderAnalystOutcome
@@ -562,6 +577,12 @@ class ProviderExecutionService:
             ):
                 output = InstructionRepairOutput.model_validate(result.output).model_dump(
                     mode="json"
+                )
+            elif (
+                result.content_kind == "failure_diagnosis" and source == "routing_failure_diagnosis"
+            ):
+                output = FailureDiagnosisOutput.model_validate(result.output).model_dump(
+                    mode="json", by_alias=True
                 )
             else:
                 raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)

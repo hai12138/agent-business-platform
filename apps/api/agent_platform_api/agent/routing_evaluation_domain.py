@@ -40,6 +40,10 @@ class AgentRoutingEvaluationCase(Definition):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"[^\s]"),
     ]
     expected_publication_id: UUID | None = None
+    rewritten_from: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+    ] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentRoutingEvaluationRequest(Definition):
@@ -219,7 +223,12 @@ def routing_gate(
 ) -> RoutingGate:
     """Pass rate >= threshold, every capability has a positive case, at least one negative."""
     summary = summarize(run, results)
-    covered = {item.publication_id for item in summary.by_capability}
+    covered = {
+        case.expected_publication_id
+        for case in run.cases
+        if case.expected_publication_id is not None
+        and getattr(case, "rewritten_from", None) is None
+    }
     uncovered = tuple(
         item.publication_id for item in run.capabilities if item.publication_id not in covered
     )

@@ -14,6 +14,11 @@ from .availability_domain import (
     AgentRuntimeDisableRequest,
 )
 from .entry_discovery import AgentEntryDiscovery, AgentRuntimeEntryItem
+from .failure_diagnosis_domain import (
+    AgentFailureDiagnosis,
+    AgentFailureDiagnosisReadback,
+    AgentFailureDiagnosisRequest,
+)
 from .instruction_repair_domain import (
     AgentInstructionRepair,
     AgentInstructionRepairReadback,
@@ -185,6 +190,40 @@ def list_instruction_repairs(
     return services.instruction_repairs.list(
         identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
     )
+
+
+@router.post(
+    "/v1/routing-evaluations/{identifier}/diagnoses",
+    response_model=AgentFailureDiagnosis,
+    status_code=202,
+)
+def request_failure_diagnosis(
+    identifier: UUID, body: AgentFailureDiagnosisRequest, services: Services, actor: Actor
+) -> AgentFailureDiagnosis:
+    return services.failure_diagnoses.request(identifier, body, subject=actor, trace_id=uuid4())
+
+
+@router.get(
+    "/v1/routing-evaluations/{identifier}/diagnoses",
+    response_model=tuple[AgentFailureDiagnosisReadback, ...],
+)
+def list_failure_diagnoses(
+    identifier: UUID,
+    services: Services,
+    actor: Actor,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> tuple[AgentFailureDiagnosisReadback, ...]:
+    return services.failure_diagnoses.list(
+        identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
+    )
+
+
+@router.get("/v1/failure-diagnoses/{identifier}", response_model=AgentFailureDiagnosisReadback)
+def read_failure_diagnosis(
+    identifier: UUID, services: Services, actor: Actor
+) -> AgentFailureDiagnosisReadback:
+    return services.failure_diagnoses.read(identifier, subject=actor, trace_id=uuid4())
 
 
 @router.get(

@@ -329,6 +329,10 @@
     {
       "path": "migrations/platform/0086_agent_instruction_repair.up.sql",
       "sha256": "e38f7ae7e3972dbf22898f87ccc1cb997d0f112e54615575dbc30aac1c9265aa"
+    },
+    {
+      "path": "migrations/platform/0087_agent_failure_diagnosis.up.sql",
+      "sha256": "161e18d00de1cf5db002efa452f3b141f39b555edb8b51da1831e5c08b1c2b55"
     }
   ]
 }

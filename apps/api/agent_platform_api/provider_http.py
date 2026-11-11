@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from pydantic import Field, JsonValue, SecretStr, TypeAdapter
 
 from agent_platform_api import openai_compatible_protocol
+from agent_platform_api.agent.failure_diagnosis_domain import FailureDiagnosisOutput
 from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
@@ -22,6 +23,7 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
+    FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
@@ -55,6 +57,7 @@ class ProviderUsageResult:
         "agent_intent",
         "routing_case_generation",
         "instruction_repair",
+        "failure_diagnosis",
     ] = "analyst"
 
 
@@ -338,12 +341,17 @@ class ProviderHttpClient:
             instruction_repair = (
                 configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
             )
+            failure_diagnosis = (
+                configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE
+            )
             if evidence.task == "intent_classification":
                 IntentClassification.model_validate(output)
             elif routing_cases:
                 RoutingCaseOutput.model_validate(output)
             elif instruction_repair:
                 InstructionRepairOutput.model_validate(output)
+            elif failure_diagnosis:
+                FailureDiagnosisOutput.model_validate(output)
             else:
                 TypeAdapter(AnalystResponse).validate_python(output)
             observe(ProviderStage.RESPONSE_VALIDATED)
@@ -358,6 +366,8 @@ class ProviderHttpClient:
                 if routing_cases
                 else "instruction_repair"
                 if instruction_repair
+                else "failure_diagnosis"
+                if failure_diagnosis
                 else "analyst",
             )
         except ProviderBoundaryError as error:

@@ -108,7 +108,7 @@ export function buildTestRuntimeDriver(context: TestRuntimeDriverContext) {
         const open = detail.tasks.find(task => OPEN.has(task.state) && !task.pending_command_id);
         if (open) return view(open.id, open.revision);
         const stuck = detail.tasks.find(task => task.state === 'intervention_required');
-        if (stuck) throw new Error(interventionReason(stuck.error_code, stepName(stuck.node_id)));
+        if (stuck) throw Object.assign(new Error(interventionReason(stuck.error_code, stepName(stuck.node_id))), { interventionCode: String(stuck.error_code ?? 'unknown').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 64) || 'unknown' });
         if (detail.summary.workflow_state === 'completed' || detail.summary.workflow_state === 'cancelled') return undefined;
         await sleep(wait);
       }

@@ -8,7 +8,15 @@ export type ContextState = 'unclaimed' | 'mine';
 export interface TaskContextNeed {
   key: string; nodeId: string; stepName: string; state: ContextState; actions: TaskActionKind[]; publicationIds: string[];
 }
-export interface UnresolvedCapability { publicationId: string; reason: string }
+/** `code` is the closed preparation code sent to the failure diagnosis. */
+export interface UnresolvedCapability { publicationId: string; reason: string; code?: string }
+export const preparationCode = (reason: unknown): string => {
+  const code = (reason as { interventionCode?: unknown } | null)?.interventionCode;
+  if (typeof code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code)) return 'intervention:' + code;
+  const message = reason instanceof Error ? reason.message : '';
+  if (/没有走到|没有可执行的前进动作|推进步骤过多|没有产生下一个待办/.test(message)) return 'step_unreachable';
+  return 'environment';
+};
 export interface ExistingTask { taskId: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; mine: boolean; enabledActions: string[] }
 
 export const stateForAction = (action: TaskActionKind): ContextState => action === 'claim' ? 'unclaimed' : 'mine';
@@ -73,7 +81,7 @@ const MAX_STEPS = 40;
 function checkActions(need: TaskContextNeed, view: TaskView): UnresolvedCapability[] {
   const missing = need.actions.filter(action => !usable(view, action));
   return missing.length
-    ? need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：「' + need.stepName + '」的待办当前不提供所需动作' }))
+    ? need.publicationIds.map(id => ({ publicationId: id, code: 'action_not_offered', reason: '无法准备待办：「' + need.stepName + '」的待办当前不提供所需动作' }))
     : [];
 }
 
@@ -119,7 +127,7 @@ export async function runPreparation(deps: PreparationDeps, plan: PreparationPla
   let deploymentId: string;
   try { deploymentId = await deps.ensureDeployment(); }
   catch (reason) {
-    result.unavailable.push(...create.flatMap(need => need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) }))));
+    result.unavailable.push(...create.flatMap(need => need.publicationIds.map(id => ({ publicationId: id, code: 'environment', reason: '无法准备待办：' + format(reason) }))));
     return result;
   }
   for (const need of create) {
@@ -128,7 +136,7 @@ export async function runPreparation(deps: PreparationDeps, plan: PreparationPla
       const missing = checkActions(need, view);
       if (missing.length) result.unavailable.push(...missing); else result.ready += 1;
     } catch (reason) {
-      result.unavailable.push(...need.publicationIds.map(id => ({ publicationId: id, reason: '无法准备待办：' + format(reason) })));
+      result.unavailable.push(...need.publicationIds.map(id => ({ publicationId: id, code: preparationCode(reason), reason: '无法准备待办：' + format(reason) })));
     }
     step();
   }

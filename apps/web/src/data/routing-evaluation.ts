@@ -11,7 +11,7 @@ export type EvaluationVerdict = 'passed' | 'failed' | 'error';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
 export type EvaluationState = 'pending' | 'running' | 'completed';
 export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'negative_matched' | 'error';
-export interface EvaluationCase { utterance: string; expectedPublicationId: string | null }
+export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; rewrittenFrom?: string }
 export interface EvaluationResult {
   caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; errorCode: string | null;
   presentedPublicationIds: string[]; category: EvaluationCategory;
@@ -43,7 +43,10 @@ export function decodeRun(value: unknown): EvaluationRun {
     cases: row.cases.map(item => {
       const entry = object(item);
       if (typeof entry.utterance !== 'string' || !entry.utterance.trim()) throw invalid();
-      return { utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id) };
+      return {
+        utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id),
+        ...(typeof entry.rewritten_from === 'string' ? { rewrittenFrom: entry.rewritten_from } : {}),
+      };
     }),
   };
 }
@@ -89,7 +92,7 @@ export class RoutingEvaluationClient {
       cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) || cases.every(item => item.expectedPublicationId === null)) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
-      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId })),
+      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}) })),
     }));
     if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
     return run;

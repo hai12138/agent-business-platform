@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
+    FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
     ProviderOperatorConfiguration,
@@ -86,6 +87,7 @@ class ProviderAdmission(Definition):
         if self.configuration.execution_profile in (
             ROUTING_CASE_EXECUTION_PROFILE,
             INSTRUCTION_REPAIR_EXECUTION_PROFILE,
+            FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
         ) and (
             self.business_id is not None
             or self.probe_policy_hash is not None
@@ -140,6 +142,7 @@ class ProviderClaim(Definition):
         "agent_intent",
         "routing_case_generation",
         "agent_instruction_repair",
+        "routing_failure_diagnosis",
     ]
     source_id: UUID
     business_id: UUID | None = None

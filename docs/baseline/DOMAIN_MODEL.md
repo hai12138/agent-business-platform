@@ -108,6 +108,10 @@ is a distinct release event, not a mutation of the version payload (CR-S2-001 A1
   resource.
 
 These are proposals until authorized confirmation. They do not create global resources.
+CR-PLATFORM-SIMPLIFY-001 step 5g (Human-approved 2026-11-11): in TEST only, a Human's explicit
+"一键修复" on a completed routing evaluation authorizes confirmation of the proposals that repair
+produces; confirmation is still recorded per proposal under that Human, and revisions, freezing,
+publication evidence and the release gate are unchanged.
 
 ### Business Fact and Conversation Context
 

@@ -123,3 +123,23 @@ profile check, openai-compatible chat context allow-list, source/profile pairing
   candidate's agent version (same version id and hash, any actor) needs pass rate >= 90% (platform constant),
   every capability of the version with at least one positive case and at least one negative case. The check
   carries `rate_percent`, `observed_at`, `uncovered_publication_ids`, `has_negative`.
+
+## Failure diagnosis (5g)
+
+- `POST /v1/routing-evaluations/{run_id}/diagnoses` `{idempotency_key, preparation:[{case_index, code}]}`;
+  `code` is closed: `prepared | action_not_offered | step_unreachable | environment |
+  intervention:<runtime error code, <=64 chars>`. `GET` the same path lists, `GET /v1/failure-diagnoses/{id}`
+  reads. Run owner only, run completed, at least one non-passed result, one unfinished diagnosis per run
+  (`failure_diagnosis_in_progress`, 409).
+- Platform pre-classification: `capability_unavailable` with `action_not_offered | step_unreachable |
+  intervention:*` is class `flow`; other `capability_unavailable` and every `error` is class `environment`;
+  `not_recognized | clarification | wrong_capability | negative_matched` go to one model call under profile
+  `routing-failure-diagnosis/1` (claim source `routing_failure_diagnosis`, `business_analysis` default model and
+  approval). If nothing needs the model (environment only) no provider admission is made and the result is
+  stored immediately.
+- Result: per-case `{case_index, class(corpus|instruction|capability|flow|environment), reason}` (platform
+  classes included), `corpus_fixes`, `instruction`, `capability_fixes`, `flow_request`, or an error code.
+  Migration 0087 adds the immutable tables and the admission guard branch.
+- Evaluation cases accept an optional `rewritten_from` (original utterance; absent from stored payloads when
+  null). The release gate's "every capability has a positive case" counts only cases without it; the pass rate
+  counts all cases.

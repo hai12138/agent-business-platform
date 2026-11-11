@@ -11,6 +11,9 @@ from agent_platform_api.persistence.action_execution_repository import (
 from agent_platform_api.persistence.agent_availability_repository import (
     PostgresAgentAvailabilityRepository,
 )
+from agent_platform_api.persistence.agent_failure_diagnosis_repository import (
+    PostgresAgentFailureDiagnosisRepository,
+)
 from agent_platform_api.persistence.agent_instruction_repair_repository import (
     PostgresAgentInstructionRepairRepository,
 )
@@ -45,6 +48,8 @@ from .composition import PublicationServices
 from .context import LayeredContext
 from .conversation import ConversationService
 from .entry import AgentEntryService, AgentRuntimeAdministration
+from .failure_diagnosis import AgentFailureDiagnoses
+from .failure_diagnosis_domain import FailureDiagnosisGenerator, FailureDiagnosisModels
 from .instruction_repair import AgentInstructionRepairs
 from .instruction_repair_domain import InstructionRepairGenerator, InstructionRepairModels
 from .invocations import AgentInvocationService
@@ -78,6 +83,7 @@ class AgentRuntimeServices:
     routing_evaluations: AgentRoutingEvaluations
     routing_case_generations: AgentRoutingCaseGenerations
     instruction_repairs: AgentInstructionRepairs
+    failure_diagnoses: AgentFailureDiagnoses
     operations: ConversationOperationRecovery
 
 
@@ -108,6 +114,8 @@ def build_agent_runtime_services(
     routing_case_generator: RoutingCaseGenerator | None = None,
     instruction_repair_models: InstructionRepairModels | None = None,
     instruction_repair_generator: InstructionRepairGenerator | None = None,
+    failure_diagnosis_models: FailureDiagnosisModels | None = None,
+    failure_diagnosis_generator: FailureDiagnosisGenerator | None = None,
 ) -> AgentRuntimeServices:
     """Compose API/worker services from explicit operator configuration, without any I/O.
 
@@ -184,6 +192,15 @@ def build_agent_runtime_services(
         instruction_repair_generator,
         knowledge=knowledge,
     )
+    failure_diagnoses = AgentFailureDiagnoses(
+        PostgresAgentFailureDiagnosisRepository(dsn),
+        routing_evaluations,
+        entry,
+        publications.publications,
+        failure_diagnosis_models,
+        failure_diagnosis_generator,
+        knowledge=knowledge,
+    )
     execution = ConversationActionExecution(
         PostgresActionExecutionRepository(dsn),
         confirmations,
@@ -219,6 +236,7 @@ def build_agent_runtime_services(
         routing_evaluations=routing_evaluations,
         routing_case_generations=routing_case_generations,
         instruction_repairs=instruction_repairs,
+        failure_diagnoses=failure_diagnoses,
         operations=ConversationOperationRecovery(
             PostgresConversationOperationsRepository(dsn), confirmations, execution, invocations
         ),
