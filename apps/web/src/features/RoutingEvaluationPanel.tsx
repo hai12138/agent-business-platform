@@ -14,6 +14,8 @@ import { platform } from '../data/service';
 import { access } from '../data/access';
 import { ProgressBlock, type ProgressInfo } from '../ui/Progress';
 import { Link } from '../ui/router';
+import { addLeftover, removeLeftovers } from '../data/prep-leftovers';
+import { PreparationLeftovers } from './PreparationLeftovers';
 import { dataRecord, generateTestData, type TestDatum } from '../data/publish-all';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
 import type { BusinessVersion } from '../data/business-modeling-contract';
@@ -140,8 +142,9 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     let done = ids.length - open.length;
     if (mounted.current) setProgress({ stage: '清理自动创建的测试流程', done, total: ids.length });
     const results = await terminateAll(open, '自动测试结束后自动清理', () => { done += 1; if (mounted.current) setProgress({ stage: '清理自动创建的测试流程', done, total: ids.length }); });
+    if (businessVersion) removeLeftovers(ownerId, businessVersion.business_id, ids.filter(id => !results.some(item => item.id === id && !item.ok)));
     if (mounted.current) { setCleanup(results); setPhase(''); setProgress(undefined); }
-  }, []);
+  }, [ownerId, businessVersion]);
 
   const follow = useCallback((id: string, value: AgentTestConfiguration) => {
     clearTimeout(polling.current);
@@ -201,7 +204,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         setProgress({ stage: '准备待办', done: 0, total: livePlan.reuse.length + livePlan.create.length });
         const format = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败';
         const outcome = await runPreparation({
-          ensureDeployment: () => driver.ensureDeployment(), start: (deploymentId, key) => driver.plainStart(deploymentId, key), openTask: instanceId => driver.openTask(instanceId),
+          ensureDeployment: () => driver.ensureDeployment(), start: async (deploymentId, key) => { const started = await driver.plainStart(deploymentId, key); if (businessVersion) addLeftover(ownerId, businessVersion.business_id, started.instanceId); return started; }, openTask: instanceId => driver.openTask(instanceId),
           act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + crypto.randomUUID(),
         }, livePlan, format, (done, total) => { if (mounted.current) setProgress({ stage: '准备待办', done, total }); });
         created.current = outcome.createdInstanceIds;
@@ -339,6 +342,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         ]} /></>}
       {needsPlan.unresolved.map(item => <Alert key={item.publicationId} tone="amber">{names.get(item.publicationId) ?? '能力'}：{item.reason}</Alert>)}
     </div>}
+    {businessVersion && <PreparationLeftovers businessId={businessVersion.business_id} disabled={busy || !!phase} />}
     {shownProgress && <ProgressBlock {...shownProgress} />}
     {prepFailed && <Alert tone="red" title="部分待办未能准备">
       <p>未准备好的能力在评估里会被判为“能力不可用”。尚未调用任何模型。</p>

@@ -17,6 +17,7 @@ from .context import CapabilityContext, ContextBuilder, LayeredContext, RuntimeC
 from .conversation import ConversationService
 from .errors import AgentError, PublicationError
 from .knowledge import AgentKnowledge
+from .publication import publication_resolution_cache
 
 
 class IntentClassification(Definition):
@@ -156,6 +157,7 @@ class AgentRouter:
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.conversations.repository.transaction(),
+            publication_resolution_cache(),
         ):
             conversation = self.conversations.get(
                 conversation_id, subject=subject, trace_id=trace_id

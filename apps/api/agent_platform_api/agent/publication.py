@@ -1,4 +1,6 @@
-from contextlib import AbstractContextManager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Literal, Protocol, Self
 from uuid import UUID, uuid4
@@ -24,6 +26,27 @@ from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage
 from .authorization import AgentAuthorization
 from .errors import PublicationError
 from .runtime_dependencies import FrozenEgressCatalog, RuntimeDependencyValidator
+
+_RESOLUTIONS: ContextVar[dict[tuple[int, UUID], "PublicationCandidate"] | None] = ContextVar(
+    "publication_resolutions", default=None
+)
+
+
+@contextmanager
+def publication_resolution_cache() -> Iterator[None]:
+    """Within one router prepare() call each publication is resolved and validated once.
+
+    Only successful resolutions are kept; the cache ends with the call, so later turns and every
+    re-validation resolve afresh. Per-target authorization is never cached.
+    """
+    if _RESOLUTIONS.get() is not None:
+        yield
+        return
+    token = _RESOLUTIONS.set({})
+    try:
+        yield
+    finally:
+        _RESOLUTIONS.reset(token)
 
 
 class CapabilityMapping(Definition):
@@ -281,6 +304,9 @@ class BusinessPublicationService:
 
     def resolve_available(self, publication_id: UUID) -> PublicationCandidate:
         """Trusted runtime lookup; callers must independently authorize the Human and action."""
+        cache = _RESOLUTIONS.get()
+        if cache is not None and (id(self), publication_id) in cache:
+            return cache[(id(self), publication_id)]
         with self.repository.transaction():
             publication = self.repository.publication(publication_id)
             if not publication.enabled:
@@ -294,6 +320,8 @@ class BusinessPublicationService:
             self.runtime_dependencies.require(version)
             if candidate.declaration.kind == "Query":
                 validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)
+            if cache is not None:
+                cache[(id(self), publication_id)] = candidate
             return candidate
 
     def disable(self, publication_id: UUID, *, subject: Subject, trace_id: UUID) -> TestPublication:
