@@ -20,7 +20,11 @@ from .errors import AgentError
 
 class ConversationActionDispatcher:
     def __init__(
-        self, service: ConversationActionExecution, endpoint: str, context_key: bytes, *,
+        self,
+        service: ConversationActionExecution,
+        endpoint: str,
+        context_key: bytes,
+        *,
         profile: DshGatewayProfile = DshGatewayProfile.PLATFORM_FORWARDING,
     ) -> None:
         if not isinstance(profile, DshGatewayProfile) or not profile.forwarding:

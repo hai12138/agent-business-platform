@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from typing import Any, Literal, Protocol, Self
 from uuid import UUID
@@ -49,6 +50,37 @@ class RoutingDecision(Definition):
     clarification: str | None = None
 
 
+class CapabilityLayerCache:
+    """Run-scoped capability layer for the evaluation worker only; entries expire after the TTL."""
+
+    def __init__(
+        self, ttl_seconds: float = 120.0, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.ttl, self.clock = ttl_seconds, clock
+        self._entries: dict[
+            tuple[Any, ...],
+            tuple[float, tuple[tuple[CapabilityContext, ...], tuple[RuntimeContext, ...]]],
+        ] = {}
+        self.builds = 0
+
+    def get(
+        self, key: tuple[Any, ...]
+    ) -> tuple[tuple[CapabilityContext, ...], tuple[RuntimeContext, ...]] | None:
+        entry = self._entries.get(key)
+        if entry is None or entry[0] <= self.clock():
+            self._entries.pop(key, None)
+            return None
+        return entry[1]
+
+    def put(
+        self,
+        key: tuple[Any, ...],
+        value: tuple[tuple[CapabilityContext, ...], tuple[RuntimeContext, ...]],
+    ) -> None:
+        self.builds += 1
+        self._entries[key] = (self.clock() + self.ttl, value)
+
+
 class AgentRouter:
     """An ephemeral current-authority selection, never an executable authorization token."""
 
@@ -60,9 +92,11 @@ class AgentRouter:
         *,
         actions: BusinessActionProjection | None = None,
         knowledge: AgentKnowledge | None = None,
+        capability_cache: CapabilityLayerCache | None = None,
     ) -> None:
         self.conversations, self.queries, self.intent = conversations, queries, intent
         self.actions, self.knowledge = actions, knowledge
+        self.capability_cache = capability_cache
 
     def knowledge_answer(
         self, context: LayeredContext, *, subject: Subject, trace_id: UUID
@@ -112,7 +146,20 @@ class AgentRouter:
         # Model latency never holds the security latch. Recheck current entry and dependencies
         # before returning any selection; the result remains non-executable context.
         with self.conversations.repository.transaction():
-            current = self.prepare(conversation_id, text, subject=subject, trace_id=trace_id)
+            selected = frozenset(response.matching_publication_ids)
+            if not response.clarification and not selected:
+                # Nothing to re-validate: the outcome is no_match exactly as the full path gives it.
+                self.prepare(
+                    conversation_id, text, subject=subject, trace_id=trace_id, only=selected
+                )
+                return RoutingDecision(outcome="no_match", choices=(), requires_confirmation=False)
+            current = self.prepare(
+                conversation_id,
+                text,
+                subject=subject,
+                trace_id=trace_id,
+                only=None if response.clarification else selected,
+            )
             available = {item.reference.publication_id: item for item in current.layers[2].items}
             choices = tuple(
                 available[identifier]
@@ -152,6 +199,8 @@ class AgentRouter:
         subject: Subject,
         trace_id: UUID,
         require_active: bool = True,
+        only: frozenset[UUID] | None = None,
+        capability_cache: "CapabilityLayerCache | None" = None,
     ) -> LayeredContext:
         """Trusted prefilter; historical reads may retain archived, currently authorized context."""
         with (
@@ -173,108 +222,129 @@ class AgentRouter:
                 self.knowledge.validate(
                     agent.configuration.extra_knowledge, subject=subject, trace_id=trace_id
                 )
-            capabilities: list[CapabilityContext] = []
-            runtime: list[RuntimeContext] = []
-            listings: dict[tuple[str, UUID], tuple[Any, ...]] = {}
-            for reference in agent.capabilities:
-                try:
-                    candidate = self.queries.publications.resolve_available(
-                        reference.publication_id
-                    )
-                    mapping = candidate.mapping
-                    if (
-                        candidate.id,
-                        candidate.digest,
-                        candidate.business_hash,
-                        mapping.business_id,
-                        mapping.business_version_id,
-                        candidate.declaration.id,
-                        candidate.declaration.version,
-                    ) != (
-                        reference.candidate_id,
-                        reference.digest,
-                        reference.business_hash,
-                        reference.business_id,
-                        reference.business_version_id,
-                        reference.capability_id,
-                        reference.capability_version,
-                    ):
-                        raise AgentError("router_capability_source_mismatch")
-                    projections: tuple[RuntimeContext, ...]
-                    if mapping.operation == "instances" and candidate.declaration.kind == "Query":
-                        projection = self.queries.query(
-                            reference.publication_id,
-                            QueryInput(),
-                            subject=subject,
-                            trace_id=trace_id,
-                        )
-                        projections = (
-                            RuntimeContext(
-                                publication_id=reference.publication_id, projection=projection
-                            ),
-                        )
-                    elif (
-                        mapping.operation in ("instance", "task")
-                        and candidate.declaration.kind == "Query"
-                    ):
-                        projections = self._query_targets(
-                            reference.publication_id,
-                            reference.business_id,
-                            reference.business_version_id,
-                            mapping.operation,
-                            mapping.node_id,
-                            subject,
-                            trace_id,
-                            listings,
-                        )
-                        if not projections:
-                            continue
-                    elif mapping.operation == "start" and candidate.declaration.kind == "Action":
-                        projections = self._starts(
-                            reference.publication_id,
-                            reference.business_id,
-                            reference.business_version_id,
-                            subject,
-                            trace_id,
-                            listings,
-                        )
-                        if not projections:
-                            continue
-                    elif (
-                        mapping.operation == "task_action"
-                        and candidate.declaration.kind == "Action"
-                    ):
-                        projections = self._tasks(
-                            reference.publication_id,
-                            reference.business_id,
-                            mapping.node_id,
-                            subject,
-                            trace_id,
-                            listings,
-                        )
-                        if not projections:
-                            continue
-                    else:
-                        continue
-                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
-                    continue
-                capabilities.append(
-                    CapabilityContext(
-                        reference=reference,
-                        name=candidate.declaration.name,
-                        kind=candidate.declaration.kind,
-                        description=candidate.declaration.semantics,
-                    )
-                )
-                runtime.extend(projections)
-                if len(runtime) > 100:
-                    raise AgentError("router_context_limit_exceeded")
+            only_ids = only
+            key = (
+                subject.id,
+                conversation.agent_version_id,
+                conversation.agent_hash,
+                conversation.configuration_id,
+                conversation.entry_revision,
+                conversation.entry_digest,
+            )
+            cached = capability_cache.get(key) if capability_cache and only_ids is None else None
+            if cached is None:
+                cached = self._capability_layer(agent, subject, trace_id, only_ids)
+                if capability_cache is not None and only_ids is None:
+                    capability_cache.put(key, cached)
+            capabilities, runtime = cached
             return ContextBuilder().build(
                 agent=agent,
-                capabilities=tuple(capabilities),
-                runtime=tuple(runtime),
+                capabilities=capabilities,
+                runtime=runtime,
                 user_input=text,
             )
+
+    def _capability_layer(
+        self,
+        agent: Any,
+        subject: Subject,
+        trace_id: UUID,
+        only: frozenset[UUID] | None,
+    ) -> tuple[tuple[CapabilityContext, ...], tuple[RuntimeContext, ...]]:
+        capabilities: list[CapabilityContext] = []
+        runtime: list[RuntimeContext] = []
+        listings: dict[tuple[str, UUID], tuple[Any, ...]] = {}
+        for reference in agent.capabilities:
+            if only is not None and reference.publication_id not in only:
+                continue
+            try:
+                candidate = self.queries.publications.resolve_available(reference.publication_id)
+                mapping = candidate.mapping
+                if (
+                    candidate.id,
+                    candidate.digest,
+                    candidate.business_hash,
+                    mapping.business_id,
+                    mapping.business_version_id,
+                    candidate.declaration.id,
+                    candidate.declaration.version,
+                ) != (
+                    reference.candidate_id,
+                    reference.digest,
+                    reference.business_hash,
+                    reference.business_id,
+                    reference.business_version_id,
+                    reference.capability_id,
+                    reference.capability_version,
+                ):
+                    raise AgentError("router_capability_source_mismatch")
+                projections: tuple[RuntimeContext, ...]
+                if mapping.operation == "instances" and candidate.declaration.kind == "Query":
+                    projection = self.queries.query(
+                        reference.publication_id,
+                        QueryInput(),
+                        subject=subject,
+                        trace_id=trace_id,
+                    )
+                    projections = (
+                        RuntimeContext(
+                            publication_id=reference.publication_id, projection=projection
+                        ),
+                    )
+                elif (
+                    mapping.operation in ("instance", "task")
+                    and candidate.declaration.kind == "Query"
+                ):
+                    projections = self._query_targets(
+                        reference.publication_id,
+                        reference.business_id,
+                        reference.business_version_id,
+                        mapping.operation,
+                        mapping.node_id,
+                        subject,
+                        trace_id,
+                        listings,
+                    )
+                    if not projections:
+                        continue
+                elif mapping.operation == "start" and candidate.declaration.kind == "Action":
+                    projections = self._starts(
+                        reference.publication_id,
+                        reference.business_id,
+                        reference.business_version_id,
+                        subject,
+                        trace_id,
+                        listings,
+                    )
+                    if not projections:
+                        continue
+                elif mapping.operation == "task_action" and candidate.declaration.kind == "Action":
+                    projections = self._tasks(
+                        reference.publication_id,
+                        reference.business_id,
+                        mapping.node_id,
+                        subject,
+                        trace_id,
+                        listings,
+                    )
+                    if not projections:
+                        continue
+                else:
+                    continue
+            except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                continue
+            capabilities.append(
+                CapabilityContext(
+                    reference=reference,
+                    name=candidate.declaration.name,
+                    kind=candidate.declaration.kind,
+                    description=candidate.declaration.semantics,
+                )
+            )
+            runtime.extend(projections)
+            if len(runtime) > 100:
+                raise AgentError("router_context_limit_exceeded")
+        return tuple(capabilities), tuple(runtime)
 
     @staticmethod
     def _listing(

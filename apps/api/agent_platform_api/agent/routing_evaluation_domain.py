@@ -40,10 +40,13 @@ class AgentRoutingEvaluationCase(Definition):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"[^\s]"),
     ]
     expected_publication_id: UUID | None = None
-    rewritten_from: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
-    ] | None = Field(default=None, exclude_if=lambda value: value is None)
+    rewritten_from: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentRoutingEvaluationRequest(Definition):

@@ -94,10 +94,15 @@ class AgentMyWorkService:
                 instances = self.queries.instances(subject, after_id=query.after_id)
                 return AgentInstancePage(
                     **source,
-                    page=instances.model_copy(update={"items": tuple(
-                        item for item in instances.items
-                        if (item.business_id, item.version_id) in scope
-                    )}),
+                    page=instances.model_copy(
+                        update={
+                            "items": tuple(
+                                item
+                                for item in instances.items
+                                if (item.business_id, item.version_id) in scope
+                            )
+                        }
+                    ),
                 )
             tasks = self.queries.my_work(subject, after_id=query.after_id)
             selected = []

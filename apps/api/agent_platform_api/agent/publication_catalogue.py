@@ -31,8 +31,12 @@ class BusinessPublicationCatalogue:
         self.publications, self.modeling = publications, modeling
 
     def list(
-        self, *, limit: int = 100, offset: int = 0,
-        business_id: UUID | None = None, version_id: UUID | None = None,
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        business_id: UUID | None = None,
+        version_id: UUID | None = None,
     ) -> tuple[PublicationCatalogueItem, ...]:
         if not 1 <= limit <= 100 or offset < 0:
             raise PublicationError("invalid_page")
@@ -40,7 +44,8 @@ class BusinessPublicationCatalogue:
         principal = self.publications.authority.directory.principal(subject)
         if (
             subject.kind is not SubjectKind.HUMAN
-            or not principal.enabled or not principal.facts_complete
+            or not principal.enabled
+            or not principal.facts_complete
         ):
             raise AccessDeniedError()
         items: list[PublicationCatalogueItem] = []
@@ -56,9 +61,11 @@ class BusinessPublicationCatalogue:
                         current.candidate_id, subject=subject, trace_id=uuid4()
                     )
                     mapping = candidate.mapping
-                    version = self.modeling.perform("read", mapping.business_id, partial(
-                        self._version, mapping.business_id, mapping.business_version_id
-                    ))
+                    version = self.modeling.perform(
+                        "read",
+                        mapping.business_id,
+                        partial(self._version, mapping.business_id, mapping.business_version_id),
+                    )
                 except AccessDeniedError:
                     continue
                 if version.integrity_hash != candidate.business_hash:
@@ -69,12 +76,16 @@ class BusinessPublicationCatalogue:
                         selectable = self.publications.resolve_available(current.id) == candidate
                     except PublicationError:
                         selectable = False
-                items.append(PublicationCatalogueItem(
-                    publication=current, candidate=candidate,
-                    business_name=version.blueprint.metadata.name,
-                    business_purpose=version.blueprint.metadata.purpose,
-                    business_revision=version.revision, selectable=selectable,
-                ))
+                items.append(
+                    PublicationCatalogueItem(
+                        publication=current,
+                        candidate=candidate,
+                        business_name=version.blueprint.metadata.name,
+                        business_purpose=version.blueprint.metadata.purpose,
+                        business_revision=version.revision,
+                        selectable=selectable,
+                    )
+                )
         return tuple(items)
 
     def _version(

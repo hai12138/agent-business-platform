@@ -72,8 +72,10 @@ class FrozenEgressCatalog:
         return None
 
     def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None:
-        return self._current(resource_id) if kind == ResourceKind.EGRESS else self.base.get(
-            kind, resource_id
+        return (
+            self._current(resource_id)
+            if kind == ResourceKind.EGRESS
+            else self.base.get(kind, resource_id)
         )
 
     def get_version(
@@ -166,8 +168,10 @@ class _RuntimeCatalog:
         if kind != ResourceKind.CAPABILITY:
             value = (
                 self.base.get_version(kind, resource_id, version)
-                if (kind == ResourceKind.KNOWLEDGE
-                    and isinstance(self.base, VersionedResourceCatalog))
+                if (
+                    kind == ResourceKind.KNOWLEDGE
+                    and isinstance(self.base, VersionedResourceCatalog)
+                )
                 else self.get(kind, resource_id)
             )
             return value if value and value.version == version else None

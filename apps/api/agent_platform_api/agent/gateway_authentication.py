@@ -52,9 +52,10 @@ class GatewayForwardVerifier:
                     values[name] = value
             timestamp = values["x-platform-forward-timestamp"]
             signature = values["x-platform-forward-signature"]
-            if not re.fullmatch(r"[0-9]{10}", timestamp) or abs(
-                self._clock() - int(timestamp)
-            ) > 30:
+            if (
+                not re.fullmatch(r"[0-9]{10}", timestamp)
+                or abs(self._clock() - int(timestamp)) > 30
+            ):
                 raise ValueError("timestamp")
             if not re.fullmatch(r"[0-9a-f]{64}", signature):
                 raise ValueError("signature")

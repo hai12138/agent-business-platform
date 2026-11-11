@@ -56,7 +56,11 @@ class ConversationRouting:
                 raise AgentError("conversation_revision_conflict")
             message = self.turns.repository.message(accepted.message_id)
             context = self.router.prepare(
-                conversation.id, message.text, subject=subject, trace_id=accepted.trace_id
+                conversation.id,
+                message.text,
+                subject=subject,
+                trace_id=accepted.trace_id,
+                capability_cache=self.router.capability_cache,
             )
             now = datetime.now(UTC)
             claim = RoutingClaim(

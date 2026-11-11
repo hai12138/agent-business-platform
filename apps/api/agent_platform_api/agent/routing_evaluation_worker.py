@@ -10,7 +10,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 
 from .conversation_domain import ConversationRequest
 from .errors import AgentError
-from .router import AgentRouter
+from .router import AgentRouter, CapabilityLayerCache
 from .routing import ConversationRouting
 from .routing_evaluation import AgentRoutingEvaluations
 from .routing_evaluation_domain import (
@@ -29,10 +29,12 @@ class AgentRoutingEvaluationWorker:
     def __init__(self, evaluations: AgentRoutingEvaluations, routing: ConversationRouting) -> None:
         self.evaluations, self.base = evaluations, routing
         self.repository = evaluations.repository
+        self.capability_cache: CapabilityLayerCache | None = None
 
     def run(self, identifier: UUID) -> tuple[AgentRoutingEvaluationResult, ...]:
         require_standalone_dispatch()
         run = self.evaluations.admit(identifier)
+        self.capability_cache = CapabilityLayerCache()
         recorded = {item.case_index for item in self.repository.results(run.id)}
         for index in range(len(run.cases)):
             if index not in recorded:
@@ -96,6 +98,7 @@ class AgentRoutingEvaluationWorker:
                 model,
                 actions=self.base.router.actions,
                 knowledge=self.evaluations.knowledge,
+                capability_cache=self.capability_cache,
             ),
             model_evidence=model.evidence.evidence_kind,
         )

@@ -53,7 +53,9 @@ def _citation(source: PublishedSource, citation: SourceCitation) -> str:
 
 class OnlineAgentKnowledge(LocalAgentKnowledge):
     def __init__(
-        self, local: LocalAgentKnowledge, retrieval: AgentKnowledgeRetrieval,
+        self,
+        local: LocalAgentKnowledge,
+        retrieval: AgentKnowledgeRetrieval,
         reader: PublishedKnowledgeReader | None = None,
     ) -> None:
         super().__init__(reader or local.reader)

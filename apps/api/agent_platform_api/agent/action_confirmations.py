@@ -291,7 +291,8 @@ class ConversationActions:
             if runtime is not None and interaction.actions:
                 definition = next(
                     (
-                        task for task in runtime.human_tasks
+                        task
+                        for task in runtime.human_tasks
                         if task.node_id == interaction.task.node_id
                     ),
                     None,

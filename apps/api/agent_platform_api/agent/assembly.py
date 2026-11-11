@@ -23,8 +23,11 @@ class AgentAssemblyService:
     """Authoring only: exact published contracts, never Business edits or runtime activation."""
 
     def __init__(
-        self, repository: AgentRepository, publications: BusinessPublicationService,
-        *, knowledge: AgentKnowledge | None = None,
+        self,
+        repository: AgentRepository,
+        publications: BusinessPublicationService,
+        *,
+        knowledge: AgentKnowledge | None = None,
     ) -> None:
         self.repository, self.publications = repository, publications
         self.authority = publications.authority

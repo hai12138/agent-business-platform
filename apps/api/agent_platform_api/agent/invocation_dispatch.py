@@ -21,7 +21,11 @@ class AgentInvocationDispatcher:
     """The Gateway key/configuration is operator-supplied, never a user request field."""
 
     def __init__(
-        self, service: AgentInvocationService, endpoint: str, context_key: bytes, *,
+        self,
+        service: AgentInvocationService,
+        endpoint: str,
+        context_key: bytes,
+        *,
         profile: DshGatewayProfile = DshGatewayProfile.PLATFORM_FORWARDING,
     ) -> None:
         if not isinstance(profile, DshGatewayProfile) or not profile.forwarding:
@@ -75,8 +79,10 @@ class AgentInvocationDispatcher:
         # Multi-source knowledge validation is part of this callback's current-authority check.
         # Use the existing wire ceiling and leave HTTP time to receive its terminal result.
         result = adapter.execute(
-            request, execution_id=invocation.execution_id,
-            runtime_timeout_ms=30000, request_timeout=35,
+            request,
+            execution_id=invocation.execution_id,
+            runtime_timeout_ms=30000,
+            request_timeout=35,
         )
         if result.status == "success":
             receipt = self.service.receipt(

@@ -42,8 +42,12 @@ class ConfiguredAgentKnowledge:
         self.delegate.validate(references, subject=subject, trace_id=trace_id)
 
     def answer(
-        self, references: tuple[ResourceReference, ...], text: str, *,
-        subject: Subject, trace_id: UUID,
+        self,
+        references: tuple[ResourceReference, ...],
+        text: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
     ) -> str | None:
         return self.delegate.answer(references, text, subject=subject, trace_id=trace_id)
 

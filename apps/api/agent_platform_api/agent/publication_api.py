@@ -55,7 +55,8 @@ Actor = Annotated[Subject, Depends(get_subject)]
 
 @router.get("", response_model=tuple[PublicationCatalogueItem, ...])
 def catalogue(
-    services: Services, modeling: ModelingDependency,
+    services: Services,
+    modeling: ModelingDependency,
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
     business_id: UUID | None = None,

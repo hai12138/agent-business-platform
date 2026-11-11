@@ -66,8 +66,10 @@ Services = Annotated[AgentRuntimeServices, Depends(get_services)]
     tags=["agent-my-work"],
 )
 def my_work(
-    configuration_id: UUID, query: Annotated[AgentMyWorkQuery, Query()],
-    services: Services, actor: Actor,
+    configuration_id: UUID,
+    query: Annotated[AgentMyWorkQuery, Query()],
+    services: Services,
+    actor: Actor,
 ) -> AgentTaskPage | AgentInstancePage:
     queries = services.invocations.queries
     return AgentMyWorkService(services.entry, queries.publications, queries.queries).read(
@@ -77,7 +79,9 @@ def my_work(
 
 @router.get("/v1/agent-runtime-entries", response_model=tuple[AgentRuntimeEntryItem, ...])
 def entries(
-    services: Services, actor: Actor, channel: Literal["web", "h5"] = "web",
+    services: Services,
+    actor: Actor,
+    channel: Literal["web", "h5"] = "web",
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> tuple[AgentRuntimeEntryItem, ...]:
@@ -112,9 +116,7 @@ def read_test(identifier: UUID, services: Services, actor: Actor) -> AgentRuntim
 def request_routing_evaluation(
     identifier: UUID, body: AgentRoutingEvaluationRequest, services: Services, actor: Actor
 ) -> AgentRoutingEvaluationRun:
-    return services.routing_evaluations.request(
-        identifier, body, subject=actor, trace_id=uuid4()
-    )
+    return services.routing_evaluations.request(identifier, body, subject=actor, trace_id=uuid4())
 
 
 @router.get(
@@ -122,7 +124,9 @@ def request_routing_evaluation(
     response_model=tuple[AgentRoutingEvaluationListItem, ...],
 )
 def list_routing_evaluations(
-    identifier: UUID, services: Services, actor: Actor,
+    identifier: UUID,
+    services: Services,
+    actor: Actor,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> tuple[AgentRoutingEvaluationListItem, ...]:
@@ -131,9 +135,7 @@ def list_routing_evaluations(
     )
 
 
-@router.get(
-    "/v1/routing-evaluations/{identifier}", response_model=AgentRoutingEvaluationReadback
-)
+@router.get("/v1/routing-evaluations/{identifier}", response_model=AgentRoutingEvaluationReadback)
 def read_routing_evaluation(
     identifier: UUID, services: Services, actor: Actor
 ) -> AgentRoutingEvaluationReadback:
@@ -158,7 +160,9 @@ def request_routing_case_generation(
     response_model=tuple[AgentRoutingCaseGenerationReadback, ...],
 )
 def list_routing_case_generations(
-    identifier: UUID, services: Services, actor: Actor,
+    identifier: UUID,
+    services: Services,
+    actor: Actor,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> tuple[AgentRoutingCaseGenerationReadback, ...]:
@@ -183,7 +187,9 @@ def request_instruction_repair(
     response_model=tuple[AgentInstructionRepairReadback, ...],
 )
 def list_instruction_repairs(
-    identifier: UUID, services: Services, actor: Actor,
+    identifier: UUID,
+    services: Services,
+    actor: Actor,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> tuple[AgentInstructionRepairReadback, ...]:
@@ -226,9 +232,7 @@ def read_failure_diagnosis(
     return services.failure_diagnoses.read(identifier, subject=actor, trace_id=uuid4())
 
 
-@router.get(
-    "/v1/instruction-repairs/{identifier}", response_model=AgentInstructionRepairReadback
-)
+@router.get("/v1/instruction-repairs/{identifier}", response_model=AgentInstructionRepairReadback)
 def read_instruction_repair(
     identifier: UUID, services: Services, actor: Actor
 ) -> AgentInstructionRepairReadback:
